@@ -103,7 +103,7 @@ tests on Linux with Swift 6.1 or later.
 | `Packages/OpenSIGINTKit/Sources/SIGINTMeasure` | Phase 2 measurement models: values with uncertainty, PDWs, PRI (CDIF/SDIF, stagger, jitter, dwell), scan, bandwidth, sweeps, pulse grouping, reports |
 | `Packages/OpenSIGINTKit/Sources/SIGINTDetect` | Phase 2 pipeline from IQ to reports: band selection, spectrogram CFAR, channelized pulse extraction (C++ `dsp_detect`), receiver-profile accuracy |
 | `Packages/OpenSIGINTKit/Sources/SIGINTIdentify` | Phase 4 identification on top of the measurements: signature library format and matcher (uses each measurement's uncertainty), US allocation lookup, unidentified log |
-| `Packages/OpenSIGINTKit/Sources/SIGINTDecode` | Decoder plug-ins behind the privacy gate (N-12): the registry checks the blocklist before any decoder runs; FT8 decoder |
+| `Packages/OpenSIGINTKit/Sources/SIGINTDecode` | Decoder plug-ins behind the privacy gate (N-12): the registry checks the blocklist before any decoder runs; FT8 and WSPR decoders |
 | `Packages/OpenSIGINTKit/Sources/SIGINTAnalysis` | Signal processing in Swift: spectrum estimation now, measurements from Phase 2 |
 | `Packages/OpenSIGINTKit/Sources/SIGINTUI` | SwiftUI views shared by Mac, iPad and iPhone |
 | `Tools/` | Helper scripts: the privacy check and the synthetic recording generators (`make_test_signal.py`, `sigint-synth`) |

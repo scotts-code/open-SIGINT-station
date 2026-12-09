@@ -72,3 +72,47 @@ which could be added later.
 encoding agree with each other and with the published description. A
 real recording decoded side by side with WSJT-X is the next check, on the
 Mac with the RSPduo.
+
+## WSPR
+
+`WSPRDecoder` is written from the published protocol description (J.
+Taylor's WSPR documentation and A. Talbot (G4JNT), "The WSPR Coding
+Process"). Type 1 messages carry a call, a 4-character locator and power
+in dBm in 50 bits. The bits go through a K = 32, rate 1/2 convolutional
+code (polynomials 0xF2D05351 and 0xE4613C47), bit-reversal interleaving,
+and a 162-bit sync vector. The result is 162 symbols of 4-FSK with
+1.4648 Hz tone spacing and 0.683 s symbols.
+
+The receiver:
+
+1. resamples each slice of up to 300 Hz to 375 samples/s, which gives 256
+   samples per symbol;
+2. builds a symbol-matched spectrogram with half-symbol steps and
+   quarter-tone bins;
+3. normalises each frame by its median bin, the noise;
+4. correlates the sync vector over time and frequency;
+5. turns each candidate into soft bits, where each data bit chooses
+   between tone `sync` and `sync + 2`;
+6. de-interleaves and decodes with the Fano sequential algorithm (a
+   Viterbi decoder is impractical for K = 32);
+7. accepts a decode only if re-encoding it matches the strongest tone in
+   at least 60 of the 162 symbols.
+
+Tests decode two beacons at -20 and -24 dB SNR in 2500 Hz through the
+registry. Every seed decodes at -26 dB. When written, all 5 seeds decoded
+at -28 dB with no frequency drift.
+
+Not yet handled:
+
+* frequency drift, which WSJT-X searches;
+* type 2 and 3 messages (compound calls, 6-character locators);
+* a check against WSJT-X on the air.
+
+## Next
+
+* HFDL: the plan was to reuse dumphfdl (GPLv3). That needs a decision on
+  how to keep it apart from the SDRplay-loading code under the licence
+  exception, as for rtl_433 and rxx_lora.
+* A synthetic FT8 and WSPR emitter in SIGINTSynthesis, so the full
+  pipeline (detect, measure, identify, decode) runs end to end on one
+  scene.
