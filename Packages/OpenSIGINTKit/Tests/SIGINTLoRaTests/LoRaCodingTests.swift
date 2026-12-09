@@ -136,7 +136,8 @@ final class LoRaCodingTests: XCTestCase {
             for rate in LoRaCodingRate.allCases {
                 for ldro in [false, true] {
                     for length in [1, 2, 3, 13, 64, 255] {
-                        let payload = (0..<length).map { UInt8(($0 * 73 + sf * 5 + rate.rawValue) & 0xFF) }
+                        let seed: Int = sf * 5 + rate.rawValue
+                        let payload: [UInt8] = (0..<length).map { (i: Int) -> UInt8 in UInt8((i * 73 + seed) & 0xFF) }
                         let config = LoRaPHYConfig(spreadingFactor: sf, bandwidthHz: 250_000, codingRate: rate, lowDataRateOptimize: ldro)
                         let symbols = try LoRaFrameCodec.encode(payload: payload, config: config)
                         XCTAssertTrue(symbols.allSatisfy { (0..<(1 << sf)).contains($0) })
