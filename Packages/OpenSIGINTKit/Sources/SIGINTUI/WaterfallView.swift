@@ -1,0 +1,253 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(MetalKit) && canImport(SwiftUI)
+import MetalKit
+import SIGINTCore
+import SIGINTDisplay
+import SIGINTMeasure
+import SwiftUI
+
+/// The Metal spectrum and waterfall, with a SwiftUI overlay for the axes and
+/// the analysis band.
+///
+/// Gestures: drag across the waterfall to set an analysis band (A-02), drag
+/// a band edge to move it; drag the spectrum to pan; pinch (or the zoom
+/// buttons) to zoom; double-click the spectrum to tune there.
+public struct WaterfallView: View {
+    @Bindable var controller: StationController
+
+    public init(controller: StationController) {
+        self.controller = controller
+    }
+
+    public var body: some View {
+        ZStack {
+            MetalWaterfall(controller: controller)
+            WaterfallOverlay(controller: controller)
+        }
+        .background(Color.black)
+    }
+}
+
+// MARK: Metal view
+
+#if os(macOS)
+private struct MetalWaterfall: NSViewRepresentable {
+    let controller: StationController
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> MTKView {
+        let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        configure(view, coordinator: context.coordinator, controller: controller)
+        return view
+    }
+
+    func updateNSView(_ view: MTKView, context: Context) {}
+}
+#else
+private struct MetalWaterfall: UIViewRepresentable {
+    let controller: StationController
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MTKView {
+        let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        configure(view, coordinator: context.coordinator, controller: controller)
+        return view
+    }
+
+    func updateUIView(_ view: MTKView, context: Context) {}
+}
+#endif
+
+/// Keeps the renderer alive for as long as the view.
+private final class Coordinator {
+    var renderer: WaterfallRenderer?
+}
+
+@MainActor
+private func configure(_ view: MTKView, coordinator: Coordinator, controller: StationController) {
+    view.colorPixelFormat = .bgra8Unorm
+    view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+    view.preferredFramesPerSecond = 60
+    view.enableSetNeedsDisplay = false
+    view.isPaused = false
+    coordinator.renderer = WaterfallRenderer(view: view, controller: controller)
+    view.delegate = coordinator.renderer
+}
+
+// MARK: Overlay
+
+/// Frequency and dB axes, the analysis band and the gestures.
+private struct WaterfallOverlay: View {
+    @Bindable var controller: StationController
+    @State private var dragStart: Double?
+    @State private var draggedEdge: Edge?
+    @State private var panStart: FrequencyViewport?
+    @State private var zoomStart: FrequencyViewport?
+
+    private enum Edge { case lower, upper }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let split = size.height * WaterfallRenderer.spectrumFraction
+            ZStack(alignment: .topLeading) {
+                Canvas { context, canvasSize in
+                    drawBand(context, size: canvasSize)
+                    drawFrequencyAxis(context, size: canvasSize, split: split)
+                    drawLevelAxis(context, split: split)
+                }
+                .allowsHitTesting(false)
+
+                // Spectrum area: pan and double-click to tune.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .frame(width: size.width, height: split)
+                    .gesture(panGesture(width: size.width))
+                    .onTapGesture(count: 2) { location in
+                        controller.tune(to: controller.viewport.frequency(atFraction: Double(location.x / max(size.width, 1))))
+                    }
+
+                // Waterfall area: set and adjust the analysis band.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .frame(width: size.width, height: max(size.height - split, 0))
+                    .offset(y: split)
+                    .gesture(bandGesture(width: size.width))
+            }
+            .gesture(zoomGesture(width: size.width))
+        }
+    }
+
+    // MARK: Gestures
+
+    private func frequency(atX x: CGFloat, width: CGFloat) -> Double {
+        controller.viewport.frequency(atFraction: Double(x / max(width, 1)))
+    }
+
+    private func bandGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 3)
+            .onChanged { value in
+                let here = frequency(atX: value.location.x, width: width)
+                if dragStart == nil && draggedEdge == nil {
+                    let start = frequency(atX: value.startLocation.x, width: width)
+                    draggedEdge = edge(near: value.startLocation.x, width: width)
+                    if draggedEdge == nil { dragStart = start }
+                }
+                if let edge = draggedEdge, case .manual(let lower, let upper) = controller.analysisBand.mode {
+                    switch edge {
+                    case .lower: setBand(here, upper)
+                    case .upper: setBand(lower, here)
+                    }
+                } else if let start = dragStart {
+                    setBand(start, here)
+                }
+            }
+            .onEnded { _ in
+                dragStart = nil
+                draggedEdge = nil
+            }
+    }
+
+    private func setBand(_ a: Double, _ b: Double) {
+        let lower = min(a, b)
+        let upper = max(a, b)
+        guard upper > lower else { return }
+        controller.analysisBand.mode = .manual(lower: lower, upper: upper)
+    }
+
+    /// The band edge within a few points of `x`, if any.
+    private func edge(near x: CGFloat, width: CGFloat) -> Edge? {
+        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return nil }
+        let lowerX = CGFloat(controller.viewport.fraction(of: lower)) * width
+        let upperX = CGFloat(controller.viewport.fraction(of: upper)) * width
+        if abs(x - lowerX) < 8 { return .lower }
+        if abs(x - upperX) < 8 { return .upper }
+        return nil
+    }
+
+    private func panGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 3)
+            .onChanged { value in
+                if panStart == nil { panStart = controller.viewport }
+                guard var view = panStart else { return }
+                let hertz = -Double(value.translation.width / max(width, 1)) * view.visibleWidth
+                view.pan(by: hertz)
+                controller.viewport = view
+            }
+            .onEnded { _ in panStart = nil }
+    }
+
+    private func zoomGesture(width: CGFloat) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                if zoomStart == nil { zoomStart = controller.viewport }
+                guard var view = zoomStart else { return }
+                let anchor = view.frequency(atFraction: Double(value.startAnchor.x))
+                view.zoom(by: Double(value.magnification), around: anchor)
+                controller.viewport = view
+            }
+            .onEnded { _ in zoomStart = nil }
+    }
+
+    // MARK: Drawing
+
+    private func drawBand(_ context: GraphicsContext, size: CGSize) {
+        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
+        let x0 = CGFloat(controller.viewport.fraction(of: lower)) * size.width
+        let x1 = CGFloat(controller.viewport.fraction(of: upper)) * size.width
+        let rect = CGRect(x: min(x0, x1), y: 0, width: abs(x1 - x0), height: size.height)
+        context.fill(Path(rect), with: .color(Color.yellow.opacity(0.12)))
+        for x in [x0, x1] {
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 0))
+            line.addLine(to: CGPoint(x: x, y: size.height))
+            context.stroke(line, with: .color(Color.yellow.opacity(0.8)), lineWidth: 1.5)
+        }
+    }
+
+    private func drawFrequencyAxis(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        let grid = Color.white.opacity(0.15)
+        let label = Color.white.opacity(0.75)
+        let divisions = 10
+        for i in 0 ... divisions {
+            let fraction = Double(i) / Double(divisions)
+            let x = CGFloat(fraction) * size.width
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 0))
+            line.addLine(to: CGPoint(x: x, y: split))
+            context.stroke(line, with: .color(grid), lineWidth: 1)
+            if i % 2 == 0 {
+                let hertz = controller.viewport.frequency(atFraction: fraction)
+                let text = controller.captureCenter == nil
+                    ? FrequencyFormatting.string(hertz: hertz, decimals: 1)
+                    : FrequencyFormatting.string(hertz: hertz, decimals: 3)
+                let anchor: UnitPoint = i == 0 ? .bottomLeading : (i == divisions ? .bottomTrailing : .bottom)
+                context.draw(Text(text).font(.caption2.monospacedDigit()).foregroundColor(label),
+                             at: CGPoint(x: x, y: split - 2), anchor: anchor)
+            }
+        }
+        var divider = Path()
+        divider.move(to: CGPoint(x: 0, y: split))
+        divider.addLine(to: CGPoint(x: size.width, y: split))
+        context.stroke(divider, with: .color(Color.white.opacity(0.4)), lineWidth: 1)
+    }
+
+    private func drawLevelAxis(_ context: GraphicsContext, split: CGFloat) {
+        let scale = controller.waterfall.scale
+        let span = scale.ceilingDB - scale.floorDB
+        guard span > 0, split > 20 else { return }
+        let step: Float = span > 80 ? 20 : 10
+        var db = (scale.floorDB / step).rounded(.up) * step
+        while db <= scale.ceilingDB {
+            let y = split - CGFloat(scale.level(db)) * split
+            context.draw(Text("\(Int(db))").font(.caption2.monospacedDigit()).foregroundColor(Color.white.opacity(0.6)),
+                         at: CGPoint(x: 4, y: y), anchor: .leading)
+            db += step
+        }
+    }
+}
+#endif

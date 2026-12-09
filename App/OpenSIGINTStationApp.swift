@@ -10,9 +10,9 @@ import SwiftUI
 struct OpenSIGINTStationApp: App {
     var body: some Scene {
         WindowGroup {
-            PlaybackView()
+            StationView()
                 #if os(macOS)
-                .frame(minWidth: 900, minHeight: 500)
+                .frame(minWidth: 1_100, minHeight: 650)
                 #endif
         }
         #if os(macOS)
