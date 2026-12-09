@@ -1,0 +1,3 @@
+#!/bin/sh
+# open-SIGINT-station: block personal information in commit messages and trailers.
+exec python3 "$(git rev-parse --show-toplevel)/Tools/privacy_check.py" --commit-msg "$1"

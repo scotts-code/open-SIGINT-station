@@ -1,0 +1,3 @@
+#!/bin/sh
+# open-SIGINT-station: block personal information before it is committed.
+exec python3 "$(git rev-parse --show-toplevel)/Tools/privacy_check.py" --staged

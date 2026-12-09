@@ -1,0 +1,136 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+
+/// Ready-made scenes for tests, demos and the `sigint-synth` tool. Each
+/// exercises one area of the measurement pipeline. Parameters are typical
+/// of the signal class, not copies of any particular transmitter.
+public enum ScenePresets {
+    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms"]
+
+    public static func scene(named name: String, seed: UInt64 = 1) -> SynthScene? {
+        switch name {
+        case "basic": return basic(seed: seed)
+        case "radar": return radar(seed: seed)
+        case "oth": return overTheHorizon(seed: seed)
+        case "lora": return lora(seed: seed)
+        case "mesh": return mesh(seed: seed)
+        case "comms": return comms(seed: seed)
+        default: return nil
+        }
+    }
+
+    /// The scene `Tools/make_test_signal.py` writes: a tone, a linear FM
+    /// sweep and a pulsed carrier at 1 MS/s around 10 MHz.
+    public static func basic(seed: UInt64 = 1) -> SynthScene {
+        SynthScene(
+            sampleRate: 1_000_000, centerFrequencyHz: 10_000_000, duration: 2, seed: seed, noisePowerDBFS: -60,
+            emitters: [
+                .cw(CWSpec(id: "tone", label: "tone", offsetHz: 100_000, level: .dBFS(-20))),
+                .sweep(SweepSpec(id: "lfm", label: "lfm sweep", startOffsetHz: -400_000, stopOffsetHz: 400_000, repetitionHz: 2, level: .dBFS(-30))),
+                .pulsed(PulsedSpec(id: "pulsed", label: "pulsed carrier", offsetHz: -250_000, level: .dBFS(-25), pulseWidth: 100e-6, pri: .constant(pri: 2e-3), firstPulseTime: 0)),
+            ],
+            description: "Synthetic test scene: tone, LFM sweep, pulsed carrier and noise"
+        )
+    }
+
+    /// Four pulsed radars at 2 MS/s, one for each PRI pattern, one with a
+    /// circular scan, one with an LFM chirp and one Barker-coded.
+    public static func radar(seed: UInt64 = 1) -> SynthScene {
+        SynthScene(
+            sampleRate: 2_000_000, centerFrequencyHz: 100_000_000, duration: 2, seed: seed, noisePowerDBFS: -50,
+            emitters: [
+                .pulsed(PulsedSpec(
+                    id: "search", label: "search radar, circular scan", offsetHz: -600_000, level: .snr(20),
+                    pulseWidth: 20e-6, riseTime: 1e-6, fallTime: 1e-6, pri: .constant(pri: 1e-3),
+                    scan: .circular(period: 0.5, illuminationTime: 0.02, sidelobeLevelDB: -25, firstPeakTime: 0.2)
+                )),
+                .pulsed(PulsedSpec(
+                    id: "stagger", label: "3-position stagger", offsetHz: -200_000, level: .snr(15),
+                    pulseWidth: 10e-6, pri: .stagger(levels: [800e-6, 1000e-6, 1150e-6])
+                )),
+                .pulsed(PulsedSpec(
+                    id: "jitter", label: "5% jittered PRI, LFM chirp", offsetHz: 200_000, level: .snr(15),
+                    pulseWidth: 40e-6, pri: .jitter(meanPRI: 2e-3, fraction: 0.05), intrapulse: .linearFM(bandwidthHz: 200_000)
+                )),
+                .pulsed(PulsedSpec(
+                    id: "dwell", label: "dwell-and-switch, Barker-13", offsetHz: 600_000, level: .snr(15),
+                    pulseWidth: 13e-6, pri: .dwellSwitch(dwells: [PRIDwell(pri: 500e-6, pulseCount: 64), PRIDwell(pri: 650e-6, pulseCount: 64)]),
+                    intrapulse: .barker13
+                )),
+            ],
+            description: "Synthetic pulsed radars: constant, stagger, jitter and dwell-switch PRIs"
+        )
+    }
+
+    /// HF over-the-horizon radar sweeps at 500 kS/s around 14 MHz: two FMCW
+    /// sawtooth sweeps at 43 and 86 Hz repetition, a slow triangle sweep and
+    /// a broadcast-like AM carrier.
+    public static func overTheHorizon(seed: UInt64 = 1) -> SynthScene {
+        SynthScene(
+            sampleRate: 500_000, centerFrequencyHz: 14_000_000, duration: 1, seed: seed, noisePowerDBFS: -60,
+            emitters: [
+                .sweep(SweepSpec(id: "oth-43", label: "FMCW, 43 Hz, 40 kHz", startOffsetHz: -180_000, stopOffsetHz: -140_000, repetitionHz: 43, level: .snr(10))),
+                .sweep(SweepSpec(id: "oth-86", label: "FMCW, 86 Hz, 80 kHz", startOffsetHz: -60_000, stopOffsetHz: 20_000, repetitionHz: 86, level: .snr(10))),
+                .sweep(SweepSpec(id: "triangle", label: "triangle FMCW, 10 kHz", startOffsetHz: 100_000, stopOffsetHz: 110_000, repetitionHz: 25, shape: .triangle, level: .snr(5))),
+                .am(AMSpec(id: "am", label: "AM broadcast", offsetHz: 200_000, level: .snr(25), modulationIndex: 0.5, modulatingHz: 1_000)),
+            ],
+            description: "Synthetic HF scene: FMCW sweeps like over-the-horizon radars, and AM"
+        )
+    }
+
+    /// LoRa packets at 1 MS/s around 906.875 MHz: SF7 and SF9, 125 kHz.
+    public static func lora(seed: UInt64 = 1) -> SynthScene {
+        SynthScene(
+            sampleRate: 1_000_000, centerFrequencyHz: 906_875_000, duration: 1.5, seed: seed, noisePowerDBFS: -50,
+            emitters: [
+                .lora(LoRaSpec(id: "sf7", label: "LoRa SF7", offsetHz: -200_000, level: .snr(10), spreadingFactor: 7, packetInterval: 0.25, firstPacketTime: 0.05)),
+                .lora(LoRaSpec(id: "sf9", label: "LoRa SF9", offsetHz: 200_000, level: .snr(5), spreadingFactor: 9, syncWord: 0x34, payloadSymbols: 24, packetInterval: 0.5, firstPacketTime: 0.1)),
+            ],
+            description: "Synthetic LoRa packets at SF7 and SF9"
+        )
+    }
+
+    /// Meshtastic packets on LongFast (SF11, 250 kHz, sync word 0x2B,
+    /// 16-symbol preamble) in the US default slot at 906.875 MHz, received
+    /// at 1 MS/s centred 125 kHz below it, with a 1.2 kHz transmitter error.
+    ///
+    /// The frames are complete Meshtastic packets from two synthetic nodes
+    /// (!00005157 and !00007e57), encrypted with the default channel key:
+    /// a node info broadcast heard directly, and a text message relayed
+    /// once. SIGINTMeshTests checks that they decode.
+    public static func mesh(seed: UInt64 = 1) -> SynthScene {
+        SynthScene(
+            sampleRate: 1_000_000, centerFrequencyHz: 906_750_000, duration: 2, seed: seed, noisePowerDBFS: -50,
+            emitters: [
+                .lora(LoRaSpec(
+                    id: "longfast", label: "Meshtastic LongFast", offsetHz: 126_200, level: .snr(0),
+                    bandwidthHz: 250_000, spreadingFactor: 11, preambleSymbols: 16, syncWord: 0x2B,
+                    frames: meshFrames, codingRate: 5, packetInterval: 0.9, firstPacketTime: 0.05
+                )),
+            ],
+            description: "Synthetic Meshtastic packets on LongFast at 906.875 MHz"
+        )
+    }
+
+    /// The two synthetic Meshtastic packets of the mesh preset, as hex.
+    public static let meshFrames = [
+        "ffffffff5751000001005751630800005a7564c3d64bc68244a1f0485ed9250e3d830c315b59e4886b40198a41729cd57e42b4dbe43b8b801c",
+        "ffffffff577e00000100577e6208005776e97cc227fe96d6a128850fe1b66031264d02f7fa52a9472ab97e93a71550e435a29e912878",
+    ]
+
+    /// CW, AM and FM carriers at 250 kS/s around 7.1 MHz, including a keyed CW.
+    public static func comms(seed: UInt64 = 1) -> SynthScene {
+        SynthScene(
+            sampleRate: 250_000, centerFrequencyHz: 7_100_000, duration: 1, seed: seed, noisePowerDBFS: -60,
+            emitters: [
+                .cw(CWSpec(id: "beacon", label: "CW carrier", offsetHz: -80_000, level: .snr(20))),
+                .cw(CWSpec(id: "keyed", label: "keyed CW", offsetHz: -40_000, level: .snr(15), startTime: 0.2, endTime: 0.7)),
+                .am(AMSpec(id: "am", label: "AM", offsetHz: 20_000, level: .snr(20), modulationIndex: 0.8, modulatingHz: 2_000)),
+                .fm(FMSpec(id: "fm", label: "narrowband FM", offsetHz: 70_000, level: .snr(15), deviationHz: 2_500, modulatingHz: 1_000)),
+            ],
+            description: "Synthetic CW, AM and FM carriers"
+        )
+    }
+}

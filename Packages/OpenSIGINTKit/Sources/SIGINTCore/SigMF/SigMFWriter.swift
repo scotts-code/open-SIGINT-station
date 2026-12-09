@@ -1,0 +1,91 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+
+/// Writes a SigMF recording of complex 32-bit float samples (`cf32_le`).
+///
+/// Samples are streamed to the data file as they arrive; the metadata file is
+/// written by `finish()`. Existing files are never overwritten.
+public final class SigMFWriter {
+    public let metadataURL: URL
+    public let dataURL: URL
+    public private(set) var metadata: SigMFMetadata
+    public private(set) var samplesWritten = 0
+    private var handle: FileHandle?
+
+    /// - Parameters:
+    ///   - baseURL: path without extension; `.sigmf-meta` and `.sigmf-data` are added.
+    ///   - recorder: the `core:recorder` value.
+    ///   - extraGlobal: further global fields, for example receiver and antenna profiles.
+    public init(
+        baseURL: URL,
+        sampleRate: Double,
+        centerFrequency: Double?,
+        startDate: Date = Date(),
+        description: String? = nil,
+        hardware: String? = nil,
+        recorder: String = "open-SIGINT-station",
+        extraGlobal: [String: JSONValue] = [:]
+    ) throws {
+        metadataURL = baseURL.appendingPathExtension("sigmf-meta")
+        dataURL = baseURL.appendingPathExtension("sigmf-data")
+        let fileManager = FileManager.default
+        for url in [metadataURL, dataURL] where fileManager.fileExists(atPath: url.path) {
+            throw SigMFError.fileExists(url)
+        }
+
+        var global = extraGlobal
+        global["core:datatype"] = .string(SigMFDatatype.cf32LE.description)
+        global["core:sample_rate"] = .double(sampleRate)
+        global["core:version"] = .string(SigMFMetadata.specVersion)
+        global["core:recorder"] = .string(recorder)
+        if let description { global["core:description"] = .string(description) }
+        if let hardware { global["core:hw"] = .string(hardware) }
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var capture: [String: JSONValue] = [
+            "core:sample_start": 0,
+            "core:datetime": .string(formatter.string(from: startDate)),
+        ]
+        if let centerFrequency { capture["core:frequency"] = .double(centerFrequency) }
+        metadata = SigMFMetadata(global: global, captures: [capture], annotations: [])
+
+        guard fileManager.createFile(atPath: dataURL.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: dataURL.path])
+        }
+        handle = try FileHandle(forWritingTo: dataURL)
+    }
+
+    /// Appends interleaved complex float samples.
+    public func append(_ samples: [Float]) throws {
+        guard let handle else { throw SigMFError.writerFinished }
+        precondition(samples.count % 2 == 0, "samples must be interleaved I/Q pairs")
+        // Apple platforms are little-endian, so the in-memory layout is cf32_le.
+        let data = samples.withUnsafeBufferPointer { Data(buffer: $0) }
+        try handle.write(contentsOf: data)
+        samplesWritten += samples.count / 2
+    }
+
+    /// Adds an annotation covering a span of samples.
+    public func annotate(sampleStart: Int, sampleCount: Int, fields: [String: JSONValue]) {
+        var annotation = fields
+        annotation["core:sample_start"] = .int(Int64(sampleStart))
+        annotation["core:sample_count"] = .int(Int64(sampleCount))
+        metadata.annotations.append(annotation)
+    }
+
+    /// Closes the data file and writes the metadata file.
+    @discardableResult
+    public func finish() throws -> SigMFRecording {
+        guard let handle else { throw SigMFError.writerFinished }
+        try handle.close()
+        self.handle = nil
+        metadata.annotations.sort {
+            ($0["core:sample_start"]?.intValue ?? 0) < ($1["core:sample_start"]?.intValue ?? 0)
+        }
+        try metadata.encoded().write(to: metadataURL, options: .withoutOverwriting)
+        return try SigMFRecording(url: metadataURL)
+    }
+}

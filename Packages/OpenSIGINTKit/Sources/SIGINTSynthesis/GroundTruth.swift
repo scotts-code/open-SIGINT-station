@@ -1,0 +1,195 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+
+/// The exact parameters of everything in a rendered scene: the answer key
+/// that detection and measurement code is tested against.
+public struct GroundTruth: Codable, Sendable, Equatable {
+    public var sampleRate: Double
+    public var centerFrequencyHz: Double
+    public var duration: Double
+    public var sampleCount: Int
+    public var noisePowerDBFS: Double?
+    public var emitters: [EmitterTruth]
+
+    public func emitter(id: String) -> EmitterTruth? {
+        emitters.first { $0.id == id }
+    }
+}
+
+/// Signal families, by shape alone, as in the requirements' detection step.
+public enum SignalFamily: String, Codable, Sendable {
+    case continuous
+    case pulsed
+    case burst
+    case swept
+}
+
+/// The truth for one emitter. Times are in seconds from the start of the
+/// scene; frequencies in hertz; powers in dBFS.
+public struct EmitterTruth: Codable, Sendable, Equatable {
+    public var id: String
+    public var label: String
+    public var kind: EmitterKind
+    public var family: SignalFamily
+    /// Absolute carrier (or centre) frequency: scene centre plus offset.
+    public var carrierHz: Double
+    public var carrierOffsetHz: Double
+    /// Nominal occupied bandwidth: 0 for CW, 2 x modulating frequency for AM,
+    /// Carson's rule 2 (deviation + modulating frequency) for FM, the chirp
+    /// span for swept and LoRa signals, and for pulses the chirp bandwidth or
+    /// otherwise 2 / PW (the null-to-null width of the sinc spectrum).
+    public var bandwidthHz: Double
+    /// Power while on: carrier power for CW/AM/FM, in-pulse power before scan
+    /// modulation for pulsed, in-burst power for LoRa.
+    public var powerDBFS: Double
+    /// `powerDBFS` relative to the total noise power in the full sample band.
+    public var snrDB: Double?
+    /// When the emitter is on.
+    public var startTime: Double
+    public var endTime: Double
+
+    // AM and FM
+    public var modulationIndex: Double?
+    public var deviationHz: Double?
+    public var modulatingHz: Double?
+
+    // Pulsed
+    public var pulseWidth: Double?
+    public var riseTime: Double?
+    public var fallTime: Double?
+    public var intrapulse: IntrapulseModulation?
+    public var priPattern: PRIPattern?
+    public var scan: ScanTruth?
+    /// Every pulse, in time order.
+    public var pulses: [PulseTruth]
+
+    // Swept
+    public var sweep: SweepTruth?
+
+    // LoRa
+    public var lora: LoRaTruth?
+    /// Every burst (LoRa packet), in time order.
+    public var bursts: [BurstTruth]
+
+    init(
+        id: String, label: String, kind: EmitterKind, family: SignalFamily,
+        carrierHz: Double, carrierOffsetHz: Double, bandwidthHz: Double,
+        powerDBFS: Double, snrDB: Double?, startTime: Double, endTime: Double
+    ) {
+        self.id = id
+        self.label = label
+        self.kind = kind
+        self.family = family
+        self.carrierHz = carrierHz
+        self.carrierOffsetHz = carrierOffsetHz
+        self.bandwidthHz = bandwidthHz
+        self.powerDBFS = powerDBFS
+        self.snrDB = snrDB
+        self.startTime = startTime
+        self.endTime = endTime
+        pulses = []
+        bursts = []
+    }
+
+    /// Lowest and highest absolute frequency the emitter occupies.
+    public var frequencyEdges: (lower: Double, upper: Double) {
+        if let sweep {
+            return (min(sweep.startHz, sweep.stopHz), max(sweep.startHz, sweep.stopHz))
+        }
+        return (carrierHz - bandwidthHz / 2, carrierHz + bandwidthHz / 2)
+    }
+}
+
+/// One pulse, as a perfect pulse descriptor word (PDW) would record it.
+public struct PulseTruth: Codable, Sendable, Equatable {
+    /// Index of the pulse within its emitter, from 0.
+    public var index: Int
+    /// Time of arrival: the 50% amplitude point of the leading edge.
+    public var toa: Double
+    /// The same time in (fractional) samples.
+    public var toaSample: Double
+    /// Width between the 50% amplitude points.
+    public var width: Double
+    public var carrierHz: Double
+    /// In-pulse power including scan modulation.
+    public var amplitudeDBFS: Double
+    /// Interval from the previous pulse's TOA; nil for the first pulse.
+    public var priBefore: Double?
+}
+
+/// One burst, such as a LoRa packet.
+public struct BurstTruth: Codable, Sendable, Equatable {
+    public var index: Int
+    public var start: Double
+    public var duration: Double
+    public var startSample: Double
+    /// LoRa payload symbol values, in order.
+    public var payloadSymbols: [Int]
+    /// The LoRa frame this packet carries, as hex, when the payload is coded.
+    public var frameHex: String?
+
+    public init(index: Int, start: Double, duration: Double, startSample: Double, payloadSymbols: [Int], frameHex: String? = nil) {
+        self.index = index
+        self.start = start
+        self.duration = duration
+        self.startSample = startSample
+        self.payloadSymbols = payloadSymbols
+        self.frameHex = frameHex
+    }
+}
+
+/// Scan modulation truth.
+public struct ScanTruth: Codable, Sendable, Equatable {
+    public var kind: ScanKind
+    /// Time between main-beam peaks (circular) or the modulation period (conical).
+    public var period: Double
+    /// Main-beam -3 dB duration (circular scans only).
+    public var illuminationTime: Double?
+    /// Times of each main-beam peak within the scene.
+    public var peakTimes: [Double]
+}
+
+public enum ScanKind: String, Codable, Sendable {
+    case circular
+    case conical
+}
+
+/// Swept-signal truth (FMCW and OTH radars, ionosondes).
+public struct SweepTruth: Codable, Sendable, Equatable {
+    public var startHz: Double
+    public var stopHz: Double
+    public var bandwidthHz: Double
+    /// Slope of the start-to-stop segment, in Hz per second (negative for a
+    /// down-sweep). A triangle sweep returns at the same magnitude.
+    public var rateHzPerSecond: Double
+    /// Sweeps per second (the PRF equivalent).
+    public var repetitionHz: Double
+    public var period: Double
+    public var shape: SweepShape
+    /// Start time of each sweep within the scene.
+    public var sweepStartTimes: [Double]
+}
+
+/// LoRa physical-layer truth.
+public struct LoRaTruth: Codable, Sendable, Equatable {
+    public var spreadingFactor: Int
+    public var bandwidthHz: Double
+    /// 2^SF / bandwidth.
+    public var symbolDuration: Double
+    /// bandwidth / symbol duration, in Hz per second.
+    public var chirpRateHzPerSecond: Double
+    public var preambleSymbols: Int
+    public var syncWord: Int
+    public var payloadSymbolCount: Int
+    /// Duration of the longest packet.
+    public var packetDuration: Double
+    public var packetInterval: Double
+    /// Coding rate denominator (5 to 8), when packets carry coded frames.
+    public var codingRate: Int? = nil
+    /// Whether coded frames carry a CRC.
+    public var crc: Bool? = nil
+    /// Whether coded frames use low data rate optimisation.
+    public var lowDataRateOptimize: Bool? = nil
+}

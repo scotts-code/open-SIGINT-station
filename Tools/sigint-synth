@@ -1,0 +1,12 @@
+#!/bin/sh
+# open-SIGINT-station: synthetic SigMF recordings with exact ground truth.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds and runs the sigint-synth tool from the OpenSIGINTKit package.
+#   Tools/sigint-synth --list-presets
+#   Tools/sigint-synth --preset radar --out Samples/synthetic_radar
+#   Tools/sigint-synth --preset radar --print-scene > my_scene.json
+#   Tools/sigint-synth --scene my_scene.json --out Samples/synthetic_mine
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+exec swift run --quiet --package-path "$root/Packages/OpenSIGINTKit" sigint-synth "$@"

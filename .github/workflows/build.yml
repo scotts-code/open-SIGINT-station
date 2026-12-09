@@ -1,0 +1,73 @@
+# open-SIGINT-station: build and test on macOS for every push and pull request.
+name: Build
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs first on every push and pull request. Nothing else runs if it fails.
+  # Make it a required status check in the branch rules for main.
+  privacy:
+    name: Privacy check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # every commit, so leaks in history are caught too
+
+      - name: Check files and every commit for personal information
+        env:
+          PRIVACY_BLOCKLIST: ${{ secrets.PRIVACY_BLOCKLIST }}
+        run: python3 Tools/privacy_check.py --all --history
+
+  build:
+    needs: privacy
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Test the Swift packages
+        working-directory: Packages/OpenSIGINTKit
+        run: swift test
+
+      - name: Build the macOS app
+        run: |
+          xcodebuild build \
+            -project OpenSIGINTStation.xcodeproj \
+            -scheme OpenSIGINTStation \
+            -destination 'generic/platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build the iOS and iPadOS app (stubbed)
+        run: |
+          xcodebuild build \
+            -project OpenSIGINTStation.xcodeproj \
+            -scheme OpenSIGINTStation \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+  linux:
+    needs: privacy
+    # The DSP core, SigMF, playback and analysis code is portable; testing it
+    # on Linux keeps it that way. The SwiftUI views are compiled out there.
+    runs-on: ubuntu-24.04
+    container: swift:6.1-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the Swift packages
+        working-directory: Packages/OpenSIGINTKit
+        run: swift test

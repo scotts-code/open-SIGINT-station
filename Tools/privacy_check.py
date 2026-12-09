@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+# open-SIGINT-station: personal-information leak check.
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Blocks personal information from entering the repository.
+
+Runs as a git pre-commit and commit-msg hook (see Tools/install-git-hooks.sh)
+and in CI on every push and pull request, where it cannot be skipped.
+
+It fails on:
+  * commit author, committer or co-author emails that are not GitHub noreply
+    addresses (or another no-reply address on the allow list below)
+  * location in data files: latitude, longitude, altitude, grid locator,
+    geolocation and similar fields with a value (including SigMF
+    core:geolocation), coordinate pairs, and GPS track files
+  * personal home-directory paths, Xcode development team IDs and email
+    addresses in any file
+  * MAC addresses (for example Wi-Fi BSSIDs) and Meshtastic node IDs
+    (!xxxxxxxx) in data and documentation files; Meshtastic positions
+    (latitude_i, longitude_i) count as locations
+  * real IQ recordings and captures: only synthetic SigMF samples made by
+    Tools/make_test_signal.py or Tools/sigint-synth may be committed
+  * any term from your private blocklist: your name, callsign, username,
+    street, network names and so on
+
+The private blocklist is never committed. Locally it is the file
+.privacy-blocklist at the repository root (one term per line, # for
+comments). In CI it comes from the PRIVACY_BLOCKLIST repository secret.
+
+Usage:
+  privacy_check.py --staged             check staged files and your git identity
+  privacy_check.py --commit-msg FILE    check a commit message
+  privacy_check.py --all [--history]    check every tracked file [and every commit]
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+# MARK: - Rules
+
+# Emails that are allowed anywhere: GitHub's noreply addresses, other no-reply
+# service addresses, and reserved example domains (RFC 2606, RFC 6761).
+ALLOWED_EMAIL = re.compile(
+    r"""^(
+        ([0-9]+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com
+      | noreply@github\.com
+      | noreply@anthropic\.com
+      | [^@\s]+@(example\.(com|org|net)|[^@\s]+\.(invalid|test|example))
+    )$""",
+    re.X | re.I,
+)
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+# Home directories. Generic names used in documentation and CI are allowed.
+GENERIC_USERS = {"runner", "user", "username", "you", "your-name", "yourname", "me", "example", "shared", "ubuntu", "builder", "vscode"}
+HOME_PATH = re.compile(r"(?:/Users/|/home/|[A-Za-z]:\\\\?Users\\\\?)([A-Za-z0-9._-]+)")
+
+# Location field names, compared after removing any namespace ("core:") and
+# separators, in lower case.
+LOCATION_KEYS = {
+    "geolocation", "location", "latitude", "longitude", "lat", "lon", "lng", "long",
+    "altitude", "alt", "elevation", "coordinates", "coords", "position", "gps",
+    "grid", "gridsquare", "locator", "maidenhead", "qth", "address", "street", "postcode", "zipcode",
+    "latitudei", "longitudei",  # Meshtastic Position (degrees x 1e7)
+}
+LOCATION_ASSIGNMENT = re.compile(
+    r"""(?ix)(?:^|[\s"'{,])
+    (?:[a-z0-9_]+:)?(geolocation|latitude_i|longitude_i|latitudei|longitudei|latitude|longitude|lat|lon|lng|altitude|elevation|coordinates|gps|gridsquare|maidenhead|locator|qth)
+    ["']?\s*[:=]\s*(?!null\b|none\b|""|''|\[\s*\]|\{\s*\}|$)\S"""
+)
+COORDINATE_PAIR = re.compile(r"(?<![\d.])(-?\d{1,2}\.\d{4,})\s*[,;/ ]\s*(-?\d{1,3}\.\d{4,})(?!\d|\.\d)")
+MAC_ADDRESS = re.compile(r"(?<![0-9A-Fa-f:])([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
+ALLOWED_MACS = {"00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"}
+# Meshtastic node IDs as the apps show them. Real ones derive from a radio's
+# MAC address or public key. Synthetic test nodes use !0000xxxx, and
+# !ffffffff is broadcast.
+NODE_ID = re.compile(r"(?<![0-9A-Za-z])!([0-9a-fA-F]{8})(?![0-9A-Za-z])")
+ALLOWED_NODE_ID = re.compile(r"^(0000[0-9a-f]{4}|ffffffff)$")
+DEVELOPMENT_TEAM = re.compile(r'DEVELOPMENT_TEAM(\[[^\]]*\])?"?\s*=\s*"?([A-Z0-9]{10})"?')
+
+# Files that are data or prose, where coordinates and MAC addresses are
+# checked. Source code is excluded because numeric constants look like them.
+DATA_EXTENSIONS = {".json", ".sigmf-meta", ".yaml", ".yml", ".plist", ".md", ".txt", ".csv", ".xml", ".toml", ".ini", ".cfg", ".conf", ".log"}
+# Files that are never allowed.
+FORBIDDEN_EXTENSIONS = {
+    ".iq", ".cf32", ".cs16", ".cs8", ".cu8", ".raw", ".bin", ".dat", ".wav", ".sigmf",
+    ".pcap", ".pcapng", ".cap", ".gpx", ".kml", ".kmz", ".nmea",
+}
+# core:recorder values of the synthetic generators: Tools/make_test_signal.py
+# and Tools/sigint-synth (the SIGINTSynthesis module).
+SYNTHETIC_RECORDERS = {
+    "open-SIGINT-station Tools/make_test_signal.py",
+    "open-SIGINT-station SIGINTSynthesis",
+}
+MAX_FILE_BYTES = 5 * 1024 * 1024
+SKIP_CONTENT = {"LICENSE"}  # the GPL text, unchanged from the FSF
+
+
+class Report:
+    def __init__(self):
+        self.problems = []
+
+    def add(self, where, message):
+        self.problems.append(f"{where}: {message}")
+
+
+# MARK: - Git helpers
+
+def git(*args, input_bytes=None):
+    result = subprocess.run(["git", *args], input=input_bytes, capture_output=True, check=True)
+    return result.stdout
+
+
+def repo_root():
+    return git("rev-parse", "--show-toplevel").decode().strip()
+
+
+def load_blocklist(root):
+    terms = []
+    path = os.path.join(root, ".privacy-blocklist")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            terms += f.read().splitlines()
+    terms += os.environ.get("PRIVACY_BLOCKLIST", "").splitlines()
+    terms = [t.strip() for t in terms if t.strip() and not t.strip().startswith("#")]
+    return [re.compile(r"(?<![A-Za-z0-9])" + re.escape(t) + r"(?![A-Za-z0-9])", re.I) for t in terms]
+
+
+# MARK: - Checks
+
+def check_email(where, email, report, role="email"):
+    if not ALLOWED_EMAIL.match(email):
+        report.add(where, f"{role} {email!r} is not a GitHub noreply address")
+
+
+def check_identity(where, name, email, blocklist, report):
+    check_email(where, email, report, "commit email")
+    for pattern in blocklist:
+        if pattern.search(name) or pattern.search(email):
+            report.add(where, "commit name or email contains a blocklisted term")
+
+
+def check_text(where, text, blocklist, report, data_file):
+    for match in EMAIL.finditer(text):
+        check_email(where, match.group(0), report)
+    for match in HOME_PATH.finditer(text):
+        if match.group(1).lower() not in GENERIC_USERS:
+            report.add(where, f"personal path {match.group(0)!r}")
+    for match in DEVELOPMENT_TEAM.finditer(text):
+        report.add(where, "Xcode DEVELOPMENT_TEAM is set; leave it empty in committed files")
+    for pattern in blocklist:
+        if pattern.search(text):
+            report.add(where, "contains a blocklisted term")
+    if data_file:
+        for match in LOCATION_ASSIGNMENT.finditer(text):
+            report.add(where, f"location field {match.group(1)!r} has a value")
+        for match in COORDINATE_PAIR.finditer(text):
+            lat, lon = float(match.group(1)), float(match.group(2))
+            if abs(lat) <= 90 and abs(lon) <= 180 and (abs(lat) >= 1 or abs(lon) >= 1):
+                report.add(where, f"looks like coordinates: {match.group(0)!r}")
+        for match in MAC_ADDRESS.finditer(text):
+            if match.group(0).lower().replace("-", ":") not in ALLOWED_MACS:
+                report.add(where, f"MAC address {match.group(0)!r}")
+        for match in NODE_ID.finditer(text):
+            if not ALLOWED_NODE_ID.match(match.group(1).lower()):
+                report.add(where, f"Meshtastic node ID {match.group(0)!r} (synthetic nodes use !0000xxxx)")
+
+
+def walk_json(value, path, where, report):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            name = re.sub(r"[^a-z]", "", key.split(":")[-1].lower())
+            if name in LOCATION_KEYS and child not in (None, "", [], {}):
+                report.add(where, f"location field {key!r} at {path or '/'} has a value")
+            walk_json(child, f"{path}/{key}", where, report)
+    elif isinstance(value, list):
+        for i, child in enumerate(value):
+            walk_json(child, f"{path}[{i}]", where, report)
+
+
+def extension(path):
+    name = os.path.basename(path).lower()
+    for ext in (".sigmf-meta", ".sigmf-data"):
+        if name.endswith(ext):
+            return ext
+    return os.path.splitext(name)[1]
+
+
+def check_file(path, data, all_paths, read, blocklist, report):
+    ext = extension(path)
+    if ext in FORBIDDEN_EXTENSIONS:
+        report.add(path, f"{ext} files may contain real signals or locations and are never committed")
+        return
+    if len(data) > MAX_FILE_BYTES and ext != ".sigmf-data":
+        report.add(path, f"file is larger than {MAX_FILE_BYTES // (1024 * 1024)} MB")
+    if ext == ".sigmf-data":
+        meta = path[: -len(".sigmf-data")] + ".sigmf-meta"
+        if meta not in all_paths:
+            report.add(path, "SigMF data without its .sigmf-meta file")
+            return
+        try:
+            recorder = json.loads(read(meta)).get("global", {}).get("core:recorder", "")
+        except (ValueError, AttributeError):
+            recorder = ""
+        if recorder not in SYNTHETIC_RECORDERS:
+            report.add(path, f"only synthetic recordings (core:recorder one of {sorted(SYNTHETIC_RECORDERS)}) may be committed")
+        return
+    if os.path.basename(path) in SKIP_CONTENT:
+        return
+    if b"\0" in data[:8192]:
+        return  # other binary files, such as images
+    text = data.decode("utf-8", errors="replace")
+    check_text(path, text, blocklist, report, ext in DATA_EXTENSIONS)
+    if ext in (".json", ".sigmf-meta"):
+        try:
+            walk_json(json.loads(text), "", path, report)
+        except ValueError:
+            if ext == ".sigmf-meta":
+                report.add(path, "not valid JSON")
+
+
+def check_files(paths, read, blocklist, report):
+    all_paths = set(paths)
+    for path in paths:
+        check_file(path, read(path), all_paths, read, blocklist, report)
+
+
+def check_message(where, message, blocklist, report):
+    for match in re.finditer(r"(?im)^[A-Za-z-]+-by:\s*(.*?)\s*<([^>]+)>", message):
+        check_identity(where, match.group(1), match.group(2), blocklist, report)
+    for match in EMAIL.finditer(message):
+        check_email(where, match.group(0), report)
+    for pattern in blocklist:
+        if pattern.search(message):
+            report.add(where, "commit message contains a blocklisted term")
+
+
+def check_history(blocklist, report):
+    """Checks every commit: identities, messages, and every added line, so a
+    file that was added and later deleted is still caught."""
+    log = git("log", "--all", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x01").decode("utf-8", "replace")
+    for record in log.split("\x01"):
+        record = record.strip("\n")
+        if not record:
+            continue
+        sha, author, author_email, committer, committer_email, message = record.split("\x00", 5)
+        where = f"commit {sha[:10]}"
+        check_identity(where, author, author_email, blocklist, report)
+        check_identity(where, committer, committer_email, blocklist, report)
+        check_message(where, message, blocklist, report)
+        diff = git("show", "--format=", "--unified=0", "--no-color", "--no-ext-diff", sha).decode("utf-8", "replace")
+        current = None
+        for line in diff.splitlines():
+            if line.startswith("+++ "):
+                current = line[6:] if line.startswith("+++ b/") else None
+            elif line.startswith("+") and current and os.path.basename(current) not in SKIP_CONTENT:
+                if extension(current) in FORBIDDEN_EXTENSIONS:
+                    continue  # reported by name below
+                check_text(f"{where} {current}", line[1:], blocklist, report, extension(current) in DATA_EXTENSIONS)
+        for name in git("show", "--format=", "--name-only", "--diff-filter=A", sha).decode().splitlines():
+            if extension(name) in FORBIDDEN_EXTENSIONS:
+                report.add(f"{where} {name}", "forbidden file type was committed (it stays in history)")
+
+
+# MARK: - Entry point
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--staged", action="store_true")
+    mode.add_argument("--commit-msg", metavar="FILE")
+    mode.add_argument("--all", action="store_true")
+    parser.add_argument("--history", action="store_true", help="with --all, also check every commit")
+    args = parser.parse_args()
+
+    root = repo_root()
+    os.chdir(root)
+    blocklist = load_blocklist(root)
+    report = Report()
+
+    if args.staged:
+        for var in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
+            ident = git("var", var).decode().strip()
+            match = re.match(r"(.*) <([^>]*)>", ident)
+            if match:
+                check_identity("your git identity", match.group(1), match.group(2), blocklist, report)
+        paths = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").decode().split("\0")
+        paths = [p for p in paths if p]
+        everything = set(git("ls-files", "-z").decode().split("\0"))
+        read = lambda p: git("show", f":{p}")  # noqa: E731  staged content
+        all_paths = everything | set(paths)
+        for path in paths:
+            check_file(path, read(path), all_paths, read, blocklist, report)
+    elif args.commit_msg:
+        with open(args.commit_msg, encoding="utf-8", errors="replace") as f:
+            message = "\n".join(l for l in f.read().splitlines() if not l.startswith("#"))
+        check_message("commit message", message, blocklist, report)
+    else:
+        paths = [p for p in git("ls-files", "-z").decode().split("\0") if p and os.path.isfile(p)]
+
+        def read(p):
+            with open(p, "rb") as f:
+                return f.read()
+
+        check_files(paths, read, blocklist, report)
+        if args.history:
+            check_history(blocklist, report)
+
+    if report.problems:
+        print("Privacy check FAILED. Personal information must not be committed:\n", file=sys.stderr)
+        for problem in sorted(set(report.problems)):
+            print(f"  - {problem}", file=sys.stderr)
+        print(
+            "\nFix the files above (see CONTRIBUTING.md, 'Privacy'). To set a noreply email:\n"
+            "  git config user.email 12345678+your-username@users.noreply.github.com",
+            file=sys.stderr,
+        )
+        return 1
+    if not blocklist:
+        print("Privacy check passed (no private blocklist found; names are not checked).")
+    else:
+        print(f"Privacy check passed ({len(blocklist)} private terms checked).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

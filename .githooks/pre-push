@@ -1,0 +1,3 @@
+#!/bin/sh
+# open-SIGINT-station: last local check of every commit before anything leaves this Mac.
+exec python3 "$(git rev-parse --show-toplevel)/Tools/privacy_check.py" --all --history

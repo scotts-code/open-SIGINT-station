@@ -1,0 +1,90 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+
+/// Pulse-level results for one emitter.
+public struct PulseTrainReport: Sendable, Codable, Equatable {
+    public var pulseCount: Int
+    public var pulseWidth: Parameter
+    public var riseTime: Parameter
+    /// Median pulse-top power, dBFS.
+    public var amplitude: Parameter
+    /// Linear FM inside each pulse, Hz/s (median over pulses).
+    public var intrapulseChirpRate: Parameter
+    /// Standard deviation of the pulse carrier frequency across pulses, Hz:
+    /// near the measurement noise for a fixed-frequency radar, large for a
+    /// frequency-agile one.
+    public var pulseToPulseFrequencySpread: Parameter
+    public var pri: PRIAnalysis
+    /// How the pulses were grouped into this emitter.
+    public var groupingBasis: String
+
+    public init(pulseCount: Int, pulseWidth: Parameter, riseTime: Parameter, amplitude: Parameter,
+                intrapulseChirpRate: Parameter, pulseToPulseFrequencySpread: Parameter, pri: PRIAnalysis,
+                groupingBasis: String) {
+        self.pulseCount = pulseCount
+        self.pulseWidth = pulseWidth
+        self.riseTime = riseTime
+        self.amplitude = amplitude
+        self.intrapulseChirpRate = intrapulseChirpRate
+        self.pulseToPulseFrequencySpread = pulseToPulseFrequencySpread
+        self.pri = pri
+        self.groupingBasis = groupingBasis
+    }
+}
+
+/// The measurement report for one emission or emitter (requirement A-06):
+/// every parameter with its uncertainty, or the reason it was not measured.
+public struct SignalReport: Sendable, Codable, Equatable, Identifiable {
+    public var id: Int
+    public var family: SignalFamily
+    /// Why the family was chosen, in plain language.
+    public var familyReason: String
+    /// When the emission was seen, seconds from the start of the analysed data.
+    public var firstSeen: Double
+    public var lastSeen: Double
+    /// Carrier or centre frequency, hertz (absolute when the capture's centre
+    /// frequency is known).
+    public var centerFrequency: Parameter
+    public var bandwidth: BandwidthMeasurement?
+    /// Mean power while on, dBFS, and its ratio to the noise in the same
+    /// bandwidth, dB.
+    public var power: Parameter
+    public var snr: Parameter
+    public var pulses: PulseTrainReport?
+    public var sweep: SweepAnalysis?
+    public var scan: ScanAnalysis?
+    /// True when the receiver profile lists a spur at this frequency.
+    public var possibleSpur: Bool
+    public var notes: [String]
+
+    public init(id: Int, family: SignalFamily, familyReason: String, firstSeen: Double, lastSeen: Double,
+                centerFrequency: Parameter, bandwidth: BandwidthMeasurement? = nil, power: Parameter, snr: Parameter,
+                pulses: PulseTrainReport? = nil, sweep: SweepAnalysis? = nil, scan: ScanAnalysis? = nil,
+                possibleSpur: Bool = false, notes: [String] = []) {
+        self.id = id
+        self.family = family
+        self.familyReason = familyReason
+        self.firstSeen = firstSeen
+        self.lastSeen = lastSeen
+        self.centerFrequency = centerFrequency
+        self.bandwidth = bandwidth
+        self.power = power
+        self.snr = snr
+        self.pulses = pulses
+        self.sweep = sweep
+        self.scan = scan
+        self.possibleSpur = possibleSpur
+        self.notes = notes
+    }
+}
+
+public extension Array where Element == SignalReport {
+    /// Pretty-printed JSON for export (requirement A-10).
+    func jsonData() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
+}

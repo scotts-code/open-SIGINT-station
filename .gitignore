@@ -1,0 +1,65 @@
+# macOS
+.DS_Store
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+DerivedData/
+build/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# Proprietary SDR vendor libraries: never commit (see LICENSE-EXCEPTION.md)
+**/sdrplay_api*.h
+**/libsdrplay_api*
+**/sdrplay_api*.dylib
+
+# Privacy (see CONTRIBUTING.md, "Privacy"). Tools/privacy_check.py enforces
+# these rules in the git hooks and in CI; this list just keeps them out of
+# `git add` by accident.
+
+# Your private blocklist of names and other terms: never committed
+.privacy-blocklist
+
+# Your receiver and antenna profiles, workspaces and signal logs: they hold
+# locations, serial numbers and antenna details
+Profiles/
+UserData/
+Workspaces/
+*.profile.json
+*.antenna.json
+*.receiver.json
+*.sqlite
+*.sqlite3
+*.db
+
+# Real recordings and captures. Only synthetic samples made by
+# Tools/make_test_signal.py or Tools/sigint-synth may be committed, with
+# git add -f.
+Recordings/
+*.sigmf
+*.sigmf-data
+*.sigmf-meta
+!Samples/synthetic_*.sigmf-meta
+*.iq
+*.cf32
+*.cs16
+*.cs8
+*.cu8
+*.raw
+*.wav
+*.pcap
+*.pcapng
+*.cap
+*.gpx
+*.kml
+*.kmz
+*.nmea
+
+# Python
+__pycache__/
+*.pyc

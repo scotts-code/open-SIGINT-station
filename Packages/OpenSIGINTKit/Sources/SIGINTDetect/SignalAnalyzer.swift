@@ -1,0 +1,1011 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import SIGINTMeasure
+
+/// The Phase 2 "detect and measure externals" pipeline, from IQ samples to
+/// one measurement report per emitter.
+///
+/// 1. Band: resolve the analysis band and time window (A-01 to A-03); a
+///    manual band is cut out with the channelizer.
+/// 2. Detect: spectrogram, per-bin noise floor and CFAR; each emission is
+///    a time-frequency box (F-06).
+/// 3. Sort by shape: boxes whose ridge moves in a straight line are sweeps;
+///    short boxes across most of the band are impulsive; the rest are
+///    grouped by overlapping frequency into candidates.
+/// 4. Measure: each candidate is cut out with its own channel and its pulses
+///    found in the time domain. Continuous signals get frequency, power,
+///    bandwidth and amplitude-over-time; pulses are grouped into emitters
+///    and get PDW statistics, PRI, scan and bandwidth; sweeps get rate,
+///    extent and repetition.
+/// 5. Classify each emitter by shape with the rule that decided it.
+///
+/// Every value carries a standard uncertainty from the accuracy model and
+/// the data; anything not measured says why.
+public struct SignalAnalyzer: Sendable {
+    /// FFT size for detection; 0 picks one giving about 1 kHz bins, from 256 to 8192.
+    public var fftSize = 0
+    public var detector = EmissionDetector()
+    public var extractor = PulseExtractor()
+    public var grouper = PulseGrouper()
+    public var priAnalyzer = PRIAnalyzer()
+    public var scanAnalyzer = ScanAnalyzer()
+    public var sweepAnalyzer = SweepAnalyzer()
+    public var bandwidthEstimator = BandwidthEstimator()
+    public var classifier = ShapeClassifier()
+    /// Block length for the amplitude-over-time series of continuous signals.
+    public var amplitudeBlockDuration = 1e-3
+    /// Channel width for pulses, as a multiple of 1 / PW. Eight keeps the
+    /// main lobe and three sidelobes each side, so edges are smeared by
+    /// about an eighth of the pulse width at most.
+    public var pulseBandwidthFactor = 8.0
+    /// Systematic uncertainty of a pulse width from edge interpolation, in
+    /// sample periods of the working signal.
+    public var edgeInterpolationBias = 0.15
+    /// Candidate grouping: least smoothed occupancy (cells per bin) for a
+    /// frequency to hold a candidate, and the valley depth, as a fraction
+    /// of the lower neighbouring peak, that separates two candidates.
+    public var minimumOccupancy = 1.5
+    public var valleyFraction = 0.2
+
+    /// A straight sweep found in the spectrogram (frequencies relative to
+    /// the working signal's centre): time span and line.
+    struct SweepLine {
+        var time: ClosedRange<Double>
+        var fit: LineFit
+        func frequency(at t: Double) -> Double { fit.intercept + fit.slope * t }
+    }
+
+    public init() {}
+
+    public struct Output: Sendable {
+        public var reports: [SignalReport]
+        /// Every pulse found, in time order, for PDW export.
+        public var pulses: [PulseDescriptor]
+        public var band: AnalysisBand.Resolved
+        public var spectrogram: Spectrogram?
+        public var emissions: [Emission]
+        public var notes: [String]
+    }
+
+    public func analyze<A: AccuracyModeling>(samples: [Float], sampleRate: Double, centerFrequency: Double?,
+                                             band: AnalysisBand = .auto, usableBandwidth: Double? = nil,
+                                             accuracy: A) -> Result<Output, AnalysisBand.Problem> {
+        let resolved: AnalysisBand.Resolved
+        switch band.resolve(sampleRate: sampleRate, sampleCount: samples.count / 2,
+                            centerFrequency: centerFrequency, usableBandwidth: usableBandwidth) {
+        case let .success(r): resolved = r
+        case let .failure(problem): return .failure(problem)
+        }
+        var notes = resolved.notes
+        let centre = centerFrequency ?? 0
+        if centerFrequency == nil { notes.append("centre frequency unknown: frequencies are offsets from the capture centre") }
+        let startTime = Double(resolved.samples.lowerBound) / sampleRate
+        let slice = Array(samples[(2 * resolved.samples.lowerBound) ..< (2 * resolved.samples.upperBound)])
+        let duration = Double(slice.count / 2) / sampleRate
+
+        // 1. The working signal: the whole capture, or the chosen band.
+        var work = slice
+        var workRate = sampleRate
+        var workOffset = 0.0
+        if resolved.width < 0.98 * sampleRate {
+            guard let channel = Channel(from: slice, sampleRate: sampleRate, offset: resolved.offset, bandwidth: resolved.width) else {
+                return .success(Output(reports: [], pulses: [], band: resolved, spectrogram: nil, emissions: [], notes: notes + ["no samples to analyse"]))
+            }
+            work = channel.samples
+            workRate = channel.sampleRate
+            workOffset = resolved.offset
+        }
+        let context = Context(centre: centre + workOffset, startTime: startTime, duration: duration,
+                              band: resolved.frequencies, bandHalfWidth: resolved.width / 2, sampleRate: workRate)
+
+        // 2. Detect.
+        let n = fftSize > 0 ? fftSize : Self.autoFFTSize(sampleRate: workRate)
+        guard let spectrogram = Spectrogram(samples: work, sampleRate: workRate, fftSize: n, hop: n / 2, startTime: startTime) else {
+            return .success(Output(reports: [], pulses: [], band: resolved, spectrogram: nil, emissions: [],
+                                   notes: notes + ["fewer samples than one \(n)-point frame"]))
+        }
+        let detection = detector.detect(spectrogram)
+        // Keep emissions inside the band (a channel's filter skirts can show
+        // strong signals just outside it).
+        let inBand = detection.emissions.indices.filter { i in
+            let f = detection.emissions[i].frequency
+            return f.upperBound > -context.bandHalfWidth && f.lowerBound < context.bandHalfWidth
+        }
+
+        // 3. Sort boxes by shape into candidates.
+        var sweeps: [Int] = [], impulsive: [Int] = [], narrow: [Int] = []
+        let bandBins = resolved.width / spectrogram.binWidth
+        for i in inBand {
+            let e = detection.emissions[i]
+            if isSweep(e, spectrogram: spectrogram) {
+                sweeps.append(i)
+            } else if Double(e.binSpan) >= 0.5 * bandBins, e.frameSpan <= 2 {
+                impulsive.append(i)
+            } else {
+                narrow.append(i)
+            }
+        }
+
+        var reports: [SignalReport] = []
+        var allPulses: [PulseDescriptor] = []
+        let sweepGroups = groupSweeps(sweeps, emissions: detection.emissions, spectrogram: spectrogram)
+        let sweepLines = sweepGroups.flatMap { group -> [SweepLine] in
+            let pieces = group.flatMap { sweepPieces(detection.emissions[$0], spectrogram: spectrogram).map(\.ridge) }
+            return SweepAnalyzer.joinCollinear(pieces, frequencyResolution: spectrogram.binWidth,
+                                               timeResolution: Double(spectrogram.hop) / spectrogram.sampleRate)
+                .compactMap { r in SweepAnalyzer.robustFit(r, trim: 0).map { SweepLine(time: r.first!.time ... r.last!.time, fit: $0) } }
+        }
+        let accuracyAtWork = accuracy.withSampleRate(workRate)
+
+        // Each candidate is measured in its own channel. A strong short
+        // pulse, or a coded one, spreads over many candidates' channels, so
+        // the same pulse is found more than once; keep the copy measured
+        // nearest the centre of its own channel (the least filtered one).
+        let candidates = groupByFrequency(narrow, emissions: detection.emissions, bins: spectrogram.fftSize)
+        var copies: [PulseCopy] = []
+        var perCandidate: [Int] = []
+        for (index, group) in candidates.enumerated() {
+            let m = measureNarrow(group, detection: detection, spectrogram: spectrogram, work: work,
+                                  context: context, sweepLines: sweepLines, accuracy: accuracy)
+            reports += m.reports
+            copies += m.pulses.map { PulseCopy(pulse: $0, channelCentre: m.channelCentre, channelWidth: m.channelWidth, candidate: index) }
+            perCandidate.append(m.pulses.count)
+        }
+        let kept = dedupe(copies, sampleRate: workRate)
+        // A candidate that kept under a fifth of its pulses (at least ten
+        // found) is part of a stronger emission (a pulse's spectral
+        // sidelobe, split from the main lobe by a null), and the few left
+        // are pulses the stronger channel lost (for example under a sweep
+        // crossing it), measured off-centre: drop them as well.
+        // Counted over all of the candidate's pulses and over its own (in
+        // the middle half of its channel): a wide channel also catches its
+        // neighbours' pulses, which go to them, and that alone is no sign.
+        var survived = [Int](repeating: 0, count: candidates.count)
+        var own = [Int](repeating: 0, count: candidates.count), ownSurvived = own
+        let keptSet = Set(kept)
+        for (i, c) in copies.enumerated() where c.quality(workRate) <= 0.5 {
+            own[c.candidate] += 1
+            if keptSet.contains(i) { ownSurvived[c.candidate] += 1 }
+        }
+        for i in kept { survived[copies[i].candidate] += 1 }
+        for i in kept {
+            let c = copies[i].candidate
+            let fewLeft = perCandidate[c] >= 10 && 5 * survived[c] < perCandidate[c]
+            let fewOwnLeft = own[c] < 10 || 5 * ownSurvived[c] < own[c]
+            if fewLeft, fewOwnLeft { continue }
+            allPulses.append(copies[i].pulse)
+        }
+        // Short pulses spread their energy over many bins of a detection frame
+        // and can stay under the per-cell threshold, so look for them in the
+        // time domain across the whole band as well. The background is
+        // estimated from the signal itself (so carriers count as background),
+        // and only pulses shorter than two frames that no candidate already
+        // measured are kept.
+        if let wide = Channel(from: work, sampleRate: workRate, offset: 0, bandwidth: workRate, decimation: 1) {
+            let found = extractor.extract(from: wide, noisePower: nil, frequencyOffset: context.centre, timeOffset: context.startTime)
+            let known = allPulses.map(\.timeOfArrival).sorted()
+            let short = found.pulses.filter { p in
+                p.pulseWidth < 2 * spectrogram.frameDuration
+                    && !Self.hasTime(near: p.timeOfArrival, within: max(0.25 * p.pulseWidth, 2 / workRate), in: known)
+            }
+            if short.count >= 3 { allPulses += short }
+        }
+
+        // Sort every pulse from every candidate into emitters together, so
+        // the weak pulses at the edge of a scanning beam (often caught by a
+        // narrower candidate) join their emitter.
+        let whole = allPulses.filter { !$0.truncated }
+        let grouped = foldStragglers(grouper.group(whole, accuracy: accuracyAtWork), pulses: whole)
+        let (emitters, imageNotes) = foldImages(grouped, pulses: whole)
+        for (gi, g) in emitters.enumerated() {
+            let members = g.pulses.map { whole[$0] }
+            let rate = Statistics.median(members.compactMap(\.sampleRate))
+            let acc = accuracy.withSampleRate(rate > 0 ? rate : workRate)
+            reports.append(measurePulseGroup(members, basis: g.basis,
+                                             spectrum: pulseSpectrum(members, spectrogram: spectrogram, noise: detection.noise, context: context),
+                                             context: context, accuracy: acc, frameDuration: spectrogram.frameDuration,
+                                             bandBins: bandBins, frequencyResolution: spectrogram.binWidth, notes: imageNotes[gi]))
+        }
+        for group in sweepGroups {
+            reports.append(measureSweep(group, detection: detection, spectrogram: spectrogram, context: context,
+                                        accuracy: accuracyAtWork))
+        }
+        if !impulsive.isEmpty {
+            reports.append(measureImpulsive(impulsive, detection: detection, spectrogram: spectrogram, context: context,
+                                            bandBins: bandBins))
+        }
+
+        reports.sort { ($0.centerFrequency.value?.value ?? 0, $0.firstSeen) < ($1.centerFrequency.value?.value ?? 0, $1.firstSeen) }
+        for i in reports.indices { reports[i].id = i + 1 }
+        allPulses.sort { $0.timeOfArrival < $1.timeOfArrival }
+        return .success(Output(reports: reports, pulses: allPulses, band: resolved, spectrogram: spectrogram,
+                               emissions: detection.emissions, notes: notes))
+    }
+
+    /// About 1 kHz bins, a power of two from 256 to 8192.
+    public static func autoFFTSize(sampleRate: Double) -> Int {
+        var n = 256
+        while n < 8192, sampleRate / Double(n) > 1000 { n *= 2 }
+        return n
+    }
+
+    struct Context {
+        /// Absolute frequency of the working signal's 0 Hz.
+        var centre: Double
+        var startTime: Double
+        var duration: Double
+        var band: ClosedRange<Double>
+        var bandHalfWidth: Double
+        /// Sample rate of the working signal (before any per-candidate channel).
+        var sampleRate: Double
+        var observation: ClosedRange<Double> { startTime ... startTime + duration }
+    }
+
+    // MARK: Shape sorting
+
+    func ridgeFit(_ e: Emission) -> LineFit? {
+        guard e.ridge.count >= 6 else { return nil }
+        return LineFit(x: e.ridge.map(\.time), y: e.ridge.map(\.frequency), weights: e.ridge.map(\.weight))
+    }
+
+    /// The straight pieces of an emission's ridge that qualify as sweeps
+    /// (span of at least `minimumSweepBins` and R² of at least
+    /// `minimumSweepR2`), with their fits. A triangle sweep is one
+    /// component that zig-zags; its legs are the pieces.
+    func sweepPieces(_ e: Emission, spectrogram: Spectrogram) -> [(ridge: [RidgePoint], fit: LineFit)] {
+        guard e.ridge.count >= 6 else { return [] }
+        return SweepAnalyzer.segments(of: e.ridge, jump: sweepAnalyzer.jumpBins * spectrogram.binWidth, minimumPoints: 6)
+            .compactMap { piece -> (ridge: [RidgePoint], fit: LineFit)? in
+                guard piece.count >= 6, let fit = SweepAnalyzer.robustFit(piece, trim: 0) else { return nil }
+                let span = abs(fit.slope) * (piece.last!.time - piece.first!.time)
+                guard span >= classifier.minimumSweepBins * spectrogram.binWidth, fit.rSquared >= classifier.minimumSweepR2 else { return nil }
+                return (piece, fit)
+            }
+    }
+
+    func isSweep(_ e: Emission, spectrogram: Spectrogram) -> Bool {
+        let pieces = sweepPieces(e, spectrogram: spectrogram)
+        // Most of the emission must be sweep, not a carrier with a blip.
+        return !pieces.isEmpty && 2 * pieces.reduce(0) { $0 + $1.ridge.count } >= e.ridge.count
+    }
+
+    /// Groups narrow emissions into candidates by where their cells fall in
+    /// frequency, without letting a chain of weak fragments join emitters
+    /// across the band (a coded pulse's spectrum is wide and sparse).
+    ///
+    /// 1. Occupancy profile: each emission spreads its cell count evenly
+    ///    over its bins; the profile is smoothed over five bins.
+    /// 2. Runs of bins with occupancy of at least `minimumOccupancy` cells.
+    /// 3. Each run is split at a valley lower than `valleyFraction` of the
+    ///    smaller of the peaks either side.
+    /// 4. Each emission joins the run holding its middle bin; an emission in
+    ///    no run (an isolated few cells, a false alarm) is dropped.
+    func groupByFrequency(_ indices: [Int], emissions: [Emission], bins: Int) -> [[Int]] {
+        guard !indices.isEmpty, bins > 0 else { return [] }
+        var profile = [Double](repeating: 0, count: bins)
+        for i in indices {
+            let e = emissions[i]
+            let share = Double(e.cells) / Double(e.binSpan)
+            for k in e.bins where k >= 0 && k < bins { profile[k] += share }
+        }
+        var smooth = [Double](repeating: 0, count: bins)
+        for k in 0 ..< bins {
+            let lo = max(0, k - 2), hi = min(bins - 1, k + 2)
+            smooth[k] = profile[lo ... hi].reduce(0, +) / Double(hi - lo + 1)
+        }
+        // Runs above the floor.
+        var runs: [ClosedRange<Int>] = []
+        var start: Int?
+        for k in 0 ... bins {
+            let on = k < bins && smooth[k] >= minimumOccupancy
+            if on, start == nil { start = k }
+            if !on, let s0 = start {
+                runs.append(s0 ... k - 1)
+                start = nil
+            }
+        }
+        // Split each run at deep valleys.
+        var pieces: [ClosedRange<Int>] = []
+        for run in runs { pieces += Statistics.splitAtValleys(run, profile: smooth, fraction: valleyFraction) }
+        var groups = [[Int]](repeating: [], count: pieces.count)
+        for i in indices {
+            let mid = (emissions[i].bins.lowerBound + emissions[i].bins.upperBound) / 2
+            if let g = pieces.firstIndex(where: { $0.contains(mid) }) { groups[g].append(i) }
+        }
+        return groups.filter { !$0.isEmpty }
+    }
+
+    /// Sweeps with a rate within 25% (either direction: a triangle
+    /// alternates) belong to one emitter when their frequency ranges
+    /// overlap, or when one continues the other's line after a short gap
+    /// (a sweep cut in two by a carrier it crosses).
+    func groupSweeps(_ indices: [Int], emissions: [Emission], spectrogram: Spectrogram) -> [[Int]] {
+        struct Group {
+            var rate: Double
+            var range: ClosedRange<Double>
+            var lines: [(fit: LineFit, time: ClosedRange<Double>)]
+            var members: [Int]
+        }
+        let hop = Double(spectrogram.hop) / spectrogram.sampleRate
+        var groups: [Group] = []
+        for i in indices.sorted(by: { emissions[$0].time.lowerBound < emissions[$1].time.lowerBound }) {
+            let pieces = sweepPieces(emissions[i], spectrogram: spectrogram)
+            guard let best = pieces.max(by: { $0.ridge.count < $1.ridge.count }) else { continue }
+            let range = emissions[i].frequency
+            let first = best.ridge.first!
+            let lines = pieces.map { ($0.fit, $0.ridge.first!.time ... $0.ridge.last!.time) }
+            if let g = groups.firstIndex(where: { g in
+                guard abs(abs(best.fit.slope) - abs(g.rate)) <= 0.25 * abs(g.rate) else { return false }
+                if g.range.overlaps(range) { return true }
+                return g.lines.contains { line in
+                    let gap = first.time - line.time.upperBound
+                    let predicted = line.fit.intercept + line.fit.slope * first.time
+                    return gap > 0 && gap <= max(8 * hop, 0.25 * (line.time.upperBound - line.time.lowerBound))
+                        && abs(predicted - first.frequency) <= 3 * spectrogram.binWidth + abs(line.fit.slope) * hop
+                }
+            }) {
+                groups[g].members.append(i)
+                groups[g].lines += lines
+                groups[g].range = min(groups[g].range.lowerBound, range.lowerBound) ... max(groups[g].range.upperBound, range.upperBound)
+            } else {
+                groups.append(Group(rate: best.fit.slope, range: range, lines: lines, members: [i]))
+            }
+        }
+        return groups.map(\.members)
+    }
+
+    // MARK: Narrow candidates: continuous, pulsed, burst
+
+    func measureNarrow<A: AccuracyModeling>(_ group: [Int], detection: EmissionDetector.Result, spectrogram s: Spectrogram,
+                                            work: [Float], context: Context,
+                                            sweepLines: [SweepLine], accuracy: A) -> NarrowResult {
+        let emissions = group.map { detection.emissions[$0] }
+        let binLo = emissions.map(\.bins.lowerBound).min()!
+        let binHi = emissions.map(\.bins.upperBound).max()!
+        let fLo = s.frequency(ofBin: Double(binLo) - 0.5), fHi = s.frequency(ofBin: Double(binHi) + 0.5)
+        var channelOffset = 0.5 * (fLo + fHi)
+        let noiseBins = max(0, binLo - 3) ... min(s.fftSize - 1, binHi + 3)
+        let density = Statistics.mean(noiseBins.map { s.noiseDensity(fromBinPower: detection.noise[$0]) })
+
+        // Channel width. Start from the detected box plus a margin for edges
+        // and sidelobes below the threshold. A pulse needs more: a channel of
+        // width B smears its edges over about 1/B, so the box (which only
+        // shows the part of the spectrum above threshold) is too narrow for
+        // short pulses. Widen to `pulseBandwidthFactor` / PW and measure
+        // again until the width settles (the measured PW shrinks towards the
+        // true one as the channel opens up).
+        var channelWidth = min(s.sampleRate, (fHi - fLo) + 6 * s.binWidth)
+        var channel: Channel?
+        var found = PulseExtractor.Result(pulses: [], overflow: 0, noisePower: 0)
+        // Then centre the channel on the signal: noise in a channel is
+        // centred on the channel, and pulls frequency estimates of an
+        // off-centre signal towards it. A chirped pulse also needs its
+        // sweep (chirp rate times width) on top of 8 / PW.
+        for _ in 0 ..< 6 {
+            // Keep the channel inside the working band: past its edge the
+            // channelizer would fold in signals from the other side.
+            channelWidth = min(channelWidth, max(2 * s.binWidth, 2 * (0.5 * s.sampleRate - abs(channelOffset))))
+            let decimation = max(1, Int(s.sampleRate / (2.5 * channelWidth)))
+            guard let ch = Channel(from: work, sampleRate: s.sampleRate, offset: channelOffset, bandwidth: channelWidth,
+                                   decimation: decimation) else { return NarrowResult() }
+            channel = ch
+            found = extractor.extract(from: ch, noisePower: density * ch.noiseBandwidth,
+                                      frequencyOffset: context.centre + channelOffset, timeOffset: context.startTime)
+            // This candidate's own pulses (near the channel centre), not
+            // others' pulses leaking in at the channel's edges.
+            let own = found.pulses.filter { !$0.truncated && abs(Self.wrapped($0.frequency - context.centre - channelOffset, context.sampleRate)) <= 0.25 * channelWidth }
+            let mine = own.isEmpty ? found.pulses.filter { !$0.truncated } : own
+            guard !mine.isEmpty else { break }
+            let medianWidth = Statistics.median(mine.map(\.pulseWidth))
+            let shift = Self.wrapped(Statistics.median(mine.map(\.frequency)) - context.centre - channelOffset, context.sampleRate)
+            let recentre = abs(shift) > 0.02 * channelWidth
+            if recentre { channelOffset += shift }
+            // Continuous signals keep the box width.
+            if medianWidth >= 0.5 * context.duration {
+                if recentre { continue }
+                break
+            }
+            // Only a consistent chirp counts (pulse to pulse within 30%);
+            // the chirp estimate of a short or weak pulse is noise.
+            let chirps = mine.map(\.chirpRate)
+            let chirp = Statistics.median(chirps)
+            let consistent = mine.count >= 3 && Statistics.standardDeviation(chirps) <= 0.3 * abs(chirp)
+            let sweep = consistent && abs(chirp) * medianWidth * medianWidth > 1 ? abs(chirp) * medianWidth : 0
+            let wanted = min(s.sampleRate, pulseBandwidthFactor / medianWidth + 2 * sweep)
+            if wanted > 1.2 * channelWidth {
+                channelWidth = wanted
+            } else if !recentre {
+                break
+            }
+        }
+        guard let channel else { return NarrowResult() }
+        // Drop "pulses" that are a sweep passing through the channel: the
+        // sweep is in the channel at the time, and either the "pulse" lasts
+        // at least a quarter of the time the sweep takes to cross the
+        // channel (a real pulse caught during the crossing is far shorter),
+        // or its frequency is where the sweep is at that moment (a piece of
+        // the crossing, at the channel's edge).
+        found.pulses.removeAll { p in
+            let mid = p.timeOfArrival + p.pulseWidth / 2
+            return sweepLines.contains { line in
+                let rate = abs(line.fit.slope)
+                guard rate > 0 else { return false }
+                let margin = 2 * s.binWidth + 2 * s.frameDuration * rate
+                // A sweep's line holds a little past the ends of its ridge
+                // (a channel can hide the crossing from the spectrogram).
+                let reach = max(s.frameDuration, channelWidth / rate)
+                guard line.time.lowerBound - reach <= mid, mid <= line.time.upperBound + reach else { return false }
+                let inChannel = abs(line.frequency(at: mid) - channelOffset) <= channelWidth / 2 + margin
+                let long = inChannel && p.pulseWidth >= 0.25 * channelWidth / rate
+                // (a piece of a crossing is no longer than the crossing)
+                let onLine = p.pulseWidth <= 2 * channelWidth / rate
+                    && abs(line.frequency(at: mid) - (p.frequency - context.centre)) <= margin + rate * p.pulseWidth
+                return long || onLine
+            }
+        }
+
+        let acc = accuracy.withSampleRate(channel.sampleRate)
+        let channelNoise = density * channel.noiseBandwidth
+        let occupancy = min(1, found.pulses.reduce(0) { $0 + $1.pulseWidth } / context.duration)
+        let frames = Set(emissions.flatMap { Array($0.frames) }).sorted()
+        let spectrum = averagedSpectrum(s, noise: detection.noise, frames: frames, bins: binLo ... binHi, margin: max(3, binHi - binLo + 1), context: context)
+        var notes: [String] = []
+        if found.overflow > 0 { notes.append("\(found.overflow) pulses beyond the PDW buffer were not measured") }
+
+        // Continuous: one long transmission.
+        if occupancy >= classifier.continuousOccupancy || found.pulses.isEmpty && frames.count >= s.frames * 9 / 10 {
+            let fine = channelSpectrum(channel, noiseDensity: density, centre: context.centre + channelOffset) ?? spectrum
+            let report = measureContinuous(channel: channel, channelNoise: channelNoise, offset: context.centre + channelOffset,
+                                           spectrum: fine, context: context, occupancy: occupancy, accuracy: acc,
+                                           frameDuration: s.frameDuration, notes: notes)
+            return NarrowResult(reports: [report])
+        }
+        // How far each pulse sits from the channel centre, as a fraction of
+        // the half-width (0 at the centre, 1 at the edge, more beyond it).
+        let centreHz = context.centre + channelOffset
+
+        // Pulses and bursts: measured together with every other candidate's
+        // pulses once all candidates are done.
+        guard found.pulses.contains(where: { !$0.truncated }) else {
+            let report = SignalReport(id: 0, family: .unknown, familyReason: "seen in the spectrogram but no pulse rose 13 dB above the channel noise",
+                                      firstSeen: emissions.map(\.time.lowerBound).min()!, lastSeen: emissions.map(\.time.upperBound).max()!,
+                                      centerFrequency: centroidParameter(spectrum, accuracy: acc),
+                                      bandwidth: bandwidthEstimator.measure(spectrum, accuracy: acc),
+                                      power: .notMeasured(reason: "no pulse measured"), snr: .notMeasured(reason: "no pulse measured"),
+                                      notes: notes)
+            return NarrowResult(reports: [report], pulses: found.pulses, channelCentre: centreHz, channelWidth: channelWidth)
+        }
+        return NarrowResult(pulses: found.pulses, channelCentre: centreHz, channelWidth: channelWidth)
+    }
+
+    struct NarrowResult {
+        var reports: [SignalReport] = []
+        var pulses: [PulseDescriptor] = []
+        /// The channel the pulses were measured in (absolute frequency).
+        var channelCentre = 0.0
+        var channelWidth = 0.0
+    }
+
+    /// One pulse as found in one candidate's channel.
+    struct PulseCopy {
+        var pulse: PulseDescriptor
+        var channelCentre: Double
+        var channelWidth: Double
+        var candidate: Int
+        /// Distance from the channel centre in half-widths (0 best).
+        func quality(_ rate: Double) -> Double {
+            abs(SignalAnalyzer.wrapped(pulse.frequency - channelCentre, rate)) / max(0.5 * channelWidth, 1e-9)
+        }
+    }
+
+    /// `x` wrapped into [-rate/2, rate/2): a frequency difference in a
+    /// sampled band, where the edges meet.
+    static func wrapped(_ x: Double, _ rate: Double) -> Double {
+        guard rate > 0 else { return x }
+        let y = (x + rate / 2).truncatingRemainder(dividingBy: rate)
+        return (y < 0 ? y + rate : y) - rate / 2
+    }
+
+    /// Indices of the copies to keep. Copies nearest their channel centre
+    /// go first. A copy is dropped when it overlaps a kept pulse in time
+    /// by at least half of the shorter of the two (a coded pulse seen far
+    /// from its carrier breaks into pieces, each inside the whole pulse),
+    /// or starts within 2 µs of it, and the kept pulse's frequency is
+    /// within this copy's channel widened by the main lobe half-width
+    /// (2 / PW), measured around the band (its edges meet).
+    func dedupe(_ copies: [PulseCopy], sampleRate: Double) -> [Int] {
+        let quality = copies.map { $0.quality(sampleRate) }
+        let order = copies.indices.sorted { quality[$0] < quality[$1] }
+        var keptTimes: [(time: Double, index: Int)] = []
+        var longest = 0.0
+        var kept: [Int] = []
+        for i in order {
+            let p = copies[i].pulse
+            let start = p.timeOfArrival, end = p.timeOfArrival + p.pulseWidth
+            // Kept pulses that could overlap: from the longest kept width
+            // before this one starts to when it ends.
+            var lo = 0, hi = keptTimes.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if keptTimes[mid].time < start - longest - 2e-6 { lo = mid + 1 } else { hi = mid }
+            }
+            var duplicate = false
+            var j = lo
+            while j < keptTimes.count, keptTimes[j].time <= end + 2e-6 {
+                let q = copies[keptTimes[j].index].pulse
+                let overlap = min(end, q.timeOfArrival + q.pulseWidth) - max(start, q.timeOfArrival)
+                let together = overlap >= 0.5 * min(p.pulseWidth, q.pulseWidth) || abs(q.timeOfArrival - start) <= 2e-6
+                if together {
+                    let reach = 0.5 * copies[i].channelWidth + 2 / max(min(p.pulseWidth, q.pulseWidth), 1e-9)
+                    if abs(Self.wrapped(q.frequency - copies[i].channelCentre, sampleRate)) <= reach {
+                        duplicate = true
+                        break
+                    }
+                }
+                j += 1
+            }
+            if duplicate { continue }
+            var at = lo
+            while at < keptTimes.count, keptTimes[at].time < start { at += 1 }
+            keptTimes.insert((start, i), at: at)
+            longest = max(longest, p.pulseWidth)
+            kept.append(i)
+        }
+        return kept.sorted()
+    }
+
+    func measureContinuous<A: AccuracyModeling>(channel: Channel, channelNoise: Double, offset: Double, spectrum: PowerSpectrum,
+                                                context: Context, occupancy: Double, accuracy: A, frameDuration: Double,
+                                                notes: [String]) -> SignalReport {
+        var sum = 0.0
+        for k in 0 ..< channel.count {
+            let i = Double(channel.samples[2 * k]), q = Double(channel.samples[2 * k + 1])
+            sum += i * i + q * q
+        }
+        let total = sum / Double(max(channel.count, 1))
+        let signal = max(total - channelNoise, 1e-30)
+        let snrDB = 10 * log10(signal / max(channelNoise, 1e-30))
+        let (f, spread) = channel.meanFrequency(segments: 16)
+        let frequency = offset + f
+        let typeA = spread / 4  // 16 segments: standard error = s / sqrt(16)
+        let ref = accuracy.referenceUncertainty(atHz: frequency)
+        let model = accuracy.frequency(atHz: frequency, snrDB: snrDB, samples: channel.count).standard ?? 0
+        let fu = max(model, quadratureSum(typeA, ref))
+        let power = accuracy.amplitude(snrDB: snrDB, samples: channel.count).standard ?? 0
+
+        // Amplitude over time in blocks, for scan analysis.
+        let block = max(1, Int(amplitudeBlockDuration * channel.sampleRate))
+        var times: [Double] = [], amps: [Double] = [], blockPowers: [Double] = []
+        var i = 0
+        while i + block <= channel.count {
+            var acc = 0.0
+            for k in i ..< i + block {
+                let re = Double(channel.samples[2 * k]), im = Double(channel.samples[2 * k + 1])
+                acc += re * re + im * im
+            }
+            times.append(context.startTime + (Double(i) + Double(block) / 2) / channel.sampleRate)
+            amps.append(10 * log10(max(acc / Double(block) - channelNoise, 1e-30)))
+            blockPowers.append(acc / Double(block))
+            i += block
+        }
+        // Blocks with extra power far beyond the rest (another signal
+        // crossing the channel: interference only ever adds power) are left
+        // out: above the median by more than 5 robust standard deviations
+        // (1.4826 times the median absolute deviation). Only if 90% remain.
+        var notes = notes
+        var used = blockPowers
+        var meanPower = signal
+        if blockPowers.count >= 10 {
+            let med = Statistics.median(blockPowers)
+            let mad = 1.4826 * Statistics.median(blockPowers.map { abs($0 - med) })
+            let kept = blockPowers.filter { $0 <= med + 5 * mad }
+            if mad > 0, kept.count < blockPowers.count, 10 * kept.count >= 9 * blockPowers.count {
+                used = kept
+                meanPower = max(Statistics.mean(kept) - channelNoise, 1e-30)
+                notes.append("\(blockPowers.count - kept.count) of \(blockPowers.count) blocks with extra power (another signal crossing the channel) are left out of the power")
+            }
+        }
+        // Type A: scatter of the block powers (fading, modulation), as a
+        // standard error in dB.
+        let typeAPower = used.count >= 2 ? 10 / log(10) * Statistics.standardError(used) / meanPower : 0
+        let powerU = max(power, typeAPower)
+        let blockNoise = accuracy.amplitude(snrDB: snrDB, samples: block).standard ?? 0.1
+        let scan = scanAnalyzer.analyze(times: times, amplitudesDB: amps, observation: context.observation,
+                                        amplitudeNoiseDB: blockNoise, accuracy: accuracy)
+        let features = ShapeFeatures(occupancy: occupancy, pulseCount: 1, medianPulseWidth: context.duration, priPattern: nil,
+                                     sweepSpan: 0, sweepFitR2: 0, bandFraction: 0, frequencyResolution: spectrum.binWidth,
+                                     frameDuration: frameDuration)
+        let (family, reason) = classifier.classify(features)
+        return SignalReport(
+            id: 0, family: family, familyReason: reason, firstSeen: context.startTime, lastSeen: context.startTime + context.duration,
+            centerFrequency: .measured(MeasuredValue(frequency, uncertainty: fu, unit: .hertz)),
+            bandwidth: bandwidthEstimator.measure(spectrum, accuracy: accuracy),
+            power: .measured(MeasuredValue(10 * log10(meanPower), uncertainty: powerU, unit: .dBFS)),
+            snr: .measured(MeasuredValue(snrDB, uncertainty: powerU, unit: .decibels)),
+            scan: scan, possibleSpur: accuracy.isPossibleSpur(atHz: frequency), notes: notes
+        )
+    }
+
+    func measurePulseGroup<A: AccuracyModeling>(_ pulses: [PulseDescriptor], basis: String, spectrum: PowerSpectrum, context: Context,
+                                                accuracy: A, frameDuration: Double, bandBins: Double, frequencyResolution: Double,
+                                                notes: [String]) -> SignalReport {
+        let n = Double(pulses.count)
+        let snr = Statistics.median(pulses.map(\.snrDB))
+        let rises = pulses.compactMap(\.riseTime)
+        let rise: Double? = rises.isEmpty ? nil : Statistics.median(rises)
+
+        // Pulse width: mean, uncertainty from the larger of theory and scatter.
+        // Widths outside Tukey's fences (1.5 interquartile ranges, at least
+        // two samples, beyond the quartiles) are pulses broken or joined by
+        // a collision, not the emitter's width; left out if 80% remain.
+        var notes = notes
+        let allWidths = pulses.map(\.pulseWidth)
+        var widths = allWidths
+        if allWidths.count >= 8 {
+            let sorted = allWidths.sorted()
+            let q1 = sorted[sorted.count / 4], q3 = sorted[(3 * sorted.count) / 4]
+            let fence = max(1.5 * (q3 - q1), 2 / accuracy.sampleRate)
+            let inside = allWidths.filter { $0 >= q1 - fence && $0 <= q3 + fence }
+            if inside.count < allWidths.count, 5 * inside.count >= 4 * allWidths.count {
+                widths = inside
+                notes.append("\(allWidths.count - inside.count) pulses with outlying widths (broken or joined by collisions) are left out of the pulse width")
+            }
+        }
+        let meanWidth = Statistics.mean(widths)
+        let pw: Parameter
+        switch accuracy.pulseWidth(meanWidth, snrDB: snr, riseTime: rise) {
+        case let .notMeasurable(reason): pw = .notMeasured(reason: reason)
+        case let .measurable(u, _):
+            // The edge noise averages down over the pulses; the bias of
+            // interpolating a 50% crossing between samples of a filtered
+            // edge does not. 0.15 sample is the largest such bias seen
+            // against the synthetic truth (GeneratorScoringTests), in samples
+            // of the working signal (a narrower channel's smoother edges
+            // interpolate no worse).
+            let interpolation = edgeInterpolationBias / context.sampleRate
+            pw = .measured(MeasuredValue(meanWidth, uncertainty: quadratureSum(max(u / n.squareRoot(), Statistics.standardError(widths)), interpolation),
+                                         unit: .seconds))
+        }
+        let riseParameter: Parameter
+        if let rise {
+            switch accuracy.riseTime(rise, snrDB: snr) {
+            case let .notMeasurable(reason): riseParameter = .notMeasured(reason: reason)
+            case let .measurable(u, _):
+                riseParameter = .measured(MeasuredValue(rise, uncertainty: max(u / Double(rises.count).squareRoot(), Statistics.standardError(rises)), unit: .seconds))
+            }
+        } else {
+            riseParameter = .notMeasured(reason: snr < 23 ? String(format: "rise time needs 23 dB SNR, have %.1f dB", snr) : "edges faster than a sample")
+        }
+
+        // Carrier frequency and pulse-to-pulse spread.
+        let freqs = pulses.map(\.frequency)
+        let meanFreq = Statistics.mean(freqs)
+        let perPulse = accuracy.frequency(atHz: meanFreq, snrDB: snr, samples: max(2, Int(meanWidth * accuracy.sampleRate))).standard ?? 0
+        let ref = accuracy.referenceUncertainty(atHz: meanFreq)
+        // Type A within each pulse: the scatter of its segment frequencies
+        // about their line (up to 16 segments of at least 8 samples), as a
+        // standard error. It catches what the model misses, such as a long
+        // pulse whose noise is not white.
+        let segments = min(16, Int(meanWidth * accuracy.sampleRate) / 8)
+        let withinPulse = segments >= 3 ? Statistics.median(pulses.map(\.frequencyResidual)) / Double(segments).squareRoot() : 0
+        let noisePart = max(max(perPulse, withinPulse) / n.squareRoot(), Statistics.standardError(freqs))
+        let fu = quadratureSum(noisePart, ref)
+        let spread = Statistics.standardDeviation(freqs)
+
+        // Amplitude.
+        let amps = pulses.map(\.amplitudeDBFS)
+        let ampU = accuracy.amplitude(snrDB: snr, samples: max(1, Int(meanWidth * accuracy.sampleRate))).standard ?? 0
+        let amplitude = MeasuredValue(Statistics.median(amps), uncertainty: max(ampU / n.squareRoot(), Statistics.standardError(amps)), unit: .dBFS)
+
+        // Intrapulse FM.
+        let chirps = pulses.map(\.chirpRate)
+        let chirp = Statistics.median(chirps)
+        let chirpU = max(Statistics.standardError(chirps), 1e-9)
+
+        // PRI and duty cycle.
+        let toaSigmas = pulses.map { p in
+            accuracy.timeOfArrival(snrDB: p.snrDB, riseTime: p.riseTime).standard ?? 1 / accuracy.sampleRate
+        }
+        var pri = priAnalyzer.analyze(toas: pulses.map(\.timeOfArrival), toaUncertainties: toaSigmas, snrDB: snr,
+                                      riseTime: rise, accuracy: accuracy)
+        if let p = pri.meanPRI.value, case let .measured(w) = pw {
+            let d = w.value / p.value
+            pri.dutyCycle = .measured(MeasuredValue(100 * d, uncertainty: 100 * d * quadratureSum(w.standardUncertainty / w.value, p.standardUncertainty / p.value), unit: .percent))
+        }
+
+        // Scan from pulse amplitudes.
+        let scan = scanAnalyzer.analyze(times: pulses.map(\.timeOfArrival), amplitudesDB: amps, observation: context.observation,
+                                        amplitudeNoiseDB: ampU, accuracy: accuracy)
+
+        let first = pulses.map(\.timeOfArrival).min()!
+        let last = pulses.map { $0.timeOfArrival + $0.pulseWidth }.max()!
+        let active = max(last - first, meanWidth)
+        // Duty cycle while active: PW / PRI for a pulse train, otherwise the
+        // time on over the whole analysis.
+        _ = active
+        let occupancy = pri.meanPRI.value.map { meanWidth / $0.value } ?? min(1, widths.reduce(0, +) / context.duration)
+        let bandwidth = bandwidthEstimator.measure(spectrum, accuracy: accuracy)
+        // Spectral width for the impulsive test: the -3 dB bandwidth, or
+        // 1 / PW (about a pulse's -4 dB width) when that was not measured.
+        let spectralWidth = bandwidth.minus3dB.value?.value ?? 1 / max(meanWidth, 1e-12)
+        let features = ShapeFeatures(occupancy: occupancy, pulseCount: pulses.count, medianPulseWidth: Statistics.median(widths),
+                                     priPattern: pulses.count >= 3 ? pri.pattern : nil, sweepSpan: 0, sweepFitR2: 0,
+                                     bandFraction: spectralWidth / (bandBins * frequencyResolution),
+                                     frequencyResolution: frequencyResolution, frameDuration: frameDuration)
+        let (family, reason) = classifier.classify(features)
+        var report = SignalReport(
+            id: 0, family: family, familyReason: reason, firstSeen: first, lastSeen: last,
+            centerFrequency: .measured(MeasuredValue(meanFreq, uncertainty: fu, unit: .hertz)),
+            bandwidth: bandwidth,
+            power: .measured(amplitude),
+            snr: .measured(MeasuredValue(snr, uncertainty: ampU, unit: .decibels)),
+            pulses: PulseTrainReport(
+                pulseCount: pulses.count, pulseWidth: pw, riseTime: riseParameter, amplitude: .measured(amplitude),
+                intrapulseChirpRate: .measured(MeasuredValue(chirp, uncertainty: chirpU, unit: .hertzPerSecond)),
+                pulseToPulseFrequencySpread: .measured(MeasuredValue(spread, uncertainty: spread / (2 * max(n - 1, 1)).squareRoot(), unit: .hertz)),
+                pri: pri, groupingBasis: basis
+            ),
+            scan: scan, possibleSpur: accuracy.isPossibleSpur(atHz: meanFreq), notes: notes
+        )
+        if family == .burst { report.notes.append("burst lengths are the measured pulse widths") }
+        return report
+    }
+
+    // MARK: Sweeps and impulses
+
+    func measureSweep<A: AccuracyModeling>(_ group: [Int], detection: EmissionDetector.Result, spectrogram s: Spectrogram,
+                                           context: Context, accuracy: A) -> SignalReport {
+        let emissions = group.map { detection.emissions[$0] }
+        let ridges = emissions.flatMap { sweepPieces($0, spectrogram: s) }.map { piece in
+            piece.ridge.map { RidgePoint(time: $0.time, frequency: context.centre + $0.frequency, weight: $0.weight) }
+        }
+        let sweep = sweepAnalyzer.analyze(ridges: ridges, band: context.band, observation: context.observation,
+                                          frequencyResolution: s.binWidth, timeResolution: Double(s.hop) / s.sampleRate,
+                                          accuracy: accuracy)
+        var centre: Parameter = .notMeasured(reason: "no sweep extent")
+        var notes: [String] = []
+        if let lo = sweep.start.value, let hi = sweep.stop.value {
+            centre = .measured(MeasuredValue(0.5 * (lo.value + hi.value), uncertainty: 0.5 * quadratureSum(lo.standardUncertainty, hi.standardUncertainty),
+                                             unit: .hertz))
+            if lo.bound != .estimate || hi.bound != .estimate {
+                notes.append("the sweep runs past the analysis band, so its centre is the centre of the part seen")
+            }
+        }
+        let weights = ridges.flatMap { $0.map(\.weight) }
+        let noise = Statistics.median(emissions.flatMap { e in e.bins.map { detection.noise[$0] } })
+        let peak = Statistics.median(weights)
+        let snrDB = 10 * log10(max(peak, 1e-30) / max(noise, 1e-30))
+        let fit = emissions.flatMap { sweepPieces($0, spectrogram: s) }.map(\.fit.rSquared)
+        let features = ShapeFeatures(occupancy: 0, pulseCount: emissions.count, medianPulseWidth: 0, priPattern: nil,
+                                     sweepSpan: sweep.span.value?.value ?? 0, sweepFitR2: Statistics.median(fit),
+                                     bandFraction: 0, frequencyResolution: s.binWidth, frameDuration: s.frameDuration)
+        let (family, reason) = classifier.classify(features)
+        notes.append("power and SNR are per resolution bin along the ridge; a fast sweep spreads over several bins and reads low")
+        return SignalReport(
+            id: 0, family: family, familyReason: reason,
+            firstSeen: emissions.map(\.time.lowerBound).min()!, lastSeen: emissions.map(\.time.upperBound).max()!,
+            centerFrequency: centre, bandwidth: nil,
+            power: .measured(MeasuredValue(10 * log10(max(peak, 1e-30)), uncertainty: 1, unit: .dBFS)),
+            snr: .measured(MeasuredValue(snrDB, uncertainty: 1, unit: .decibels)),
+            sweep: sweep, possibleSpur: false, notes: notes
+        )
+    }
+
+    func measureImpulsive(_ group: [Int], detection: EmissionDetector.Result, spectrogram s: Spectrogram, context: Context,
+                          bandBins: Double) -> SignalReport {
+        let emissions = group.map { detection.emissions[$0] }
+        let lengths = emissions.map { Double($0.frameSpan * s.hop) / s.sampleRate }
+        let features = ShapeFeatures(occupancy: lengths.reduce(0, +) / context.duration, pulseCount: emissions.count,
+                                     medianPulseWidth: Statistics.median(lengths), priPattern: nil, sweepSpan: 0, sweepFitR2: 0,
+                                     bandFraction: Statistics.median(emissions.map { Double($0.binSpan) }) / bandBins,
+                                     frequencyResolution: s.binWidth, frameDuration: s.frameDuration)
+        let (family, reason) = classifier.classify(features)
+        return SignalReport(
+            id: 0, family: family, familyReason: reason,
+            firstSeen: emissions.map(\.time.lowerBound).min()!, lastSeen: emissions.map(\.time.upperBound).max()!,
+            centerFrequency: .notMeasured(reason: "impulsive events have no carrier"),
+            bandwidth: nil, power: .notMeasured(reason: "impulsive events are shorter than a detection frame"),
+            snr: .measured(MeasuredValue(Statistics.median(emissions.map(\.peakSNRDB)), uncertainty: 1, unit: .decibels)),
+            notes: ["\(emissions.count) events; timing to within a frame (\(String(format: "%.3g", s.frameDuration)) s)"]
+        )
+    }
+
+    // MARK: Helpers
+
+    /// True when sorted `times` holds a value within `tolerance` of `t`.
+    static func hasTime(near t: Double, within tolerance: Double, in times: [Double]) -> Bool {
+        var lo = 0, hi = times.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if times[mid] < t - tolerance { lo = mid + 1 } else { hi = mid }
+        }
+        return lo < times.count && times[lo] <= t + tolerance
+    }
+
+    /// Folds away groups that are spectral images of another emitter's
+    /// pulses: at least half of the group's pulses (three or more) lie
+    /// inside pulses of groups with more total on-time, within 2 µs.
+    /// By chance, a pulse lands inside another emitter's pulses at about
+    /// that emitter's duty cycle (a few per cent for a radar).
+    /// A phase-coded pulse seen away from its carrier breaks into pieces at
+    /// other frequencies (alternating Barker chips put a line at half the
+    /// chip rate either side), each piece inside the whole pulse in time.
+    /// Separate emitters do not keep landing inside each other's pulses.
+    /// Returns the groups kept and, for each, a note on what was folded.
+    func foldImages(_ groups: [PulseGrouper.Group], pulses: [PulseDescriptor]) -> ([PulseGrouper.Group], [[String]]) {
+        // Largest total on-time first (pulse count times median width).
+        let onTime = groups.map { g in Double(g.pulses.count) * Statistics.median(g.pulses.map { pulses[$0].pulseWidth }) }
+        let order = groups.indices.sorted { onTime[$0] > onTime[$1] }
+        var keptOrder: [Int] = []
+        // Pulse windows of every kept group, sorted by start, with the group.
+        var windows: [(start: Double, end: Double, group: Int)] = []
+        var folded: [Int: [String]] = [:]
+        for gi in order {
+            let g = groups[gi]
+            var hits: [Int: Int] = [:]
+            if g.pulses.count >= 3 {
+                for i in g.pulses {
+                    let t = pulses[i].timeOfArrival
+                    var lo = 0, hi = windows.count
+                    while lo < hi {
+                        let mid = (lo + hi) / 2
+                        if windows[mid].start <= t { lo = mid + 1 } else { hi = mid }
+                    }
+                    // The latest windows starting at or before t; widths are
+                    // short, so a few steps back are enough.
+                    var j = lo - 1
+                    while j >= 0, j >= lo - 8 {
+                        if windows[j].end >= t {
+                            hits[windows[j].group, default: 0] += 1
+                            break
+                        }
+                        j -= 1
+                    }
+                }
+            }
+            let total = hits.values.reduce(0, +)
+            // Or: the group fills the missed-pulse slots of a larger emitter
+            // (pulses its own channel lost, found off-centre in another).
+            var slotParent: Int?
+            if 2 * total < g.pulses.count, g.pulses.count >= 3 {
+                let f = Statistics.median(g.pulses.map { pulses[$0].frequency })
+                let w = Statistics.median(g.pulses.map { pulses[$0].pulseWidth })
+                for k in keptOrder where groups[k].pulses.count >= 10 * g.pulses.count {
+                    let pf = Statistics.median(groups[k].pulses.map { pulses[$0].frequency })
+                    let pw = Statistics.median(groups[k].pulses.map { pulses[$0].pulseWidth })
+                    guard abs(f - pf) <= 2 / pw, abs(w - pw) <= 0.5 * pw else { continue }
+                    let times = groups[k].pulses.map { pulses[$0].timeOfArrival }.sorted()
+                    let filled = g.pulses.filter { Self.fillsSlot(pulses[$0].timeOfArrival, of: times) }.count
+                    if 5 * filled >= 4 * g.pulses.count {
+                        slotParent = k
+                        break
+                    }
+                }
+            }
+            if let parent = slotParent {
+                let f = Statistics.median(g.pulses.map { pulses[$0].frequency })
+                folded[parent, default: []].append(String(format: "%d pulses at %.6f MHz fill this emitter's missed-pulse slots: its own pulses, measured off-centre in a neighbouring channel",
+                                                          g.pulses.count, f / 1e6))
+                continue
+            }
+            if let best = hits.max(by: { $0.value < $1.value }), 2 * total >= g.pulses.count {
+                let parent = best.key
+                let f = Statistics.median(g.pulses.map { pulses[$0].frequency })
+                folded[parent, default: []].append(String(format: "%d pulses at %.6f MHz fall inside this emitter's pulses: a spectral image (for example of a phase code), not a separate emitter",
+                                                          g.pulses.count, f / 1e6))
+                continue
+            }
+            keptOrder.append(gi)
+            windows += g.pulses.map { (pulses[$0].timeOfArrival - 2e-6, pulses[$0].timeOfArrival + pulses[$0].pulseWidth + 2e-6, gi) }
+            windows.sort { $0.start < $1.start }
+        }
+        let kept = keptOrder.sorted()
+        return (kept.map { groups[$0] }, kept.map { folded[$0] ?? [] })
+    }
+
+    /// True when `t` falls on a missed pulse of the train with sorted
+    /// `times`: between two of its pulses, a whole number (one or more) of
+    /// the local PRI (median of up to three intervals before) after the
+    /// earlier one, to within 2% of the PRI or 5 µs.
+    static func fillsSlot(_ t: Double, of times: [Double]) -> Bool {
+        var lo = 0, hi = times.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if times[mid] <= t { lo = mid + 1 } else { hi = mid }
+        }
+        let i = lo - 1
+        guard i >= 1, i + 1 < times.count else { return false }
+        let previous = (max(1, i - 2) ... i).map { times[$0] - times[$0 - 1] }
+        let local = Statistics.median(previous)
+        guard local > 0 else { return false }
+        let ratio = (t - times[i]) / local
+        let n = ratio.rounded()
+        return n >= 1 && times[i + 1] - t >= 0.5 * local && abs(ratio - n) * local <= max(5e-6, 0.02 * local)
+    }
+
+    /// Folds groups of one or two pulses into a group of at least ten whose
+    /// pulse width is within 25% and whose frequency is within half the
+    /// pulse's main lobe (2 / PW). Such stragglers are weak pulses whose
+    /// frequency estimate is too noisy for the grouper's tolerance, for
+    /// example at the edge of a scanning beam.
+    func foldStragglers(_ groups: [PulseGrouper.Group], pulses: [PulseDescriptor]) -> [PulseGrouper.Group] {
+        var result = groups.filter { $0.pulses.count >= 3 }
+        let big = result.indices.filter { result[$0].pulses.count >= 10 }
+        let stats = big.map { i -> (f: Double, w: Double) in
+            (Statistics.median(result[i].pulses.map { pulses[$0].frequency }), Statistics.median(result[i].pulses.map { pulses[$0].pulseWidth }))
+        }
+        for g in groups where g.pulses.count < 3 {
+            let f = Statistics.median(g.pulses.map { pulses[$0].frequency })
+            let w = Statistics.median(g.pulses.map { pulses[$0].pulseWidth })
+            let match = zip(big, stats).filter { _, s in abs(s.w - w) <= 0.25 * s.w && abs(s.f - f) <= 2 / max(s.w, 1e-9) }
+                .min { abs($0.1.f - f) < abs($1.1.f - f) }
+            if let (i, _) = match {
+                result[i].pulses = (result[i].pulses + g.pulses).sorted { pulses[$0].timeOfArrival < pulses[$1].timeOfArrival }
+            } else {
+                result.append(g)
+            }
+        }
+        return result
+    }
+
+    /// Mean spectrum over `frames`, for `bins` plus a margin each side, in
+    /// absolute frequency.
+    /// A fine-resolution spectrum of a continuous signal from its own
+    /// channel: about 256 bins across the channel (at least 8 frames
+    /// averaged), over the channel's passband, with the channel's noise
+    /// density as the floor. The detection spectrogram's ~1 kHz bins are
+    /// too coarse for a narrow signal's occupied bandwidth.
+    func channelSpectrum(_ channel: Channel, noiseDensity: Double, centre: Double) -> PowerSpectrum? {
+        var n = 256
+        while n < 16384, channel.sampleRate / Double(n) > channel.bandwidth / 256 { n *= 2 }
+        while n > 256, channel.count < 4 * n + n / 2 { n /= 2 }
+        guard let spec = Spectrogram(samples: channel.samples, sampleRate: channel.sampleRate, fftSize: n, hop: n / 2) else { return nil }
+        let half = Int((0.5 * channel.bandwidth / spec.binWidth).rounded(.down))
+        let lo = max(0, n / 2 - half), hi = min(n - 1, n / 2 + half)
+        var power = [Double](repeating: 0, count: hi - lo + 1)
+        for f in 0 ..< spec.frames {
+            for k in lo ... hi { power[k - lo] += Double(spec[f, k]) }
+        }
+        let binNoise = noiseDensity * Spectrogram.hannENBW * spec.binWidth
+        return PowerSpectrum(power: power.map { $0 / Double(spec.frames) }, noise: [Double](repeating: binNoise, count: power.count),
+                             firstFrequency: centre + spec.frequency(ofBin: Double(lo)), binWidth: spec.binWidth,
+                             resolutionBandwidth: spec.resolutionBandwidth, averages: spec.frames)
+    }
+
+    func averagedSpectrum(_ s: Spectrogram, noise: [Double], frames: [Int], bins: ClosedRange<Int>, margin: Int, context: Context) -> PowerSpectrum {
+        let lo = max(0, bins.lowerBound - margin), hi = min(s.fftSize - 1, bins.upperBound + margin)
+        var power = [Double](repeating: 0, count: hi - lo + 1)
+        for f in frames {
+            for k in lo ... hi { power[k - lo] += Double(s[f, k]) }
+        }
+        let m = Double(max(frames.count, 1))
+        return PowerSpectrum(power: power.map { $0 / m }, noise: Array(noise[lo ... hi]),
+                             firstFrequency: context.centre + s.frequency(ofBin: Double(lo)), binWidth: s.binWidth,
+                             resolutionBandwidth: s.resolutionBandwidth, averages: frames.count)
+    }
+
+    /// Mean spectrum over the frames that hold `pulses`, over the pulses'
+    /// frequency range plus their main lobe (4 / PW) each side.
+    func pulseSpectrum(_ pulses: [PulseDescriptor], spectrogram s: Spectrogram, noise: [Double], context: Context) -> PowerSpectrum {
+        var frames = Set<Int>()
+        for p in pulses {
+            let first = Int(((p.timeOfArrival - s.startTime) * s.sampleRate - Double(s.fftSize)) / Double(s.hop)) + 1
+            let last = Int(((p.timeOfArrival + p.pulseWidth - s.startTime) * s.sampleRate) / Double(s.hop))
+            let lo = max(0, first), hi = min(s.frames - 1, last)
+            if lo <= hi { for f in lo ... hi { frames.insert(f) } }
+        }
+        let width = Statistics.median(pulses.map(\.pulseWidth))
+        let lobe = 4 / max(width, 1e-9)
+        let lo = (pulses.map(\.frequency).min()! - context.centre - lobe) / s.binWidth + Double(s.fftSize / 2)
+        let hi = (pulses.map(\.frequency).max()! - context.centre + lobe) / s.binWidth + Double(s.fftSize / 2)
+        let first = min(s.fftSize - 1, max(0, Int(lo.rounded(.down))))
+        let bins = first ... max(first, min(s.fftSize - 1, Int(hi.rounded(.up))))
+        return averagedSpectrum(s, noise: noise, frames: frames.sorted(), bins: bins, margin: 3, context: context)
+    }
+
+    func centroidParameter<A: AccuracyModeling>(_ spectrum: PowerSpectrum, accuracy: A) -> Parameter {
+        bandwidthEstimator.measure(spectrum, accuracy: accuracy).centroid
+    }
+}

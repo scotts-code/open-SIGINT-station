@@ -1,0 +1,90 @@
+// swift-tools-version: 5.10
+// open-SIGINT-station: shared code for the Mac, iPad and iPhone apps.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import PackageDescription
+
+// Full data-race checking for the newer modules (Swift 6 behaviour under the
+// 5.10 tools version).
+let strictConcurrency: [SwiftSetting] = [.enableExperimentalFeature("StrictConcurrency")]
+
+let package = Package(
+    name: "OpenSIGINTKit",
+    platforms: [
+        .macOS(.v14),
+        .iOS(.v17),
+    ],
+    products: [
+        // One product so the app links a single dependency; each target is
+        // still its own module with its own job.
+        .library(
+            name: "OpenSIGINTKit",
+            targets: [
+                "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
+                "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
+            ]
+        ),
+        // Synthetic test signals, for tests and the sigint-synth tool.
+        .library(name: "SIGINTSynthesis", targets: ["SIGINTSynthesis"]),
+        .executable(name: "sigint-synth", targets: ["sigint-synth"]),
+    ],
+    targets: [
+        // C++ DSP core behind a C interface. FFTs use Accelerate vDSP on Apple
+        // platforms and a portable radix-2 FFT elsewhere.
+        .target(
+            name: "CDSPCore",
+            linkerSettings: [
+                .linkedFramework("Accelerate", .when(platforms: [.macOS, .iOS])),
+            ]
+        ),
+        // Shared types: IQ blocks, the signal source protocol, SigMF.
+        .target(name: "SIGINTCore"),
+        // Signal sources: recorded files now, receivers from Phase 1.
+        .target(name: "SIGINTSources", dependencies: ["SIGINTCore", "CDSPCore"]),
+        // Signal processing in Swift, built on the C++ core.
+        .target(name: "SIGINTAnalysis", dependencies: ["SIGINTCore", "CDSPCore"]),
+        // SwiftUI views shared by every platform.
+        .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis"]),
+
+        // Deterministic synthetic scenes with exact ground truth, for testing
+        // detection and measurement. Not linked into the app.
+        .target(name: "SIGINTSynthesis", dependencies: ["SIGINTCore", "SIGINTLoRa"], swiftSettings: strictConcurrency),
+        // Receiver capability and antenna profiles, their storage, and the
+        // accuracy model that turns them into measurement uncertainties.
+        .target(name: "SIGINTProfiles", dependencies: ["SIGINTCore"], swiftSettings: strictConcurrency),
+        // LoRa physical layer: chirp detection, spreading factor and bandwidth
+        // measurement, synchronisation and frame decoding.
+        .target(name: "SIGINTLoRa", dependencies: ["SIGINTCore", "CDSPCore", "SIGINTProfiles"], swiftSettings: strictConcurrency),
+        // Meshtastic on top of LoRa: presets, packet headers, protobufs,
+        // decryption for channels the user is a member of, and the node list.
+        .target(name: "SIGINTMesh", dependencies: ["SIGINTLoRa", "SIGINTCore"], swiftSettings: strictConcurrency),
+        // Flipper Zero imports: ESP32 Marauder passive Wi-Fi scans (pcap and
+        // serial logs).
+        .target(name: "SIGINTFlipper", dependencies: ["SIGINTCore"], swiftSettings: strictConcurrency),
+        // Phase 2 measurement models and list-level analysis: values with
+        // uncertainty, PDWs, PRI, scan, bandwidth, grouping and reports.
+        // Pure Swift, so it can be tested and reused without the DSP core.
+        .target(name: "SIGINTMeasure", dependencies: ["SIGINTCore"], swiftSettings: strictConcurrency),
+        // Phase 2 sample-level detection through the C++ core (band selection,
+        // spectrogram CFAR, pulse extraction), the measurement pipeline, and
+        // the adapter that feeds it receiver-profile uncertainties.
+        .target(name: "SIGINTDetect", dependencies: ["SIGINTMeasure", "SIGINTProfiles", "SIGINTCore", "CDSPCore"],
+                swiftSettings: strictConcurrency),
+        // Command-line front end: Tools/sigint-synth.
+        .executableTarget(name: "sigint-synth", dependencies: ["SIGINTSynthesis"], swiftSettings: strictConcurrency),
+
+        .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
+        .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis"]),
+        .testTarget(name: "SIGINTAnalysisTests", dependencies: ["SIGINTAnalysis", "CDSPCore"]),
+        .testTarget(name: "SIGINTProfilesTests", dependencies: ["SIGINTProfiles", "SIGINTCore"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTSynthesisTests", dependencies: ["SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTLoRaTests", dependencies: ["SIGINTLoRa", "SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTMeshTests", dependencies: ["SIGINTMesh", "SIGINTLoRa", "SIGINTSynthesis"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTFlipperTests", dependencies: ["SIGINTFlipper"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTMeasureTests", dependencies: ["SIGINTMeasure"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTDetectTests",
+                    dependencies: ["SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis", "SIGINTCore", "CDSPCore"],
+                    swiftSettings: strictConcurrency),
+    ],
+    cxxLanguageStandard: .cxx20
+)

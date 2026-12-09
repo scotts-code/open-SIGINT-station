@@ -1,0 +1,22 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import SIGINTUI
+import SwiftUI
+
+/// One app for macOS, iPadOS and iOS. The Mac interface comes first; the iPad
+/// and iPhone builds share it for now and get their own layouts after v1.
+@main
+struct OpenSIGINTStationApp: App {
+    var body: some Scene {
+        WindowGroup {
+            PlaybackView()
+                #if os(macOS)
+                .frame(minWidth: 900, minHeight: 500)
+                #endif
+        }
+        #if os(macOS)
+        .windowToolbarStyle(.unified)
+        #endif
+    }
+}

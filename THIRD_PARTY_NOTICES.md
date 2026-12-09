@@ -1,0 +1,49 @@
+# Third-party notices
+
+open-SIGINT-station reuses open-source code under its original licence. Every entry
+below lists the component, where it lives in this repository, its licence and
+its upstream source. The licence text of each component is kept in its own
+directory.
+
+| Component | Location | Licence | Upstream |
+|-----------|----------|---------|----------|
+| _None yet_ | | | |
+
+## References consulted, no code included
+
+The LoRa and Meshtastic decoders (`SIGINTLoRa`, `SIGINTMesh`) and the Marauder
+importers (`SIGINTFlipper`) are independent implementations, written for this
+project from published descriptions. No code from the projects below is
+copied into this repository. They were read to confirm protocol facts (bit
+orders, field layouts, constants and file formats), and the LoRa coding is
+checked against test vectors computed from gr-lora_sdr's published transmit
+chain.
+
+| Reference | Used for | Licence of the reference |
+|-----------|----------|--------------------------|
+| J. Tapparel et al., "An Open-Source LoRa Physical Layer Prototype on GNU Radio", IEEE SPAWC 2020, and its implementation [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) | LoRa whitening, Hamming code, interleaver, Gray mapping, header and CRC | GPL-3.0 (code); paper |
+| M. Knight and B. Seeber, "Decoding LoRa", GNU Radio Conference 2016 | LoRa coding chain | Paper |
+| [Meshtastic firmware](https://github.com/meshtastic/firmware) and [protobufs](https://github.com/meshtastic/protobufs) | Packet header layout, presets, frequency slots, channel hash, default key, AES-CTR nonce, protobuf field numbers | GPL-3.0 |
+| [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | pcap link type and serial output formats | MIT |
+| FIPS 197 and NIST SP 800-38A | AES and counter-mode test vectors | Public domain (US government) |
+
+Because nothing here derives from their code, the
+[SDR vendor library exception](LICENSE-EXCEPTION.md) covers these modules like
+any other project-authored code. If code from gr-lora_sdr, rxx_lora or the
+Meshtastic firmware is ever added, list it in the table above and keep it out
+of any component that loads the SDRplay API, as CONTRIBUTING.md explains.
+
+## Not included
+
+These components are used by open-SIGINT-station but are **never** committed to this
+repository. Users install them separately.
+
+| Component | Why it is not included | How to get it |
+|-----------|------------------------|---------------|
+| SDRplay API | Proprietary licence | Download from sdrplay.com and install it; open-SIGINT-station loads it at run time under the [SDR vendor library exception](LICENSE-EXCEPTION.md) |
+
+## Adding a component
+
+When you add third-party code, add a row to the first table in the same pull
+request, keep the component's licence file next to its code, and check that
+its licence is compatible with GPLv3.
