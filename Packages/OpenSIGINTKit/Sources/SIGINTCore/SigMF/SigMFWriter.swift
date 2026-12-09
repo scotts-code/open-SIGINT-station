@@ -68,6 +68,27 @@ public final class SigMFWriter {
         samplesWritten += samples.count / 2
     }
 
+    /// Starts a new capture segment at the next sample to be written, for a
+    /// retune, a change of settings or a gap in the samples (SigMF 1.2,
+    /// "Captures Array"). `fields` are added to the segment, which carries
+    /// `core:frequency` and `core:datetime` when given. A segment at the
+    /// same sample as the last one replaces it.
+    public func addCapture(frequency: Double?, date: Date?, fields: [String: JSONValue] = [:]) {
+        var capture = fields
+        capture["core:sample_start"] = .int(Int64(samplesWritten))
+        if let frequency { capture["core:frequency"] = .double(frequency) }
+        if let date {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            capture["core:datetime"] = .string(formatter.string(from: date))
+        }
+        if let last = metadata.captures.last, last["core:sample_start"]?.intValue == Int64(samplesWritten) {
+            metadata.captures[metadata.captures.count - 1] = last.merging(capture) { _, new in new }
+        } else {
+            metadata.captures.append(capture)
+        }
+    }
+
     /// Adds an annotation covering a span of samples.
     public func annotate(sampleStart: Int, sampleCount: Int, fields: [String: JSONValue]) {
         var annotation = fields

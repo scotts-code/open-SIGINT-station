@@ -1,0 +1,223 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import SIGINTCore
+import SIGINTProfiles
+
+/// What a recording was made with, written into its SigMF metadata so a
+/// later analysis knows the limits it was captured under (R-05, AN-05).
+public struct RecordingContext: Sendable {
+    public var receiver: ReceiverProfile
+    public var settings: ReceiverSettings
+    public var antenna: AntennaProfile?
+    /// Serial numbers and antenna sites stay out unless the user asks.
+    public var privacy: ProfileMetadata.PrivacyOptions
+
+    public init(receiver: ReceiverProfile, settings: ReceiverSettings, antenna: AntennaProfile? = nil,
+                privacy: ProfileMetadata.PrivacyOptions = .init()) {
+        self.receiver = receiver
+        self.settings = settings
+        self.antenna = antenna
+        self.privacy = privacy
+    }
+}
+
+/// Records one channel of a receiver to a SigMF file (F-14).
+///
+/// Retunes and settings changes start new capture segments, and samples the
+/// receiver dropped are noted in the segment that follows the gap
+/// (`oss:dropped_samples`), so the recording never silently joins two
+/// pieces of signal. A change of sample rate cannot be expressed in one
+/// SigMF file: `append` then asks for a new file.
+///
+/// Not thread-safe: feed it from one task.
+public final class IQRecorder {
+    public enum AppendResult: Equatable, Sendable {
+        case written
+        /// The block belongs to another channel.
+        case otherChannel
+        /// The sample rate changed: finish this file and start another.
+        case needsNewFile
+    }
+
+    public static let droppedSamplesKey = "oss:dropped_samples"
+    public static let recorderName = "open-SIGINT-station"
+
+    public let channel: Int
+    public let baseURL: URL
+    public private(set) var context: RecordingContext
+    public private(set) var droppedSamples = 0
+    public var samplesWritten: Int { writer.samplesWritten }
+    public var duration: Double { Double(samplesWritten) / context.settings.sampleRate }
+
+    private let writer: SigMFWriter
+    private let startDate: Date
+    private var firstIndex: Int?
+    private var expectedIndex: Int?
+    private var currentFrequency: Double?
+
+    /// - Parameters:
+    ///   - baseURL: path without extension; existing files are never overwritten.
+    ///   - startDate: when the first sample was received. For a recording
+    ///     that starts from the rolling buffer this is in the past.
+    public init(baseURL: URL, context: RecordingContext, channel: Int = 0, startDate: Date = Date(),
+                description: String? = nil) throws {
+        let global = try ProfileMetadata.globalFields(receiver: context.receiver, settings: context.settings,
+                                                      antenna: context.antenna, privacy: context.privacy)
+        writer = try SigMFWriter(baseURL: baseURL, sampleRate: context.settings.sampleRate,
+                                 centerFrequency: context.settings.centerFrequencyHz, startDate: startDate,
+                                 description: description, recorder: Self.recorderName, extraGlobal: global)
+        self.baseURL = baseURL
+        self.context = context
+        self.channel = channel
+        self.startDate = startDate
+        currentFrequency = context.settings.centerFrequencyHz
+    }
+
+    @discardableResult
+    public func append(_ block: IQBlock) throws -> AppendResult {
+        guard block.channel == channel else { return .otherChannel }
+        guard block.sampleRate == context.settings.sampleRate else { return .needsNewFile }
+        if firstIndex == nil { firstIndex = block.startIndex }
+
+        var fields: [String: JSONValue] = [:]
+        var newSegment = false
+        if let expected = expectedIndex, block.startIndex != expected {
+            if block.startIndex > expected {
+                let gap = block.startIndex - expected
+                droppedSamples += gap
+                fields[Self.droppedSamplesKey] = .int(Int64(gap))
+            }
+            newSegment = true
+        }
+        if let frequency = block.centerFrequency, frequency != currentFrequency {
+            currentFrequency = frequency
+            newSegment = true
+        }
+        if newSegment {
+            writer.addCapture(frequency: currentFrequency, date: date(ofSample: block.startIndex), fields: fields)
+        }
+        try writer.append(block.samples)
+        expectedIndex = block.startIndex + block.count
+        return .written
+    }
+
+    /// Notes new settings (gain, input, frequency) from the next sample on.
+    /// Returns false if the sample rate changed, which needs a new file.
+    @discardableResult
+    public func settingsChanged(_ settings: ReceiverSettings, antenna: AntennaProfile?? = nil) throws -> Bool {
+        guard settings.sampleRate == context.settings.sampleRate else { return false }
+        context.settings = settings
+        var fields: [String: JSONValue] = [ProfileMetadata.receiverSettingsKey: try JSONValue(encoding: settings)]
+        if let antenna {
+            context.antenna = antenna
+            if var profile = antenna {
+                if !context.privacy.includeAntennaSite { profile.site = nil }
+                fields[ProfileMetadata.antennaProfileKey] = try JSONValue(encoding: profile)
+            }
+        }
+        currentFrequency = settings.centerFrequencyHz
+        writer.addCapture(frequency: settings.centerFrequencyHz, date: expectedIndex.map { date(ofSample: $0) } ?? startDate,
+                          fields: fields)
+        return true
+    }
+
+    /// Closes the files and returns the recording.
+    @discardableResult
+    public func finish() throws -> SigMFRecording {
+        try writer.finish()
+    }
+
+    private func date(ofSample index: Int) -> Date {
+        startDate.addingTimeInterval(Double(index - (firstIndex ?? index)) / context.settings.sampleRate)
+    }
+}
+
+/// Keeps the last few seconds of every channel in memory, so a signal can
+/// be saved after it was seen (F-14, "rolling buffer").
+public struct RollingIQBuffer: Sendable {
+    /// Seconds to keep.
+    public var duration: Double
+    /// Memory limit per channel; at high sample rates it shortens the
+    /// buffer. Complex float samples take 8 bytes.
+    public var maximumBytesPerChannel: Int
+
+    private var channels: [Int: [IQBlock]] = [:]
+    private var counts: [Int: Int] = [:]
+
+    public init(duration: Double = 30, maximumBytesPerChannel: Int = 512 << 20) {
+        self.duration = duration
+        self.maximumBytesPerChannel = maximumBytesPerChannel
+    }
+
+    /// Samples kept per channel at a sample rate.
+    public func capacity(sampleRate: Double) -> Int {
+        min(Int(duration * sampleRate), maximumBytesPerChannel / 8)
+    }
+
+    public mutating func append(_ block: IQBlock) {
+        var blocks = channels[block.channel] ?? []
+        var count = counts[block.channel] ?? 0
+        // A new sample rate or a restart makes the old samples a different
+        // capture: start again.
+        if let last = blocks.last, last.sampleRate != block.sampleRate || block.startIndex < last.startIndex {
+            blocks.removeAll()
+            count = 0
+        }
+        blocks.append(block)
+        count += block.count
+        let limit = capacity(sampleRate: block.sampleRate)
+        var drop = 0
+        while drop < blocks.count - 1, count - blocks[drop].count >= limit {
+            count -= blocks[drop].count
+            drop += 1
+        }
+        if drop > 0 { blocks.removeFirst(drop) }
+        channels[block.channel] = blocks
+        counts[block.channel] = count
+    }
+
+    /// The buffered blocks of a channel, oldest first.
+    public func blocks(channel: Int) -> [IQBlock] { channels[channel] ?? [] }
+
+    /// Seconds of signal buffered on a channel.
+    public func bufferedDuration(channel: Int) -> Double {
+        guard let first = channels[channel]?.first else { return 0 }
+        return Double(counts[channel] ?? 0) / first.sampleRate
+    }
+
+    public mutating func removeAll() {
+        channels.removeAll()
+        counts.removeAll()
+    }
+
+    /// Writes the last `seconds` (default: everything) of a channel to a new
+    /// recording and returns the recorder, still open, so recording can carry
+    /// on live. `now` is when the newest buffered sample arrived.
+    public func startRecording(baseURL: URL, context: RecordingContext, channel: Int = 0, seconds: Double? = nil,
+                               now: Date = Date(), description: String? = nil) throws -> IQRecorder {
+        var blocks = self.blocks(channel: channel)
+        if let seconds, let rate = blocks.first?.sampleRate {
+            var keep = 0
+            var total = 0
+            for block in blocks.reversed() {
+                if Double(total) >= seconds * rate { break }
+                total += block.count
+                keep += 1
+            }
+            blocks = Array(blocks.suffix(keep))
+        }
+        let total = blocks.reduce(0) { $0 + $1.count }
+        let rate = blocks.first?.sampleRate ?? context.settings.sampleRate
+        var context = context
+        if let first = blocks.first {
+            context.settings.sampleRate = first.sampleRate
+            if let frequency = first.centerFrequency { context.settings.centerFrequencyHz = frequency }
+        }
+        let recorder = try IQRecorder(baseURL: baseURL, context: context, channel: channel,
+                                      startDate: now.addingTimeInterval(-Double(total) / rate), description: description)
+        for block in blocks { try recorder.append(block) }
+        return recorder
+    }
+}
