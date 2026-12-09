@@ -27,6 +27,21 @@ chain.
 | [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | pcap link type and serial output formats | MIT |
 | FIPS 197 and NIST SP 800-38A | AES and counter-mode test vectors | Public domain (US government) |
 
+### Signal parameters in the signature library
+
+The bundled signature library (`SIGINTIdentify/Resources/signatures-hf.json`)
+records published parameter values (frequency ranges, bandwidths, sweep and
+pulse rates) with a source link for each signature. No text, images or
+recordings are copied from these sources; descriptions are written for this
+project.
+
+| Source | Used for | Licence of the source |
+|--------|----------|-----------------------|
+| [Signal Identification Wiki](https://www.sigidwiki.com/) (pages linked in each signature) | OTH radar, ionosonde, CODAR, SuperDARN and HFDL parameter values | No licence stated; only facts are used |
+| UMass Lowell Center for Atmospheric Research, [Digisonde Portable Sounder](https://ulcar.uml.edu/DPS.htm) | Digisonde pulse width and pulse rates | Facts only |
+| [ZL1BPU, Chirp Sounding](https://www.qsl.net/zl1bpu/IONO/chirps.htm) | Chirp sounder sweep rate | Facts only |
+| FCC 47 CFR 2.106 and ITU Radio Regulations (Article 5, Appendix 27) | Allocation table extract, band limits | Public domain (US government) / facts |
+
 Because nothing here derives from their code, the
 [SDR vendor library exception](LICENSE-EXCEPTION.md) covers these modules like
 any other project-authored code. If code from gr-lora_sdr, rxx_lora or the

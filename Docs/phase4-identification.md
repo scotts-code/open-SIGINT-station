@@ -1,0 +1,174 @@
+# Identifying signals: how Phase 4 matching works
+
+Phase 2 measures a signal's externals (frequency, bandwidth, sweep, pulse
+and scan parameters), each with its uncertainty. Phase 4 adds a name, but
+only on top of those measurements, never instead of them. The code is in
+`Packages/OpenSIGINTKit/Sources/SIGINTIdentify`. It reads nothing but the
+`SignalReport` from `SIGINTMeasure`, so every label can be traced back to
+measured numbers, and "unidentified, here are its parameters" is a normal
+result.
+
+## What it does
+
+For each measurement report, `Identifier.identify(_:)`:
+
+1. looks up the band in the frequency allocation table, and the user's list
+   of known local emitters (requirement F-07);
+2. compares the report with every signature in the library, parameter by
+   parameter, using the measurement uncertainty (F-08, A-07);
+3. returns one of four results, with the full report attached (A-08):
+
+| Result | Meaning |
+|---|---|
+| identified | exactly one signature matches |
+| ambiguous | several match; the result names the parameters (or the unmeasured features, such as an intro tone) that would separate them |
+| possible | nothing disagrees, but too little was measured, or measured too coarsely, to call it |
+| unidentified | nothing fits; the report is kept in the `IdentificationLog` with every parameter |
+
+## How one parameter is judged
+
+A signature allows a set of values for a parameter: ranges (centre
+frequency 8 to 38 MHz) or nominal values with a tolerance (50 or 25 sweeps
+per second, plus or minus 2%). The tolerance is the library's uncertainty
+about its own figure, not the receiver's.
+
+For a measured value `x` with standard uncertainty `u`, the deviation is
+the distance from `x` to the nearest allowed interval, in units of `u`
+(0 when inside). Then:
+
+| Deviation | Outcome |
+|---|---|
+| up to 2 | consistent |
+| 2 to 3 | marginal: neither confirms nor rules out |
+| over 3 | inconsistent |
+
+A value that is only a limit ("at most 1.2 kHz", when a bandwidth is under
+two resolution bins) can rule a signature out but never confirms it.
+
+A consistent value is **informative** only when its 95% interval (plus or
+minus 2u) fits inside the allowed interval. A sweep span of 17 kHz plus or
+minus 6 kHz agrees with a 16 kHz signature, but it would agree just as well
+with a 20 kHz one, so it is not counted as support. This is how the
+receiver's accuracy (from its profile) limits what can be identified.
+
+## How a signature is judged
+
+* **rejected** if any required parameter is inconsistent, or the signal
+  family (continuous, pulsed, swept and so on) or the sweep shape or PRI
+  pattern is not one the signature allows;
+* **match** if every measured required parameter is consistent and
+  informative, at least two numeric parameters (or all, if the signature
+  has fewer) are informative, and at least half of the constrained numeric
+  parameters were measured;
+* **possible** otherwise.
+
+A parameter can be marked optional (`"required": false`): if it disagrees,
+it lowers the score but does not reject. The Kontayner's bandwidth is
+optional because SigIDWiki notes that pulse splatter makes it hard to
+measure.
+
+The score shown with each candidate is the geometric mean of
+`2 Phi(-deviation)` over the evaluated parameters: 1 when everything is
+inside, about 0.05 for a parameter 2 sigma away. Candidates are ranked by
+verdict, then number of informative parameters, then score.
+
+## The signature library format
+
+A library is a JSON file:
+
+```json
+{
+  "format": "oss-signature-library",
+  "version": 1,
+  "name": "My signatures",
+  "summary": "",
+  "signatures": [
+    {
+      "id": "pluto-ii-oth",
+      "name": "PLUTO II OTH radar",
+      "category": "oth-radar",
+      "summary": "UK over-the-horizon FMCW radar on Cyprus.",
+      "families": ["swept"],
+      "sweepShapes": ["sawtooth"],
+      "constraints": [
+        {"parameter": "centerFrequency", "ranges": [{"min": 8000000, "max": 38000000}]}
+      ],
+      "variants": [
+        {"id": "20k", "name": "20 kHz, 50 or 25 sweeps/s", "constraints": [
+          {"parameter": "sweepSpan", "values": [20000], "relativeTolerance": 0.1},
+          {"parameter": "sweepRepetitionFrequency", "values": [50, 25], "relativeTolerance": 0.02}
+        ]}
+      ],
+      "unmeasuredFeatures": ["often sends an unmodulated carrier before the sweeps start"],
+      "sources": [{"title": "Signal Identification Wiki: PLUTO II OTH Radar",
+                   "url": "https://www.sigidwiki.com/wiki/PLUTO_II_OTH_Radar",
+                   "retrieved": "2026-12-09"}]
+    }
+  ]
+}
+```
+
+All values are SI units: hertz, seconds, hertz per second. The parameters
+are the externals Phase 2 measures:
+
+| Parameter | Report field |
+|---|---|
+| `centerFrequency` | centre frequency |
+| `bandwidth3dB`, `bandwidth26dB`, `occupiedBandwidth` | x-dB and 99% bandwidths |
+| `sweepSpan`, `sweepRate`, `sweepRepetitionFrequency` | sweep span (what signal guides call an FMCW radar's bandwidth), slope, sweeps per second |
+| `pulseWidth`, `pri`, `prf`, `dutyCycle`, `intrapulseChirpRate` | pulse train |
+| `scanPeriod` | antenna scan |
+
+`variants` hold operating modes whose parameters go together; each
+variant's constraints replace the base constraint on the same parameter,
+and the best variant is reported. `unmeasuredFeatures` are things the
+pipeline does not measure yet (an intro tone, a modulation type): they are
+shown as things to check and never change the score. `decoder` names a
+decoder that can go further once the signal is identified.
+
+`SignatureLibrary.merging(_:)` adds your own library to the bundled one; a
+signature with the same `id` replaces the bundled one.
+
+## The bundled library
+
+`Resources/signatures-hf.json` covers the v1 focus (HF, including OTH
+radar): PLUTO II, ROTHR, JORN, the 29B6 Kontayner and its sounder, CODAR,
+Digisonde, chirp sounders, SuperDARN, WWV/WWVH, CHU, FT8, WSPR, HFDL and AM
+broadcasting. Radar figures come from the
+[Signal Identification Wiki](https://www.sigidwiki.com/wiki/Category:Radar)
+as read on 2026-12-09, one source link per signature. The wiki states no
+content licence, so only the parameter values are used (facts), never its
+text. Where an entry widens a figure beyond the source, its `note` says so.
+
+## The allocation table
+
+`Resources/allocations-us.json` is a simplified extract of the US table of
+frequency allocations (FCC 47 CFR 2.106): amateur, broadcasting,
+aeronautical and maritime mobile, standard frequency and time, oceanographic
+radar and a few VHF and UHF bands that matter for monitoring (marine and
+air band, radiosondes, 902-928 MHz). Fixed and mobile services that share
+much of HF are left out, and a frequency outside the listed bands is
+reported as "not in the table" rather than guessed. Each detection's
+centre frequency, widened by its bandwidth and 2 standard uncertainties, is
+looked up, so a signal near a band edge is reported as touching both bands.
+
+Known local emitters (`LocalEmitter`) are entered by the user and kept in
+the user's settings, never in the repository, because they can reveal
+where the station is.
+
+## Testing
+
+`SIGINTIdentifyTests` checks the matcher on hand-built reports (precise and
+coarse measurements, limits, optional parameters, ambiguity) and end to
+end: synthetic scenes from `SIGINTSynthesis` go through the Phase 2
+pipeline and the identifier. A 20 kHz, 50 sweeps/s FMCW signal is
+identified as PLUTO II, a 100 kHz, 42 sweeps/s one as ROTHR, a 16 kHz, 32
+sweeps/s one is reported as ambiguous between ROTHR and JORN (both fit
+every measured external; the intro tone would separate them), and a
+25 kHz, 30 sweeps/s sweep is logged as unidentified. A 10 MHz carrier is
+identified as WWV and 533 us pulses at 200 per second as a Digisonde.
+
+The synthetic receiver has no frequency error. With a real receiver,
+identifying a time station by its carrier (5 Hz allowed for ionospheric
+Doppler) needs frequency calibration first (A-09); until then its
+uncertainty makes the result "possible", which is the intended behaviour.

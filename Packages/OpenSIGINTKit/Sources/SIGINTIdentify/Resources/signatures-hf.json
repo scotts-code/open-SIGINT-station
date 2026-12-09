@@ -1,0 +1,947 @@
+{
+  "format": "oss-signature-library",
+  "version": 1,
+  "name": "open-SIGINT-station HF signatures",
+  "summary": "HF and over-the-horizon signals described by measured externals only. Radar figures are seeded from the Signal Identification Wiki (sigidwiki.com); its text is not copied, only the parameter values, each with its page.",
+  "signatures": [
+    {
+      "id": "pluto-ii-oth",
+      "name": "PLUTO II OTH radar",
+      "category": "oth-radar",
+      "summary": "UK over-the-horizon FMCW radar on Cyprus.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 8000000.0,
+              "max": 38000000.0
+            }
+          ]
+        }
+      ],
+      "variants": [
+        {
+          "id": "20k",
+          "name": "20 kHz, 50 or 25 sweeps/s",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                20000.0
+              ],
+              "relativeTolerance": 0.1,
+              "note": "SigIDWiki gives nominal kHz figures; 10% allowed"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                50,
+                25
+              ],
+              "relativeTolerance": 0.02
+            }
+          ]
+        },
+        {
+          "id": "40k",
+          "name": "40 kHz, 12.5 sweeps/s",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                40000.0
+              ],
+              "relativeTolerance": 0.1,
+              "note": "SigIDWiki gives nominal kHz figures; 10% allowed"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                12.5
+              ],
+              "relativeTolerance": 0.02
+            }
+          ]
+        }
+      ],
+      "unmeasuredFeatures": [
+        "often sends an unmodulated carrier before the sweeps start",
+        "can run several beams on several frequencies at once"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: PLUTO II OTH Radar",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/PLUTO_II_OTH_Radar"
+        }
+      ]
+    },
+    {
+      "id": "rothr-oth",
+      "name": "ROTHR (AN/TPS-71) OTH radar",
+      "category": "oth-radar",
+      "summary": "US Navy relocatable over-the-horizon FMCW radar.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 5000000.0,
+              "max": 28000000.0
+            }
+          ]
+        },
+        {
+          "parameter": "sweepSpan",
+          "values": [
+            4000.0,
+            8000.0,
+            16000.0,
+            50000.0,
+            100000.0
+          ],
+          "relativeTolerance": 0.1,
+          "note": "SigIDWiki gives nominal kHz figures; 10% allowed"
+        },
+        {
+          "parameter": "sweepRepetitionFrequency",
+          "values": [
+            25,
+            32,
+            42
+          ],
+          "relativeTolerance": 0.02
+        }
+      ],
+      "unmeasuredFeatures": [
+        "transmits in bursts, often in pairs with different sweep rates (25/32 or 32/42 Hz)",
+        "sometimes a three-part intro tone; JORN uses a single intro tone"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Relocatable Over-the-Horizon Radar (ROTHR)",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/Relocatable_Over-the-Horizon_Radar_(ROTHR)"
+        }
+      ]
+    },
+    {
+      "id": "jorn-oth",
+      "name": "JORN OTH radar",
+      "category": "oth-radar",
+      "summary": "Australian Jindalee Operational Radar Network, FMCW in bursts.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 5700000.0,
+              "max": 33000000.0
+            }
+          ]
+        },
+        {
+          "parameter": "sweepSpan",
+          "values": [
+            3000.0,
+            8000.0,
+            10000.0,
+            12000.0,
+            15000.0,
+            30000.0,
+            35000.0,
+            40000.0,
+            50000.0,
+            60000.0
+          ],
+          "relativeTolerance": 0.1,
+          "note": "SigIDWiki gives nominal kHz figures; 10% allowed"
+        },
+        {
+          "parameter": "sweepRepetitionFrequency",
+          "ranges": [
+            {
+              "min": 3,
+              "max": 70
+            }
+          ],
+          "note": "SigIDWiki: rates vary widely, under 10 Hz in sounder mode, up to about 67 Hz"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "an intro tone before each burst",
+        "sounder mode: 64 or 128 sweeps, then usually 1 MHz lower"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Jindalee Operational Radar Network (JORN)",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/Over_the_Horizon_Radar"
+        }
+      ]
+    },
+    {
+      "id": "kontayner-29b6-oth",
+      "name": "29B6 Kontayner OTH radar",
+      "category": "oth-radar",
+      "summary": "Russian over-the-horizon radar; pulsed with FM on each pulse (FMOP), not FMCW.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 6100000.0,
+              "max": 32000000.0
+            }
+          ]
+        },
+        {
+          "parameter": "prf",
+          "values": [
+            40,
+            50,
+            25,
+            100
+          ],
+          "relativeTolerance": 0.01,
+          "note": "40/s usual since about 2019; 50, 25 and 100/s also seen"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "values": [
+            3500.0,
+            7000.0,
+            14000.0,
+            28000.0
+          ],
+          "relativeTolerance": 0.15,
+          "required": false,
+          "note": "about 14 kHz typical; SigIDWiki notes splatter makes it hard to measure, so optional"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "FM on each pulse rather than continuous sweeps",
+        "can run several beams on several frequencies at once"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: 29B6 'Kontayner' OTH Radar",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/29B6_'Kontayner'_OTH_Radar"
+        }
+      ]
+    },
+    {
+      "id": "kontayner-29b6-sounder",
+      "name": "29B6 Kontayner ionospheric sounder",
+      "category": "oth-radar",
+      "summary": "The Kontayner's channel sounder: FMOP pulses at 10 per second, hopping up through the band.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 6100000.0,
+              "max": 32000000.0
+            }
+          ],
+          "note": "the radar's operating range; SigIDWiki gives none for the sounder"
+        },
+        {
+          "parameter": "prf",
+          "values": [
+            10
+          ],
+          "relativeTolerance": 0.01
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 10000.0,
+              "max": 14000.0
+            }
+          ],
+          "required": false,
+          "note": "10-12 kHz, 13-14 kHz also reported"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "downward FM on each pulse",
+        "hops upward through the band, then pauses"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: 29B6 'Kontayner' OTH Radar",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/29B6_'Kontayner'_OTH_Radar"
+        }
+      ]
+    },
+    {
+      "id": "codar-seasonde",
+      "name": "CODAR SeaSonde oceanographic radar",
+      "category": "oceanographic-radar",
+      "summary": "Coastal HF radar mapping ocean currents: linear FM sweeps gated on and off (ILFM, 50% duty).",
+      "families": [
+        "swept",
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 4438000.0,
+              "max": 4488000.0
+            },
+            {
+              "min": 5250000.0,
+              "max": 5275000.0
+            },
+            {
+              "min": 13450000.0,
+              "max": 13550000.0
+            },
+            {
+              "min": 16100000.0,
+              "max": 16200000.0
+            },
+            {
+              "min": 24450000.0,
+              "max": 24650000.0
+            },
+            {
+              "min": 26200000.0,
+              "max": 26420000.0
+            },
+            {
+              "min": 39000000.0,
+              "max": 39500000.0
+            },
+            {
+              "min": 42000000.0,
+              "max": 42500000.0
+            }
+          ],
+          "note": "WRC-12 oceanographic radar bands (Region 2 limits; 39 and 42 MHz are Region 1, kept because SigIDWiki lists 42.5 MHz)"
+        },
+        {
+          "parameter": "sweepSpan",
+          "ranges": [
+            {
+              "min": 25000.0,
+              "max": 150000.0
+            }
+          ],
+          "required": false,
+          "note": "SigIDWiki gives 50 kHz; widened because span depends on range resolution (editor's assumption)"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "sweep gated on and off at 50% duty"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: CODAR",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/CODAR"
+        },
+        {
+          "title": "CODAR Ocean Sensors, SeaSonde product sheet (2010): operating bands",
+          "retrieved": "2026-12-09"
+        }
+      ]
+    },
+    {
+      "id": "digisonde-dps",
+      "name": "Digisonde ionosonde",
+      "category": "ionosonde",
+      "summary": "Pulsed ionospheric sounder stepping through HF; 533 us phase-coded pulses.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 500000.0,
+              "max": 30000000.0
+            }
+          ]
+        },
+        {
+          "parameter": "pulseWidth",
+          "values": [
+            0.0005333
+          ],
+          "relativeTolerance": 0.02,
+          "note": "eight 66.67 us phase-code chips"
+        },
+        {
+          "parameter": "prf",
+          "values": [
+            200,
+            100,
+            50
+          ],
+          "relativeTolerance": 0.01
+        }
+      ],
+      "unmeasuredFeatures": [
+        "8-chip phase code at 15 000 chips/s",
+        "steps in frequency through the band during an ionogram"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Digisonde",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/Digisonde"
+        },
+        {
+          "title": "UMass Lowell Center for Atmospheric Research: Digisonde Portable Sounder description",
+          "retrieved": "2026-12-09",
+          "url": "https://ulcar.uml.edu/DPS.htm"
+        }
+      ]
+    },
+    {
+      "id": "chirp-sounder",
+      "name": "Chirp ionosonde (chirpsounder)",
+      "category": "ionosonde",
+      "summary": "Oblique ionospheric sounder sweeping HF at a constant 100 kHz/s.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "single",
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 2000000.0,
+              "max": 30000000.0
+            }
+          ]
+        },
+        {
+          "parameter": "sweepRate",
+          "values": [
+            100000.0
+          ],
+          "relativeTolerance": 0.01
+        }
+      ],
+      "unmeasuredFeatures": [
+        "sweeps start at fixed times, repeating every 5 to 30 minutes"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Ionosonde",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/Ionosonde"
+        },
+        {
+          "title": "ZL1BPU, Chirp Sounding",
+          "retrieved": "2026-12-09",
+          "url": "https://www.qsl.net/zl1bpu/IONO/chirps.htm"
+        }
+      ]
+    },
+    {
+      "id": "superdarn",
+      "name": "SuperDARN radar",
+      "category": "radar",
+      "summary": "Auroral and ionospheric research radars; multipulse sequences of about 300 us pulses.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 8000000.0,
+              "max": 22000000.0
+            }
+          ]
+        },
+        {
+          "parameter": "pulseWidth",
+          "values": [
+            0.0003
+          ],
+          "relativeTolerance": 0.1,
+          "note": "about 300 us, giving 45 km range gates"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "7- to 9-pulse sequences on multiples of a lag time"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: SuperDARN",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/SuperDARN_(Super_Dual_Auroral_Radar_Network)"
+        },
+        {
+          "title": "SuperDARN Canada, From Radio Waves to Data",
+          "retrieved": "2026-12-09",
+          "url": "https://superdarn.ca/tutorials-6"
+        }
+      ]
+    },
+    {
+      "id": "wwv-wwvh",
+      "name": "WWV / WWVH time signal",
+      "category": "time-signal",
+      "summary": "NIST standard frequency and time stations: AM carrier with ticks, tones and a 100 Hz time code.",
+      "families": [
+        "continuous"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "values": [
+            2500000.0,
+            5000000.0,
+            10000000.0,
+            15000000.0,
+            20000000.0,
+            25000000.0
+          ],
+          "absoluteTolerance": 5,
+          "note": "carriers are traceable to UTC(NIST); 5 Hz allows for ionospheric Doppler shift; WWVH uses 2.5 to 15 MHz"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "second ticks, 500/600 Hz tones and voice announcements"
+      ],
+      "sources": [
+        {
+          "title": "NIST Special Publication 432 and NIST WWV/WWVH station pages",
+          "retrieved": "2026-12-09"
+        }
+      ]
+    },
+    {
+      "id": "chu",
+      "name": "CHU time signal",
+      "category": "time-signal",
+      "summary": "National Research Council Canada time station: AM carrier with ticks and FSK time code.",
+      "families": [
+        "continuous"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "values": [
+            3330000.0,
+            7850000.0,
+            14670000.0
+          ],
+          "absoluteTolerance": 5,
+          "note": "5 Hz allows for ionospheric Doppler shift"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "300 baud Bell 103 FSK time code in seconds 31 to 39"
+      ],
+      "sources": [
+        {
+          "title": "National Research Council Canada, CHU shortwave time signal",
+          "retrieved": "2026-12-09"
+        }
+      ]
+    },
+    {
+      "id": "ft8",
+      "name": "FT8",
+      "category": "digital-mode",
+      "summary": "Amateur weak-signal mode: 8-FSK, 6.25 Hz tone spacing, 12.64 s transmissions in 15 s slots.",
+      "families": [
+        "burst",
+        "continuous"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 1840100.0,
+              "max": 1843100.0
+            },
+            {
+              "min": 3573100.0,
+              "max": 3576100.0
+            },
+            {
+              "min": 5357100.0,
+              "max": 5360100.0
+            },
+            {
+              "min": 7074100.0,
+              "max": 7077100.0
+            },
+            {
+              "min": 10136100.0,
+              "max": 10139100.0
+            },
+            {
+              "min": 14074100.0,
+              "max": 14077100.0
+            },
+            {
+              "min": 18100100.0,
+              "max": 18103100.0
+            },
+            {
+              "min": 21074100.0,
+              "max": 21077100.0
+            },
+            {
+              "min": 24915100.0,
+              "max": 24918100.0
+            },
+            {
+              "min": 28074100.0,
+              "max": 28077100.0
+            },
+            {
+              "min": 50313100.0,
+              "max": 50316100.0
+            }
+          ],
+          "note": "WSJT-X default dial frequencies plus 100 to 3100 Hz audio, USB"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 30,
+              "max": 70
+            }
+          ],
+          "note": "8 tones at 6.25 Hz spacing, 50 Hz nominal"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "transmissions start 0.5 s into UTC 15 s slots"
+      ],
+      "decoder": "ft8",
+      "sources": [
+        {
+          "title": "S. Franke, B. Somerville, J. Taylor, 'The FT4 and FT8 Communication Protocols', QEX, July/August 2020",
+          "retrieved": "2026-12-09"
+        },
+        {
+          "title": "WSJT-X User Guide: default frequencies",
+          "retrieved": "2026-12-09"
+        }
+      ]
+    },
+    {
+      "id": "wspr",
+      "name": "WSPR",
+      "category": "digital-mode",
+      "summary": "Amateur propagation beacons: 4-FSK, 1.46 Hz tone spacing, 110.6 s transmissions in even UTC minutes.",
+      "families": [
+        "continuous",
+        "burst"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 475600.0,
+              "max": 475800.0
+            },
+            {
+              "min": 1838000.0,
+              "max": 1838200.0
+            },
+            {
+              "min": 3570000.0,
+              "max": 3570200.0
+            },
+            {
+              "min": 5288600.0,
+              "max": 5288800.0
+            },
+            {
+              "min": 7040000.0,
+              "max": 7040200.0
+            },
+            {
+              "min": 10140100.0,
+              "max": 10140300.0
+            },
+            {
+              "min": 14097000.0,
+              "max": 14097200.0
+            },
+            {
+              "min": 18106000.0,
+              "max": 18106200.0
+            },
+            {
+              "min": 21096000.0,
+              "max": 21096200.0
+            },
+            {
+              "min": 24926000.0,
+              "max": 24926200.0
+            },
+            {
+              "min": 28126000.0,
+              "max": 28126200.0
+            },
+            {
+              "min": 50294400.0,
+              "max": 50294600.0
+            }
+          ],
+          "note": "WSJT-X default dial frequencies plus the 1400-1600 Hz WSPR window, USB"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 3,
+              "max": 10
+            }
+          ],
+          "note": "4 tones at 1.4648 Hz spacing, about 6 Hz"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "transmissions start 1 s into even UTC minutes"
+      ],
+      "decoder": "wspr",
+      "sources": [
+        {
+          "title": "J. Taylor, WSPR protocol description (WSJT-X documentation)",
+          "retrieved": "2026-12-09"
+        },
+        {
+          "title": "WSJT-X User Guide: default frequencies",
+          "retrieved": "2026-12-09"
+        }
+      ]
+    },
+    {
+      "id": "hfdl",
+      "name": "HFDL aircraft data link",
+      "category": "aeronautical-data",
+      "summary": "ARINC 635 HF data link: PSK at 1800 baud on a 1440 Hz subcarrier, in the aeronautical mobile (R) bands.",
+      "families": [
+        "burst",
+        "continuous"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 2850000.0,
+              "max": 3025000.0
+            },
+            {
+              "min": 3400000.0,
+              "max": 3500000.0
+            },
+            {
+              "min": 4650000.0,
+              "max": 4700000.0
+            },
+            {
+              "min": 5450000.0,
+              "max": 5680000.0
+            },
+            {
+              "min": 6525000.0,
+              "max": 6685000.0
+            },
+            {
+              "min": 8815000.0,
+              "max": 8965000.0
+            },
+            {
+              "min": 10005000.0,
+              "max": 10100000.0
+            },
+            {
+              "min": 11275000.0,
+              "max": 11400000.0
+            },
+            {
+              "min": 13260000.0,
+              "max": 13360000.0
+            },
+            {
+              "min": 17900000.0,
+              "max": 17970000.0
+            },
+            {
+              "min": 21924000.0,
+              "max": 22000000.0
+            }
+          ],
+          "note": "HF aeronautical mobile (R) bands, ITU RR Appendix 27"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 1800.0,
+              "max": 3000.0
+            }
+          ],
+          "note": "2.4 kHz per SigIDWiki"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "1800 baud PSK (BPSK to 8-PSK)",
+        "32 s TDMA frames from ground stations"
+      ],
+      "decoder": "hfdl",
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: HFDL",
+          "retrieved": "2026-12-09",
+          "url": "https://www.sigidwiki.com/wiki/HFDL"
+        },
+        {
+          "title": "ITU-R Radio Regulations, Appendix 27",
+          "retrieved": "2026-12-09"
+        }
+      ]
+    },
+    {
+      "id": "am-broadcast",
+      "name": "AM broadcast",
+      "category": "broadcast",
+      "summary": "Double-sideband AM broadcasting, medium wave and shortwave.",
+      "families": [
+        "continuous"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 530000.0,
+              "max": 1700000.0
+            },
+            {
+              "min": 2300000.0,
+              "max": 2495000.0
+            },
+            {
+              "min": 3200000.0,
+              "max": 3400000.0
+            },
+            {
+              "min": 4750000.0,
+              "max": 5060000.0
+            },
+            {
+              "min": 5900000.0,
+              "max": 6200000.0
+            },
+            {
+              "min": 7200000.0,
+              "max": 7450000.0
+            },
+            {
+              "min": 9400000.0,
+              "max": 9900000.0
+            },
+            {
+              "min": 11600000.0,
+              "max": 12100000.0
+            },
+            {
+              "min": 13570000.0,
+              "max": 13870000.0
+            },
+            {
+              "min": 15100000.0,
+              "max": 15800000.0
+            },
+            {
+              "min": 17480000.0,
+              "max": 17900000.0
+            },
+            {
+              "min": 18900000.0,
+              "max": 19020000.0
+            },
+            {
+              "min": 21450000.0,
+              "max": 21850000.0
+            },
+            {
+              "min": 25670000.0,
+              "max": 26100000.0
+            }
+          ],
+          "note": "US AM band and ITU HF broadcasting bands (tropical bands included)"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 2000.0,
+              "max": 20000.0
+            }
+          ],
+          "note": "audio bandwidth 1 to 10 kHz either side of the carrier (editor's range)"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "carrier with symmetric sidebands; demodulate AM to listen"
+      ],
+      "sources": [
+        {
+          "title": "ITU-R Radio Regulations, Article 5",
+          "retrieved": "2026-12-09"
+        },
+        {
+          "title": "FCC 47 CFR 2.106",
+          "retrieved": "2026-12-09"
+        }
+      ]
+    }
+  ]
+}
