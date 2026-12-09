@@ -1,0 +1,11 @@
+#!/bin/sh
+# open-SIGINT-station: a command-line receiver check (list receivers, stream and report).
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds and runs the sigint-rx tool from the OpenSIGINTKit package.
+#   Tools/sigint-rx list
+#   Tools/sigint-rx stream --frequency 10e6 --input hiz --seconds 10
+#   Tools/sigint-rx stream --simulated
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+exec swift run --quiet --package-path "$root/Packages/OpenSIGINTKit" sigint-rx "$@"

@@ -22,12 +22,14 @@ let package = Package(
             targets: [
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
-                "SIGINTIdentify", "SIGINTDecode",
+                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
         .library(name: "SIGINTSynthesis", targets: ["SIGINTSynthesis"]),
         .executable(name: "sigint-synth", targets: ["sigint-synth"]),
+        // Receiver check from the command line: Tools/sigint-rx.
+        .executable(name: "sigint-rx", targets: ["sigint-rx"]),
     ],
     targets: [
         // C++ DSP core behind a C interface. FFTs use Accelerate vDSP on Apple
@@ -43,6 +45,24 @@ let package = Package(
         // Signal sources: recorded files, the receiver interface every driver
         // implements, and a simulated receiver for running without hardware.
         .target(name: "SIGINTSources", dependencies: ["SIGINTCore", "SIGINTProfiles", "CDSPCore"]),
+        // SDRplay receivers (the RSPduo). The C shim is compiled against the
+        // SDRplay API headers when they are installed in /usr/local/include
+        // and loads the API library at run time; without them it builds as a
+        // stub that reports the API missing. Neither the headers nor the
+        // library are in this repository (LICENSE-EXCEPTION.md). Driver
+        // isolation: these two targets must never depend on third-party GPL
+        // code (CONTRIBUTING.md).
+        .target(
+            name: "CSDRplayShim",
+            cSettings: [
+                .unsafeFlags(["-I/usr/local/include"], .when(platforms: [.macOS, .linux])),
+            ],
+            linkerSettings: [
+                .linkedLibrary("dl", .when(platforms: [.linux])),
+            ]
+        ),
+        .target(name: "SIGINTSDRplay", dependencies: ["CSDRplayShim", "SIGINTSources", "SIGINTProfiles", "SIGINTCore"],
+                swiftSettings: strictConcurrency),
         // Signal processing in Swift, built on the C++ core.
         .target(name: "SIGINTAnalysis", dependencies: ["SIGINTCore", "CDSPCore"]),
         // SwiftUI views shared by every platform.
@@ -84,9 +104,13 @@ let package = Package(
                 exclude: ["FT8/ThirdParty"], swiftSettings: strictConcurrency),
         // Command-line front end: Tools/sigint-synth.
         .executableTarget(name: "sigint-synth", dependencies: ["SIGINTSynthesis"], swiftSettings: strictConcurrency),
+        // Command-line receiver check: Tools/sigint-rx.
+        .executableTarget(name: "sigint-rx", dependencies: ["SIGINTSDRplay", "SIGINTSources", "SIGINTAnalysis", "SIGINTProfiles", "SIGINTCore"]),
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
         .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
+        .testTarget(name: "SIGINTSDRplayTests", dependencies: ["SIGINTSDRplay", "CSDRplayShim", "SIGINTSources", "SIGINTProfiles"],
+                    swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTAnalysisTests", dependencies: ["SIGINTAnalysis", "CDSPCore"]),
         .testTarget(name: "SIGINTProfilesTests", dependencies: ["SIGINTProfiles", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSynthesisTests", dependencies: ["SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),

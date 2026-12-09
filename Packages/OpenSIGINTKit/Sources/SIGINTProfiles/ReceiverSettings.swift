@@ -15,15 +15,20 @@ public struct ReceiverSettings: Codable, Sendable, Equatable {
     public var gain: GainSetting
     /// FFT length used for spectral measurements.
     public var fftSize: Int
+    /// Receiver-specific controls that have no common meaning, such as the
+    /// SDRplay LNA state or a bias-T switch, by name. Recorded with the
+    /// capture so its conditions are known. nil when there are none.
+    public var driverOptions: [String: Double]?
 
     public init(sampleRate: Double, centerFrequencyHz: Double, inputName: String? = nil, modeName: String? = nil,
-                gain: GainSetting = .fixed(dB: 0), fftSize: Int = 4_096) {
+                gain: GainSetting = .fixed(dB: 0), fftSize: Int = 4_096, driverOptions: [String: Double]? = nil) {
         self.sampleRate = sampleRate
         self.centerFrequencyHz = centerFrequencyHz
         self.inputName = inputName
         self.modeName = modeName
         self.gain = gain
         self.fftSize = fftSize
+        self.driverOptions = driverOptions
     }
 }
 
