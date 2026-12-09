@@ -84,9 +84,17 @@ public struct MeshtasticPacketHeader: Equatable, Sendable {
     }
 
     public var bytes: [UInt8] {
-        func le(_ v: UInt32) -> [UInt8] { (0..<4).map { UInt8(v >> (8 * UInt32($0)) & 0xFF) } }
-        let flags = UInt8(hopLimit & 7) | (wantAck ? 0x08 : 0) | (viaMQTT ? 0x10 : 0) | UInt8(hopStart & 7) << 5
-        return le(destination.rawValue) + le(sender.rawValue) + le(packetID) + [flags, channelHash, nextHop, relayNode]
+        func le(_ v: UInt32) -> [UInt8] { (0..<4).map { (i: UInt32) -> UInt8 in UInt8((v >> (8 * i)) & 0xFF) } }
+        let ack: UInt8 = wantAck ? 0x08 : 0
+        let mqtt: UInt8 = viaMQTT ? 0x10 : 0
+        let hops: UInt8 = UInt8(hopLimit & 7)
+        let start: UInt8 = UInt8(hopStart & 7) << 5
+        let flags: UInt8 = hops | ack | mqtt | start
+        var out: [UInt8] = le(destination.rawValue)
+        out += le(sender.rawValue)
+        out += le(packetID)
+        out += [flags, channelHash, nextHop, relayNode]
+        return out
     }
 
     /// Hops already taken, when the sender's firmware reports hop start.

@@ -19,8 +19,14 @@ enum Fixture {
 
     static func beacon(bssid: [UInt8], ssid: String?, channel: UInt8, privacy: Bool = false, extra: [UInt8] = [], subtype: UInt8 = 8) -> [UInt8] {
         var f: [UInt8] = [subtype << 4, 0, 0, 0]
-        f += [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + bssid + bssid + [0, 0]
-        f += [UInt8](repeating: 0, count: 8) + [0x64, 0x00] + [privacy ? 0x11 : 0x01, 0x00]
+        let broadcast: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+        let capability: UInt8 = privacy ? 0x11 : 0x01
+        f += broadcast
+        f += bssid
+        f += bssid
+        f += [0, 0]
+        f += [UInt8](repeating: 0, count: 8)
+        f += [0x64, 0x00, capability, 0x00]
         f += element(0, ssid.map { Array($0.utf8) } ?? [])
         f += element(3, [channel])
         f += extra
@@ -29,14 +35,25 @@ enum Fixture {
 
     static func probeRequest(client: [UInt8], ssid: String?) -> [UInt8] {
         var f: [UInt8] = [0x40, 0, 0, 0]
-        f += [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + client + [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + [0, 0]
+        let broadcast: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+        f += broadcast
+        f += client
+        f += broadcast
+        f += [0, 0]
         f += element(0, ssid.map { Array($0.utf8) } ?? [])
         return f
     }
 
-    static let dataFrame: [UInt8] = [0x08, 0x01, 0, 0] + mac(9) + mac(1) + mac(9) + [0, 0] + [1, 2, 3, 4, 5]
+    static let dataFrame: [UInt8] = {
+        var f: [UInt8] = [0x08, 0x01, 0, 0]
+        f += mac(9)
+        f += mac(1)
+        f += mac(9)
+        f += [0, 0, 1, 2, 3, 4, 5]
+        return f
+    }()
 
-    static func le32(_ v: UInt32) -> [UInt8] { (0..<4).map { UInt8(v >> (8 * UInt32($0)) & 0xFF) } }
+    static func le32(_ v: UInt32) -> [UInt8] { (0..<4).map { (i: UInt32) -> UInt8 in UInt8((v >> (8 * i)) & 0xFF) } }
     static func be32(_ v: UInt32) -> [UInt8] { le32(v).reversed() }
 
     static func pcap(_ frames: [(time: Double, data: [UInt8])], linkType: UInt32 = 105, bigEndian: Bool = false) -> [UInt8] {
