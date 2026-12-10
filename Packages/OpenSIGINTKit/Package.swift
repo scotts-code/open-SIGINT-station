@@ -22,6 +22,7 @@ let package = Package(
             targets: [
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
+                "SIGINTIdentify",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -70,6 +71,11 @@ let package = Package(
         // the adapter that feeds it receiver-profile uncertainties.
         .target(name: "SIGINTDetect", dependencies: ["SIGINTMeasure", "SIGINTProfiles", "SIGINTCore", "CDSPCore"],
                 swiftSettings: strictConcurrency),
+        // Phase 4 identification on top of the measurements: signature
+        // library format and matcher, frequency allocation lookup and the
+        // unidentified log. Pure Swift; reads only SignalReport.
+        .target(name: "SIGINTIdentify", dependencies: ["SIGINTMeasure"],
+                resources: [.process("Resources")], swiftSettings: strictConcurrency),
         // Command-line front end: Tools/sigint-synth.
         .executableTarget(name: "sigint-synth", dependencies: ["SIGINTSynthesis"], swiftSettings: strictConcurrency),
 
@@ -82,6 +88,9 @@ let package = Package(
         .testTarget(name: "SIGINTMeshTests", dependencies: ["SIGINTMesh", "SIGINTLoRa", "SIGINTSynthesis"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTFlipperTests", dependencies: ["SIGINTFlipper"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTMeasureTests", dependencies: ["SIGINTMeasure"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTIdentifyTests",
+                    dependencies: ["SIGINTIdentify", "SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis"],
+                    swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDetectTests",
                     dependencies: ["SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis", "SIGINTCore", "CDSPCore"],
                     swiftSettings: strictConcurrency),

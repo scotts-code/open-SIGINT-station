@@ -1,0 +1,978 @@
+{
+ "format": "oss-allocation-table",
+ "version": 1,
+ "name": "US frequency allocations, selected bands",
+ "authority": "FCC 47 CFR 2.106 (US table of frequency allocations)",
+ "summary": "A simplified extract for orientation, not the full table: only bands with a clear main use for monitoring are listed, other bands are reported as not in the table. Fixed and mobile services that share many HF bands are left out. Check the current 47 CFR 2.106 before relying on an entry.",
+ "entries": [
+  {
+   "lowerHz": 535000.0,
+   "upperHz": 1705000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "AM broadcast band"
+  },
+  {
+   "lowerHz": 1800000.0,
+   "upperHz": 1900000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "160 m"
+  },
+  {
+   "lowerHz": 1900000.0,
+   "upperHz": 2000000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    },
+    {
+     "name": "Radiolocation",
+     "status": "secondary"
+    }
+   ],
+   "uses": "160 m"
+  },
+  {
+   "lowerHz": 2495000.0,
+   "upperHz": 2505000.0,
+   "services": [
+    {
+     "name": "Standard frequency and time signal",
+     "status": "primary"
+    }
+   ],
+   "uses": "WWV and WWVH 2.5 MHz"
+  },
+  {
+   "lowerHz": 2850000.0,
+   "upperHz": 3025000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 3025000.0,
+   "upperHz": 3155000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (OR)",
+     "status": "primary"
+    }
+   ],
+   "uses": "military aviation"
+  },
+  {
+   "lowerHz": 3400000.0,
+   "upperHz": 3500000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 3500000.0,
+   "upperHz": 4000000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "80 and 75 m"
+  },
+  {
+   "lowerHz": 4063000.0,
+   "upperHz": 4438000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 4438000.0,
+   "upperHz": 4488000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    },
+    {
+     "name": "Radiolocation",
+     "status": "secondary"
+    }
+   ],
+   "uses": "oceanographic radars (CODAR)",
+   "reference": "RR 5.132A"
+  },
+  {
+   "lowerHz": 4650000.0,
+   "upperHz": 4700000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 4700000.0,
+   "upperHz": 4750000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (OR)",
+     "status": "primary"
+    }
+   ],
+   "uses": "military aviation"
+  },
+  {
+   "lowerHz": 4995000.0,
+   "upperHz": 5005000.0,
+   "services": [
+    {
+     "name": "Standard frequency and time signal",
+     "status": "primary"
+    }
+   ],
+   "uses": "WWV and WWVH 5 MHz"
+  },
+  {
+   "lowerHz": 5250000.0,
+   "upperHz": 5275000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    },
+    {
+     "name": "Radiolocation",
+     "status": "secondary"
+    }
+   ],
+   "uses": "oceanographic radars (CODAR)",
+   "reference": "RR 5.132A"
+  },
+  {
+   "lowerHz": 5330500.0,
+   "upperHz": 5406400.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    },
+    {
+     "name": "Amateur",
+     "status": "secondary"
+    }
+   ],
+   "uses": "60 m amateur channels"
+  },
+  {
+   "lowerHz": 5450000.0,
+   "upperHz": 5680000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 5680000.0,
+   "upperHz": 5730000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (OR)",
+     "status": "primary"
+    }
+   ],
+   "uses": "military aviation"
+  },
+  {
+   "lowerHz": 5900000.0,
+   "upperHz": 6200000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "49 m broadcast"
+  },
+  {
+   "lowerHz": 6200000.0,
+   "upperHz": 6525000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 6525000.0,
+   "upperHz": 6685000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 6685000.0,
+   "upperHz": 6765000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (OR)",
+     "status": "primary"
+    }
+   ],
+   "uses": "military aviation"
+  },
+  {
+   "lowerHz": 7000000.0,
+   "upperHz": 7300000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "40 m"
+  },
+  {
+   "lowerHz": 7300000.0,
+   "upperHz": 7400000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "41 m broadcast"
+  },
+  {
+   "lowerHz": 8195000.0,
+   "upperHz": 8815000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 8815000.0,
+   "upperHz": 8965000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 8965000.0,
+   "upperHz": 9040000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (OR)",
+     "status": "primary"
+    }
+   ],
+   "uses": "military aviation"
+  },
+  {
+   "lowerHz": 9400000.0,
+   "upperHz": 9900000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "31 m broadcast"
+  },
+  {
+   "lowerHz": 9995000.0,
+   "upperHz": 10005000.0,
+   "services": [
+    {
+     "name": "Standard frequency and time signal",
+     "status": "primary"
+    }
+   ],
+   "uses": "WWV and WWVH 10 MHz"
+  },
+  {
+   "lowerHz": 10005000.0,
+   "upperHz": 10100000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 10100000.0,
+   "upperHz": 10150000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Amateur",
+     "status": "secondary"
+    }
+   ],
+   "uses": "30 m"
+  },
+  {
+   "lowerHz": 11175000.0,
+   "upperHz": 11275000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (OR)",
+     "status": "primary"
+    }
+   ],
+   "uses": "military aviation"
+  },
+  {
+   "lowerHz": 11275000.0,
+   "upperHz": 11400000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 11600000.0,
+   "upperHz": 12100000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "25 m broadcast"
+  },
+  {
+   "lowerHz": 12230000.0,
+   "upperHz": 13200000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 13200000.0,
+   "upperHz": 13260000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (OR)",
+     "status": "primary"
+    }
+   ],
+   "uses": "military aviation"
+  },
+  {
+   "lowerHz": 13260000.0,
+   "upperHz": 13360000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 13360000.0,
+   "upperHz": 13410000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Radio astronomy",
+     "status": "primary"
+    }
+   ]
+  },
+  {
+   "lowerHz": 13450000.0,
+   "upperHz": 13550000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    },
+    {
+     "name": "Radiolocation",
+     "status": "secondary"
+    }
+   ],
+   "uses": "oceanographic radars (CODAR)",
+   "reference": "RR 5.132A"
+  },
+  {
+   "lowerHz": 13570000.0,
+   "upperHz": 13870000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "22 m broadcast"
+  },
+  {
+   "lowerHz": 14000000.0,
+   "upperHz": 14350000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "20 m"
+  },
+  {
+   "lowerHz": 14990000.0,
+   "upperHz": 15010000.0,
+   "services": [
+    {
+     "name": "Standard frequency and time signal",
+     "status": "primary"
+    }
+   ],
+   "uses": "WWV and WWVH 15 MHz"
+  },
+  {
+   "lowerHz": 15100000.0,
+   "upperHz": 15800000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "19 m broadcast"
+  },
+  {
+   "lowerHz": 16100000.0,
+   "upperHz": 16200000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    },
+    {
+     "name": "Radiolocation",
+     "status": "secondary"
+    }
+   ],
+   "uses": "oceanographic radars (CODAR)",
+   "reference": "RR 5.132A"
+  },
+  {
+   "lowerHz": 16360000.0,
+   "upperHz": 17410000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 17480000.0,
+   "upperHz": 17900000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "16 m broadcast"
+  },
+  {
+   "lowerHz": 17900000.0,
+   "upperHz": 17970000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 17970000.0,
+   "upperHz": 18030000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (OR)",
+     "status": "primary"
+    }
+   ],
+   "uses": "military aviation"
+  },
+  {
+   "lowerHz": 18068000.0,
+   "upperHz": 18168000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "17 m"
+  },
+  {
+   "lowerHz": 18780000.0,
+   "upperHz": 18900000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 18900000.0,
+   "upperHz": 19020000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "15 m broadcast"
+  },
+  {
+   "lowerHz": 19680000.0,
+   "upperHz": 19800000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 19990000.0,
+   "upperHz": 20010000.0,
+   "services": [
+    {
+     "name": "Standard frequency and time signal",
+     "status": "primary"
+    }
+   ],
+   "uses": "WWV 20 MHz"
+  },
+  {
+   "lowerHz": 21000000.0,
+   "upperHz": 21450000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "15 m"
+  },
+  {
+   "lowerHz": 21450000.0,
+   "upperHz": 21850000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "13 m broadcast"
+  },
+  {
+   "lowerHz": 21924000.0,
+   "upperHz": 22000000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "HF air traffic voice and HFDL"
+  },
+  {
+   "lowerHz": 22000000.0,
+   "upperHz": 22855000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 24450000.0,
+   "upperHz": 24650000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    },
+    {
+     "name": "Radiolocation",
+     "status": "secondary"
+    }
+   ],
+   "uses": "oceanographic radars (CODAR)",
+   "reference": "RR 5.132A, Region 2 limits"
+  },
+  {
+   "lowerHz": 24890000.0,
+   "upperHz": 24990000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "12 m"
+  },
+  {
+   "lowerHz": 24990000.0,
+   "upperHz": 25010000.0,
+   "services": [
+    {
+     "name": "Standard frequency and time signal",
+     "status": "primary"
+    }
+   ],
+   "uses": "WWV 25 MHz"
+  },
+  {
+   "lowerHz": 25070000.0,
+   "upperHz": 25210000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 25550000.0,
+   "upperHz": 25670000.0,
+   "services": [
+    {
+     "name": "Radio astronomy",
+     "status": "primary"
+    }
+   ]
+  },
+  {
+   "lowerHz": 25670000.0,
+   "upperHz": 26100000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "11 m broadcast"
+  },
+  {
+   "lowerHz": 26100000.0,
+   "upperHz": 26175000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "maritime HF"
+  },
+  {
+   "lowerHz": 26200000.0,
+   "upperHz": 26420000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    },
+    {
+     "name": "Radiolocation",
+     "status": "secondary"
+    }
+   ],
+   "uses": "oceanographic radars (CODAR)",
+   "reference": "RR 5.132A, Region 2 limits"
+  },
+  {
+   "lowerHz": 26960000.0,
+   "upperHz": 27410000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "Citizens Band radio service (47 CFR Part 95)"
+  },
+  {
+   "lowerHz": 28000000.0,
+   "upperHz": 29700000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "10 m"
+  },
+  {
+   "lowerHz": 50000000.0,
+   "upperHz": 54000000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "6 m"
+  },
+  {
+   "lowerHz": 88000000.0,
+   "upperHz": 108000000.0,
+   "services": [
+    {
+     "name": "Broadcasting",
+     "status": "primary"
+    }
+   ],
+   "uses": "FM broadcast"
+  },
+  {
+   "lowerHz": 108000000.0,
+   "upperHz": 117975000.0,
+   "services": [
+    {
+     "name": "Aeronautical radionavigation",
+     "status": "primary"
+    }
+   ],
+   "uses": "VOR and ILS localiser"
+  },
+  {
+   "lowerHz": 117975000.0,
+   "upperHz": 137000000.0,
+   "services": [
+    {
+     "name": "Aeronautical mobile (R)",
+     "status": "primary"
+    }
+   ],
+   "uses": "VHF air band voice, ACARS, VDL"
+  },
+  {
+   "lowerHz": 144000000.0,
+   "upperHz": 148000000.0,
+   "services": [
+    {
+     "name": "Amateur",
+     "status": "primary"
+    }
+   ],
+   "uses": "2 m"
+  },
+  {
+   "lowerHz": 156247500.0,
+   "upperHz": 157450000.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "marine VHF"
+  },
+  {
+   "lowerHz": 160600000.0,
+   "upperHz": 162012500.0,
+   "services": [
+    {
+     "name": "Maritime mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "marine VHF and AIS"
+  },
+  {
+   "lowerHz": 162400000.0,
+   "upperHz": 162550000.0,
+   "services": [
+    {
+     "name": "Fixed",
+     "status": "primary"
+    },
+    {
+     "name": "Mobile",
+     "status": "primary"
+    }
+   ],
+   "uses": "NOAA Weather Radio"
+  },
+  {
+   "lowerHz": 400150000.0,
+   "upperHz": 406000000.0,
+   "services": [
+    {
+     "name": "Meteorological aids",
+     "status": "primary"
+    },
+    {
+     "name": "Meteorological satellite",
+     "status": "primary"
+    }
+   ],
+   "uses": "radiosondes"
+  },
+  {
+   "lowerHz": 420000000.0,
+   "upperHz": 450000000.0,
+   "services": [
+    {
+     "name": "Radiolocation",
+     "status": "primary"
+    },
+    {
+     "name": "Amateur",
+     "status": "secondary"
+    }
+   ],
+   "uses": "70 cm"
+  },
+  {
+   "lowerHz": 902000000.0,
+   "upperHz": 928000000.0,
+   "services": [
+    {
+     "name": "Radiolocation",
+     "status": "primary"
+    },
+    {
+     "name": "Amateur",
+     "status": "secondary"
+    }
+   ],
+   "uses": "ISM band: LoRa, Meshtastic, LoRaWAN and other unlicensed (Part 15) devices"
+  },
+  {
+   "lowerHz": 1240000000.0,
+   "upperHz": 1300000000.0,
+   "services": [
+    {
+     "name": "Radiolocation",
+     "status": "primary"
+    },
+    {
+     "name": "Amateur",
+     "status": "secondary"
+    }
+   ],
+   "uses": "23 cm"
+  },
+  {
+   "lowerHz": 1675000000.0,
+   "upperHz": 1700000000.0,
+   "services": [
+    {
+     "name": "Meteorological aids",
+     "status": "primary"
+    },
+    {
+     "name": "Meteorological satellite",
+     "status": "primary"
+    }
+   ],
+   "uses": "radiosondes and weather satellites"
+  }
+ ]
+}
