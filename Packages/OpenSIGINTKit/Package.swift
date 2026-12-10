@@ -40,8 +40,9 @@ let package = Package(
         ),
         // Shared types: IQ blocks, the signal source protocol, SigMF.
         .target(name: "SIGINTCore"),
-        // Signal sources: recorded files now, receivers from Phase 1.
-        .target(name: "SIGINTSources", dependencies: ["SIGINTCore", "CDSPCore"]),
+        // Signal sources: recorded files, the receiver interface every driver
+        // implements, and a simulated receiver for running without hardware.
+        .target(name: "SIGINTSources", dependencies: ["SIGINTCore", "SIGINTProfiles", "CDSPCore"]),
         // Signal processing in Swift, built on the C++ core.
         .target(name: "SIGINTAnalysis", dependencies: ["SIGINTCore", "CDSPCore"]),
         // SwiftUI views shared by every platform.
@@ -85,7 +86,7 @@ let package = Package(
         .executableTarget(name: "sigint-synth", dependencies: ["SIGINTSynthesis"], swiftSettings: strictConcurrency),
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
-        .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis"]),
+        .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
         .testTarget(name: "SIGINTAnalysisTests", dependencies: ["SIGINTAnalysis", "CDSPCore"]),
         .testTarget(name: "SIGINTProfilesTests", dependencies: ["SIGINTProfiles", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSynthesisTests", dependencies: ["SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),

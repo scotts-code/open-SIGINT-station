@@ -17,12 +17,17 @@ public struct IQBlock: Sendable {
     public var centerFrequency: Double?
     /// Index of the first sample in this block, counted from the start of the stream or file.
     public var startIndex: Int
+    /// Which receiver channel the block came from: 0 for single-channel
+    /// sources, 0 or 1 for a dual-tuner receiver such as the RSPduo. Each
+    /// channel counts `startIndex` separately.
+    public var channel: Int
 
-    public init(samples: [Float], sampleRate: Double, centerFrequency: Double?, startIndex: Int) {
+    public init(samples: [Float], sampleRate: Double, centerFrequency: Double?, startIndex: Int, channel: Int = 0) {
         self.samples = samples
         self.sampleRate = sampleRate
         self.centerFrequency = centerFrequency
         self.startIndex = startIndex
+        self.channel = channel
     }
 
     /// Number of complex samples in the block.
