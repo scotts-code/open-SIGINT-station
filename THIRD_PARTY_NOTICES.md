@@ -7,7 +7,7 @@ directory.
 
 | Component | Location | Licence | Upstream |
 |-----------|----------|---------|----------|
-| _None yet_ | | | |
+| FT8/FT4 LDPC (174,91) generator and parity-check tables from [ft8_lib](https://github.com/kgoba/ft8_lib) (`ft8/constants.c`), which took them from WSJT-X | `Packages/OpenSIGINTKit/Sources/SIGINTDecode/FT8/FTXTables.swift` (numbers only; licence in `FT8/ThirdParty/ft8_lib-LICENSE.txt`) | MIT | https://github.com/kgoba/ft8_lib |
 
 ## References consulted, no code included
 
@@ -26,6 +26,7 @@ chain.
 | [Meshtastic firmware](https://github.com/meshtastic/firmware) and [protobufs](https://github.com/meshtastic/protobufs) | Packet header layout, presets, frequency slots, channel hash, default key, AES-CTR nonce, protobuf field numbers | GPL-3.0 |
 | [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | pcap link type and serial output formats | MIT |
 | FIPS 197 and NIST SP 800-38A | AES and counter-mode test vectors | Public domain (US government) |
+| S. Franke, B. Somerville, J. Taylor, "The FT4 and FT8 Communication Protocols", QEX July/August 2020, and [ft8_lib](https://github.com/kgoba/ft8_lib) | FT8 message packing, CRC, symbol layout, Gray map, Costas array, GFSK shaping (`SIGINTDecode/FT8`) | Paper; MIT (code) |
 
 ### Signal parameters in the signature library
 
