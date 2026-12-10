@@ -1,0 +1,155 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import SIGINTCore
+import SIGINTMeasure
+import SIGINTProfiles
+import SIGINTSources
+@testable import SIGINTUI
+import XCTest
+
+/// Drives the station screen's controller with the simulated receiver, as
+/// the app would, without any UI.
+@MainActor
+final class StationControllerTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func makeController() -> StationController {
+        StationController(drivers: [SimulatedReceiverDriver()],
+                          profileDirectory: directory.appendingPathComponent("Profiles"),
+                          recordingsDirectory: directory.appendingPathComponent("Recordings"),
+                          historyRows: 64)
+    }
+
+    /// Waits up to `timeout` seconds for `condition`.
+    private func wait(_ timeout: Double = 5, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return XCTFail("timed out") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private func openSimulated(_ controller: StationController) throws {
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        XCTAssertNil(controller.errorMessage)
+    }
+
+    func testLiveWaterfallFromTheSimulatedReceiver() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        XCTAssertEqual(controller.channelSettings.first?.inputName, "Tuner 1 Hi-Z")
+        XCTAssertEqual(controller.channelSettings.first?.gain, .fixed(dB: 40))
+
+        try await wait { controller.history.count >= 5 }
+        XCTAssertEqual(controller.captureCenter, 10e6)
+        XCTAssertEqual(controller.captureRate, 2e6)
+        XCTAssertEqual(controller.spectrum.count, 4_096)
+        XCTAssertEqual(controller.viewport.visible, 9e6 ... 11e6)
+
+        // Retuning moves the display and starts a fresh waterfall.
+        controller.tune(to: 9.7e6)
+        try await wait { controller.captureCenter == 9.7e6 && controller.history.count >= 2 }
+        XCTAssertEqual(controller.viewport.visible, 8.7e6 ... 10.7e6)
+        controller.close()
+        XCTAssertNil(controller.receiver)
+    }
+
+    func testRecordingWritesProfilesAndAntenna() async throws {
+        let controller = makeController()
+        let wire = AntennaProfile(id: "wire", name: "Random wire", type: .randomWire,
+                                  usableRange: FrequencyRange(lowerHz: 100e3, upperHz: 30e6))
+        controller.saveAntenna(wire)
+        try openSimulated(controller)
+        controller.switchAntenna(to: "wire")
+        XCTAssertEqual(controller.activeAntenna?.id, "wire")
+
+        try await wait { controller.history.count >= 3 }
+        controller.recordFromBuffer(seconds: 0.05)
+        XCTAssertTrue(controller.isRecording)
+        try await Task.sleep(for: .milliseconds(200))
+        controller.stopRecording()
+        let url = try XCTUnwrap(controller.lastRecording)
+        let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
+        XCTAssertGreaterThan(recording.sampleCount, 100_000)
+        let stored = ProfileMetadata.read(from: recording.metadata)
+        XCTAssertEqual(stored.antenna?.id, "wire")
+        XCTAssertEqual(stored.settings?.inputName, "Tuner 1 Hi-Z")
+        controller.close()
+    }
+
+    func testAnalysisBandNotes() async throws {
+        let controller = makeController()
+        let whip = AntennaProfile(id: "whip", name: "VHF whip", type: .whip,
+                                  usableRange: FrequencyRange(lowerHz: 50e6, upperHz: 500e6))
+        controller.saveAntenna(whip)
+        try openSimulated(controller)
+        controller.switchAntenna(to: "whip")
+        try await wait { controller.captureRate > 0 }
+
+        controller.analysisBand = AnalysisBand(mode: .manual(lower: 9.9e6, upper: 10.1e6))
+        XCTAssertTrue(controller.analysisBandNotes.contains { $0.contains("VHF whip") || $0.lowercased().contains("antenna") },
+                      "\(controller.analysisBandNotes)")
+        controller.analysisBand = AnalysisBand(mode: .manual(lower: 20e6, upper: 21e6))
+        XCTAssertTrue(controller.analysisBandNotes.contains { $0.contains("outside") })
+        controller.close()
+    }
+
+    func testDualTunerShowsEitherChannel() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        controller.setDualTuner(true)
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertEqual(controller.channelSettings.count, 2)
+        XCTAssertEqual(controller.channelSettings[1].inputName, "Tuner 2 50 ohm")
+        controller.channelSettings[1].centerFrequencyHz = 145e6
+        controller.applyReceiverSettings()
+        controller.displayedChannel = 1
+        try await wait { controller.captureCenter == 145e6 }
+        XCTAssertEqual(controller.captureRate, 2e6)
+        controller.setDualTuner(false)
+        XCTAssertEqual(controller.channelSettings.count, 1)
+        XCTAssertEqual(controller.displayedChannel, 0)
+        controller.close()
+    }
+
+    func testRecordingPlaysThroughTheSameWaterfall() async throws {
+        // Record a little live signal, then replay it as the source.
+        let controller = makeController()
+        try openSimulated(controller)
+        try await wait { controller.history.count >= 2 }
+        controller.startRecording()
+        try await Task.sleep(for: .milliseconds(150))
+        controller.stopRecording()
+        let url = try XCTUnwrap(controller.lastRecording).appendingPathExtension("sigmf-meta")
+        controller.close()
+
+        controller.openRecording(url: url)
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertNotNil(controller.fileSource)
+        try await wait { controller.history.count >= 1 }
+        XCTAssertEqual(controller.captureCenter, 10e6)
+        XCTAssertEqual(controller.activeProfile?.id, "sdrplay-rspduo")
+        controller.close()
+    }
+
+    func testStartingSettingsForOtherProfiles() {
+        let settings = StationController.startingSettings(for: .conservativeDefault(sampleRate: 2.4e6))
+        XCTAssertEqual(settings.first?.sampleRate, 2.4e6)
+        XCTAssertEqual(settings.first?.inputName, "Input")
+    }
+}
+#endif

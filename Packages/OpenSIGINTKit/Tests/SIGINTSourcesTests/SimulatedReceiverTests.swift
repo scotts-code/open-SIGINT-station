@@ -149,7 +149,9 @@ final class SimulatedReceiverTests: XCTestCase {
             count += 1
             if count == 2 { try receiver.tune(to: 10.5e6) }
             if block.centerFrequency == 10.5e6 { sawNewFrequency = true; break }
-            if count > 20 { break }
+            // The stream may hold up to 64 blocks made before the retune,
+            // so a slow runner can see that many old blocks first.
+            if count > 200 { break }
         }
         receiver.close()
         XCTAssertTrue(sawNewFrequency)
