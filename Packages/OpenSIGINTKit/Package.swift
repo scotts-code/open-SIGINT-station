@@ -22,7 +22,7 @@ let package = Package(
             targets: [
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
-                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay",
+                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -65,6 +65,9 @@ let package = Package(
                 swiftSettings: strictConcurrency),
         // Signal processing in Swift, built on the C++ core.
         .target(name: "SIGINTAnalysis", dependencies: ["SIGINTCore", "CDSPCore"]),
+        // What the waterfall and spectrum show, independent of how they are
+        // drawn: colour maps, dB scale, zoom and pan, row history.
+        .target(name: "SIGINTDisplay", swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis"]),
 
@@ -109,6 +112,7 @@ let package = Package(
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
         .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
+        .testTarget(name: "SIGINTDisplayTests", dependencies: ["SIGINTDisplay"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSDRplayTests", dependencies: ["SIGINTSDRplay", "CSDRplayShim", "SIGINTSources", "SIGINTProfiles"],
                     swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTAnalysisTests", dependencies: ["SIGINTAnalysis", "CDSPCore"]),
