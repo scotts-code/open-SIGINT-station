@@ -108,7 +108,7 @@ tests on Linux with Swift 6.1 or later.
 | `Packages/OpenSIGINTKit/Sources/SIGINTUI` | SwiftUI views shared by Mac, iPad and iPhone |
 | `Tools/` | Helper scripts: the privacy check and the synthetic recording generators (`make_test_signal.py`, `sigint-synth`) |
 | `Samples/` | Sample recordings and where to find more |
-| `Docs/` | How the decoders and measurements work, for students: [LoRa and Meshtastic](Docs/lora-and-meshtastic.md), [measuring signal externals](Docs/phase2-measurement.md), [identifying signals](Docs/phase4-identification.md), [decoders and the privacy gate](Docs/decoders.md) |
+| `Docs/` | How the decoders and measurements work, for students: [LoRa and Meshtastic](Docs/lora-and-meshtastic.md), [measuring signal externals](Docs/phase2-measurement.md), [identifying signals](Docs/phase4-identification.md), [decoders and the privacy gate](Docs/decoders.md); planned work is in [future features](Docs/future-features.md) |
 
 Receiver drivers with proprietary licences, such as the SDRplay API, are never
 included in this repository. Install them from their publisher; setup notes
