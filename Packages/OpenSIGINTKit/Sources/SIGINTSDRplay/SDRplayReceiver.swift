@@ -1,0 +1,336 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import CSDRplayShim
+import Foundation
+import SIGINTCore
+import SIGINTProfiles
+import SIGINTSources
+
+// Driver isolation (CONTRIBUTING.md): this module loads the proprietary
+// SDRplay API, so it must never depend on third-party GPL code. It hands IQ
+// samples to the rest of the app only through `ReceiverSource`.
+
+/// Finds and opens SDRplay receivers through the SDRplay API, which is
+/// loaded at run time. Phase 1 supports the RSPduo; other RSPs are listed
+/// but need their own profile and input mapping before they can be opened.
+public struct SDRplayDriver: ReceiverDriver {
+    public let name = "SDRplay"
+
+    /// Where SDRplay's installers put the API library. The macOS and Linux
+    /// installers both name it `libsdrplay_api.so.3`.
+    public static let libraryPaths = [
+        "/usr/local/lib/libsdrplay_api.so.3",
+        "/usr/local/lib/libsdrplay_api.so",
+        "/usr/local/lib/libsdrplay_api.dylib",
+        "/opt/homebrew/lib/libsdrplay_api.so.3",
+        "libsdrplay_api.so.3",
+    ]
+
+    public init() {}
+
+    /// True when this build has the SDRplay code compiled in (the API
+    /// headers were installed when it was built).
+    public static var isCompiledIn: Bool { oss_sdrplay_compiled_with_api() != 0 }
+
+    /// Loads and opens the API once; later calls return the first result.
+    static func load() -> String? {
+        loadResult
+    }
+
+    private static let loadResult: String? = {
+        var error = [CChar](repeating: 0, count: 512)
+        let status = withCStrings(libraryPaths) { paths in
+            oss_sdrplay_load(paths.baseAddress, Int32(paths.count), &error, Int32(error.count))
+        }
+        return status == 0 ? nil : String(cString: error)
+    }()
+
+    /// Version of the loaded API, or nil when it is not loaded.
+    public static var apiVersion: Float? {
+        load() == nil ? oss_sdrplay_api_version() : nil
+    }
+
+    public var unavailableReason: String? { Self.load() }
+
+    public func devices() throws -> [ReceiverDeviceInfo] {
+        if let reason = Self.load() { throw ReceiverError.driverUnavailable(reason) }
+        var found = [oss_sdrplay_device_info](repeating: oss_sdrplay_device_info(), count: Int(OSS_SDRPLAY_MAX_DEVICES))
+        var error = [CChar](repeating: 0, count: 512)
+        let count = oss_sdrplay_list(&found, Int32(found.count), &error, Int32(error.count))
+        guard count >= 0 else { throw ReceiverError.hardware(String(cString: error)) }
+        return found.prefix(Int(count)).map { device in
+            let serial = withUnsafeBytes(of: device.serial) { raw in
+                String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            let model = Self.modelName(hardwareID: Int(device.hardware_id))
+            return ReceiverDeviceInfo(
+                id: serial, driverName: name, name: "SDRplay \(model)", serialNumber: serial,
+                profileID: device.hardware_id == 3 ? ReceiverProfile.rspduo.id : "sdrplay-hw\(device.hardware_id)"
+            )
+        }
+    }
+
+    public func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
+        if let reason = Self.load() { throw ReceiverError.driverUnavailable(reason) }
+        guard device.driverName == name else { throw ReceiverError.deviceNotFound(device.name) }
+        guard device.profileID == ReceiverProfile.rspduo.id || profile != nil else {
+            throw ReceiverError.unsupported("\(device.name) has no receiver profile yet; only the RSPduo is supported so far.")
+        }
+        return try SDRplayReceiver(device: device, profile: profile ?? .rspduo, settings: settings)
+    }
+
+    /// Model names by SDRplay hardware ID (SDRplay API Specification v3,
+    /// `SDRPLAY_*_ID`).
+    static func modelName(hardwareID: Int) -> String {
+        switch hardwareID {
+        case 1: return "RSP1"
+        case 2: return "RSP2"
+        case 3: return "RSPduo"
+        case 4: return "RSPdx"
+        case 6: return "RSP1B"
+        case 7: return "RSPdx-R2"
+        case 255: return "RSP1A"
+        default: return "RSP (hardware \(hardwareID))"
+        }
+    }
+}
+
+/// An SDRplay receiver streaming through the SDRplay API.
+///
+/// Streaming starts with `makeBlockStream()`. Frequency, gain, AGC, input
+/// port, notches and bias-T change in place while streaming; a change of
+/// mode, sample rate or filter restarts the stream, which shows as a jump in
+/// `IQBlock.startIndex`.
+public final class SDRplayReceiver: ReceiverSource, @unchecked Sendable {
+    public let device: ReceiverDeviceInfo
+    public let profile: ReceiverProfile
+
+    /// Called on the API's thread when a channel's overload state changes.
+    /// Measurements made while overloaded are not trustworthy.
+    public var onOverloadChange: (@Sendable (_ channel: Int, _ overloaded: Bool) -> Void)? {
+        get { sink.onOverloadChange }
+        set { sink.onOverloadChange = newValue }
+    }
+
+    private let lock = NSLock()
+    private var currentSettings: [ReceiverSettings]
+    private var session: OpaquePointer?
+    private var currentState: ReceiverState = .idle
+    /// Counts streams, so a finished stream's termination handler cannot
+    /// stop the stream that replaced it.
+    private var generation = 0
+    private let sink: StreamSink
+
+    init(device: ReceiverDeviceInfo, profile: ReceiverProfile, settings: [ReceiverSettings]) throws {
+        try profile.validate(settings)
+        _ = try SDRplayConfiguration.make(settings)
+        self.device = device
+        self.profile = profile
+        currentSettings = settings
+        sink = StreamSink()
+        sink.update(settings)
+    }
+
+    deinit {
+        if let session { oss_sdrplay_stop(session) }
+        sink.finish()
+    }
+
+    public var info: SignalSourceInfo {
+        let first = channelSettings.first
+        return SignalSourceInfo(name: device.name, kind: .receiver, sampleRate: first?.sampleRate ?? 0,
+                                centerFrequency: first?.centerFrequencyHz)
+    }
+
+    public var channelSettings: [ReceiverSettings] { lock.withLock { currentSettings } }
+
+    public var state: ReceiverState {
+        if let failure = sink.failure { return .failed(failure) }
+        return lock.withLock { currentState }
+    }
+
+    /// Channels whose input is overloaded now.
+    public var overloadedChannels: Set<Int> { sink.overloaded }
+
+    public func makeBlockStream() -> AsyncStream<IQBlock> {
+        stop()
+        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(64))
+        sink.attach(continuation)
+        let generation = lock.withLock { () -> Int in
+            self.generation += 1
+            return self.generation
+        }
+        continuation.onTermination = { [weak self] _ in self?.stop(generation: generation) }
+        do {
+            try lock.withLock {
+                if currentState == .closed { throw ReceiverError.closed }
+                session = try start(currentSettings)
+                currentState = .streaming
+            }
+        } catch {
+            sink.fail(error.localizedDescription)
+        }
+        return stream
+    }
+
+    public func apply(_ channelSettings: [ReceiverSettings]) throws {
+        try profile.validate(channelSettings)
+        var config = try SDRplayConfiguration.make(channelSettings)
+        // The shim's update may change the session, and a restart stops it,
+        // which waits for the API's thread; that thread never takes `lock`.
+        try lock.withLock {
+            if currentState == .closed { throw ReceiverError.closed }
+            if let session {
+                var error = [CChar](repeating: 0, count: 512)
+                switch oss_sdrplay_update(session, &config, &error, Int32(error.count)) {
+                case 0:
+                    break
+                case 1:
+                    oss_sdrplay_stop(session)
+                    self.session = nil
+                    sink.update(channelSettings)
+                    self.session = try start(channelSettings)
+                default:
+                    throw ReceiverError.hardware(String(cString: error))
+                }
+            }
+            currentSettings = channelSettings
+            sink.update(channelSettings)
+        }
+    }
+
+    public func stop() {
+        stop(generation: nil)
+    }
+
+    private func stop(generation expected: Int?) {
+        let old = lock.withLock { () -> OpaquePointer? in
+            if let expected, expected != generation { return nil }
+            defer { session = nil }
+            if currentState == .streaming { currentState = .idle }
+            return session
+        }
+        if let old { oss_sdrplay_stop(old) }
+        sink.finish()
+    }
+
+    public func close() {
+        stop()
+        lock.withLock { currentState = .closed }
+    }
+
+    /// Starts a session. Call with `lock` held.
+    private func start(_ settings: [ReceiverSettings]) throws -> OpaquePointer {
+        var config = try SDRplayConfiguration.make(settings)
+        var error = [CChar](repeating: 0, count: 512)
+        let context = Unmanaged.passUnretained(sink).toOpaque()
+        let serial = device.serialNumber ?? device.id
+        guard let session = oss_sdrplay_start(serial, &config, sdrplayBlock, sdrplayEvent, context, &error, Int32(error.count)) else {
+            throw ReceiverError.hardware(String(cString: error))
+        }
+        sink.clearFailure()
+        return session
+    }
+}
+
+/// Receives the shim's callbacks on the API's thread and passes blocks on.
+/// The receiver keeps it alive for as long as a session can call it.
+final class StreamSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: AsyncStream<IQBlock>.Continuation?
+    private var frequencies: [Double] = []
+    private var sampleRate = 0.0
+    private var overloadedSet: Set<Int> = []
+    private var failureMessage: String?
+    private var overloadHandler: (@Sendable (Int, Bool) -> Void)?
+
+    var onOverloadChange: (@Sendable (Int, Bool) -> Void)? {
+        get { lock.withLock { overloadHandler } }
+        set { lock.withLock { overloadHandler = newValue } }
+    }
+
+    var overloaded: Set<Int> { lock.withLock { overloadedSet } }
+    var failure: String? { lock.withLock { failureMessage } }
+
+    func attach(_ continuation: AsyncStream<IQBlock>.Continuation) {
+        lock.withLock { self.continuation = continuation }
+    }
+
+    /// Blocks are labelled with the settings in force when they arrive; the
+    /// few milliseconds of samples in flight during a retune can carry the
+    /// old frequency.
+    func update(_ settings: [ReceiverSettings]) {
+        lock.withLock {
+            frequencies = settings.map(\.centerFrequencyHz)
+            sampleRate = settings.first?.sampleRate ?? 0
+        }
+    }
+
+    func deliver(channel: Int, samples: UnsafeBufferPointer<Float>, startIndex: Int) {
+        let (continuation, frequency, rate) = lock.withLock { () -> (AsyncStream<IQBlock>.Continuation?, Double?, Double) in
+            (self.continuation, frequencies.indices.contains(channel) ? frequencies[channel] : nil, sampleRate)
+        }
+        guard let continuation else { return }
+        continuation.yield(IQBlock(samples: Array(samples), sampleRate: rate, centerFrequency: frequency,
+                                   startIndex: startIndex, channel: channel))
+    }
+
+    func overload(channel: Int, detected: Bool) {
+        let handler = lock.withLock { () -> (@Sendable (Int, Bool) -> Void)? in
+            if detected { overloadedSet.insert(channel) } else { overloadedSet.remove(channel) }
+            return overloadHandler
+        }
+        handler?(channel, detected)
+    }
+
+    func fail(_ message: String) {
+        let continuation = lock.withLock { () -> AsyncStream<IQBlock>.Continuation? in
+            failureMessage = message
+            defer { self.continuation = nil }
+            return self.continuation
+        }
+        continuation?.finish()
+    }
+
+    func clearFailure() {
+        lock.withLock { failureMessage = nil }
+    }
+
+    func finish() {
+        let continuation = lock.withLock { () -> AsyncStream<IQBlock>.Continuation? in
+            defer { self.continuation = nil }
+            return self.continuation
+        }
+        continuation?.finish()
+    }
+}
+
+private func sdrplayBlock(context: UnsafeMutableRawPointer?, channel: Int32, iq: UnsafePointer<Float>?, count: Int32, start: Int64) {
+    guard let context, let iq, count > 0 else { return }
+    let sink = Unmanaged<StreamSink>.fromOpaque(context).takeUnretainedValue()
+    sink.deliver(channel: Int(channel), samples: UnsafeBufferPointer(start: iq, count: 2 * Int(count)), startIndex: Int(start))
+}
+
+private func sdrplayEvent(context: UnsafeMutableRawPointer?, event: oss_sdrplay_event, channel: Int32, value: Int32) {
+    guard let context else { return }
+    let sink = Unmanaged<StreamSink>.fromOpaque(context).takeUnretainedValue()
+    switch event {
+    case OSS_SDRPLAY_EVENT_OVERLOAD:
+        sink.overload(channel: Int(channel), detected: value != 0)
+    case OSS_SDRPLAY_EVENT_DEVICE_REMOVED:
+        sink.fail("The SDRplay receiver was unplugged.")
+    case OSS_SDRPLAY_EVENT_DEVICE_FAILURE:
+        sink.fail("The SDRplay receiver stopped responding. Unplug it, plug it back in and start again.")
+    default:
+        break
+    }
+}
+
+/// Calls `body` with a C array of C strings that live for the call.
+private func withCStrings<Result>(_ strings: [String], _ body: (UnsafeBufferPointer<UnsafePointer<CChar>?>) -> Result) -> Result {
+    let copies = strings.map { strdup($0) }
+    defer { copies.forEach { free($0) } }
+    let pointers = copies.map { UnsafePointer<CChar>($0) }
+    return pointers.withUnsafeBufferPointer(body)
+}

@@ -1,0 +1,522 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// See include/oss_sdrplay.h. The real implementation is compiled only when
+// the SDRplay API headers are installed; the library itself is loaded at run
+// time, so nothing links against it.
+//
+// Calls follow the SDRplay API Specification v3
+// (https://www.sdrplay.com/docs/SDRplay_API_Specification_v3.pdf):
+// Open, ApiVersion, LockDeviceApi, GetDevices, SelectDevice, UnlockDeviceApi,
+// GetDeviceParams, Init, Update, Uninit, ReleaseDevice, Close.
+
+#include "oss_sdrplay.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static void set_error(char *error, int length, const char *message) {
+    if (error && length > 0) {
+        snprintf(error, (size_t)length, "%s", message);
+    }
+}
+
+#if defined(__has_include)
+#if __has_include(<sdrplay_api.h>) && (defined(__APPLE__) || defined(__linux__))
+#define OSS_HAVE_SDRPLAY_API 1
+#endif
+#endif
+
+#ifndef OSS_HAVE_SDRPLAY_API
+
+static const char *unavailable = "This build of open-SIGINT-station was made without the SDRplay API. "
+                                 "Install the SDRplay API from sdrplay.com and rebuild.";
+
+int oss_sdrplay_compiled_with_api(void) { return 0; }
+
+int oss_sdrplay_load(const char *const *paths, int path_count, char *error, int error_length) {
+    (void)paths;
+    (void)path_count;
+    set_error(error, error_length, unavailable);
+    return -1;
+}
+
+float oss_sdrplay_api_version(void) { return 0; }
+
+int oss_sdrplay_list(oss_sdrplay_device_info *devices, int max_devices, char *error, int error_length) {
+    (void)devices;
+    (void)max_devices;
+    set_error(error, error_length, unavailable);
+    return -1;
+}
+
+oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_config *config,
+                                       oss_sdrplay_block_fn on_block, oss_sdrplay_event_fn on_event, void *context,
+                                       char *error, int error_length) {
+    (void)serial;
+    (void)config;
+    (void)on_block;
+    (void)on_event;
+    (void)context;
+    set_error(error, error_length, unavailable);
+    return NULL;
+}
+
+int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *config, char *error, int error_length) {
+    (void)session;
+    (void)config;
+    set_error(error, error_length, unavailable);
+    return -1;
+}
+
+void oss_sdrplay_stop(oss_sdrplay_session *session) { (void)session; }
+
+#else  // OSS_HAVE_SDRPLAY_API
+
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdlib.h>
+
+#include <sdrplay_api.h>
+
+// MARK: Loading
+
+static struct {
+    void *library;
+    int opened;
+    float version;
+    sdrplay_api_Open_t Open;
+    sdrplay_api_Close_t Close;
+    sdrplay_api_ApiVersion_t ApiVersion;
+    sdrplay_api_LockDeviceApi_t LockDeviceApi;
+    sdrplay_api_UnlockDeviceApi_t UnlockDeviceApi;
+    sdrplay_api_GetDevices_t GetDevices;
+    sdrplay_api_SelectDevice_t SelectDevice;
+    sdrplay_api_ReleaseDevice_t ReleaseDevice;
+    sdrplay_api_GetErrorString_t GetErrorString;
+    sdrplay_api_GetDeviceParams_t GetDeviceParams;
+    sdrplay_api_Init_t Init;
+    sdrplay_api_Uninit_t Uninit;
+    sdrplay_api_Update_t Update;
+} api;
+
+static pthread_mutex_t api_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+int oss_sdrplay_compiled_with_api(void) { return 1; }
+
+static void set_api_error(char *error, int length, const char *what, sdrplay_api_ErrT err) {
+    char message[512];
+    const char *reason = api.GetErrorString ? api.GetErrorString(err) : "unknown error";
+    snprintf(message, sizeof message, "%s failed: %s", what, reason ? reason : "unknown error");
+    set_error(error, length, message);
+}
+
+#define LOAD_SYMBOL(field, name)                                                  \
+    do {                                                                          \
+        api.field = (name##_t)dlsym(library, #name);                              \
+        if (!api.field) {                                                         \
+            set_error(error, error_length, "The SDRplay API library lacks " #name \
+                                           "; reinstall the SDRplay API.");       \
+            dlclose(library);                                                     \
+            memset(&api, 0, sizeof api);                                          \
+            return -1;                                                            \
+        }                                                                         \
+    } while (0)
+
+static int load_locked(const char *const *paths, int path_count, char *error, int error_length) {
+    if (api.opened) return 0;
+
+    void *library = NULL;
+    for (int i = 0; i < path_count && !library; i++) {
+        library = dlopen(paths[i], RTLD_NOW | RTLD_LOCAL);
+    }
+    if (!library) {
+        set_error(error, error_length, "The SDRplay API is not installed. Install it from sdrplay.com/api.");
+        return -1;
+    }
+    api.library = library;
+    LOAD_SYMBOL(Open, sdrplay_api_Open);
+    LOAD_SYMBOL(Close, sdrplay_api_Close);
+    LOAD_SYMBOL(ApiVersion, sdrplay_api_ApiVersion);
+    LOAD_SYMBOL(LockDeviceApi, sdrplay_api_LockDeviceApi);
+    LOAD_SYMBOL(UnlockDeviceApi, sdrplay_api_UnlockDeviceApi);
+    LOAD_SYMBOL(GetDevices, sdrplay_api_GetDevices);
+    LOAD_SYMBOL(SelectDevice, sdrplay_api_SelectDevice);
+    LOAD_SYMBOL(ReleaseDevice, sdrplay_api_ReleaseDevice);
+    LOAD_SYMBOL(GetErrorString, sdrplay_api_GetErrorString);
+    LOAD_SYMBOL(GetDeviceParams, sdrplay_api_GetDeviceParams);
+    LOAD_SYMBOL(Init, sdrplay_api_Init);
+    LOAD_SYMBOL(Uninit, sdrplay_api_Uninit);
+    LOAD_SYMBOL(Update, sdrplay_api_Update);
+
+    sdrplay_api_ErrT err = api.Open();
+    if (err != sdrplay_api_Success) {
+        // Usually the API service is not running.
+        set_api_error(error, error_length, "Opening the SDRplay API (is the SDRplay API service running?)", err);
+        dlclose(library);
+        memset(&api, 0, sizeof api);
+        return -1;
+    }
+    float version = 0;
+    err = api.ApiVersion(&version);
+    float difference = version - SDRPLAY_API_VERSION;
+    if (err != sdrplay_api_Success || difference > 0.001f || difference < -0.001f) {
+        // The service and library disagree with the headers this was built
+        // against: the structures below would be misread, so stop here.
+        char message[256];
+        snprintf(message, sizeof message,
+                 "The installed SDRplay API (version %.2f) does not match the headers this app was built with "
+                 "(%.2f). Rebuild the app.",
+                 version, (double)SDRPLAY_API_VERSION);
+        set_error(error, error_length, message);
+        api.Close();
+        dlclose(library);
+        memset(&api, 0, sizeof api);
+        return -1;
+    }
+    api.version = version;
+    api.opened = 1;
+    return 0;
+}
+
+int oss_sdrplay_load(const char *const *paths, int path_count, char *error, int error_length) {
+    pthread_mutex_lock(&api_mutex);
+    int result = load_locked(paths, path_count, error, error_length);
+    pthread_mutex_unlock(&api_mutex);
+    return result;
+}
+
+float oss_sdrplay_api_version(void) { return api.version; }
+
+int oss_sdrplay_list(oss_sdrplay_device_info *devices, int max_devices, char *error, int error_length) {
+    if (!api.opened) {
+        set_error(error, error_length, "The SDRplay API is not loaded.");
+        return -1;
+    }
+    sdrplay_api_DeviceT found[SDRPLAY_MAX_DEVICES];
+    unsigned int count = 0;
+    api.LockDeviceApi();
+    sdrplay_api_ErrT err = api.GetDevices(found, &count, SDRPLAY_MAX_DEVICES);
+    api.UnlockDeviceApi();
+    if (err != sdrplay_api_Success) {
+        set_api_error(error, error_length, "Listing SDRplay receivers", err);
+        return -1;
+    }
+    int written = 0;
+    for (unsigned int i = 0; i < count && written < max_devices; i++) {
+        snprintf(devices[written].serial, OSS_SDRPLAY_SERIAL_LEN, "%s", found[i].SerNo);
+        devices[written].hardware_id = found[i].hwVer;
+        written++;
+    }
+    return written;
+}
+
+// MARK: Streaming
+
+struct oss_sdrplay_session {
+    sdrplay_api_DeviceT device;
+    sdrplay_api_DeviceParamsT *params;
+    oss_sdrplay_config config;
+    oss_sdrplay_block_fn on_block;
+    oss_sdrplay_event_fn on_event;
+    void *context;
+
+    // Per channel: the block being filled and the sample count so far.
+    float *buffer[2];
+    int filled[2];
+    int64_t produced[2];
+    int64_t block_start[2];
+    unsigned int expected_first[2];
+    int have_expected[2];
+};
+
+/// 16-bit samples to floats with full scale 1.0.
+static const float sample_scale = 1.0f / 32768.0f;
+
+static void stream(struct oss_sdrplay_session *session, int channel, const short *xi, const short *xq,
+                   const sdrplay_api_StreamCbParamsT *params, unsigned int count, unsigned int reset) {
+    if (reset) {
+        session->have_expected[channel] = 0;
+    }
+    // firstSampleNum counts samples on the receiver (a 32-bit counter that
+    // wraps); a jump means the API dropped samples, so the index jumps too.
+    if (session->have_expected[channel] && params->firstSampleNum != session->expected_first[channel]) {
+        unsigned int gap = params->firstSampleNum - session->expected_first[channel];
+        if (gap < 0x80000000u) {
+            // Flush what was collected, then skip the missing samples.
+            if (session->filled[channel] > 0) {
+                session->on_block(session->context, channel, session->buffer[channel], session->filled[channel],
+                                  session->block_start[channel]);
+                session->filled[channel] = 0;
+            }
+            session->produced[channel] += gap;
+        }
+    }
+    session->expected_first[channel] = params->firstSampleNum + count;
+    session->have_expected[channel] = 1;
+
+    const int block = session->config.block_samples;
+    for (unsigned int n = 0; n < count; n++) {
+        if (session->filled[channel] == 0) session->block_start[channel] = session->produced[channel];
+        float *out = session->buffer[channel] + 2 * session->filled[channel];
+        out[0] = (float)xi[n] * sample_scale;
+        out[1] = (float)xq[n] * sample_scale;
+        session->produced[channel]++;
+        if (++session->filled[channel] == block) {
+            session->on_block(session->context, channel, session->buffer[channel], block, session->block_start[channel]);
+            session->filled[channel] = 0;
+        }
+    }
+}
+
+static void stream_a(short *xi, short *xq, sdrplay_api_StreamCbParamsT *params, unsigned int count,
+                     unsigned int reset, void *context) {
+    stream((struct oss_sdrplay_session *)context, 0, xi, xq, params, count, reset);
+}
+
+static void stream_b(short *xi, short *xq, sdrplay_api_StreamCbParamsT *params, unsigned int count,
+                     unsigned int reset, void *context) {
+    stream((struct oss_sdrplay_session *)context, 1, xi, xq, params, count, reset);
+}
+
+static void event(sdrplay_api_EventT event_id, sdrplay_api_TunerSelectT tuner, sdrplay_api_EventParamsT *params,
+                  void *context) {
+    struct oss_sdrplay_session *session = (struct oss_sdrplay_session *)context;
+    int channel = (tuner == sdrplay_api_Tuner_B && session->config.mode == OSS_SDRPLAY_DUAL_TUNER) ? 1 : 0;
+    switch (event_id) {
+    case sdrplay_api_PowerOverloadChange: {
+        int detected = params->powerOverloadParams.powerOverloadChangeType == sdrplay_api_Overload_Detected;
+        // The API holds further overload messages until this one is acknowledged.
+        api.Update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck, sdrplay_api_Update_Ext1_None);
+        session->on_event(session->context, OSS_SDRPLAY_EVENT_OVERLOAD, channel, detected);
+        break;
+    }
+    case sdrplay_api_GainChange:
+        session->on_event(session->context, OSS_SDRPLAY_EVENT_GAIN_CHANGED, channel, (int)params->gainParams.gRdB);
+        break;
+    case sdrplay_api_DeviceRemoved:
+        session->on_event(session->context, OSS_SDRPLAY_EVENT_DEVICE_REMOVED, channel, 0);
+        break;
+    case sdrplay_api_DeviceFailure:
+        session->on_event(session->context, OSS_SDRPLAY_EVENT_DEVICE_FAILURE, channel, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+static sdrplay_api_RxChannelParamsT *channel_params(struct oss_sdrplay_session *session, int channel) {
+    if (session->config.mode == OSS_SDRPLAY_DUAL_TUNER) {
+        return channel == 0 ? session->params->rxChannelA : session->params->rxChannelB;
+    }
+    // In single-tuner mode the selected tuner's parameters are its own
+    // channel's: rxChannelB when tuner 2 is selected.
+    if (channel != 0) return NULL;
+    return session->config.mode == OSS_SDRPLAY_SINGLE_TUNER_2 ? session->params->rxChannelB : session->params->rxChannelA;
+}
+
+/// Which physical tuner a channel uses.
+static sdrplay_api_TunerSelectT tuner_of(const oss_sdrplay_config *config, int channel) {
+    switch (config->mode) {
+    case OSS_SDRPLAY_SINGLE_TUNER_2: return sdrplay_api_Tuner_B;
+    case OSS_SDRPLAY_DUAL_TUNER: return channel == 0 ? sdrplay_api_Tuner_A : sdrplay_api_Tuner_B;
+    default: return sdrplay_api_Tuner_A;
+    }
+}
+
+static void write_tuner(struct oss_sdrplay_session *session, int channel) {
+    sdrplay_api_RxChannelParamsT *rx = channel_params(session, channel);
+    if (!rx) return;
+    const oss_sdrplay_tuner_config *t = &session->config.tuner[channel];
+    rx->tunerParams.rfFreq.rfHz = t->rf_hz;
+    rx->tunerParams.gain.gRdB = t->gain_reduction_db;
+    rx->tunerParams.gain.LNAstate = (unsigned char)t->lna_state;
+    // Measurement mode needs fixed gain (requirement A-05).
+    rx->ctrlParams.agc.enable = t->agc_enabled ? sdrplay_api_AGC_50HZ : sdrplay_api_AGC_DISABLE;
+    int on_tuner_1 = tuner_of(&session->config, channel) == sdrplay_api_Tuner_A;
+    rx->rspDuoTunerParams.tuner1AmPortSel = (on_tuner_1 && t->hiz_port) ? sdrplay_api_RspDuo_AMPORT_1 : sdrplay_api_RspDuo_AMPORT_2;
+    rx->rspDuoTunerParams.tuner1AmNotchEnable = (unsigned char)(on_tuner_1 && t->hiz_port && t->am_notch);
+    rx->rspDuoTunerParams.biasTEnable = (unsigned char)(!on_tuner_1 && t->bias_t);
+    rx->rspDuoTunerParams.rfNotchEnable = (unsigned char)t->rf_notch;
+    rx->rspDuoTunerParams.rfDabNotchEnable = (unsigned char)t->dab_notch;
+}
+
+static void write_stream_format(struct oss_sdrplay_session *session) {
+    const oss_sdrplay_config *c = &session->config;
+    for (int channel = 0; channel < 2; channel++) {
+        sdrplay_api_RxChannelParamsT *rx = channel_params(session, channel);
+        if (!rx) continue;
+        if (c->mode == OSS_SDRPLAY_DUAL_TUNER) {
+            // Dual tuner: the ADCs run at 6 MHz with a 1.62 MHz low IF, and
+            // the API mixes down and decimates by 3 to 2 MS/s per tuner,
+            // with the IF filter limited to 1.536 MHz.
+            rx->tunerParams.ifType = sdrplay_api_IF_1_620;
+            rx->tunerParams.bwType = sdrplay_api_BW_1_536;
+        } else {
+            rx->tunerParams.ifType = sdrplay_api_IF_Zero;
+            rx->tunerParams.bwType = (sdrplay_api_Bw_MHzT)c->bandwidth_khz;
+        }
+        rx->ctrlParams.decimation.enable = 0;
+        rx->ctrlParams.decimation.decimationFactor = 1;
+        rx->ctrlParams.dcOffset.DCenable = 1;
+        rx->ctrlParams.dcOffset.IQenable = 1;
+    }
+    if (session->params->devParams) {
+        if (c->mode != OSS_SDRPLAY_DUAL_TUNER) session->params->devParams->fsFreq.fsHz = c->sample_rate_hz;
+        session->params->devParams->ppm = c->ppm;
+    }
+}
+
+oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_config *config,
+                                       oss_sdrplay_block_fn on_block, oss_sdrplay_event_fn on_event, void *context,
+                                       char *error, int error_length) {
+    if (!api.opened) {
+        set_error(error, error_length, "The SDRplay API is not loaded.");
+        return NULL;
+    }
+    if (config->block_samples <= 0) {
+        set_error(error, error_length, "Block size must be positive.");
+        return NULL;
+    }
+
+    struct oss_sdrplay_session *session = calloc(1, sizeof *session);
+    if (!session) {
+        set_error(error, error_length, "Out of memory.");
+        return NULL;
+    }
+    session->config = *config;
+    session->on_block = on_block;
+    session->on_event = on_event;
+    session->context = context;
+    for (int channel = 0; channel < 2; channel++) {
+        session->buffer[channel] = malloc(sizeof(float) * 2 * (size_t)config->block_samples);
+        if (!session->buffer[channel]) {
+            free(session->buffer[0]);
+            free(session);
+            set_error(error, error_length, "Out of memory.");
+            return NULL;
+        }
+    }
+
+    // Find and claim the receiver.
+    sdrplay_api_DeviceT found[SDRPLAY_MAX_DEVICES];
+    unsigned int count = 0;
+    api.LockDeviceApi();
+    sdrplay_api_ErrT err = api.GetDevices(found, &count, SDRPLAY_MAX_DEVICES);
+    int index = -1;
+    for (unsigned int i = 0; err == sdrplay_api_Success && i < count; i++) {
+        if (strncmp(found[i].SerNo, serial, SDRPLAY_MAX_SER_NO_LEN) == 0) index = (int)i;
+    }
+    if (err != sdrplay_api_Success || index < 0) {
+        api.UnlockDeviceApi();
+        if (err != sdrplay_api_Success) set_api_error(error, error_length, "Listing SDRplay receivers", err);
+        else set_error(error, error_length, "The receiver is no longer attached.");
+        goto fail_free;
+    }
+    session->device = found[index];
+    if (session->device.hwVer == SDRPLAY_RSPduo_ID) {
+        if (config->mode == OSS_SDRPLAY_DUAL_TUNER) {
+            session->device.tuner = sdrplay_api_Tuner_Both;
+            session->device.rspDuoMode = sdrplay_api_RspDuoMode_Dual_Tuner;
+            session->device.rspDuoSampleFreq = 6000000.0;
+        } else {
+            session->device.tuner = tuner_of(config, 0);
+            session->device.rspDuoMode = sdrplay_api_RspDuoMode_Single_Tuner;
+        }
+    } else if (config->mode != OSS_SDRPLAY_SINGLE_TUNER_1) {
+        api.UnlockDeviceApi();
+        set_error(error, error_length, "Only the RSPduo has a second tuner.");
+        goto fail_free;
+    }
+    err = api.SelectDevice(&session->device);
+    api.UnlockDeviceApi();
+    if (err != sdrplay_api_Success) {
+        set_api_error(error, error_length, "Selecting the receiver (is another program using it?)", err);
+        goto fail_free;
+    }
+
+    err = api.GetDeviceParams(session->device.dev, &session->params);
+    if (err != sdrplay_api_Success || !session->params) {
+        set_api_error(error, error_length, "Reading the receiver's parameters", err);
+        goto fail_release;
+    }
+    write_stream_format(session);
+    write_tuner(session, 0);
+    if (config->mode == OSS_SDRPLAY_DUAL_TUNER) write_tuner(session, 1);
+
+    sdrplay_api_CallbackFnsT callbacks;
+    callbacks.StreamACbFn = stream_a;
+    callbacks.StreamBCbFn = stream_b;
+    callbacks.EventCbFn = event;
+    err = api.Init(session->device.dev, &callbacks, session);
+    if (err != sdrplay_api_Success) {
+        set_api_error(error, error_length, "Starting the receiver", err);
+        goto fail_release;
+    }
+    return session;
+
+fail_release:
+    api.ReleaseDevice(&session->device);
+fail_free:
+    free(session->buffer[0]);
+    free(session->buffer[1]);
+    free(session);
+    return NULL;
+}
+
+int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *config, char *error, int error_length) {
+    const oss_sdrplay_config *old = &session->config;
+    if (config->mode != old->mode || config->sample_rate_hz != old->sample_rate_hz ||
+        config->bandwidth_khz != old->bandwidth_khz || config->block_samples != old->block_samples) {
+        return 1;
+    }
+    int channels = config->mode == OSS_SDRPLAY_DUAL_TUNER ? 2 : 1;
+    oss_sdrplay_config previous = session->config;
+    session->config = *config;
+    for (int channel = 0; channel < channels; channel++) {
+        const oss_sdrplay_tuner_config *a = &previous.tuner[channel];
+        const oss_sdrplay_tuner_config *b = &config->tuner[channel];
+        unsigned int reasons = 0;
+        if (a->rf_hz != b->rf_hz) reasons |= sdrplay_api_Update_Tuner_Frf;
+        if (a->gain_reduction_db != b->gain_reduction_db || a->lna_state != b->lna_state) reasons |= sdrplay_api_Update_Tuner_Gr;
+        if (a->agc_enabled != b->agc_enabled) reasons |= sdrplay_api_Update_Ctrl_Agc;
+        if (a->hiz_port != b->hiz_port) reasons |= sdrplay_api_Update_RspDuo_AmPortSelect;
+        if (a->am_notch != b->am_notch) reasons |= sdrplay_api_Update_RspDuo_Tuner1AmNotchControl;
+        if (a->bias_t != b->bias_t) reasons |= sdrplay_api_Update_RspDuo_BiasTControl;
+        if (a->rf_notch != b->rf_notch) reasons |= sdrplay_api_Update_RspDuo_RfNotchControl;
+        if (a->dab_notch != b->dab_notch) reasons |= sdrplay_api_Update_RspDuo_RfDabNotchControl;
+        if (!reasons) continue;
+        write_tuner(session, channel);
+        sdrplay_api_ErrT err = api.Update(session->device.dev, tuner_of(config, channel),
+                                          (sdrplay_api_ReasonForUpdateT)reasons, sdrplay_api_Update_Ext1_None);
+        if (err != sdrplay_api_Success) {
+            set_api_error(error, error_length, "Changing the receiver's settings", err);
+            return -1;
+        }
+    }
+    if (config->ppm != previous.ppm && session->params->devParams) {
+        session->params->devParams->ppm = config->ppm;
+        sdrplay_api_ErrT err = api.Update(session->device.dev, tuner_of(config, 0), sdrplay_api_Update_Dev_Ppm,
+                                          sdrplay_api_Update_Ext1_None);
+        if (err != sdrplay_api_Success) {
+            set_api_error(error, error_length, "Changing the frequency correction", err);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+void oss_sdrplay_stop(oss_sdrplay_session *session) {
+    if (!session) return;
+    // Uninit returns once the API's streaming thread has stopped, so no
+    // callback can touch the session after this.
+    api.Uninit(session->device.dev);
+    api.LockDeviceApi();
+    api.ReleaseDevice(&session->device);
+    api.UnlockDeviceApi();
+    free(session->buffer[0]);
+    free(session->buffer[1]);
+    free(session);
+}
+
+#endif  // OSS_HAVE_SDRPLAY_API
