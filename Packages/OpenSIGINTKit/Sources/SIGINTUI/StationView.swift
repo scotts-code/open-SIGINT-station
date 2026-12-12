@@ -864,12 +864,20 @@ private struct DisplaySection: View {
             }
             HStack {
                 Text("Zoom")
-                Button { zoom(2) } label: { Image(systemName: "plus.magnifyingglass") }
-                    .help("Zoom in around the middle (or pinch on the waterfall).")
-                Button { zoom(0.5) } label: { Image(systemName: "minus.magnifyingglass") }
-                    .help("Zoom out.")
-                Button("All") { controller.viewport.showAll() }
-                    .help("Show the whole capture.")
+                Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .keyboardShortcut("=", modifiers: .command)
+                    .help("Zoom in (⌘=), centered on the listening frequency or the analysis band if one is on screen, else the middle. Pinch, or scroll with ⌘ held, to zoom at the pointer.")
+                Button { controller.zoom(by: 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .help("Zoom out (⌘-).")
+                Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .disabled(!controller.canZoomBack)
+                    .help("Back to the previous zoom (⌘[).")
+                Button("Full span") { controller.zoomToFullSpan() }
+                    .keyboardShortcut("0", modifiers: .command)
+                    .disabled(!controller.isZoomed)
+                    .help("Show the whole capture (⌘0, or Esc while zoomed).")
             }
             Text(resolution).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
@@ -891,11 +899,6 @@ private struct DisplaySection: View {
             text += " Now: bin " + bin + ", " + String(format: "%.2f ms", time) + " per FFT."
         }
         return text
-    }
-
-    private func zoom(_ factor: Double) {
-        let view = controller.viewport
-        controller.viewport.zoom(by: factor, around: view.frequency(atFraction: 0.5))
     }
 
     /// Slider position 0 is no averaging; higher is smoother.
@@ -949,7 +952,7 @@ private struct AnalysisBandSection: View {
                 Button("Zoom to band") {
                     if case .manual(let lower, let upper) = controller.analysisBand.mode {
                         let margin = (upper - lower) * 0.1
-                        controller.viewport.show((lower - margin) ... (upper + margin))
+                        controller.zoom(to: (lower - margin) ... (upper + margin))
                     }
                 }
             } else {

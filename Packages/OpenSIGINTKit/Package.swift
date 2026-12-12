@@ -119,7 +119,7 @@ let package = Package(
         // Swift 6.1's Linux Observation library refers to a runtime symbol
         // it does not export; allowing that at link time lets the
         // controller tests run on Linux too.
-        .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore"],
+        .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDisplayTests", dependencies: ["SIGINTDisplay"], swiftSettings: strictConcurrency),

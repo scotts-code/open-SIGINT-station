@@ -87,23 +87,29 @@ private func configure(_ view: MTKView, coordinator: Coordinator, controller: St
 #if os(macOS)
 /// Watches sideways scrolling over the waterfall (trackpad, or Shift with a
 /// mouse wheel) without taking clicks: Tune mode slides the receiver with it. Scrolls are summed
-/// and applied at most 20 times a second.
+/// and applied at most 20 times a second. Vertical scrolling with ⌘ held zooms.
 private struct ScrollWheelCatcher: NSViewRepresentable {
     /// Called with the scroll distance in points; returns true if it was used.
     let onScroll: @MainActor (CGFloat) -> Bool
+    /// Called for vertical scrolling with ⌘ held: a zoom factor (above 1 zooms
+    /// in) and the pointer's horizontal position, 0 at the left edge.
+    let onZoom: @MainActor (Double, Double) -> Void
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
         view.onScroll = onScroll
+        view.onZoom = onZoom
         return view
     }
 
     func updateNSView(_ view: CatcherView, context: Context) {
         view.onScroll = onScroll
+        view.onZoom = onZoom
     }
 
     final class CatcherView: NSView {
         var onScroll: (@MainActor (CGFloat) -> Bool)?
+        var onZoom: (@MainActor (Double, Double) -> Void)?
         private var monitor: Any?
         private var pending: CGFloat = 0
         private var scheduled = false
@@ -121,6 +127,17 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
                     guard let self, event.window === self.window else { return event }
                     let point = self.convert(event.locationInWindow, from: nil)
                     guard self.bounds.contains(point) else { return event }
+                    // ⌘ with vertical scrolling zooms at the pointer.
+                    if event.modifierFlags.contains(.command), let onZoom = self.onZoom,
+                       abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
+                        let step: Double = event.hasPreciseScrollingDeltas
+                            ? Double(event.scrollingDeltaY) * 0.01
+                            : (event.scrollingDeltaY > 0 ? 0.2 : -0.2)
+                        guard step != 0 else { return nil }
+                        let fraction = Double(point.x / max(self.bounds.width, 1))
+                        onZoom(exp(step), min(max(fraction, 0), 1))
+                        return nil
+                    }
                     // Horizontal only (a trackpad swipe, or Shift with a mouse wheel):
                     // vertical scrolling is left for the waterfall's history.
                     guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
@@ -233,6 +250,13 @@ private struct WaterfallOverlay: View {
                         setVFO(atX: location.x, width: size.width)
                     }
             }
+            .overlay(alignment: .topTrailing) {
+                if controller.isZoomed {
+                    ZoomChip(controller: controller)
+                        .padding(.top, 6)
+                        .padding(.trailing, 8)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 SplitHandle(controller: controller, height: size.height)
                     .frame(width: size.width, height: 9)
@@ -240,11 +264,14 @@ private struct WaterfallOverlay: View {
             }
             .gesture(zoomGesture(width: size.width))
             #if os(macOS)
-            .background(ScrollWheelCatcher { delta in
+            .background(ScrollWheelCatcher(onScroll: { delta in
                 guard controller.mouseMode == .tune, controller.receiver != nil else { return false }
                 controller.slideTuner(by: -Double(delta / max(size.width, 1)) * controller.viewport.visibleWidth)
                 return true
-            })
+            }, onZoom: { factor, fraction in
+                let anchor = controller.viewport.frequency(atFraction: fraction)
+                controller.zoom(by: factor, around: anchor)
+            }))
             #endif
         }
     }
@@ -401,7 +428,7 @@ private struct WaterfallOverlay: View {
                 guard var view = zoomStart else { return }
                 let anchor = view.frequency(atFraction: Double(value.startAnchor.x))
                 view.zoom(by: Double(value.magnification), around: anchor)
-                controller.viewport = view
+                controller.zoom(to: view.visible)
             }
             .onEnded { _ in zoomStart = nil }
     }
@@ -463,4 +490,33 @@ private struct WaterfallOverlay: View {
         }
     }
 }
+// MARK: Zoom chip
+
+/// Shown on the spectrum while zoomed: the visible range, a back step and
+/// a way back to the whole capture.
+private struct ZoomChip: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+            Text("Zoomed: " + controller.describeVisible())
+                .monospacedDigit()
+            if controller.canZoomBack {
+                Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .buttonStyle(.borderless)
+                    .help("Back to the previous zoom (⌘[).")
+            }
+            Button("Full span") { controller.zoomToFullSpan() }
+                .buttonStyle(.borderless)
+                .keyboardShortcut(.cancelAction)
+                .help("Show the whole capture (Esc or ⌘0).")
+        }
+        .font(.caption)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(.regularMaterial, in: Capsule())
+    }
+}
+
 #endif

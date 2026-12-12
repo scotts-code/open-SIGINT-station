@@ -125,6 +125,9 @@ public final class StationController {
     public private(set) var spectrum: [Float] = []
     public private(set) var peakHold = PeakHold()
     public var viewport = FrequencyViewport(centerFrequency: 0, sampleRate: 1)
+    /// Earlier zoom levels, newest last, for "Zoom Back".
+    public internal(set) var zoomHistory: [ZoomStep] = []
+    @ObservationIgnored var lastZoomRecord = Date.distantPast
     /// The capture the display is showing: center (nil if unknown) and rate.
     public private(set) var captureCenter: Double?
     public private(set) var captureRate: Double = 0
@@ -1092,8 +1095,9 @@ public final class StationController {
             captureRate = row.sampleRate
             if first {
                 viewport = FrequencyViewport(centerFrequency: row.centerFrequency ?? 0, sampleRate: row.sampleRate)
+                zoomHistory = []
             } else {
-                viewport.setCapture(centerFrequency: row.centerFrequency ?? 0, sampleRate: row.sampleRate)
+                followRetune(centerFrequency: row.centerFrequency ?? 0, sampleRate: row.sampleRate)
             }
             resetDisplay()
         }

@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDisplay
 import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTSources
@@ -278,6 +279,63 @@ final class StationControllerTests: XCTestCase {
         let second = makeController()
         XCTAssertEqual(second.mouseMode, .analyze)
         XCTAssertEqual(second.visibleTimers, [.session])
+    }
+
+    private func row(center: Double, rate: Double = 2e6) -> WaterfallRow {
+        WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: center, sampleRate: rate, sampleIndex: 0)
+    }
+
+    func testZoomBackAndFullSpan() {
+        let controller = makeController()
+        controller.receive(row(center: 7e6))
+        XCTAssertFalse(controller.isZoomed)
+        let start = Date()
+        controller.zoom(to: 7.0e6 ... 7.2e6, now: start)
+        XCTAssertTrue(controller.isZoomed)
+        // A pinch or scroll run counts as one step.
+        controller.zoom(by: 2, around: 7.1e6, now: start.addingTimeInterval(0.1))
+        controller.zoom(by: 2, around: 7.1e6, now: start.addingTimeInterval(0.2))
+        controller.zoom(by: 1.5, around: 7.1e6, now: start.addingTimeInterval(2))
+        XCTAssertEqual(controller.zoomHistory.count, 2)
+        controller.zoomBack()
+        XCTAssertEqual(controller.viewport.visibleWidth, 50e3, accuracy: 1)
+        controller.zoomToFullSpan()
+        XCTAssertFalse(controller.isZoomed)
+        controller.zoomBack()
+        XCTAssertEqual(controller.viewport.visibleWidth, 50e3, accuracy: 1)
+        XCTAssertTrue(controller.describeVisible().hasSuffix("MHz"))
+    }
+
+    func testZoomButtonsCenterOnWhatYouAreWorkingOn() {
+        let controller = makeController()
+        controller.receive(row(center: 7e6))
+        controller.zoom(by: 2)
+        XCTAssertEqual(controller.viewport.visible.lowerBound, 6.5e6, accuracy: 1)
+        controller.analysisBand.mode = .manual(lower: 7.2e6, upper: 7.3e6)
+        controller.zoom(by: 2)
+        let middle = (controller.viewport.visible.lowerBound + controller.viewport.visible.upperBound) / 2
+        XCTAssertEqual(middle, 7.25e6, accuracy: 1)
+        // Near an edge, the view stays inside the capture.
+        controller.zoom(by: 0.25)
+        XCTAssertFalse(controller.isZoomed)
+    }
+
+    func testRetuneKeepsOrResetsZoom() {
+        let controller = makeController()
+        controller.receive(row(center: 7e6))
+        controller.zoom(to: 7.05e6 ... 7.15e6)
+        // A small retune keeps the zoom and moves with the tuner.
+        controller.receive(row(center: 7.5e6))
+        XCTAssertEqual(controller.viewport.visibleWidth, 100e3, accuracy: 1)
+        XCTAssertEqual(controller.viewport.visible.lowerBound, 7.55e6, accuracy: 1)
+        // A jump far away shows the full span; Zoom Back restores the width.
+        controller.analysisBand.mode = .manual(lower: 7.5e6, upper: 7.6e6)
+        controller.receive(row(center: 14e6))
+        XCTAssertFalse(controller.isZoomed)
+        XCTAssertEqual(controller.analysisBand.mode, .auto)
+        controller.zoomBack()
+        XCTAssertEqual(controller.viewport.visibleWidth, 100e3, accuracy: 1)
+        XCTAssertTrue(controller.viewport.span.contains(controller.viewport.visible.lowerBound))
     }
 
     func testStartingSettingsForOtherProfiles() {
