@@ -181,6 +181,7 @@ public struct StationCommands: Commands {
             Divider()
             Button("Clear Markers") { controller.clearMarkers() }
                 .disabled(controller.markers.isEmpty)
+            Menu("Detection") { DetectionMenuItems(controller: controller) }
             Divider()
             Button("Show Event Log…") { controller.showingEventLog = true }
                 .keyboardShortcut("l", modifiers: [.command, .option])
