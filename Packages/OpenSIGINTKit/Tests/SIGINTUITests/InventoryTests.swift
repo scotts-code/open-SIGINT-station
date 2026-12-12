@@ -69,7 +69,7 @@ final class InventoryTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(counts.last?.active ?? 0, 1)
     }
 
-    func testInventorySettingsAreSaved() throws {
+    func testInventorySettingsAreSaved() async throws {
         var settings = HistorySettings()
         settings.carrierSettings.forgetAfterSeconds = 86_400
         settings.inventoryEnabled = false
@@ -82,7 +82,7 @@ final class InventoryTests: XCTestCase {
         XCTAssertEqual(loaded, settings)
     }
 
-    func testPNGIsValid() {
+    func testPNGIsValid() async throws {
         let png = WaterfallPicture.png(width: 2, height: 1, rgb: [255, 0, 0, 0, 255, 0])
         XCTAssertEqual(Array(png.prefix(8)), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         XCTAssertEqual(WaterfallPicture.crc32(Data("IEND".utf8)), 0xAE42_6082)
