@@ -102,3 +102,38 @@ final class ModulationClassifierTests: XCTestCase {
         XCTAssertEqual(classify([Float](repeating: 0.1, count: 100)).modulation, .unknown)
     }
 }
+
+final class UserMatcherTests: XCTestCase {
+    private func print(_ modulation: ModulationClass, frequency: Double, rate: Double? = nil) -> CarrierFingerprint {
+        CarrierFingerprint(modulation: modulation, order: modulation == .psk ? 2 : 0,
+                           frequency: MeasuredValue(frequency, uncertainty: 2, unit: .hertz),
+                           bandwidth: MeasuredValue(2_400, uncertainty: 100, unit: .hertz),
+                           symbolRate: rate.map { MeasuredValue($0, uncertainty: 3, unit: .hertz) })
+    }
+
+    func testTellsTransmittersApartByOffsetAndModulation() {
+        let matcher = UserMatcher()
+        var users: [CarrierUser] = []
+        // Two stations 60 Hz apart on one channel, transmitting in turn.
+        let a1 = matcher.assign(print(.psk, frequency: 7_074_000, rate: 1_200), time: 0, to: &users)
+        let b1 = matcher.assign(print(.psk, frequency: 7_074_060, rate: 1_200), time: 10, to: &users)
+        let a2 = matcher.assign(print(.psk, frequency: 7_074_003, rate: 1_201), time: 20, to: &users)
+        // Same frequency as A but FSK: a different user.
+        let c1 = matcher.assign(print(.fsk, frequency: 7_074_001), time: 30, to: &users)
+        XCTAssertEqual(a1.confidence, .new)
+        XCTAssertEqual(b1.confidence, .new)
+        XCTAssertNotEqual(a1.userID, b1.userID)
+        XCTAssertEqual(a2.userID, a1.userID)
+        XCTAssertEqual(a2.confidence, .clear)
+        XCTAssertEqual(c1.confidence, .new)
+        XCTAssertEqual(users.map(\.name), ["A", "B", "C"])
+        XCTAssertEqual(users[0].transmissions, 2)
+        // Halfway between A and B with a loose measurement: ambiguous.
+        var loose = print(.psk, frequency: 7_074_030, rate: 1_200)
+        loose.frequency = MeasuredValue(7_074_030, uncertainty: 15, unit: .hertz)
+        let either = matcher.assign(loose, time: 40, to: &users)
+        XCTAssertEqual(either.confidence, .ambiguous)
+        XCTAssertEqual(either.alternatives.count, 1)
+        XCTAssertEqual(UserMatcher.name(index: 27), "AB")
+    }
+}
