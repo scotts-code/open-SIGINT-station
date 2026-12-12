@@ -420,7 +420,7 @@ public final class StationController {
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
-        log("Session started")
+        log("Session started: open-SIGINT-station " + AppVersion.current.text)
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the

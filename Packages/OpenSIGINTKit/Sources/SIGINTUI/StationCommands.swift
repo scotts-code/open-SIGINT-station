@@ -20,12 +20,31 @@ public struct StationCommands: Commands {
     }
 
     public var body: some Commands {
+        aboutItem
         fileMenu
         viewMenu
         receiverMenu
         audioMenu
         analysisMenu
         helpMenu
+    }
+
+    // MARK: About
+
+    /// The standard About window, with the build number and commit, so a
+    /// screenshot says exactly which build is running.
+    private var aboutItem: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About open-SIGINT-station") {
+                let version = AppVersion.current
+                var credits = "Receive-only spectrum monitoring and signal analysis. GPL-3.0-or-later."
+                if let commit = version.commit { credits += "\nCommit " + commit }
+                NSApp.orderFrontStandardAboutPanel(options: [
+                    .applicationVersion: version.buildText,
+                    .credits: NSAttributedString(string: credits, attributes: [.font: NSFont.systemFont(ofSize: 11)]),
+                ])
+            }
+        }
     }
 
     // MARK: File

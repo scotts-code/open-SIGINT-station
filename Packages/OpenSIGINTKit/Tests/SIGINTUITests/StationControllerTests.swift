@@ -426,6 +426,13 @@ final class StationControllerTests: XCTestCase {
         for section in SidebarSection.allCases { XCTAssertFalse(section.title.isEmpty) }
     }
 
+    func testAppVersionText() async throws {
+        let version = AppVersion(info: ["CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "142", "OSSGitCommit": "a1b2c3d"])
+        XCTAssertEqual(version.text, "0.1.0 (build 142 · a1b2c3d)")
+        XCTAssertEqual(AppVersion(info: [:]).buildText, "build 0")
+        XCTAssertTrue(makeController().events.text().contains("Session started: open-SIGINT-station"))
+    }
+
     func testStartingSettingsForOtherProfiles() async throws {
         let settings = StationController.startingSettings(for: .conservativeDefault(sampleRate: 2.4e6))
         XCTAssertEqual(settings.first?.sampleRate, 2.4e6)
