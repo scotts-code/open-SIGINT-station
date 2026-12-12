@@ -42,31 +42,46 @@ final class ModulationClassifierTests: XCTestCase {
     }
 
     func testCarrier() {
-        let estimate = classify(make { t in (1, 2 * .pi * 312 * t) })
+        let estimate = classify(make { (t: Double) -> (amplitude: Double, phase: Double) in (1, 2 * Double.pi * 312 * t) })
         XCTAssertEqual(estimate.modulation, .carrier, estimate.reason)
         XCTAssertEqual(estimate.offset?.value ?? 0, 312, accuracy: 5)
     }
 
     func testAM() {
-        let estimate = classify(make { t in (1 + 0.6 * sin(2 * .pi * 400 * t), 2 * .pi * -500 * t) })
+        let estimate = classify(make { (t: Double) -> (amplitude: Double, phase: Double) in
+            let envelope: Double = 1 + 0.6 * sin(2 * Double.pi * 400 * t)
+            return (envelope, 2 * Double.pi * -500 * t)
+        })
         XCTAssertEqual(estimate.modulation, .am, estimate.reason)
         XCTAssertEqual(estimate.offset?.value ?? 0, -500, accuracy: 5)
     }
 
     func testFM() {
-        let estimate = classify(make { t in (1, 2 * .pi * 200 * t + (2_500 / 300) * sin(2 * .pi * 300 * t)) })
+        let estimate = classify(make { (t: Double) -> (amplitude: Double, phase: Double) in
+            let carrier: Double = 2 * Double.pi * 200 * t
+            let deviation: Double = (2_500.0 / 300.0) * sin(2 * Double.pi * 300 * t)
+            return (1, carrier + deviation)
+        })
         XCTAssertEqual(estimate.modulation, .fm, estimate.reason)
         XCTAssertEqual(estimate.offset?.value ?? 0, 200, accuracy: 30)
     }
 
     func testBPSKAndQPSKWithSymbolRate() throws {
         let baud = 1_200.0
-        let bpsk = classify(make { t in (1, 2 * .pi * 150 * t + .pi * Double(self.symbol(Int(t * baud), of: 2))) })
+        let bpsk = classify(make { (t: Double) -> (amplitude: Double, phase: Double) in
+            let carrier: Double = 2 * Double.pi * 150 * t
+            let step: Double = Double.pi * Double(self.symbol(Int(t * baud), of: 2))
+            return (1, carrier + step)
+        })
         XCTAssertEqual(bpsk.modulation, .psk, bpsk.reason)
         XCTAssertEqual(bpsk.order, 2)
         XCTAssertEqual(bpsk.offset?.value ?? 0, 150, accuracy: 5)
         XCTAssertEqual(try XCTUnwrap(bpsk.symbolRate).value, baud, accuracy: 10)
-        let qpsk = classify(make { t in (1, 2 * .pi * -80 * t + .pi / 2 * Double(self.symbol(Int(t * 2_400), of: 4)) + .pi / 4) })
+        let qpsk = classify(make { (t: Double) -> (amplitude: Double, phase: Double) in
+            let carrier: Double = 2 * Double.pi * -80 * t
+            let step: Double = Double.pi / 2 * Double(self.symbol(Int(t * 2_400), of: 4))
+            return (1, carrier + step + Double.pi / 4)
+        })
         XCTAssertEqual(qpsk.modulation, .psk, qpsk.reason)
         XCTAssertEqual(qpsk.order, 4)
         XCTAssertEqual(try XCTUnwrap(qpsk.symbolRate).value, 2_400, accuracy: 20)
@@ -77,9 +92,9 @@ final class ModulationClassifierTests: XCTestCase {
         let baud = 300.0
         var phase = 0.0
         var last = -1.0
-        let samples = make { t in
-            let f = self.symbol(Int(t * baud), of: 2) == 0 ? -425.0 : 425.0
-            if last >= 0 { phase += 2 * .pi * f * (t - last) }
+        let samples = make { (t: Double) -> (amplitude: Double, phase: Double) in
+            let f: Double = self.symbol(Int(t * baud), of: 2) == 0 ? -425.0 : 425.0
+            if last >= 0 { phase += 2 * Double.pi * f * (t - last) }
             last = t
             return (1, phase)
         }
@@ -91,7 +106,10 @@ final class ModulationClassifierTests: XCTestCase {
     }
 
     func testOnOffKeying() {
-        let estimate = classify(make { t in (self.symbol(Int(t * 20), of: 2) == 1 ? 1 : 0, 2 * .pi * 700 * t) })
+        let estimate = classify(make { (t: Double) -> (amplitude: Double, phase: Double) in
+            let amplitude: Double = self.symbol(Int(t * 20), of: 2) == 1 ? 1 : 0
+            return (amplitude, 2 * Double.pi * 700 * t)
+        })
         XCTAssertEqual(estimate.modulation, .onOff, estimate.reason)
         XCTAssertEqual(estimate.offset?.value ?? 0, 700, accuracy: 5)
     }
