@@ -271,14 +271,46 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(StationTimer.format(65), "01:05")
     }
 
-    func testMouseModeAndTimersAreRemembered() throws {
+    func testTimersAreRemembered() throws {
         let first = makeController()
-        first.mouseMode = .analyze
         first.visibleTimers = [.session]
         first.saveSession()
         let second = makeController()
-        XCTAssertEqual(second.mouseMode, .analyze)
         XCTAssertEqual(second.visibleTimers, [.session])
+    }
+
+    func testPointerSetsFollowModifiers() {
+        XCTAssertEqual(PointerSet([]), .navigate)
+        XCTAssertEqual(PointerSet(.shift), .analyze)
+        XCTAssertEqual(PointerSet(.option), .measure)
+        XCTAssertEqual(PointerSet([.command, .shift]), .view)
+        XCTAssertEqual(PointerSet([.option, .shift]), .measure)
+        for set in PointerSet.allCases { XCTAssertFalse(set.legend.isEmpty) }
+    }
+
+    func testMarkersMeasureDifferences() {
+        let controller = makeController()
+        controller.receive(WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 2_000_000))
+        controller.receive(WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 3_000_000))
+        // 64 history rows: the top line is the newest (1.5 s), the next the older (1.0 s).
+        controller.placeWaterfallMarker(frequency: 7.0e6, fraction: 0)
+        controller.placeWaterfallMarker(frequency: 7.0016e6, fraction: 1.5 / 64)
+        XCTAssertEqual(controller.markers.count, 2)
+        XCTAssertEqual(controller.markerReadout, "Δf 1.600 kHz · Δt 500.0 ms")
+        controller.placeSpectrumMarker(frequency: 7.1e6)
+        XCTAssertEqual(controller.markers.count, 1)
+        controller.clearMarkers()
+        XCTAssertTrue(controller.markers.isEmpty)
+        XCTAssertEqual(StationController.copyText(frequency: 7_074_500), "7.074500 MHz")
+    }
+
+    func testListenHereTurnsAudioOn() {
+        let controller = makeController()
+        controller.receive(row(center: 7e6))
+        controller.listen(at: 7.1e6)
+        XCTAssertTrue(controller.audio.enabled)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7.1e6)
+        controller.setAudioEnabled(false)
     }
 
     private func row(center: Double, rate: Double = 2e6) -> WaterfallRow {

@@ -43,17 +43,6 @@ public enum AudioOutput: String, CaseIterable, Identifiable, Sendable, Codable {
     public var name: String { self == .speakers ? "Speakers" : "File only" }
 }
 
-/// What dragging on the waterfall does.
-public enum MouseMode: String, CaseIterable, Identifiable, Sendable, Codable {
-    /// Drag or scroll slides the receiver's center frequency.
-    case tune
-    /// Drag sets the analysis band.
-    case analyze
-
-    public var id: String { rawValue }
-    public var name: String { self == .tune ? "Tune" : "Analyze" }
-}
-
 /// The listening controls (the sidebar's Audio section).
 public struct AudioSettings: Equatable, Sendable, Codable {
     public var enabled = false
@@ -260,9 +249,10 @@ public final class StationController {
         }
     }
 
-    public var mouseMode: MouseMode = .tune {
-        didSet { scheduleSave() }
-    }
+    /// Modifier keys held over the display (drives the status-bar legend).
+    public var heldModifiers: PointerModifiers = []
+    /// Up to two measurement markers (⌥-click), oldest first.
+    public internal(set) var markers: [MeasureMarker] = []
     /// Bands the user saved, shown in the Band menu.
     public private(set) var userBands: [BandPreset] = []
 
@@ -807,7 +797,7 @@ public final class StationController {
             savedSource?.displayedChannel = displayedChannel
         }
         let state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio,
-                                 mouseMode: mouseMode, userBands: userBands, visibleTimers: Array(visibleTimers),
+                                 userBands: userBands, visibleTimers: Array(visibleTimers),
                                  spectrumFraction: spectrumFraction)
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -832,7 +822,6 @@ public final class StationController {
             audio = saved
         }
         savedSource = state.source
-        if let saved = state.mouseMode { mouseMode = saved }
         if let saved = state.userBands { userBands = saved }
         if let saved = state.visibleTimers { visibleTimers = Set(saved) }
         if let saved = state.spectrumFraction { spectrumFraction = saved }
@@ -1293,18 +1282,16 @@ struct SessionState: Codable {
     var waterfall: WaterfallSettings?
     var analysisBand: AnalysisBand?
     var audio: AudioSettings?
-    var mouseMode: MouseMode?
     var userBands: [BandPreset]?
     var visibleTimers: [StationTimer]?
     var spectrumFraction: Double?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
-         mouseMode: MouseMode?, userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?) {
+         userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?) {
         self.source = source
         self.waterfall = waterfall
         self.analysisBand = analysisBand
         self.audio = audio
-        self.mouseMode = mouseMode
         self.userBands = userBands
         self.visibleTimers = visibleTimers
         self.spectrumFraction = spectrumFraction
@@ -1318,7 +1305,6 @@ struct SessionState: Codable {
         waterfall = try? c.decodeIfPresent(WaterfallSettings.self, forKey: .waterfall)
         analysisBand = try? c.decodeIfPresent(AnalysisBand.self, forKey: .analysisBand)
         audio = try? c.decodeIfPresent(AudioSettings.self, forKey: .audio)
-        mouseMode = try? c.decodeIfPresent(MouseMode.self, forKey: .mouseMode)
         userBands = try? c.decodeIfPresent([BandPreset].self, forKey: .userBands)
         visibleTimers = try? c.decodeIfPresent([StationTimer].self, forKey: .visibleTimers)
         spectrumFraction = try? c.decodeIfPresent(Double.self, forKey: .spectrumFraction)

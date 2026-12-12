@@ -125,13 +125,13 @@ private struct StatusBar: View {
             }
             TimerStrip(controller: controller)
             if controller.sourceName != nil {
-                Picker("Mouse", selection: Binding(get: { controller.mouseMode }, set: { controller.mouseMode = $0 })) {
-                    ForEach(MouseMode.allCases) { Text($0.name).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 150)
-                .help("What dragging on the waterfall does. Tune: drag or scroll sideways slides the receiver's center frequency. "
-                      + "Analyze: drag sets the analysis band. A click always moves the audio VFO.")
+                Text(controller.pointerSet == .navigate ? "Hold ⇧ analyze · ⌥ measure · ⌘ view" : controller.pointerSet.legend)
+                    .font(.caption)
+                    .foregroundStyle(controller.pointerSet == .navigate ? .secondary : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help("Mouse and trackpad: plain clicks and drags navigate and listen, ⇧ analyzes, ⌥ measures, ⌘ works the view. "
+                          + "Hold a key to see its commands here. Without a key: " + PointerSet.navigate.legend + ".")
             }
         }
         .font(.callout)
@@ -572,7 +572,7 @@ private struct BandControls: View {
                 }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
             }
-            .help("Step the receiver by its usable bandwidth, so steps tile the spectrum without gaps (⌘← and ⌘→). In Tune mode you can also drag on the waterfall, or scroll sideways (Shift with a mouse wheel).")
+            .help("Step the receiver by its usable bandwidth, so steps tile the spectrum without gaps (⌘← and ⌘→). You can also drag on the display, or scroll sideways (Shift with a mouse wheel).")
         }
         .alert("Save Current as Band", isPresented: $naming) {
             TextField("Name", text: $newName)
@@ -941,7 +941,7 @@ private struct AnalysisBandSection: View {
                     }
                 }
             ))
-            .help("Auto analyzes the whole capture. Turn it off, or drag across the waterfall in Analyze mode, to analyze only a band you choose.")
+            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the display, to analyze only a band you choose.")
             if case .manual = controller.analysisBand.mode {
                 HStack {
                     TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
@@ -956,7 +956,7 @@ private struct AnalysisBandSection: View {
                     }
                 }
             } else {
-                Text("Drag across the waterfall to choose a band.").font(.caption).foregroundStyle(.secondary)
+                Text("⇧-drag across the display to choose a band.").font(.caption).foregroundStyle(.secondary)
             }
             ForEach(controller.analysisBandNotes, id: \.self) { note in
                 Text(note).font(.caption).foregroundStyle(.orange)
