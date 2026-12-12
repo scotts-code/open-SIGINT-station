@@ -3,14 +3,14 @@
 
 import Foundation
 
-/// What to analyse: the whole capture (auto, requirement A-01) or a band the
+/// What to analyze: the whole capture (auto, requirement A-01) or a band the
 /// user chose on the waterfall (A-02), optionally limited to a time window
 /// (A-03).
 public struct AnalysisBand: Sendable, Codable, Equatable {
     public enum Mode: Sendable, Codable, Equatable {
         case auto
-        /// Absolute frequencies in hertz when the capture's centre is known,
-        /// otherwise relative to the centre.
+        /// Absolute frequencies in hertz when the capture's center is known,
+        /// otherwise relative to the center.
         case manual(lower: Double, upper: Double)
     }
 
@@ -27,11 +27,11 @@ public struct AnalysisBand: Sendable, Codable, Equatable {
 
     /// A band checked against a capture, in the capture's baseband terms.
     public struct Resolved: Sendable, Equatable {
-        /// Offset of the band centre from the capture centre, hertz.
+        /// Offset of the band center from the capture center, hertz.
         public var offset: Double
         /// Width of the band, hertz.
         public var width: Double
-        /// First and one-past-last sample to analyse.
+        /// First and one-past-last sample to analyze.
         public var samples: Range<Int>
         /// The band in absolute (or relative) frequency, for reports.
         public var frequencies: ClosedRange<Double>
@@ -54,16 +54,16 @@ public struct AnalysisBand: Sendable, Codable, Equatable {
     }
 
     /// Checks the band against a capture of `sampleCount` samples at
-    /// `sampleRate`, centred on `centerFrequency` (nil if unknown), whose
+    /// `sampleRate`, centered on `centerFrequency` (nil if unknown), whose
     /// usable bandwidth is `usableBandwidth` (sample rate less the anti-alias
     /// filter roll-off, from the receiver profile). A band partly outside the
     /// usable span is clipped with a note; one wholly outside is refused,
     /// since retuning (A-04) is the receiver's job.
     public func resolve(sampleRate: Double, sampleCount: Int, centerFrequency: Double?,
                         usableBandwidth: Double? = nil) -> Result<Resolved, Problem> {
-        let centre = centerFrequency ?? 0
+        let center = centerFrequency ?? 0
         let usable = min(usableBandwidth ?? sampleRate, sampleRate)
-        let spanLow = centre - usable / 2, spanHigh = centre + usable / 2
+        let spanLow = center - usable / 2, spanHigh = center + usable / 2
         var notes: [String] = []
         var low = spanLow, high = spanHigh
         if case let .manual(lower, upper) = mode {
@@ -84,7 +84,7 @@ public struct AnalysisBand: Sendable, Codable, Equatable {
             end = min(sampleCount, Int((w.upperBound * sampleRate).rounded(.up)))
             guard end > first else { return .failure(.emptyTimeWindow) }
         }
-        return .success(Resolved(offset: 0.5 * (low + high) - centre, width: high - low,
+        return .success(Resolved(offset: 0.5 * (low + high) - center, width: high - low,
                                  samples: first ..< end, frequencies: low ... high, notes: notes))
     }
 }

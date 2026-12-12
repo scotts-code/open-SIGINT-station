@@ -122,7 +122,7 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         return Double(step?.bits ?? adcBits)
     }
 
-    /// Ideal quantisation-limited dynamic range for a full-scale sine:
+    /// Ideal quantization-limited dynamic range for a full-scale sine:
     /// 6.02 N + 1.76 dB (W. Kester, "Taking the Mystery out of the Infamous
     /// Formula SNR = 6.02N + 1.76dB", Analog Devices MT-001).
     public func dynamicRangeDB(sampleRate: Double) -> Double {
@@ -242,7 +242,7 @@ public struct ADCStep: Codable, Sendable, Equatable {
 
 /// Where sample timestamps come from, and how good that is.
 public enum TimestampSource: String, Codable, Sendable, CaseIterable {
-    /// The host clock with no known synchronisation.
+    /// The host clock with no known synchronization.
     case hostClock
     /// The host clock disciplined by NTP.
     case ntp

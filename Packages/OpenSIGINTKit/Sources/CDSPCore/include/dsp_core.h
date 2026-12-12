@@ -62,10 +62,10 @@ double dsp_window_enbw_bins(dsp_window window, int n);
 typedef struct dsp_spectrum dsp_spectrum;
 
 /// A power spectrum estimator: window, FFT, |X|^2, optional exponential
-/// averaging, conversion to dBFS and reordering so the centre frequency is
+/// averaging, conversion to dBFS and reordering so the center frequency is
 /// in the middle (bin n/2), lowest frequency first.
 ///
-/// Scaling: a full-scale complex tone centred on a bin reads 0 dBFS whatever
+/// Scaling: a full-scale complex tone centered on a bin reads 0 dBFS whatever
 /// the window. Noise reads lower than with a rectangular window by the
 /// window's ENBW; use dsp_window_enbw_bins to convert to a density.
 dsp_spectrum *dsp_spectrum_create(int n, dsp_window window);
@@ -80,7 +80,7 @@ void dsp_spectrum_set_averaging(dsp_spectrum *spectrum, float alpha);
 void dsp_spectrum_reset(dsp_spectrum *spectrum);
 
 /// Processes one frame of n interleaved complex samples and writes n power
-/// values in dBFS to `out_db`, centred (DC at index n/2). Returns the number
+/// values in dBFS to `out_db`, centered (DC at index n/2). Returns the number
 /// of frames averaged so far.
 int dsp_spectrum_process(dsp_spectrum *spectrum, const float *iq, float *out_db);
 

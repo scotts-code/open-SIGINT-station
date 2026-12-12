@@ -33,7 +33,7 @@ public struct EmitterTruth: Codable, Sendable, Equatable {
     public var label: String
     public var kind: EmitterKind
     public var family: SignalFamily
-    /// Absolute carrier (or centre) frequency: scene centre plus offset.
+    /// Absolute carrier (or center) frequency: scene center plus offset.
     public var carrierHz: Double
     public var carrierOffsetHz: Double
     /// Nominal occupied bandwidth: 0 for CW, 2 x modulating frequency for AM,
@@ -190,6 +190,6 @@ public struct LoRaTruth: Codable, Sendable, Equatable {
     public var codingRate: Int? = nil
     /// Whether coded frames carry a CRC.
     public var crc: Bool? = nil
-    /// Whether coded frames use low data rate optimisation.
+    /// Whether coded frames use low data rate optimization.
     public var lowDataRateOptimize: Bool? = nil
 }

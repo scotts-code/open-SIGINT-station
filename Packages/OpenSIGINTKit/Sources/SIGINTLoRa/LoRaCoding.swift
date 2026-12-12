@@ -121,7 +121,7 @@ public enum LoRaGray {
     }
 
     /// The interleaver word from a chirp value. Reduced-rate symbols (the
-    /// header block, and every block with low data rate optimisation) carry
+    /// header block, and every block with low data rate optimization) carry
     /// only SF - 2 bits: the two least significant bits are dropped.
     public static func word(fromSymbol symbol: Int, spreadingFactor sf: Int, reducedRate: Bool) -> Int {
         let n = 1 << sf

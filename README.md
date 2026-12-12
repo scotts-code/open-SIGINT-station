@@ -3,7 +3,7 @@
 A receive-only spectrum awareness app for macOS, with iPadOS and iOS to follow
 from the same SwiftUI codebase. One or more software-defined radios stream IQ
 to the app, which shows a professional waterfall, measures every emission it
-finds, labels the ones it can recognise and decodes the ones that have open
+finds, labels the ones it can recognize and decodes the ones that have open
 decoders.
 
 It is built for hobby, research and teaching use, and is shared so that
@@ -16,7 +16,7 @@ for intercepting private communications.
 ## How it works: externals first
 
 Before the app tries to say *what* a signal is, it measures *how* the signal
-behaves, from first principles: centre frequency, bandwidth, pulse width,
+behaves, from first principles: center frequency, bandwidth, pulse width,
 pulse repetition interval, sweep rate and so on. Every measured value carries
 an uncertainty derived from the receiver's capability profile and the active
 antenna profile, and the app says why anything could not be measured.
@@ -96,7 +96,7 @@ tests on Linux with Swift 6.1 or later.
 | `Packages/OpenSIGINTKit/Sources/SIGINTCore` | Shared types: IQ blocks, the signal source protocol, SigMF read and write |
 | `Packages/OpenSIGINTKit/Sources/SIGINTProfiles` | Receiver capability and antenna profiles, their storage, and the accuracy model that turns them into measurement uncertainties |
 | `Packages/OpenSIGINTKit/Sources/SIGINTSynthesis` | Deterministic synthetic scenes (radars, sweeps, LoRa, CW/AM/FM, noise) with exact ground truth, for testing |
-| `Packages/OpenSIGINTKit/Sources/SIGINTLoRa` | LoRa physical layer: chirp detection, spreading factor and bandwidth measurement, synchronisation, frame decoding |
+| `Packages/OpenSIGINTKit/Sources/SIGINTLoRa` | LoRa physical layer: chirp detection, spreading factor and bandwidth measurement, synchronization, frame decoding |
 | `Packages/OpenSIGINTKit/Sources/SIGINTMesh` | Meshtastic: presets and frequency slots, packet headers, protobufs, decryption for your own channels, node list |
 | `Packages/OpenSIGINTKit/Sources/SIGINTFlipper` | Flipper Zero imports: ESP32 Marauder passive Wi-Fi scans (pcap and serial logs) |
 | `Packages/OpenSIGINTKit/Sources/SIGINTSources` | Signal sources: SigMF file playback now, receivers from Phase 1 |
@@ -118,7 +118,7 @@ will follow in Phase 1.
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
-## Licence
+## License
 
 open-SIGINT-station is free software under the [GNU General Public License version 3](LICENSE),
 with an [additional permission](LICENSE-EXCEPTION.md) that lets it load

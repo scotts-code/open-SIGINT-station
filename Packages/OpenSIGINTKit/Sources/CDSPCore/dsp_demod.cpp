@@ -101,11 +101,11 @@ struct HalfBand {
         // Everything above 0.5 - passband folds onto the band we keep.
         const double transition = std::max(0.5 - 2 * passband, 0.01);
         length = kaiser_length(transition, 255);
-        if ((length - 1) % 4 != 2) length += 2;  // centre tap plus odd-offset taps
+        if ((length - 1) % 4 != 2) length += 2;  // center tap plus odd-offset taps
         const auto h = lowpass(length, 0.25);
-        const int centre = (length - 1) / 2;
+        const int center = (length - 1) / 2;
         for (int n = 0; n < length; ++n) {
-            if (n == centre || (n - centre) % 2 != 0) {
+            if (n == center || (n - center) % 2 != 0) {
                 offsets.push_back(n);
                 taps.push_back(float(h[size_t(n)]));
             }
@@ -383,15 +383,15 @@ struct dsp_demod {
     /// The channel filter and the audio stage depend on the filter width.
     void build_channel() {
         bandwidth = clamp_bandwidth(config.mode, config.bandwidth_hz);
-        double centre = 0, half_width = bandwidth / 2;
+        double center = 0, half_width = bandwidth / 2;
         double audio_cutoff = 0.45 * config.audio_rate;
         switch (config.mode) {
         case DSP_DEMOD_USB:
-            centre = kSSBLowCut + bandwidth / 2;
+            center = kSSBLowCut + bandwidth / 2;
             audio_cutoff = kSSBLowCut + bandwidth;
             break;
         case DSP_DEMOD_LSB:
-            centre = -(kSSBLowCut + bandwidth / 2);
+            center = -(kSSBLowCut + bandwidth / 2);
             audio_cutoff = kSSBLowCut + bandwidth;
             break;
         case DSP_DEMOD_CW:
@@ -413,7 +413,7 @@ struct dsp_demod {
         std::vector<double> re(proto.size()), im(proto.size());
         const double m = (length - 1) / 2.0;
         for (int n = 0; n < length; ++n) {
-            const double phase = 2 * kPi * centre * (n - m) / if_rate;
+            const double phase = 2 * kPi * center * (n - m) / if_rate;
             re[size_t(n)] = proto[size_t(n)] * std::cos(phase);
             im[size_t(n)] = proto[size_t(n)] * std::sin(phase);
         }

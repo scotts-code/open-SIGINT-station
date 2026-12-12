@@ -187,7 +187,7 @@ struct RecordingInfoBar: View {
     var body: some View {
         HStack(spacing: 20) {
             Text(recording.name).font(.headline).lineLimit(1)
-            field("Centre", centerFrequency.map { FrequencyFormatting.string(hertz: $0) } ?? "unknown")
+            field("Center", centerFrequency.map { FrequencyFormatting.string(hertz: $0) } ?? "unknown")
             field("Sample rate", FrequencyFormatting.sampleRate(recording.sampleRate))
             field("Type", recording.datatype.description)
             if let hardware = recording.metadata.hardware {

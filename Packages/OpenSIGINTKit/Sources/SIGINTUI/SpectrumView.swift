@@ -7,7 +7,7 @@
 import SIGINTCore
 import SwiftUI
 
-/// A spectrum plot: power in dBFS against frequency, with a labelled grid.
+/// A spectrum plot: power in dBFS against frequency, with a labeled grid.
 ///
 /// Phase 0 draws with SwiftUI Canvas. Phase 1 replaces it with a Metal
 /// spectrum and waterfall (F-03, N-02).

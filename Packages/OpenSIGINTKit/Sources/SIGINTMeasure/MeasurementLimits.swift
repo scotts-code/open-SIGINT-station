@@ -62,7 +62,7 @@ public struct MeasurementLimits: AccuracyModeling, Equatable {
     /// sigma_t = t_r / (0.8 sqrt(2 SNR)) (compare Skolnik, "Introduction to
     /// Radar Systems", 3rd ed., 6.4). An edge spanning two or more samples
     /// is located by interpolation; a faster one only to within a sample,
-    /// so a quantisation term up to T / sqrt(12) is added in quadrature,
+    /// so a quantization term up to T / sqrt(12) is added in quadrature,
     /// fading out linearly as the edge grows from one to two samples.
     /// An unknown rise time counts as a one-sample edge.
     public func timeOfArrival(snrDB: Double, riseTime: Double?) -> Assessment {
@@ -72,8 +72,8 @@ public struct MeasurementLimits: AccuracyModeling, Equatable {
         let rise = max(riseTime ?? samplePeriod, samplePeriod)
         let noise = rise / (0.8 * (2 * Self.linear(snrDB)).squareRoot())
         let edgeSamples = rise * sampleRate
-        let quantisation = samplePeriod / 12.0.squareRoot() * min(1, max(0, 2 - edgeSamples))
-        return .measurable(standard: quadratureSum(noise, quantisation), resolution: samplePeriod)
+        let quantization = samplePeriod / 12.0.squareRoot() * min(1, max(0, 2 - edgeSamples))
+        return .measurable(standard: quadratureSum(noise, quantization), resolution: samplePeriod)
     }
 
     /// Two independent edges, plus the clock error scaled by the width.

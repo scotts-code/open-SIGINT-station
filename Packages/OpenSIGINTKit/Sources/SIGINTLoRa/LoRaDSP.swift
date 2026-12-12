@@ -34,19 +34,19 @@ final class LoRaFFT {
 /// The strongest bin of one dechirped symbol window.
 struct DechirpPeak {
     var bin: Int
-    /// Fractional bin, refined between neighbours.
+    /// Fractional bin, refined between neighbors.
     var refinedBin: Double
     var peakPower: Double
     /// Power in the bins either side of the peak, where a tone between bins
     /// leaks up to 60% of its energy.
-    var neighbourPower: Double
+    var neighborPower: Double
     var totalPower: Double
     /// Peak power as a fraction of all power in the window: near 1 for a
     /// clean chirp, about (ln N + 0.58) / N for noise alone.
     var fraction: Double { totalPower > 0 ? peakPower / totalPower : 0 }
-    /// Fraction of power in the peak and its two neighbours: a clean chirp
+    /// Fraction of power in the peak and its two neighbors: a clean chirp
     /// scores near 1 wherever its tone falls between bins.
-    var concentration: Double { totalPower > 0 ? (peakPower + neighbourPower) / totalPower : 0 }
+    var concentration: Double { totalPower > 0 ? (peakPower + neighborPower) / totalPower : 0 }
 }
 
 /// Dechirping: multiply a window of N chips by the conjugate of the base
@@ -79,7 +79,7 @@ final class LoRaDechirper {
     }
 
     /// Dechirps the window of `y` (interleaved complex) starting at complex
-    /// sample `start`. `down` analyses a downchirp. Returns nil if the window
+    /// sample `start`. `down` analyzes a downchirp. Returns nil if the window
     /// runs past the end of `y`.
     func peak(_ y: [Float], start: Int, down: Bool = false) -> DechirpPeak? {
         guard let spectrum = spectrum(y, start: start, down: down) else { return nil }
@@ -104,8 +104,8 @@ final class LoRaDechirper {
         let den = denR * denR + denI * denI
         var delta = den > 0 ? (numR * denR + numI * denI) / den : 0
         delta = max(-0.5, min(0.5, delta))
-        let neighbours = lr * lr + li * li + rr * rr + ri * ri
-        return DechirpPeak(bin: best, refinedBin: Double(best) + delta, peakPower: bestPower, neighbourPower: neighbours, totalPower: total)
+        let neighbors = lr * lr + li * li + rr * rr + ri * ri
+        return DechirpPeak(bin: best, refinedBin: Double(best) + delta, peakPower: bestPower, neighborPower: neighbors, totalPower: total)
     }
 
     func spectrum(_ y: [Float], start: Int, down: Bool) -> [Float]? {
@@ -133,7 +133,7 @@ final class LoRaDechirper {
 /// bandwidth.
 ///
 /// Output sample m sits at input sample `start + m D` (the filter is
-/// centred, so it adds no delay).
+/// centered, so it adds no delay).
 struct LoRaChannelizer: Sendable {
     let factor: Int
     let taps: [Float]
@@ -195,19 +195,19 @@ struct LoRaChannelizer: Sendable {
             bandR.withUnsafeBufferPointer { hr in
                 bandI.withUnsafeBufferPointer { hi in
                     for m in 0..<count {
-                        let centre = start + m * factor
+                        let center = start + m * factor
                         var accR: Float = 0, accI: Float = 0
-                        let lo = max(0, centre - half), top = min(inputCount - 1, centre + half)
+                        let lo = max(0, center - half), top = min(inputCount - 1, center + half)
                         if lo <= top {
                             for i in lo...top {
-                                let k = centre - i + half
+                                let k = center - i + half
                                 let a = xp[2 * i], b = xp[2 * i + 1]
                                 accR += hr[k] * a - hi[k] * b
                                 accI += hr[k] * b + hi[k] * a
                             }
                         }
                         // Mix the output by -offset at its input time.
-                        let cycles = (-step * Double(centre)).truncatingRemainder(dividingBy: 1)
+                        let cycles = (-step * Double(center)).truncatingRemainder(dividingBy: 1)
                         let c = Float(cos(2 * .pi * cycles)), s = Float(sin(2 * .pi * cycles))
                         out[2 * m] = accR * c - accI * s
                         out[2 * m + 1] = accR * s + accI * c

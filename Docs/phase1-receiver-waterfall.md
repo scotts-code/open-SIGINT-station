@@ -12,7 +12,7 @@ gate on a Mac with the RSPduo.
 | RSPduo driver: single and dual tuner, Hi-Z port, fixed gain with AGC off | A-05 | `SIGINTSDRplay`, `CSDRplayShim` ([details](sdrplay-rspduo.md)) |
 | Simulated receiver, for running without hardware | | `SIGINTSources/SimulatedReceiver.swift` |
 | Antenna profiles, switched in one action | AN-01 to AN-03 | `SIGINTProfiles/ProfileStore.swift`; the Antenna panel |
-| Metal waterfall and spectrum: FFT size, window, averaging, colour maps, zoom | F-03, N-02 | `SIGINTDisplay`, `SIGINTUI/WaterfallRenderer.swift` |
+| Metal waterfall and spectrum: FFT size, window, averaging, color maps, zoom | F-03, N-02 | `SIGINTDisplay`, `SIGINTUI/WaterfallRenderer.swift` |
 | Analysis band: drag on the waterfall, type values, or Auto | A-01, A-02 | `SIGINTUI/WaterfallView.swift`; the Analysis band panel |
 | IQ recording on demand and from a rolling buffer, with profiles in the metadata | F-14 | `SIGINTSources/IQRecorder.swift`; the Recording panel |
 
@@ -30,7 +30,7 @@ on Apple platforms.
   is off by default, and the panel warns when it is on, because measurements
   need fixed gain. Turn on dual tuner to get both RSPduo tuners at 2 MS/s
   each, and choose which one the waterfall shows.
-- **Display.** FFT size, window, averaging, colour map, lines per second,
+- **Display.** FFT size, window, averaging, color map, lines per second,
   peak hold, and the dB range (automatic or set by hand). Drag the spectrum
   to pan, pinch to zoom, or use the zoom buttons.
 - **Analysis band.** Drag across the waterfall to choose a band; drag an edge
@@ -56,7 +56,7 @@ that replays with the same spectrum as live.
    [sdrplay-rspduo.md](sdrplay-rspduo.md).
 2. Open the app and choose the RSPduo. Hi-Z input, 10 MHz, 2 MS/s, gain
    reduction 40 dB. The waterfall should run smoothly; WWV's carrier sits at
-   the centre (the DC offset correction keeps the centre clean).
+   the center (the DC offset correction keeps the center clean).
 3. Check the frame rate stays at 30 fps or more with FFT 65536 and 60 lines
    per second (turn on the Metal Performance HUD in Xcode's scheme, Run > Diagnostics).
 4. Make an antenna profile for the random wire and assign it to the Hi-Z
@@ -67,5 +67,5 @@ that replays with the same spectrum as live.
 6. Try dual tuner with the whip on tuner 2, and drag an analysis band on
    each.
 
-Things to report back: crashes, any dropped samples, overload behaviour, the
+Things to report back: crashes, any dropped samples, overload behavior, the
 frame rate, and anything that looks wrong on the waterfall.

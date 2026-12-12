@@ -9,7 +9,7 @@ import Foundation
 /// cluster by their PRI (`PRIDeinterleaver`).
 ///
 /// Clustering is single-linkage on one parameter at a time: sort the
-/// pulses by the parameter and cut wherever two neighbours differ by more
+/// pulses by the parameter and cut wherever two neighbors differ by more
 /// than the tolerance. It is simple, deterministic and easy to explain,
 /// which matters more here than handling every case. Known limits:
 /// frequency-agile emitters split into one group per frequency, and two
@@ -17,7 +17,7 @@ import Foundation
 /// without angle of arrival.
 public struct PulseGrouper: Sendable {
     /// Frequency tolerance: this many combined standard uncertainties of two
-    /// neighbouring pulses' frequencies, plus `frequencyFloorHz`.
+    /// neighboring pulses' frequencies, plus `frequencyFloorHz`.
     public var frequencySigmas: Double = 5
     public var frequencyFloorHz: Double = 0
     /// Share of a pulse's intrapulse sweep (chirp rate times width) taken
@@ -128,7 +128,7 @@ public struct PulseGrouper: Sendable {
     /// widths together through a scatter of odd pulses in between (broken
     /// pieces of coded pulses, collisions), so cut the histogram of log
     /// width (bins of `widthModeBin` decades, smoothed over three) at
-    /// valleys under a fifth of the lower neighbouring peak.
+    /// valleys under a fifth of the lower neighboring peak.
     func splitWidthModes(_ cluster: [Int], pulses: [PulseDescriptor]) -> [[Int]] {
         guard cluster.count >= 20 else { return [cluster] }
         let logs = cluster.map { log10(max(pulses[$0].pulseWidth, 1e-12)) }

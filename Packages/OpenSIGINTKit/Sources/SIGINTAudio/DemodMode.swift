@@ -43,7 +43,7 @@ public enum DemodMode: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 
     /// Where the filter sits relative to the VFO, Hz: (low, high).
-    /// SSB passes the audio band on one side; the others are centred.
+    /// SSB passes the audio band on one side; the others are centered.
     public func passband(bandwidth: Double) -> (low: Double, high: Double) {
         let width = min(max(bandwidth, bandwidthRange.lowerBound), bandwidthRange.upperBound)
         switch self {

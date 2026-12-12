@@ -22,7 +22,7 @@ public struct WiFiAccessPoint: Equatable, Sendable {
 /// A client device's probes: the networks it asked for.
 public struct WiFiProbingClient: Equatable, Sendable {
     public var address: MACAddress
-    /// Randomised (locally administered) addresses change often and do not
+    /// Randomized (locally administered) addresses change often and do not
     /// identify a device.
     public var isRandomised: Bool { address.isLocallyAdministered }
     public var requestedSSIDs: [String]

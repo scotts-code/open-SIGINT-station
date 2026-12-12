@@ -40,7 +40,7 @@ struct SceneContext: Sendable {
         noisePower.map { powerDBFS - Decibels.fromPowerRatio($0) }
     }
 
-    /// Throws unless the frequency span (offsets from centre) fits inside
+    /// Throws unless the frequency span (offsets from center) fits inside
     /// the band the sample rate can represent, -fs/2 to +fs/2.
     func requireInBand(id: String, lowerOffsetHz: Double, upperOffsetHz: Double) throws {
         let lower = min(lowerOffsetHz, upperOffsetHz)

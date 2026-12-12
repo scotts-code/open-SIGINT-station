@@ -19,7 +19,7 @@ public struct LoRaChirpDetection: Sendable {
     public var score: Double
     /// Preamble windows that matched.
     public var preambleWindows: Int
-    /// The first packet found with these settings, synchronised and decoded
+    /// The first packet found with these settings, synchronized and decoded
     /// if possible.
     public var packet: LoRaPacket?
 }

@@ -24,7 +24,7 @@ usage: sigint-rx list
 stream options:
   --simulated            use the simulated RSPduo instead of hardware
   --device N             which listed receiver to use (default 0)
-  --frequency HZ         centre frequency (default 10e6)
+  --frequency HZ         center frequency (default 10e6)
   --rate SPS             sample rate (default 2e6)
   --input NAME           hiz, tuner1 or tuner2 (default hiz below 30 MHz, else tuner1)
   --dual HZ              dual-tuner mode, with tuner 2 at HZ (rate is 2e6)

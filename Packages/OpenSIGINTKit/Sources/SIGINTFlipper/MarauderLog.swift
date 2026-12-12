@@ -6,7 +6,7 @@ import Foundation
 /// Parses the text ESP32 Marauder prints on its serial port, which the
 /// Flipper's Marauder app can save as a log on the SD card.
 ///
-/// Recognised lines (formats from Marauder's WiFiScan.cpp and
+/// Recognized lines (formats from Marauder's WiFiScan.cpp and
 /// CommandLine.cpp, checked December 2026):
 ///
 ///     -67 Ch: 6 02:00:00:00:00:01 ESSID: Example     (scanap: a new access point)
@@ -101,7 +101,7 @@ public enum MarauderLogParser {
         return WiFiObservation(kind: .accessPointSummary, address: nil, ssid: ssid.isEmpty ? nil : ssid, channel: channel, rssiDBm: rssi)
     }
 
-    /// Removes ANSI colour codes and other control characters.
+    /// Removes ANSI color codes and other control characters.
     static func stripControl(_ line: String) -> String {
         var out = ""
         var inEscape = false

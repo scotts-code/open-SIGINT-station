@@ -34,7 +34,7 @@ public struct PRIDwell: Sendable, Codable, Equatable {
 public struct PRIAnalysis: Sendable, Codable, Equatable {
     public var pattern: PRIPattern
     public var pulseCount: Int
-    /// Intervals longer than about twice their neighbours but at most
+    /// Intervals longer than about twice their neighbors but at most
     /// `PRIAnalyzer.silenceLimit` PRIs, counted as missed pulses
     /// (round(interval / local PRI) - 1 each).
     public var missedPulses: Int
@@ -69,7 +69,7 @@ public struct PRIAnalysis: Sendable, Codable, Equatable {
 /// interleaved trains look `irregular` here.
 ///
 /// Method, in order (each step only runs if the earlier ones fail):
-/// 1. Intervals much longer than their neighbours are gaps (missed pulses)
+/// 1. Intervals much longer than their neighbors are gaps (missed pulses)
 ///    and are left out of the pattern search.
 /// 2. Constant: a weighted line through the TOAs, numbered on the PRI grid,
 ///    leaves at most 5% of pulses beyond 5 sigma and the rest scattered like
@@ -93,14 +93,14 @@ public struct PRIAnalyzer: Sendable {
 
     public init() {}
 
-    /// Analyses TOAs with one timing model for every pulse. `snrDB` and
+    /// Analyzes TOAs with one timing model for every pulse. `snrDB` and
     /// `riseTime` describe the pulses (medians).
     public func analyze(toas: [Double], snrDB: Double, riseTime: Double?,
                         accuracy: some AccuracyModeling) -> PRIAnalysis {
         analyze(toas: toas, toaUncertainties: nil, snrDB: snrDB, riseTime: riseTime, accuracy: accuracy)
     }
 
-    /// Analyses TOAs with a standard uncertainty for each pulse (for example
+    /// Analyzes TOAs with a standard uncertainty for each pulse (for example
     /// from its own SNR, which varies through a scanning beam). Each
     /// interval's tolerance then follows its own two pulses, and the PRI fit
     /// weights each pulse by 1 / sigma^2. `snrDB` and `riseTime` are used
@@ -142,14 +142,14 @@ public struct PRIAnalyzer: Sendable {
         let tolerance = 4 * sigmaInterval + relativeFloor * median
 
         // 1. Gaps: longer than gapFactor times the median of up to six
-        //    neighbouring intervals (so a slower dwell is not a gap).
+        //    neighboring intervals (so a slower dwell is not a gap).
         var isGap = [Bool](repeating: false, count: intervals.count)
         var missed = 0, silences = 0
         for i in intervals.indices {
             let lo = max(0, i - 3), hi = min(intervals.count - 1, i + 3)
-            let neighbours = (lo ... hi).filter { $0 != i }.map { intervals[$0] }
-            guard !neighbours.isEmpty else { continue }
-            let local = Self.median(neighbours)
+            let neighbors = (lo ... hi).filter { $0 != i }.map { intervals[$0] }
+            guard !neighbors.isEmpty else { continue }
+            let local = Self.median(neighbors)
             if intervals[i] > gapFactor * local {
                 isGap[i] = true
                 let skipped = max(0, Int((intervals[i] / local).rounded()) - 1)
@@ -326,9 +326,9 @@ public struct PRIAnalyzer: Sendable {
         let kept = toas.indices.filter { keep[$0] }
         let outliers = toas.count - kept.count
         guard kept.count >= 3, Double(outliers) <= maximumOutlierFraction * Double(toas.count) else { return nil }
-        let normalised = kept.map { (toas[$0] - (fit.intercept + fit.slope * index[$0])) / max(sigmas[$0], 1e-30) }
-        let rms = (normalised.reduce(0) { $0 + $1 * $1 } / Double(kept.count)).squareRoot()
-        guard rms <= 2 || normalised.allSatisfy({ abs($0) * sigmas[0] <= floor }) else { return nil }
+        let normalized = kept.map { (toas[$0] - (fit.intercept + fit.slope * index[$0])) / max(sigmas[$0], 1e-30) }
+        let rms = (normalized.reduce(0) { $0 + $1 * $1 } / Double(kept.count)).squareRoot()
+        guard rms <= 2 || normalized.allSatisfy({ abs($0) * sigmas[0] <= floor }) else { return nil }
         // Theory: the weighted slope's standard error, 1 / sqrt(sum w (k - kbar)^2).
         let w = kept.map { 1 / max(sigmas[$0] * sigmas[$0], 1e-30) }
         let k = kept.map { index[$0] }

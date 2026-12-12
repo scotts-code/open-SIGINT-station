@@ -5,7 +5,7 @@
 later, measurements. Every signal's parameters are written into the metadata
 as annotations, so the "truth" is known exactly.
 
-The default scene, at 1 MS/s centred on 10 MHz:
+The default scene, at 1 MS/s centered on 10 MHz:
   * a continuous tone at +100 kHz, -20 dBFS
   * a linear FM sweep (like an ionosonde or chirp sounder) from -400 kHz to
     +400 kHz every 0.5 s, -30 dBFS
@@ -36,7 +36,7 @@ def main():
     parser.add_argument("--out", required=True, help="output path without extension")
     parser.add_argument("--seconds", type=float, default=2.0)
     parser.add_argument("--rate", type=float, default=1_000_000, help="sample rate in S/s")
-    parser.add_argument("--center", type=float, default=10_000_000, help="centre frequency in Hz")
+    parser.add_argument("--center", type=float, default=10_000_000, help="center frequency in Hz")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
 

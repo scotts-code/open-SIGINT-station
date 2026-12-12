@@ -11,7 +11,7 @@ The first table is in the rough order the requirements set for after v1.
 | Feature | What it adds | Notes |
 |---------|--------------|-------|
 | Core ML modulation classifier | Suggests a modulation class from the IQ, as one more piece of evidence next to the measured externals | Externals are still measured first. The classifier only adds evidence and never replaces the measurements (see [identifying signals](phase4-identification.md)). |
-| Transmitter fingerprinting | Tells individual transmitters apart by their characteristics (frequency offset, rise time, and so on) | How much it can do depends on the receiver's accuracy profile. |
+| Transmitter fingerprinting | Tells individual transmitters apart by their characteriztics (frequency offset, rise time, and so on) | How much it can do depends on the receiver's accuracy profile. |
 | HackRF Pro + PortaPack H4M Pro support | A handheld option, 2.4 GHz Zigbee, Bluetooth and Thread spotting, the whole 902–928 MHz band in one capture, and radar coverage up to 6 GHz | This is the next hardware after v1. Cellular, Bluetooth and encrypted payloads stay ID-only under the privacy gate (N-12). |
 | iPad and iPhone interfaces | The same universal app on iPadOS and iOS | iPhones and most iPads reach an SDR over the local network. |
 | Direct RTL-SDR on M-series iPad | Drive an RTL-SDR plugged into the iPad, through DriverKit | |

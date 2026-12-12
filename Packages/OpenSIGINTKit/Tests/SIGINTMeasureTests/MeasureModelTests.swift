@@ -35,7 +35,7 @@ final class MeasureModelTests: XCTestCase {
         let high = try XCTUnwrap(limits.timeOfArrival(snrDB: 30, riseTime: 2e-6).standard)
         XCTAssertEqual(low / high, 10, accuracy: 0.01)  // sigma scales as 1 / sqrt(SNR)
         XCTAssertNil(limits.timeOfArrival(snrDB: 3, riseTime: nil).standard)
-        // A one-sample edge adds the quantisation term T / sqrt(12).
+        // A one-sample edge adds the quantization term T / sqrt(12).
         let sharp = try XCTUnwrap(limits.timeOfArrival(snrDB: 60, riseTime: nil).standard)
         XCTAssertEqual(sharp, 0.5e-6 / 12.0.squareRoot(), accuracy: 2e-9)
     }
@@ -84,12 +84,12 @@ final class MeasureModelTests: XCTestCase {
         let noise = [Double](repeating: 1e-6, count: bins)
         var power = noise
         let level = 1e-6 * pow(10, snrDB / 10)
-        let centre = Double(bins / 2)
+        let center = Double(bins / 2)
         for i in 0 ..< bins {
-            let f = (Double(i) - centre) * binWidth
+            let f = (Double(i) - center) * binWidth
             if abs(f) <= width / 2 { power[i] += level }
         }
-        return PowerSpectrum(power: power, noise: noise, firstFrequency: -centre * binWidth, binWidth: binWidth,
+        return PowerSpectrum(power: power, noise: noise, firstFrequency: -center * binWidth, binWidth: binWidth,
                              resolutionBandwidth: 1.5 * binWidth, averages: 100)
     }
 

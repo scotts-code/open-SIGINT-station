@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDisplay
 import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTSources
@@ -148,7 +149,7 @@ final class StationControllerTests: XCTestCase {
         controller.close()
     }
 
-    func testSettingsAccessAfterStopIsSafe() throws {
+    func testSettingsAccessAfterStopIsSafe() async throws {
         // The input picker read channel 0 after Stop had emptied the list.
         let controller = makeController()
         try openSimulated(controller)
@@ -213,7 +214,197 @@ final class StationControllerTests: XCTestCase {
         third.close()
     }
 
-    func testStartingSettingsForOtherProfiles() {
+    func testBandMenuAndBandStep() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        let forty = try XCTUnwrap(BandPlan.presets.first { $0.name == "40 m" })
+        controller.setAudioEnabled(true)
+        controller.tune(toBand: forty)
+        XCTAssertEqual(controller.channelSettings.first?.centerFrequencyHz, 7.15e6)
+        XCTAssertEqual(controller.audio.demod.mode, .lsb)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7.15e6)
+        XCTAssertEqual(controller.currentBand?.name, "40 m")
+
+        let width = controller.usableWidth
+        XCTAssertGreaterThan(width, 1e6)
+        XCTAssertLessThan(width, 2e6)
+        controller.stepBand(1)
+        XCTAssertEqual(controller.channelSettings.first?.centerFrequencyHz ?? 0, 7.15e6 + width, accuracy: 1)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7.15e6 + width, accuracy: 1, "VFO moved along once outside the capture")
+        controller.stepBand(-1)
+        XCTAssertEqual(controller.channelSettings.first?.centerFrequencyHz ?? 0, 7.15e6, accuracy: 1)
+
+        // A band wider than the capture starts at its lower end.
+        let fm = try XCTUnwrap(BandPlan.presets.first { $0.name == "FM broadcast" })
+        XCTAssertEqual(BandPlan.tuningCenter(for: fm, usableWidth: width), 88e6 + width / 2)
+
+        controller.saveCurrentAsBand(named: "Test span")
+        XCTAssertEqual(controller.userBands.map(\.name), ["Test span"])
+        controller.removeUserBand(controller.userBands[0])
+        XCTAssertTrue(controller.userBands.isEmpty)
+        controller.close()
+    }
+
+    func testTimersAndEventLog() async throws {
+        let controller = makeController()
+        XCTAssertEqual(controller.visibleTimers, [.stream, .sinceChange])
+        XCTAssertNil(controller.elapsed(.stream))
+        try openSimulated(controller)
+        XCTAssertNotNil(controller.elapsed(.stream))
+        XCTAssertNil(controller.elapsed(.bandDwell), "no band set")
+        controller.analysisBand = AnalysisBand(mode: .manual(lower: 9.9e6, upper: 10.1e6))
+        XCTAssertEqual(controller.elapsed(.bandDwell) ?? -1, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.elapsed(.sinceChange) ?? -1, 0, accuracy: 0.5)
+        controller.tune(to: 9.5e6)
+        controller.close()
+        XCTAssertNil(controller.elapsed(.stream))
+        let text = controller.events.text()
+        XCTAssertTrue(text.contains("Session started"))
+        XCTAssertTrue(text.contains("Opened"))
+        XCTAssertTrue(text.contains("Analysis band"))
+        XCTAssertTrue(text.contains("Receiver: 9.5"), text)
+        XCTAssertTrue(text.contains("Stopped"))
+        let file = try XCTUnwrap(controller.events.fileURL)
+        let written = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(written.contains("Session started"), "the log is written as it happens")
+        XCTAssertEqual(StationTimer.format(3_725), "1:02:05")
+        XCTAssertEqual(StationTimer.format(65), "01:05")
+    }
+
+    func testTimersAreRemembered() async throws {
+        let first = makeController()
+        first.visibleTimers = [.session]
+        first.saveSession()
+        let second = makeController()
+        XCTAssertEqual(second.visibleTimers, [.session])
+    }
+
+    func testPointerSetsFollowModifiers() async throws {
+        XCTAssertEqual(PointerSet([]), .navigate)
+        XCTAssertEqual(PointerSet(.shift), .analyze)
+        XCTAssertEqual(PointerSet(.option), .measure)
+        XCTAssertEqual(PointerSet([.command, .shift]), .view)
+        XCTAssertEqual(PointerSet([.option, .shift]), .measure)
+        for set in PointerSet.allCases { XCTAssertFalse(set.legend.isEmpty) }
+    }
+
+    func testMarkersMeasureDifferences() async throws {
+        let controller = makeController()
+        controller.receive(WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 2_000_000))
+        controller.receive(WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 3_000_000))
+        // 64 history rows: the top line is the newest (1.5 s), the next the older (1.0 s).
+        controller.placeWaterfallMarker(frequency: 7.0e6, fraction: 0)
+        controller.placeWaterfallMarker(frequency: 7.0016e6, fraction: 1.5 / 64)
+        XCTAssertEqual(controller.markers.count, 2)
+        XCTAssertEqual(controller.markerReadout, "Δf 1.600 kHz · Δt 500.0 ms")
+        controller.placeSpectrumMarker(frequency: 7.1e6)
+        XCTAssertEqual(controller.markers.count, 1)
+        controller.clearMarkers()
+        XCTAssertTrue(controller.markers.isEmpty)
+        XCTAssertEqual(StationController.copyText(frequency: 7_074_500), "7.074500 MHz")
+    }
+
+    func testListenHereTurnsAudioOn() async throws {
+        let controller = makeController()
+        controller.receive(row(center: 7e6))
+        controller.listen(at: 7.1e6)
+        XCTAssertTrue(controller.audio.enabled)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7.1e6)
+        controller.setAudioEnabled(false)
+    }
+
+    private func row(center: Double, rate: Double = 2e6) -> WaterfallRow {
+        WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: center, sampleRate: rate, sampleIndex: 0)
+    }
+
+    func testZoomBackAndFullSpan() async throws {
+        let controller = makeController()
+        controller.receive(row(center: 7e6))
+        XCTAssertFalse(controller.isZoomed)
+        let start = Date()
+        controller.zoom(to: 7.0e6 ... 7.2e6, now: start)
+        XCTAssertTrue(controller.isZoomed)
+        // A pinch or scroll run counts as one step.
+        controller.zoom(by: 2, around: 7.1e6, now: start.addingTimeInterval(0.1))
+        controller.zoom(by: 2, around: 7.1e6, now: start.addingTimeInterval(0.2))
+        controller.zoom(by: 1.5, around: 7.1e6, now: start.addingTimeInterval(2))
+        XCTAssertEqual(controller.zoomHistory.count, 2)
+        controller.zoomBack()
+        XCTAssertEqual(controller.viewport.visibleWidth, 50e3, accuracy: 1)
+        controller.zoomToFullSpan()
+        XCTAssertFalse(controller.isZoomed)
+        controller.zoomBack()
+        XCTAssertEqual(controller.viewport.visibleWidth, 50e3, accuracy: 1)
+        XCTAssertTrue(controller.describeVisible().hasSuffix("MHz"))
+    }
+
+    func testZoomButtonsCenterOnWhatYouAreWorkingOn() async throws {
+        let controller = makeController()
+        controller.receive(row(center: 7e6))
+        controller.zoom(by: 2)
+        XCTAssertEqual(controller.viewport.visible.lowerBound, 6.5e6, accuracy: 1)
+        controller.analysisBand.mode = .manual(lower: 7.2e6, upper: 7.3e6)
+        controller.zoom(by: 2)
+        let middle = (controller.viewport.visible.lowerBound + controller.viewport.visible.upperBound) / 2
+        XCTAssertEqual(middle, 7.25e6, accuracy: 1)
+        // Near an edge, the view stays inside the capture.
+        controller.zoom(by: 0.25)
+        XCTAssertFalse(controller.isZoomed)
+    }
+
+    func testRetuneKeepsOrResetsZoom() async throws {
+        let controller = makeController()
+        controller.receive(row(center: 7e6))
+        controller.zoom(to: 7.05e6 ... 7.15e6)
+        // A small retune keeps the zoom and moves with the tuner.
+        controller.receive(row(center: 7.5e6))
+        XCTAssertEqual(controller.viewport.visibleWidth, 100e3, accuracy: 1)
+        XCTAssertEqual(controller.viewport.visible.lowerBound, 7.55e6, accuracy: 1)
+        // A jump far away shows the full span; Zoom Back restores the width.
+        controller.analysisBand.mode = .manual(lower: 7.5e6, upper: 7.6e6)
+        controller.receive(row(center: 14e6))
+        XCTAssertFalse(controller.isZoomed)
+        XCTAssertEqual(controller.analysisBand.mode, .auto)
+        controller.zoomBack()
+        XCTAssertEqual(controller.viewport.visibleWidth, 100e3, accuracy: 1)
+        XCTAssertTrue(controller.viewport.span.contains(controller.viewport.visible.lowerBound))
+    }
+
+    func testSleepReleasesAndWakeReopensTheReceiver() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        controller.tune(to: 7.1e6)
+        try await wait { controller.captureCenter == 7.1e6 }
+        controller.systemWillSleep()
+        XCTAssertNil(controller.receiver)
+        controller.systemDidWake()
+        try await wait(8) { controller.receiver != nil && controller.captureCenter == 7.1e6 }
+        XCTAssertEqual(controller.channelSettings.first?.centerFrequencyHz, 7.1e6)
+        let log = controller.events.text()
+        XCTAssertTrue(log.contains("System going to sleep: releasing"))
+        XCTAssertTrue(log.contains("Reopened"))
+        controller.close()
+    }
+
+    func testRestartReopensTheReceiver() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        try await wait { controller.captureRate > 0 }
+        controller.restartAfterStall()
+        XCTAssertNil(controller.receiver)
+        try await wait(8) { controller.receiver != nil }
+        XCTAssertTrue(controller.events.text().contains("Reopened"))
+        controller.close()
+    }
+
+    func testKeepAwakeIsRemembered() async throws {
+        let first = makeController()
+        first.keepAwakeWhileStreaming = true
+        first.saveSession()
+        XCTAssertTrue(makeController().keepAwakeWhileStreaming)
+    }
+
+    func testStartingSettingsForOtherProfiles() async throws {
         let settings = StationController.startingSettings(for: .conservativeDefault(sampleRate: 2.4e6))
         XCTAssertEqual(settings.first?.sampleRate, 2.4e6)
         XCTAssertEqual(settings.first?.inputName, "Input")

@@ -22,7 +22,7 @@ public enum SignalFamily: String, Sendable, Codable, Equatable, CaseIterable {
 /// What the classifier looks at. Every field is a plain measured quantity,
 /// so the decision can be shown to the user.
 public struct ShapeFeatures: Sendable, Equatable {
-    /// Fraction of the analysed time the emission is on, 0 to 1.
+    /// Fraction of the analyzed time the emission is on, 0 to 1.
     public var occupancy: Double
     /// Pulses or bursts found in the time domain.
     public var pulseCount: Int

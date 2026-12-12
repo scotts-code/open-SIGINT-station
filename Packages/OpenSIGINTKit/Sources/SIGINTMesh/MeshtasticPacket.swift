@@ -164,7 +164,7 @@ public enum MeshtasticPort: Equatable, Sendable, CustomStringConvertible {
         case .rangeTest: return "range test"
         case .telemetry: return "telemetry"
         case .traceroute: return "traceroute"
-        case .neighborInfo: return "neighbour info"
+        case .neighborInfo: return "neighbor info"
         case .mapReport: return "map report"
         case .other(let v): return "port \(v)"
         }

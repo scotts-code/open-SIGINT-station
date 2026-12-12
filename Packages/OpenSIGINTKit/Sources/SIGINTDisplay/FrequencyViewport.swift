@@ -3,8 +3,8 @@
 
 /// The part of the captured span that is on screen: zoom and pan.
 ///
-/// Frequencies are absolute (hertz) when the capture's centre is known and
-/// relative to the centre otherwise, as in `IQBlock.centerFrequency`.
+/// Frequencies are absolute (hertz) when the capture's center is known and
+/// relative to the center otherwise, as in `IQBlock.centerFrequency`.
 public struct FrequencyViewport: Equatable, Sendable {
     /// The whole captured span.
     public private(set) var span: ClosedRange<Double>
@@ -25,7 +25,7 @@ public struct FrequencyViewport: Equatable, Sendable {
     public var zoomFactor: Double { spanWidth / visibleWidth }
 
     /// Follows a retune or sample-rate change, keeping the same zoom and the
-    /// same offset from the centre where possible.
+    /// same offset from the center where possible.
     public mutating func setCapture(centerFrequency: Double, sampleRate: Double) {
         let oldSpanCenter = (span.lowerBound + span.upperBound) / 2
         let offset = (visible.lowerBound + visible.upperBound) / 2 - oldSpanCenter

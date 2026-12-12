@@ -9,11 +9,11 @@ import XCTest
 /// pipeline. Each check is "truth within 3 standard uncertainties".
 final class SignalAnalyzerTests: XCTestCase {
     let fs = 1e6
-    let centre = 10e6
+    let center = 10e6
     var limits: MeasurementLimits { MeasurementLimits(sampleRate: fs, referencePPM: 0.5) }
 
     func analyze(_ scene: IQFixture, band: AnalysisBand = .auto) throws -> SignalAnalyzer.Output {
-        try SignalAnalyzer().analyze(samples: scene.samples, sampleRate: fs, centerFrequency: centre, band: band, accuracy: limits).get()
+        try SignalAnalyzer().analyze(samples: scene.samples, sampleRate: fs, centerFrequency: center, band: band, accuracy: limits).get()
     }
 
     func report(_ out: SignalAnalyzer.Output, near frequency: Double, tolerance: Double = 5e3) throws -> SignalReport {
@@ -33,9 +33,9 @@ final class SignalAnalyzerTests: XCTestCase {
         scene.addTone(frequency: 123_456.7, powerDBFS: -30)
         let out = try analyze(scene)
         XCTAssertEqual(out.reports.count, 1, "\(out.reports.map(\.family))")
-        let r = try report(out, near: centre + 123_456.7)
+        let r = try report(out, near: center + 123_456.7)
         XCTAssertEqual(r.family, .continuous, r.familyReason)
-        assertAgrees(r.centerFrequency, centre + 123_456.7, "frequency")
+        assertAgrees(r.centerFrequency, center + 123_456.7, "frequency")
         assertAgrees(r.power, -30, "power")
         XCTAssertEqual(r.bandwidth?.minus3dB.value?.bound, .atMost)
         XCTAssertEqual(r.scan?.type, .steady, r.scan?.explanation ?? "")
@@ -57,13 +57,13 @@ final class SignalAnalyzerTests: XCTestCase {
             t += pri
         }
         let out = try analyze(scene)
-        let r = try report(out, near: centre + f)
+        let r = try report(out, near: center + f)
         XCTAssertEqual(r.family, .pulsed, r.familyReason)
         let pulses = try XCTUnwrap(r.pulses)
         XCTAssertEqual(pulses.pri.pattern, .constant, pulses.pri.explanation)
         assertAgrees(pulses.pri.meanPRI, pri, "PRI")
         assertAgrees(pulses.pulseWidth, pw, "PW")
-        assertAgrees(r.centerFrequency, centre + f, "frequency")
+        assertAgrees(r.centerFrequency, center + f, "frequency")
         assertAgrees(pulses.pri.dutyCycle, 100 * pw / pri, "duty cycle")
         let scan = try XCTUnwrap(r.scan)
         XCTAssertEqual(scan.type, .circular, scan.explanation)
@@ -82,7 +82,7 @@ final class SignalAnalyzerTests: XCTestCase {
             k += 1
         }
         let out = try analyze(scene)
-        let r = try report(out, near: centre + 200e3)
+        let r = try report(out, near: center + 200e3)
         let pri = try XCTUnwrap(r.pulses?.pri)
         XCTAssertEqual(pri.pattern, .stagger, pri.explanation)
         XCTAssertEqual(pri.staggerLevels.count, 3)
@@ -120,8 +120,8 @@ final class SignalAnalyzerTests: XCTestCase {
         XCTAssertEqual(sweep.sweeps, 4)
         assertAgrees(sweep.rate, 1.5e6, "sweep rate")
         assertAgrees(sweep.repetitionInterval, 0.5, "repetition interval")
-        assertAgrees(sweep.start, centre - 300e3, "sweep start")
-        assertAgrees(sweep.stop, centre + 300e3, "sweep stop")
+        assertAgrees(sweep.start, center - 300e3, "sweep start")
+        assertAgrees(sweep.stop, center + 300e3, "sweep stop")
         XCTAssertEqual(out.reports.count, 1, "\(out.reports.map { ($0.family, $0.centerFrequency) })")
     }
 
@@ -137,7 +137,7 @@ final class SignalAnalyzerTests: XCTestCase {
             count += 1
         }
         let out = try analyze(scene)
-        let r = try report(out, near: centre + 300e3)
+        let r = try report(out, near: center + 300e3)
         XCTAssertEqual(r.family, .burst, r.familyReason)
         XCTAssertEqual(r.pulses?.pulseCount, count)
     }
@@ -148,13 +148,13 @@ final class SignalAnalyzerTests: XCTestCase {
         scene.addTone(frequency: -200e3, powerDBFS: -30)
         scene.addTone(frequency: 350e3, powerDBFS: -35, from: 0.3, to: 0.5)
         // Only the band around +100 kHz.
-        let band = AnalysisBand(mode: .manual(lower: centre + 50e3, upper: centre + 150e3))
+        let band = AnalysisBand(mode: .manual(lower: center + 50e3, upper: center + 150e3))
         let out = try analyze(scene, band: band)
         XCTAssertEqual(out.reports.count, 1, "\(out.reports.map(\.centerFrequency))")
-        assertAgrees(try report(out, near: centre + 100e3).centerFrequency, centre + 100e3, "frequency in manual band")
+        assertAgrees(try report(out, near: center + 100e3).centerFrequency, center + 100e3, "frequency in manual band")
         // A time window before the third tone starts.
         let windowed = try analyze(scene, band: AnalysisBand(timeWindow: 0 ... 0.25))
-        XCTAssertNil(windowed.reports.first { abs(($0.centerFrequency.value?.value ?? 0) - (centre + 350e3)) < 5e3 })
+        XCTAssertNil(windowed.reports.first { abs(($0.centerFrequency.value?.value ?? 0) - (center + 350e3)) < 5e3 })
         XCTAssertEqual(windowed.reports.count, 2)
     }
 
@@ -164,7 +164,7 @@ final class SignalAnalyzerTests: XCTestCase {
             scene.addPulse(toa: t, width: 3e-6, frequency: 0, powerDBFS: -20, rise: 1e-6)
         }
         let out = try analyze(scene)
-        let r = try report(out, near: centre, tolerance: 20e3)
+        let r = try report(out, near: center, tolerance: 20e3)
         XCTAssertEqual(r.pulses?.pulseWidth.reason, "PW below 4 samples at 1 MS/s")
     }
 

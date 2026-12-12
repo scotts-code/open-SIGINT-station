@@ -63,6 +63,20 @@ public struct StationView: View {
             controller.saveSession()
             controller.close()
         }
+        // Release the receiver before the Mac sleeps and reopen it on wake:
+        // a stream left running across sleep wedges the SDRplay service.
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            controller.systemWillSleep()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            controller.systemDidWake()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in
+            controller.screensDidSleep()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification)) { _ in
+            controller.screensDidWake()
+        }
         #endif
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sigmfMeta, .sigmfData, .data]) { result in
             if case .success(let url) = result { controller.openRecording(url: url) }
@@ -132,10 +146,114 @@ private struct StatusBar: View {
             if let message = controller.errorMessage {
                 Text(message).foregroundStyle(.red).lineLimit(2)
             }
+            TimerStrip(controller: controller)
+            if controller.sourceName != nil {
+                Text(controller.pointerSet == .navigate ? "Hold ⇧ analyze · ⌥ measure · ⌘ view" : controller.pointerSet.legend)
+                    .font(.caption)
+                    .foregroundStyle(controller.pointerSet == .navigate ? .secondary : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help("Mouse and trackpad: plain clicks and drags navigate and listen, ⇧ analyzes, ⌥ measures, ⌘ works the view. "
+                          + "Hold a key to see its commands here. Without a key: " + PointerSet.navigate.legend + ".")
+            }
         }
         .font(.callout)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+}
+
+/// The chosen timers, updated every second by their own timeline, plus a
+/// menu to choose them and open the event log.
+private struct TimerStrip: View {
+    let controller: StationController
+    @State private var showingLog = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                HStack(spacing: 10) {
+                    ForEach(StationTimer.allCases.filter { controller.visibleTimers.contains($0) }) { timer in
+                        if let seconds = controller.elapsed(timer, at: context.date) {
+                            Text(timer.name + " " + StationTimer.format(seconds))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .help(timer.help)
+                        }
+                    }
+                    // The wall clock, so a screenshot of a frozen screen shows when it froze.
+                    Text(context.date, format: .dateTime.hour().minute().second())
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                        .help("Time of the last screen update. If it stops moving, the screen has frozen.")
+                }
+            }
+            Menu {
+                ForEach(StationTimer.allCases) { timer in
+                    Toggle(timer.name, isOn: Binding(
+                        get: { controller.visibleTimers.contains(timer) },
+                        set: { on in
+                            if on { controller.visibleTimers.insert(timer) } else { controller.visibleTimers.remove(timer) }
+                        }
+                    ))
+                }
+                Divider()
+                Button("Show Event Log…") { showingLog = true }
+            } label: {
+                Image(systemName: "timer")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Choose which timers show here, or open the event log. All timers are tracked all the time.")
+        }
+        .sheet(isPresented: $showingLog) {
+            EventLogView(controller: controller)
+        }
+    }
+}
+
+/// The event log: stalls, restarts, setting changes, with timestamps (UTC).
+private struct EventLogView: View {
+    let controller: StationController
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Event log").font(.headline)
+            if let url = controller.events.fileURL {
+                Text("Also written as it happens to " + url.lastPathComponent + " in the app's Logs folder.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ScrollView {
+                Text(controller.events.text())
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(controller.eventCount)
+            }
+            .frame(minWidth: 640, minHeight: 360)
+            HStack {
+                Button("Copy All") { copy(controller.events.text()) }
+                #if os(macOS)
+                if let url = controller.events.fileURL {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                }
+                #endif
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding()
+    }
+
+    private func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
     }
 }
 
@@ -235,8 +353,10 @@ private struct SourceSection: View {
                 } label: {
                     Text(controller.sourceName ?? "Choose a source").lineLimit(1)
                 }
+                .help("Choose a receiver or open a SigMF recording. Rescan for Receivers looks again for radios plugged in after the app started (⌘R).")
                 if controller.sourceName != nil {
                     Button("Stop", role: .destructive) { controller.stop() }
+                        .help("Stop and release the receiver. It will not reopen at the next launch until you choose it again.")
                 }
             }
             Text("Plugged a receiver in after starting? Use Rescan for Receivers.")
@@ -268,6 +388,7 @@ private struct TuningSection: View {
             SectionTitle("Receiver")
             if hasDualMode {
                 Toggle("Dual tuner", isOn: Binding(get: { isDual }, set: { controller.setDualTuner($0) }))
+                    .help("Run both RSPduo tuners at once, 2 MS/s each. Single tuner allows wider sample rates.")
             }
             if isDual {
                 Picker("Show", selection: $controller.displayedChannel) {
@@ -277,6 +398,7 @@ private struct TuningSection: View {
                 .pickerStyle(.segmented)
             }
             if controller.settings(forChannel: channel) != nil {
+                BandControls(controller: controller)
                 frequencyRow
                 inputPicker
                 if !isDual { sampleRatePicker }
@@ -284,6 +406,12 @@ private struct TuningSection: View {
                 ForEach(issues, id: \.self) { issue in
                     Text(issue).font(.caption).foregroundStyle(.orange)
                 }
+                #if os(macOS)
+                Toggle("Keep Mac awake while streaming", isOn: $controller.keepAwakeWhileStreaming)
+                    .help("Stops the Mac from idle-sleeping while a receiver streams, so long captures keep running. "
+                          + "The screen can still lock and turn off. Closing the lid still sleeps the Mac. "
+                          + "Off: the receiver is released before sleep and reopened on wake.")
+                #endif
             }
         }
         .onAppear { syncFrequencyText() }
@@ -317,7 +445,9 @@ private struct TuningSection: View {
                 }
             Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
                 .labelsHidden()
+                .help("Step the center frequency by a tenth of the sample rate.")
         }
+        .help("The receiver's center frequency in MHz. Type a value and press Return.")
     }
 
     private func tune(by hertz: Double) {
@@ -338,6 +468,7 @@ private struct TuningSection: View {
         )) {
             ForEach(inputs, id: \.self) { Text($0).tag($0) }
         }
+        .help("Which antenna connector the receiver listens on. Each input has its own frequency coverage, and its own antenna profile.")
     }
 
     /// In dual-tuner mode each channel is tied to its tuner's inputs.
@@ -358,6 +489,7 @@ private struct TuningSection: View {
                 Text(FrequencyFormatting.sampleRate(rate)).tag(rate)
             }
         }
+        .help("Samples per second. More shows more spectrum at once (about 80% of the rate is clean) but costs CPU and lowers ADC resolution at the highest rates. Changing it restarts the stream.")
     }
 
     private var sampleRates: [Double] {
@@ -373,23 +505,24 @@ private struct TuningSection: View {
 
     private var gainControls: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("AGC", isOn: Binding(
+            Toggle("Receiver AGC", isOn: Binding(
                 get: { !(controller.settings(forChannel: channel)?.gain.isFixed ?? true) },
                 set: { on in
                     controller.updateSettings(forChannel: channel) { $0.gain = on ? .agc : .fixed(dB: 40) }
                 }
             ))
-            if case .fixed(let dB)? = controller.settings(forChannel: channel)?.gain {
-                HStack {
-                    Text("Gain reduction")
-                    Slider(value: Binding(
-                        get: { dB },
-                        set: { value in
-                            controller.updateSettings(forChannel: channel) { $0.gain = .fixed(dB: value.rounded()) }
-                        }
-                    ), in: gainRange)
-                    Text("\(Int(dB)) dB").monospacedDigit().frame(width: 44, alignment: .trailing)
-                }
+            .help("Let the receiver set its own IF gain. Off gives a steady level, which measurements need.")
+            if controller.settings(forChannel: channel)?.gain.isFixed == true {
+                NumberSlider(title: "Gain red.", value: Binding(
+                    get: {
+                        if case .fixed(let dB)? = controller.settings(forChannel: channel)?.gain { return dB }
+                        return 0
+                    },
+                    set: { value in
+                        controller.updateSettings(forChannel: channel) { $0.gain = .fixed(dB: value.rounded()) }
+                    }
+                ), range: gainRange, step: 1, unit: "dB",
+                help: "IF gain reduction: higher means less gain. Lower it until weak signals show, raise it if Overload appears or the noise floor jumps.")
             }
             if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
                 Stepper("LNA state \(lnaState)", value: Binding(
@@ -402,6 +535,7 @@ private struct TuningSection: View {
                         }
                     }
                 ), in: 0 ... 9)
+                .help("RF front-end attenuation step. 0 is the most gain; raise it near strong stations to avoid overload. The dB per step depends on frequency.")
             }
         }
     }
@@ -413,6 +547,75 @@ private struct TuningSection: View {
 
     private var lnaState: Int {
         Int(controller.settings(forChannel: channel)?.driverOptions?[SDRplayConfiguration.Option.lnaState] ?? 0)
+    }
+}
+
+/// The Band menu and the band-step buttons (layout C).
+private struct BandControls: View {
+    let controller: StationController
+    @State private var naming = false
+    @State private var newName = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Band")
+                Menu {
+                    ForEach(BandPlan.groups, id: \.self) { group in
+                        Section(group) {
+                            ForEach(BandPlan.presets.filter { $0.group == group }) { band in
+                                Button(band.name) { controller.tune(toBand: band) }
+                            }
+                        }
+                    }
+                    Section("Mine") {
+                        ForEach(controller.userBands) { band in
+                            Button(band.name) { controller.tune(toBand: band) }
+                        }
+                        Button("Save Current as Band…") {
+                            newName = ""
+                            naming = true
+                        }
+                        if !controller.userBands.isEmpty {
+                            Menu("Remove") {
+                                ForEach(controller.userBands) { band in
+                                    Button(band.name) { controller.removeUserBand(band) }
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Text(controller.currentBand?.name ?? "Choose a band").lineLimit(1)
+                }
+                .help("Jump to a common band: amateur (US), broadcast, utility, time signals, or your own. When listening, the band's usual mode is picked too.")
+            }
+            HStack {
+                Button {
+                    controller.stepBand(-1)
+                } label: {
+                    Label("Down " + stepText, systemImage: "chevron.left").labelStyle(.titleAndIcon)
+                }
+                .keyboardShortcut(.leftArrow, modifiers: .command)
+                Button {
+                    controller.stepBand(1)
+                } label: {
+                    Label("Up " + stepText, systemImage: "chevron.right").labelStyle(.titleAndIcon)
+                }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+            }
+            .help("Step the receiver by its usable bandwidth, so steps tile the spectrum without gaps (⌘← and ⌘→). You can also drag on the display, or scroll sideways (Shift with a mouse wheel).")
+        }
+        .alert("Save Current as Band", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Save") { controller.saveCurrentAsBand(named: newName) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Saves the span now on screen, and the audio mode if listening.")
+        }
+    }
+
+    private var stepText: String {
+        FrequencyFormatting.string(hertz: controller.usableWidth, decimals: 2)
     }
 }
 
@@ -432,6 +635,7 @@ private struct AudioSection: View {
                 Toggle("On", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .help("Turn the demodulator and audio on or off.")
             }
             if controller.audio.enabled {
                 vfoRow
@@ -440,6 +644,7 @@ private struct AudioSection: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
                 filterRow
                 volumeRow
                 squelchRow
@@ -448,12 +653,14 @@ private struct AudioSection: View {
                         ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    .help("Audio level control. Fast follows fading and CW quickly; Slow keeps SSB voice steady; Off uses a fixed gain, so loudness follows signal strength.")
                 }
                 Picker("Output", selection: $controller.audio.output) {
                     ForEach(AudioOutput.allCases) { Text($0.name).tag($0) }
                 }
+                .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
                 recordRow
-                Text("Click the waterfall to tune. Drag the filter's edge to change its width.")
+                Text("Click the waterfall to move the VFO. Drag the filter's edge to change its width.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -472,6 +679,7 @@ private struct AudioSection: View {
             TextField("VFO", text: $vfoText)
                 .textFieldStyle(.roundedBorder)
                 .monospacedDigit()
+                .help("The frequency being listened to. It moves within the capture without retuning the receiver; click the waterfall to set it.")
                 .onSubmit {
                     if let mhz = Double(vfoText) { controller.setVFO(mhz * 1e6) }
                     syncVFO()
@@ -480,18 +688,10 @@ private struct AudioSection: View {
     }
 
     private var filterRow: some View {
-        let range = demod.mode.bandwidthRange
-        return HStack {
-            Text("Filter")
-            // Logarithmic slider: the useful widths span two decades.
-            Slider(value: Binding(
-                get: { log10(demod.bandwidth) },
-                set: { controller.setFilterWidth(Self.rounded(pow(10, $0))) }
-            ), in: log10(range.lowerBound) ... log10(range.upperBound))
-            Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
-                .monospacedDigit()
-                .frame(width: 72, alignment: .trailing)
-        }
+        NumberSlider(title: "Filter", value: Binding(get: { demod.bandwidth }, set: { controller.setFilterWidth($0) }),
+                     range: demod.mode.bandwidthRange, logarithmic: true,
+                     display: { FrequencyFormatting.string(hertz: $0, decimals: 1) },
+                     help: "Width of the channel filter. Narrower cuts noise and neighbors; too narrow muffles the signal. Typical: AM 6–10 kHz, SSB 2.4–3 kHz, CW 200–500 Hz, NFM 12.5 kHz, WFM 180 kHz. Type 2.7k for 2.7 kHz.")
     }
 
     /// Two significant figures, so the slider lands on tidy widths.
@@ -502,14 +702,17 @@ private struct AudioSection: View {
 
     private var volumeRow: some View {
         HStack {
-            Text("Volume")
-            Slider(value: $controller.audio.volume, in: 0 ... 1)
+            NumberSlider(title: "Volume", value: Binding(
+                get: { Double(controller.audio.volume) * 100 },
+                set: { controller.audio.volume = Float($0 / 100) }
+            ), range: 0 ... 100, step: 1, unit: "%", help: "Speaker volume. Does not change what goes into a WAV file.")
             Button {
                 controller.audio.muted.toggle()
             } label: {
                 Image(systemName: controller.audio.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }
             .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
+            .help("Mute the speakers.")
         }
     }
 
@@ -520,11 +723,13 @@ private struct AudioSection: View {
                     get: { demod.squelchDB != nil },
                     set: { on in controller.audio.demod.squelchDB = on ? (controller.audioLevelDB + 6).rounded() : nil }
                 ))
-                if let threshold = demod.squelchDB {
-                    Slider(value: Binding(get: { threshold }, set: { controller.audio.demod.squelchDB = $0.rounded() }),
-                           in: -140 ... 0)
-                    Text("\(Int(threshold)) dB").monospacedDigit().frame(width: 56, alignment: .trailing)
-                }
+                .help("Mute the audio while the channel is quieter than the threshold. Turning it on sets the threshold 6 dB above the current level.")
+                Spacer()
+            }
+            if let threshold = demod.squelchDB {
+                NumberSlider(title: "Level", value: Binding(get: { threshold }, set: { controller.audio.demod.squelchDB = $0.rounded() }),
+                             range: -140 ... 0, step: 1, unit: "dB",
+                             help: "Squelch threshold: channel power in dBFS at which audio opens (it closes 3 dB lower). The bar below shows the current level.")
             }
             LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: demod.squelchDB, open: controller.squelchOpen)
                 .frame(height: 6)
@@ -537,6 +742,7 @@ private struct AudioSection: View {
                 Button("Stop Audio Recording") { controller.stopAudioRecording() }
             } else {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
+                    .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
             }
             if let url = controller.lastAudioRecording {
                 Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -596,6 +802,7 @@ private struct AntennaSection: View {
                 }
             }
             Button("New Antenna Profile…") { showingEditor = true }
+                .help("Describe an antenna (type, usable range) so the app can warn when the analysis band is outside it.")
         }
         .sheet(isPresented: $showingEditor) {
             AntennaEditor { antenna in
@@ -663,47 +870,73 @@ private struct DisplaySection: View {
             Picker("FFT size", selection: $controller.waterfall.fftSize) {
                 ForEach(SpectrumAnalyzer.supportedSizes, id: \.self) { Text("\($0)").tag($0) }
             }
+            .help(fftHelp)
             Picker("Window", selection: $controller.waterfall.window) {
                 ForEach(SpectrumWindow.allCases) { Text($0.name).tag($0) }
             }
-            HStack {
-                Text("Average")
-                Slider(value: averaging, in: 0 ... 0.98)
-            }
-            Picker("Colours", selection: $controller.waterfall.colorMap) {
+            .help("FFT window. Blackman-Harris: low leakage, good for weak signals beside strong ones. Hann: a little sharper, more leakage. Flat top: accurate levels, broad peaks. Rectangular: sharpest, but strong signals smear across the display.")
+            NumberSlider(title: "Average", value: averaging, range: 0 ... 0.98, step: 0.01, decimals: 2,
+                         help: "Smooths the spectrum and waterfall over successive FFTs. Higher hides noise and shows weak steady carriers, but blurs short bursts. 0 is off.")
+            Picker("Colors", selection: $controller.waterfall.colorMap) {
                 ForEach(ColorMap.allCases) { Text($0.name).tag($0) }
             }
-            Picker("Lines per second", selection: $controller.waterfall.rowsPerSecond) {
-                ForEach([10.0, 20.0, 30.0, 60.0], id: \.self) { Text("\(Int($0))").tag($0) }
-            }
+            .help("Color map for the waterfall.")
+            NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
+                         help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
             Toggle("Peak hold", isOn: $controller.waterfall.showPeakHold)
+                .help("Keep the highest level seen in each bin, in orange, to catch intermittent signals.")
             Toggle("Auto range", isOn: $controller.waterfall.autoScale)
+                .help("Fit the color range to the noise floor and the strongest signal, slowly. Each waterfall line keeps the colors it was drawn with. Off lets you set the range yourself.")
             if !controller.waterfall.autoScale {
-                Stepper("Floor \(Int(controller.waterfall.scale.floorDB)) dB",
-                        value: $controller.waterfall.scale.floorDB, in: -200 ... 0, step: 5)
-                Stepper("Ceiling \(Int(controller.waterfall.scale.ceilingDB)) dB",
-                        value: $controller.waterfall.scale.ceilingDB, in: -150 ... 20, step: 5)
+                NumberSlider(title: "Floor", value: scaleBinding(\.floorDB), range: -200 ... 0, step: 1, unit: "dB",
+                             help: "Level shown as the darkest color. Set it just below the noise floor.")
+                NumberSlider(title: "Ceiling", value: scaleBinding(\.ceilingDB), range: -150 ... 20, step: 1, unit: "dB",
+                             help: "Level shown as the brightest color. Set it near the strongest signal of interest.")
             }
             HStack {
                 Text("Zoom")
-                Button { zoom(2) } label: { Image(systemName: "plus.magnifyingglass") }
-                Button { zoom(0.5) } label: { Image(systemName: "minus.magnifyingglass") }
-                Button("All") { controller.viewport.showAll() }
+                Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .keyboardShortcut("=", modifiers: .command)
+                    .help("Zoom in (⌘=), centered on the listening frequency or the analysis band if one is on screen, else the middle. Pinch, or scroll with ⌘ held, to zoom at the pointer.")
+                Button { controller.zoom(by: 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .help("Zoom out (⌘-).")
+                Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .disabled(!controller.canZoomBack)
+                    .help("Back to the previous zoom (⌘[).")
+                Button("Full span") { controller.zoomToFullSpan() }
+                    .keyboardShortcut("0", modifiers: .command)
+                    .disabled(!controller.isZoomed)
+                    .help("Show the whole capture (⌘0, or Esc while zoomed).")
             }
             Text(resolution).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
     }
 
-    private func zoom(_ factor: Double) {
-        let view = controller.viewport
-        controller.viewport.zoom(by: factor, around: view.frequency(atFraction: 0.5))
+    private func scaleBinding(_ key: WritableKeyPath<DisplayScale, Float>) -> Binding<Double> {
+        Binding(
+            get: { Double(controller.waterfall.scale[keyPath: key]) },
+            set: { controller.waterfall.scale[keyPath: key] = Float($0) }
+        )
+    }
+
+    private var fftHelp: String {
+        var text = "Points per FFT. Larger gives finer frequency resolution and a lower noise floor per bin (about 3 dB per doubling, so the waterfall looks darker with a fixed range), but each line covers more time, so short bursts blur."
+        if controller.captureRate > 0 {
+            let size = Double(controller.waterfall.fftSize)
+            let bin: String = FrequencyFormatting.string(hertz: controller.captureRate / size, decimals: 1)
+            let time = size / controller.captureRate * 1_000
+            text += " Now: bin " + bin + ", " + String(format: "%.2f ms", time) + " per FFT."
+        }
+        return text
     }
 
     /// Slider position 0 is no averaging; higher is smoother.
-    private var averaging: Binding<Float> {
+    private var averaging: Binding<Double> {
         Binding(
-            get: { 1 - controller.waterfall.averaging },
-            set: { controller.waterfall.averaging = max(1 - $0, 0.02) }
+            get: { Double(1 - controller.waterfall.averaging) },
+            set: { controller.waterfall.averaging = max(1 - Float($0), 0.02) }
         )
     }
 
@@ -712,8 +945,9 @@ private struct DisplaySection: View {
         let size = controller.waterfall.fftSize
         let binWidth = controller.captureRate / Double(size)
         let rbw = binWidth * controller.waterfall.window.enbwBins(size: size)
-        return "Bin " + FrequencyFormatting.string(hertz: binWidth, decimals: 1)
-            + " · RBW " + FrequencyFormatting.string(hertz: rbw, decimals: 1)
+        let bin: String = FrequencyFormatting.string(hertz: binWidth, decimals: 1)
+        let rbwText: String = FrequencyFormatting.string(hertz: rbw, decimals: 1)
+        return "Bin " + bin + " · RBW " + rbwText
     }
 }
 
@@ -738,6 +972,7 @@ private struct AnalysisBandSection: View {
                     }
                 }
             ))
+            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the display, to analyze only a band you choose.")
             if case .manual = controller.analysisBand.mode {
                 HStack {
                     TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
@@ -748,11 +983,11 @@ private struct AnalysisBandSection: View {
                 Button("Zoom to band") {
                     if case .manual(let lower, let upper) = controller.analysisBand.mode {
                         let margin = (upper - lower) * 0.1
-                        controller.viewport.show((lower - margin) ... (upper + margin))
+                        controller.zoom(to: (lower - margin) ... (upper + margin))
                     }
                 }
             } else {
-                Text("Drag across the waterfall to choose a band.").font(.caption).foregroundStyle(.secondary)
+                Text("⇧-drag across the display to choose a band.").font(.caption).foregroundStyle(.secondary)
             }
             ForEach(controller.analysisBandNotes, id: \.self) { note in
                 Text(note).font(.caption).foregroundStyle(.orange)
@@ -787,6 +1022,7 @@ private struct RecordingSection: View {
                     Button("Stop Recording") { controller.stopRecording() }
                 } else {
                     Button("Record") { controller.startRecording() }
+                        .help("Record the raw IQ of the displayed channel as SigMF, with the receiver and antenna profiles.")
                     Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds))") {
                         controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
                     }
@@ -795,6 +1031,7 @@ private struct RecordingSection: View {
             Picker("Keep in memory", selection: $controller.rollingBufferSeconds) {
                 ForEach(HistorySettings.iqChoices, id: \.self) { Text(HistoryFormat.seconds($0)).tag($0) }
             }
+            .help("How much recent IQ is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
             if let url = controller.lastRecording {
                 Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }

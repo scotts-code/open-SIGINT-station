@@ -26,7 +26,7 @@ public struct Spectrogram: Sendable {
     public var resolutionBandwidth: Double { Self.hannENBW * binWidth }
     public var frameDuration: Double { Double(fftSize) / sampleRate }
 
-    /// Centre time of frame `f`, seconds.
+    /// Center time of frame `f`, seconds.
     public func time(ofFrame f: Double) -> Double { startTime + (f * Double(hop) + Double(fftSize) / 2) / sampleRate }
     /// Frequency of (possibly fractional) bin `k`, hertz.
     public func frequency(ofBin k: Double) -> Double { centerFrequency + (k - Double(fftSize / 2)) * binWidth }

@@ -80,7 +80,7 @@ public struct AllocationLookup: Sendable, Codable, Equatable {
         case acrossBands
         /// No band of the table covers it.
         case notInTable
-        /// The report has no centre frequency.
+        /// The report has no center frequency.
         case noFrequency
     }
 
@@ -143,11 +143,11 @@ public struct AllocationTable: Sendable, Codable, Equatable {
 
     /// The bands an emission touches. The emission spans its bandwidth
     /// (the 99% occupied bandwidth, else -26 dB, else -3 dB, else zero)
-    /// widened by `k` standard uncertainties of the centre frequency.
+    /// widened by `k` standard uncertainties of the center frequency.
     public func lookup(_ report: SignalReport, localEmitters: [LocalEmitter] = [], k: Double = 2) -> AllocationLookup {
         guard let f = report.centerFrequency.value else {
             return AllocationLookup(fit: .noFrequency, allocations: [], localEmitters: [],
-                                    explanation: "no centre frequency: \(report.centerFrequency.reason ?? "not measured")")
+                                    explanation: "no center frequency: \(report.centerFrequency.reason ?? "not measured")")
         }
         let width = Self.width(of: report)
         return lookup(centerHz: f.value, halfWidthHz: width / 2 + k * f.standardUncertainty, localEmitters: localEmitters)

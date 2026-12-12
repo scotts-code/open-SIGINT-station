@@ -22,7 +22,7 @@ final class AntennaAndStoreTests: XCTestCase {
     /// real locations.
     static let randomWire = AntennaProfile(
         id: "home-random-wire", name: "Home random wire", type: .randomWire,
-        usableRange: FrequencyRange(lowerHz: 100e3, upperHz: 30e6), polarisation: .mixed,
+        usableRange: FrequencyRange(lowerHz: 100e3, upperHz: 30e6), polarization: .mixed,
         lengthMeters: 15, heightAboveGroundMeters: 6,
         feedline: Feedline(type: "RG-58", lengthMeters: 20, lossDBPer100m: [FrequencyPoint(frequencyHz: 10e6, value: 4.6), FrequencyPoint(frequencyHz: 30e6, value: 8)]),
         chain: [ChainElement(kind: .filter, name: "HF low-pass", gainDB: -0.5, passband: FrequencyRange(lowerHz: 0, upperHz: 32e6))],
@@ -31,7 +31,7 @@ final class AntennaAndStoreTests: XCTestCase {
 
     static let whip = AntennaProfile(
         id: "field-whip", name: "Field telescopic", type: .telescopic,
-        usableRange: FrequencyRange(lowerHz: 100e6, upperHz: 1e9), polarisation: .vertical,
+        usableRange: FrequencyRange(lowerHz: 100e6, upperHz: 1e9), polarization: .vertical,
         chain: [ChainElement(kind: .lna, name: "915 MHz LNA", gainDB: 20, noiseFigureDB: 0.8)]
     )
 

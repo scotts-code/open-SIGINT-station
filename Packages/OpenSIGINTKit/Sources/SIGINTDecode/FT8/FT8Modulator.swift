@@ -11,7 +11,7 @@ public enum FT8Modulator {
     static let bt = 2.0
 
     /// The frequency pulse: response of the Gaussian filter to one
-    /// symbol-long rectangle, with t in symbols centred on the symbol.
+    /// symbol-long rectangle, with t in symbols centered on the symbol.
     static func pulse(_ t: Double) -> Double {
         let c = Double.pi * (2 / log(2.0)).squareRoot()  // about 5.336
         return 0.5 * (erf(c * bt * (t + 0.5)) - erf(c * bt * (t - 0.5)))
@@ -31,14 +31,14 @@ public enum FT8Modulator {
         var theta = phase
         let ramp = Int(sampleRate * symbol / 8)
         // Extended tone list: the first and last tones repeated so the
-        // smoothing has neighbours at the ends.
+        // smoothing has neighbors at the ends.
         let extended = [tones.first ?? 0] + tones + [tones.last ?? 0]
         for k in 0 ..< count where first + k < n && first + k >= 0 {
             let t = Double(k) / sampleRate / symbol  // in symbols
             let i = Int(t)
             var dev = 0.0
             for j in max(0, i - 1) ... min(tones.count + 1, i + 3) {
-                // extended[j] is centred on symbol j - 1.
+                // extended[j] is centered on symbol j - 1.
                 dev += Double(extended[j]) * pulse(t - Double(j - 1) - 0.5)
             }
             let f = baseHz + dev * FT8Codec.toneSpacing

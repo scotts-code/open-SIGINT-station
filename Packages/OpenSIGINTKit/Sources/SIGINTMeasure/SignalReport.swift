@@ -41,10 +41,10 @@ public struct SignalReport: Sendable, Codable, Equatable, Identifiable {
     public var family: SignalFamily
     /// Why the family was chosen, in plain language.
     public var familyReason: String
-    /// When the emission was seen, seconds from the start of the analysed data.
+    /// When the emission was seen, seconds from the start of the analyzed data.
     public var firstSeen: Double
     public var lastSeen: Double
-    /// Carrier or centre frequency, hertz (absolute when the capture's centre
+    /// Carrier or center frequency, hertz (absolute when the capture's center
     /// frequency is known).
     public var centerFrequency: Parameter
     public var bandwidth: BandwidthMeasurement?

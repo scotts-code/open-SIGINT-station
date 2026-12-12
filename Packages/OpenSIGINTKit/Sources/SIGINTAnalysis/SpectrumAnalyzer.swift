@@ -36,7 +36,7 @@ public enum SpectrumWindow: Int, CaseIterable, Identifiable, Sendable, Codable {
 ///
 /// Feed it blocks of any length; it cuts them into frames of `size` samples
 /// (no overlap), runs each frame through the C++ core and keeps an
-/// exponential average. Output is in dBFS, centred on the tuned frequency,
+/// exponential average. Output is in dBFS, centered on the tuned frequency,
 /// lowest frequency first.
 ///
 /// Not thread-safe: use one analyzer per thread or task.
@@ -101,7 +101,7 @@ public final class SpectrumAnalyzer {
         return output
     }
 
-    /// Frequency, in hertz relative to the centre, of output bin `index`.
+    /// Frequency, in hertz relative to the center, of output bin `index`.
     public func binOffset(_ index: Int, sampleRate: Double) -> Double {
         (Double(index) - Double(size / 2)) * sampleRate / Double(size)
     }

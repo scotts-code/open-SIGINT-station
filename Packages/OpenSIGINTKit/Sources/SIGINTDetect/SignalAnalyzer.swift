@@ -45,12 +45,12 @@ public struct SignalAnalyzer: Sendable {
     public var edgeInterpolationBias = 0.15
     /// Candidate grouping: least smoothed occupancy (cells per bin) for a
     /// frequency to hold a candidate, and the valley depth, as a fraction
-    /// of the lower neighbouring peak, that separates two candidates.
+    /// of the lower neighboring peak, that separates two candidates.
     public var minimumOccupancy = 1.5
     public var valleyFraction = 0.2
 
     /// A straight sweep found in the spectrogram (frequencies relative to
-    /// the working signal's centre): time span and line.
+    /// the working signal's center): time span and line.
     struct SweepLine {
         var time: ClosedRange<Double>
         var fit: LineFit
@@ -79,8 +79,8 @@ public struct SignalAnalyzer: Sendable {
         case let .failure(problem): return .failure(problem)
         }
         var notes = resolved.notes
-        let centre = centerFrequency ?? 0
-        if centerFrequency == nil { notes.append("centre frequency unknown: frequencies are offsets from the capture centre") }
+        let center = centerFrequency ?? 0
+        if centerFrequency == nil { notes.append("center frequency unknown: frequencies are offsets from the capture center") }
         let startTime = Double(resolved.samples.lowerBound) / sampleRate
         let slice = Array(samples[(2 * resolved.samples.lowerBound) ..< (2 * resolved.samples.upperBound)])
         let duration = Double(slice.count / 2) / sampleRate
@@ -91,13 +91,13 @@ public struct SignalAnalyzer: Sendable {
         var workOffset = 0.0
         if resolved.width < 0.98 * sampleRate {
             guard let channel = Channel(from: slice, sampleRate: sampleRate, offset: resolved.offset, bandwidth: resolved.width) else {
-                return .success(Output(reports: [], pulses: [], band: resolved, spectrogram: nil, emissions: [], notes: notes + ["no samples to analyse"]))
+                return .success(Output(reports: [], pulses: [], band: resolved, spectrogram: nil, emissions: [], notes: notes + ["no samples to analyze"]))
             }
             work = channel.samples
             workRate = channel.sampleRate
             workOffset = resolved.offset
         }
-        let context = Context(centre: centre + workOffset, startTime: startTime, duration: duration,
+        let context = Context(center: center + workOffset, startTime: startTime, duration: duration,
                               band: resolved.frequencies, bandHalfWidth: resolved.width / 2, sampleRate: workRate)
 
         // 2. Detect.
@@ -142,7 +142,7 @@ public struct SignalAnalyzer: Sendable {
         // Each candidate is measured in its own channel. A strong short
         // pulse, or a coded one, spreads over many candidates' channels, so
         // the same pulse is found more than once; keep the copy measured
-        // nearest the centre of its own channel (the least filtered one).
+        // nearest the center of its own channel (the least filtered one).
         let candidates = groupByFrequency(narrow, emissions: detection.emissions, bins: spectrogram.fftSize)
         var copies: [PulseCopy] = []
         var perCandidate: [Int] = []
@@ -158,10 +158,10 @@ public struct SignalAnalyzer: Sendable {
         // found) is part of a stronger emission (a pulse's spectral
         // sidelobe, split from the main lobe by a null), and the few left
         // are pulses the stronger channel lost (for example under a sweep
-        // crossing it), measured off-centre: drop them as well.
+        // crossing it), measured off-center: drop them as well.
         // Counted over all of the candidate's pulses and over its own (in
         // the middle half of its channel): a wide channel also catches its
-        // neighbours' pulses, which go to them, and that alone is no sign.
+        // neighbors' pulses, which go to them, and that alone is no sign.
         var survived = [Int](repeating: 0, count: candidates.count)
         var own = [Int](repeating: 0, count: candidates.count), ownSurvived = own
         let keptSet = Set(kept)
@@ -184,7 +184,7 @@ public struct SignalAnalyzer: Sendable {
         // and only pulses shorter than two frames that no candidate already
         // measured are kept.
         if let wide = Channel(from: work, sampleRate: workRate, offset: 0, bandwidth: workRate, decimation: 1) {
-            let found = extractor.extract(from: wide, noisePower: nil, frequencyOffset: context.centre, timeOffset: context.startTime)
+            let found = extractor.extract(from: wide, noisePower: nil, frequencyOffset: context.center, timeOffset: context.startTime)
             let known = allPulses.map(\.timeOfArrival).sorted()
             let short = found.pulses.filter { p in
                 p.pulseWidth < 2 * spectrogram.frameDuration
@@ -233,7 +233,7 @@ public struct SignalAnalyzer: Sendable {
 
     struct Context {
         /// Absolute frequency of the working signal's 0 Hz.
-        var centre: Double
+        var center: Double
         var startTime: Double
         var duration: Double
         var band: ClosedRange<Double>
@@ -379,9 +379,9 @@ public struct SignalAnalyzer: Sendable {
         var channelWidth = min(s.sampleRate, (fHi - fLo) + 6 * s.binWidth)
         var channel: Channel?
         var found = PulseExtractor.Result(pulses: [], overflow: 0, noisePower: 0)
-        // Then centre the channel on the signal: noise in a channel is
-        // centred on the channel, and pulls frequency estimates of an
-        // off-centre signal towards it. A chirped pulse also needs its
+        // Then center the channel on the signal: noise in a channel is
+        // centered on the channel, and pulls frequency estimates of an
+        // off-center signal towards it. A chirped pulse also needs its
         // sweep (chirp rate times width) on top of 8 / PW.
         for _ in 0 ..< 6 {
             // Keep the channel inside the working band: past its edge the
@@ -392,14 +392,14 @@ public struct SignalAnalyzer: Sendable {
                                    decimation: decimation) else { return NarrowResult() }
             channel = ch
             found = extractor.extract(from: ch, noisePower: density * ch.noiseBandwidth,
-                                      frequencyOffset: context.centre + channelOffset, timeOffset: context.startTime)
-            // This candidate's own pulses (near the channel centre), not
+                                      frequencyOffset: context.center + channelOffset, timeOffset: context.startTime)
+            // This candidate's own pulses (near the channel center), not
             // others' pulses leaking in at the channel's edges.
-            let own = found.pulses.filter { !$0.truncated && abs(Self.wrapped($0.frequency - context.centre - channelOffset, context.sampleRate)) <= 0.25 * channelWidth }
+            let own = found.pulses.filter { !$0.truncated && abs(Self.wrapped($0.frequency - context.center - channelOffset, context.sampleRate)) <= 0.25 * channelWidth }
             let mine = own.isEmpty ? found.pulses.filter { !$0.truncated } : own
             guard !mine.isEmpty else { break }
             let medianWidth = Statistics.median(mine.map(\.pulseWidth))
-            let shift = Self.wrapped(Statistics.median(mine.map(\.frequency)) - context.centre - channelOffset, context.sampleRate)
+            let shift = Self.wrapped(Statistics.median(mine.map(\.frequency)) - context.center - channelOffset, context.sampleRate)
             let recentre = abs(shift) > 0.02 * channelWidth
             if recentre { channelOffset += shift }
             // Continuous signals keep the box width.
@@ -441,7 +441,7 @@ public struct SignalAnalyzer: Sendable {
                 let long = inChannel && p.pulseWidth >= 0.25 * channelWidth / rate
                 // (a piece of a crossing is no longer than the crossing)
                 let onLine = p.pulseWidth <= 2 * channelWidth / rate
-                    && abs(line.frequency(at: mid) - (p.frequency - context.centre)) <= margin + rate * p.pulseWidth
+                    && abs(line.frequency(at: mid) - (p.frequency - context.center)) <= margin + rate * p.pulseWidth
                 return long || onLine
             }
         }
@@ -456,15 +456,15 @@ public struct SignalAnalyzer: Sendable {
 
         // Continuous: one long transmission.
         if occupancy >= classifier.continuousOccupancy || found.pulses.isEmpty && frames.count >= s.frames * 9 / 10 {
-            let fine = channelSpectrum(channel, noiseDensity: density, centre: context.centre + channelOffset) ?? spectrum
-            let report = measureContinuous(channel: channel, channelNoise: channelNoise, offset: context.centre + channelOffset,
+            let fine = channelSpectrum(channel, noiseDensity: density, center: context.center + channelOffset) ?? spectrum
+            let report = measureContinuous(channel: channel, channelNoise: channelNoise, offset: context.center + channelOffset,
                                            spectrum: fine, context: context, occupancy: occupancy, accuracy: acc,
                                            frameDuration: s.frameDuration, notes: notes)
             return NarrowResult(reports: [report])
         }
-        // How far each pulse sits from the channel centre, as a fraction of
-        // the half-width (0 at the centre, 1 at the edge, more beyond it).
-        let centreHz = context.centre + channelOffset
+        // How far each pulse sits from the channel center, as a fraction of
+        // the half-width (0 at the center, 1 at the edge, more beyond it).
+        let centerHz = context.center + channelOffset
 
         // Pulses and bursts: measured together with every other candidate's
         // pulses once all candidates are done.
@@ -475,9 +475,9 @@ public struct SignalAnalyzer: Sendable {
                                       bandwidth: bandwidthEstimator.measure(spectrum, accuracy: acc),
                                       power: .notMeasured(reason: "no pulse measured"), snr: .notMeasured(reason: "no pulse measured"),
                                       notes: notes)
-            return NarrowResult(reports: [report], pulses: found.pulses, channelCentre: centreHz, channelWidth: channelWidth)
+            return NarrowResult(reports: [report], pulses: found.pulses, channelCentre: centerHz, channelWidth: channelWidth)
         }
-        return NarrowResult(pulses: found.pulses, channelCentre: centreHz, channelWidth: channelWidth)
+        return NarrowResult(pulses: found.pulses, channelCentre: centerHz, channelWidth: channelWidth)
     }
 
     struct NarrowResult {
@@ -494,7 +494,7 @@ public struct SignalAnalyzer: Sendable {
         var channelCentre: Double
         var channelWidth: Double
         var candidate: Int
-        /// Distance from the channel centre in half-widths (0 best).
+        /// Distance from the channel center in half-widths (0 best).
         func quality(_ rate: Double) -> Double {
             abs(SignalAnalyzer.wrapped(pulse.frequency - channelCentre, rate)) / max(0.5 * channelWidth, 1e-9)
         }
@@ -508,7 +508,7 @@ public struct SignalAnalyzer: Sendable {
         return (y < 0 ? y + rate : y) - rate / 2
     }
 
-    /// Indices of the copies to keep. Copies nearest their channel centre
+    /// Indices of the copies to keep. Copies nearest their channel center
     /// go first. A copy is dropped when it overlaps a kept pulse in time
     /// by at least half of the shorter of the two (a coded pulse seen far
     /// from its carrier breaks into pieces, each inside the whole pulse),
@@ -759,18 +759,18 @@ public struct SignalAnalyzer: Sendable {
                                            context: Context, accuracy: A) -> SignalReport {
         let emissions = group.map { detection.emissions[$0] }
         let ridges = emissions.flatMap { sweepPieces($0, spectrogram: s) }.map { piece in
-            piece.ridge.map { RidgePoint(time: $0.time, frequency: context.centre + $0.frequency, weight: $0.weight) }
+            piece.ridge.map { RidgePoint(time: $0.time, frequency: context.center + $0.frequency, weight: $0.weight) }
         }
         let sweep = sweepAnalyzer.analyze(ridges: ridges, band: context.band, observation: context.observation,
                                           frequencyResolution: s.binWidth, timeResolution: Double(s.hop) / s.sampleRate,
                                           accuracy: accuracy)
-        var centre: Parameter = .notMeasured(reason: "no sweep extent")
+        var center: Parameter = .notMeasured(reason: "no sweep extent")
         var notes: [String] = []
         if let lo = sweep.start.value, let hi = sweep.stop.value {
-            centre = .measured(MeasuredValue(0.5 * (lo.value + hi.value), uncertainty: 0.5 * quadratureSum(lo.standardUncertainty, hi.standardUncertainty),
+            center = .measured(MeasuredValue(0.5 * (lo.value + hi.value), uncertainty: 0.5 * quadratureSum(lo.standardUncertainty, hi.standardUncertainty),
                                              unit: .hertz))
             if lo.bound != .estimate || hi.bound != .estimate {
-                notes.append("the sweep runs past the analysis band, so its centre is the centre of the part seen")
+                notes.append("the sweep runs past the analysis band, so its center is the center of the part seen")
             }
         }
         let weights = ridges.flatMap { $0.map(\.weight) }
@@ -786,7 +786,7 @@ public struct SignalAnalyzer: Sendable {
         return SignalReport(
             id: 0, family: family, familyReason: reason,
             firstSeen: emissions.map(\.time.lowerBound).min()!, lastSeen: emissions.map(\.time.upperBound).max()!,
-            centerFrequency: centre, bandwidth: nil,
+            centerFrequency: center, bandwidth: nil,
             power: .measured(MeasuredValue(10 * log10(max(peak, 1e-30)), uncertainty: 1, unit: .dBFS)),
             snr: .measured(MeasuredValue(snrDB, uncertainty: 1, unit: .decibels)),
             sweep: sweep, possibleSpur: false, notes: notes
@@ -867,7 +867,7 @@ public struct SignalAnalyzer: Sendable {
             }
             let total = hits.values.reduce(0, +)
             // Or: the group fills the missed-pulse slots of a larger emitter
-            // (pulses its own channel lost, found off-centre in another).
+            // (pulses its own channel lost, found off-center in another).
             var slotParent: Int?
             if 2 * total < g.pulses.count, g.pulses.count >= 3 {
                 let f = Statistics.median(g.pulses.map { pulses[$0].frequency })
@@ -886,7 +886,7 @@ public struct SignalAnalyzer: Sendable {
             }
             if let parent = slotParent {
                 let f = Statistics.median(g.pulses.map { pulses[$0].frequency })
-                folded[parent, default: []].append(String(format: "%d pulses at %.6f MHz fill this emitter's missed-pulse slots: its own pulses, measured off-centre in a neighbouring channel",
+                folded[parent, default: []].append(String(format: "%d pulses at %.6f MHz fill this emitter's missed-pulse slots: its own pulses, measured off-center in a neighboring channel",
                                                           g.pulses.count, f / 1e6))
                 continue
             }
@@ -957,7 +957,7 @@ public struct SignalAnalyzer: Sendable {
     /// averaged), over the channel's passband, with the channel's noise
     /// density as the floor. The detection spectrogram's ~1 kHz bins are
     /// too coarse for a narrow signal's occupied bandwidth.
-    func channelSpectrum(_ channel: Channel, noiseDensity: Double, centre: Double) -> PowerSpectrum? {
+    func channelSpectrum(_ channel: Channel, noiseDensity: Double, center: Double) -> PowerSpectrum? {
         var n = 256
         while n < 16384, channel.sampleRate / Double(n) > channel.bandwidth / 256 { n *= 2 }
         while n > 256, channel.count < 4 * n + n / 2 { n /= 2 }
@@ -970,7 +970,7 @@ public struct SignalAnalyzer: Sendable {
         }
         let binNoise = noiseDensity * Spectrogram.hannENBW * spec.binWidth
         return PowerSpectrum(power: power.map { $0 / Double(spec.frames) }, noise: [Double](repeating: binNoise, count: power.count),
-                             firstFrequency: centre + spec.frequency(ofBin: Double(lo)), binWidth: spec.binWidth,
+                             firstFrequency: center + spec.frequency(ofBin: Double(lo)), binWidth: spec.binWidth,
                              resolutionBandwidth: spec.resolutionBandwidth, averages: spec.frames)
     }
 
@@ -982,7 +982,7 @@ public struct SignalAnalyzer: Sendable {
         }
         let m = Double(max(frames.count, 1))
         return PowerSpectrum(power: power.map { $0 / m }, noise: Array(noise[lo ... hi]),
-                             firstFrequency: context.centre + s.frequency(ofBin: Double(lo)), binWidth: s.binWidth,
+                             firstFrequency: context.center + s.frequency(ofBin: Double(lo)), binWidth: s.binWidth,
                              resolutionBandwidth: s.resolutionBandwidth, averages: frames.count)
     }
 
@@ -998,8 +998,8 @@ public struct SignalAnalyzer: Sendable {
         }
         let width = Statistics.median(pulses.map(\.pulseWidth))
         let lobe = 4 / max(width, 1e-9)
-        let lo = (pulses.map(\.frequency).min()! - context.centre - lobe) / s.binWidth + Double(s.fftSize / 2)
-        let hi = (pulses.map(\.frequency).max()! - context.centre + lobe) / s.binWidth + Double(s.fftSize / 2)
+        let lo = (pulses.map(\.frequency).min()! - context.center - lobe) / s.binWidth + Double(s.fftSize / 2)
+        let hi = (pulses.map(\.frequency).max()! - context.center + lobe) / s.binWidth + Double(s.fftSize / 2)
         let first = min(s.fftSize - 1, max(0, Int(lo.rounded(.down))))
         let bins = first ... max(first, min(s.fftSize - 1, Int(hi.rounded(.up))))
         return averagedSpectrum(s, noise: noise, frames: frames.sorted(), bins: bins, margin: 3, context: context)

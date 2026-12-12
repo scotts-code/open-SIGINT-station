@@ -39,9 +39,9 @@ typedef struct dsp_demod_config {
     dsp_demod_mode mode;
     /// Complex input samples per second.
     double input_rate;
-    /// Where the signal sits in the baseband: VFO minus capture centre, Hz.
+    /// Where the signal sits in the baseband: VFO minus capture center, Hz.
     double offset_hz;
-    /// Filter width in Hz. AM, NFM, WFM and CW: the whole passband, centred
+    /// Filter width in Hz. AM, NFM, WFM and CW: the whole passband, centered
     /// on the VFO. USB and LSB: the audio passband width above the low cut.
     double bandwidth_hz;
     /// CW: the tone heard for a carrier exactly on the VFO.
