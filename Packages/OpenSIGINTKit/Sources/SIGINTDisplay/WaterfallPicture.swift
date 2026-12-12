@@ -6,7 +6,7 @@ import Foundation
 /// A small picture of part of the waterfall (for saved carrier data), and a
 /// minimal PNG encoder that needs no image framework, so it works the same
 /// on every platform.
-public enum WaterfallImage {
+public enum WaterfallPicture {
     /// RGB pixels, newest line at the top. Levels are scaled between the
     /// floor and ceiling given, so pictures saved at different times compare.
     public static func render(lines: [HistoryLine], frequency: ClosedRange<Double>, width: Int, colorMap: ColorMap,

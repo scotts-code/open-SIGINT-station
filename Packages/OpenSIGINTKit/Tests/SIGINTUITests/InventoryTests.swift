@@ -83,10 +83,10 @@ final class InventoryTests: XCTestCase {
     }
 
     func testPNGIsValid() {
-        let png = WaterfallImage.png(width: 2, height: 1, rgb: [255, 0, 0, 0, 255, 0])
+        let png = WaterfallPicture.png(width: 2, height: 1, rgb: [255, 0, 0, 0, 255, 0])
         XCTAssertEqual(Array(png.prefix(8)), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-        XCTAssertEqual(WaterfallImage.crc32(Data("IEND".utf8)), 0xAE42_6082)
-        XCTAssertEqual(WaterfallImage.adler32(Data("Wikipedia".utf8)), 0x11E6_0398)
+        XCTAssertEqual(WaterfallPicture.crc32(Data("IEND".utf8)), 0xAE42_6082)
+        XCTAssertEqual(WaterfallPicture.adler32(Data("Wikipedia".utf8)), 0x11E6_0398)
         XCTAssertEqual(Array(png.suffix(8)), [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82])
     }
 }

@@ -328,10 +328,10 @@ extension StationController {
                         (oldest ... newest).compactMap { displayHistory.line(number: $0) }
                     }
                 } ?? []).filter { pending.time.contains($0.time) }
-                if let picture = WaterfallImage.render(lines: lines, frequency: (center - margin) ... (center + margin), width: 400,
+                if let picture = WaterfallPicture.render(lines: lines, frequency: (center - margin) ... (center + margin), width: 400,
                                                        colorMap: waterfall.colorMap, floorDB: waterfall.scale.floorDB,
                                                        ceilingDB: waterfall.scale.ceilingDB) {
-                    try WaterfallImage.png(width: picture.width, height: picture.height, rgb: picture.rgb)
+                    try WaterfallPicture.png(width: picture.width, height: picture.height, rgb: picture.rgb)
                         .write(to: base.appendingPathExtension("png"))
                 }
             }
