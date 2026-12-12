@@ -262,7 +262,7 @@ private struct WaterfallOverlay: View {
     @State private var menuPoint = CGPoint(x: 0.5, y: 0.5)
 
     private enum Edge { case lower, upper }
-    private enum DragAction { case filter, band, pan, tune, none }
+    private enum DragAction { case filter, band, pan, tune, ignore }
 
     var body: some View {
         GeometryReader { geometry in
@@ -404,7 +404,7 @@ private struct WaterfallOverlay: View {
                     controller.viewport = view
                 case .tune:
                     slideTuner(translation: value.translation.width, width: width, final: false)
-                case .none, nil:
+                case .ignore, nil:
                     break
                 }
             }
@@ -433,7 +433,7 @@ private struct WaterfallOverlay: View {
         case .view:
             return .pan
         case .measure:
-            return .none
+            return .ignore
         }
     }
 
