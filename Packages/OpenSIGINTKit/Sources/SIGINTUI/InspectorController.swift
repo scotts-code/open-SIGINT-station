@@ -20,7 +20,7 @@ public final class InspectorController: Identifiable {
 
     public let id: Int
     public private(set) var source: Source
-    /// Hertz, absolute when the capture centre is known.
+    /// Hertz, absolute when the capture center is known.
     public private(set) var band: ClosedRange<Double>
     /// A live inspector follows the analysis band as it moves.
     public var followsAnalysisBand = true
@@ -51,6 +51,16 @@ public final class InspectorController: Identifiable {
     public var modulationSeconds: Double = 20
     public private(set) var modulation: ModulationSpectrum?
     public var referenceName: String?
+    // Background characterization.
+    /// Seconds of display history the statistics cover (nil: all of it).
+    public var backgroundSeconds: Double? = 300
+    /// Seconds of raw signal for the amplitude statistics (live).
+    public var amplitudeSeconds: Double = 5
+    public var occupancyThresholdDB: Float = 6
+    public private(set) var background: BackgroundStatistics?
+    public private(set) var amplitude: AmplitudeStatistics?
+    public private(set) var amplitudeRate: Double = 0
+    public var compareSurveyID: UUID?
 
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored var liveEnd: Int?
@@ -75,10 +85,10 @@ public final class InspectorController: Identifiable {
     }
 
     public var title: String {
-        let centre = (band.lowerBound + band.upperBound) / 2
+        let center = (band.lowerBound + band.upperBound) / 2
         let width = FrequencyFormatting.string(hertz: band.upperBound - band.lowerBound)
         let kind = source == .live ? (frozen ? "frozen" : "live") : "region"
-        return "Inspector \(id): \(FrequencyFormatting.string(hertz: centre, decimals: 3)), \(width) (\(kind))"
+        return "Inspector \(id): \(FrequencyFormatting.string(hertz: center, decimals: 3)), \(width) (\(kind))"
     }
 
     public var bandwidth: Double { band.upperBound - band.lowerBound }
@@ -101,9 +111,9 @@ public final class InspectorController: Identifiable {
         isWorking = true
         Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) { () -> ([[Float]], Double, Double)? in
-                let centre = slice.centerFrequency ?? 0
+                let center = slice.centerFrequency ?? 0
                 let middle = (band.lowerBound + band.upperBound) / 2
-                guard let channel = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: middle - centre,
+                guard let channel = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: middle - center,
                                             bandwidth: band.upperBound - band.lowerBound) else { return nil }
                 let first = max((keepFrom - slice.startIndex) / channel.decimation, 0)
                 let last = min((keepTo - slice.startIndex) / channel.decimation, channel.count)
@@ -205,41 +215,104 @@ public final class InspectorController: Identifiable {
         }.value
         measurements = result.rows
         notes = result.notes
+        // The coarse display-data track too, for comparison with the IQ result.
+        if let region {
+            var lines: [HistoryLine] = []
+            for number in region.lines { if let line = station.displayHistory.line(number: number) { lines.append(line) } }
+            let band = region.frequency
+            let track = await Task.detached(priority: .userInitiated) {
+                DisplaySweepTrack.rows(lines: lines, band: band, receiver: receiver, settings: settings, antenna: antenna)
+            }.value
+            if track.rows.contains(where: { $0.name == "Sweep rate" && $0.value != "not measured" }) {
+                measurements += track.rows
+                notes += track.notes
+            }
+        }
         isWorking = false
     }
 
     /// Computes the modulation spectrum of the band's level over the last
     /// `modulationSeconds` (live) or over the region.
-    public func computeModulation() async {
+    /// The raw signal of the inspector's band: the extract for a region,
+    /// otherwise the newest `seconds` of the IQ buffer cut to the band.
+    func bandSamples(seconds: Double) async -> ([Float], Double)? {
+        if source == .region {
+            guard let extracted = extract else { return nil }
+            return (extracted.samples, extracted.sampleRate)
+        }
+        guard let station, let range = station.capture.sampleRange(channel: station.displayedChannel),
+              let newest = station.displayHistory.newest, newest.sampleRate > 0 else { return nil }
+        let count = Int(seconds * newest.sampleRate)
+        guard let slice = station.capture.slice(channel: station.displayedChannel,
+                                                range: max(range.upperBound - count, range.lowerBound) ..< range.upperBound)
+        else { return nil }
+        let band = self.band
+        let cut = await Task.detached(priority: .userInitiated) { () -> Channel? in
+            let center = slice.centerFrequency ?? 0
+            return Channel(from: slice.samples, sampleRate: slice.sampleRate,
+                           offset: (band.lowerBound + band.upperBound) / 2 - center, bandwidth: band.upperBound - band.lowerBound)
+        }.value
+        guard let cut else { return nil }
+        return (cut.samples, cut.sampleRate)
+    }
+
+    /// The station's active background zones inside this band, as offsets
+    /// from the band's center (empty when none apply).
+    var zoneOffsets: [ClosedRange<Double>] {
+        guard let station else { return [] }
+        let center = (band.lowerBound + band.upperBound) / 2
+        return station.activeBackgroundZones.compactMap { zone in
+            let low = max(zone.lowerBound, band.lowerBound), high = min(zone.upperBound, band.upperBound)
+            return high > low ? (low - center) ... (high - center) : nil
+        }
+    }
+
+    /// Level statistics of the display history (whole span) and amplitude
+    /// statistics of this band's raw signal.
+    public func computeBackground() async {
         guard let station else { return }
         isWorking = true
         defer { isWorking = false }
-        var samples: [Float] = []
-        var rate = 0.0
-        if source == .region, let extracted = extract {
-            samples = extracted.samples
-            rate = extracted.sampleRate
-        } else if let range = station.capture.sampleRange(channel: station.displayedChannel),
-                  let newest = station.displayHistory.newest, newest.sampleRate > 0 {
-            let count = Int(modulationSeconds * newest.sampleRate)
-            guard let slice = station.capture.slice(channel: station.displayedChannel,
-                                                    range: max(range.upperBound - count, range.lowerBound) ..< range.upperBound)
-            else { return }
-            let band = self.band
-            let cut = await Task.detached(priority: .userInitiated) { () -> Channel? in
-                let centre = slice.centerFrequency ?? 0
-                return Channel(from: slice.samples, sampleRate: slice.sampleRate,
-                               offset: (band.lowerBound + band.upperBound) / 2 - centre, bandwidth: band.upperBound - band.lowerBound)
-            }.value
-            guard let cut else { return }
-            samples = cut.samples
-            rate = cut.sampleRate
+        background = await station.backgroundStatistics(seconds: backgroundSeconds, occupancyThresholdDB: occupancyThresholdDB)
+        if let cut = await bandSamples(seconds: amplitudeSeconds), cut.1 > 0 {
+            let input = cut.0
+            amplitudeRate = cut.1
+            amplitude = await Task.detached(priority: .userInitiated) { AmplitudeStatistics(samples: input) }.value
+        } else {
+            amplitude = nil
+            notes = ["No raw signal for this band, so no amplitude statistics: the IQ buffer may not reach back that far."]
         }
-        guard rate > 0 else { return }
+    }
+
+    /// Saves the statistics as a named survey; returns it.
+    @discardableResult
+    public func saveSurvey(name: String) -> BackgroundSurvey? {
+        guard let station, let background else { return nil }
+        let summary = amplitude.map { BackgroundSurvey.AmplitudeSummary($0, band: band, sampleRate: amplitudeRate) }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        let survey = station.makeSurvey(name: trimmed.isEmpty ? Self.defaultSurveyName(Date()) : trimmed,
+                                        statistics: background, amplitude: summary)
+        station.backgroundSurveys.add(survey)
+        return survey
+    }
+
+    /// "Survey 2026-12-12 14:05" in local time.
+    nonisolated static func defaultSurveyName(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return "Survey " + formatter.string(from: date)
+    }
+
+    public func computeModulation() async {
+        guard station != nil else { return }
+        isWorking = true
+        defer { isWorking = false }
+        guard let cut = await bandSamples(seconds: modulationSeconds), cut.1 > 0 else { return }
+        let input = cut.0, rate = cut.1
         let level = modulationLevel
-        let input = samples
+        let zones = zoneOffsets
         modulation = await Task.detached(priority: .userInitiated) {
-            ModulationSpectrum(samples: input, sampleRate: rate, level: level)
+            ModulationSpectrum(samples: input, sampleRate: rate, level: level, zones: zones)
         }.value
         if modulation == nil {
             notes = ["Too little signal for a modulation spectrum: it needs at least 4 seconds of raw signal."]

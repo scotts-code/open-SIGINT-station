@@ -124,6 +124,7 @@ private struct StatusBar: View {
             }
             if controller.droppedSamples > 0 {
                 Text("\(controller.droppedSamples) samples dropped").foregroundStyle(.orange)
+                    .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
             if controller.isRecording {
                 Label(String(format: "Recording %.1f s", controller.recordingSeconds), systemImage: "record.circle")
@@ -490,19 +491,20 @@ private struct TuningSection: View {
                 }
             Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
                 .labelsHidden()
-                .help("Step the center frequency by a tenth of the sample rate.")
+                .help("Retunes up or down by \(FrequencyFormatting.string(hertz: step)), about a tenth of the sample rate, onto round frequencies.")
         }
         .help("The receiver's center frequency in MHz. Type a value and press Return.")
     }
 
     private func tune(by hertz: Double) {
-        guard let current = controller.settings(forChannel: channel)?.centerFrequencyHz else { return }
-        controller.tune(to: current + hertz)
+        guard let current = controller.settings(forChannel: channel)?.centerFrequencyHz, hertz != 0 else { return }
+        controller.tune(to: TuningStep.stepped(current, by: hertz))
         syncFrequencyText()
     }
 
-    /// Tuning step: a tenth of the sample rate.
-    private var step: Double { (controller.settings(forChannel: channel)?.sampleRate ?? 0) / 10 }
+    /// Tuning step: about a tenth of the sample rate, rounded to 1, 2 or 5
+    /// times a power of ten (200 kHz at 2 MS/s).
+    private var step: Double { TuningStep.size(sampleRate: controller.settings(forChannel: channel)?.sampleRate ?? 0) }
 
     private var inputPicker: some View {
         Picker("Input", selection: Binding(

@@ -35,7 +35,7 @@ public struct SpectrumEvent: Identifiable, Sendable, Equatable {
     public var firstSample: Int
     public var lastSample: Int
     public var sampleRate: Double
-    /// Frequencies covered, hertz (absolute when the centre is known).
+    /// Frequencies covered, hertz (absolute when the center is known).
     public var frequency: ClosedRange<Double>
     /// Highest rise above the background, dB.
     public var peakExcessDB: Float
@@ -74,6 +74,19 @@ public struct SpectrumEventDetector: Sendable {
     public var warmUpSeconds: Double = 2
     /// Columns the detector works on.
     public var columns = 1_024
+    /// Share of the span inside the receiver's filters; the rest (the
+    /// roll-off at both edges) is ignored, so the falling floor there is
+    /// not marked as carriers or impulses.
+    public var usableFraction: Double = 0.9
+    /// Background zones (absolute frequencies, hertz). When set, impulses are
+    /// judged on the median of the zones' bins alone, so strong signals
+    /// elsewhere in the band cannot mask a small broadband rise.
+    public var zones: [ClosedRange<Double>] = []
+    /// Which detectors run. One that is off does no work and ends its open events.
+    public var detectImpulses = true
+    public var detectCarriers = true
+    /// New carriers narrower than this are not marked (0 marks any width).
+    public var carrierMinimumBandwidthHz: Double = 0
 
     private var nextID = 1
     private var axis: (Double?, Double, Int) = (nil, 0, -1)
@@ -116,23 +129,30 @@ public struct SpectrumEventDetector: Sendable {
             reset()
             axis = (centerFrequency, sampleRate, channel)
         }
+        changed += stopDisabled(time: time, line: line - 1, sampleIndex: sampleIndex - samplesPerLine)
+        guard detectImpulses || detectCarriers else { return changed }
         let rate = max(linesPerSecond, 0.1)
         warmUpLines = Int(warmUpSeconds * rate)
         let width = min(columns, powerDB.count)
         let peaks = width == powerDB.count
             ? powerDB
             : WaterfallHistory.decimate(powerDB, binRange: 0 ... Double(powerDB.count), columns: width)
-        let edge = width / 20
+        let edgeShare = min(max((1 - usableFraction) / 2, 0.02), 0.4)
+        let edge = Int(Double(width) * edgeShare)
         let usable = edge ..< max(width - edge, edge + 1)
-        let median = Self.median(powerDB, from: powerDB.count / 20, to: powerDB.count - powerDB.count / 20)
-        let centre = centerFrequency ?? 0
+        let binEdge = Int(Double(powerDB.count) * edgeShare)
+        let center = centerFrequency ?? 0
+        let median = detectImpulses
+            ? Self.zoneMedian(powerDB, zones: zones, center: center, sampleRate: sampleRate)
+                ?? Self.median(powerDB, from: binEdge, to: powerDB.count - binEdge)
+            : 0
         let perColumn = sampleRate / Double(width)
-        func frequency(ofColumn c: Int) -> Double { centre - sampleRate / 2 + (Double(c) + 0.5) * perColumn }
+        func frequency(ofColumn c: Int) -> Double { center - sampleRate / 2 + (Double(c) + 0.5) * perColumn }
         // The event may have begun anywhere since the previous line.
         let samplesBetweenLines = max(Int(sampleRate / max(linesPerSecond, 0.1)), samplesPerLine)
         let firstSample = sampleIndex - samplesBetweenLines
 
-        if background.count != width {
+        if detectCarriers && background.count != width {
             background = peaks
             smoothed = peaks
             aboveCount = [Int](repeating: 0, count: width)
@@ -145,10 +165,13 @@ public struct SpectrumEventDetector: Sendable {
         let baseline = baselineMedian ?? median
         let rise = median - baseline
         var inImpulse = false
-        if !warming && rise >= impulseThresholdDB {
+        if !detectImpulses {
+            // Off: nothing to judge.
+        } else if !warming && rise >= impulseThresholdDB {
             inImpulse = true
             var low = Int.max, high = Int.min
-            for c in usable where peaks[c] - background[c] >= impulseThresholdDB {
+            let haveBackground = background.count == width
+            for c in usable where peaks[c] - (haveBackground ? background[c] : baseline) >= impulseThresholdDB {
                 low = min(low, c)
                 high = max(high, c)
             }
@@ -183,7 +206,7 @@ public struct SpectrumEventDetector: Sendable {
         }
 
         // Carriers. Impulse lines would make every column jump: skip them.
-        if !inImpulse {
+        if !inImpulse && detectCarriers {
             let slow = Float(warming ? 0.2 : 1 / (backgroundSeconds * rate))
             let needed = max(Int(carrierSeconds * rate), 1)
             for c in 0 ..< width {
@@ -221,6 +244,33 @@ public struct SpectrumEventDetector: Sendable {
         return out
     }
 
+    /// Ends the open events of detectors that were switched off, and
+    /// forgets their state so they start fresh when switched back on.
+    private mutating func stopDisabled(time: Double, line: Int, sampleIndex: Int) -> [SpectrumEvent] {
+        var out: [SpectrumEvent] = []
+        if !detectImpulses {
+            if var open = impulse {
+                open.isOpen = false
+                out.append(open)
+                impulse = nil
+            }
+            baselineMedian = nil
+        }
+        if !detectCarriers, !background.isEmpty || !carriers.isEmpty {
+            for (_, var event) in carriers.sorted(by: { $0.key < $1.key }) {
+                event.isOpen = false
+                out.append(event)
+            }
+            carriers = [:]
+            carrierQuiet = [:]
+            background = []
+            smoothed = []
+            aboveCount = []
+            heldBy = []
+        }
+        return out
+    }
+
     private mutating func takeID() -> Int {
         defer { nextID += 1 }
         return nextID
@@ -238,6 +288,10 @@ public struct SpectrumEventDetector: Sendable {
             var low = c, high = c
             while low > 0 && aboveCount[low - 1] > 0 && heldBy[low - 1] == 0 { low -= 1 }
             while high < width - 1 && aboveCount[high + 1] > 0 && heldBy[high + 1] == 0 { high += 1 }
+            if Double(high - low + 1) * perColumn < carrierMinimumBandwidthHz {
+                c = high + 1
+                continue
+            }
             var excess: Float = 0
             var level: Float = -300
             for k in low ... high {
@@ -292,6 +346,29 @@ public struct SpectrumEventDetector: Sendable {
 
     /// Median of `values[from ..< to]`, sampling at most 4,096 of them so a
     /// 64k-point spectrum stays cheap 30 times a second.
+    /// Median of the bins inside the zones (sampled to about 4,096), or nil
+    /// when no zone falls in the band.
+    static func zoneMedian(_ values: [Float], zones: [ClosedRange<Double>], center: Double, sampleRate: Double) -> Float? {
+        guard !zones.isEmpty, !values.isEmpty, sampleRate > 0 else { return nil }
+        let low = center - sampleRate / 2
+        let perBin = sampleRate / Double(values.count)
+        var sample: [Float] = []
+        for zone in zones {
+            let first = max(Int(((zone.lowerBound - low) / perBin).rounded(.up)), 0)
+            let last = min(Int(((zone.upperBound - low) / perBin).rounded(.down)), values.count - 1)
+            guard last >= first else { continue }
+            let step = max(1, (last - first + 1) / 1_024)
+            var i = first
+            while i <= last {
+                sample.append(values[i])
+                i += step
+            }
+        }
+        guard !sample.isEmpty else { return nil }
+        sample.sort()
+        return sample[sample.count / 2]
+    }
+
     static func median(_ values: [Float], from: Int, to: Int) -> Float {
         let lower = max(0, min(from, values.count - 1))
         let upper = max(lower + 1, min(to, values.count))

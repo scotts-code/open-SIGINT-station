@@ -54,6 +54,14 @@ public struct IntensityTrace: Sendable, Equatable {
     public var lowest: Float
     public var highest: Float
     public var metric: IntensityMetric
+    /// Indices into `values` where a new settings segment starts (an FFT,
+    /// window, rate, tuning or gain change). Each segment is measured
+    /// against its own baseline, so `values` are rises above it and
+    /// `baseline` is 0 when there is more than one.
+    public var breaks: [Int] = []
+    /// Values of the segment of the first line only (the newest, as drawn),
+    /// for periodicity: a repetition must not be found across a break.
+    public var firstSegment: ArraySlice<Float> { values[..<(breaks.first ?? values.count)] }
 
     /// Columns the computation looks at, at most; wider bands are sampled.
     public static let maximumColumns = 512
@@ -68,6 +76,18 @@ public struct IntensityTrace: Sendable, Equatable {
     /// The trace over several bands at once (background zones): their
     /// columns are pooled.
     public init(lines: [HistoryLine], bands: [ClosedRange<Double>], metric: IntensityMetric, occupancyThresholdDB: Float = 3) {
+        var starts: [Int] = []
+        for i in lines.indices.dropFirst() where lines[i].segment != lines[i - 1].segment { starts.append(i) }
+        if starts.isEmpty {
+            self = IntensityTrace(single: lines, bands: bands, metric: metric, occupancyThresholdDB: occupancyThresholdDB)
+        } else {
+            self = IntensityTrace(segmentsOf: lines, starts: starts, bands: bands, metric: metric,
+                                  occupancyThresholdDB: occupancyThresholdDB)
+        }
+    }
+
+    /// Lines of one settings segment.
+    private init(single lines: [HistoryLine], bands: [ClosedRange<Double>], metric: IntensityMetric, occupancyThresholdDB: Float) {
         self.metric = metric
         var columns = [[Float]](repeating: [], count: lines.count)
         for band in bands {
@@ -109,6 +129,26 @@ public struct IntensityTrace: Sendable, Equatable {
         baseline = metric == .occupancy ? 0 : (finite.isEmpty ? 0 : finite[finite.count / 2])
         lowest = (finite.first ?? 0) - baseline
         highest = (finite.last ?? 0) - baseline
+    }
+
+    /// Each segment on its own baseline, stitched together.
+    private init(segmentsOf lines: [HistoryLine], starts: [Int], bands: [ClosedRange<Double>], metric: IntensityMetric,
+                 occupancyThresholdDB: Float) {
+        var values: [Float] = []
+        values.reserveCapacity(lines.count)
+        let bounds = [0] + starts + [lines.count]
+        for k in 0 ..< bounds.count - 1 {
+            let part = IntensityTrace(single: Array(lines[bounds[k] ..< bounds[k + 1]]), bands: bands, metric: metric,
+                                      occupancyThresholdDB: occupancyThresholdDB)
+            for v in part.values { values.append(v.isFinite ? v - part.baseline : v) }
+        }
+        self.metric = metric
+        self.values = values
+        breaks = starts
+        baseline = 0
+        let finite = values.filter(\.isFinite)
+        lowest = finite.min() ?? 0
+        highest = finite.max() ?? 0
     }
 
     /// Each line's levels inside `band`, sampled to at most `maximumColumns`.
@@ -229,10 +269,21 @@ public struct PeriodicityEstimate: Sendable, Equatable {
         var best = minLag
         for lag in minLag ... maxLag where r[lag] > r[best] { best = lag }
         guard r[best] > 0 else { return nil }
-        var chosen = best
-        for lag in (minLag + 1) ..< maxLag where r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1] && r[lag] >= 0.8 * r[best] {
-            chosen = lag
-            break
+        // A real repeat dips between peaks: demand the peak stand 0.1 above
+        // the lowest point before it. A step or slow drift (high at every
+        // lag) then gives nothing instead of a ripple's lag.
+        var chosen = -1
+        var trough = r[minLag]
+        for lag in (minLag + 1) ..< maxLag {
+            trough = min(trough, r[lag])
+            if r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1] && r[lag] >= 0.8 * r[best] && r[lag] - trough >= 0.1 {
+                chosen = lag
+                break
+            }
+        }
+        if chosen < 0 {
+            guard r[best] - trough >= 0.1, best > minLag else { return nil }
+            chosen = best
         }
         // Refine between lags with a parabola through the peak.
         var lag = Double(chosen)
@@ -244,5 +295,127 @@ public struct PeriodicityEstimate: Sendable, Equatable {
         period = lag * interval
         strength = min(max(r[chosen], 0), 1)
         cycles = Double(n) * interval / period
+    }
+}
+
+/// The intensity trace kept line by line as lines arrive, so it can be
+/// drawn in step with the waterfall, one value per line.
+///
+/// Values are raw (dB, or % for occupancy); the drawing measures each
+/// settings segment against its own baseline. Occupancy compares each
+/// column with a slow running baseline of that column (about 10 s).
+public struct TraceRing: Sendable {
+    /// What the values were computed for; a change means a rebuild.
+    public struct Key: Equatable, Sendable {
+        public var bands: [ClosedRange<Double>]
+        public var metric: IntensityMetric
+        public var occupancyThresholdDB: Float
+        public init(bands: [ClosedRange<Double>], metric: IntensityMetric, occupancyThresholdDB: Float) {
+            self.bands = bands
+            self.metric = metric
+            self.occupancyThresholdDB = occupancyThresholdDB
+        }
+    }
+
+    public private(set) var key: Key?
+    private var values: [Float] = []
+    private var numbers: [Int] = []
+    private var segments: [Int] = []
+    private var columnBaselines: [Float] = []
+    private var baselineSegment = Int.min
+    /// Running-baseline weight per line for occupancy.
+    public var baselineWeight: Float = 1.0 / 300
+
+    public init() {}
+
+    /// Value of line `number`, if held for the current key.
+    public func value(line number: Int) -> (value: Float, segment: Int)? {
+        guard !values.isEmpty, number >= 0 else { return nil }
+        let i = number % values.count
+        guard numbers[i] == number, values[i].isFinite else { return nil }
+        return (values[i], segments[i])
+    }
+
+    /// Recomputes `lines` (oldest first, with their line numbers) for `key`.
+    public mutating func rebuild(key: Key, lines: [(number: Int, line: HistoryLine)], capacity: Int) {
+        self.key = key
+        let size = max(capacity, 1)
+        values = [Float](repeating: .nan, count: size)
+        numbers = [Int](repeating: -1, count: size)
+        segments = [Int](repeating: 0, count: size)
+        columnBaselines = []
+        baselineSegment = Int.min
+        if key.metric == .occupancy, let newestSegment = lines.last?.line.segment {
+            // Start the running baselines at the median of the segment's lines.
+            let same = lines.filter { $0.line.segment == newestSegment }.map(\.line)
+            let rows = Self.pooled(lines: same, bands: key.bands)
+            if let width = rows.last?.count, width > 0 {
+                var baselines = [Float](repeating: 0, count: width)
+                for c in 0 ..< width {
+                    var column: [Float] = []
+                    for row in rows where row.count == width { column.append(row[c]) }
+                    column.sort()
+                    baselines[c] = column.isEmpty ? 0 : column[column.count / 2]
+                }
+                columnBaselines = baselines
+                baselineSegment = newestSegment
+            }
+        }
+        for (number, line) in lines { append(line, number: number) }
+    }
+
+    /// Adds one line (call with the current key; does nothing without one).
+    public mutating func append(_ line: HistoryLine, number: Int) {
+        guard let key, !values.isEmpty, number >= 0 else { return }
+        let row = Self.pooled(lines: [line], bands: key.bands).first ?? []
+        var value = Float.nan
+        if !row.isEmpty {
+            switch key.metric {
+            case .median:
+                value = Self.centralMean(row)
+            case .totalPower:
+                var sum = 0.0
+                for db in row { sum += pow(10, Double(db) / 10) }
+                value = Float(10 * log10(max(sum / Double(row.count), 1e-30)))
+            case .occupancy:
+                if baselineSegment != line.segment || columnBaselines.count != row.count {
+                    columnBaselines = row
+                    baselineSegment = line.segment
+                }
+                var above = 0
+                for c in row.indices {
+                    if row[c] - columnBaselines[c] > key.occupancyThresholdDB { above += 1 }
+                    // Only quiet columns pull the baseline, so a burst does not raise it.
+                    let step = row[c] - columnBaselines[c]
+                    columnBaselines[c] += baselineWeight * min(step, key.occupancyThresholdDB)
+                }
+                value = 100 * Float(above) / Float(row.count)
+            }
+        }
+        let i = number % values.count
+        values[i] = value
+        numbers[i] = number
+        segments[i] = line.segment
+    }
+
+    /// Mean of the middle fifth (40-60 %) of the values: as robust as the
+    /// median, but finer than the history's 2/3 dB steps, so the trace does
+    /// not jump between two levels.
+    static func centralMean(_ row: [Float]) -> Float {
+        var sorted = row
+        sorted.sort()
+        let low = Int(Double(sorted.count) * 0.4), high = max(Int(Double(sorted.count) * 0.6), low + 1)
+        var sum: Float = 0
+        for i in low ..< min(high, sorted.count) { sum += sorted[i] }
+        return sum / Float(min(high, sorted.count) - low)
+    }
+
+    static func pooled(lines: [HistoryLine], bands: [ClosedRange<Double>]) -> [[Float]] {
+        var rows = [[Float]](repeating: [], count: lines.count)
+        for band in bands {
+            let part = IntensityTrace.columnLevels(lines: lines, band: band)
+            for i in part.indices { rows[i] += part[i] }
+        }
+        return rows
     }
 }
