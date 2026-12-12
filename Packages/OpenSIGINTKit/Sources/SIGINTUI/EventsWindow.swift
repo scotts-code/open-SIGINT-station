@@ -19,10 +19,45 @@ struct EventsWindow: View {
     @Bindable var controller: StationController
     @State private var sortOrder = [KeyPathComparator(\SpectrumEvent.startTime, order: .reverse)]
     @State private var selection: SpectrumEvent.ID?
+    @State private var tab: Tab = .carriers
+
+    enum Tab: String, CaseIterable, Identifiable {
+        case carriers = "Carriers On Now", events = "Events", log = "Carrier Log"
+        var id: String { rawValue }
+    }
 
     var body: some View {
-        let events = controller.shownEvents.sorted(using: sortOrder)
         VStack(spacing: 0) {
+            Picker("Show", selection: $tab) {
+                ForEach(Tab.allCases) { tab in Text(tab.rawValue).tag(tab) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding([.horizontal, .top], 8)
+            switch tab {
+            case .carriers:
+                HStack {
+                    Text("\(controller.carriers.count) carriers on now").font(.headline)
+                    if !controller.historySettings.inventoryEnabled {
+                        Text("tracking off").font(.caption).foregroundStyle(.orange)
+                    }
+                    Spacer()
+                    Text("Right-click a row to listen, save its data or analyze it.").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(8)
+                CarrierTable(controller: controller)
+            case .events:
+                eventsTable
+            case .log:
+                CarrierHistoryView(controller: controller)
+            }
+        }
+        .navigationTitle("Events and Carriers")
+    }
+
+    private var eventsTable: some View {
+        let events = controller.shownEvents.sorted(using: sortOrder)
+        return VStack(spacing: 0) {
             HStack {
                 Text("\(events.count) events").font(.headline)
                 if !controller.historySettings.detectionEnabled {
@@ -72,7 +107,6 @@ struct EventsWindow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(6)
         }
-        .navigationTitle("Events")
         .onChange(of: selection) {
             guard let id = selection, let event = controller.shownEvents.first(where: { $0.id == id }) else { return }
             controller.show(event)

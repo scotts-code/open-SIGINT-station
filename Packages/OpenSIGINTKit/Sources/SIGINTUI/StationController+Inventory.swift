@@ -3,6 +3,7 @@
 
 #if canImport(Observation)
 import Foundation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
@@ -216,6 +217,36 @@ extension StationController {
         for (id, info) in carrierInfo where info.user == old && carriers.first(where: { $0.id == id })?.slotID == slot {
             carrierInfo[id]?.user = name
         }
+    }
+
+    // MARK: Carrier actions
+
+    /// Listens to a carrier with a demodulator that suits its measured modulation.
+    public func listen(to carrier: TrackedCarrier) {
+        switch carrierInfo[carrier.id]?.estimate?.modulation {
+        case .am: setDemodMode(.am)
+        case .fm: setDemodMode(.nfm)
+        case .carrier, .onOff: setDemodMode(.cw)
+        case .psk, .fsk, .other: setDemodMode(.usb)
+        case .unknown, nil: break
+        }
+        // USB data modes are heard best tuned just below the signal.
+        let mode = audio.demod.mode
+        let frequency = mode == .usb ? carrier.frequency.lowerBound - 200 : carrier.centerFrequency
+        listen(at: frequency)
+    }
+
+    /// Selects the last seconds of a carrier (up to 20) as a region, ready
+    /// for an inspector window. Returns the inspector's id.
+    public func analyze(_ carrier: TrackedCarrier) -> Int? {
+        guard let newest = displayHistory.newestNumber, let newestLine = displayHistory.newest else { return nil }
+        let start = max(carrier.firstSeen, newestLine.time - 20)
+        let first = displayHistory.number(atOrBefore: start) ?? displayHistory.oldestNumber ?? newest
+        let margin = max(carrier.bandwidth, 2_000)
+        selectRegion(fromLine: first, toLine: newest, frequencies: carrier.frequency.lowerBound - margin,
+                     carrier.frequency.upperBound + margin)
+        guard let region = selection else { return nil }
+        return openInspector(for: region)
     }
 
     // MARK: Saving data

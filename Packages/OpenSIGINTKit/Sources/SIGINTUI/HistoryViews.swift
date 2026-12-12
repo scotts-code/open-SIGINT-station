@@ -267,13 +267,77 @@ struct EventsSection: View {
     @Bindable var controller: StationController
     @State private var showingDetection = false
     @Environment(\.openWindow) private var openWindow
+    @State private var showingInventory = false
+    @State private var carrierSort: CarrierSort = .frequency
     /// Rows shown in the sidebar; the rest are in the Events window.
     static let sidebarRows = 6
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("List", selection: $controller.historySettings.eventListMode) {
+                ForEach(EventListMode.allCases) { mode in Text(mode.name).tag(mode) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if controller.historySettings.eventListMode == .events {
+                eventsList
+            } else {
+                carriersList
+            }
+        }
+    }
+
+    private var carriersList: some View {
+        let all = controller.sortedCarriers(by: carrierSort)
+        let shown = Array(all.prefix(Self.sidebarRows))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Carriers").font(.headline)
+                Text("(\(all.count))").foregroundStyle(.secondary)
+                if !controller.historySettings.inventoryEnabled {
+                    Text("tracking off").font(.caption).foregroundStyle(.orange)
+                }
+                Spacer()
+                Button { openWindow(id: EventsWindow.windowID) } label: { Image(systemName: "macwindow.on.rectangle") }
+                    .help("Open the Events window: carriers on now, events and the carrier log, in sortable tables")
+                    .accessibilityLabel("Open Events window")
+                Button { showingInventory.toggle() } label: { Image(systemName: "gearshape") }
+                    .help("Carrier tracking: sensitivity, on and off times, forgetting, and automatic saving")
+                    .accessibilityLabel("Carrier settings")
+                    .popover(isPresented: $showingInventory, arrowEdge: .trailing) {
+                        InventorySettingsView(controller: controller)
+                    }
+            }
+            HStack {
+                Text("New, returning or changed; ⋯ to listen, save or analyze.").font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                Picker("Sort", selection: $carrierSort) {
+                    ForEach(CarrierSort.allCases) { sort in Text(sort.name).tag(sort) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .font(.caption)
+            }
+            if all.isEmpty {
+                Text(controller.historySettings.inventoryEnabled ? "No carriers above the floor." : "Carrier tracking is off.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(shown) { carrier in
+                CarrierRow(controller: controller, carrier: carrier)
+            }
+            if all.count > shown.count {
+                Button("\(all.count - shown.count) more in the Events window…") { openWindow(id: EventsWindow.windowID) }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
+        }
+    }
+
+    private var eventsList: some View {
         let all = controller.historySettings.eventSort.sorted(controller.shownEvents)
         let events = Array(all.prefix(Self.sidebarRows))
-        VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Events").font(.headline)
                 Text("(\(controller.shownEvents.count))").foregroundStyle(.secondary)
