@@ -22,7 +22,7 @@ let package = Package(
             targets: [
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
-                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay",
+                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay", "SIGINTAudio",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -68,9 +68,12 @@ let package = Package(
         // What the waterfall and spectrum show, independent of how they are
         // drawn: colour maps, dB scale, zoom and pan, row history.
         .target(name: "SIGINTDisplay", swiftSettings: strictConcurrency),
+        // Listening: the AM/SSB/CW/FM demodulator (C++ core), WAV files and
+        // the speaker output.
+        .target(name: "SIGINTAudio", dependencies: ["SIGINTCore", "CDSPCore"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
-                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTSDRplay"]),
+                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTSDRplay", "SIGINTAudio"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -118,6 +121,7 @@ let package = Package(
         // controller tests run on Linux too.
         .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
+        .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDisplayTests", dependencies: ["SIGINTDisplay"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSDRplayTests", dependencies: ["SIGINTSDRplay", "CSDRplayShim", "SIGINTSources", "SIGINTProfiles"],
                     swiftSettings: strictConcurrency),

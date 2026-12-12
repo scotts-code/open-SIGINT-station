@@ -3,6 +3,7 @@
 
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTAnalysis
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDisplay
 import SIGINTMeasure
@@ -42,7 +43,18 @@ public struct StationView: View {
                 }
             }
         }
-        .onAppear { controller.scanReceivers() }
+        .onAppear {
+            controller.scanReceivers()
+            controller.reopenLastReceiver()
+        }
+        #if os(macOS)
+        // Release the receiver on quit, so the SDRplay service does not keep
+        // it reserved for a process that is gone.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            controller.saveSession()
+            controller.close()
+        }
+        #endif
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sigmfMeta, .sigmfData, .data]) { result in
             if case .success(let url) = result { controller.openRecording(url: url) }
         }
@@ -60,7 +72,7 @@ public struct StationView: View {
                 .foregroundStyle(.secondary)
             Text("Choose a receiver or open a recording")
                 .font(.title2)
-            Text("Receivers are listed on the left. The simulated receiver works without hardware.")
+            Text("Pick one from the Source menu on the left. The simulated receiver works without hardware.")
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -92,7 +104,22 @@ private struct StatusBar: View {
                 Label(String(format: "Recording %.1f s", controller.recordingSeconds), systemImage: "record.circle")
                     .foregroundStyle(.red)
             }
+            if let stall = controller.stallMessage {
+                Label(stall, systemImage: "exclamationmark.arrow.triangle.2.circlepath").foregroundStyle(.orange)
+                if controller.needsManualRestart {
+                    Button("Restart") { controller.restartAfterStall() }
+                }
+            }
             Spacer()
+            if controller.audio.enabled {
+                Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                if controller.isRecordingAudio {
+                    Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
+                        .foregroundStyle(.red)
+                }
+            }
             if let message = controller.errorMessage {
                 Text(message).foregroundStyle(.red).lineLimit(2)
             }
@@ -100,6 +127,15 @@ private struct StatusBar: View {
         .font(.callout)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+}
+
+extension StatusBar {
+    var listeningSummary: String {
+        let demod = controller.audio.demod
+        let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
+        let width: String = FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1)
+        return "\(demod.mode.name) \(vfo) · \(width)"
     }
 }
 
@@ -131,6 +167,11 @@ private struct StationControls: View {
             SourceSection(controller: controller, showingImporter: $showingImporter)
             if controller.receiver != nil {
                 TuningSection(controller: controller)
+            }
+            if controller.sourceName != nil {
+                AudioSection(controller: controller)
+            }
+            if controller.receiver != nil {
                 AntennaSection(controller: controller)
             }
             DisplaySection(controller: controller)
@@ -156,23 +197,51 @@ private struct SourceSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Source")
-            ForEach(controller.catalog, id: \.driverName) { entry in
-                if let problem = entry.problem {
-                    Text("\(entry.driverName): \(problem)").font(.caption).foregroundStyle(.secondary)
-                }
-                ForEach(entry.devices) { device in
-                    Button(device.name) { controller.open(device) }
-                }
-            }
             HStack {
-                Button("Rescan") { controller.scanReceivers() }
-                Button("Open Recording…") { showingImporter = true }
-                    .keyboardShortcut("o", modifiers: .command)
+                Menu {
+                    Section("Receivers") {
+                        ForEach(devices) { device in
+                            Button {
+                                controller.open(device)
+                            } label: {
+                                if controller.receiver != nil && controller.sourceName == device.name {
+                                    Label(device.name, systemImage: "checkmark")
+                                } else {
+                                    Text(device.name)
+                                }
+                            }
+                        }
+                        ForEach(problems, id: \.self) { problem in
+                            Text(problem)
+                        }
+                    }
+                    Divider()
+                    Button("Open Recording…") { showingImporter = true }
+                        .keyboardShortcut("o", modifiers: .command)
+                    Divider()
+                    Button("Rescan for Receivers") { controller.scanReceivers() }
+                        .keyboardShortcut("r", modifiers: .command)
+                } label: {
+                    Text(controller.sourceName ?? "Choose a source").lineLimit(1)
+                }
+                if controller.sourceName != nil {
+                    Button("Stop", role: .destructive) { controller.stop() }
+                }
             }
-            if controller.sourceName != nil {
-                Button("Stop", role: .destructive) { controller.close() }
-            }
+            Text("Plugged a receiver in after starting? Use Rescan for Receivers.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .opacity(controller.sourceName == nil ? 1 : 0)
+                .frame(height: controller.sourceName == nil ? nil : 0)
         }
+    }
+
+    private var devices: [ReceiverDeviceInfo] {
+        controller.catalog.flatMap(\.devices)
+    }
+
+    private var problems: [String] {
+        controller.catalog.compactMap { entry in entry.problem.map { "\(entry.driverName): \($0)" } }
     }
 }
 
@@ -196,7 +265,7 @@ private struct TuningSection: View {
                 }
                 .pickerStyle(.segmented)
             }
-            if controller.channelSettings.indices.contains(channel) {
+            if controller.settings(forChannel: channel) != nil {
                 frequencyRow
                 inputPicker
                 if !isDual { sampleRatePicker }
@@ -216,13 +285,13 @@ private struct TuningSection: View {
     }
 
     private var issues: [String] {
-        guard let profile = controller.receiver?.profile else { return [] }
-        return profile.issues(with: controller.channelSettings[channel]).map(\.description)
+        guard let profile = controller.receiver?.profile, let settings = controller.settings(forChannel: channel) else { return [] }
+        return profile.issues(with: settings).map(\.description)
     }
 
     private func syncFrequencyText() {
-        guard controller.channelSettings.indices.contains(channel) else { return }
-        frequencyText = String(format: "%.6f", controller.channelSettings[channel].centerFrequencyHz / 1e6)
+        guard let settings = controller.settings(forChannel: channel) else { return }
+        frequencyText = String(format: "%.6f", settings.centerFrequencyHz / 1e6)
     }
 
     private var frequencyRow: some View {
@@ -241,20 +310,19 @@ private struct TuningSection: View {
     }
 
     private func tune(by hertz: Double) {
-        let current: Double = controller.channelSettings[channel].centerFrequencyHz
+        guard let current = controller.settings(forChannel: channel)?.centerFrequencyHz else { return }
         controller.tune(to: current + hertz)
         syncFrequencyText()
     }
 
     /// Tuning step: a tenth of the sample rate.
-    private var step: Double { controller.channelSettings[channel].sampleRate / 10 }
+    private var step: Double { (controller.settings(forChannel: channel)?.sampleRate ?? 0) / 10 }
 
     private var inputPicker: some View {
         Picker("Input", selection: Binding(
-            get: { controller.channelSettings[channel].inputName ?? "" },
+            get: { controller.settings(forChannel: channel)?.inputName ?? "" },
             set: { name in
-                controller.channelSettings[channel].inputName = name
-                controller.applyReceiverSettings()
+                controller.updateSettings(forChannel: channel) { $0.inputName = name }
             }
         )) {
             ForEach(inputs, id: \.self) { Text($0).tag($0) }
@@ -270,10 +338,9 @@ private struct TuningSection: View {
 
     private var sampleRatePicker: some View {
         Picker("Sample rate", selection: Binding(
-            get: { controller.channelSettings[0].sampleRate },
+            get: { controller.settings(forChannel: 0)?.sampleRate ?? 0 },
             set: { rate in
-                controller.channelSettings[0].sampleRate = rate
-                controller.restartReceiver()
+                controller.updateSettings(forChannel: 0, restart: true) { $0.sampleRate = rate }
             }
         )) {
             ForEach(sampleRates, id: \.self) { rate in
@@ -283,7 +350,8 @@ private struct TuningSection: View {
     }
 
     private var sampleRates: [Double] {
-        guard let mode = controller.receiver?.profile.mode(named: controller.channelSettings[0].modeName) else { return [] }
+        guard let settings = controller.settings(forChannel: 0),
+              let mode = controller.receiver?.profile.mode(named: settings.modeName) else { return [] }
         switch mode.sampleRates {
         case .discrete(let rates): return rates
         case .range(let low, let high):
@@ -295,20 +363,18 @@ private struct TuningSection: View {
     private var gainControls: some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle("AGC", isOn: Binding(
-                get: { !controller.channelSettings[channel].gain.isFixed },
+                get: { !(controller.settings(forChannel: channel)?.gain.isFixed ?? true) },
                 set: { on in
-                    controller.channelSettings[channel].gain = on ? .agc : .fixed(dB: 40)
-                    controller.applyReceiverSettings()
+                    controller.updateSettings(forChannel: channel) { $0.gain = on ? .agc : .fixed(dB: 40) }
                 }
             ))
-            if case .fixed(let dB) = controller.channelSettings[channel].gain {
+            if case .fixed(let dB)? = controller.settings(forChannel: channel)?.gain {
                 HStack {
                     Text("Gain reduction")
                     Slider(value: Binding(
                         get: { dB },
                         set: { value in
-                            controller.channelSettings[channel].gain = .fixed(dB: value.rounded())
-                            controller.applyReceiverSettings()
+                            controller.updateSettings(forChannel: channel) { $0.gain = .fixed(dB: value.rounded()) }
                         }
                     ), in: gainRange)
                     Text("\(Int(dB)) dB").monospacedDigit().frame(width: 44, alignment: .trailing)
@@ -318,10 +384,11 @@ private struct TuningSection: View {
                 Stepper("LNA state \(lnaState)", value: Binding(
                     get: { lnaState },
                     set: { value in
-                        var options = controller.channelSettings[channel].driverOptions ?? [:]
-                        options[SDRplayConfiguration.Option.lnaState] = Double(value)
-                        controller.channelSettings[channel].driverOptions = options
-                        controller.applyReceiverSettings()
+                        controller.updateSettings(forChannel: channel) { settings in
+                            var options = settings.driverOptions ?? [:]
+                            options[SDRplayConfiguration.Option.lnaState] = Double(value)
+                            settings.driverOptions = options
+                        }
                     }
                 ), in: 0 ... 9)
             }
@@ -334,7 +401,166 @@ private struct TuningSection: View {
     }
 
     private var lnaState: Int {
-        Int(controller.channelSettings[channel].driverOptions?[SDRplayConfiguration.Option.lnaState] ?? 0)
+        Int(controller.settings(forChannel: channel)?.driverOptions?[SDRplayConfiguration.Option.lnaState] ?? 0)
+    }
+}
+
+/// Listening (layout A): VFO, mode, filter, volume, squelch, AGC, output
+/// and WAV recording.
+private struct AudioSection: View {
+    @Bindable var controller: StationController
+    @State private var vfoText = ""
+
+    private var demod: DemodSettings { controller.audio.demod }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionTitle("Audio")
+                Spacer()
+                Toggle("On", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+            }
+            if controller.audio.enabled {
+                vfoRow
+                Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.setDemodMode($0) })) {
+                    ForEach(DemodMode.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                filterRow
+                volumeRow
+                squelchRow
+                if demod.mode != .nfm && demod.mode != .wfm {
+                    Picker("AGC", selection: $controller.audio.demod.agc) {
+                        ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Picker("Output", selection: $controller.audio.output) {
+                    ForEach(AudioOutput.allCases) { Text($0.name).tag($0) }
+                }
+                recordRow
+                Text("Click the waterfall to tune. Drag the filter's edge to change its width.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .onAppear(perform: syncVFO)
+        .onChange(of: controller.audio.demod.vfoFrequency) { syncVFO() }
+    }
+
+    private func syncVFO() {
+        vfoText = String(format: "%.6f", demod.vfoFrequency / 1e6)
+    }
+
+    private var vfoRow: some View {
+        HStack {
+            Text("VFO MHz")
+            TextField("VFO", text: $vfoText)
+                .textFieldStyle(.roundedBorder)
+                .monospacedDigit()
+                .onSubmit {
+                    if let mhz = Double(vfoText) { controller.setVFO(mhz * 1e6) }
+                    syncVFO()
+                }
+        }
+    }
+
+    private var filterRow: some View {
+        let range = demod.mode.bandwidthRange
+        return HStack {
+            Text("Filter")
+            // Logarithmic slider: the useful widths span two decades.
+            Slider(value: Binding(
+                get: { log10(demod.bandwidth) },
+                set: { controller.setFilterWidth(Self.rounded(pow(10, $0))) }
+            ), in: log10(range.lowerBound) ... log10(range.upperBound))
+            Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
+                .monospacedDigit()
+                .frame(width: 72, alignment: .trailing)
+        }
+    }
+
+    /// Two significant figures, so the slider lands on tidy widths.
+    static func rounded(_ hertz: Double) -> Double {
+        let magnitude = pow(10, floor(log10(max(hertz, 1))) - 1)
+        return (hertz / magnitude).rounded() * magnitude
+    }
+
+    private var volumeRow: some View {
+        HStack {
+            Text("Volume")
+            Slider(value: $controller.audio.volume, in: 0 ... 1)
+            Button {
+                controller.audio.muted.toggle()
+            } label: {
+                Image(systemName: controller.audio.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            }
+            .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
+        }
+    }
+
+    private var squelchRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Toggle("Squelch", isOn: Binding(
+                    get: { demod.squelchDB != nil },
+                    set: { on in controller.audio.demod.squelchDB = on ? (controller.audioLevelDB + 6).rounded() : nil }
+                ))
+                if let threshold = demod.squelchDB {
+                    Slider(value: Binding(get: { threshold }, set: { controller.audio.demod.squelchDB = $0.rounded() }),
+                           in: -140 ... 0)
+                    Text("\(Int(threshold)) dB").monospacedDigit().frame(width: 56, alignment: .trailing)
+                }
+            }
+            LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: demod.squelchDB, open: controller.squelchOpen)
+                .frame(height: 6)
+        }
+    }
+
+    private var recordRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if controller.isRecordingAudio {
+                Button("Stop Audio Recording") { controller.stopAudioRecording() }
+            } else {
+                Button("Record Audio (WAV)") { controller.startAudioRecording() }
+            }
+            if let url = controller.lastAudioRecording {
+                Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// Channel power from -140 to 0 dBFS, with the squelch threshold marked.
+private struct LevelMeter: View {
+    let levelDB: Double
+    let thresholdDB: Double?
+    let open: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.25))
+                Capsule()
+                    .fill(open ? Color.green : Color.gray)
+                    .frame(width: width * Self.fraction(levelDB))
+                if let thresholdDB {
+                    Rectangle()
+                        .fill(Color.primary)
+                        .frame(width: 2)
+                        .offset(x: width * Self.fraction(thresholdDB) - 1)
+                }
+            }
+        }
+        .accessibilityLabel("Signal level \(Int(levelDB)) dB")
+    }
+
+    static func fraction(_ db: Double) -> CGFloat {
+        CGFloat(min(max((db + 140) / 140, 0), 1))
     }
 }
 

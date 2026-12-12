@@ -7,7 +7,7 @@ import Foundation
 /// Spectral analysis windows. The choice trades frequency resolution against
 /// leakage: see Harris, "On the use of windows for harmonic analysis with the
 /// discrete Fourier transform", Proc. IEEE 66(1), 1978.
-public enum SpectrumWindow: Int, CaseIterable, Identifiable, Sendable {
+public enum SpectrumWindow: Int, CaseIterable, Identifiable, Sendable, Codable {
     case rectangular = 0
     case hann = 1
     case blackmanHarris = 2

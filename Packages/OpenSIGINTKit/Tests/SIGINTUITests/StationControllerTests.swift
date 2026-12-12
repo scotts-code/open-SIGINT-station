@@ -3,6 +3,7 @@
 
 #if canImport(Observation)
 import Foundation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTMeasure
 import SIGINTProfiles
@@ -29,7 +30,8 @@ final class StationControllerTests: XCTestCase {
         StationController(drivers: [SimulatedReceiverDriver()],
                           profileDirectory: directory.appendingPathComponent("Profiles"),
                           recordingsDirectory: directory.appendingPathComponent("Recordings"),
-                          historyRows: 64)
+                          historyRows: 64,
+                          sessionURL: directory.appendingPathComponent("session.json"))
     }
 
     /// Waits up to `timeout` seconds for `condition`.
@@ -144,6 +146,71 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(controller.captureCenter, 10e6)
         XCTAssertEqual(controller.activeProfile?.id, "sdrplay-rspduo")
         controller.close()
+    }
+
+    func testSettingsAccessAfterStopIsSafe() throws {
+        // The input picker read channel 0 after Stop had emptied the list.
+        let controller = makeController()
+        try openSimulated(controller)
+        XCTAssertNotNil(controller.settings(forChannel: 0))
+        controller.stop()
+        XCTAssertNil(controller.settings(forChannel: 0))
+        controller.updateSettings(forChannel: 0) { $0.inputName = "Tuner 1 50 ohm" }
+        XCTAssertTrue(controller.channelSettings.isEmpty)
+    }
+
+    func testListeningWritesAWAVFile() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        try await wait { controller.captureRate > 0 }
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10e6, "VFO starts in the middle of the capture")
+        controller.setDemodMode(.usb)
+        XCTAssertEqual(controller.audio.demod.bandwidth, 2_700)
+        controller.startAudioRecording()
+        XCTAssertTrue(controller.isRecordingAudio)
+        try await wait { controller.audioRecordingSeconds > 0.2 }
+        XCTAssertGreaterThan(controller.audioLevelDB, -200)
+        controller.stopAudioRecording()
+        let url = try XCTUnwrap(controller.lastAudioRecording)
+        XCTAssertEqual(url.pathExtension, "wav")
+        let size = try XCTUnwrap(try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
+        XCTAssertGreaterThan(size, 44 + 2 * 9_600)
+        // Mode switches remember each mode's filter width.
+        controller.setFilterWidth(2_000)
+        controller.setDemodMode(.am)
+        controller.setDemodMode(.usb)
+        XCTAssertEqual(controller.audio.demod.bandwidth, 2_000)
+        controller.close()
+    }
+
+    func testSessionComesBackAfterRelaunch() async throws {
+        let first = makeController()
+        try openSimulated(first)
+        first.tune(to: 7.2e6)
+        first.waterfall.fftSize = 8_192
+        first.setDemodMode(.lsb)
+        first.saveSession()
+        first.close()
+
+        let second = makeController()
+        XCTAssertEqual(second.waterfall.fftSize, 8_192)
+        XCTAssertEqual(second.audio.demod.mode, .lsb)
+        XCTAssertFalse(second.audio.enabled, "audio stays off until asked for")
+        second.scanReceivers()
+        XCTAssertTrue(second.reopenLastReceiver())
+        XCTAssertEqual(second.channelSettings.first?.centerFrequencyHz, 7.2e6)
+        second.stop()
+
+        // After Stop it is not reopened at launch, but its settings are kept.
+        let third = makeController()
+        third.scanReceivers()
+        XCTAssertFalse(third.reopenLastReceiver())
+        let device = try XCTUnwrap(third.catalog.first?.devices.first)
+        third.open(device)
+        XCTAssertEqual(third.channelSettings.first?.centerFrequencyHz, 7.2e6)
+        third.close()
     }
 
     func testStartingSettingsForOtherProfiles() {

@@ -25,6 +25,9 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     private let tracePipeline: MTLRenderPipelineState
 
     private var rowTexture: MTLTexture?
+    /// The dB scale each texture row was drawn with (floor, ceiling), so in
+    /// auto range a line keeps its colours as the scale moves on.
+    private var rowScales: MTLBuffer?
     private var lutTexture: MTLTexture?
     private var lutMap: ColorMap?
     private var columns = 0
@@ -106,6 +109,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         if rebuild {
             columns = wantedColumns
             rowTexture = makeRowTexture(columns: columns, rows: rows)
+            rowScales = device.makeBuffer(length: rows * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared)
             filledRows = 0
             newestRow = rows - 1
             // Oldest first, so the newest ends up in `newestRow`.
@@ -130,6 +134,10 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         let values = WaterfallHistory.decimate(row.powerDB, binRange: bins, columns: columns)
         newestRow = (newestRow + 1) % texture.height
         filledRows = min(filledRows + 1, texture.height)
+        if let rowScales {
+            let scales = rowScales.contents().bindMemory(to: SIMD2<Float>.self, capacity: texture.height)
+            scales[newestRow] = SIMD2<Float>(snapshot.scale.floorDB, snapshot.scale.ceilingDB)
+        }
         values.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
             texture.replace(region: MTLRegionMake2D(0, newestRow, columns, 1), mipmapLevel: 0,
@@ -180,6 +188,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var newestRow: Float
         var rows: Float
         var filledRows: Float
+        /// 1: use each row's own scale (auto range); 0: the current scale.
+        var perRowScale: Float
     }
 
     /// Matches `TraceUniforms` in the shader.
@@ -192,14 +202,16 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     }
 
     private func drawWaterfall(_ encoder: MTLRenderCommandEncoder, _ snapshot: Snapshot, viewport: MTLViewport) {
-        guard let rowTexture, let lutTexture else { return }
+        guard let rowTexture, let lutTexture, let rowScales else { return }
         encoder.setViewport(viewport)
         encoder.setRenderPipelineState(waterfallPipeline)
         var uniforms = WaterfallUniforms(floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB,
-                                         newestRow: Float(newestRow), rows: Float(rowTexture.height), filledRows: Float(filledRows))
+                                         newestRow: Float(newestRow), rows: Float(rowTexture.height), filledRows: Float(filledRows),
+                                         perRowScale: snapshot.autoScale ? 1 : 0)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<WaterfallUniforms>.stride, index: 0)
         encoder.setFragmentTexture(rowTexture, index: 0)
         encoder.setFragmentTexture(lutTexture, index: 1)
+        encoder.setFragmentBuffer(rowScales, offset: 0, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
@@ -231,6 +243,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var scale: DisplayScale
         var colorMap: ColorMap
         var generation: Int
+        var autoScale: Bool
 
         @MainActor
         init(_ controller: StationController) {
@@ -242,6 +255,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             scale = controller.waterfall.scale
             colorMap = controller.waterfall.colorMap
             generation = controller.displayGeneration
+            autoScale = controller.waterfall.autoScale
         }
     }
 
@@ -272,13 +286,15 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         float newestRow;
         float rows;
         float filledRows;
+        float perRowScale;
     };
 
     // Newest line at the top; older lines below, read round the ring.
     fragment float4 waterfall_fragment(QuadOut in [[stage_in]],
                                        texture2d<float, access::read> rows [[texture(0)]],
                                        texture2d<float> lut [[texture(1)]],
-                                       constant WaterfallUniforms &u [[buffer(0)]]) {
+                                       constant WaterfallUniforms &u [[buffer(0)]],
+                                       const device float2 *rowScales [[buffer(1)]]) {
         float age = floor(in.uv.y * u.rows);
         constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
         if (age >= u.filledRows) {
@@ -288,7 +304,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         uint width = rows.get_width();
         uint column = min(uint(in.uv.x * float(width)), width - 1);
         float db = rows.read(uint2(column, row)).r;
-        float level = clamp((db - u.floorDB) / max(u.ceilingDB - u.floorDB, 1.0), 0.0, 1.0);
+        float2 scale = u.perRowScale > 0.5 ? rowScales[row] : float2(u.floorDB, u.ceilingDB);
+        float level = clamp((db - scale.x) / max(scale.y - scale.x, 1.0), 0.0, 1.0);
         constexpr sampler linear(filter::linear, address::clamp_to_edge);
         return lut.sample(linear, float2(level, 0.5));
     }
