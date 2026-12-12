@@ -57,7 +57,7 @@ extension SpectrumEventKind {
 
 // MARK: Sidebar: history
 
-/// Mouse mode, how far back the waterfall and the raw signal reach,
+/// How far back the waterfall and the raw signal reach,
 /// auto-save, and the intensity trace.
 struct HistorySection: View {
     @Bindable var controller: StationController
@@ -66,11 +66,8 @@ struct HistorySection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("History").font(.headline)
-            Picker("Mouse", selection: $controller.mouseMode) {
-                ForEach(MouseMode.allCases) { mode in Text(mode.name).tag(mode) }
-            }
-            .pickerStyle(.segmented)
-            .help("Analyze: drag a box on the waterfall to select time and frequency.")
+            Text("Shift-drag on the waterfall to select a time and frequency box.")
+                .font(.caption).foregroundStyle(.secondary)
             liveRow
             depthRows
             iqRows
@@ -416,8 +413,8 @@ struct VerticalScrollCatcher: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self, let window = self.window, event.window === window else { return event }
-                // ⌘-scroll belongs to zoom at the pointer; leave it for that monitor.
-                guard !event.modifierFlags.contains(.command) else { return event }
+                // ⌘-scroll zooms and ⌥ is for measurement; leave those to their handlers.
+                guard event.modifierFlags.intersection([.command, .option]).isEmpty else { return event }
                 let point = self.convert(event.locationInWindow, from: nil)
                 guard self.bounds.contains(point), abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
                 // Swiping up (content moving up) shows older lines.

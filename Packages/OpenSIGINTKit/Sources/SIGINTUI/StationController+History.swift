@@ -9,17 +9,6 @@ import SIGINTDisplay
 import SIGINTProfiles
 import SIGINTSources
 
-/// What a drag on the waterfall does.
-public enum MouseMode: String, CaseIterable, Identifiable, Sendable, Codable {
-    /// Drags move the receiver; clicks set the listening frequency.
-    case tune
-    /// Drags draw a time and frequency box for analysis.
-    case analyze
-
-    public var id: String { rawValue }
-    public var name: String { self == .tune ? "Tune" : "Analyze" }
-}
-
 /// The History section's settings, saved with the session.
 public struct HistorySettings: Equatable, Sendable, Codable {
     /// How far back the waterfall can be scrolled.
@@ -220,15 +209,13 @@ extension StationController {
     }
 
     /// Scrolls to an event (a third of the way down the view) and selects it.
-    /// In Analyze mode the event also becomes the selected region.
+    /// The event, with a small margin, also becomes the selected region.
     public func show(_ event: SpectrumEvent) {
         selectedEventID = event.id
         showHistory(topLine: event.lastLine + linesOnScreen / 3)
-        if mouseMode == .analyze {
-            let margin = max(2, Int(waterfall.rowsPerSecond / 4))
-            selectRegion(fromLine: event.firstLine - margin, toLine: event.lastLine + margin,
-                         frequencies: event.frequency.lowerBound, event.frequency.upperBound, setBand: false)
-        }
+        let margin = max(2, Int(waterfall.rowsPerSecond / 4))
+        selectRegion(fromLine: event.firstLine - margin, toLine: event.lastLine + margin,
+                     frequencies: event.frequency.lowerBound, event.frequency.upperBound, setBand: false)
     }
 
     /// Steps to the next (older when `forward` is false) event of the kinds shown.

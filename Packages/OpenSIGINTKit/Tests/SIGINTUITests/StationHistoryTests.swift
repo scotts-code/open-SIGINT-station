@@ -121,7 +121,6 @@ final class StationHistoryTests: XCTestCase {
         let first = try makeController()
         first.historySettings.depth = .oneHour
         first.historySettings.traceSide = .left
-        first.mouseMode = .analyze
         first.saveSession()
         first.close()
         let second = StationController(drivers: [SimulatedReceiverDriver()],
@@ -130,7 +129,6 @@ final class StationHistoryTests: XCTestCase {
                                        sessionURL: directory.appendingPathComponent("session.json"))
         XCTAssertEqual(second.historySettings.depth, .oneHour)
         XCTAssertEqual(second.historySettings.traceSide, .left)
-        XCTAssertEqual(second.mouseMode, .analyze)
         // Old or partial settings still load.
         let partial = try JSONDecoder().decode(HistorySettings.self, from: Data(#"{"iqSeconds": 120}"#.utf8))
         XCTAssertEqual(partial.iqSeconds, 120)

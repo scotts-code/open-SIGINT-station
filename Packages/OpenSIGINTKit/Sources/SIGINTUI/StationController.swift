@@ -163,10 +163,6 @@ public final class StationController {
     public internal(set) var inspectors: [InspectorController] = []
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
-    /// What a drag on the waterfall does.
-    public var mouseMode: MouseMode = .tune {
-        didSet { scheduleSave() }
-    }
     @ObservationIgnored var eventDetector = SpectrumEventDetector()
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
@@ -642,7 +638,6 @@ public final class StationController {
         }
         var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio)
         state.history = historySettings
-        state.mouseMode = mouseMode
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -661,7 +656,6 @@ public final class StationController {
         if let saved = state.waterfall { waterfall = saved }
         if let saved = state.analysisBand { analysisBand = saved }
         if let saved = state.history { historySettings = saved }
-        if let saved = state.mouseMode { mouseMode = saved }
         if var saved = state.audio {
             // Start quiet: audio comes on when the user turns it on.
             saved.enabled = false
@@ -1134,7 +1128,6 @@ struct SessionState: Codable {
     var analysisBand: AnalysisBand?
     var audio: AudioSettings?
     var history: HistorySettings?
-    var mouseMode: MouseMode?
 }
 
 /// Carries the receiver to the restart task.

@@ -172,7 +172,7 @@ private struct WaterfallOverlay: View {
                     setFilterWidth(edgeAt: here)
                     return
                 }
-                if controller.mouseMode == .analyze {
+                if boxStart != nil || (dragStart == nil && draggedEdge == nil && Self.shiftIsDown) {
                     if boxStart == nil { boxStart = value.startLocation }
                     boxEnd = value.location
                     return
@@ -204,6 +204,15 @@ private struct WaterfallOverlay: View {
     }
 
     // MARK: Box selection and scrolling
+
+    /// Shift-drag draws a time and frequency box (the app's mouse scheme).
+    private static var shiftIsDown: Bool {
+        #if os(macOS)
+        NSEvent.modifierFlags.contains(.shift)
+        #else
+        false
+        #endif
+    }
 
     private func commitBox(from start: CGPoint, to end: CGPoint, width: CGFloat, height: CGFloat) {
         let top = Double(min(start.y, end.y) / height)
