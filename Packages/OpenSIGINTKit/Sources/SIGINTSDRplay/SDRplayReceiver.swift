@@ -29,6 +29,16 @@ public struct SDRplayDriver: ReceiverDriver {
 
     public init() {}
 
+    /// Closes and reopens the connection to the SDRplay API service, which
+    /// can break across a system sleep (the API then logs heartbeat errors).
+    public func resetConnection() throws {
+        guard Self.load() == nil else { return }
+        var error = [CChar](repeating: 0, count: 512)
+        if oss_sdrplay_reset(&error, Int32(error.count)) != 0 {
+            throw ReceiverError.driverUnavailable(String(cString: error))
+        }
+    }
+
     /// True when this build has the SDRplay code compiled in (the API
     /// headers were installed when it was built).
     public static var isCompiledIn: Bool { oss_sdrplay_compiled_with_api() != 0 }

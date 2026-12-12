@@ -43,6 +43,11 @@ int oss_sdrplay_load(const char *const *paths, int path_count, char *error, int 
 
 float oss_sdrplay_api_version(void) { return 0; }
 
+int oss_sdrplay_reset(char *error, int error_length) {
+    set_error(error, error_length, unavailable);
+    return -1;
+}
+
 int oss_sdrplay_list(oss_sdrplay_device_info *devices, int max_devices, char *error, int error_length) {
     (void)devices;
     (void)max_devices;
@@ -187,6 +192,23 @@ int oss_sdrplay_load(const char *const *paths, int path_count, char *error, int 
 }
 
 float oss_sdrplay_api_version(void) { return api.version; }
+
+int oss_sdrplay_reset(char *error, int error_length) {
+    pthread_mutex_lock(&api_mutex);
+    if (!api.opened) {
+        pthread_mutex_unlock(&api_mutex);
+        set_error(error, error_length, "The SDRplay API is not loaded.");
+        return -1;
+    }
+    api.Close();
+    sdrplay_api_ErrT err = api.Open();
+    pthread_mutex_unlock(&api_mutex);
+    if (err != sdrplay_api_Success) {
+        set_api_error(error, error_length, "Reopening the SDRplay API (is the SDRplay API service running?)", err);
+        return -1;
+    }
+    return 0;
+}
 
 int oss_sdrplay_list(oss_sdrplay_device_info *devices, int max_devices, char *error, int error_length) {
     if (!api.opened) {

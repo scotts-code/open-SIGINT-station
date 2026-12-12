@@ -241,6 +241,17 @@ public final class StationController {
     // MARK: Tuning aids
 
     /// Share of the display height for the spectrum plot, above the waterfall.
+    /// Holds off idle system sleep while a receiver streams (the screen can
+    /// still lock and sleep). Off by default.
+    public var keepAwakeWhileStreaming = false {
+        didSet {
+            guard keepAwakeWhileStreaming != oldValue else { return }
+            scheduleSave()
+            updateSleepBlocker()
+            if !restoring { noteChange(keepAwakeWhileStreaming ? "Keep awake while streaming: on" : "Keep awake while streaming: off") }
+        }
+    }
+
     public var spectrumFraction: Double = 0.3 {
         didSet {
             let clamped = min(max(spectrumFraction, 0.1), 0.8)
@@ -307,6 +318,13 @@ public final class StationController {
     @ObservationIgnored private var isRecovering = false
     @ObservationIgnored private var streamGeneration = 0
     @ObservationIgnored private var healthySince: ContinuousClock.Instant?
+    /// The receiver now open, for reopening it after a sleep or a lost device.
+    @ObservationIgnored private(set) var openDevice: ReceiverDeviceInfo?
+    /// What to reopen when the Mac wakes.
+    @ObservationIgnored private var resumeAfterWake: (device: ReceiverDeviceInfo, settings: [ReceiverSettings], channel: Int)?
+    /// No automatic recovery before this (backoff between tries).
+    @ObservationIgnored private var nextRecoveryAt = ContinuousClock.now
+    @ObservationIgnored private let sleepBlocker = SleepBlocker()
 
     /// Seconds without samples before the receiver counts as stalled.
     public nonisolated static let stallTimeout = 3.0
@@ -411,6 +429,7 @@ public final class StationController {
         do {
             let receiver = try driver.open(device, settings: starting, profile: saved)
             self.receiver = receiver
+            openDevice = device
             channelSettings = receiver.channelSettings
             sourceName = device.name
             errorMessage = nil
@@ -540,6 +559,7 @@ public final class StationController {
         stopProcessing()
         receiver?.close()
         receiver = nil
+        openDevice = nil
         fileSource?.stop()
         fileSource = nil
         sourceName = nil
@@ -553,6 +573,7 @@ public final class StationController {
         needsManualRestart = false
         restartAttempts = 0
         streamGeneration += 1
+        updateSleepBlocker()
         capture.reset()
         if isRecordingAudio { stopAudioRecording() }
         audioSink.clearSpeakers()
@@ -798,7 +819,7 @@ public final class StationController {
         }
         let state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio,
                                  userBands: userBands, visibleTimers: Array(visibleTimers),
-                                 spectrumFraction: spectrumFraction)
+                                 spectrumFraction: spectrumFraction, keepAwake: keepAwakeWhileStreaming)
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -825,6 +846,7 @@ public final class StationController {
         if let saved = state.userBands { userBands = saved }
         if let saved = state.visibleTimers { visibleTimers = Set(saved) }
         if let saved = state.spectrumFraction { spectrumFraction = saved }
+        if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
     }
 
     // MARK: Audio
@@ -938,12 +960,22 @@ public final class StationController {
             return
         }
         healthySince = nil
-        guard !needsManualRestart else { return }
+        guard !needsManualRestart, ContinuousClock.now >= nextRecoveryAt else { return }
         if restartAttempts < Self.automaticRestarts {
             restartAttempts += 1
+            // Waits of 3, 6, 12 s between tries, so a sick service is not hammered.
+            nextRecoveryAt = ContinuousClock.now + .seconds(Self.stallTimeout * Double(1 << (restartAttempts - 1)))
             stallMessage = "Receiver stalled, restarting (try \(restartAttempts) of \(Self.automaticRestarts))…"
-            log(String(format: "Stall: no samples for %.1f s; restart %d of %d", silent, restartAttempts, Self.automaticRestarts))
-            recoverReceiver()
+            if restartAttempts == 1 {
+                log(String(format: "Stall: no samples for %.1f s; restarting the stream (try 1 of %d)", silent, Self.automaticRestarts))
+                recoverReceiver()
+            } else {
+                // The stream restart did not help: release the receiver, reset
+                // the driver's service connection and open it again.
+                log(String(format: "Stall: no samples for %.1f s; reopening the receiver (try %d of %d)",
+                           silent, restartAttempts, Self.automaticRestarts))
+                reopenReceiver()
+            }
         } else {
             stallMessage = "The receiver stopped sending samples."
             needsManualRestart = true
@@ -957,7 +989,118 @@ public final class StationController {
         restartAttempts = 0
         stallMessage = "Restarting the receiver…"
         log("Restart pressed")
-        recoverReceiver()
+        reopenReceiver()
+    }
+
+    /// Closes the receiver off the main thread, resets its driver's
+    /// connection, and opens it again with the same settings.
+    private func reopenReceiver() {
+        guard let device = openDevice, let receiver else { return }
+        let settings = channelSettings
+        let channel = displayedChannel
+        let attempts = restartAttempts
+        isRecovering = true
+        processingTask?.cancel()
+        processingTask = nil
+        self.receiver = nil
+        let box = SourceBox(receiver)
+        let driver = drivers.first { $0.name == device.driverName }
+        let generation = streamGeneration
+        Task.detached(priority: .userInitiated) { [weak self] in
+            box.receiver.close()
+            let problem = Self.resetDriver(driver)
+            try? await Task.sleep(for: .seconds(1))
+            await self?.finishReopen(device: device, settings: settings, channel: channel,
+                                     attempts: attempts, problem: problem, generation: generation)
+        }
+    }
+
+    private nonisolated static func resetDriver(_ driver: (any ReceiverDriver)?) -> String? {
+        do {
+            try driver?.resetConnection()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func finishReopen(device: ReceiverDeviceInfo, settings: [ReceiverSettings], channel: Int,
+                              attempts: Int, problem: String?, generation: Int) {
+        isRecovering = false
+        // Stop was pressed, or another source opened, in the meantime.
+        guard generation == streamGeneration else { return }
+        if let problem { log("Driver reset failed: \(problem)") }
+        scanReceivers()
+        let devices = catalog.flatMap(\.devices)
+        let match = devices.first { $0 == device }
+            ?? devices.first { $0.driverName == device.driverName && $0.name == device.name && $0.profileID == device.profileID }
+        guard let match else {
+            log("Reopen: \(device.name) is not attached")
+            close()
+            errorMessage = "\(device.name) is not responding or not attached. Plug it back in, then choose it from the Source menu."
+            return
+        }
+        open(match, settings: settings)
+        guard receiver != nil else {
+            log("Reopen failed: \(errorMessage ?? "unknown error")")
+            return
+        }
+        restartAttempts = attempts
+        if channelSettings.indices.contains(channel) { displayedChannel = channel }
+        stallMessage = nil
+        log("Reopened \(match.name)")
+    }
+
+    // MARK: Sleep and wake
+
+    /// The Mac is about to sleep: release the receiver cleanly, since USB
+    /// devices and the SDRplay service do not survive sleep with a stream
+    /// running. It is reopened on wake.
+    public func systemWillSleep() {
+        guard let device = openDevice, receiver != nil else {
+            log("System going to sleep")
+            return
+        }
+        resumeAfterWake = (device, channelSettings, displayedChannel)
+        log("System going to sleep: releasing \(device.name)")
+        close()
+    }
+
+    /// The Mac woke: reset the driver's connection and reopen the receiver
+    /// that was streaming before the sleep.
+    public func systemDidWake() {
+        guard let resume = resumeAfterWake else {
+            log("System woke")
+            return
+        }
+        resumeAfterWake = nil
+        log("System woke: reopening \(resume.device.name)")
+        let driver = drivers.first { $0.name == resume.device.driverName }
+        isRecovering = true
+        let generation = streamGeneration
+        Task.detached(priority: .userInitiated) { [weak self] in
+            // USB devices take a moment to come back after wake.
+            try? await Task.sleep(for: .seconds(2))
+            let problem = Self.resetDriver(driver)
+            await self?.finishReopen(device: resume.device, settings: resume.settings, channel: resume.channel,
+                                     attempts: 0, problem: problem, generation: generation)
+        }
+    }
+
+    /// The screens slept or locked. Streaming carries on; just note it.
+    public func screensDidSleep() {
+        log("Screens slept or locked")
+    }
+
+    /// The screens woke: if the receiver gave up while they were off, try
+    /// again once without waiting for Restart.
+    public func screensDidWake() {
+        log("Screens woke")
+        if needsManualRestart { restartAfterStall() }
+    }
+
+    private func updateSleepBlocker() {
+        sleepBlocker.set(keepAwakeWhileStreaming && receiver != nil, reason: "open-SIGINT-station is streaming from a receiver")
     }
 
     /// Stops and restarts the receiver's stream off the main thread, since a
@@ -1001,6 +1144,7 @@ public final class StationController {
         audioBox.value = audio
         capture.markAlive()
         streamStart = Date()
+        updateSleepBlocker()
         statusTask?.cancel()
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -1285,9 +1429,11 @@ struct SessionState: Codable {
     var userBands: [BandPreset]?
     var visibleTimers: [StationTimer]?
     var spectrumFraction: Double?
+    var keepAwake: Bool?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
-         userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?) {
+         userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
+         keepAwake: Bool? = nil) {
         self.source = source
         self.waterfall = waterfall
         self.analysisBand = analysisBand
@@ -1295,6 +1441,7 @@ struct SessionState: Codable {
         self.userBands = userBands
         self.visibleTimers = visibleTimers
         self.spectrumFraction = spectrumFraction
+        self.keepAwake = keepAwake
     }
 
     /// Each part is read on its own, so a part an older or newer version
@@ -1308,6 +1455,7 @@ struct SessionState: Codable {
         userBands = try? c.decodeIfPresent([BandPreset].self, forKey: .userBands)
         visibleTimers = try? c.decodeIfPresent([StationTimer].self, forKey: .visibleTimers)
         spectrumFraction = try? c.decodeIfPresent(Double.self, forKey: .spectrumFraction)
+        keepAwake = try? c.decodeIfPresent(Bool.self, forKey: .keepAwake)
     }
 }
 

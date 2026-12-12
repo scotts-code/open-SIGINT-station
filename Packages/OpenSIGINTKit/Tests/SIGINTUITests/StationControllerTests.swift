@@ -370,6 +370,40 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.viewport.span.contains(controller.viewport.visible.lowerBound))
     }
 
+    func testSleepReleasesAndWakeReopensTheReceiver() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        controller.tune(to: 7.1e6)
+        try await wait { controller.captureCenter == 7.1e6 }
+        controller.systemWillSleep()
+        XCTAssertNil(controller.receiver)
+        controller.systemDidWake()
+        try await wait(8) { controller.receiver != nil && controller.captureCenter == 7.1e6 }
+        XCTAssertEqual(controller.channelSettings.first?.centerFrequencyHz, 7.1e6)
+        let log = controller.events.text()
+        XCTAssertTrue(log.contains("System going to sleep: releasing"))
+        XCTAssertTrue(log.contains("Reopened"))
+        controller.close()
+    }
+
+    func testRestartReopensTheReceiver() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        try await wait { controller.captureRate > 0 }
+        controller.restartAfterStall()
+        XCTAssertNil(controller.receiver)
+        try await wait(8) { controller.receiver != nil }
+        XCTAssertTrue(controller.events.text().contains("Reopened"))
+        controller.close()
+    }
+
+    func testKeepAwakeIsRemembered() async throws {
+        let first = makeController()
+        first.keepAwakeWhileStreaming = true
+        first.saveSession()
+        XCTAssertTrue(makeController().keepAwakeWhileStreaming)
+    }
+
     func testStartingSettingsForOtherProfiles() async throws {
         let settings = StationController.startingSettings(for: .conservativeDefault(sampleRate: 2.4e6))
         XCTAssertEqual(settings.first?.sampleRate, 2.4e6)

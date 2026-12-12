@@ -54,6 +54,20 @@ public struct StationView: View {
             controller.saveSession()
             controller.close()
         }
+        // Release the receiver before the Mac sleeps and reopen it on wake:
+        // a stream left running across sleep wedges the SDRplay service.
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            controller.systemWillSleep()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            controller.systemDidWake()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in
+            controller.screensDidSleep()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification)) { _ in
+            controller.screensDidWake()
+        }
         #endif
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sigmfMeta, .sigmfData, .data]) { result in
             if case .success(let url) = result { controller.openRecording(url: url) }
@@ -381,6 +395,12 @@ private struct TuningSection: View {
                 ForEach(issues, id: \.self) { issue in
                     Text(issue).font(.caption).foregroundStyle(.orange)
                 }
+                #if os(macOS)
+                Toggle("Keep Mac awake while streaming", isOn: $controller.keepAwakeWhileStreaming)
+                    .help("Stops the Mac from idle-sleeping while a receiver streams, so long captures keep running. "
+                          + "The screen can still lock and turn off. Closing the lid still sleeps the Mac. "
+                          + "Off: the receiver is released before sleep and reopened on wake.")
+                #endif
             }
         }
         .onAppear { syncFrequencyText() }
