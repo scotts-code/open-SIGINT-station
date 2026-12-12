@@ -266,10 +266,78 @@ struct HistorySection: View {
 struct EventsSection: View {
     @Bindable var controller: StationController
     @State private var showingDetection = false
+    @Environment(\.openWindow) private var openWindow
+    @State private var showingInventory = false
+    @State private var carrierSort: CarrierSort = .frequency
+    /// Rows shown in the sidebar; the rest are in the Events window.
+    static let sidebarRows = 6
 
     var body: some View {
-        let events = Array(controller.shownEvents.suffix(60).reversed())
         VStack(alignment: .leading, spacing: 6) {
+            Picker("List", selection: $controller.historySettings.eventListMode) {
+                ForEach(EventListMode.allCases) { mode in Text(mode.name).tag(mode) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if controller.historySettings.eventListMode == .events {
+                eventsList
+            } else {
+                carriersList
+            }
+        }
+    }
+
+    private var carriersList: some View {
+        let all = controller.sortedCarriers(by: carrierSort)
+        let shown = Array(all.prefix(Self.sidebarRows))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Carriers").font(.headline)
+                Text("(\(all.count))").foregroundStyle(.secondary)
+                if !controller.historySettings.inventoryEnabled {
+                    Text("tracking off").font(.caption).foregroundStyle(.orange)
+                }
+                Spacer()
+                Button { openWindow(id: EventsWindow.windowID) } label: { Image(systemName: "macwindow.on.rectangle") }
+                    .help("Open the Events window: carriers on now, events and the carrier log, in sortable tables")
+                    .accessibilityLabel("Open Events window")
+                Button { showingInventory.toggle() } label: { Image(systemName: "gearshape") }
+                    .help("Carrier tracking: sensitivity, on and off times, forgetting, and automatic saving")
+                    .accessibilityLabel("Carrier settings")
+                    .popover(isPresented: $showingInventory, arrowEdge: .trailing) {
+                        InventorySettingsView(controller: controller)
+                    }
+            }
+            HStack {
+                Text("New, returning or changed; ⋯ to listen, save or analyze.").font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                Picker("Sort", selection: $carrierSort) {
+                    ForEach(CarrierSort.allCases) { sort in Text(sort.name).tag(sort) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .font(.caption)
+            }
+            if all.isEmpty {
+                Text(controller.historySettings.inventoryEnabled ? "No carriers above the floor." : "Carrier tracking is off.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(shown) { carrier in
+                CarrierRow(controller: controller, carrier: carrier)
+            }
+            if all.count > shown.count {
+                Button("\(all.count - shown.count) more in the Events window…") { openWindow(id: EventsWindow.windowID) }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+            }
+        }
+    }
+
+    private var eventsList: some View {
+        let all = controller.historySettings.eventSort.sorted(controller.shownEvents)
+        let events = Array(all.prefix(Self.sidebarRows))
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Events").font(.headline)
                 Text("(\(controller.shownEvents.count))").foregroundStyle(.secondary)
@@ -277,6 +345,9 @@ struct EventsSection: View {
                     Text("detection off").font(.caption).foregroundStyle(.orange)
                 }
                 Spacer()
+                Button { openWindow(id: EventsWindow.windowID) } label: { Image(systemName: "macwindow.on.rectangle") }
+                    .help("Open the Events window: every event in a sortable table, for monitoring")
+                    .accessibilityLabel("Open Events window")
                 Button { showingDetection.toggle() } label: { Image(systemName: "gearshape") }
                     .help("Detection: what to look for, how sensitive, and where marks are shown")
                     .accessibilityLabel("Detection settings")
@@ -294,6 +365,13 @@ struct EventsSection: View {
             HStack {
                 Toggle("Impulses", isOn: shownBinding(.impulse))
                 Toggle("New carriers", isOn: shownBinding(.newCarrier))
+                Spacer()
+                Picker("Sort", selection: $controller.historySettings.eventSort) {
+                    ForEach(EventSort.allCases) { sort in Text(sort.name).tag(sort) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .help("Order of the list")
             }
             .font(.caption)
             if let summary = controller.repetition(of: .impulse) {
@@ -310,6 +388,11 @@ struct EventsSection: View {
                          iq: controller.iqState(of: event)) {
                     controller.show(event)
                 }
+            }
+            if all.count > events.count {
+                Button("\(all.count - events.count) more in the Events window…") { openWindow(id: EventsWindow.windowID) }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
             }
         }
     }

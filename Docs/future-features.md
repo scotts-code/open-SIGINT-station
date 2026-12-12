@@ -27,6 +27,15 @@ The first table is in the rough order the requirements set for after v1.
 | On-air check of FT8 and WSPR against WSJT-X | Not done | Both decoders pass their own tests on synthetic signals, but haven't yet been compared with WSJT-X on real recordings. |
 | Streaming LoRa decoding | Not built | The LoRa PHY works in batches for now ([LoRa and Meshtastic](lora-and-meshtastic.md)). |
 
+## Carrier inventory
+
+| Feature | Status | Notes |
+|---------|--------|-------|
+| Turn-on transient and drift fingerprints | Not built | Rise time and frequency drift during a transmission, for strong signals (about 20 dB SNR or more), added to the user fingerprint ([carrier inventory](carrier-inventory.md)). |
+| Phase-noise fingerprints | Not built | Needs a better reference than the RSPduo's oscillator, such as a GPS-disciplined one. |
+| Automatic sweep detection | Not built | Sweeps are counted in the carrier log only when measured with Track Sweep. |
+| Remembered slots and users across launches | Not built | Slots and users are kept for the session; the carrier log is kept on disk. |
+
 ## Open questions
 
 - An always-on host for the station.
