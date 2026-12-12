@@ -74,6 +74,10 @@ public struct SpectrumEventDetector: Sendable {
     public var warmUpSeconds: Double = 2
     /// Columns the detector works on.
     public var columns = 1_024
+    /// Background zones (absolute frequencies, hertz). When set, impulses are
+    /// judged on the median of the zones' bins alone, so strong signals
+    /// elsewhere in the band cannot mask a small broadband rise.
+    public var zones: [ClosedRange<Double>] = []
 
     private var nextID = 1
     private var axis: (Double?, Double, Int) = (nil, 0, -1)
@@ -124,8 +128,9 @@ public struct SpectrumEventDetector: Sendable {
             : WaterfallHistory.decimate(powerDB, binRange: 0 ... Double(powerDB.count), columns: width)
         let edge = width / 20
         let usable = edge ..< max(width - edge, edge + 1)
-        let median = Self.median(powerDB, from: powerDB.count / 20, to: powerDB.count - powerDB.count / 20)
         let centre = centerFrequency ?? 0
+        let median = Self.zoneMedian(powerDB, zones: zones, centre: centre, sampleRate: sampleRate)
+            ?? Self.median(powerDB, from: powerDB.count / 20, to: powerDB.count - powerDB.count / 20)
         let perColumn = sampleRate / Double(width)
         func frequency(ofColumn c: Int) -> Double { centre - sampleRate / 2 + (Double(c) + 0.5) * perColumn }
         // The event may have begun anywhere since the previous line.
@@ -292,6 +297,29 @@ public struct SpectrumEventDetector: Sendable {
 
     /// Median of `values[from ..< to]`, sampling at most 4,096 of them so a
     /// 64k-point spectrum stays cheap 30 times a second.
+    /// Median of the bins inside the zones (sampled to about 4,096), or nil
+    /// when no zone falls in the band.
+    static func zoneMedian(_ values: [Float], zones: [ClosedRange<Double>], centre: Double, sampleRate: Double) -> Float? {
+        guard !zones.isEmpty, !values.isEmpty, sampleRate > 0 else { return nil }
+        let low = centre - sampleRate / 2
+        let perBin = sampleRate / Double(values.count)
+        var sample: [Float] = []
+        for zone in zones {
+            let first = max(Int(((zone.lowerBound - low) / perBin).rounded(.up)), 0)
+            let last = min(Int(((zone.upperBound - low) / perBin).rounded(.down)), values.count - 1)
+            guard last >= first else { continue }
+            let step = max(1, (last - first + 1) / 1_024)
+            var i = first
+            while i <= last {
+                sample.append(values[i])
+                i += step
+            }
+        }
+        guard !sample.isEmpty else { return nil }
+        sample.sort()
+        return sample[sample.count / 2]
+    }
+
     static func median(_ values: [Float], from: Int, to: Int) -> Float {
         let lower = max(0, min(from, values.count - 1))
         let upper = max(lower + 1, min(to, values.count))

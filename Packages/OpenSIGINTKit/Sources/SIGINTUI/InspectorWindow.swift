@@ -54,6 +54,12 @@ private struct InspectorContent: View {
     let station: StationController
     @Bindable var inspector: InspectorController
     @State private var referenceText = ""
+    @State private var tab = Tab.signal
+
+    private enum Tab: String, CaseIterable, Identifiable {
+        case signal = "Signal", background = "Background"
+        var id: String { rawValue }
+    }
 
     private static let fftSizes = [256, 512, 1_024, 2_048, 4_096, 8_192, 16_384]
 
@@ -64,17 +70,17 @@ private struct InspectorContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
-                    InspectorSpectrum(inspector: inspector)
-                        .frame(height: 140)
-                    InspectorWaterfall(inspector: inspector, colorMap: station.waterfall.colorMap)
-                        .frame(height: 260)
-                    if !inspector.envelope.isEmpty {
-                        Text("Power over time").font(.headline)
-                        EnvelopePlot(values: inspector.envelope, interval: inspector.envelopeInterval)
-                            .frame(height: 120)
+                    Picker("View", selection: $tab) {
+                        ForEach(Tab.allCases) { tab in Text(tab.rawValue).tag(tab) }
                     }
-                    measurementSection
-                    modulationSection
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 260)
+                    if tab == .background {
+                        BackgroundPanel(station: station, inspector: inspector)
+                    } else {
+                        signalContent
+                    }
                     if !inspector.notes.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(inspector.notes, id: \.self) { note in
@@ -86,6 +92,20 @@ private struct InspectorContent: View {
                 .padding(14)
             }
         }
+    }
+
+    @ViewBuilder private var signalContent: some View {
+        InspectorSpectrum(inspector: inspector)
+            .frame(height: 140)
+        InspectorWaterfall(inspector: inspector, colorMap: station.waterfall.colorMap)
+            .frame(height: 260)
+        if !inspector.envelope.isEmpty {
+            Text("Power over time").font(.headline)
+            EnvelopePlot(values: inspector.envelope, interval: inspector.envelopeInterval)
+                .frame(height: 120)
+        }
+        measurementSection
+        modulationSection
     }
 
     // MARK: Parts

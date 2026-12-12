@@ -164,6 +164,13 @@ public final class StationController {
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
     @ObservationIgnored var eventDetector = SpectrumEventDetector()
+    @ObservationIgnored var lastLineSettings: LineSettings?
+    /// The trace value of every line, kept as lines arrive so the strip
+    /// beside the waterfall moves with it line by line.
+    @ObservationIgnored public internal(set) var traceRing = TraceRing()
+    @ObservationIgnored var historySegment = 0
+    /// Line numbers where the display settings changed (newest last).
+    public internal(set) var settingsChanges: [Int] = []
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
@@ -216,6 +223,7 @@ public final class StationController {
     /// Modulation spectra kept for comparison, next to the session file
     /// (Application Support, never the repository).
     @ObservationIgnored public let modulationReferences: ModulationReferenceStore
+    @ObservationIgnored public let backgroundSurveys: BackgroundSurveyStore
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -243,6 +251,8 @@ public final class StationController {
         self.sessionURL = sessionURL
         modulationReferences = ModulationReferenceStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
+        backgroundSurveys = BackgroundSurveyStore(
+            url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory

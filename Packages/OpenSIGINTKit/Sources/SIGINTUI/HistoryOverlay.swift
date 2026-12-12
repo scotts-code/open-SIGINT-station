@@ -19,11 +19,17 @@ struct HistoryOverlay: View {
             let size = geometry.size
             let split = size.height * WaterfallRenderer.spectrumFraction
             ZStack(alignment: .topLeading) {
-                Canvas { context, canvasSize in
-                    drawTimeAxis(context, size: canvasSize, split: split)
-                    drawEvents(context, size: canvasSize, split: split)
-                    drawSelection(context, size: canvasSize, split: split)
-                    drawHover(context, size: canvasSize, split: split)
+                // Redrawn every frame so marks and times move with the
+                // waterfall line by line.
+                TimelineView(.animation) { _ in
+                    Canvas { context, canvasSize in
+                        drawZones(context, size: canvasSize, split: split)
+                        drawTimeAxis(context, size: canvasSize, split: split)
+                        drawSettingsChanges(context, size: canvasSize, split: split)
+                        drawEvents(context, size: canvasSize, split: split)
+                        drawSelection(context, size: canvasSize, split: split)
+                        drawHover(context, size: canvasSize, split: split)
+                    }
                 }
                 .allowsHitTesting(false)
 
@@ -38,6 +44,27 @@ struct HistoryOverlay: View {
                     .position(barPosition(box: box, size: size))
                 }
             }
+        }
+    }
+
+    // MARK: Background zones
+
+    /// Background zones as faint teal strips with a dashed edge.
+    private func drawZones(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        let zones = controller.activeBackgroundZones
+        guard !zones.isEmpty else { return }
+        for zone in zones {
+            let x0 = x(of: zone.lowerBound, width: size.width)
+            let x1 = x(of: zone.upperBound, width: size.width)
+            guard x1 > 0, x0 < size.width else { continue }
+            let strip = CGRect(x: x0, y: split, width: max(x1 - x0, 1), height: size.height - split)
+            context.fill(Path(strip), with: .color(Color.teal.opacity(0.10)))
+            var edges = Path()
+            edges.move(to: CGPoint(x: x0, y: split))
+            edges.addLine(to: CGPoint(x: x0, y: size.height))
+            edges.move(to: CGPoint(x: x1, y: split))
+            edges.addLine(to: CGPoint(x: x1, y: size.height))
+            context.stroke(edges, with: .color(Color.teal.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
         }
     }
 
@@ -111,6 +138,19 @@ struct HistoryOverlay: View {
         }
     }
 
+    /// A dotted white line where the FFT size, window, averaging, rate,
+    /// tuning or gain changed: levels above and below it do not compare.
+    private func drawSettingsChanges(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        for number in controller.settingsChanges {
+            guard let yy = y(ofLine: number, size: size, split: split), yy > split, yy < size.height else { continue }
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: yy))
+            line.addLine(to: CGPoint(x: size.width, y: yy))
+            context.stroke(line, with: .color(Color.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            label(context, "settings changed", at: CGPoint(x: size.width - 8, y: yy - 2), anchor: .bottomTrailing, color: .white)
+        }
+    }
+
     private func drawEvents(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let top = controller.topLineNumber else { return }
         let bottom = top - controller.linesOnScreen
@@ -125,6 +165,10 @@ struct HistoryOverlay: View {
                 line.addLine(to: CGPoint(x: size.width, y: yy))
                 context.stroke(line, with: .color(color.opacity(selected ? 1 : 0.6)),
                                style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: [6, 4]))
+                if yy > split + 10 {
+                    label(context, String(format: "impulse +%.1f dB", event.peakExcessDB), at: CGPoint(x: 90, y: yy - 2),
+                          anchor: .bottomLeading, color: color)
+                }
             case .newCarrier:
                 guard let y0 = y(ofLine: event.lastLine, size: size, split: split),
                       let y1 = y(ofLine: event.firstLine, size: size, split: split) else { continue }
@@ -199,7 +243,7 @@ struct SelectionBar: View {
     let controller: StationController
     let region: WaterfallRegion
     let openInspector: (Int) -> Void
-    static let width: CGFloat = 330
+    static let width: CGFloat = 480
     static let height: CGFloat = 78
 
     var body: some View {
@@ -217,6 +261,8 @@ struct SelectionBar: View {
                     .help("Opens the region in its own window, zoomed, with measurements and its modulation spectrum.")
                 Button("Save as SigMF") { Task { await controller.saveSelection() } }
                     .disabled(!hasIQ)
+                Button("Add as Background Zone") { controller.addSelectionAsBackgroundZone() }
+                    .help("Uses the box's frequency range as a signal-free zone for the trace, impulse marks and modulation spectrum.")
                 Spacer()
                 Button {
                     controller.clearSelection()
