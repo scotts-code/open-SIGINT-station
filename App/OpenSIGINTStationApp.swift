@@ -8,9 +8,12 @@ import SwiftUI
 /// and iPhone builds share it for now and get their own layouts after v1.
 @main
 struct OpenSIGINTStationApp: App {
+    /// Shared by the station window and the inspector windows.
+    @State private var controller = StationController()
+
     var body: some Scene {
         WindowGroup {
-            StationView()
+            StationView(controller: controller)
                 #if os(macOS)
                 .frame(minWidth: 1_100, minHeight: 650)
                 #endif
@@ -18,5 +21,7 @@ struct OpenSIGINTStationApp: App {
         #if os(macOS)
         .windowToolbarStyle(.unified)
         #endif
+
+        InspectorScene(controller: controller)
     }
 }

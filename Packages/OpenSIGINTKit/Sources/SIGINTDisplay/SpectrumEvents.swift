@@ -1,0 +1,386 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+
+/// Something worth a second look that the waterfall showed.
+public enum SpectrumEventKind: String, CaseIterable, Sendable, Codable {
+    /// The whole noise floor jumped for a moment: lightning, an electric
+    /// fence, a switch or motor nearby.
+    case impulse
+    /// A signal appeared where the band had been quiet.
+    case newCarrier
+
+    public var name: String {
+        switch self {
+        case .impulse: return "Broadband impulse"
+        case .newCarrier: return "New carrier"
+        }
+    }
+}
+
+/// One marked event: when, where in the spectrum, and how strong.
+public struct SpectrumEvent: Identifiable, Sendable, Equatable {
+    public var id: Int
+    public var kind: SpectrumEventKind
+    public var channel: Int
+    /// Wall-clock seconds since 2001-01-01, as `HistoryLine.time`.
+    public var startTime: Double
+    public var endTime: Double
+    /// Display history line numbers.
+    public var firstLine: Int
+    public var lastLine: Int
+    /// Sample indices covered (first sample of the first line to the last
+    /// sample of the last line).
+    public var firstSample: Int
+    public var lastSample: Int
+    public var sampleRate: Double
+    /// Frequencies covered, hertz (absolute when the centre is known).
+    public var frequency: ClosedRange<Double>
+    /// Highest rise above the background, dB.
+    public var peakExcessDB: Float
+    /// Strongest level seen, dBFS.
+    public var peakLevelDB: Float
+    /// Still going on.
+    public var isOpen: Bool
+
+    public var duration: Double { max(endTime - startTime, 0) }
+    public var bandwidth: Double { frequency.upperBound - frequency.lowerBound }
+    public var centerFrequency: Double { (frequency.lowerBound + frequency.upperBound) / 2 }
+}
+
+/// Marks broadband impulses and new carriers in the stream of spectrum
+/// lines, as they arrive.
+///
+/// Impulses: the median level across the usable band (the outer 5% each
+/// side is left out, where the anti-alias filter rolls off) rises above its
+/// slowly tracked baseline by `impulseThresholdDB`. A broadband burst lifts
+/// the whole floor, so the median moves, while narrow signals coming and
+/// going do not move it.
+///
+/// New carriers: each column keeps a slow background (an exponential
+/// average over `backgroundSeconds`). A column whose smoothed level stays
+/// `carrierThresholdDB` above that background for `carrierSeconds` is a new
+/// signal; neighbouring columns join the same event. Signals present from
+/// the start become part of the background and are not marked. While a
+/// carrier is marked its columns' background is held, so a long carrier is
+/// one event that ends when it goes away.
+public struct SpectrumEventDetector: Sendable {
+    public var impulseThresholdDB: Float = 3
+    public var carrierThresholdDB: Float = 10
+    public var carrierSeconds: Double = 1
+    public var backgroundSeconds: Double = 60
+    /// Seconds after a start or retune before anything is marked.
+    public var warmUpSeconds: Double = 2
+    /// Columns the detector works on.
+    public var columns = 1_024
+
+    private var nextID = 1
+    private var axis: (Double?, Double, Int) = (nil, 0, -1)
+    private var warmUpLines = 0
+    private var linesSeen = 0
+    private var baselineMedian: Float?
+    private var background: [Float] = []
+    private var smoothed: [Float] = []
+    private var aboveCount: [Int] = []
+    private var heldBy: [Int] = []
+    private var impulse: SpectrumEvent?
+    private var carriers: [Int: SpectrumEvent] = [:]
+    private var carrierQuiet: [Int: Int] = [:]
+
+    public init() {}
+
+    /// Forgets everything, as after a retune.
+    public mutating func reset() {
+        axis = (nil, 0, -1)
+        baselineMedian = nil
+        background = []
+        smoothed = []
+        aboveCount = []
+        heldBy = []
+        impulse = nil
+        carriers = [:]
+        carrierQuiet = [:]
+        linesSeen = 0
+    }
+
+    /// Takes one spectrum line (dBFS, lowest frequency first). Returns the
+    /// events that started, changed or ended with it.
+    public mutating func process(_ powerDB: [Float], line: Int, time: Double, sampleIndex: Int, samplesPerLine: Int,
+                                 channel: Int, centerFrequency: Double?, sampleRate: Double,
+                                 linesPerSecond: Double) -> [SpectrumEvent] {
+        guard !powerDB.isEmpty, sampleRate > 0 else { return [] }
+        var changed: [SpectrumEvent] = []
+        if axis.0 != centerFrequency || axis.1 != sampleRate || axis.2 != channel {
+            changed += closeAll(time: time, line: line - 1, sampleIndex: sampleIndex - samplesPerLine)
+            reset()
+            axis = (centerFrequency, sampleRate, channel)
+        }
+        let rate = max(linesPerSecond, 0.1)
+        warmUpLines = Int(warmUpSeconds * rate)
+        let width = min(columns, powerDB.count)
+        let peaks = width == powerDB.count
+            ? powerDB
+            : WaterfallHistory.decimate(powerDB, binRange: 0 ... Double(powerDB.count), columns: width)
+        let edge = width / 20
+        let usable = edge ..< max(width - edge, edge + 1)
+        let median = Self.median(powerDB, from: powerDB.count / 20, to: powerDB.count - powerDB.count / 20)
+        let centre = centerFrequency ?? 0
+        let perColumn = sampleRate / Double(width)
+        func frequency(ofColumn c: Int) -> Double { centre - sampleRate / 2 + (Double(c) + 0.5) * perColumn }
+        // The event may have begun anywhere since the previous line.
+        let samplesBetweenLines = max(Int(sampleRate / max(linesPerSecond, 0.1)), samplesPerLine)
+        let firstSample = sampleIndex - samplesBetweenLines
+
+        if background.count != width {
+            background = peaks
+            smoothed = peaks
+            aboveCount = [Int](repeating: 0, count: width)
+            heldBy = [Int](repeating: 0, count: width)
+        }
+        linesSeen += 1
+        let warming = linesSeen <= warmUpLines
+
+        // Impulse.
+        let baseline = baselineMedian ?? median
+        let rise = median - baseline
+        var inImpulse = false
+        if !warming && rise >= impulseThresholdDB {
+            inImpulse = true
+            var low = Int.max, high = Int.min
+            for c in usable where peaks[c] - background[c] >= impulseThresholdDB {
+                low = min(low, c)
+                high = max(high, c)
+            }
+            if low > high { low = usable.lowerBound; high = usable.upperBound - 1 }
+            let range = (frequency(ofColumn: low) - perColumn / 2) ... (frequency(ofColumn: high) + perColumn / 2)
+            let peakLevel = peaks.max() ?? median
+            if var open = impulse {
+                open.endTime = time
+                open.lastLine = line
+                open.lastSample = sampleIndex
+                open.frequency = min(open.frequency.lowerBound, range.lowerBound) ... max(open.frequency.upperBound, range.upperBound)
+                open.peakExcessDB = max(open.peakExcessDB, rise)
+                open.peakLevelDB = max(open.peakLevelDB, peakLevel)
+                impulse = open
+                changed.append(open)
+            } else {
+                let event = SpectrumEvent(id: takeID(), kind: .impulse, channel: channel, startTime: time - 1 / rate, endTime: time,
+                                          firstLine: line, lastLine: line, firstSample: firstSample, lastSample: sampleIndex,
+                                          sampleRate: sampleRate, frequency: range, peakExcessDB: rise, peakLevelDB: peakLevel,
+                                          isOpen: true)
+                impulse = event
+                changed.append(event)
+            }
+        } else {
+            if var open = impulse {
+                open.isOpen = false
+                impulse = nil
+                changed.append(open)
+            }
+            let alpha = Float(warming ? 0.2 : 1 / (10 * rate))
+            baselineMedian = baseline + alpha * (median - baseline)
+        }
+
+        // Carriers. Impulse lines would make every column jump: skip them.
+        if !inImpulse {
+            let slow = Float(warming ? 0.2 : 1 / (backgroundSeconds * rate))
+            let needed = max(Int(carrierSeconds * rate), 1)
+            for c in 0 ..< width {
+                smoothed[c] += 0.3 * (peaks[c] - smoothed[c])
+                let excess = smoothed[c] - background[c]
+                if !warming && usable.contains(c) && excess >= carrierThresholdDB {
+                    aboveCount[c] += 1
+                } else {
+                    aboveCount[c] = 0
+                }
+                if heldBy[c] == 0 { background[c] += slow * (peaks[c] - background[c]) }
+            }
+            changed += updateCarriers(needed: needed, line: line, time: time, sampleIndex: sampleIndex,
+                                      firstSample: firstSample, rate: rate, channel: channel, sampleRate: sampleRate,
+                                      perColumn: perColumn, frequency: frequency)
+        }
+        return changed
+    }
+
+    /// Ends every open event, as when the stream stops.
+    public mutating func closeAll(time: Double, line: Int, sampleIndex: Int) -> [SpectrumEvent] {
+        var out: [SpectrumEvent] = []
+        if var open = impulse {
+            open.isOpen = false
+            out.append(open)
+        }
+        for (_, var event) in carriers.sorted(by: { $0.key < $1.key }) {
+            event.isOpen = false
+            out.append(event)
+        }
+        impulse = nil
+        carriers = [:]
+        carrierQuiet = [:]
+        for c in heldBy.indices { heldBy[c] = 0 }
+        return out
+    }
+
+    private mutating func takeID() -> Int {
+        defer { nextID += 1 }
+        return nextID
+    }
+
+    private mutating func updateCarriers(needed: Int, line: Int, time: Double, sampleIndex: Int, firstSample: Int, rate: Double,
+                                         channel: Int, sampleRate: Double, perColumn: Double,
+                                         frequency: (Int) -> Double) -> [SpectrumEvent] {
+        var changed: [SpectrumEvent] = []
+        let width = smoothed.count
+        // New ones: a run of columns that has stayed high long enough.
+        var c = 0
+        while c < width {
+            guard aboveCount[c] >= needed, heldBy[c] == 0 else { c += 1; continue }
+            var low = c, high = c
+            while low > 0 && aboveCount[low - 1] > 0 && heldBy[low - 1] == 0 { low -= 1 }
+            while high < width - 1 && aboveCount[high + 1] > 0 && heldBy[high + 1] == 0 { high += 1 }
+            var excess: Float = 0
+            var level: Float = -300
+            for k in low ... high {
+                excess = max(excess, smoothed[k] - background[k])
+                level = max(level, smoothed[k])
+            }
+            let id = takeID()
+            let range = (frequency(low) - perColumn / 2) ... (frequency(high) + perColumn / 2)
+            let start = time - Double(needed) / rate
+            let event = SpectrumEvent(id: id, kind: .newCarrier, channel: channel, startTime: start, endTime: time,
+                                      firstLine: line - needed + 1, lastLine: line,
+                                      firstSample: firstSample - (needed - 1) * (sampleIndex - firstSample),
+                                      lastSample: sampleIndex, sampleRate: sampleRate, frequency: range,
+                                      peakExcessDB: excess, peakLevelDB: level, isOpen: true)
+            for k in low ... high { heldBy[k] = id }
+            carriers[id] = event
+            carrierQuiet[id] = 0
+            changed.append(event)
+            c = high + 1
+        }
+        // Open ones: still there, or gone for a second.
+        for id in carriers.keys.sorted() {
+            guard var event = carriers[id] else { continue }
+            var stillThere = false
+            var excess: Float = -300
+            for k in 0 ..< width where heldBy[k] == id {
+                let e = smoothed[k] - background[k]
+                excess = max(excess, e)
+                if e >= carrierThresholdDB / 2 { stillThere = true }
+            }
+            if stillThere {
+                carrierQuiet[id] = 0
+                event.endTime = time
+                event.lastLine = line
+                event.lastSample = sampleIndex
+                event.peakExcessDB = max(event.peakExcessDB, excess)
+                carriers[id] = event
+            } else {
+                let quiet = (carrierQuiet[id] ?? 0) + 1
+                carrierQuiet[id] = quiet
+                if quiet >= needed {
+                    event.isOpen = false
+                    carriers[id] = nil
+                    carrierQuiet[id] = nil
+                    for k in 0 ..< width where heldBy[k] == id { heldBy[k] = 0 }
+                    changed.append(event)
+                }
+            }
+        }
+        return changed
+    }
+
+    /// Median of `values[from ..< to]`, sampling at most 4,096 of them so a
+    /// 64k-point spectrum stays cheap 30 times a second.
+    static func median(_ values: [Float], from: Int, to: Int) -> Float {
+        let lower = max(0, min(from, values.count - 1))
+        let upper = max(lower + 1, min(to, values.count))
+        let step = max(1, (upper - lower) / 4_096)
+        var sample: [Float] = []
+        sample.reserveCapacity((upper - lower) / step + 1)
+        var i = lower
+        while i < upper {
+            sample.append(values[i])
+            i += step
+        }
+        sample.sort()
+        return sample[sample.count / 2]
+    }
+}
+
+/// The marked events, newest last, kept for as long as the display history
+/// reaches back.
+public struct SpectrumEventList: Sendable {
+    public private(set) var events: [SpectrumEvent] = []
+    /// Most events kept; the oldest go first.
+    public var limit: Int
+
+    public init(limit: Int = 5_000) {
+        self.limit = limit
+    }
+
+    /// Adds new events and updates ones already listed (matched by id).
+    public mutating func apply(_ changes: [SpectrumEvent]) {
+        for event in changes {
+            if let index = events.lastIndex(where: { $0.id == event.id }) {
+                events[index] = event
+            } else {
+                events.append(event)
+            }
+        }
+        if events.count > limit { events.removeFirst(events.count - limit) }
+    }
+
+    /// Drops events that start before `line` (they have scrolled out of the
+    /// display history).
+    public mutating func prune(before line: Int) {
+        events.removeAll { $0.lastLine < line }
+    }
+
+    public mutating func removeAll() { events.removeAll() }
+
+    /// The event after (or before) the one with `id`, among `kinds`; the
+    /// newest (or oldest) when `id` is nil.
+    public func step(from id: Int?, forward: Bool, kinds: Set<SpectrumEventKind>) -> SpectrumEvent? {
+        let candidates = events.filter { kinds.contains($0.kind) }
+        guard !candidates.isEmpty else { return nil }
+        guard let id, let index = candidates.firstIndex(where: { $0.id == id }) else {
+            return forward ? candidates.first : candidates.last
+        }
+        let next = forward ? index + 1 : index - 1
+        return candidates.indices.contains(next) ? candidates[next] : nil
+    }
+}
+
+/// How regularly a kind of event repeats: the median gap between starts
+/// and a robust spread, from at least three events.
+public struct RepetitionSummary: Sendable, Equatable {
+    public var count: Int
+    public var medianInterval: Double
+    /// 1.4826 times the median absolute deviation of the intervals, which
+    /// estimates their standard deviation when they are normally spread.
+    public var spread: Double
+    public var shortestDuration: Double
+    public var longestDuration: Double
+
+    public init?(_ events: [SpectrumEvent]) {
+        let sorted = events.sorted { $0.startTime < $1.startTime }
+        guard sorted.count >= 3 else { return nil }
+        var gaps: [Double] = []
+        for i in 1 ..< sorted.count { gaps.append(sorted[i].startTime - sorted[i - 1].startTime) }
+        let median = Self.median(gaps)
+        var deviations: [Double] = []
+        for gap in gaps { deviations.append(abs(gap - median)) }
+        count = sorted.count
+        medianInterval = median
+        spread = 1.4826 * Self.median(deviations)
+        shortestDuration = sorted.map(\.duration).min() ?? 0
+        longestDuration = sorted.map(\.duration).max() ?? 0
+    }
+
+    static func median(_ values: [Double]) -> Double {
+        let s = values.sorted()
+        guard !s.isEmpty else { return 0 }
+        return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
+    }
+}
