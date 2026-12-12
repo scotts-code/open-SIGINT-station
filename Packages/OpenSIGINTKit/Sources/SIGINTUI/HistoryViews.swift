@@ -416,6 +416,8 @@ struct VerticalScrollCatcher: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self, let window = self.window, event.window === window else { return event }
+                // ⌘-scroll belongs to zoom at the pointer; leave it for that monitor.
+                guard !event.modifierFlags.contains(.command) else { return event }
                 let point = self.convert(event.locationInWindow, from: nil)
                 guard self.bounds.contains(point), abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
                 // Swiping up (content moving up) shows older lines.
