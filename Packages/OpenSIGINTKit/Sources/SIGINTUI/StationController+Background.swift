@@ -111,8 +111,8 @@ extension StationController {
     /// dBFS to dBm offset from the receiver's amplitude calibration, when it
     /// has one and the gain is fixed.
     public var levelCalibrationOffset: Double? {
-        guard let receiver, let centre = displayHistory.newest?.centerFrequency else { return nil }
-        return BackgroundSurvey.calibrationOffset(receiver: receiver.profile, settings: displayedSettings, at: centre)
+        guard let receiver, let center = displayHistory.newest?.centerFrequency else { return nil }
+        return BackgroundSurvey.calibrationOffset(receiver: receiver.profile, settings: displayedSettings, at: center)
     }
 
     /// A survey from statistics (and amplitude statistics of a band, if

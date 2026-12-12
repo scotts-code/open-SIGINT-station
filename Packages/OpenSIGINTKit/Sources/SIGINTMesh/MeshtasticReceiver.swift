@@ -8,8 +8,8 @@ import SIGINTLoRa
 public struct MeshtasticObservation: Sendable {
     /// Seconds from the start of the stream to the packet's sync word.
     public var time: Double
-    /// Measured centre frequency in hertz: the channel plus the
-    /// transmitter's error (absolute when the stream's centre is known).
+    /// Measured center frequency in hertz: the channel plus the
+    /// transmitter's error (absolute when the stream's center is known).
     public var frequencyHz: Double
     public var preset: MeshtasticPreset
     /// The LoRa layer: timing, power, SNR, frequency error, raw frame.

@@ -1,7 +1,7 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// The dB range mapped onto the colour map and the spectrum's vertical axis.
+/// The dB range mapped onto the color map and the spectrum's vertical axis.
 public struct DisplayScale: Equatable, Sendable, Codable {
     public var floorDB: Float
     public var ceilingDB: Float

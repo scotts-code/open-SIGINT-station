@@ -7,7 +7,7 @@ import Foundation
 import XCTest
 
 final class SpectrumAnalyzerTests: XCTestCase {
-    /// A complex tone of amplitude `amplitude` at `bin` bins from the centre.
+    /// A complex tone of amplitude `amplitude` at `bin` bins from the center.
     private func tone(bin: Int, size: Int, amplitude: Float = 1, frames: Int = 1) -> [Float] {
         (0 ..< size * frames).flatMap { i -> [Float] in
             let phase = 2 * Double.pi * Double(bin) * Double(i) / Double(size)

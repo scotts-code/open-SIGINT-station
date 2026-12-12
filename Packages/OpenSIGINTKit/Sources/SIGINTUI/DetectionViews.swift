@@ -68,20 +68,17 @@ struct DetectionSettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle("Broadband impulses", isOn: $controller.historySettings.detectImpulses)
                         .help("The whole noise floor jumps for a moment: lightning, an electric fence, a switch or motor nearby.")
-                    ThresholdRow(title: "Rise above baseline", unit: "dB", value: impulseThreshold, range: 1 ... 20, step: 0.5,
-                                 help: "Lower catches smaller impulses but marks more noise; higher marks only strong ones.")
+                    NumberSlider(title: "Rise above baseline", value: impulseThreshold, range: 1 ... 20, step: 0.5, unit: "dB", decimals: 1, help: "Lower catches smaller impulses but marks more noise; higher marks only strong ones.")
                         .disabled(!controller.historySettings.detectImpulses)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle("New carriers", isOn: $controller.historySettings.detectCarriers)
                         .help("A signal appears where the band had been quiet. Signals present from the start are not marked.")
-                    ThresholdRow(title: "Above background", unit: "dB", value: carrierThreshold, range: 3 ... 40, step: 1,
-                                 help: "Lower catches weak signals but marks fading; higher marks only clear ones.")
-                    ThresholdRow(title: "Lasting at least", unit: "s", value: $controller.historySettings.carrierSeconds,
-                                 range: 0.2 ... 10, step: 0.1,
+                    NumberSlider(title: "Above background", value: carrierThreshold, range: 3 ... 40, step: 1, unit: "dB", decimals: 0, help: "Lower catches weak signals but marks fading; higher marks only clear ones.")
+                    NumberSlider(title: "Lasting at least", value: $controller.historySettings.carrierSeconds,
+                                 range: 0.2 ... 10, step: 0.1, unit: "s", decimals: 1,
                                  help: "Shorter catches brief bursts; longer ignores them and marks only steady signals.")
-                    ThresholdRow(title: "At least", unit: "kHz", value: carrierWidthKHz, range: 0 ... 100, step: 0.5,
-                                 help: "Ignores carriers narrower than this, for example narrow birdies. 0 marks any width.")
+                    NumberSlider(title: "Narrowest", value: carrierWidthKHz, range: 0 ... 100, step: 0.5, unit: "kHz", decimals: 1, help: "Ignores carriers narrower than this, for example narrow birdies. 0 marks any width.")
                 }
                 .disabled(!controller.historySettings.detectCarriers)
                 Text("Sweeps are not detected automatically yet: Shift-drag a box over one and use Track Sweep.")
@@ -113,32 +110,4 @@ struct DetectionSettingsView: View {
     }
 }
 
-/// A slider with an editable number beside it.
-private struct ThresholdRow: View {
-    let title: String
-    let unit: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let step: Double
-    let help: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(title).font(.caption).frame(width: 110, alignment: .leading)
-            Slider(value: $value, in: range, step: step)
-            TextField(title, value: clamped, format: .number.precision(.fractionLength(0 ... 1)))
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 52)
-                .multilineTextAlignment(.trailing)
-                .labelsHidden()
-            Text(unit).font(.caption).foregroundStyle(.secondary).frame(width: 26, alignment: .leading)
-        }
-        .help(help)
-    }
-
-    private var clamped: Binding<Double> {
-        let range = range
-        return Binding(get: { value }, set: { value = min(max($0, range.lowerBound), range.upperBound) })
-    }
-}
 #endif

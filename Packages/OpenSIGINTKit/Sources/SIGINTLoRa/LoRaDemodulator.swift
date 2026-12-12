@@ -8,7 +8,7 @@ import SIGINTProfiles
 public struct LoRaReceiverSettings: Sendable, Equatable {
     public var spreadingFactor: Int
     public var bandwidthHz: Double
-    /// Channel centre relative to the centre of the IQ stream.
+    /// Channel center relative to the center of the IQ stream.
     public var channelOffsetHz: Double
     /// Accept only this sync word; nil accepts any.
     public var syncWord: UInt8?
@@ -52,10 +52,10 @@ public struct LoRaPacket: Sendable {
     /// Preamble upchirps counted (the first may be missed at low SNR).
     public var preambleSymbolsSeen: Int
     public var syncWord: UInt8
-    /// Measured centre of the packet relative to the IQ centre, in hertz:
+    /// Measured center of the packet relative to the IQ center, in hertz:
     /// the channel offset plus the transmitter's frequency error.
     public var centerOffsetHz: Double
-    /// Frequency error against the expected channel centre, in hertz.
+    /// Frequency error against the expected channel center, in hertz.
     public var frequencyErrorHz: Double
     /// Statistical uncertainty of the frequency measurement. Add the
     /// receiver's own tuning uncertainty (`AccuracyModel`) for an absolute
@@ -199,7 +199,7 @@ public final class LoRaDemodulator {
     }
 
     /// Wraps x into [-N/2, N/2).
-    func centred(_ x: Double) -> Double {
+    func centered(_ x: Double) -> Double {
         let nn = Double(n)
         var v = x.truncatingRemainder(dividingBy: nn)
         if v >= nn / 2 { v -= nn }
@@ -207,9 +207,9 @@ public final class LoRaDemodulator {
         return v
     }
 
-    // MARK: - Synchronisation and decoding
+    // MARK: - Synchronization and decoding
 
-    /// Synchronises on a preamble run and decodes the packet that follows.
+    /// Synchronizes on a preamble run and decodes the packet that follows.
     func acquire(run: Range<Int>, y: [Float], input: [Float]) -> LoRaPacket? {
         let nn = Double(n)
         let d = Double(channelizer.factor)
@@ -228,8 +228,8 @@ public final class LoRaDemodulator {
         guard let down = best else { return nil }
 
         // Frequency error c and timing tau, both in bins (chips).
-        var cfo = centred((upBin + down.peak.refinedBin) / 2)
-        if abs(cfo) > nn / 4 { cfo = centred(cfo + nn / 2) }
+        var cfo = centered((upBin + down.peak.refinedBin) / 2)
+        if abs(cfo) > nn / 4 { cfo = centered(cfo + nn / 2) }
         var tau = (upBin - cfo).truncatingRemainder(dividingBy: nn)
         if tau < 0 { tau += nn }
 
@@ -263,8 +263,8 @@ public final class LoRaDemodulator {
             let aligned = channelizer.channelize(input, start: start, count: 4 * n, offsetHz: settings.channelOffsetHz + cfo * settings.bandwidthHz / nn)
             guard let s1 = dechirper.peak(aligned, start: 0), let s2 = dechirper.peak(aligned, start: n),
                   let d1 = dechirper.peak(aligned, start: 2 * n, down: true), let d2 = dechirper.peak(aligned, start: 3 * n, down: true) else { break }
-            let up = (centred(s1.refinedBin - Double(s1.bin)) + centred(s2.refinedBin - Double(s2.bin))) / 2
-            let dn = (centred(d1.refinedBin) + centred(d2.refinedBin)) / 2
+            let up = (centered(s1.refinedBin - Double(s1.bin)) + centered(s2.refinedBin - Double(s2.bin))) / 2
+            let dn = (centered(d1.refinedBin) + centered(d2.refinedBin)) / 2
             cfo += (up + dn) / 2
             downStart -= (up - dn) / 2
         }
@@ -282,7 +282,7 @@ public final class LoRaDemodulator {
         if let wanted = settings.syncWord, wanted != syncWord { return nil }
 
         // Signal and noise from the aligned sync and header windows, where
-        // each symbol is a tone centred on its bin. With window energy
+        // each symbol is a tone centered on its bin. With window energy
         // E = sum |X|^2 and peak P, noise per bin is (E - P) / (N - 1), the
         // signal's share of the peak is P minus one bin of noise, and the
         // window gain is N^2 for a tone and N for noise.

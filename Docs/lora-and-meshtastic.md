@@ -36,7 +36,7 @@ at SF11). This is why LoRa decodes below the noise floor.
 Before decoding, the station measures what kind of chirp it sees, without
 assuming a preset. For each candidate pair (SF, B) it channelizes to B,
 dechirps with that chirp and asks how much of each window's power falls in
-one peak and its two neighbours. The preamble's repeated upchirps give a
+one peak and its two neighbors. The preamble's repeated upchirps give a
 near-perfect score only for the right pair:
 
 - a wrong SF leaves a residual chirp smeared over many bins;
@@ -45,7 +45,7 @@ near-perfect score only for the right pair:
 
 The symbol time and chirp rate then follow from SF and B.
 
-## 4. Synchronisation
+## 4. Synchronization
 
 A packet is a preamble of identical base upchirps (8 for LoRaWAN, 16 for
 Meshtastic), two sync-word upchirps, 2.25 downchirps, then the payload.
@@ -67,7 +67,7 @@ symbol window lines up with a symbol. The sync word's two nibbles are sent
 as symbol values 8 x nibble (Meshtastic uses 0x2B).
 
 The frequency error is a measurement too: the station reports the packet's
-centre frequency with its Cramér-Rao uncertainty, ready to combine with the
+center frequency with its Cramér-Rao uncertainty, ready to combine with the
 receiver's tuning uncertainty.
 
 ## 5. From symbols to bytes
@@ -93,7 +93,7 @@ Semtech does not publish the coding, but it has been reverse engineered
 
 The first block (the header) always uses rate 4/8 and only SF - 2 bits per
 symbol, which makes it the most robust part of the packet. With low data
-rate optimisation (symbols of 16 ms or more) every block uses SF - 2 bits.
+rate optimization (symbols of 16 ms or more) every block uses SF - 2 bits.
 
 The tests check this chain against vectors computed independently from
 gr-lora_sdr's published transmit chain, which is validated against real

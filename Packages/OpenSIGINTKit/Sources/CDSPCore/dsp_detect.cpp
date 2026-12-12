@@ -47,9 +47,9 @@ double sinc(double x) {
 
 /// Frequency of x[first ... last] (inclusive) from the lag-one autocorrelation.
 /// `noise_r1` is the noise's own lag-one autocorrelation per sample,
-/// subtracted for each product: in a channel, noise is centred on the
-/// channel, and left in it pulls the estimate of an off-centre signal
-/// towards the channel centre by about (N / S) times the offset.
+/// subtracted for each product: in a channel, noise is centered on the
+/// channel, and left in it pulls the estimate of an off-center signal
+/// towards the channel center by about (N / S) times the offset.
 double lag_one_frequency(const float *iq, int64_t first, int64_t last, double fs, cd noise_r1 = cd(0, 0)) {
     cd r(0, 0);
     for (int64_t n = first; n < last; ++n) {
@@ -151,15 +151,15 @@ extern "C" int dsp_channelize(const float *iq, size_t count, double fs, double o
         mixed[n] = cd(iq[2 * n], iq[2 * n + 1]) * cd(std::cos(phase), std::sin(phase));
     }
 
-    // y[k] = sum_j h[j] x[k d + mid - j]: centring the filter on sample k d
+    // y[k] = sum_j h[j] x[k d + mid - j]: centering the filter on sample k d
     // removes its group delay. Samples outside the buffer count as zero.
     const int64_t n_in = static_cast<int64_t>(count);
     for (size_t k = 0; k < n_out; ++k) {
-        const int64_t centre = static_cast<int64_t>(k) * d;
+        const int64_t center = static_cast<int64_t>(k) * d;
         cd acc(0, 0);
-        const int64_t j_lo = std::max<int64_t>(0, centre + mid - (n_in - 1));
-        const int64_t j_hi = std::min<int64_t>(taps - 1, centre + mid);
-        for (int64_t j = j_lo; j <= j_hi; ++j) acc += h[static_cast<size_t>(j)] * mixed[static_cast<size_t>(centre + mid - j)];
+        const int64_t j_lo = std::max<int64_t>(0, center + mid - (n_in - 1));
+        const int64_t j_hi = std::min<int64_t>(taps - 1, center + mid);
+        for (int64_t j = j_lo; j <= j_hi; ++j) acc += h[static_cast<size_t>(j)] * mixed[static_cast<size_t>(center + mid - j)];
         out[2 * k] = static_cast<float>(acc.real());
         out[2 * k + 1] = static_cast<float>(acc.imag());
     }
@@ -234,19 +234,19 @@ extern "C" int dsp_detect_emissions(const float *power, int frames, int bins, co
             for (int f = 0; f < frames; ++f) column[static_cast<size_t>(f)] = power[static_cast<size_t>(f) * bins + k];
             stage1[static_cast<size_t>(k)] = quantile(column, 0.5) / kLn2;
         }
-        // Stage 2: median over neighbouring bins, guard excluded, capped at
+        // Stage 2: median over neighboring bins, guard excluded, capped at
         // 6 dB above the band's 25th percentile so that a persistent signal
         // wider than the window cannot hide itself.
         const double global = quantile(stage1, 0.25);
         std::vector<double> noise(static_cast<size_t>(bins));
-        std::vector<double> neighbours;
-        neighbours.reserve(static_cast<size_t>(2 * window));
+        std::vector<double> neighbors;
+        neighbors.reserve(static_cast<size_t>(2 * window));
         for (int k = 0; k < bins; ++k) {
-            neighbours.clear();
+            neighbors.clear();
             for (int j = std::max(0, k - window); j <= std::min(bins - 1, k + window); ++j) {
-                if (std::abs(j - k) > guard) neighbours.push_back(stage1[static_cast<size_t>(j)]);
+                if (std::abs(j - k) > guard) neighbors.push_back(stage1[static_cast<size_t>(j)]);
             }
-            double n = neighbours.empty() ? stage1[static_cast<size_t>(k)] : quantile(neighbours, 0.5);
+            double n = neighbors.empty() ? stage1[static_cast<size_t>(k)] : quantile(neighbors, 0.5);
             n = std::min(n, 4.0 * global);
             noise[static_cast<size_t>(k)] = std::max(n, 1e-30);
             if (noise_out) noise_out[k] = static_cast<float>(noise[static_cast<size_t>(k)]);
@@ -416,7 +416,7 @@ extern "C" int dsp_extract_pulses(const float *iq, size_t count, const dsp_pulse
         noise = std::max(noise, 1e-30);
         if (noise_used) *noise_used = noise;
 
-        // Optional centred moving average.
+        // Optional centered moving average.
         const int len = std::max(1, params->smoothing) | 1;
         std::vector<double> pw(count);
         if (len == 1) {
@@ -488,7 +488,7 @@ extern "C" int dsp_extract_pulses(const float *iq, size_t count, const dsp_pulse
                 merged.push_back(r);
         }
         // Noise lag-one autocorrelation from samples outside every region
-        // (and their neighbours), for the frequency estimates.
+        // (and their neighbors), for the frequency estimates.
         cd noise_r1(0, 0);
         {
             std::vector<uint8_t> busy(static_cast<size_t>(n), 0);

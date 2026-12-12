@@ -54,7 +54,7 @@ struct IQFixture {
 
     /// A pulse whose leading 50% point is at `toa` and trailing 50% point at
     /// `toa + width`, with raised-cosine edges whose 10-90% time is `rise`,
-    /// optionally chirped (Hz/s, centred on the pulse).
+    /// optionally chirped (Hz/s, centered on the pulse).
     mutating func addPulse(toa: Double, width: Double, frequency: Double, powerDBFS: Double, rise: Double,
                            chirp: Double = 0, phase: Double = 0) {
         let a = pow(10, powerDBFS / 20)

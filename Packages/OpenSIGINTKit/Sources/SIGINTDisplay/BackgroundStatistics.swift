@@ -14,7 +14,7 @@ public struct BackgroundStatistics: Sendable, Equatable {
     /// Percentiles reported by default: 5, 10, 50, 90 and 95 %.
     public static let defaultPercentiles: [Double] = [0.05, 0.10, 0.50, 0.90, 0.95]
 
-    /// Centre frequency of each output column, hertz.
+    /// Center frequency of each output column, hertz.
     public var frequencies: [Double]
     /// The percentiles, as fractions (0.5 is the median).
     public var percentiles: [Double]

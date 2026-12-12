@@ -50,10 +50,10 @@ public struct HistoryLine: Sendable, Equatable {
         self.ceilingDB = ceilingDB
     }
 
-    /// The captured span, hertz (relative to the centre when that is unknown).
+    /// The captured span, hertz (relative to the center when that is unknown).
     public var span: ClosedRange<Double> {
-        let centre = centerFrequency ?? 0
-        return (centre - sampleRate / 2) ... (centre + sampleRate / 2)
+        let center = centerFrequency ?? 0
+        return (center - sampleRate / 2) ... (center + sampleRate / 2)
     }
 
     /// Level in dBFS at `frequency`, or nil outside the line's span.

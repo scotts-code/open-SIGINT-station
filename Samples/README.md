@@ -12,7 +12,7 @@ samples are git-ignored like all IQ files, so add one deliberately with
 python3 Tools/make_test_signal.py --out Samples/synthetic_scene --seconds 2
 ```
 
-This writes a 1 MS/s scene centred on 10 MHz with a tone, a linear FM sweep,
+This writes a 1 MS/s scene centered on 10 MHz with a tone, a linear FM sweep,
 a pulsed carrier and noise. The exact parameters of each signal are in the
 recording's annotations, so it doubles as a measurement test.
 

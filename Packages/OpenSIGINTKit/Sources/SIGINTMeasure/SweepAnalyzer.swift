@@ -55,7 +55,7 @@ public struct SweepAnalysis: Sendable, Codable, Equatable {
 public struct SweepAnalyzer: Sendable {
     /// Ridges with fewer points than this are ignored.
     public var minimumPoints = 4
-    /// A step between neighbouring ridge points larger than this many
+    /// A step between neighboring ridge points larger than this many
     /// frequency bins starts a new piece (a fly-back, or another signal).
     public var jumpBins = 4.0
     /// Points dropped from each end of a sweep before fitting its rate:
@@ -65,7 +65,7 @@ public struct SweepAnalyzer: Sendable {
 
     public init() {}
 
-    /// `band` is the analysed frequency range; `observation` the analysed
+    /// `band` is the analyzed frequency range; `observation` the analyzed
     /// time. A sweep that reaches either edge is cut, so its extent is a bound.
     public func analyze(ridges: [[RidgePoint]], band: ClosedRange<Double>, observation: ClosedRange<Double>,
                         frequencyResolution: Double, timeResolution: Double,

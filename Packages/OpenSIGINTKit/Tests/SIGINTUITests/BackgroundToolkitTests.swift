@@ -70,7 +70,7 @@ final class BackgroundToolkitTests: XCTestCase {
         }
         try await wait { retune() != nil }
         let change = try XCTUnwrap(retune())
-        // Older lines are kept, with their own centre frequency.
+        // Older lines are kept, with their own center frequency.
         XCTAssertGreaterThanOrEqual(controller.displayHistory.count, before)
         XCTAssertEqual(controller.displayHistory.line(number: change - 1)?.centerFrequency, 10e6)
     }

@@ -1,14 +1,14 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// Colour maps for the waterfall: each turns a level between the display
-/// floor (0) and ceiling (1) into a colour.
+/// Color maps for the waterfall: each turns a level between the display
+/// floor (0) and ceiling (1) into a color.
 ///
-/// Every map is defined by a few colour stops and linear interpolation in
+/// Every map is defined by a few color stops and linear interpolation in
 /// sRGB, written for this project. "Perceptual" follows the look of
 /// viridis (van der Walt and Smith, matplotlib, 2015, CC0): dark blue to
 /// yellow with lightness rising steadily, so equal steps in dB look equal
-/// and it reads in greyscale and for most colour-blind viewers.
+/// and it reads in greyscale and for most color-blind viewers.
 public enum ColorMap: String, CaseIterable, Identifiable, Sendable, Codable {
     /// Black, blue, cyan, yellow, red, white: the traditional SDR waterfall.
     case classic
@@ -28,7 +28,7 @@ public enum ColorMap: String, CaseIterable, Identifiable, Sendable, Codable {
         }
     }
 
-    /// An sRGB colour, components 0 to 1.
+    /// An sRGB color, components 0 to 1.
     public struct Color: Equatable, Sendable {
         public var red: Double
         public var green: Double
@@ -44,7 +44,7 @@ public enum ColorMap: String, CaseIterable, Identifiable, Sendable, Codable {
         public var luminance: Double { 0.2126 * red + 0.7152 * green + 0.0722 * blue }
     }
 
-    /// Positions (0 to 1, increasing) and colours.
+    /// Positions (0 to 1, increasing) and colors.
     public var stops: [(position: Double, color: Color)] {
         switch self {
         case .classic:
@@ -69,7 +69,7 @@ public enum ColorMap: String, CaseIterable, Identifiable, Sendable, Codable {
         }
     }
 
-    /// The colour at `level` (clamped to 0 to 1).
+    /// The color at `level` (clamped to 0 to 1).
     public func color(at level: Double) -> Color {
         let stops = self.stops
         let t = min(max(level, 0), 1)

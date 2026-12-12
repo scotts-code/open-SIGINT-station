@@ -35,7 +35,7 @@ public struct SpectrumEvent: Identifiable, Sendable, Equatable {
     public var firstSample: Int
     public var lastSample: Int
     public var sampleRate: Double
-    /// Frequencies covered, hertz (absolute when the centre is known).
+    /// Frequencies covered, hertz (absolute when the center is known).
     public var frequency: ClosedRange<Double>
     /// Highest rise above the background, dB.
     public var peakExcessDB: Float
@@ -141,13 +141,13 @@ public struct SpectrumEventDetector: Sendable {
         let edge = Int(Double(width) * edgeShare)
         let usable = edge ..< max(width - edge, edge + 1)
         let binEdge = Int(Double(powerDB.count) * edgeShare)
-        let centre = centerFrequency ?? 0
+        let center = centerFrequency ?? 0
         let median = detectImpulses
-            ? Self.zoneMedian(powerDB, zones: zones, centre: centre, sampleRate: sampleRate)
+            ? Self.zoneMedian(powerDB, zones: zones, center: center, sampleRate: sampleRate)
                 ?? Self.median(powerDB, from: binEdge, to: powerDB.count - binEdge)
             : 0
         let perColumn = sampleRate / Double(width)
-        func frequency(ofColumn c: Int) -> Double { centre - sampleRate / 2 + (Double(c) + 0.5) * perColumn }
+        func frequency(ofColumn c: Int) -> Double { center - sampleRate / 2 + (Double(c) + 0.5) * perColumn }
         // The event may have begun anywhere since the previous line.
         let samplesBetweenLines = max(Int(sampleRate / max(linesPerSecond, 0.1)), samplesPerLine)
         let firstSample = sampleIndex - samplesBetweenLines
@@ -348,9 +348,9 @@ public struct SpectrumEventDetector: Sendable {
     /// 64k-point spectrum stays cheap 30 times a second.
     /// Median of the bins inside the zones (sampled to about 4,096), or nil
     /// when no zone falls in the band.
-    static func zoneMedian(_ values: [Float], zones: [ClosedRange<Double>], centre: Double, sampleRate: Double) -> Float? {
+    static func zoneMedian(_ values: [Float], zones: [ClosedRange<Double>], center: Double, sampleRate: Double) -> Float? {
         guard !zones.isEmpty, !values.isEmpty, sampleRate > 0 else { return nil }
-        let low = centre - sampleRate / 2
+        let low = center - sampleRate / 2
         let perBin = sampleRate / Double(values.count)
         var sample: [Float] = []
         for zone in zones {

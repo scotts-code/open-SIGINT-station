@@ -94,7 +94,7 @@ public struct WSPRDecoder: SignalDecoder {
     func decodeSlice(_ iq: [Float], centerHz: Double, lowHz: Double, highHz: Double) -> [DecodedMessage] {
         var s = spectrogram(iq)
         guard s.count > 2 * WSPRCodec.symbolCount / 2 else { return [] }
-        // Normalise each frame by its median bin (noise), so powers are in
+        // Normalize each frame by its median bin (noise), so powers are in
         // units of the noise per bin.
         var noise: [Float] = []
         let keepLo = Int(Double(Self.fftSize) * 0.15), keepHi = Int(Double(Self.fftSize) * 0.85)
@@ -149,7 +149,7 @@ public struct WSPRDecoder: SignalDecoder {
                 let sy = Int(WSPRCodec.sync[i])
                 let a = Double(row[c.bin + sy * Self.binsPerTone])
                 let b = Double(row[c.bin + (sy + 2) * Self.binsPerTone])
-                // Non-coherent FSK, noise-normalised powers: log I0(2 sqrt(P))
+                // Non-coherent FSK, noise-normalized powers: log I0(2 sqrt(P))
                 // is about 2 sqrt(P) for strong tones; use the difference of
                 // square roots, which behaves at both ends.
                 channelLLR[i] = 2 * (a.squareRoot() - b.squareRoot())

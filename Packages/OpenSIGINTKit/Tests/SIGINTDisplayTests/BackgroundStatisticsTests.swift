@@ -71,8 +71,8 @@ final class BackgroundStatisticsTests: XCTestCase {
     func testImpulsesUseZonesWhenSet() {
         var levels = [Float](repeating: -100, count: 1_000)
         for c in 100 ..< 700 { levels[c] = -50 }  // strong signals over most of the band
-        XCTAssertEqual(SpectrumEventDetector.zoneMedian(levels, zones: [], centre: 10e6, sampleRate: 2e6), nil)
+        XCTAssertEqual(SpectrumEventDetector.zoneMedian(levels, zones: [], center: 10e6, sampleRate: 2e6), nil)
         let zone = 10e6 + 0.5e6 ... 10e6 + 0.8e6  // columns 750...900: quiet
-        XCTAssertEqual(SpectrumEventDetector.zoneMedian(levels, zones: [zone], centre: 10e6, sampleRate: 2e6), -100)
+        XCTAssertEqual(SpectrumEventDetector.zoneMedian(levels, zones: [zone], center: 10e6, sampleRate: 2e6), -100)
     }
 }

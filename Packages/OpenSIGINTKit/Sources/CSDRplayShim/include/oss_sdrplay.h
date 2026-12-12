@@ -93,6 +93,12 @@ int oss_sdrplay_compiled_with_api(void);
 /// nonzero with a message in `error`.
 int oss_sdrplay_load(const char *const *paths, int path_count, char *error, int error_length);
 
+/// Closes and reopens the API's connection to the SDRplay service, which can
+/// break when the Mac sleeps (the API then logs heartbeat errors and no
+/// receiver starts). Call only with no receiver streaming. Returns 0 on
+/// success, or nonzero with a message in `error`.
+int oss_sdrplay_reset(char *error, int error_length);
+
 /// API version reported by the loaded library, or 0.
 float oss_sdrplay_api_version(void);
 

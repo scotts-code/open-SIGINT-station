@@ -103,7 +103,10 @@ public final class StationController {
             var old = oldValue, new = waterfall
             old.scale = .default
             new.scale = .default
-            if old != new || !waterfall.autoScale { scheduleSave() }
+            if old != new || (!waterfall.autoScale && waterfall.scale != oldValue.scale) {
+                if !restoring { noteChange("Display: \(Self.describe(waterfall))") }
+                scheduleSave()
+            }
         }
     }
     public private(set) var history: WaterfallHistory
@@ -111,7 +114,10 @@ public final class StationController {
     public private(set) var spectrum: [Float] = []
     public private(set) var peakHold = PeakHold()
     public var viewport = FrequencyViewport(centerFrequency: 0, sampleRate: 1)
-    /// The capture the display is showing: centre (nil if unknown) and rate.
+    /// Earlier zoom levels, newest last, for "Zoom Back".
+    public internal(set) var zoomHistory: [ZoomStep] = []
+    @ObservationIgnored var lastZoomRecord = Date.distantPast
+    /// The capture the display is showing: center (nil if unknown) and rate.
     public private(set) var captureCenter: Double?
     public private(set) var captureRate: Double = 0
     /// Bumped whenever the history is cleared, so renderers start over.
@@ -120,7 +126,12 @@ public final class StationController {
     // MARK: Analysis band (A-01, A-02)
 
     public var analysisBand = AnalysisBand.auto {
-        didSet { scheduleSave() }
+        didSet {
+            guard analysisBand != oldValue else { return }
+            analysisBandSetAt = Date()
+            if !restoring { noteChange("Analysis band: \(Self.describe(analysisBand))") }
+            scheduleSave()
+        }
     }
 
     // MARK: Antennas (AN-01 to AN-03)
@@ -139,6 +150,125 @@ public final class StationController {
         set { historySettings.iqSeconds = newValue }
     }
 
+    // MARK: Timers and event log
+
+    public let sessionStart = Date()
+    /// When samples started flowing from the current stream.
+    public private(set) var streamStart: Date?
+    public private(set) var lastChange = Date()
+    public private(set) var analysisBandSetAt = Date()
+    /// Timers shown in the status bar; all are tracked all the time.
+    public var visibleTimers: Set<StationTimer> = StationTimer.defaultVisible {
+        didSet { scheduleSave() }
+    }
+    @ObservationIgnored public let events: EventLog
+    /// Bumped when the event log grows, so a log view refreshes.
+    public private(set) var eventCount = 0
+
+    /// Seconds for a timer at `now`, or nil when it does not apply.
+    public func elapsed(_ timer: StationTimer, at now: Date = Date()) -> Double? {
+        switch timer {
+        case .session: return now.timeIntervalSince(sessionStart)
+        case .stream: return streamStart.map { now.timeIntervalSince($0) }
+        case .sinceChange: return now.timeIntervalSince(lastChange)
+        case .recording:
+            if isRecording { return recordingSeconds }
+            if isRecordingAudio { return audioRecordingSeconds }
+            if let fileSource {
+                let rate = fileSource.recording.sampleRate
+                return rate > 0 ? fileProgress * Double(fileSource.recording.sampleCount) / rate : nil
+            }
+            return nil
+        case .bandDwell:
+            if case .manual = analysisBand.mode { return now.timeIntervalSince(analysisBandSetAt) }
+            return nil
+        }
+    }
+
+    /// Adds a line to the event log.
+    public func log(_ text: String) {
+        events.add(text)
+        eventCount += 1
+    }
+
+    static func describe(_ settings: [ReceiverSettings]) -> String {
+        settings.enumerated().map { (index: Int, s: ReceiverSettings) -> String in
+            let frequency: String = FrequencyFormatting.string(hertz: s.centerFrequencyHz)
+            let rate: String = FrequencyFormatting.sampleRate(s.sampleRate)
+            let gain: String
+            switch s.gain {
+            case .agc: gain = "AGC"
+            case .fixed(let dB): gain = String(format: "gain reduction %.0f dB", dB)
+            }
+            var parts: [String] = [frequency, s.inputName ?? "default input", rate, gain]
+            if let lna = s.driverOptions?["sdrplay.lnaState"] { parts.append(String(format: "LNA %.0f", lna)) }
+            let text: String = parts.joined(separator: ", ")
+            return settings.count > 1 ? "tuner \(index + 1) " + text : text
+        }.joined(separator: "; ")
+    }
+
+    static func describe(_ waterfall: WaterfallSettings) -> String {
+        let range: String = waterfall.autoScale
+            ? "auto range"
+            : String(format: "%.0f to %.0f dB", waterfall.scale.floorDB, waterfall.scale.ceilingDB)
+        let average: String = String(format: "%.2f", 1 - waterfall.averaging)
+        return "FFT \(waterfall.fftSize), \(waterfall.window.name), average \(average), \(range)"
+    }
+
+    static func describe(_ audio: AudioSettings) -> String {
+        guard audio.enabled else { return "off" }
+        let d = audio.demod
+        let vfo: String = FrequencyFormatting.string(hertz: d.vfoFrequency)
+        let width: String = FrequencyFormatting.string(hertz: d.bandwidth, decimals: 1)
+        let squelch: String = d.squelchDB.map { String(format: "squelch %.0f dB", $0) } ?? "squelch off"
+        return "\(d.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
+    }
+
+    static func describe(_ band: AnalysisBand) -> String {
+        switch band.mode {
+        case .auto: return "auto"
+        case .manual(let lower, let upper):
+            let low: String = FrequencyFormatting.string(hertz: lower)
+            let high: String = FrequencyFormatting.string(hertz: upper)
+            return low + " to " + high
+        }
+    }
+
+    /// Marks a user change for the "since change" timer and logs it.
+    private func noteChange(_ text: String) {
+        lastChange = Date()
+        log(text)
+    }
+
+    // MARK: Tuning aids
+
+    /// Share of the display height for the spectrum plot, above the waterfall.
+    /// Holds off idle system sleep while a receiver streams (the screen can
+    /// still lock and sleep). Off by default.
+    public var keepAwakeWhileStreaming = false {
+        didSet {
+            guard keepAwakeWhileStreaming != oldValue else { return }
+            scheduleSave()
+            updateSleepBlocker()
+            if !restoring { noteChange(keepAwakeWhileStreaming ? "Keep awake while streaming: on" : "Keep awake while streaming: off") }
+        }
+    }
+
+    public var spectrumFraction: Double = 0.3 {
+        didSet {
+            let clamped = min(max(spectrumFraction, 0.1), 0.8)
+            if clamped != spectrumFraction { spectrumFraction = clamped }
+            scheduleSave()
+        }
+    }
+
+    /// Modifier keys held over the display (drives the status-bar legend).
+    public var heldModifiers: PointerModifiers = []
+    /// Up to two measurement markers (⌥-click), oldest first.
+    public internal(set) var markers: [MeasureMarker] = []
+    /// Bands the user saved, shown in the Band menu.
+    public private(set) var userBands: [BandPreset] = []
+
     // MARK: History, events and regions
 
     /// Scrollable depth, raw IQ buffer, auto-save and the intensity trace.
@@ -154,7 +284,7 @@ public final class StationController {
     public internal(set) var historyAnchor: Int?
     public internal(set) var spectrumEvents = SpectrumEventList()
     public var selectedEventID: Int?
-    /// The box drawn on the waterfall in Analyze mode.
+    /// The box drawn on the waterfall with ⇧-drag.
     public internal(set) var selection: WaterfallRegion?
     /// The intensity trace for the lines on screen, with its periodicity.
     public internal(set) var intensityTrace: IntensityTrace?
@@ -193,6 +323,7 @@ public final class StationController {
         didSet {
             audioBox.value = audio
             updateSpeaker()
+            if !restoring && audio != oldValue { noteChange("Audio: \(Self.describe(audio))") }
             scheduleSave()
         }
     }
@@ -241,6 +372,13 @@ public final class StationController {
     @ObservationIgnored private var isRecovering = false
     @ObservationIgnored private var streamGeneration = 0
     @ObservationIgnored private var healthySince: ContinuousClock.Instant?
+    /// The receiver now open, for reopening it after a sleep or a lost device.
+    @ObservationIgnored private(set) var openDevice: ReceiverDeviceInfo?
+    /// What to reopen when the Mac wakes.
+    @ObservationIgnored private var resumeAfterWake: (device: ReceiverDeviceInfo, settings: [ReceiverSettings], channel: Int)?
+    /// No automatic recovery before this (backoff between tries).
+    @ObservationIgnored private var nextRecoveryAt = ContinuousClock.now
+    @ObservationIgnored private let sleepBlocker = SleepBlocker()
 
     /// Seconds without samples before the receiver counts as stalled.
     public nonisolated static let stallTimeout = 3.0
@@ -258,6 +396,9 @@ public final class StationController {
                 historyRows: Int = 1_024,
                 sessionURL: URL? = StationController.defaultDirectory("Session").appendingPathComponent("session.json")) {
         self.sessionURL = sessionURL
+        let stamp = EventLog.fileStamp(Date())
+        events = EventLog(fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("Logs", isDirectory: true)
+            .appendingPathComponent("events_\(stamp).log"))
         modulationReferences = ModulationReferenceStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
         backgroundSurveys = BackgroundSurveyStore(
@@ -270,6 +411,7 @@ public final class StationController {
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
+        log("Session started")
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
@@ -345,10 +487,12 @@ public final class StationController {
         do {
             let receiver = try driver.open(device, settings: starting, profile: saved)
             self.receiver = receiver
+            openDevice = device
             channelSettings = receiver.channelSettings
             sourceName = device.name
             errorMessage = nil
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
+            noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
             start(receiver)
@@ -370,6 +514,7 @@ public final class StationController {
             // a loss worth reporting.
             capture.resetDropCount()
             droppedSamples = 0
+            noteChange("Receiver: \(Self.describe(channelSettings))")
             refreshAntennas()
         } catch {
             errorMessage = error.localizedDescription
@@ -410,6 +555,7 @@ public final class StationController {
     /// need it.
     public func restartReceiver() {
         guard let receiver else { return }
+        noteChange("Receiver restarted: \(Self.describe(channelSettings))")
         stopProcessing()
         capture.resetDropCount()
         droppedSamples = 0
@@ -437,6 +583,7 @@ public final class StationController {
             fileSource = source
             sourceName = source.recording.name
             errorMessage = nil
+            noteChange("Opened recording \(source.recording.name)")
             start(source)
             source.play()
             updateSpeaker()
@@ -465,10 +612,12 @@ public final class StationController {
 
     /// Stops the source and releases the receiver.
     public func close() {
+        if let name = sourceName { log("Stopped \(name)") }
         if isRecording { stopRecording() }
         stopProcessing()
         receiver?.close()
         receiver = nil
+        openDevice = nil
         fileSource?.stop()
         fileSource = nil
         sourceName = nil
@@ -477,10 +626,12 @@ public final class StationController {
         captureRate = 0
         overloaded = false
         droppedSamples = 0
+        streamStart = nil
         stallMessage = nil
         needsManualRestart = false
         restartAttempts = 0
         streamGeneration += 1
+        updateSleepBlocker()
         capture.reset()
         if isRecordingAudio { stopAudioRecording() }
         audioSink.clearSpeakers()
@@ -559,6 +710,7 @@ public final class StationController {
         do {
             let url = try newRecordingURL()
             try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: nil)
+            log("IQ recording started: \(url.lastPathComponent)")
             isRecording = true
             lastRecording = url
         } catch {
@@ -572,6 +724,7 @@ public final class StationController {
         do {
             let url = try newRecordingURL()
             try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: seconds)
+            log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
             isRecording = true
             lastRecording = url
         } catch {
@@ -585,6 +738,7 @@ public final class StationController {
         } catch {
             errorMessage = error.localizedDescription
         }
+        if isRecording { log(String(format: "IQ recording stopped after %.1f s", recordingSeconds)) }
         isRecording = false
         recordingSeconds = 0
     }
@@ -635,6 +789,72 @@ public final class StationController {
         displayGeneration += 1
     }
 
+    // MARK: Bands and stepping
+
+    /// Clean spectrum across the displayed channel: the receiver profile's
+    /// usable bandwidth at the current sample rate.
+    public var usableWidth: Double {
+        guard let settings = displayedSettings else { return captureRate }
+        return activeProfile?.usableBandwidth(sampleRate: settings.sampleRate, modeName: settings.modeName) ?? settings.sampleRate
+    }
+
+    /// The band the displayed center frequency is in, if any.
+    public var currentBand: BandPreset? {
+        guard let center = displayedSettings?.centerFrequencyHz else { return nil }
+        return BandPlan.band(containing: center, userBands: userBands)
+    }
+
+    /// Tunes to a band; when listening, moves the VFO there too and picks the
+    /// band's usual mode.
+    public func tune(toBand band: BandPreset) {
+        let center = BandPlan.tuningCenter(for: band, usableWidth: usableWidth)
+        tune(to: center)
+        if audio.enabled {
+            if let mode = band.mode { setDemodMode(mode) }
+            setVFO(band.widthHz <= usableWidth ? band.centerHz : center)
+        }
+    }
+
+    /// Steps the receiver up (+1) or down (-1) by one usable bandwidth, so
+    /// consecutive steps tile the spectrum without gaps.
+    public func stepBand(_ direction: Int) {
+        slideTuner(by: Double(direction) * usableWidth)
+    }
+
+    /// Moves the receiver's center frequency; the VFO keeps its frequency
+    /// while it stays inside the capture, otherwise it moves along.
+    public func slideTuner(by hertz: Double) {
+        guard let center = displayedSettings?.centerFrequencyHz, hertz != 0 else { return }
+        var target = center + hertz
+        if let profile = activeProfile, let low = profile.frequencyRanges.map(\.lowerHz).min(),
+           let high = profile.frequencyRanges.map(\.upperHz).max() {
+            target = min(max(target, low), high)
+        }
+        tune(to: target)
+        let half = (displayedSettings?.sampleRate ?? 0) / 2
+        if audio.enabled && abs(audio.demod.vfoFrequency - target) >= half {
+            setVFO(audio.demod.vfoFrequency + (target - center))
+        }
+    }
+
+    /// Saves the displayed span as a band in the user's list.
+    public func saveCurrentAsBand(named name: String) {
+        guard let center = displayedSettings?.centerFrequencyHz else { return }
+        let width = usableWidth
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        var band = BandPreset(trimmed.isEmpty ? FrequencyFormatting.string(hertz: center) : trimmed, group: "Mine",
+                              lowerMHz: (center - width / 2) / 1e6, upperMHz: (center + width / 2) / 1e6)
+        band.mode = audio.enabled ? audio.demod.mode : nil
+        userBands.removeAll { $0.name == band.name }
+        userBands.append(band)
+        scheduleSave()
+    }
+
+    public func removeUserBand(_ band: BandPreset) {
+        userBands.removeAll { $0.id == band.id }
+        scheduleSave()
+    }
+
     // MARK: Session
 
     /// Saves the session half a second after the last change, so a crash
@@ -655,7 +875,9 @@ public final class StationController {
             savedSource?.channelSettings = channelSettings
             savedSource?.displayedChannel = displayedChannel
         }
-        var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio)
+        var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio,
+                                 userBands: userBands, visibleTimers: Array(visibleTimers),
+                                 spectrumFraction: spectrumFraction, keepAwake: keepAwakeWhileStreaming)
         state.history = historySettings
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -681,6 +903,10 @@ public final class StationController {
             audio = saved
         }
         savedSource = state.source
+        if let saved = state.userBands { userBands = saved }
+        if let saved = state.visibleTimers { visibleTimers = Set(saved) }
+        if let saved = state.spectrumFraction { spectrumFraction = saved }
+        if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
     }
 
     // MARK: Audio
@@ -729,6 +955,7 @@ public final class StationController {
             if !audio.enabled { setAudioEnabled(true) }
             isRecordingAudio = true
             lastAudioRecording = url
+            log("Audio recording started: \(url.lastPathComponent)")
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -740,6 +967,7 @@ public final class StationController {
         } catch {
             errorMessage = error.localizedDescription
         }
+        if isRecordingAudio { log(String(format: "Audio recording stopped after %.1f s", audioRecordingSeconds)) }
         isRecordingAudio = false
         audioRecordingSeconds = 0
     }
@@ -773,7 +1001,10 @@ public final class StationController {
         guard receiver != nil, processingTask != nil, !isRecovering else { return }
         let silent = capture.secondsSinceLastBlock()
         if silent < Self.stallTimeout {
-            if stallMessage != nil && silent < 1 { stallMessage = nil }
+            if stallMessage != nil && silent < 1 {
+                stallMessage = nil
+                log("Samples flowing again")
+            }
             // After 30 s of steady samples the restart budget is renewed.
             if restartAttempts > 0 {
                 let now = ContinuousClock.now
@@ -789,14 +1020,26 @@ public final class StationController {
             return
         }
         healthySince = nil
-        guard !needsManualRestart else { return }
+        guard !needsManualRestart, ContinuousClock.now >= nextRecoveryAt else { return }
         if restartAttempts < Self.automaticRestarts {
             restartAttempts += 1
+            // Waits of 3, 6, 12 s between tries, so a sick service is not hammered.
+            nextRecoveryAt = ContinuousClock.now + .seconds(Self.stallTimeout * Double(1 << (restartAttempts - 1)))
             stallMessage = "Receiver stalled, restarting (try \(restartAttempts) of \(Self.automaticRestarts))…"
-            recoverReceiver()
+            if restartAttempts == 1 {
+                log(String(format: "Stall: no samples for %.1f s; restarting the stream (try 1 of %d)", silent, Self.automaticRestarts))
+                recoverReceiver()
+            } else {
+                // The stream restart did not help: release the receiver, reset
+                // the driver's service connection and open it again.
+                log(String(format: "Stall: no samples for %.1f s; reopening the receiver (try %d of %d)",
+                           silent, restartAttempts, Self.automaticRestarts))
+                reopenReceiver()
+            }
         } else {
             stallMessage = "The receiver stopped sending samples."
             needsManualRestart = true
+            log("Stall: automatic restarts used up; waiting for Restart")
         }
     }
 
@@ -805,7 +1048,119 @@ public final class StationController {
         needsManualRestart = false
         restartAttempts = 0
         stallMessage = "Restarting the receiver…"
-        recoverReceiver()
+        log("Restart pressed")
+        reopenReceiver()
+    }
+
+    /// Closes the receiver off the main thread, resets its driver's
+    /// connection, and opens it again with the same settings.
+    private func reopenReceiver() {
+        guard let device = openDevice, let receiver else { return }
+        let settings = channelSettings
+        let channel = displayedChannel
+        let attempts = restartAttempts
+        isRecovering = true
+        processingTask?.cancel()
+        processingTask = nil
+        self.receiver = nil
+        let box = SourceBox(receiver)
+        let driver = drivers.first { $0.name == device.driverName }
+        let generation = streamGeneration
+        Task.detached(priority: .userInitiated) { [weak self] in
+            box.receiver.close()
+            let problem = Self.resetDriver(driver)
+            try? await Task.sleep(for: .seconds(1))
+            await self?.finishReopen(device: device, settings: settings, channel: channel,
+                                     attempts: attempts, problem: problem, generation: generation)
+        }
+    }
+
+    private nonisolated static func resetDriver(_ driver: (any ReceiverDriver)?) -> String? {
+        do {
+            try driver?.resetConnection()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func finishReopen(device: ReceiverDeviceInfo, settings: [ReceiverSettings], channel: Int,
+                              attempts: Int, problem: String?, generation: Int) {
+        isRecovering = false
+        // Stop was pressed, or another source opened, in the meantime.
+        guard generation == streamGeneration else { return }
+        if let problem { log("Driver reset failed: \(problem)") }
+        scanReceivers()
+        let devices = catalog.flatMap(\.devices)
+        let match = devices.first { $0 == device }
+            ?? devices.first { $0.driverName == device.driverName && $0.name == device.name && $0.profileID == device.profileID }
+        guard let match else {
+            log("Reopen: \(device.name) is not attached")
+            close()
+            errorMessage = "\(device.name) is not responding or not attached. Plug it back in, then choose it from the Source menu."
+            return
+        }
+        open(match, settings: settings)
+        guard receiver != nil else {
+            log("Reopen failed: \(errorMessage ?? "unknown error")")
+            return
+        }
+        restartAttempts = attempts
+        if channelSettings.indices.contains(channel) { displayedChannel = channel }
+        stallMessage = nil
+        log("Reopened \(match.name)")
+    }
+
+    // MARK: Sleep and wake
+
+    /// The Mac is about to sleep: release the receiver cleanly, since USB
+    /// devices and the SDRplay service do not survive sleep with a stream
+    /// running. It is reopened on wake.
+    public func systemWillSleep() {
+        guard let device = openDevice, receiver != nil else {
+            log("System going to sleep")
+            return
+        }
+        resumeAfterWake = (device, channelSettings, displayedChannel)
+        log("System going to sleep: releasing \(device.name)")
+        close()
+    }
+
+    /// The Mac woke: reset the driver's connection and reopen the receiver
+    /// that was streaming before the sleep.
+    public func systemDidWake() {
+        guard let resume = resumeAfterWake else {
+            log("System woke")
+            return
+        }
+        resumeAfterWake = nil
+        log("System woke: reopening \(resume.device.name)")
+        let driver = drivers.first { $0.name == resume.device.driverName }
+        isRecovering = true
+        let generation = streamGeneration
+        Task.detached(priority: .userInitiated) { [weak self] in
+            // USB devices take a moment to come back after wake.
+            try? await Task.sleep(for: .seconds(2))
+            let problem = Self.resetDriver(driver)
+            await self?.finishReopen(device: resume.device, settings: resume.settings, channel: resume.channel,
+                                     attempts: 0, problem: problem, generation: generation)
+        }
+    }
+
+    /// The screens slept or locked. Streaming carries on; just note it.
+    public func screensDidSleep() {
+        log("Screens slept or locked")
+    }
+
+    /// The screens woke: if the receiver gave up while they were off, try
+    /// again once without waiting for Restart.
+    public func screensDidWake() {
+        log("Screens woke")
+        if needsManualRestart { restartAfterStall() }
+    }
+
+    private func updateSleepBlocker() {
+        sleepBlocker.set(keepAwakeWhileStreaming && receiver != nil, reason: "open-SIGINT-station is streaming from a receiver")
     }
 
     /// Stops and restarts the receiver's stream off the main thread, since a
@@ -849,6 +1204,8 @@ public final class StationController {
         settingsBox.value = waterfall
         audioBox.value = audio
         capture.markAlive()
+        streamStart = Date()
+        updateSleepBlocker()
         statusTask?.cancel()
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -932,8 +1289,9 @@ public final class StationController {
             captureRate = row.sampleRate
             if first {
                 viewport = FrequencyViewport(centerFrequency: row.centerFrequency ?? 0, sampleRate: row.sampleRate)
+                zoomHistory = []
             } else {
-                viewport.setCapture(centerFrequency: row.centerFrequency ?? 0, sampleRate: row.sampleRate)
+                followRetune(centerFrequency: row.centerFrequency ?? 0, sampleRate: row.sampleRate)
             }
             resetDisplay()
         }
@@ -942,7 +1300,7 @@ public final class StationController {
         spectrum = row.powerDB
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
         if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
-            // Slow (about 1.5 s at 30 lines/s), so the colours do not pump.
+            // Slow (about 1.5 s at 30 lines/s), so the colors do not pump.
             let eased = waterfall.scale.easing(towards: fitted, fraction: 0.02)
             // Skip tiny changes so the view does not redraw for nothing.
             if abs(eased.floorDB - waterfall.scale.floorDB) > 0.05 || abs(eased.ceilingDB - waterfall.scale.ceilingDB) > 0.05 {
@@ -953,6 +1311,7 @@ public final class StationController {
 
     private func streamEnded() {
         if let receiver, case .failed(let message) = receiver.state {
+            log("Receiver failed: \(message)")
             errorMessage = message
         }
     }
@@ -1170,7 +1529,39 @@ struct SessionState: Codable {
     var waterfall: WaterfallSettings?
     var analysisBand: AnalysisBand?
     var audio: AudioSettings?
+    var userBands: [BandPreset]?
+    var visibleTimers: [StationTimer]?
+    var spectrumFraction: Double?
+    var keepAwake: Bool?
     var history: HistorySettings?
+
+    init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
+         userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
+         keepAwake: Bool? = nil) {
+        self.source = source
+        self.waterfall = waterfall
+        self.analysisBand = analysisBand
+        self.audio = audio
+        self.userBands = userBands
+        self.visibleTimers = visibleTimers
+        self.spectrumFraction = spectrumFraction
+        self.keepAwake = keepAwake
+    }
+
+    /// Each part is read on its own, so a part an older or newer version
+    /// wrote differently is skipped instead of losing the whole session.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        source = try? c.decodeIfPresent(Source.self, forKey: .source)
+        waterfall = try? c.decodeIfPresent(WaterfallSettings.self, forKey: .waterfall)
+        analysisBand = try? c.decodeIfPresent(AnalysisBand.self, forKey: .analysisBand)
+        audio = try? c.decodeIfPresent(AudioSettings.self, forKey: .audio)
+        userBands = try? c.decodeIfPresent([BandPreset].self, forKey: .userBands)
+        visibleTimers = try? c.decodeIfPresent([StationTimer].self, forKey: .visibleTimers)
+        spectrumFraction = try? c.decodeIfPresent(Double.self, forKey: .spectrumFraction)
+        keepAwake = try? c.decodeIfPresent(Bool.self, forKey: .keepAwake)
+        history = try? c.decodeIfPresent(HistorySettings.self, forKey: .history)
+    }
 }
 
 /// Carries the receiver to the restart task.

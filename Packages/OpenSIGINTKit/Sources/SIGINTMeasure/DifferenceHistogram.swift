@@ -33,8 +33,8 @@ public struct DifferenceHistogram: Sendable, Equatable {
 
     public var binCount: Int { counts.count }
 
-    /// Centre of bin `index`, seconds.
-    public func centre(of index: Int) -> Double { (Double(index) + 0.5) * binWidth }
+    /// Center of bin `index`, seconds.
+    public func center(of index: Int) -> Double { (Double(index) + 0.5) * binWidth }
 
     /// Builds the histogram of levels `levels` (for example 1...1 for SDIF at
     /// level 1, 1...3 for CDIF up to level 3) of sorted TOAs, over intervals

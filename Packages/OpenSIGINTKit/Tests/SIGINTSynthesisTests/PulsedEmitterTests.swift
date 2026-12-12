@@ -32,7 +32,7 @@ final class PulsedEmitterTests: XCTestCase {
     }
 
     func testFiniteEdgesPutHalfAmplitudeAtTheTOA() throws {
-        // 10-90% rise of 4 us -> linear edge of 5 us centred on the TOA.
+        // 10-90% rise of 4 us -> linear edge of 5 us centered on the TOA.
         let scene = quietScene(duration: 0.002, emitters: [pulsed(.constant(pri: 1e-3), pw: 20e-6, rise: 4e-6, fall: 4e-6)])
         let rendered = try SynthRenderer.render(scene)
         XCTAssertEqual(magnitude(rendered.samples, 100), 0.5, accuracy: 1e-6, "50% at the TOA")

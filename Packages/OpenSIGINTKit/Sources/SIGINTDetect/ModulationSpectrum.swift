@@ -59,7 +59,7 @@ public struct ModulationSpectrum: Sendable, Equatable {
     ///     `sampleRate` divided by a whole number.
     ///   - segmentSeconds: length of each averaged segment; the resolution is
     ///     about its inverse.
-    ///   - zones: background zones as offsets from the centre, hertz. When
+    ///   - zones: background zones as offsets from the center, hertz. When
     ///     set, the median level uses only the short-FFT bins inside them.
     public init?(samples: [Float], sampleRate: Double, level: Level = .median, envelopeRate: Double = 2_000,
                  segmentSeconds: Double = 2, zones: [ClosedRange<Double>] = []) {

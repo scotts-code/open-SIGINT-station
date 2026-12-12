@@ -3,7 +3,7 @@
 //
 // The tables in this file are protocol constants of the FT8/FT4 (174,91)
 // LDPC code, taken from ft8_lib (https://github.com/kgoba/ft8_lib,
-// ft8/constants.c), Copyright (c) 2018 Karlis Goba, MIT licence (see
+// ft8/constants.c), Copyright (c) 2018 Karlis Goba, MIT license (see
 // ThirdParty/ft8_lib-LICENSE.txt next to this file). ft8_lib took them from
 // WSJT-X (ldpc_174_91_c_reordered_parity.f90 and ldpc_174_91_c_generator.f90).
 // Only the numbers are reused; the code around them is this project's.

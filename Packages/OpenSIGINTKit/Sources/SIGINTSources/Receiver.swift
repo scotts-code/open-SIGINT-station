@@ -108,6 +108,16 @@ public protocol ReceiverDriver: Sendable {
     /// `profile` overrides the driver's reference profile, for example with
     /// the user's calibrated copy.
     func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource
+
+    /// Rebuilds the driver's connection to its hardware service after it
+    /// broke, for example across a system sleep. Call with no receiver of
+    /// this driver open. Throws a message for the user if it fails.
+    func resetConnection() throws
+}
+
+extension ReceiverDriver {
+    /// Drivers without a separate service have nothing to reset.
+    public func resetConnection() throws {}
 }
 
 /// Errors from receivers and their drivers. Descriptions are written for

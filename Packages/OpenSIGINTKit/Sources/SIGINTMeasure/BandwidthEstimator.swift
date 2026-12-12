@@ -43,7 +43,7 @@ public struct BandwidthMeasurement: Sendable, Codable, Equatable {
     /// Occupied bandwidth: 0.5% of the power lies below its lower limit and
     /// 0.5% above its upper one (ITU-R SM.328, beta = 1%).
     public var occupied99: Parameter
-    /// Power-weighted centre of the occupied band, hertz.
+    /// Power-weighted center of the occupied band, hertz.
     public var centroid: Parameter
     /// Peak signal-to-noise per bin, dB (signal power after removing the
     /// noise floor, over the noise floor).
@@ -127,7 +127,7 @@ public struct BandwidthEstimator: Sendable {
             let level = peak * pow(10, -db / 10)
             guard let lo = signal.indices.first(where: { signal[$0] >= level }),
                   let hi = signal.indices.last(where: { signal[$0] >= level }) else { return nil }
-            // Interpolate each edge with its outer neighbour.
+            // Interpolate each edge with its outer neighbor.
             let left = lo > 0 ? Double(lo) - (signal[lo] - level) / max(signal[lo] - signal[lo - 1], 1e-300) : Double(lo) - 0.5
             let right = hi < signal.count - 1 ? Double(hi) + (signal[hi] - level) / max(signal[hi] - signal[hi + 1], 1e-300) : Double(hi) + 0.5
             return (right - left) * s.binWidth

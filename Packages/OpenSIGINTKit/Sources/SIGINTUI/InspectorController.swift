@@ -20,7 +20,7 @@ public final class InspectorController: Identifiable {
 
     public let id: Int
     public private(set) var source: Source
-    /// Hertz, absolute when the capture centre is known.
+    /// Hertz, absolute when the capture center is known.
     public private(set) var band: ClosedRange<Double>
     /// A live inspector follows the analysis band as it moves.
     public var followsAnalysisBand = true
@@ -85,10 +85,10 @@ public final class InspectorController: Identifiable {
     }
 
     public var title: String {
-        let centre = (band.lowerBound + band.upperBound) / 2
+        let center = (band.lowerBound + band.upperBound) / 2
         let width = FrequencyFormatting.string(hertz: band.upperBound - band.lowerBound)
         let kind = source == .live ? (frozen ? "frozen" : "live") : "region"
-        return "Inspector \(id): \(FrequencyFormatting.string(hertz: centre, decimals: 3)), \(width) (\(kind))"
+        return "Inspector \(id): \(FrequencyFormatting.string(hertz: center, decimals: 3)), \(width) (\(kind))"
     }
 
     public var bandwidth: Double { band.upperBound - band.lowerBound }
@@ -111,9 +111,9 @@ public final class InspectorController: Identifiable {
         isWorking = true
         Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) { () -> ([[Float]], Double, Double)? in
-                let centre = slice.centerFrequency ?? 0
+                let center = slice.centerFrequency ?? 0
                 let middle = (band.lowerBound + band.upperBound) / 2
-                guard let channel = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: middle - centre,
+                guard let channel = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: middle - center,
                                             bandwidth: band.upperBound - band.lowerBound) else { return nil }
                 let first = max((keepFrom - slice.startIndex) / channel.decimation, 0)
                 let last = min((keepTo - slice.startIndex) / channel.decimation, channel.count)
@@ -248,22 +248,22 @@ public final class InspectorController: Identifiable {
         else { return nil }
         let band = self.band
         let cut = await Task.detached(priority: .userInitiated) { () -> Channel? in
-            let centre = slice.centerFrequency ?? 0
+            let center = slice.centerFrequency ?? 0
             return Channel(from: slice.samples, sampleRate: slice.sampleRate,
-                           offset: (band.lowerBound + band.upperBound) / 2 - centre, bandwidth: band.upperBound - band.lowerBound)
+                           offset: (band.lowerBound + band.upperBound) / 2 - center, bandwidth: band.upperBound - band.lowerBound)
         }.value
         guard let cut else { return nil }
         return (cut.samples, cut.sampleRate)
     }
 
     /// The station's active background zones inside this band, as offsets
-    /// from the band's centre (empty when none apply).
+    /// from the band's center (empty when none apply).
     var zoneOffsets: [ClosedRange<Double>] {
         guard let station else { return [] }
-        let centre = (band.lowerBound + band.upperBound) / 2
+        let center = (band.lowerBound + band.upperBound) / 2
         return station.activeBackgroundZones.compactMap { zone in
             let low = max(zone.lowerBound, band.lowerBound), high = min(zone.upperBound, band.upperBound)
-            return high > low ? (low - centre) ... (high - centre) : nil
+            return high > low ? (low - center) ... (high - center) : nil
         }
     }
 

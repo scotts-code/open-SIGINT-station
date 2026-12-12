@@ -11,11 +11,13 @@ import SIGINTDisplay
 /// spectrum line is reduced to one value per screen column
 /// (`WaterfallHistory.decimate`, which keeps peaks) and written into one
 /// texture row, so a frame uploads a few kilobytes however large the FFT.
-/// The fragment shader maps dB to colour through a lookup texture, so
-/// changing the colour map or the dB range costs nothing. Zooming or
+/// The fragment shader maps dB to color through a lookup texture, so
+/// changing the color map or the dB range costs nothing. Zooming or
 /// resizing rebuilds the texture from the full-resolution history.
 final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// Share of the height given to the spectrum; the overlay uses the same.
+    /// Default share of the height for the spectrum plot; the user can drag
+    /// the divider (`StationController.spectrumFraction`).
     static let spectrumFraction: CGFloat = 0.3
 
     private let controller: StationController
@@ -26,11 +28,13 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
 
     private var rowTexture: MTLTexture?
     /// The dB scale each texture row was drawn with (floor, ceiling), so in
-    /// auto range a line keeps its colours as the scale moves on.
+    /// auto range a line keeps its colors as the scale moves on.
     private var rowScales: MTLBuffer?
     private var lutTexture: MTLTexture?
     private var lutMap: ColorMap?
     private var columns = 0
+    private var pendingColumns: Int?
+    private var pendingSince = Date()
     /// Texture row that holds the newest line.
     private var newestRow = 0
     private var filledRows = 0
@@ -90,7 +94,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass)
         else { return }
 
-        let spectrumHeight = Double(size.height) * Double(Self.spectrumFraction)
+        let spectrumHeight = Double(size.height) * snapshot.spectrumFraction
         drawWaterfall(encoder, snapshot, viewport: MTLViewport(originX: 0, originY: spectrumHeight, width: Double(size.width),
                                                                 height: Double(size.height) - spectrumHeight, znear: 0, zfar: 1))
         let traceViewport = MTLViewport(originX: 0, originY: 0, width: Double(size.width), height: spectrumHeight, znear: 0, zfar: 1)
@@ -110,7 +114,23 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             lutTexture = makeLUT(snapshot.colorMap)
             lutMap = snapshot.colorMap
         }
-        let wantedColumns = min(max(width, 64), 4_096)
+        // Columns come in powers of two, so resizing the window rebuilds the
+        // texture from the history only when the width crosses one, not on
+        // every frame of a live resize. The shader stretches to fit.
+        var wantedColumns = 512
+        while wantedColumns < width && wantedColumns < 4_096 { wantedColumns *= 2 }
+        // While the window is being resized, keep stretching the old texture;
+        // rebuild once the width has settled for a moment.
+        if rowTexture != nil && wantedColumns != columns {
+            let now = Date()
+            if pendingColumns != wantedColumns {
+                pendingColumns = wantedColumns
+                pendingSince = now
+            }
+            if now.timeIntervalSince(pendingSince) < 0.3 { wantedColumns = columns }
+        } else {
+            pendingColumns = nil
+        }
         let rows = snapshot.history.capacity
         if let anchor = snapshot.anchor {
             updatePausedTexture(snapshot, anchor: anchor, columns: wantedColumns, rows: rows)
@@ -215,7 +235,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         descriptor.storageMode = .shared
         #endif
         guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        // Start below any floor so unused rows draw as the floor colour.
+        // Start below any floor so unused rows draw as the floor color.
         let empty = [Float](repeating: -300, count: columns)
         empty.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
@@ -305,6 +325,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var colorMap: ColorMap
         var generation: Int
         var autoScale: Bool
+        var spectrumFraction: Double
         var displayHistory: DisplayHistory
         var anchor: Int?
 
@@ -319,6 +340,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             colorMap = controller.waterfall.colorMap
             generation = controller.displayGeneration
             autoScale = controller.waterfall.autoScale
+            spectrumFraction = controller.spectrumFraction
             displayHistory = controller.displayHistory
             anchor = controller.historyAnchor
         }

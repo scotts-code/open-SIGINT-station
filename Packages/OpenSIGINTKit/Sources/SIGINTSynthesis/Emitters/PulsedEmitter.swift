@@ -200,7 +200,7 @@ public struct PRIDwell: Codable, Sendable, Equatable {
 /// Modulation within each pulse.
 public enum IntrapulseModulation: Codable, Sendable, Equatable {
     case none
-    /// Linear FM chirp across `bandwidthHz`, centred on the carrier;
+    /// Linear FM chirp across `bandwidthHz`, centered on the carrier;
     /// negative bandwidth chirps downwards.
     case linearFM(bandwidthHz: Double)
     /// Barker-13 binary phase code (0 or pi per chip); chip length PW / 13.
@@ -236,7 +236,7 @@ public enum IntrapulseModulation: Codable, Sendable, Equatable {
 /// Amplitude modulation of the pulse train by the radar's antenna scan, as
 /// seen by a fixed receiver.
 public enum ScanSpec: Codable, Sendable, Equatable {
-    /// A rotating antenna. The main beam is modelled as a Gaussian in time,
+    /// A rotating antenna. The main beam is modeled as a Gaussian in time,
     /// gain(dB) = -12 (dt / illuminationTime)^2, so it is 3 dB down at
     /// +/- illuminationTime / 2 (the usual parabolic-in-dB beam
     /// approximation), floored at `sidelobeLevelDB`. dt is the time from the

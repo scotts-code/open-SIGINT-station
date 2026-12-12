@@ -113,8 +113,8 @@ struct LineSettings: Equatable {
     /// A short note on what changed, for the marker on the waterfall.
     func change(to new: LineSettings) -> String {
         var parts: [String] = []
-        if centerFrequency != new.centerFrequency, let centre = new.centerFrequency {
-            parts.append("retuned to " + FrequencyFormatting.string(hertz: centre))
+        if centerFrequency != new.centerFrequency, let center = new.centerFrequency {
+            parts.append("retuned to " + FrequencyFormatting.string(hertz: center))
         }
         if sampleRate != new.sampleRate { parts.append("rate " + FrequencyFormatting.sampleRate(new.sampleRate)) }
         if bins != new.bins { parts.append("FFT \(bins) → \(new.bins)") }
@@ -503,7 +503,7 @@ extension StationController {
                 let url = try newRecordingURL(prefix: "event-\(pending.kind == .impulse ? "impulse" : "carrier")")
                 var context = regionContext(sampleRate: slice.sampleRate)
                 context.settings.sampleRate = slice.sampleRate
-                if let centre = slice.centerFrequency { context.settings.centerFrequencyHz = centre }
+                if let center = slice.centerFrequency { context.settings.centerFrequencyHz = center }
                 let recorder = try IQRecorder(baseURL: url, context: context, channel: pending.channel,
                                               startDate: Date(timeIntervalSinceReferenceDate: timeOfSample(slice.startIndex)),
                                               description: "Auto-saved around a \(pending.kind.name.lowercased())")

@@ -8,15 +8,20 @@ import SIGINTCore
 import SIGINTDisplay
 import SIGINTMeasure
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The Metal spectrum and waterfall, with a SwiftUI overlay for the axes and
 /// the analysis band.
 ///
-/// Gestures: click anywhere to move the audio VFO (when listening); drag the
-/// VFO filter's edge to change its width; drag across the waterfall to set
-/// an analysis band (A-02), drag a band edge to move it; drag the spectrum
-/// to pan; pinch (or the zoom buttons) to zoom; double-click the spectrum to
-/// retune the receiver there.
+/// Pointer commands come in sets chosen by a modifier key (`PointerSet`):
+/// plain clicks and drags navigate and listen (click moves the audio VFO,
+/// drag or sideways scroll slides the tuner, double-click on the spectrum
+/// retunes there, drag the filter's edge to change its width); ⇧ draws or
+/// adjusts the analysis band (A-02); ⌥ places measurement markers; ⌘ works
+/// the view (scroll or pinch zooms at the pointer, drag pans). Right-click
+/// opens a context menu. Everything works on a trackpad.
 public struct WaterfallView: View {
     @Bindable var controller: StationController
     @State private var hover: CGPoint?
@@ -98,6 +103,165 @@ private func configure(_ view: MTKView, coordinator: Coordinator, controller: St
     view.delegate = coordinator.renderer
 }
 
+// MARK: Scroll wheel
+
+#if os(macOS)
+/// Watches sideways scrolling over the waterfall (trackpad, or Shift with a
+/// mouse wheel) without taking clicks: it slides the receiver. Scrolls are summed
+/// and applied at most 20 times a second. Vertical scrolling with ⌘ held zooms.
+/// Also reports modifier keys (for the status-bar legend) and where a
+/// right-click lands (for the context menu).
+private struct ScrollWheelCatcher: NSViewRepresentable {
+    /// Called with the scroll distance in points; returns true if it was used.
+    let onScroll: @MainActor (CGFloat) -> Bool
+    /// Called for vertical scrolling with ⌘ held: a zoom factor (above 1 zooms
+    /// in) and the pointer's horizontal position, 0 at the left edge.
+    let onZoom: @MainActor (Double, Double) -> Void
+    /// Called when the modifier keys change while the window is active.
+    let onModifiers: @MainActor (PointerModifiers) -> Void
+    /// Called on a right-click (or Control-click) over the display, with the
+    /// point as fractions of its size, (0, 0) at the top left.
+    let onRightClick: @MainActor (CGPoint) -> Void
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ view: CatcherView, context: Context) {
+        update(view)
+    }
+
+    private func update(_ view: CatcherView) {
+        view.onScroll = onScroll
+        view.onZoom = onZoom
+        view.onModifiers = onModifiers
+        view.onRightClick = onRightClick
+    }
+
+    final class CatcherView: NSView {
+        var onScroll: (@MainActor (CGFloat) -> Bool)?
+        var onZoom: (@MainActor (Double, Double) -> Void)?
+        var onModifiers: (@MainActor (PointerModifiers) -> Void)?
+        var onRightClick: (@MainActor (CGPoint) -> Void)?
+        private var monitors: [Any] = []
+        private var pending: CGFloat = 0
+        private var scheduled = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            for monitor in monitors { NSEvent.removeMonitor(monitor) }
+            monitors = []
+            guard window != nil else { return }
+            let flags = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                MainActor.assumeIsolated { () -> NSEvent? in
+                    guard let self, event.window === self.window else { return event }
+                    var modifiers: PointerModifiers = []
+                    if event.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
+                    if event.modifierFlags.contains(.option) { modifiers.insert(.option) }
+                    if event.modifierFlags.contains(.command) { modifiers.insert(.command) }
+                    self.onModifiers?(modifiers)
+                    return event
+                }
+            }
+            let clicks = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
+                MainActor.assumeIsolated { () -> NSEvent? in
+                    guard let self, event.window === self.window else { return event }
+                    let isMenuClick = event.type == .rightMouseDown || event.modifierFlags.contains(.control)
+                    guard isMenuClick else { return event }
+                    let point = self.convert(event.locationInWindow, from: nil)
+                    guard self.bounds.contains(point), self.bounds.width > 0, self.bounds.height > 0 else { return event }
+                    let x = point.x / self.bounds.width
+                    let y = self.isFlipped ? point.y / self.bounds.height : 1 - point.y / self.bounds.height
+                    self.onRightClick?(CGPoint(x: x, y: y))
+                    return event
+                }
+            }
+            if let flags { monitors.append(flags) }
+            if let clicks { monitors.append(clicks) }
+            let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                // Local monitors run on the main thread.
+                MainActor.assumeIsolated { () -> NSEvent? in
+                    guard let self, event.window === self.window else { return event }
+                    let point = self.convert(event.locationInWindow, from: nil)
+                    guard self.bounds.contains(point) else { return event }
+                    // ⌘ with vertical scrolling zooms at the pointer.
+                    if event.modifierFlags.contains(.command), let onZoom = self.onZoom,
+                       abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
+                        let step: Double = event.hasPreciseScrollingDeltas
+                            ? Double(event.scrollingDeltaY) * 0.01
+                            : (event.scrollingDeltaY > 0 ? 0.2 : -0.2)
+                        guard step != 0 else { return nil }
+                        let fraction = Double(point.x / max(self.bounds.width, 1))
+                        onZoom(exp(step), min(max(fraction, 0), 1))
+                        return nil
+                    }
+                    // Horizontal only (a trackpad swipe, or Shift with a mouse wheel):
+                    // vertical scrolling is left for the waterfall's history.
+                    guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
+                    var delta = event.scrollingDeltaX
+                    if !event.hasPreciseScrollingDeltas { delta *= 12 }
+                    return self.add(delta) ? nil : event
+                }
+            }
+            if let scroll { monitors.append(scroll) }
+        }
+
+        private func add(_ delta: CGFloat) -> Bool {
+            // A zero scroll asks whether scrolling is wanted now (a receiver is open).
+            guard let onScroll, onScroll(0) else { return false }
+            pending += delta
+            if !scheduled {
+                scheduled = true
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard let self else { return }
+                    self.scheduled = false
+                    let amount = self.pending
+                    self.pending = 0
+                    _ = self.onScroll?(amount)
+                }
+            }
+            return true
+        }
+    }
+}
+#endif
+
+// MARK: Divider
+
+/// The draggable line between the spectrum and the waterfall. Double-click
+/// puts it back.
+private struct SplitHandle: View {
+    let controller: StationController
+    let height: CGFloat
+    @State private var start: Double?
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        if start == nil { start = controller.spectrumFraction }
+                        let base = start ?? controller.spectrumFraction
+                        controller.spectrumFraction = base + Double(value.translation.height / max(height, 1))
+                    }
+                    .onEnded { _ in start = nil }
+            )
+            .onTapGesture(count: 2) { controller.spectrumFraction = Double(WaterfallRenderer.spectrumFraction) }
+            #if os(macOS)
+            .onHover { inside in
+                if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+            }
+            #endif
+            .help("Drag to change how much height the spectrum gets. Double-click to reset.")
+    }
+}
+
 // MARK: Overlay
 
 /// Frequency and dB axes, the analysis band and the gestures.
@@ -107,55 +271,97 @@ private struct WaterfallOverlay: View {
     @State private var draggedEdge: Edge?
     @State private var panStart: FrequencyViewport?
     @State private var zoomStart: FrequencyViewport?
-    @State private var draggingFilter = false
-    /// The box being drawn in Analyze mode, in the waterfall area's points.
+    @State private var tuneDrag: (center: Double, span: Double)?
+    @State private var lastTuneSent = Date.distantPast
+    @State private var dragAction: DragAction?
+    /// Where the last right-click landed, as fractions of the display (0, 0
+    /// top left), for the context menu's commands.
+    @State private var menuPoint = CGPoint(x: 0.5, y: 0.5)
+    /// The box being drawn with ⇧ on the waterfall, in the waterfall area's points.
     @State private var boxStart: CGPoint?
     @State private var boxEnd: CGPoint?
 
     private enum Edge { case lower, upper }
     private static let space = "waterfallOverlay"
+    private enum DragAction { case filter, band, box, pan, tune, ignore }
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let split = size.height * WaterfallRenderer.spectrumFraction
+            let split = size.height * CGFloat(controller.spectrumFraction)
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
                     drawBand(context, size: canvasSize)
                     drawVFO(context, size: canvasSize)
+                    drawMarkers(context, size: canvasSize)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
                     drawBoxInProgress(context, split: split)
                 }
                 .allowsHitTesting(false)
 
-                // Spectrum area: pan and double-click to tune.
+                // Spectrum area: double-click retunes there.
                 Color.clear
                     .contentShape(Rectangle())
                     .frame(width: size.width, height: split)
-                    .gesture(panGesture(width: size.width))
+                    .gesture(dragGesture(width: size.width, height: max(split, 1), inWaterfall: false, split: 0))
                     .onTapGesture(count: 2) { location in
-                        // Centre on the clicked frequency, rounded to 1 kHz.
-                        let clicked = controller.viewport.frequency(atFraction: Double(location.x / max(size.width, 1)))
-                        controller.tune(to: (clicked / 1_000).rounded() * 1_000)
+                        guard currentModifiers().isEmpty else { return }
+                        // Center on the clicked frequency, rounded to 1 kHz.
+                        controller.tune(to: (frequency(atX: location.x, width: size.width) / 1_000).rounded() * 1_000)
                     }
                     .onTapGesture(count: 1) { location in
-                        setVFO(atX: location.x, width: size.width)
+                        click(at: location, size: size, split: split, inWaterfall: false)
                     }
 
-                // Waterfall area: set and adjust the analysis band.
+                // Waterfall area.
                 Color.clear
                     .contentShape(Rectangle())
                     .frame(width: size.width, height: max(size.height - split, 0))
                     .background(scrollCatcher(height: max(size.height - split, 1)))
                     .offset(y: split)
-                    .gesture(bandGesture(width: size.width, height: max(size.height - split, 1), split: split))
+                    .gesture(dragGesture(width: size.width, height: max(size.height - split, 1), inWaterfall: true, split: split))
                     .onTapGesture { location in
-                        setVFO(atX: location.x, width: size.width)
+                        let point = CGPoint(x: location.x, y: location.y + split)
+                        click(at: point, size: size, split: split, inWaterfall: true)
                     }
+            }
+            .contextMenu { contextMenu }
+            .overlay(alignment: .bottomLeading) {
+                if !controller.markers.isEmpty {
+                    MarkerChip(controller: controller)
+                        .padding(.leading, 8)
+                        .padding(.bottom, 6)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if controller.isZoomed {
+                    ZoomChip(controller: controller)
+                        .padding(.top, 6)
+                        .padding(.trailing, 8)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                SplitHandle(controller: controller, height: size.height)
+                    .frame(width: size.width, height: 9)
+                    .offset(y: split - 4.5)
             }
             .gesture(zoomGesture(width: size.width))
             .coordinateSpace(name: Self.space)
+            #if os(macOS)
+            .background(ScrollWheelCatcher(onScroll: { delta in
+                guard controller.receiver != nil else { return false }
+                controller.slideTuner(by: -Double(delta / max(size.width, 1)) * controller.viewport.visibleWidth)
+                return true
+            }, onZoom: { factor, fraction in
+                let anchor = controller.viewport.frequency(atFraction: fraction)
+                controller.zoom(by: factor, around: anchor)
+            }, onModifiers: { modifiers in
+                if controller.heldModifiers != modifiers { controller.heldModifiers = modifiers }
+            }, onRightClick: { point in
+                menuPoint = point
+            }))
+            #endif
         }
     }
 
@@ -165,63 +371,176 @@ private struct WaterfallOverlay: View {
         controller.viewport.frequency(atFraction: Double(x / max(width, 1)))
     }
 
-    private func bandGesture(width: CGFloat, height: CGFloat, split: CGFloat) -> some Gesture {
-        // Read in the whole overlay's space and made relative to the top of
-        // the waterfall here, so the box lands under the pointer whatever
-        // the offset of the view that takes the gesture.
+    /// The modifier keys held now.
+    private func currentModifiers() -> PointerModifiers {
+        #if os(macOS)
+        let flags = NSEvent.modifierFlags
+        var modifiers: PointerModifiers = []
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.command) { modifiers.insert(.command) }
+        return modifiers
+        #else
+        return controller.heldModifiers
+        #endif
+    }
+
+    /// A single click: plain moves the audio VFO, ⌥ places a marker.
+    private func click(at point: CGPoint, size: CGSize, split: CGFloat, inWaterfall: Bool) {
+        let here = frequency(atX: point.x, width: size.width)
+        switch PointerSet(currentModifiers()) {
+        case .navigate:
+            if controller.audio.enabled { controller.setVFO(here) }
+        case .measure:
+            if inWaterfall {
+                let fraction = Double((point.y - split) / max(size.height - split, 1))
+                controller.placeWaterfallMarker(frequency: here, fraction: fraction)
+            } else {
+                controller.placeSpectrumMarker(frequency: here)
+            }
+        case .analyze, .view:
+            break
+        }
+    }
+
+    /// One drag for the whole display; the modifier held when it starts
+    /// picks what it does. `height` is the area's height (spectrum or
+    /// waterfall); locations are in that area's points.
+    private func dragGesture(width: CGFloat, height: CGFloat, inWaterfall: Bool, split: CGFloat = 0) -> some Gesture {
+        // Read in the whole overlay's space (x is the same as the area's);
+        // box points are made relative to the top of the waterfall, so the
+        // box lands under the pointer whatever the offset of the area.
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
             .onChanged { value in
-                let startPoint = WaterfallGeometry.waterfallPoint(value.startLocation, split: split)
-                let point = WaterfallGeometry.waterfallPoint(value.location, split: split)
+                if dragAction == nil {
+                    dragAction = startDrag(at: value.startLocation.x, width: width, inWaterfall: inWaterfall)
+                }
                 let here = frequency(atX: value.location.x, width: width)
-                if dragStart == nil && draggedEdge == nil && !draggingFilter && boxStart == nil {
-                    draggingFilter = nearFilterEdge(value.startLocation.x, width: width)
-                }
-                if draggingFilter {
+                switch dragAction {
+                case .filter:
                     setFilterWidth(edgeAt: here)
-                    return
-                }
-                if boxStart != nil || (dragStart == nil && draggedEdge == nil && Self.shiftIsDown) {
-                    if boxStart == nil { boxStart = startPoint }
-                    boxEnd = point
-                    return
-                }
-                if dragStart == nil && draggedEdge == nil {
-                    let start = frequency(atX: value.startLocation.x, width: width)
-                    draggedEdge = edge(near: value.startLocation.x, width: width)
-                    if draggedEdge == nil { dragStart = start }
-                }
-                if let edge = draggedEdge, case .manual(let lower, let upper) = controller.analysisBand.mode {
-                    switch edge {
-                    case .lower: setBand(here, upper)
-                    case .upper: setBand(lower, here)
+                case .band:
+                    if let edge = draggedEdge, case .manual(let lower, let upper) = controller.analysisBand.mode {
+                        switch edge {
+                        case .lower: setBand(here, upper)
+                        case .upper: setBand(lower, here)
+                        }
+                    } else if let start = dragStart {
+                        setBand(start, here)
                     }
-                } else if let start = dragStart {
-                    setBand(start, here)
+                case .box:
+                    if boxStart == nil { boxStart = WaterfallGeometry.waterfallPoint(value.startLocation, split: split) }
+                    boxEnd = WaterfallGeometry.waterfallPoint(value.location, split: split)
+                case .pan:
+                    if panStart == nil { panStart = controller.viewport }
+                    guard var view = panStart else { return }
+                    view.pan(by: -Double(value.translation.width / max(width, 1)) * view.visibleWidth)
+                    controller.viewport = view
+                case .tune:
+                    slideTuner(translation: value.translation.width, width: width, final: false)
+                case .ignore, nil:
+                    break
                 }
             }
-            .onEnded { _ in
-                if let start = boxStart, let end = boxEnd {
+            .onEnded { value in
+                if dragAction == .tune && tuneDrag != nil {
+                    slideTuner(translation: value.translation.width, width: width, final: true)
+                }
+                if dragAction == .box, let start = boxStart, let end = boxEnd {
                     commitBox(from: start, to: end, width: width, height: height)
                 }
                 boxStart = nil
                 boxEnd = nil
+                dragAction = nil
                 dragStart = nil
                 draggedEdge = nil
-                draggingFilter = false
+                panStart = nil
+                tuneDrag = nil
             }
     }
 
-    // MARK: Box selection and scrolling
-
-    /// Shift-drag draws a time and frequency box (the app's mouse scheme).
-    private static var shiftIsDown: Bool {
-        #if os(macOS)
-        NSEvent.modifierFlags.contains(.shift)
-        #else
-        false
-        #endif
+    private func startDrag(at x: CGFloat, width: CGFloat, inWaterfall: Bool) -> DragAction {
+        switch PointerSet(currentModifiers()) {
+        case .navigate:
+            if nearFilterEdge(x, width: width) { return .filter }
+            // With nothing to retune (a recording), a plain drag pans.
+            return controller.receiver != nil ? .tune : .pan
+        case .analyze:
+            // Near a band edge: move it. On the waterfall: a time and
+            // frequency box (which also sets the band). On the spectrum: a
+            // band with no time limits.
+            draggedEdge = edge(near: x, width: width)
+            if draggedEdge != nil { return .band }
+            if inWaterfall { return .box }
+            dragStart = frequency(atX: x, width: width)
+            return .band
+        case .view:
+            return .pan
+        case .measure:
+            return .ignore
+        }
     }
+
+    // MARK: Context menu
+
+    @ViewBuilder
+    private var contextMenu: some View {
+        let here = controller.viewport.frequency(atFraction: Double(menuPoint.x))
+        let split = controller.spectrumFraction
+        Text(FrequencyFormatting.string(hertz: here, decimals: 3))
+        Button("Listen Here") { controller.listen(at: here) }
+        if controller.receiver != nil {
+            Button("Tune Here") { controller.tune(to: here) }
+        }
+        Button("Zoom In Here") { controller.zoomIn(at: here) }
+        if controller.isZoomed {
+            Button("Full Span") { controller.zoomToFullSpan() }
+        }
+        Divider()
+        Button("Place Marker") {
+            if Double(menuPoint.y) > split {
+                let fraction = (Double(menuPoint.y) - split) / max(1 - split, 0.01)
+                controller.placeWaterfallMarker(frequency: here, fraction: fraction)
+            } else {
+                controller.placeSpectrumMarker(frequency: here)
+            }
+        }
+        if !controller.markers.isEmpty {
+            Button("Clear Markers") { controller.clearMarkers() }
+        }
+        if controller.selection != nil {
+            Button("Add Selection as Background Zone") { controller.addSelectionAsBackgroundZone() }
+        }
+        Divider()
+        Menu("Detection") { DetectionMenuItems(controller: controller) }
+        Divider()
+        Button("Copy Frequency") {
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(StationController.copyText(frequency: here), forType: .string)
+            #else
+            UIPasteboard.general.string = StationController.copyText(frequency: here)
+            #endif
+        }
+    }
+
+    // MARK: Tuning
+
+    /// Grab-and-drag tuning: the spectrum follows the pointer. Retunes at most
+    /// 20 times a second while dragging.
+    private func slideTuner(translation: CGFloat, width: CGFloat, final: Bool) {
+        guard let center = controller.displayedSettings?.centerFrequencyHz else { return }
+        if tuneDrag == nil { tuneDrag = (center, controller.viewport.visibleWidth) }
+        guard let start = tuneDrag else { return }
+        let target = start.center - Double(translation / max(width, 1)) * start.span
+        let now = Date()
+        guard final || now.timeIntervalSince(lastTuneSent) > 0.05 else { return }
+        lastTuneSent = now
+        controller.slideTuner(by: target - center)
+
+    }
+
+    // MARK: Box selection and scrolling
 
     private func commitBox(from start: CGPoint, to end: CGPoint, width: CGFloat, height: CGFloat) {
         let top = WaterfallGeometry.fraction(ofWaterfallY: min(start.y, end.y), height: height)
@@ -309,6 +628,20 @@ private struct WaterfallOverlay: View {
                      at: CGPoint(x: xv + 6, y: 4), anchor: .topLeading)
     }
 
+    private func drawMarkers(_ context: GraphicsContext, size: CGSize) {
+        let names = ["A", "B"]
+        for (index, marker) in controller.markers.enumerated() {
+            let x = CGFloat(controller.viewport.fraction(of: marker.frequency)) * size.width
+            guard x >= 0, x <= size.width else { continue }
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 0))
+            line.addLine(to: CGPoint(x: x, y: size.height))
+            context.stroke(line, with: .color(Color.pink), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            context.draw(Text(names[index]).font(.caption.bold()).foregroundColor(.pink),
+                         at: CGPoint(x: x + 4, y: 18), anchor: .topLeading)
+        }
+    }
+
     private func setBand(_ a: Double, _ b: Double) {
         let lower = min(a, b)
         let upper = max(a, b)
@@ -326,18 +659,6 @@ private struct WaterfallOverlay: View {
         return nil
     }
 
-    private func panGesture(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 3)
-            .onChanged { value in
-                if panStart == nil { panStart = controller.viewport }
-                guard var view = panStart else { return }
-                let hertz = -Double(value.translation.width / max(width, 1)) * view.visibleWidth
-                view.pan(by: hertz)
-                controller.viewport = view
-            }
-            .onEnded { _ in panStart = nil }
-    }
-
     private func zoomGesture(width: CGFloat) -> some Gesture {
         MagnifyGesture()
             .onChanged { value in
@@ -345,7 +666,7 @@ private struct WaterfallOverlay: View {
                 guard var view = zoomStart else { return }
                 let anchor = view.frequency(atFraction: Double(value.startAnchor.x))
                 view.zoom(by: Double(value.magnification), around: anchor)
-                controller.viewport = view
+                controller.zoom(to: view.visible)
             }
             .onEnded { _ in zoomStart = nil }
     }
@@ -412,4 +733,65 @@ private struct WaterfallOverlay: View {
         }
     }
 }
+// MARK: Marker chip
+
+/// The measurement markers and the difference between them.
+private struct MarkerChip: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(controller.markers.enumerated()), id: \.offset) { index, marker in
+                Text((index == 0 ? "A " : "B ") + describe(marker))
+            }
+            if let readout = controller.markerReadout {
+                Text(readout).bold()
+            }
+            Button { controller.clearMarkers() } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.borderless)
+                .help("Clear the markers.")
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.pink)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(.regularMaterial, in: Capsule())
+    }
+
+    private func describe(_ marker: MeasureMarker) -> String {
+        var text: String = FrequencyFormatting.string(hertz: marker.frequency, decimals: 3)
+        if let level = marker.levelDB { text += String(format: " %.1f dB", Double(level)) }
+        return text
+    }
+}
+
+// MARK: Zoom chip
+
+/// Shown on the spectrum while zoomed: the visible range, a back step and
+/// a way back to the whole capture.
+private struct ZoomChip: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+            Text("Zoomed: " + controller.describeVisible())
+                .monospacedDigit()
+            if controller.canZoomBack {
+                Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .buttonStyle(.borderless)
+                    .help("Back to the previous zoom (⌘[).")
+            }
+            Button("Full span") { controller.zoomToFullSpan() }
+                .buttonStyle(.borderless)
+                .keyboardShortcut(.cancelAction)
+                .help("Show the whole capture (Esc or ⌘0).")
+        }
+        .font(.caption)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(.regularMaterial, in: Capsule())
+    }
+}
+
 #endif

@@ -33,7 +33,7 @@ LoRa and Meshtastic.
 `FT8Decoder` is written for this project from the protocol description (S.
 Franke, B. Somerville and J. Taylor, "The FT4 and FT8 Communication
 Protocols", QEX, July/August 2020). Only the LDPC code's tables are reused,
-from ft8_lib (MIT licence, see THIRD_PARTY_NOTICES.md).
+from ft8_lib (MIT license, see THIRD_PARTY_NOTICES.md).
 
 How it works:
 
@@ -89,7 +89,7 @@ The receiver:
    samples per symbol;
 2. builds a symbol-matched spectrogram with half-symbol steps and
    quarter-tone bins;
-3. normalises each frame by its median bin, the noise;
+3. normalizes each frame by its median bin, the noise;
 4. correlates the sync vector over time and frequency;
 5. turns each candidate into soft bits, where each data bit chooses
    between tone `sync` and `sync + 2`;
@@ -111,7 +111,7 @@ Not yet handled:
 ## Next
 
 * HFDL: the plan was to reuse dumphfdl (GPLv3). That needs a decision on
-  how to keep it apart from the SDRplay-loading code under the licence
+  how to keep it apart from the SDRplay-loading code under the license
   exception, as for rtl_433 and rxx_lora.
 * A synthetic FT8 and WSPR emitter in SIGINTSynthesis, so the full
   pipeline (detect, measure, identify, decode) runs end to end on one

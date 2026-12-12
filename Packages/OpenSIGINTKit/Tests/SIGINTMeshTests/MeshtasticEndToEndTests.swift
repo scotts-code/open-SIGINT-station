@@ -37,7 +37,7 @@ final class MeshtasticEndToEndTests: XCTestCase {
     }
 
     func render() throws -> RenderedScene {
-        // LongFast slot 20 at 906.875 MHz, received at 1 MS/s centred
+        // LongFast slot 20 at 906.875 MHz, received at 1 MS/s centered
         // 125 kHz below it.
         let preset = MeshtasticPreset.longFast
         let scene = SynthScene(sampleRate: 1_000_000, centerFrequencyHz: 906_750_000, duration: 3.2, seed: 21, noisePowerDBFS: -40, emitters: [

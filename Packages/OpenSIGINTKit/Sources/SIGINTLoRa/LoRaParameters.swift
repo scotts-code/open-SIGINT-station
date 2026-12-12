@@ -41,7 +41,7 @@ public struct LoRaPHYConfig: Codable, Sendable, Equatable {
     public var explicitHeader: Bool
     /// Payload length for implicit header mode.
     public var implicitPayloadLength: Int?
-    /// Low data rate optimisation: every block uses SF - 2 bits per symbol,
+    /// Low data rate optimization: every block uses SF - 2 bits per symbol,
     /// which tolerates more frequency drift on long symbols.
     public var lowDataRateOptimize: Bool
     /// Sync word, 0x12 private LoRa default, 0x34 LoRaWAN, 0x2B Meshtastic.
@@ -71,7 +71,7 @@ public struct LoRaPHYConfig: Codable, Sendable, Equatable {
     /// Symbol duration in seconds, 2^SF / BW.
     public var symbolDuration: Double { Double(chipsPerSymbol) / bandwidthHz }
 
-    /// Semtech's radios turn low data rate optimisation on when a symbol
+    /// Semtech's radios turn low data rate optimization on when a symbol
     /// lasts 16 ms or more (SX1276 datasheet, section 4.1.1.6; RadioLib
     /// applies the same rule automatically). So SF11 at 125 kHz and SF12 at
     /// 125 kHz use it, LongFast (SF11, 250 kHz) does not.

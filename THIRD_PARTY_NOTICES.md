@@ -1,13 +1,13 @@
 # Third-party notices
 
-open-SIGINT-station reuses open-source code under its original licence. Every entry
-below lists the component, where it lives in this repository, its licence and
-its upstream source. The licence text of each component is kept in its own
+open-SIGINT-station reuses open-source code under its original license. Every entry
+below lists the component, where it lives in this repository, its license and
+its upstream source. The license text of each component is kept in its own
 directory.
 
-| Component | Location | Licence | Upstream |
+| Component | Location | License | Upstream |
 |-----------|----------|---------|----------|
-| FT8/FT4 LDPC (174,91) generator and parity-check tables from [ft8_lib](https://github.com/kgoba/ft8_lib) (`ft8/constants.c`), which took them from WSJT-X | `Packages/OpenSIGINTKit/Sources/SIGINTDecode/FT8/FTXTables.swift` (numbers only; licence in `FT8/ThirdParty/ft8_lib-LICENSE.txt`) | MIT | https://github.com/kgoba/ft8_lib |
+| FT8/FT4 LDPC (174,91) generator and parity-check tables from [ft8_lib](https://github.com/kgoba/ft8_lib) (`ft8/constants.c`), which took them from WSJT-X | `Packages/OpenSIGINTKit/Sources/SIGINTDecode/FT8/FTXTables.swift` (numbers only; license in `FT8/ThirdParty/ft8_lib-LICENSE.txt`) | MIT | https://github.com/kgoba/ft8_lib |
 
 ## References consulted, no code included
 
@@ -19,7 +19,7 @@ orders, field layouts, constants and file formats), and the LoRa coding is
 checked against test vectors computed from gr-lora_sdr's published transmit
 chain.
 
-| Reference | Used for | Licence of the reference |
+| Reference | Used for | License of the reference |
 |-----------|----------|--------------------------|
 | J. Tapparel et al., "An Open-Source LoRa Physical Layer Prototype on GNU Radio", IEEE SPAWC 2020, and its implementation [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) | LoRa whitening, Hamming code, interleaver, Gray mapping, header and CRC | GPL-3.0 (code); paper |
 | M. Knight and B. Seeber, "Decoding LoRa", GNU Radio Conference 2016 | LoRa coding chain | Paper |
@@ -37,9 +37,9 @@ pulse rates) with a source link for each signature. No text, images or
 recordings are copied from these sources; descriptions are written for this
 project.
 
-| Source | Used for | Licence of the source |
+| Source | Used for | License of the source |
 |--------|----------|-----------------------|
-| [Signal Identification Wiki](https://www.sigidwiki.com/) (pages linked in each signature) | OTH radar, ionosonde, CODAR, SuperDARN and HFDL parameter values | No licence stated; only facts are used |
+| [Signal Identification Wiki](https://www.sigidwiki.com/) (pages linked in each signature) | OTH radar, ionosonde, CODAR, SuperDARN and HFDL parameter values | No license stated; only facts are used |
 | UMass Lowell Center for Atmospheric Research, [Digisonde Portable Sounder](https://ulcar.uml.edu/DPS.htm) | Digisonde pulse width and pulse rates | Facts only |
 | [ZL1BPU, Chirp Sounding](https://www.qsl.net/zl1bpu/IONO/chirps.htm) | Chirp sounder sweep rate | Facts only |
 | FCC 47 CFR 2.106 and ITU Radio Regulations (Article 5, Appendix 27) | Allocation table extract, band limits | Public domain (US government) / facts |
@@ -57,10 +57,10 @@ repository. Users install them separately.
 
 | Component | Why it is not included | How to get it |
 |-----------|------------------------|---------------|
-| SDRplay API | Proprietary licence | Download from sdrplay.com and install it; open-SIGINT-station loads it at run time under the [SDR vendor library exception](LICENSE-EXCEPTION.md) |
+| SDRplay API | Proprietary license | Download from sdrplay.com and install it; open-SIGINT-station loads it at run time under the [SDR vendor library exception](LICENSE-EXCEPTION.md) |
 
 ## Adding a component
 
 When you add third-party code, add a row to the first table in the same pull
-request, keep the component's licence file next to its code, and check that
-its licence is compatible with GPLv3.
+request, keep the component's license file next to its code, and check that
+its license is compatible with GPLv3.

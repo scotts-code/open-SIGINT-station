@@ -26,7 +26,7 @@ public struct MACAddress: Hashable, Comparable, Codable, Sendable, CustomStringC
 
     public var description: String { bytes.map { String(format: "%02x", $0) }.joined(separator: ":") }
 
-    /// Locally administered addresses: phones use them as randomised
+    /// Locally administered addresses: phones use them as randomized
     /// addresses when probing, so they do not identify a device for long.
     public var isLocallyAdministered: Bool { bytes[0] & 0x02 != 0 }
 
@@ -51,7 +51,7 @@ public enum WiFiSecurity: String, Codable, Sendable, Comparable {
 }
 
 public enum WiFiChannel {
-    /// Centre frequency of a Wi-Fi channel number in MHz: 2.4 GHz channels
+    /// Center frequency of a Wi-Fi channel number in MHz: 2.4 GHz channels
     /// 1 to 14, then 5 GHz channels. nil for numbers that are neither.
     public static func frequencyMHz(channel: Int) -> Double? {
         switch channel {

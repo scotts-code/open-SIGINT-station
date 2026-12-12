@@ -12,7 +12,7 @@ import SIGINTSources
 /// A box drawn on the waterfall: a stretch of time and a band of frequency.
 public struct WaterfallRegion: Sendable, Equatable {
     public var channel: Int
-    /// Hertz, absolute when the capture's centre is known.
+    /// Hertz, absolute when the capture's center is known.
     public var frequency: ClosedRange<Double>
     /// Display history line numbers, oldest to newest.
     public var lines: ClosedRange<Int>
@@ -99,13 +99,13 @@ public struct IQCoverage: Sendable, Equatable {
 }
 
 /// A region's raw signal, cut out of the IQ buffer: shifted so the box's
-/// centre is at 0 Hz, filtered to the box's width and decimated.
+/// center is at 0 Hz, filtered to the box's width and decimated.
 public struct ExtractedRegion: Sendable {
     public var region: WaterfallRegion
     /// Interleaved IQ at `sampleRate`.
     public var samples: [Float]
     public var sampleRate: Double
-    /// Radio frequency at 0 Hz in `samples` (relative to the capture centre
+    /// Radio frequency at 0 Hz in `samples` (relative to the capture center
     /// when that is unknown, with `centerKnown` false).
     public var centerFrequency: Double
     public var centerKnown: Bool
@@ -123,12 +123,12 @@ public struct ExtractedRegion: Sendable {
     ///   - slice: the buffered samples for `region.samples`.
     ///   - timeOfSample: wall-clock time of a source sample index.
     public init?(region: WaterfallRegion, slice: RollingIQBuffer.Slice, timeOfSample: (Int) -> Double) {
-        let captureCentre = slice.centerFrequency ?? 0
-        let low = max(region.frequency.lowerBound, captureCentre - slice.sampleRate / 2)
-        let high = min(region.frequency.upperBound, captureCentre + slice.sampleRate / 2)
+        let captureCenter = slice.centerFrequency ?? 0
+        let low = max(region.frequency.lowerBound, captureCenter - slice.sampleRate / 2)
+        let high = min(region.frequency.upperBound, captureCenter + slice.sampleRate / 2)
         guard high > low else { return nil }
         let middle = (low + high) / 2
-        guard let channel = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: middle - captureCentre,
+        guard let channel = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: middle - captureCenter,
                                     bandwidth: high - low) else { return nil }
         self.region = region
         samples = channel.samples

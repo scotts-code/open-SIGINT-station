@@ -18,7 +18,7 @@ public struct SimulatedEmitter: Sendable, Equatable {
         case keyed(periodSeconds: Double, onSeconds: Double)
         /// Pulses of `widthSeconds` every `periodSeconds`, like a radar.
         case pulsed(periodSeconds: Double, widthSeconds: Double)
-        /// A linear sweep across `spanHz`, centred on the emitter frequency,
+        /// A linear sweep across `spanHz`, centered on the emitter frequency,
         /// repeated every `periodSeconds`, like an ionosonde or an FMCW
         /// over-the-horizon radar.
         case sweep(spanHz: Double, periodSeconds: Double)

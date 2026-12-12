@@ -20,7 +20,7 @@ public struct FT8Decoder: SignalDecoder {
     /// Spectrogram steps: half a symbol in time, half a tone in frequency.
     static let hop = 512
     static let fftSize = 2048
-    /// Width of each analysed slice of the band; wider bands are cut up.
+    /// Width of each analyzed slice of the band; wider bands are cut up.
     static let sliceWidth = 4000.0
 
     /// Sync candidates tried per slice.
@@ -192,7 +192,7 @@ public struct FT8Decoder: SignalDecoder {
             }
             bit += 3
         }
-        // Normalise to a fixed variance, as the decoder expects LLRs on a
+        // Normalize to a fixed variance, as the decoder expects LLRs on a
         // known scale.
         let mean = llr.reduce(0, +) / Double(llr.count)
         let variance = llr.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(llr.count)
