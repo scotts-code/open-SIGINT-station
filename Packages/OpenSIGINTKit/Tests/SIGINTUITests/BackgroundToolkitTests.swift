@@ -3,7 +3,7 @@
 
 #if canImport(Observation)
 import Foundation
-import SIGINTDisplay
+@testable import SIGINTDisplay
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -102,6 +102,28 @@ final class BackgroundToolkitTests: XCTestCase {
         defer { controller.close() }
         try await wait { controller.displayHistory.count >= 20 }
         XCTAssertTrue(controller.spectrumEvents.events.isEmpty)
+    }
+
+    func testEventSortOrdersAndIsSaved() throws {
+        func event(_ id: Int, start: Double, center: Double, excess: Float, duration: Double, width: Double) -> SpectrumEvent {
+            SpectrumEvent(id: id, kind: .newCarrier, channel: 0, startTime: start, endTime: start + duration, firstLine: 0,
+                          lastLine: 1, firstSample: 0, lastSample: 0, sampleRate: 2e6,
+                          frequency: (center - width / 2) ... (center + width / 2), peakExcessDB: excess, peakLevelDB: -60,
+                          isOpen: false)
+        }
+        let events = [event(1, start: 10, center: 7e6, excess: 12, duration: 3, width: 2e3),
+                      event(2, start: 20, center: 6e6, excess: 20, duration: 1, width: 4e3),
+                      event(3, start: 30, center: 8e6, excess: 15, duration: 9, width: 1e3)]
+        XCTAssertEqual(EventSort.newest.sorted(events).map(\.id), [3, 2, 1])
+        XCTAssertEqual(EventSort.oldest.sorted(events).map(\.id), [1, 2, 3])
+        XCTAssertEqual(EventSort.frequency.sorted(events).map(\.id), [2, 1, 3])
+        XCTAssertEqual(EventSort.strongest.sorted(events).map(\.id), [2, 3, 1])
+        XCTAssertEqual(EventSort.longest.sorted(events).map(\.id), [3, 1, 2])
+        XCTAssertEqual(EventSort.widest.sorted(events).map(\.id), [2, 1, 3])
+        var settings = HistorySettings()
+        settings.eventSort = .strongest
+        let loaded = try JSONDecoder().decode(HistorySettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(loaded.eventSort, .strongest)
     }
 
     func testZonesMergeFeedTheDetectorAndAreSaved() throws {

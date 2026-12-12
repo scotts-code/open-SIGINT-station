@@ -266,9 +266,13 @@ struct HistorySection: View {
 struct EventsSection: View {
     @Bindable var controller: StationController
     @State private var showingDetection = false
+    @Environment(\.openWindow) private var openWindow
+    /// Rows shown in the sidebar; the rest are in the Events window.
+    static let sidebarRows = 6
 
     var body: some View {
-        let events = Array(controller.shownEvents.suffix(60).reversed())
+        let all = controller.historySettings.eventSort.sorted(controller.shownEvents)
+        let events = Array(all.prefix(Self.sidebarRows))
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Events").font(.headline)
@@ -277,6 +281,9 @@ struct EventsSection: View {
                     Text("detection off").font(.caption).foregroundStyle(.orange)
                 }
                 Spacer()
+                Button { openWindow(id: EventsWindow.windowID) } label: { Image(systemName: "macwindow.on.rectangle") }
+                    .help("Open the Events window: every event in a sortable table, for monitoring")
+                    .accessibilityLabel("Open Events window")
                 Button { showingDetection.toggle() } label: { Image(systemName: "gearshape") }
                     .help("Detection: what to look for, how sensitive, and where marks are shown")
                     .accessibilityLabel("Detection settings")
@@ -294,6 +301,13 @@ struct EventsSection: View {
             HStack {
                 Toggle("Impulses", isOn: shownBinding(.impulse))
                 Toggle("New carriers", isOn: shownBinding(.newCarrier))
+                Spacer()
+                Picker("Sort", selection: $controller.historySettings.eventSort) {
+                    ForEach(EventSort.allCases) { sort in Text(sort.name).tag(sort) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .help("Order of the list")
             }
             .font(.caption)
             if let summary = controller.repetition(of: .impulse) {
@@ -310,6 +324,11 @@ struct EventsSection: View {
                          iq: controller.iqState(of: event)) {
                     controller.show(event)
                 }
+            }
+            if all.count > events.count {
+                Button("\(all.count - events.count) more in the Events window…") { openWindow(id: EventsWindow.windowID) }
+                    .buttonStyle(.link)
+                    .font(.caption)
             }
         }
     }
