@@ -43,6 +43,16 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     public var showHistoryTicks = true
     /// Order of the Events list in the sidebar.
     public var eventSort: EventSort = .newest
+    /// Carrier inventory: on, how carriers are found and remembered, and
+    /// which carriers get their data saved automatically.
+    public var inventoryEnabled = true
+    public var carrierSettings = CarrierSettings()
+    public var carrierSaveRules: [CarrierSaveRule] = []
+    /// Most disk the automatically saved carrier data may take; the oldest
+    /// files go first.
+    public var carrierStorageLimitMB: Double = 2_000
+    /// What the Events list shows.
+    public var eventListMode: EventListMode = .events
     /// Automatic event detection. Off: the detector does no work at all.
     public var detectionEnabled = true
     public var detectImpulses = true
@@ -68,6 +78,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         case occupancyThresholdDB, backgroundZones, useBackgroundZones, traceSmoothing, tintOverlays, showEventMarks
         case showHistoryTicks, detectionEnabled, detectImpulses, detectCarriers, impulseThresholdDB, carrierThresholdDB
         case carrierSeconds, carrierMinimumBandwidthHz, eventSort
+        case inventoryEnabled, carrierSettings, carrierSaveRules, carrierStorageLimitMB, eventListMode
     }
 
     // Every field is optional in the file, so a session saved by an older
@@ -92,6 +103,11 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         showEventMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showEventMarks)) ?? d.showEventMarks
         showHistoryTicks = (try? c.decodeIfPresent(Bool.self, forKey: .showHistoryTicks)) ?? d.showHistoryTicks
         eventSort = (try? c.decodeIfPresent(EventSort.self, forKey: .eventSort)) ?? d.eventSort
+        inventoryEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .inventoryEnabled)) ?? d.inventoryEnabled
+        carrierSettings = (try? c.decodeIfPresent(CarrierSettings.self, forKey: .carrierSettings)) ?? d.carrierSettings
+        carrierSaveRules = (try? c.decodeIfPresent([CarrierSaveRule].self, forKey: .carrierSaveRules)) ?? d.carrierSaveRules
+        carrierStorageLimitMB = (try? c.decodeIfPresent(Double.self, forKey: .carrierStorageLimitMB)) ?? d.carrierStorageLimitMB
+        eventListMode = (try? c.decodeIfPresent(EventListMode.self, forKey: .eventListMode)) ?? d.eventListMode
         detectionEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .detectionEnabled)) ?? d.detectionEnabled
         detectImpulses = (try? c.decodeIfPresent(Bool.self, forKey: .detectImpulses)) ?? d.detectImpulses
         detectCarriers = (try? c.decodeIfPresent(Bool.self, forKey: .detectCarriers)) ?? d.detectCarriers
@@ -181,6 +197,8 @@ extension StationController {
     func beginHistorySession() {
         streamSession += 1
         pendingAutoSaves.removeAll()
+        pendingCarrierSaves.removeAll()
+        endCarriers()
         if let closing = displayHistory.newest {
             spectrumEvents.apply(eventDetector.closeAll(time: closing.time, line: displayHistory.appendedCount - 1,
                                                         sampleIndex: closing.sampleIndex))
@@ -224,6 +242,7 @@ extension StationController {
         if let profile = receiver?.profile, row.sampleRate > 0 {
             eventDetector.usableFraction = min(profile.usableBandwidth(sampleRate: row.sampleRate) / row.sampleRate, 0.98)
         }
+        updateCarriers(row.powerDB, time: time, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate)
         guard historySettings.detectionEnabled else { return }
         let changes = eventDetector.process(row.powerDB, line: number, time: time, sampleIndex: row.sampleIndex,
                                             samplesPerLine: row.powerDB.count, channel: displayedChannel,
@@ -251,6 +270,8 @@ extension StationController {
         }
         eventDetector.zones = historySettings.useBackgroundZones ? historySettings.backgroundZones : []
         applyDetectionSettings(wasEnabled: old.detectionEnabled)
+        carrierTracker.settings = historySettings.carrierSettings
+        if old.inventoryEnabled && !historySettings.inventoryEnabled { endCarriers() }
         scheduleSave()
     }
 
@@ -299,6 +320,7 @@ extension StationController {
     /// Called with the status refresh (five times a second).
     func refreshHistory() {
         runAutoSaves()
+        runCarrierSaves()
         traceTick += 1
         // The trace: twice a second while live, and whenever the view moved.
         if traceTick % 3 == 1 { updateIntensityTrace() }
