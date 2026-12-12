@@ -37,6 +37,15 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     private var uploadedCount = 0
     private var uploadedViewport: FrequencyViewport?
     private var uploadedGeneration = -1
+    /// What the texture was last built from while scrolled back (nil: live).
+    private var uploadedPaused: PausedKey?
+
+    private struct PausedKey: Equatable {
+        var anchor: Int
+        var viewport: FrequencyViewport
+        var columns: Int
+        var rows: Int
+    }
 
     init?(view: MTKView, controller: StationController) {
         guard let device = view.device ?? MTLCreateSystemDefaultDevice(),
@@ -103,9 +112,15 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         }
         let wantedColumns = min(max(width, 64), 4_096)
         let rows = snapshot.history.capacity
+        if let anchor = snapshot.anchor {
+            updatePausedTexture(snapshot, anchor: anchor, columns: wantedColumns, rows: rows)
+            return
+        }
+        let wasPaused = uploadedPaused != nil
+        uploadedPaused = nil
         let rebuild = rowTexture == nil || columns != wantedColumns || rowTexture?.height != rows
             || uploadedViewport != snapshot.viewport || uploadedGeneration != snapshot.generation
-            || snapshot.history.appendedCount - uploadedCount > rows
+            || snapshot.history.appendedCount - uploadedCount > rows || wasPaused
         if rebuild {
             columns = wantedColumns
             rowTexture = makeRowTexture(columns: columns, rows: rows)
@@ -128,15 +143,46 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         uploadedGeneration = snapshot.generation
     }
 
+    /// Scrolled back: draws the stored display lines ending at `anchor`
+    /// (at the top), rebuilt only when the anchor, zoom or size changes.
+    private func updatePausedTexture(_ snapshot: Snapshot, anchor: Int, columns wanted: Int, rows: Int) {
+        let key = PausedKey(anchor: anchor, viewport: snapshot.viewport, columns: wanted, rows: rows)
+        guard key != uploadedPaused else { return }
+        uploadedPaused = key
+        if rowTexture == nil || columns != wanted || rowTexture?.height != rows {
+            columns = wanted
+            rowTexture = makeRowTexture(columns: columns, rows: rows)
+            rowScales = device.makeBuffer(length: rows * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared)
+        }
+        filledRows = 0
+        newestRow = rows - 1
+        let empty = [Float](repeating: -300, count: columns)
+        for age in stride(from: rows - 1, through: 0, by: -1) {
+            if let line = snapshot.displayHistory.line(number: anchor - age) {
+                let values = DisplayHistory.resample(line, visible: snapshot.viewport.visible, columns: columns)
+                write(values, floorDB: line.floorDB, ceilingDB: line.ceilingDB)
+            } else {
+                write(empty, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
+            }
+        }
+        // Force a full live rebuild when the view goes back to live.
+        uploadedViewport = nil
+    }
+
     private func upload(_ row: WaterfallRow, _ snapshot: Snapshot) {
-        guard let texture = rowTexture else { return }
         let bins = snapshot.viewport.binRange(fftSize: row.powerDB.count)
         let values = WaterfallHistory.decimate(row.powerDB, binRange: bins, columns: columns)
+        write(values, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
+    }
+
+    /// Writes one line into the next texture row.
+    private func write(_ values: [Float], floorDB: Float, ceilingDB: Float) {
+        guard let texture = rowTexture else { return }
         newestRow = (newestRow + 1) % texture.height
         filledRows = min(filledRows + 1, texture.height)
         if let rowScales {
             let scales = rowScales.contents().bindMemory(to: SIMD2<Float>.self, capacity: texture.height)
-            scales[newestRow] = SIMD2<Float>(snapshot.scale.floorDB, snapshot.scale.ceilingDB)
+            scales[newestRow] = SIMD2<Float>(floorDB, ceilingDB)
         }
         values.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
@@ -244,6 +290,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var colorMap: ColorMap
         var generation: Int
         var autoScale: Bool
+        var displayHistory: DisplayHistory
+        var anchor: Int?
 
         @MainActor
         init(_ controller: StationController) {
@@ -256,6 +304,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             colorMap = controller.waterfall.colorMap
             generation = controller.displayGeneration
             autoScale = controller.waterfall.autoScale
+            displayHistory = controller.displayHistory
+            anchor = controller.historyAnchor
         }
     }
 

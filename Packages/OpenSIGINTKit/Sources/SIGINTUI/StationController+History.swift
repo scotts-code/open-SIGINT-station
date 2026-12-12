@@ -161,6 +161,28 @@ extension StationController {
 
     public var isFollowingLive: Bool { historyAnchor == nil }
 
+    /// Seconds of raw IQ the buffer actually holds at the current rate (the
+    /// memory limit can shorten the chosen duration).
+    public var iqReach: Double { capture.bufferReach(sampleRate: captureRate) }
+
+    /// Sample indices of the displayed channel held in the raw IQ buffer.
+    public var bufferedSamples: Range<Int>? { capture.sampleRange(channel: displayedChannel) }
+
+    /// Newest line on screen whose raw signal is gone; lines above it still
+    /// have IQ. Nil when every line on screen has it.
+    public func firstLineWithoutIQ() -> Int? {
+        guard let top = topLineNumber, let oldest = displayHistory.oldestNumber else { return nil }
+        guard let range = bufferedSamples else { return top }
+        var number = top
+        let bottom = max(top - linesOnScreen, oldest)
+        while number >= bottom {
+            guard let line = displayHistory.line(number: number) else { return number }
+            if line.session != streamSession || line.sampleIndex - line.samplesPerLine < range.lowerBound { return number }
+            number -= 1
+        }
+        return nil
+    }
+
     /// Moves the view `lines` back in time (negative: forward). Reaching the
     /// newest line goes back to live.
     public func scrollHistory(byLines lines: Int) {

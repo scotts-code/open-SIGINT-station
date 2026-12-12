@@ -19,15 +19,32 @@ import SwiftUI
 /// retune the receiver there.
 public struct WaterfallView: View {
     @Bindable var controller: StationController
+    @State private var hover: CGPoint?
 
     public init(controller: StationController) {
         self.controller = controller
     }
 
     public var body: some View {
-        ZStack {
-            MetalWaterfall(controller: controller)
-            WaterfallOverlay(controller: controller)
+        HStack(spacing: 0) {
+            if controller.historySettings.traceSide == .left {
+                IntensityTraceStrip(controller: controller)
+            }
+            ZStack {
+                MetalWaterfall(controller: controller)
+                WaterfallOverlay(controller: controller)
+                HistoryOverlay(controller: controller, hover: hover)
+            }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location): hover = location
+                case .ended: hover = nil
+                }
+            }
+            if controller.historySettings.traceSide == .right {
+                IntensityTraceStrip(controller: controller)
+            }
+            HistoryBar(controller: controller)
         }
         .background(Color.black)
     }
@@ -91,6 +108,9 @@ private struct WaterfallOverlay: View {
     @State private var panStart: FrequencyViewport?
     @State private var zoomStart: FrequencyViewport?
     @State private var draggingFilter = false
+    /// The box being drawn in Analyze mode, in the waterfall area's points.
+    @State private var boxStart: CGPoint?
+    @State private var boxEnd: CGPoint?
 
     private enum Edge { case lower, upper }
 
@@ -104,6 +124,7 @@ private struct WaterfallOverlay: View {
                     drawVFO(context, size: canvasSize)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
+                    drawBoxInProgress(context, split: split)
                 }
                 .allowsHitTesting(false)
 
@@ -123,8 +144,9 @@ private struct WaterfallOverlay: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .frame(width: size.width, height: max(size.height - split, 0))
+                    .background(scrollCatcher(height: max(size.height - split, 1)))
                     .offset(y: split)
-                    .gesture(bandGesture(width: size.width))
+                    .gesture(bandGesture(width: size.width, height: max(size.height - split, 1)))
                     .onTapGesture { location in
                         setVFO(atX: location.x, width: size.width)
                     }
@@ -139,15 +161,20 @@ private struct WaterfallOverlay: View {
         controller.viewport.frequency(atFraction: Double(x / max(width, 1)))
     }
 
-    private func bandGesture(width: CGFloat) -> some Gesture {
+    private func bandGesture(width: CGFloat, height: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 3)
             .onChanged { value in
                 let here = frequency(atX: value.location.x, width: width)
-                if dragStart == nil && draggedEdge == nil && !draggingFilter {
+                if dragStart == nil && draggedEdge == nil && !draggingFilter && boxStart == nil {
                     draggingFilter = nearFilterEdge(value.startLocation.x, width: width)
                 }
                 if draggingFilter {
                     setFilterWidth(edgeAt: here)
+                    return
+                }
+                if controller.mouseMode == .analyze {
+                    if boxStart == nil { boxStart = value.startLocation }
+                    boxEnd = value.location
                     return
                 }
                 if dragStart == nil && draggedEdge == nil {
@@ -165,10 +192,48 @@ private struct WaterfallOverlay: View {
                 }
             }
             .onEnded { _ in
+                if let start = boxStart, let end = boxEnd {
+                    commitBox(from: start, to: end, width: width, height: height)
+                }
+                boxStart = nil
+                boxEnd = nil
                 dragStart = nil
                 draggedEdge = nil
                 draggingFilter = false
             }
+    }
+
+    // MARK: Box selection and scrolling
+
+    private func commitBox(from start: CGPoint, to end: CGPoint, width: CGFloat, height: CGFloat) {
+        let top = Double(min(start.y, end.y) / height)
+        let bottom = Double(max(start.y, end.y) / height)
+        guard let newer = controller.lineNumber(atFraction: top),
+              let older = controller.lineNumber(atFraction: bottom) else { return }
+        let f0 = frequency(atX: start.x, width: width)
+        let f1 = frequency(atX: end.x, width: width)
+        controller.selectRegion(fromLine: older, toLine: newer, frequencies: f0, f1)
+    }
+
+    private func drawBoxInProgress(_ context: GraphicsContext, split: CGFloat) {
+        guard let start = boxStart, let end = boxEnd else { return }
+        let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
+                          width: abs(end.x - start.x), height: abs(end.y - start.y))
+        context.fill(Path(rect), with: .color(Color.yellow.opacity(0.12)))
+        context.stroke(Path(rect), with: .color(Color.yellow), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+    }
+
+    @ViewBuilder
+    private func scrollCatcher(height: CGFloat) -> some View {
+        #if os(macOS)
+        VerticalScrollCatcher { points, precise in
+            let linesPerPoint = precise ? Double(controller.linesOnScreen) / Double(height) : 30
+            let lines = Int((Double(points) * linesPerPoint).rounded())
+            if lines != 0 { controller.scrollHistory(byLines: lines) }
+        }
+        #else
+        Color.clear
+        #endif
     }
 
     // MARK: VFO

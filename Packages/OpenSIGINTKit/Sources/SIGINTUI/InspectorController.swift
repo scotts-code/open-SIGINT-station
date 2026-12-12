@@ -131,9 +131,10 @@ public final class InspectorController: Identifiable {
     /// Turns the last `seconds` of the live view into a region, so it can be
     /// measured and saved.
     public func snapshot(seconds: Double = 5) async {
-        guard let station, let newest = station.displayHistory.newestNumber else { return }
+        guard let station, let newest = station.displayHistory.newestNumber,
+              let oldest = station.displayHistory.oldestNumber else { return }
         let lines = max(Int(seconds * station.waterfall.rowsPerSecond), 2)
-        guard let region = WaterfallRegion.between(newest - lines, newest, frequencies: band.lowerBound, band.upperBound,
+        guard let region = WaterfallRegion.between(max(newest - lines, oldest), newest, frequencies: band.lowerBound, band.upperBound,
                                                    in: station.displayHistory,
                                                    linesPerSecond: station.waterfall.rowsPerSecond) else { return }
         source = .region

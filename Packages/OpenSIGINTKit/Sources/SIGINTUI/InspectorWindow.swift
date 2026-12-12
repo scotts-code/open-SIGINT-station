@@ -1,0 +1,394 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(SwiftUI) && canImport(CoreGraphics)
+import CoreGraphics
+import SIGINTAnalysis
+import SIGINTCore
+import SIGINTDetect
+import SIGINTDisplay
+import SwiftUI
+
+/// The inspector windows: add this scene next to the main window group.
+/// Each window shows one `InspectorController`, by id.
+public struct InspectorScene: Scene {
+    public static let windowID = "inspector"
+    let controller: StationController
+
+    public init(controller: StationController) {
+        self.controller = controller
+    }
+
+    public var body: some Scene {
+        WindowGroup("Inspector", id: Self.windowID, for: Int.self) { $id in
+            InspectorView(station: controller, id: id ?? 0)
+                #if os(macOS)
+                .frame(minWidth: 640, minHeight: 520)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 900, height: 760)
+        #endif
+    }
+}
+
+/// One inspector window's content.
+struct InspectorView: View {
+    let station: StationController
+    let id: Int
+
+    var body: some View {
+        if let inspector = station.inspector(id: id) {
+            InspectorContent(station: station, inspector: inspector)
+                .navigationTitle(inspector.title)
+                .onDisappear { station.closeInspector(id: id) }
+        } else {
+            Text("This inspector is closed. Open a new one from a selection or the History section.")
+                .foregroundStyle(.secondary)
+                .padding()
+        }
+    }
+}
+
+private struct InspectorContent: View {
+    let station: StationController
+    @Bindable var inspector: InspectorController
+    @State private var referenceText = ""
+
+    private static let fftSizes = [256, 512, 1_024, 2_048, 4_096, 8_192, 16_384]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    InspectorSpectrum(inspector: inspector)
+                        .frame(height: 140)
+                    InspectorWaterfall(inspector: inspector, colorMap: station.waterfall.colorMap)
+                        .frame(height: 260)
+                    if !inspector.envelope.isEmpty {
+                        Text("Power over time").font(.headline)
+                        EnvelopePlot(values: inspector.envelope, interval: inspector.envelopeInterval)
+                            .frame(height: 120)
+                    }
+                    measurementSection
+                    modulationSection
+                    if !inspector.notes.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(inspector.notes, id: \.self) { note in
+                                Text(note).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .padding(14)
+            }
+        }
+    }
+
+    // MARK: Parts
+
+    private var toolbar: some View {
+        HStack(spacing: 10) {
+            Picker("FFT", selection: $inspector.fftSize) {
+                ForEach(Self.fftSizes, id: \.self) { size in Text("\(size)").tag(size) }
+            }
+            .frame(width: 130)
+            Toggle("Auto range", isOn: $inspector.autoScale)
+            if !inspector.autoScale {
+                Stepper(String(format: "Floor %.0f", inspector.scale.floorDB), value: $inspector.scale.floorDB, in: -200 ... 0, step: 5)
+                Stepper(String(format: "Ceiling %.0f", inspector.scale.ceilingDB), value: $inspector.scale.ceilingDB, in: -190 ... 10, step: 5)
+            }
+            if inspector.source == .live {
+                Toggle("Freeze", isOn: $inspector.frozen)
+                Toggle("Follow band", isOn: $inspector.followsAnalysisBand)
+                Button("Snapshot") { Task { await inspector.snapshot() } }
+                    .help("Keeps the last 5 seconds as a region you can measure and save.")
+            }
+            Spacer()
+            Button("Listen") { inspector.listen() }
+                .help("Moves the listening frequency and filter to this band and turns audio on.")
+            Button("Measure") { Task { await inspector.measure() } }
+            Button("Save as SigMF") { Task { await inspector.save() } }
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(10)
+    }
+
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(inspector.title).font(.headline)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if inspector.isWorking { ProgressView().controlSize(.small) }
+        }
+    }
+
+    private var subtitle: String {
+        var parts: [String] = []
+        if inspector.channelRate > 0 { parts.append("cut out at \(FrequencyFormatting.sampleRate(inspector.channelRate))") }
+        if inspector.channelRate > 0 {
+            let bin = inspector.channelRate / Double(inspector.fftSize)
+            parts.append(String(format: "%.1f Hz bins", bin))
+        }
+        if let extract = inspector.extract {
+            parts.append("\(HistoryFormat.clock(extract.startTime)), \(HistoryFormat.seconds(extract.duration))")
+        }
+        if let url = inspector.lastSaved { parts.append("saved \(url.lastPathComponent)") }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var measurementSection: some View {
+        if !inspector.measurements.isEmpty {
+            Text("Measurements").font(.headline)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                GridRow {
+                    Text("Signal").foregroundStyle(.secondary)
+                    Text("Parameter").foregroundStyle(.secondary)
+                    Text("Value").foregroundStyle(.secondary)
+                    Text("± (1 σ)").foregroundStyle(.secondary)
+                    Text("Note").foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                ForEach(inspector.measurements) { row in
+                    GridRow {
+                        Text(row.signal)
+                        Text(row.name)
+                        Text(row.value).monospacedDigit()
+                        Text(row.uncertainty).monospacedDigit()
+                        Text(row.note).foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+                }
+            }
+        }
+    }
+
+    private var modulationSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Modulation spectrum").font(.headline)
+            Text("How the band's level rises and falls: peaks at 60 Hz and its harmonics point to mains-powered noise.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Picker("Level", selection: $inspector.modulationLevel) {
+                    ForEach(ModulationSpectrum.Level.allCases) { level in Text(level.name).tag(level) }
+                }
+                .frame(width: 240)
+                if inspector.source == .live {
+                    Picker("Length", selection: $inspector.modulationSeconds) {
+                        ForEach([5.0, 10.0, 20.0, 30.0, 60.0], id: \.self) { s in Text(HistoryFormat.seconds(s)).tag(s) }
+                    }
+                    .frame(width: 140)
+                }
+                Button("Compute") { Task { await inspector.computeModulation() } }
+                Picker("Compare with", selection: $inspector.referenceName) {
+                    Text("Nothing").tag(String?.none)
+                    ForEach(station.modulationReferences.references) { reference in
+                        Text(reference.name).tag(Optional(reference.name))
+                    }
+                }
+                .frame(width: 220)
+            }
+            if let modulation = inspector.modulation {
+                ModulationPlot(spectrum: modulation, reference: station.modulationReferences.reference(named: inspector.referenceName))
+                    .frame(height: 180)
+                Text(peakText(modulation)).font(.caption).monospacedDigit()
+                HStack {
+                    TextField("Reference name, such as Home, mains off", text: $referenceText)
+                        .frame(width: 260)
+                    Button("Save as Reference") {
+                        let name = referenceText.trimmingCharacters(in: .whitespaces)
+                        station.modulationReferences.add(ModulationReference(name: name.isEmpty ? HistoryFormat.clock(Date().timeIntervalSinceReferenceDate) : name,
+                                                                             spectrum: modulation))
+                        referenceText = ""
+                    }
+                }
+            }
+        }
+    }
+
+    private func peakText(_ spectrum: ModulationSpectrum) -> String {
+        var parts: [String] = []
+        for base in [60.0, 120.0, 180.0, 50.0, 100.0] where base < spectrum.envelopeRate / 2 {
+            if let found = spectrum.excess(near: base, tolerance: max(spectrum.resolution * 1.5, 0.5)) {
+                parts.append(String(format: "%.0f Hz: %+.1f dB", base, found.excessDB))
+            }
+        }
+        var text = "Above the floor at " + parts.joined(separator: ", ") + "."
+        let peaks = spectrum.peaks()
+        if !peaks.isEmpty {
+            let list = peaks.prefix(5).map { peak -> String in
+                let mains = peak.mains.map { " (\($0))" } ?? ""
+                return String(format: "%.2f Hz %+.1f dB", peak.frequency, peak.excessDB) + mains
+            }
+            text += " Strongest peaks: " + list.joined(separator: ", ") + "."
+        } else {
+            text += " No peak stands 6 dB above the floor."
+        }
+        text += String(format: " %.2f Hz resolution, %d segments over %@.", spectrum.resolution, spectrum.segments,
+                       HistoryFormat.seconds(spectrum.duration))
+        return text
+    }
+}
+
+// MARK: Plots
+
+private struct InspectorSpectrum: View {
+    let inspector: InspectorController
+
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+            let values = inspector.spectrum
+            guard values.count > 1 else { return }
+            let columns = min(values.count, max(Int(size.width), 2))
+            let reduced = WaterfallHistory.decimate(values, binRange: 0 ... Double(values.count), columns: columns)
+            let scale = inspector.scale
+            var path = Path()
+            for (i, value) in reduced.enumerated() {
+                let x = CGFloat(i) / CGFloat(max(columns - 1, 1)) * size.width
+                let y = size.height - CGFloat(scale.level(value)) * size.height
+                if i == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
+            }
+            context.stroke(path, with: .color(Color(red: 0.35, green: 0.85, blue: 1)), lineWidth: 1)
+            let low = FrequencyFormatting.string(hertz: inspector.band.lowerBound, decimals: 4)
+            let high = FrequencyFormatting.string(hertz: inspector.band.upperBound, decimals: 4)
+            context.draw(Text(low).font(.caption2).foregroundColor(.white.opacity(0.7)), at: CGPoint(x: 4, y: size.height - 2),
+                         anchor: .bottomLeading)
+            context.draw(Text(high).font(.caption2).foregroundColor(.white.opacity(0.7)),
+                         at: CGPoint(x: size.width - 4, y: size.height - 2), anchor: .bottomTrailing)
+        }
+    }
+}
+
+private struct InspectorWaterfall: View {
+    let inspector: InspectorController
+    let colorMap: ColorMap
+
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+            let columns = min(max(Int(size.width), 16), 2_048)
+            guard let image = WaterfallImage.make(lines: inspector.lines, columns: columns, scale: inspector.scale,
+                                                  colorMap: colorMap) else { return }
+            let rows = CGFloat(InspectorController.maximumLines)
+            let drawn = CGFloat(inspector.lines.count) / rows * size.height
+            let picture = Image(decorative: image, scale: 1).interpolation(.none)
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: inspector.source == .region ? size.height : drawn))
+        }
+    }
+}
+
+/// Builds a colored image of spectrum lines (first line at the top).
+enum WaterfallImage {
+    static func make(lines: [[Float]], columns: Int, scale: DisplayScale, colorMap: ColorMap) -> CGImage? {
+        guard let first = lines.first, !first.isEmpty, columns > 0 else { return nil }
+        let table = colorMap.rgbaTable(size: 256)
+        let width = min(columns, first.count)
+        var pixels = [UInt8](repeating: 0, count: width * lines.count * 4)
+        for (row, line) in lines.enumerated() {
+            let reduced = line.count == width ? line : WaterfallHistory.decimate(line, binRange: 0 ... Double(line.count), columns: width)
+            for column in 0 ..< width {
+                let index = Int(scale.level(reduced[column]) * 255)
+                let target = (row * width + column) * 4
+                pixels[target] = table[index * 4]
+                pixels[target + 1] = table[index * 4 + 1]
+                pixels[target + 2] = table[index * 4 + 2]
+                pixels[target + 3] = 255
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(width: width, height: lines.count, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+}
+
+private struct EnvelopePlot: View {
+    let values: [Float]
+    let interval: Double
+
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+            let finite = values.filter { $0 > -299 }
+            guard values.count > 1, let low = finite.min(), let high = finite.max() else { return }
+            let range = max(high - low, 1)
+            var path = Path()
+            for (i, value) in values.enumerated() {
+                let x = CGFloat(i) / CGFloat(values.count - 1) * size.width
+                let y = size.height - CGFloat((max(value, low) - low) / range) * (size.height - 12) - 6
+                if i == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
+            }
+            context.stroke(path, with: .color(Color(red: 0.35, green: 0.85, blue: 1)), lineWidth: 1)
+            let total = HistoryFormat.seconds(interval * Double(values.count))
+            let label = String(format: "%.0f to %.0f dBFS over %@", low, high, total)
+            context.draw(Text(label).font(.caption2).foregroundColor(.white.opacity(0.7)), at: CGPoint(x: 4, y: 4), anchor: .topLeading)
+        }
+    }
+}
+
+private struct ModulationPlot: View {
+    let spectrum: ModulationSpectrum
+    let reference: ModulationReference?
+
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+            let maxFrequency = min(spectrum.envelopeRate / 2, 500)
+            let top = (spectrum.powerDB.max() ?? 0) - spectrum.floorDB + 3
+            let bottom: Float = -10
+            func point(_ frequency: Double, _ relative: Float) -> CGPoint {
+                let x = CGFloat(frequency / maxFrequency) * size.width
+                let y = size.height - CGFloat((relative - bottom) / max(top - bottom, 1)) * size.height
+                return CGPoint(x: x, y: y)
+            }
+            // Mains harmonics.
+            for base in [60.0, 50.0] {
+                var k = 1.0
+                while base * k <= maxFrequency {
+                    let x = CGFloat(base * k / maxFrequency) * size.width
+                    var line = Path()
+                    line.move(to: CGPoint(x: x, y: 0))
+                    line.addLine(to: CGPoint(x: x, y: size.height))
+                    let color = base == 60 ? Color.orange.opacity(0.35) : Color.purple.opacity(0.25)
+                    context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    k += 1
+                }
+            }
+            if let reference {
+                context.stroke(trace(reference.powerDB, resolution: reference.resolution, floor: reference.floorDB,
+                                     maxFrequency: maxFrequency, point: point),
+                               with: .color(Color.gray), lineWidth: 1)
+            }
+            context.stroke(trace(spectrum.powerDB, resolution: spectrum.resolution, floor: spectrum.floorDB,
+                                 maxFrequency: maxFrequency, point: point),
+                           with: .color(Color(red: 1, green: 0.8, blue: 0.3)), lineWidth: 1)
+            context.draw(Text("0 Hz").font(.caption2).foregroundColor(.white.opacity(0.7)), at: CGPoint(x: 4, y: size.height - 2),
+                         anchor: .bottomLeading)
+            context.draw(Text(String(format: "%.0f Hz", maxFrequency)).font(.caption2).foregroundColor(.white.opacity(0.7)),
+                         at: CGPoint(x: size.width - 4, y: size.height - 2), anchor: .bottomTrailing)
+            context.draw(Text("dB above floor; dashed: 60 Hz (orange) and 50 Hz harmonics").font(.caption2)
+                            .foregroundColor(.white.opacity(0.7)),
+                         at: CGPoint(x: 4, y: 4), anchor: .topLeading)
+        }
+    }
+
+    private func trace(_ values: [Float], resolution: Double, floor: Float, maxFrequency: Double,
+                       point: (Double, Float) -> CGPoint) -> Path {
+        var path = Path()
+        let last = min(values.count - 1, Int(maxFrequency / max(resolution, 1e-9)))
+        guard last > 1 else { return path }
+        for k in 1 ... last {
+            let p = point(Double(k) * resolution, values[k] - floor)
+            if k == 1 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        return path
+    }
+}
+#endif

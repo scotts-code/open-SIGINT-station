@@ -217,6 +217,9 @@ public final class StationController {
     @ObservationIgnored private var speaker: SpeakerOutput?
     #endif
     @ObservationIgnored public let sessionURL: URL?
+    /// Modulation spectra kept for comparison, next to the session file
+    /// (Application Support, never the repository).
+    @ObservationIgnored public let modulationReferences: ModulationReferenceStore
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -242,6 +245,8 @@ public final class StationController {
                 historyRows: Int = 1_024,
                 sessionURL: URL? = StationController.defaultDirectory("Session").appendingPathComponent("session.json")) {
         self.sessionURL = sessionURL
+        modulationReferences = ModulationReferenceStore(
+            url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory

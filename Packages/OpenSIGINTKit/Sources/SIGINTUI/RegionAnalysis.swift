@@ -67,7 +67,9 @@ public struct IQCoverage: Sendable, Equatable {
     public var availableSeconds: Double
 
     public init(region: WaterfallRegion, buffered: Range<Int>?) {
-        requestedSeconds = region.duration
+        // In samples, so a source running faster or slower than real time
+        // (a recording) still compares like with like.
+        requestedSeconds = region.sampleRate > 0 ? Double(region.samples.count) / region.sampleRate : 0
         guard let buffered, region.sampleRate > 0 else {
             availableSeconds = 0
             return

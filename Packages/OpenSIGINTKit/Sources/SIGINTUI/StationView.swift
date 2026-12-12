@@ -16,10 +16,19 @@ import SwiftUI
 /// waterfall, with tuning, gain, antenna, analysis band and recording
 /// controls.
 public struct StationView: View {
-    @State private var controller = StationController()
+    @State private var controller: StationController
     @State private var showingImporter = false
 
-    public init() {}
+    /// A station screen with its own controller.
+    public init() {
+        _controller = State(initialValue: StationController())
+    }
+
+    /// A station screen for a controller the app shares with other windows
+    /// (the inspectors).
+    public init(controller: StationController) {
+        _controller = State(initialValue: controller)
+    }
 
     public var body: some View {
         HStack(spacing: 0) {
@@ -176,6 +185,8 @@ private struct StationControls: View {
             }
             DisplaySection(controller: controller)
             AnalysisBandSection(controller: controller)
+            HistorySection(controller: controller)
+            EventsSection(controller: controller)
             if controller.receiver != nil {
                 RecordingSection(controller: controller)
             }
@@ -776,13 +787,13 @@ private struct RecordingSection: View {
                     Button("Stop Recording") { controller.stopRecording() }
                 } else {
                     Button("Record") { controller.startRecording() }
-                    Button("Save Last \(Int(controller.rollingBufferSeconds)) s") {
+                    Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds))") {
                         controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
                     }
                 }
             }
             Picker("Keep in memory", selection: $controller.rollingBufferSeconds) {
-                ForEach([10.0, 30.0, 60.0], id: \.self) { Text("\(Int($0)) s").tag($0) }
+                ForEach(HistorySettings.iqChoices, id: \.self) { Text(HistoryFormat.seconds($0)).tag($0) }
             }
             if let url = controller.lastRecording {
                 Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1)
