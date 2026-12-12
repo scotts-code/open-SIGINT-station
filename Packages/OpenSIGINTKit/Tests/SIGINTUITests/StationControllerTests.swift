@@ -286,6 +286,10 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(PointerSet([.command, .shift]), .view)
         XCTAssertEqual(PointerSet([.option, .shift]), .measure)
         for set in PointerSet.allCases { XCTAssertFalse(set.legend.isEmpty) }
+        XCTAssertNil(PointerSet.navigate.badge)
+        XCTAssertEqual(PointerSet.analyze.badge?.title, "⇧ ANALYZE")
+        XCTAssertNotNil(PointerSet.measure.badge)
+        XCTAssertNotNil(PointerSet.view.badge)
     }
 
     func testMarkersMeasureDifferences() async throws {
