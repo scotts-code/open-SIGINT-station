@@ -3,6 +3,7 @@
 
 #if canImport(MetalKit) && canImport(SwiftUI)
 import MetalKit
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDisplay
 import SIGINTMeasure
@@ -11,9 +12,11 @@ import SwiftUI
 /// The Metal spectrum and waterfall, with a SwiftUI overlay for the axes and
 /// the analysis band.
 ///
-/// Gestures: drag across the waterfall to set an analysis band (A-02), drag
-/// a band edge to move it; drag the spectrum to pan; pinch (or the zoom
-/// buttons) to zoom; double-click the spectrum to tune there.
+/// Gestures: click anywhere to move the audio VFO (when listening); drag the
+/// VFO filter's edge to change its width; drag across the waterfall to set
+/// an analysis band (A-02), drag a band edge to move it; drag the spectrum
+/// to pan; pinch (or the zoom buttons) to zoom; double-click the spectrum to
+/// retune the receiver there.
 public struct WaterfallView: View {
     @Bindable var controller: StationController
 
@@ -87,6 +90,7 @@ private struct WaterfallOverlay: View {
     @State private var draggedEdge: Edge?
     @State private var panStart: FrequencyViewport?
     @State private var zoomStart: FrequencyViewport?
+    @State private var draggingFilter = false
 
     private enum Edge { case lower, upper }
 
@@ -97,6 +101,7 @@ private struct WaterfallOverlay: View {
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
                     drawBand(context, size: canvasSize)
+                    drawVFO(context, size: canvasSize)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
                 }
@@ -110,6 +115,9 @@ private struct WaterfallOverlay: View {
                     .onTapGesture(count: 2) { location in
                         controller.tune(to: controller.viewport.frequency(atFraction: Double(location.x / max(size.width, 1))))
                     }
+                    .onTapGesture(count: 1) { location in
+                        setVFO(atX: location.x, width: size.width)
+                    }
 
                 // Waterfall area: set and adjust the analysis band.
                 Color.clear
@@ -117,6 +125,9 @@ private struct WaterfallOverlay: View {
                     .frame(width: size.width, height: max(size.height - split, 0))
                     .offset(y: split)
                     .gesture(bandGesture(width: size.width))
+                    .onTapGesture { location in
+                        setVFO(atX: location.x, width: size.width)
+                    }
             }
             .gesture(zoomGesture(width: size.width))
         }
@@ -132,6 +143,13 @@ private struct WaterfallOverlay: View {
         DragGesture(minimumDistance: 3)
             .onChanged { value in
                 let here = frequency(atX: value.location.x, width: width)
+                if dragStart == nil && draggedEdge == nil && !draggingFilter {
+                    draggingFilter = nearFilterEdge(value.startLocation.x, width: width)
+                }
+                if draggingFilter {
+                    setFilterWidth(edgeAt: here)
+                    return
+                }
                 if dragStart == nil && draggedEdge == nil {
                     let start = frequency(atX: value.startLocation.x, width: width)
                     draggedEdge = edge(near: value.startLocation.x, width: width)
@@ -149,7 +167,63 @@ private struct WaterfallOverlay: View {
             .onEnded { _ in
                 dragStart = nil
                 draggedEdge = nil
+                draggingFilter = false
             }
+    }
+
+    // MARK: VFO
+
+    private func setVFO(atX x: CGFloat, width: CGFloat) {
+        guard controller.audio.enabled else { return }
+        controller.setVFO(frequency(atX: x, width: width))
+    }
+
+    /// The listening filter's edges, absolute Hz.
+    private var filterEdges: (low: Double, high: Double)? {
+        guard controller.audio.enabled else { return nil }
+        let demod = controller.audio.demod
+        let passband = demod.mode.passband(bandwidth: demod.bandwidth)
+        return (demod.vfoFrequency + passband.low, demod.vfoFrequency + passband.high)
+    }
+
+    private func nearFilterEdge(_ x: CGFloat, width: CGFloat) -> Bool {
+        guard let edges = filterEdges else { return false }
+        let lowX = CGFloat(controller.viewport.fraction(of: edges.low)) * width
+        let highX = CGFloat(controller.viewport.fraction(of: edges.high)) * width
+        return abs(x - lowX) < 6 || abs(x - highX) < 6
+    }
+
+    private func setFilterWidth(edgeAt frequency: Double) {
+        let demod = controller.audio.demod
+        let distance = abs(frequency - demod.vfoFrequency)
+        switch demod.mode {
+        case .usb, .lsb: controller.setFilterWidth(distance - AudioDemodulator.ssbLowCut)
+        default: controller.setFilterWidth(2 * distance)
+        }
+    }
+
+    private func drawVFO(_ context: GraphicsContext, size: CGSize) {
+        guard let edges = filterEdges else { return }
+        let demod = controller.audio.demod
+        let view = controller.viewport
+        let x0 = CGFloat(view.fraction(of: edges.low)) * size.width
+        let x1 = CGFloat(view.fraction(of: edges.high)) * size.width
+        let xv = CGFloat(view.fraction(of: demod.vfoFrequency)) * size.width
+        let fill = CGRect(x: min(x0, x1), y: 0, width: max(abs(x1 - x0), 1), height: size.height)
+        context.fill(Path(fill), with: .color(Color.cyan.opacity(0.18)))
+        for x in [x0, x1] {
+            var edge = Path()
+            edge.move(to: CGPoint(x: x, y: 0))
+            edge.addLine(to: CGPoint(x: x, y: size.height))
+            context.stroke(edge, with: .color(Color.cyan.opacity(0.6)), lineWidth: 1)
+        }
+        var line = Path()
+        line.move(to: CGPoint(x: xv, y: 0))
+        line.addLine(to: CGPoint(x: xv, y: size.height))
+        context.stroke(line, with: .color(Color.orange), lineWidth: 1.5)
+        let label = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name
+        context.draw(Text(label).font(.caption.monospacedDigit()).foregroundColor(.orange),
+                     at: CGPoint(x: xv + 6, y: 4), anchor: .topLeading)
     }
 
     private func setBand(_ a: Double, _ b: Double) {
