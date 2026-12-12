@@ -11,6 +11,7 @@ import SwiftUI
 
 /// The inspector windows: add this scene next to the main window group.
 /// Each window shows one `InspectorController`, by id.
+/// The inspector windows and the Events window.
 public struct InspectorScene: Scene {
     public static let windowID = "inspector"
     let controller: StationController
@@ -28,6 +29,18 @@ public struct InspectorScene: Scene {
         }
         #if os(macOS)
         .defaultSize(width: 900, height: 760)
+        #endif
+
+        // The Events window lives with the inspectors so the app needs no
+        // extra scene of its own.
+        WindowGroup("Events", id: EventsWindow.windowID) {
+            EventsWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 560, minHeight: 300)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 760, height: 520)
         #endif
     }
 }

@@ -41,6 +41,8 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     public var showEventMarks = true
     /// Draw event ticks on the history bar.
     public var showHistoryTicks = true
+    /// Order of the Events list in the sidebar.
+    public var eventSort: EventSort = .newest
     /// Automatic event detection. Off: the detector does no work at all.
     public var detectionEnabled = true
     public var detectImpulses = true
@@ -65,7 +67,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         case depth, iqSeconds, autoSave, autoSaveBefore, autoSaveAfter, autoSaveKinds, shownKinds, traceSide, traceMetric
         case occupancyThresholdDB, backgroundZones, useBackgroundZones, traceSmoothing, tintOverlays, showEventMarks
         case showHistoryTicks, detectionEnabled, detectImpulses, detectCarriers, impulseThresholdDB, carrierThresholdDB
-        case carrierSeconds, carrierMinimumBandwidthHz
+        case carrierSeconds, carrierMinimumBandwidthHz, eventSort
     }
 
     // Every field is optional in the file, so a session saved by an older
@@ -89,6 +91,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         tintOverlays = (try? c.decodeIfPresent(Bool.self, forKey: .tintOverlays)) ?? d.tintOverlays
         showEventMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showEventMarks)) ?? d.showEventMarks
         showHistoryTicks = (try? c.decodeIfPresent(Bool.self, forKey: .showHistoryTicks)) ?? d.showHistoryTicks
+        eventSort = (try? c.decodeIfPresent(EventSort.self, forKey: .eventSort)) ?? d.eventSort
         detectionEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .detectionEnabled)) ?? d.detectionEnabled
         detectImpulses = (try? c.decodeIfPresent(Bool.self, forKey: .detectImpulses)) ?? d.detectImpulses
         detectCarriers = (try? c.decodeIfPresent(Bool.self, forKey: .detectCarriers)) ?? d.detectCarriers
@@ -97,6 +100,36 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         carrierSeconds = (try? c.decodeIfPresent(Double.self, forKey: .carrierSeconds)) ?? d.carrierSeconds
         carrierMinimumBandwidthHz = (try? c.decodeIfPresent(Double.self, forKey: .carrierMinimumBandwidthHz))
             ?? d.carrierMinimumBandwidthHz
+    }
+}
+
+/// Orders for the Events list.
+public enum EventSort: String, CaseIterable, Identifiable, Sendable, Codable {
+    case newest, oldest, frequency, strongest, longest, widest
+
+    public var id: String { rawValue }
+    public var name: String {
+        switch self {
+        case .newest: return "Newest first"
+        case .oldest: return "Oldest first"
+        case .frequency: return "Frequency"
+        case .strongest: return "Strongest"
+        case .longest: return "Longest"
+        case .widest: return "Widest"
+        }
+    }
+
+    /// The events in this order (ties newest first).
+    public func sorted(_ events: [SpectrumEvent]) -> [SpectrumEvent] {
+        let newestFirst = events.sorted { ($0.startTime, $0.id) > ($1.startTime, $1.id) }
+        switch self {
+        case .newest: return newestFirst
+        case .oldest: return newestFirst.reversed()
+        case .frequency: return newestFirst.sorted { $0.centerFrequency < $1.centerFrequency }
+        case .strongest: return newestFirst.sorted { $0.peakExcessDB > $1.peakExcessDB }
+        case .longest: return newestFirst.sorted { $0.duration > $1.duration }
+        case .widest: return newestFirst.sorted { $0.bandwidth > $1.bandwidth }
+        }
     }
 }
 
