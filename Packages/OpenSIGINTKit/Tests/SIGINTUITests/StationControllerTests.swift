@@ -149,7 +149,7 @@ final class StationControllerTests: XCTestCase {
         controller.close()
     }
 
-    func testSettingsAccessAfterStopIsSafe() throws {
+    func testSettingsAccessAfterStopIsSafe() async throws {
         // The input picker read channel 0 after Stop had emptied the list.
         let controller = makeController()
         try openSimulated(controller)
@@ -271,7 +271,7 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(StationTimer.format(65), "01:05")
     }
 
-    func testTimersAreRemembered() throws {
+    func testTimersAreRemembered() async throws {
         let first = makeController()
         first.visibleTimers = [.session]
         first.saveSession()
@@ -279,7 +279,7 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(second.visibleTimers, [.session])
     }
 
-    func testPointerSetsFollowModifiers() {
+    func testPointerSetsFollowModifiers() async throws {
         XCTAssertEqual(PointerSet([]), .navigate)
         XCTAssertEqual(PointerSet(.shift), .analyze)
         XCTAssertEqual(PointerSet(.option), .measure)
@@ -288,7 +288,7 @@ final class StationControllerTests: XCTestCase {
         for set in PointerSet.allCases { XCTAssertFalse(set.legend.isEmpty) }
     }
 
-    func testMarkersMeasureDifferences() {
+    func testMarkersMeasureDifferences() async throws {
         let controller = makeController()
         controller.receive(WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 2_000_000))
         controller.receive(WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 3_000_000))
@@ -304,7 +304,7 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(StationController.copyText(frequency: 7_074_500), "7.074500 MHz")
     }
 
-    func testListenHereTurnsAudioOn() {
+    func testListenHereTurnsAudioOn() async throws {
         let controller = makeController()
         controller.receive(row(center: 7e6))
         controller.listen(at: 7.1e6)
@@ -317,7 +317,7 @@ final class StationControllerTests: XCTestCase {
         WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: center, sampleRate: rate, sampleIndex: 0)
     }
 
-    func testZoomBackAndFullSpan() {
+    func testZoomBackAndFullSpan() async throws {
         let controller = makeController()
         controller.receive(row(center: 7e6))
         XCTAssertFalse(controller.isZoomed)
@@ -338,7 +338,7 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.describeVisible().hasSuffix("MHz"))
     }
 
-    func testZoomButtonsCenterOnWhatYouAreWorkingOn() {
+    func testZoomButtonsCenterOnWhatYouAreWorkingOn() async throws {
         let controller = makeController()
         controller.receive(row(center: 7e6))
         controller.zoom(by: 2)
@@ -352,7 +352,7 @@ final class StationControllerTests: XCTestCase {
         XCTAssertFalse(controller.isZoomed)
     }
 
-    func testRetuneKeepsOrResetsZoom() {
+    func testRetuneKeepsOrResetsZoom() async throws {
         let controller = makeController()
         controller.receive(row(center: 7e6))
         controller.zoom(to: 7.05e6 ... 7.15e6)
@@ -370,7 +370,7 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.viewport.span.contains(controller.viewport.visible.lowerBound))
     }
 
-    func testStartingSettingsForOtherProfiles() {
+    func testStartingSettingsForOtherProfiles() async throws {
         let settings = StationController.startingSettings(for: .conservativeDefault(sampleRate: 2.4e6))
         XCTAssertEqual(settings.first?.sampleRate, 2.4e6)
         XCTAssertEqual(settings.first?.inputName, "Input")
