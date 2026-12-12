@@ -135,25 +135,59 @@ public final class IQRecorder {
 }
 
 /// Keeps the last few seconds of every channel in memory, so a signal can
-/// be saved after it was seen (F-14, "rolling buffer").
+/// be saved after it was seen (F-14, "rolling buffer"), or a region of the
+/// waterfall pulled back out for analysis.
 public struct RollingIQBuffer: Sendable {
+    /// How samples are held. 16-bit integers halve the memory and keep the
+    /// 14-bit resolution of receivers like the RSPduo; values beyond full
+    /// scale (magnitude 1) are clipped.
+    public enum Storage: Sendable {
+        case float32
+        case int16
+
+        /// Bytes per complex sample.
+        public var bytesPerSample: Int { self == .int16 ? 4 : 8 }
+    }
+
     /// Seconds to keep.
     public var duration: Double
     /// Memory limit per channel; at high sample rates it shortens the
-    /// buffer. Complex float samples take 8 bytes.
+    /// buffer.
     public var maximumBytesPerChannel: Int
+    public let storage: Storage
 
-    private var channels: [Int: [IQBlock]] = [:]
+    private struct Stored: Sendable {
+        var startIndex: Int
+        var count: Int
+        var sampleRate: Double
+        var centerFrequency: Double?
+        var channel: Int
+        var floats: [Float]
+        var shorts: [Int16]
+    }
+
+    private var channels: [Int: [Stored]] = [:]
     private var counts: [Int: Int] = [:]
 
-    public init(duration: Double = 30, maximumBytesPerChannel: Int = 512 << 20) {
+    public init(duration: Double = 30, maximumBytesPerChannel: Int = 512 << 20, storage: Storage = .float32) {
         self.duration = duration
         self.maximumBytesPerChannel = maximumBytesPerChannel
+        self.storage = storage
     }
 
     /// Samples kept per channel at a sample rate.
     public func capacity(sampleRate: Double) -> Int {
-        min(Int(duration * sampleRate), maximumBytesPerChannel / 8)
+        min(Int(duration * sampleRate), maximumBytesPerChannel / storage.bytesPerSample)
+    }
+
+    /// Seconds actually kept at a sample rate, after the memory limit.
+    public func reach(sampleRate: Double) -> Double {
+        sampleRate > 0 ? Double(capacity(sampleRate: sampleRate)) / sampleRate : 0
+    }
+
+    /// Memory for `seconds` of one channel.
+    public static func estimatedBytes(seconds: Double, sampleRate: Double, storage: Storage = .int16) -> Int {
+        Int(seconds * sampleRate) * storage.bytesPerSample
     }
 
     public mutating func append(_ block: IQBlock) {
@@ -165,7 +199,7 @@ public struct RollingIQBuffer: Sendable {
             blocks.removeAll()
             count = 0
         }
-        blocks.append(block)
+        blocks.append(store(block))
         count += block.count
         let limit = capacity(sampleRate: block.sampleRate)
         var drop = 0
@@ -178,13 +212,110 @@ public struct RollingIQBuffer: Sendable {
         counts[block.channel] = count
     }
 
+    private func store(_ block: IQBlock) -> Stored {
+        switch storage {
+        case .float32:
+            return Stored(startIndex: block.startIndex, count: block.count, sampleRate: block.sampleRate,
+                          centerFrequency: block.centerFrequency, channel: block.channel, floats: block.samples, shorts: [])
+        case .int16:
+            var shorts = [Int16](repeating: 0, count: block.samples.count)
+            block.samples.withUnsafeBufferPointer { input in
+                shorts.withUnsafeMutableBufferPointer { output in
+                    for i in 0 ..< input.count {
+                        let v = (input[i] * 32_767).rounded()
+                        output[i] = Int16(min(max(v, -32_767), 32_767))
+                    }
+                }
+            }
+            return Stored(startIndex: block.startIndex, count: block.count, sampleRate: block.sampleRate,
+                          centerFrequency: block.centerFrequency, channel: block.channel, floats: [], shorts: shorts)
+        }
+    }
+
+    private static func floats(_ stored: Stored, from: Int = 0, count: Int? = nil) -> [Float] {
+        let n = count ?? stored.count - from
+        if !stored.floats.isEmpty { return Array(stored.floats[(2 * from) ..< (2 * (from + n))]) }
+        var out = [Float](repeating: 0, count: 2 * n)
+        stored.shorts.withUnsafeBufferPointer { input in
+            out.withUnsafeMutableBufferPointer { output in
+                for i in 0 ..< 2 * n { output[i] = Float(input[2 * from + i]) / 32_767 }
+            }
+        }
+        return out
+    }
+
+    private static func block(_ stored: Stored) -> IQBlock {
+        IQBlock(samples: floats(stored), sampleRate: stored.sampleRate, centerFrequency: stored.centerFrequency,
+                startIndex: stored.startIndex, channel: stored.channel)
+    }
+
     /// The buffered blocks of a channel, oldest first.
-    public func blocks(channel: Int) -> [IQBlock] { channels[channel] ?? [] }
+    public func blocks(channel: Int) -> [IQBlock] { (channels[channel] ?? []).map(Self.block) }
 
     /// Seconds of signal buffered on a channel.
     public func bufferedDuration(channel: Int) -> Double {
         guard let first = channels[channel]?.first else { return 0 }
         return Double(counts[channel] ?? 0) / first.sampleRate
+    }
+
+    /// Sample indices buffered on a channel (oldest to just past the newest).
+    public func sampleRange(channel: Int) -> Range<Int>? {
+        guard let first = channels[channel]?.first, let last = channels[channel]?.last else { return nil }
+        return first.startIndex ..< (last.startIndex + last.count)
+    }
+
+    /// A stretch of buffered signal, for analysis of a selected region.
+    public struct Slice: Sendable {
+        /// Interleaved IQ; samples the receiver dropped are zeros.
+        public var samples: [Float]
+        public var sampleRate: Double
+        public var centerFrequency: Double?
+        public var startIndex: Int
+        public var channel: Int
+        /// Samples inside the slice that were dropped and filled with zeros.
+        public var missingSamples: Int
+        /// Samples asked for that were older than the buffer (not included).
+        public var tooOldSamples: Int
+        /// The receiver was retuned inside the asked range: only the part on
+        /// the newest tuning is included.
+        public var retuned: Bool
+
+        public var count: Int { samples.count / 2 }
+        public var duration: Double { sampleRate > 0 ? Double(count) / sampleRate : 0 }
+    }
+
+    /// Samples `range` of a channel, as far as they are still buffered.
+    /// Returns nil when none of the range is held.
+    public func slice(channel: Int, range: Range<Int>) -> Slice? {
+        guard let stored = channels[channel], !range.isEmpty else { return nil }
+        let overlapping = stored.filter { $0.startIndex < range.upperBound && $0.startIndex + $0.count > range.lowerBound }
+        guard let newest = overlapping.last else { return nil }
+        // After a retune, keep only the blocks since the last change.
+        var kept: [Stored] = []
+        for block in overlapping.reversed() {
+            if block.centerFrequency != newest.centerFrequency { break }
+            kept.insert(block, at: 0)
+        }
+        let retuned = kept.count != overlapping.count
+        guard let first = kept.first, let last = kept.last else { return nil }
+        let start = max(range.lowerBound, first.startIndex)
+        let end = min(range.upperBound, last.startIndex + last.count)
+        guard end > start else { return nil }
+        var samples = [Float](repeating: 0, count: 2 * (end - start))
+        var filled = 0
+        for block in kept {
+            let from = max(start, block.startIndex)
+            let to = min(end, block.startIndex + block.count)
+            guard to > from else { continue }
+            let piece = Self.floats(block, from: from - block.startIndex, count: to - from)
+            let offset = 2 * (from - start)
+            samples.replaceSubrange(offset ..< (offset + piece.count), with: piece)
+            filled += to - from
+        }
+        let oldest = channels[channel]?.first?.startIndex ?? start
+        return Slice(samples: samples, sampleRate: first.sampleRate, centerFrequency: first.centerFrequency, startIndex: start,
+                     channel: channel, missingSamples: (end - start) - filled,
+                     tooOldSamples: max(0, min(oldest, range.upperBound) - range.lowerBound), retuned: retuned)
     }
 
     public mutating func removeAll() {

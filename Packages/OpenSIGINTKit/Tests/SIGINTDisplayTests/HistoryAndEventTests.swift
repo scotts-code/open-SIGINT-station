@@ -1,0 +1,244 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+@testable import SIGINTDisplay
+import XCTest
+
+final class HistoryAndEventTests: XCTestCase {
+    /// A deterministic noise source (no Foundation randomness), so the tests
+    /// give the same answer every run.
+    private struct Noise {
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        mutating func next() -> Float {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Float((state >> 40) & 0xFFFF) / 65_535
+        }
+    }
+
+    private func line(_ number: Int, levels: [Float] = [-90, -80, -70], center: Double? = 10e6) -> HistoryLine {
+        HistoryLine(time: Double(number), sampleIndex: number * 1_000, samplesPerLine: 256, centerFrequency: center,
+                    sampleRate: 2e6, levels: DisplayHistory.quantize(levels), floorDB: -100, ceilingDB: -40)
+    }
+
+    func testHistoryNumbersLinesAndKeepsTheNewest() {
+        var history = DisplayHistory(capacity: 4)
+        for i in 0 ..< 10 { history.append(line(i)) }
+        XCTAssertEqual(history.count, 4)
+        XCTAssertEqual(history.oldestNumber, 6)
+        XCTAssertEqual(history.newestNumber, 9)
+        XCTAssertNil(history.line(number: 5))
+        XCTAssertEqual(history.line(number: 7)?.time, 7)
+        XCTAssertEqual(history.newestFirst(limit: 3).map(\.time), [9, 8, 7])
+        XCTAssertEqual(history.number(atOrBefore: 8.5), 8)
+        XCTAssertNil(history.number(atOrBefore: 2))
+
+        history.resize(capacity: 2)
+        XCTAssertEqual(history.newestFirst(limit: 10).map(\.time), [9, 8])
+        history.append(line(10))
+        XCTAssertEqual(history.oldestNumber, 9)
+        history.resize(capacity: 5)
+        history.append(line(11))
+        XCTAssertEqual(history.newestFirst(limit: 10).map(\.time), [11, 10, 9])
+        XCTAssertEqual(history.line(number: 10)?.time, 10)
+    }
+
+    func testQuantizationIsWithinHalfAStep() {
+        for db in stride(from: Float(-169), through: -1, by: 3.7) {
+            let back = DisplayHistory.level(byte: DisplayHistory.byte(level: db))
+            XCTAssertEqual(back, db, accuracy: DisplayHistory.stepDB / 2 + 1e-4)
+        }
+        XCTAssertEqual(DisplayHistory.byte(level: -400), 0)
+        XCTAssertEqual(DisplayHistory.byte(level: 20), 255)
+        XCTAssertEqual(DisplayHistory.quantize([Float](repeating: -50, count: 32_768)).count, 4_096)
+    }
+
+    func testResampleKeepsPeaksAndPlacesOtherTunings() {
+        var levels = [Float](repeating: -100, count: 1_000)
+        levels[500] = -20
+        let stored = line(0, levels: levels)
+        // Whole span into 10 columns: the peak lands in column 5.
+        let whole = DisplayHistory.resample(stored, visible: stored.span, columns: 10)
+        XCTAssertEqual(whole[5], -20, accuracy: 0.7)
+        XCTAssertEqual(whole[0], -100, accuracy: 0.7)
+        // A line from another tuning, outside the view, draws as nothing.
+        let elsewhere = line(1, levels: levels, center: 20e6)
+        XCTAssertEqual(DisplayHistory.resample(elsewhere, visible: stored.span, columns: 4), [-300, -300, -300, -300])
+        XCTAssertEqual(stored.level(at: 10e6 + 1) ?? 0, -20, accuracy: 0.7)
+        XCTAssertNil(stored.level(at: 30e6))
+    }
+
+    func testCostEstimates() {
+        // An hour at 30 lines/s at 4,096 columns is about 450 MB.
+        let bytes = DisplayHistory.estimatedBytes(seconds: 3_600, linesPerSecond: 30)
+        XCTAssertGreaterThan(bytes, 430_000_000)
+        XCTAssertLessThan(bytes, 460_000_000)
+        XCTAssertEqual(formattedBytes(442_000_000), "442 MB")
+        XCTAssertEqual(formattedBytes(1_770_000_000), "1.8 GB")
+    }
+
+    // MARK: Events
+
+    private struct Scene {
+        var noise = Noise()
+        var bins = 2_048
+        var detector = SpectrumEventDetector()
+        var list = SpectrumEventList()
+        var line = 0
+
+        mutating func step(impulse: Float = 0, carrierAt: Int? = nil, carrierLevel: Float = -50, steadyCarrier: Bool = true) {
+            var spectrum = [Float](repeating: 0, count: bins)
+            for i in 0 ..< bins { spectrum[i] = -100 + 6 * noise.next() + impulse }
+            // A strong carrier that is always there: never an event.
+            if steadyCarrier { spectrum[300] = -40 }
+            if let c = carrierAt { spectrum[c] = carrierLevel; spectrum[c + 1] = carrierLevel }
+            let changes = detector.process(spectrum, line: line, time: Double(line) / 30, sampleIndex: (line + 1) * 66_666,
+                                           samplesPerLine: 4_096, channel: 0, centerFrequency: 10e6, sampleRate: 2e6,
+                                           linesPerSecond: 30)
+            list.apply(changes)
+            line += 1
+        }
+    }
+
+    func testMarksBroadbandImpulsesButNotSteadyCarriers() {
+        var scene = Scene()
+        for _ in 0 ..< 120 { scene.step() }
+        XCTAssertTrue(scene.list.events.isEmpty, "\(scene.list.events)")
+        for _ in 0 ..< 3 { scene.step(impulse: 8) }
+        for _ in 0 ..< 60 { scene.step() }
+        for _ in 0 ..< 2 { scene.step(impulse: 6) }
+        for _ in 0 ..< 30 { scene.step() }
+        let impulses = scene.list.events.filter { $0.kind == .impulse }
+        XCTAssertEqual(impulses.count, 2)
+        XCTAssertEqual(impulses.first?.lastLine, 122)
+        XCTAssertEqual(impulses.first?.firstLine, 120)
+        XCTAssertFalse(impulses.contains(where: \.isOpen))
+        XCTAssertEqual(Double(impulses[0].peakExcessDB), 8, accuracy: 1)
+        // It covers most of the 2 MHz (all but the roll-off edges).
+        XCTAssertGreaterThan(impulses[0].bandwidth, 1.5e6)
+        XCTAssertTrue(scene.list.events.allSatisfy { $0.kind == .impulse })
+    }
+
+    func testMarksANewCarrierOnceAndEndsItWhenItGoes() {
+        var scene = Scene()
+        for _ in 0 ..< 120 { scene.step() }
+        for _ in 0 ..< 200 { scene.step(carrierAt: 1_400) }
+        let open = scene.list.events.filter { $0.kind == .newCarrier }
+        XCTAssertEqual(open.count, 1)
+        XCTAssertTrue(open[0].isOpen)
+        // Bin 1,400 of 2,048 across 9 to 11 MHz.
+        let expected = 9e6 + 1_400.5 * 2e6 / 2_048
+        XCTAssertEqual(open[0].centerFrequency, expected, accuracy: 3e3)
+        for _ in 0 ..< 60 { scene.step() }
+        let closed = scene.list.events.filter { $0.kind == .newCarrier }
+        XCTAssertEqual(closed.count, 1)
+        XCTAssertFalse(closed[0].isOpen)
+        XCTAssertGreaterThan(closed[0].duration, 6)
+    }
+
+    func testStepsThroughEventsAndSummarisesRepetition() {
+        var list = SpectrumEventList()
+        var events: [SpectrumEvent] = []
+        for i in 0 ..< 6 {
+            let start = Double(i) * 24 + (i % 2 == 0 ? 0.5 : -0.5)
+            events.append(SpectrumEvent(id: i + 1, kind: .impulse, channel: 0, startTime: start, endTime: start + 0.03,
+                                        firstLine: i * 720, lastLine: i * 720 + 1, firstSample: 0, lastSample: 0, sampleRate: 2e6,
+                                        frequency: 9e6 ... 11e6, peakExcessDB: 8, peakLevelDB: -60, isOpen: false))
+        }
+        list.apply(events)
+        XCTAssertEqual(list.step(from: nil, forward: false, kinds: [.impulse])?.id, 6)
+        XCTAssertEqual(list.step(from: 3, forward: true, kinds: [.impulse])?.id, 4)
+        XCTAssertNil(list.step(from: 6, forward: true, kinds: [.impulse]))
+        XCTAssertNil(list.step(from: nil, forward: true, kinds: [.newCarrier]))
+        list.prune(before: 1_500)
+        XCTAssertEqual(list.events.first?.id, 4)
+
+        let summary = RepetitionSummary(events)
+        XCTAssertEqual(summary?.count, 6)
+        XCTAssertEqual(summary?.medianInterval ?? 0, 23, accuracy: 1.01)
+        XCTAssertEqual(summary?.longestDuration ?? 0, 0.03, accuracy: 1e-9)
+        XCTAssertNil(RepetitionSummary(Array(events.prefix(2))))
+    }
+
+    // MARK: Trace
+
+    func testMedianTraceIgnoresCarriersAndOccupancySeesSmallRises() {
+        var noise = Noise()
+        var lines: [HistoryLine] = []
+        for n in 0 ..< 200 {
+            var levels = [Float](repeating: 0, count: 1_024)
+            let rise: Float = n % 50 == 0 ? 2 : 0
+            for i in 0 ..< 1_024 { levels[i] = -100 + 4 * noise.next() + rise }
+            // A strong carrier switching on and off every few lines.
+            if n % 7 < 3 { for i in 500 ..< 510 { levels[i] = -30 } }
+            lines.append(line(n, levels: levels))
+        }
+        let band = lines[0].span
+        let median = IntensityTrace(lines: lines, band: band, metric: .median)
+        XCTAssertEqual(median.values.count, 200)
+        // The carrier does not move the median; the 2 dB rise does.
+        XCTAssertLessThan(abs(median.values[1] - median.values[3]), 0.8)
+        XCTAssertGreaterThan(median.values[50] - median.values[51], 1.3)
+
+        let total = IntensityTrace(lines: lines, band: band, metric: .totalPower)
+        XCTAssertGreaterThan(total.values[1] - total.values[3], 10, "carriers dominate the plain integral")
+
+        let occupancy = IntensityTrace(lines: lines, band: band, metric: .occupancy, occupancyThresholdDB: 1.5)
+        XCTAssertGreaterThan(occupancy.values[100], 3 * occupancy.values[101])
+        // A band away from everything shows nothing.
+        let empty = IntensityTrace(lines: lines, band: 50e6 ... 51e6, metric: .median)
+        XCTAssertTrue(empty.values.allSatisfy(\.isNaN))
+    }
+
+    func testPeriodicityFindsTheRepeat() {
+        var noise = Noise()
+        // A burst every 24 s, sampled at 30 lines/s for 3 minutes.
+        let interval = 1.0 / 30
+        var values: [Float] = []
+        for n in 0 ..< 5_400 {
+            let t = Double(n) * interval
+            let phase = t.truncatingRemainder(dividingBy: 24)
+            values.append(noise.next() + (phase < 0.05 ? 5 : 0))
+        }
+        let estimate = PeriodicityEstimate(values: values, interval: interval)
+        XCTAssertEqual(estimate?.period ?? 0, 24, accuracy: 0.1)
+        XCTAssertGreaterThan(estimate?.strength ?? 0, 0.3)
+        XCTAssertEqual(estimate?.cycles ?? 0, 7.5, accuracy: 0.1)
+
+        var flat: [Float] = []
+        for _ in 0 ..< 2_000 { flat.append(noise.next()) }
+        XCTAssertLessThan(PeriodicityEstimate(values: flat, interval: interval)?.strength ?? 0, 0.15)
+    }
+}
+
+extension HistoryAndEventTests {
+    func testAutoPicksQuietZonesAwayFromCarriersAndEdges() {
+        var state: UInt64 = 7
+        func noise() -> Float {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Float((state >> 40) & 0xFFFF) / 65_535
+        }
+        var lines: [HistoryLine] = []
+        for n in 0 ..< 100 {
+            var levels = [Float](repeating: 0, count: 1_024)
+            for i in 0 ..< 1_024 { levels[i] = -100 + 3 * noise() }
+            for i in 0 ..< 30 { levels[i] = -120 }           // roll-off edge
+            for i in 400 ..< 420 { levels[i] = -50 }          // steady carrier
+            if n % 3 == 0 { for i in 600 ..< 700 { levels[i] = -70 } } // bursty signal
+            lines.append(HistoryLine(time: Double(n), sampleIndex: n, samplesPerLine: 1, centerFrequency: 10e6, sampleRate: 2e6,
+                                     levels: DisplayHistory.quantize(levels), floorDB: -100, ceilingDB: -40))
+        }
+        let span = lines[0].span
+        let zones = BackgroundZones.quiet(lines: lines, span: span, count: 4)
+        XCTAssertFalse(zones.isEmpty)
+        let carrier = (9e6 + 400 * 2e6 / 1_024) ... (9e6 + 420 * 2e6 / 1_024)
+        let bursts = (9e6 + 600 * 2e6 / 1_024) ... (9e6 + 700 * 2e6 / 1_024)
+        for zone in zones {
+            XCTAssertFalse(zone.overlaps(carrier), "\(zone)")
+            XCTAssertFalse(zone.overlaps(bursts), "\(zone)")
+            XCTAssertGreaterThan(zone.lowerBound, 9e6 + 0.08 * 2e6 - 1)
+        }
+        // The pooled trace over the zones is flat: no bursts leak in.
+        let trace = IntensityTrace(lines: lines, bands: zones, metric: .median)
+        XCTAssertLessThan(abs(trace.values[0] - trace.values[1]), 0.8)
+    }
+}

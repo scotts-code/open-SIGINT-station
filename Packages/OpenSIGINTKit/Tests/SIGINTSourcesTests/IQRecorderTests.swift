@@ -106,4 +106,49 @@ final class IQRecorderTests: XCTestCase {
         XCTAssertEqual(buffer.capacity(sampleRate: 10e6), 1_000_000)
         XCTAssertEqual(buffer.capacity(sampleRate: 1_000), 30_000)
     }
+    private func smallBlock(_ start: Int, count: Int = 1_000, frequency: Double = 10e6) -> IQBlock {
+        var samples = [Float](repeating: 0, count: 2 * count)
+        for n in 0 ..< count {
+            samples[2 * n] = Float((start + n) % 1_000) / 1_000
+            samples[2 * n + 1] = -0.5
+        }
+        return IQBlock(samples: samples, sampleRate: 2e6, centerFrequency: frequency, startIndex: start)
+    }
+
+    func testInt16StorageHalvesMemoryAndRoundTrips() {
+        var buffer = RollingIQBuffer(duration: 30, maximumBytesPerChannel: 8_000_000, storage: .int16)
+        XCTAssertEqual(buffer.capacity(sampleRate: 10e6), 2_000_000)
+        XCTAssertEqual(buffer.reach(sampleRate: 10e6), 0.2, accuracy: 1e-12)
+        XCTAssertEqual(RollingIQBuffer.estimatedBytes(seconds: 30, sampleRate: 2e6), 240_000_000)
+        buffer.append(smallBlock(0))
+        let back = buffer.blocks(channel: 0)[0]
+        XCTAssertEqual(back.samples[2 * 123], 0.123, accuracy: 1 / 32_767)
+        XCTAssertEqual(back.samples[1], -0.5, accuracy: 1 / 32_767)
+        // Beyond full scale is clipped.
+        buffer.append(IQBlock(samples: [3, -3], sampleRate: 2e6, centerFrequency: 10e6, startIndex: 1_000))
+        XCTAssertEqual(buffer.blocks(channel: 0)[1].samples, [1, -1])
+    }
+
+    func testSliceFillsGapsAndReportsWhatIsTooOld() throws {
+        var buffer = RollingIQBuffer(duration: 0.002, storage: .int16) // 4,000 samples
+        for start in [0, 1_000, 2_000, 4_000, 5_000] { buffer.append(smallBlock(start)) } // 3,000 to 4,000 dropped
+        XCTAssertEqual(buffer.sampleRange(channel: 0), 1_000 ..< 6_000)
+        let slice = try XCTUnwrap(buffer.slice(channel: 0, range: 500 ..< 4_500))
+        XCTAssertEqual(slice.startIndex, 1_000)
+        XCTAssertEqual(slice.count, 3_500)
+        XCTAssertEqual(slice.tooOldSamples, 500)
+        XCTAssertEqual(slice.missingSamples, 1_000)
+        XCTAssertFalse(slice.retuned)
+        XCTAssertEqual(slice.samples[2 * 1_500], 0.5, accuracy: 1e-4) // sample 2,500
+        XCTAssertEqual(slice.samples[2 * 2_500], 0) // sample 3,500, dropped
+        XCTAssertNil(buffer.slice(channel: 0, range: 0 ..< 900))
+        XCTAssertNil(buffer.slice(channel: 1, range: 0 ..< 900))
+
+        // After a retune only the newest tuning is returned.
+        buffer.append(smallBlock(6_000, frequency: 11e6))
+        let retuned = try XCTUnwrap(buffer.slice(channel: 0, range: 4_000 ..< 7_000))
+        XCTAssertTrue(retuned.retuned)
+        XCTAssertEqual(retuned.startIndex, 6_000)
+        XCTAssertEqual(retuned.centerFrequency, 11e6)
+    }
 }
