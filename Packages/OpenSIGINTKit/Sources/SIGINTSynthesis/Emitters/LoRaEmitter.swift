@@ -44,7 +44,7 @@ public struct LoRaSpec: Codable, Sendable, Equatable {
     public var codingRate: Int?
     /// Whether frames carry a payload CRC (default true).
     public var crc: Bool?
-    /// Low data rate optimisation for frames (default: on when a symbol
+    /// Low data rate optimization for frames (default: on when a symbol
     /// lasts 16 ms or more, as the radios do).
     public var lowDataRateOptimize: Bool?
     /// Time from one packet start to the next.

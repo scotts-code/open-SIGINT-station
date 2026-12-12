@@ -47,7 +47,7 @@ public struct DecoderInput: Sendable {
         self.startTime = startTime
     }
 
-    /// The whole block's band, when its centre frequency is known.
+    /// The whole block's band, when its center frequency is known.
     public init?(block: IQBlock, startTime: Double? = nil) {
         guard let fc = block.centerFrequency else { return nil }
         self.init(block: block, lowerHz: fc - block.sampleRate / 2, upperHz: fc + block.sampleRate / 2, startTime: startTime)

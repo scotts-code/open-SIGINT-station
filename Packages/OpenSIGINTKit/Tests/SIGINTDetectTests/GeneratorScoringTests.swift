@@ -97,7 +97,7 @@ final class GeneratorScoringTests: XCTestCase {
         return (out, rendered.truth)
     }
 
-    /// The report whose centre frequency is nearest the emitter's carrier,
+    /// The report whose center frequency is nearest the emitter's carrier,
     /// within half its bandwidth plus 5 kHz.
     func match(_ e: EmitterTruth, in reports: [SignalReport], family: SIGINTMeasure.SignalFamily? = nil) -> SignalReport? {
         reports.filter { r in
@@ -150,9 +150,9 @@ final class GeneratorScoringTests: XCTestCase {
                 }
             case let .jitter(mean, fraction)?:
                 XCTAssertEqual(pri?.pattern, .jitter, pri?.explanation ?? "")
-                // The truth's mean is nominal; compare with the realised intervals.
-                let realised = e.pulses.compactMap(\.priBefore)
-                add("radar", e, "mean PRI (s)", realised.reduce(0, +) / Double(realised.count), pri?.meanPRI)
+                // The truth's mean is nominal; compare with the realized intervals.
+                let realized = e.pulses.compactMap(\.priBefore)
+                add("radar", e, "mean PRI (s)", realized.reduce(0, +) / Double(realized.count), pri?.meanPRI)
                 add("radar", e, "jitter (%)", 100 * fraction, pri?.jitterPercent)
                 _ = mean
             case let .dwellSwitch(dwells)?:

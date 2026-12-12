@@ -43,7 +43,7 @@ final class LoRaChirpDetectorTests: XCTestCase {
     }
 
     func testMeshtasticLongFast() throws {
-        // LongFast: SF11, 250 kHz, 16-symbol preamble, at 1 MS/s, off-centre.
+        // LongFast: SF11, 250 kHz, 16-symbol preamble, at 1 MS/s, off-center.
         let (samples, _) = try render(sf: 11, bandwidth: 250_000, preamble: 16, snr: 0, offset: 125_000)
         let found = LoRaChirpDetector.detect(samples, sampleRate: 1_000_000, channelOffsetHz: 125_000, bandwidths: [250_000], spreadingFactors: 10...12)
         let best = try XCTUnwrap(found.first)

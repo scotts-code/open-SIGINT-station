@@ -71,6 +71,6 @@ public struct SigMFRecording: Sendable {
     /// Length in seconds.
     public var duration: Double { Double(sampleCount) / sampleRate }
 
-    /// Centre frequency of the first capture segment.
+    /// Center frequency of the first capture segment.
     public var centerFrequency: Double? { metadata.centerFrequency(atSample: 0) }
 }

@@ -7,7 +7,7 @@ import Foundation
 public struct CWSpec: Codable, Sendable, Equatable {
     public var id: String
     public var label: String?
-    /// Offset from the scene centre frequency.
+    /// Offset from the scene center frequency.
     public var offsetHz: Double
     public var level: SignalLevel
     /// Starting phase in radians (default 0).

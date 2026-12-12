@@ -5,19 +5,19 @@ import Foundation
 
 /// A pulse descriptor word (PDW): the externals of one pulse, as in ELINT
 /// practice (Wiley, "ELINT: The Interception and Analysis of Radar
-/// Signals", ch. 2). Angle of arrival and polarisation need hardware v1 does
+/// Signals", ch. 2). Angle of arrival and polarization need hardware v1 does
 /// not have, so they are absent rather than zero.
 public struct PulseDescriptor: Sendable, Codable, Equatable {
-    /// Leading-edge 50% amplitude time, seconds from the start of the analysed data.
+    /// Leading-edge 50% amplitude time, seconds from the start of the analyzed data.
     public var timeOfArrival: Double
     /// 50% to 50% width, seconds.
     public var pulseWidth: Double
-    /// Carrier frequency, hertz: absolute when the capture's centre frequency
-    /// is known, otherwise relative to the centre.
+    /// Carrier frequency, hertz: absolute when the capture's center frequency
+    /// is known, otherwise relative to the center.
     public var frequency: Double
     /// Pulse-top power, dBFS.
     public var amplitudeDBFS: Double
-    /// Pulse-top power over the noise in the analysed channel, dB.
+    /// Pulse-top power over the noise in the analyzed channel, dB.
     public var snrDB: Double
     /// 10-90% rise and 90-10% fall times, seconds, when measurable.
     public var riseTime: Double?

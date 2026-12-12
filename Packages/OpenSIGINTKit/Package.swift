@@ -4,7 +4,7 @@
 
 import PackageDescription
 
-// Full data-race checking for the newer modules (Swift 6 behaviour under the
+// Full data-race checking for the newer modules (Swift 6 behavior under the
 // 5.10 tools version).
 let strictConcurrency: [SwiftSetting] = [.enableExperimentalFeature("StrictConcurrency")]
 
@@ -66,7 +66,7 @@ let package = Package(
         // Signal processing in Swift, built on the C++ core.
         .target(name: "SIGINTAnalysis", dependencies: ["SIGINTCore", "CDSPCore"]),
         // What the waterfall and spectrum show, independent of how they are
-        // drawn: colour maps, dB scale, zoom and pan, row history.
+        // drawn: color maps, dB scale, zoom and pan, row history.
         .target(name: "SIGINTDisplay", swiftSettings: strictConcurrency),
         // Listening: the AM/SSB/CW/FM demodulator (C++ core), WAV files and
         // the speaker output.
@@ -82,7 +82,7 @@ let package = Package(
         // accuracy model that turns them into measurement uncertainties.
         .target(name: "SIGINTProfiles", dependencies: ["SIGINTCore"], swiftSettings: strictConcurrency),
         // LoRa physical layer: chirp detection, spreading factor and bandwidth
-        // measurement, synchronisation and frame decoding.
+        // measurement, synchronization and frame decoding.
         .target(name: "SIGINTLoRa", dependencies: ["SIGINTCore", "CDSPCore", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         // Meshtastic on top of LoRa: presets, packet headers, protobufs,
         // decryption for channels the user is a member of, and the node list.

@@ -11,8 +11,8 @@ import SIGINTDisplay
 /// spectrum line is reduced to one value per screen column
 /// (`WaterfallHistory.decimate`, which keeps peaks) and written into one
 /// texture row, so a frame uploads a few kilobytes however large the FFT.
-/// The fragment shader maps dB to colour through a lookup texture, so
-/// changing the colour map or the dB range costs nothing. Zooming or
+/// The fragment shader maps dB to color through a lookup texture, so
+/// changing the color map or the dB range costs nothing. Zooming or
 /// resizing rebuilds the texture from the full-resolution history.
 final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// Share of the height given to the spectrum; the overlay uses the same.
@@ -26,7 +26,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
 
     private var rowTexture: MTLTexture?
     /// The dB scale each texture row was drawn with (floor, ceiling), so in
-    /// auto range a line keeps its colours as the scale moves on.
+    /// auto range a line keeps its colors as the scale moves on.
     private var rowScales: MTLBuffer?
     private var lutTexture: MTLTexture?
     private var lutMap: ColorMap?
@@ -154,7 +154,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         descriptor.storageMode = .shared
         #endif
         guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        // Start below any floor so unused rows draw as the floor colour.
+        // Start below any floor so unused rows draw as the floor color.
         let empty = [Float](repeating: -300, count: columns)
         empty.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }

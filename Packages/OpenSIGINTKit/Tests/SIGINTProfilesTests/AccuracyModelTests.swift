@@ -28,7 +28,7 @@ final class AccuracyModelTests: XCTestCase {
         XCTAssertEqual(u.standard, 140.9842127986802, accuracy: 1e-9)
         XCTAssertEqual(u.resolution, 488.28125)
         XCTAssertEqual(u.expanded(), 2 * u.standard)
-        XCTAssertEqual(u.dominant?.name, "FFT bin quantisation")
+        XCTAssertEqual(u.dominant?.name, "FFT bin quantization")
         XCTAssertEqual(u.unit, .hertz)
     }
 
@@ -46,7 +46,7 @@ final class AccuracyModelTests: XCTestCase {
         XCTAssertEqual(model.frequency(atHz: 3e9).reason, .outsideTuningRange(frequencyHz: 3e9))
     }
 
-    func testTOAQuantisedWithoutSNRAndInterpolatedWithIt() throws {
+    func testTOAQuantizedWithoutSNRAndInterpolatedWithIt() throws {
         let plain = try XCTUnwrap(model.timeOfArrival().uncertainty)
         XCTAssertEqual(plain.standard, 0.5e-6 / 12.0.squareRoot(), accuracy: 1e-15)
         XCTAssertEqual(plain.resolution, 0.5e-6)
@@ -54,7 +54,7 @@ final class AccuracyModelTests: XCTestCase {
         let interpolated = try XCTUnwrap(model.timeOfArrival(snrDB: 20, riseTime: 2e-6).uncertainty)
         XCTAssertEqual(interpolated.standard, 1.4476543527375586e-07, accuracy: 1e-15)
         XCTAssertEqual(interpolated.contributions.map(\.name), ["edge noise"])
-        // A fast edge (shorter than two samples) keeps the quantisation term.
+        // A fast edge (shorter than two samples) keeps the quantization term.
         let fast = try XCTUnwrap(model.timeOfArrival(snrDB: 20, riseTime: 0.1e-6).uncertainty)
         XCTAssertEqual(fast.contributions.count, 2)
     }

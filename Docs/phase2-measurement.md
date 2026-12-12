@@ -37,7 +37,7 @@ fixed terms such as the receiver's reference oscillator:
 2. **Detect.** A Hann spectrogram with about 1 kHz bins. The noise floor is
    estimated in two stages: per bin, the median over time divided by ln 2
    (the median of exponential noise power is ln 2 times its mean); then the
-   median over neighbouring bins, capped at 6 dB above the band's 25th
+   median over neighboring bins, capped at 6 dB above the band's 25th
    percentile (ordered-statistic CFAR, Rohling 1983). The threshold is
    -ln(Pfa) times that mean, exact for exponential noise (Richards,
    *Fundamentals of Radar Signal Processing*, 6.2). Cells above it form
@@ -53,7 +53,7 @@ fixed terms such as the receiver's reference oscillator:
    that occupancy profile.
 4. **Measure narrow candidates.** Each is cut out with its own channel,
    widened to 8 / PW (plus twice a consistent chirp's sweep) so pulse edges
-   are not smeared, kept inside the band, and centred on the signal. Pulses
+   are not smeared, kept inside the band, and centered on the signal. Pulses
    are found in the time domain with hysteresis; dips shorter than 2.5
    channel response times (a phase reversal in a coded pulse) do not split
    a pulse. Each pulse becomes a PDW: TOA and PW from interpolated 50%
@@ -61,11 +61,11 @@ fixed terms such as the receiver's reference oscillator:
    amplitude from the median pulse top, frequency from the lag-one
    autocorrelation (Kay 1989) between the 50% points with the noise's own
    lag-one correlation subtracted (otherwise channel noise pulls an
-   off-centre signal towards the channel centre), and the chirp from a line
+   off-center signal towards the channel center), and the chirp from a line
    through 16 segment frequencies. Pulses that are really a sweep passing
    through the channel are dropped.
 5. **One pulse, one copy.** A short or coded pulse is seen in several
-   channels. All copies are pooled and the one nearest its channel centre
+   channels. All copies are pooled and the one nearest its channel center
    is kept; another copy is dropped when it overlaps the kept pulse in time
    and the kept pulse's frequency is within its channel's reach.
 6. **Group pulses into emitters.** Single linkage on frequency (5 sigma),

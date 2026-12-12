@@ -10,7 +10,7 @@ import SIGINTMeasure
 public struct Emission: Sendable, Equatable {
     public var frames: ClosedRange<Int>
     public var bins: ClosedRange<Int>
-    /// Seconds (frame centres) and hertz (bin edges).
+    /// Seconds (frame centers) and hertz (bin edges).
     public var time: ClosedRange<Double>
     public var frequency: ClosedRange<Double>
     public var cells: Int
@@ -19,7 +19,7 @@ public struct Emission: Sendable, Equatable {
     /// Sum of power above the noise over all cells.
     public var energy: Double
     /// The strongest frequency in each frame of the emission, refined by a
-    /// parabola through the peak bin and its neighbours (in dB).
+    /// parabola through the peak bin and its neighbors (in dB).
     public var ridge: [RidgePoint]
 
     public var binSpan: Int { bins.count }

@@ -62,7 +62,7 @@ public struct ScanAnalyzer: Sendable {
 
     public init() {}
 
-    /// `observation` is the span of time analysed, seconds;
+    /// `observation` is the span of time analyzed, seconds;
     /// `amplitudeNoiseDB` the standard uncertainty of one amplitude.
     public func analyze(times: [Double], amplitudesDB: [Double], observation: ClosedRange<Double>,
                         amplitudeNoiseDB: Double, accuracy: some AccuracyModeling) -> ScanAnalysis {
@@ -198,7 +198,7 @@ public struct ScanAnalyzer: Sendable {
         }
         result.period = .notMeasured(reason: hits.count < 2 ? "fewer than two main-beam hits in the data" : "no periodic structure")
         result.illuminationTime = .notMeasured(reason: result.period.reason ?? "")
-        result.explanation = "Amplitude changes without a recognisable scan pattern."
+        result.explanation = "Amplitude changes without a recognizable scan pattern."
         return result
     }
 
@@ -261,14 +261,14 @@ public struct ScanAnalyzer: Sendable {
             grid[i] = amplitudes[j] + min(max(f, 0), 1) * (amplitudes[j + 1] - amplitudes[j])
         }
         let mean = grid.reduce(0, +) / Double(n)
-        let centred = grid.map { $0 - mean }
-        let energy = centred.reduce(0) { $0 + $1 * $1 }
+        let centered = grid.map { $0 - mean }
+        let energy = centered.reduce(0) { $0 + $1 * $1 }
         guard energy > 0 else { return nil }
         var crossed = false
         var best: (lag: Int, value: Double)?
         for lag in 1 ..< n / 2 {
             var acc = 0.0
-            for i in 0 ..< (n - lag) { acc += centred[i] * centred[i + lag] }
+            for i in 0 ..< (n - lag) { acc += centered[i] * centered[i + lag] }
             let r = acc / energy * Double(n) / Double(n - lag)
             if !crossed {
                 if r < 0 { crossed = true }
@@ -281,10 +281,10 @@ public struct ScanAnalyzer: Sendable {
             }
         }
         guard let b = best else { return nil }
-        // Refine the lag with a parabola through the peak and its neighbours.
+        // Refine the lag with a parabola through the peak and its neighbors.
         func r(_ lag: Int) -> Double {
             var acc = 0.0
-            for i in 0 ..< (n - lag) { acc += centred[i] * centred[i + lag] }
+            for i in 0 ..< (n - lag) { acc += centered[i] * centered[i + lag] }
             return acc / Double(n - lag)
         }
         let y0 = r(b.lag - 1), y1 = r(b.lag), y2 = r(b.lag + 1)

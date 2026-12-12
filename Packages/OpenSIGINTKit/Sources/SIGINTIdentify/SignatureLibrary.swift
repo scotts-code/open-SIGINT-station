@@ -9,7 +9,7 @@ import SIGINTMeasure
 /// measurement pipeline actually measures (requirement A-07). Values are in
 /// SI units: hertz, seconds, hertz per second.
 public enum SignatureParameter: String, Sendable, Codable, Equatable, CaseIterable {
-    /// Carrier or centre frequency, Hz.
+    /// Carrier or center frequency, Hz.
     case centerFrequency
     /// -3 dB bandwidth, Hz.
     case bandwidth3dB
@@ -51,7 +51,7 @@ public enum SignatureParameter: String, Sendable, Codable, Equatable, CaseIterab
     /// Plain-language name for match reasoning.
     public var displayName: String {
         switch self {
-        case .centerFrequency: return "centre frequency"
+        case .centerFrequency: return "center frequency"
         case .bandwidth3dB: return "-3 dB bandwidth"
         case .bandwidth26dB: return "-26 dB bandwidth"
         case .occupiedBandwidth: return "99% occupied bandwidth"

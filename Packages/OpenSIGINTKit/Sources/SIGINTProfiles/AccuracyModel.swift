@@ -46,7 +46,7 @@ public struct AccuracyModel: Sendable {
     /// a single-pole (or near-Gaussian) low-pass of bandwidth B (the usual
     /// rise-time/bandwidth rule, e.g. H. Johnson and M. Graham, High-Speed
     /// Digital Design, 1993). B here is the usable bandwidth, half on each
-    /// side of the centre, so the baseband low-pass has bandwidth B / 2.
+    /// side of the center, so the baseband low-pass has bandwidth B / 2.
     public var receiverRiseTime: Double { 0.35 / (usableBandwidth / 2) }
 
     public var effectiveBits: Double { receiver.effectiveBits(sampleRate: settings.sampleRate) }
@@ -56,12 +56,12 @@ public struct AccuracyModel: Sendable {
 
     // MARK: Frequency
 
-    /// Carrier or centre frequency.
+    /// Carrier or center frequency.
     ///
     /// Contributions:
     /// - reference oscillator: the profile's standard uncertainty in ppm
     ///   times the frequency (1 ppm is 10 Hz at 10 MHz);
-    /// - estimator: with no SNR, the FFT bin quantisation, bin / sqrt(12);
+    /// - estimator: with no SNR, the FFT bin quantization, bin / sqrt(12);
     ///   with an SNR and the number of samples N used, the Cramér-Rao bound
     ///   for a single tone in white noise,
     ///   sigma_f = fs / (2 pi) * sqrt(6 / (SNR N (N^2 - 1))),
@@ -73,13 +73,13 @@ public struct AccuracyModel: Sendable {
         let f = frequency ?? settings.centerFrequencyHz
         guard receiver.covers(f) else { return .notMeasurable(.outsideTuningRange(frequencyHz: f)) }
         var contributions = [Uncertainty.Contribution(name: "reference oscillator", standard: receiver.referenceStandardUncertaintyPPM * 1e-6 * abs(f))]
-        let quantisation = binWidth / 12.0.squareRoot()
+        let quantization = binWidth / 12.0.squareRoot()
         if let snrDB, let samples, samples > 1 {
             let n = Double(samples)
             let crb = sampleRate / (2 * Double.pi) * (6 / (Self.linear(snrDB) * n * (n * n - 1))).squareRoot()
-            contributions.append(.init(name: "estimator (Cramér-Rao bound)", standard: min(crb, quantisation)))
+            contributions.append(.init(name: "estimator (Cramér-Rao bound)", standard: min(crb, quantization)))
         } else {
-            contributions.append(.init(name: "FFT bin quantisation", standard: quantisation))
+            contributions.append(.init(name: "FFT bin quantization", standard: quantization))
         }
         return .measurable(Uncertainty(unit: .hertz, contributions: contributions, resolution: binWidth))
     }
@@ -97,7 +97,7 @@ public struct AccuracyModel: Sendable {
     /// `absoluteTime()` for clock time).
     ///
     /// - Without an SNR, or when the edge is shorter than two samples, the
-    ///   TOA is quantised to the sample period: sigma = Ts / sqrt(12).
+    ///   TOA is quantized to the sample period: sigma = Ts / sqrt(12).
     /// - With an SNR and an edge of at least two samples, the 50% crossing
     ///   can be interpolated and noise sets the limit:
     ///   sigma = t_r / sqrt(2 SNR), with t_r the effective 10-90% rise time
@@ -111,10 +111,10 @@ public struct AccuracyModel: Sendable {
 
     private func toaContributions(snrDB: Double?, riseTime: Double?) -> [Uncertainty.Contribution] {
         let tr = effectiveRiseTime(signalRiseTime: riseTime)
-        let quantisation = Uncertainty.Contribution(name: "sample quantisation", standard: samplePeriod / 12.0.squareRoot())
-        guard let snrDB else { return [quantisation] }
+        let quantization = Uncertainty.Contribution(name: "sample quantization", standard: samplePeriod / 12.0.squareRoot())
+        guard let snrDB else { return [quantization] }
         let noise = Uncertainty.Contribution(name: "edge noise", standard: tr / (2 * Self.linear(snrDB)).squareRoot())
-        return tr >= 2 * samplePeriod ? [noise] : [quantisation, noise]
+        return tr >= 2 * samplePeriod ? [noise] : [quantization, noise]
     }
 
     private func toaStandard(snrDB: Double?, riseTime: Double?) -> Double {
@@ -153,7 +153,7 @@ public struct AccuracyModel: Sendable {
 
     /// 10-90% rise time. Measurable only if it is longer than the receiver's
     /// own rise time (about 0.35 / bandwidth) and spans at least three
-    /// samples. Two threshold crossings, each quantised: sqrt(2) Ts / sqrt(12).
+    /// samples. Two threshold crossings, each quantized: sqrt(2) Ts / sqrt(12).
     public func riseTime(_ riseTime: Double, snrDB: Double? = nil) -> MeasurementAssessment {
         guard riseTime > 0 else { return .notMeasurable(.invalidInput("rise time must be positive")) }
         guard riseTime >= receiverRiseTime else {
@@ -176,7 +176,7 @@ public struct AccuracyModel: Sendable {
     // MARK: Bandwidth and sweeps
 
     /// Signal bandwidth (or chirp span) from the spectrum: two edges, each
-    /// quantised to a bin, so sqrt(2) bin / sqrt(12). Must fit inside the
+    /// quantized to a bin, so sqrt(2) bin / sqrt(12). Must fit inside the
     /// usable instantaneous bandwidth.
     public func bandwidth(_ bandwidth: Double) -> MeasurementAssessment {
         guard bandwidth >= 0 else { return .notMeasurable(.invalidInput("bandwidth must not be negative")) }
@@ -184,7 +184,7 @@ public struct AccuracyModel: Sendable {
             return .notMeasurable(.widerThanBandwidth(parameter: "Bandwidth", bandwidthHz: bandwidth, usableHz: usableBandwidth))
         }
         return .measurable(Uncertainty(unit: .hertz, contributions: [
-            .init(name: "two band edges, bin quantisation", standard: 2.0.squareRoot() * binWidth / 12.0.squareRoot()),
+            .init(name: "two band edges, bin quantization", standard: 2.0.squareRoot() * binWidth / 12.0.squareRoot()),
         ], resolution: binWidth))
     }
 
@@ -253,7 +253,7 @@ public struct AccuracyModel: Sendable {
     /// Scan period from the times of successive main-beam peaks.
     ///
     /// Needs at least three scans observed at fixed gain. Each peak time is
-    /// quantised to the pulse times, sigma = PRI / sqrt(12); a line through
+    /// quantized to the pulse times, sigma = PRI / sqrt(12); a line through
     /// n peak times gives the period with sigma_peak sqrt(12 / (n (n^2 - 1))).
     public func scanPeriod(_ period: Double, observationTime: Double, pri: Double) -> MeasurementAssessment {
         guard period > 0, pri > 0 else { return .notMeasurable(.invalidInput("scan period and PRI must be positive")) }
@@ -265,7 +265,7 @@ public struct AccuracyModel: Sendable {
         let n = Double(scans)
         let peak = pri / 12.0.squareRoot()
         return .measurable(Uncertainty(unit: .seconds, contributions: [
-            .init(name: "beam peak quantised to pulses, \(scans) scans", standard: peak * (12 / (n * (n * n - 1))).squareRoot()),
+            .init(name: "beam peak quantized to pulses, \(scans) scans", standard: peak * (12 / (n * (n * n - 1))).squareRoot()),
         ], resolution: pri))
     }
 

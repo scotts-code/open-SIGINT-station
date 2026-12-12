@@ -63,7 +63,7 @@ int dsp_channelize(const float *iq, size_t count, double sample_rate,
 // MARK: - Spectrogram and emission detection
 
 /// Computes a power spectrogram: frames of `fft_size` samples every `hop`
-/// samples, Hann window, |X|^2 normalised so that a full-scale tone centred
+/// samples, Hann window, |X|^2 normalized so that a full-scale tone centered
 /// on a bin reads 1.0 (0 dBFS), reordered so DC is at bin fft_size / 2.
 /// Writes frames * fft_size linear power values, row by row (frame major).
 /// Returns the number of frames written, at most `max_frames`.
@@ -93,7 +93,7 @@ typedef struct dsp_detect_params {
 /// One detected emission: a connected region of above-threshold cells.
 typedef struct dsp_emission_box {
     int frame_first, frame_last;  // inclusive
-    int bin_first, bin_last;      // inclusive, in centred bin numbering
+    int bin_first, bin_last;      // inclusive, in centered bin numbering
     int cells;                    // cells above threshold
     int label;                    // value used for this box in `labels`
     double peak_power;            // linear, highest cell
@@ -107,7 +107,7 @@ typedef struct dsp_emission_box {
 /// such as a carrier, do not raise their own noise estimate):
 ///  1. per bin, the median power over time, divided by ln 2 (the median of
 ///     an exponential variable is ln 2 times its mean);
-///  2. per bin, the 25th percentile of stage 1 over the neighbouring bins
+///  2. per bin, the 25th percentile of stage 1 over the neighboring bins
 ///     within noise_window_bins, guard bins excluded. This ordered-statistic
 ///     step follows OS-CFAR (Rohling, IEEE Trans. AES-19(4), 1983).
 ///

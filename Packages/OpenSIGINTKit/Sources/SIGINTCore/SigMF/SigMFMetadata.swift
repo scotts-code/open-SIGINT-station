@@ -93,7 +93,7 @@ public struct SigMFMetadata: Codable, Equatable, Sendable {
         captures.map { Int($0["core:sample_start"]?.intValue ?? 0) }
     }
 
-    /// The centre frequency in force at a sample index, from the capture
+    /// The center frequency in force at a sample index, from the capture
     /// segment that contains it.
     public func centerFrequency(atSample index: Int) -> Double? {
         var frequency: Double?

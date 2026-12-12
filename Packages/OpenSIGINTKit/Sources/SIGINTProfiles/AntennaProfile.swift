@@ -20,9 +20,9 @@ public struct AntennaProfile: Codable, Sendable, Equatable, Identifiable {
     public var type: AntennaType
     /// Where the antenna is usable (AN-06 warns outside it).
     public var usableRange: FrequencyRange
-    public var polarisation: Polarisation
+    public var polarization: Polarization
     public var directionality: Directionality
-    /// Wire or element length, in metres.
+    /// Wire or element length, in meters.
     public var lengthMeters: Double?
     /// Other dimensions in words, for example "2 x 5 m dipole, 1 m loop".
     public var dimensions: String?
@@ -42,7 +42,7 @@ public struct AntennaProfile: Codable, Sendable, Equatable, Identifiable {
 
     public init(
         id: String, name: String, type: AntennaType, usableRange: FrequencyRange,
-        polarisation: Polarisation = .unknown, directionality: Directionality = .omnidirectional,
+        polarization: Polarization = .unknown, directionality: Directionality = .omnidirectional,
         lengthMeters: Double? = nil, dimensions: String? = nil, heightAboveGroundMeters: Double? = nil,
         feedline: Feedline? = nil, chain: [ChainElement] = [], gainDBi: [FrequencyPoint] = [],
         antennaFactorDBPerMeter: [FrequencyPoint] = [], site: AntennaSite? = nil, notes: String? = nil
@@ -52,7 +52,7 @@ public struct AntennaProfile: Codable, Sendable, Equatable, Identifiable {
         self.name = name
         self.type = type
         self.usableRange = usableRange
-        self.polarisation = polarisation
+        self.polarization = polarization
         self.directionality = directionality
         self.lengthMeters = lengthMeters
         self.dimensions = dimensions
@@ -102,7 +102,7 @@ public enum AntennaType: String, Codable, Sendable, CaseIterable {
     case loop, magneticLoop, activeLoop, activeWhip, yagi, logPeriodic, discone, collinear, patch, helical, other
 }
 
-public enum Polarisation: String, Codable, Sendable, CaseIterable {
+public enum Polarization: String, Codable, Sendable, CaseIterable {
     case vertical, horizontal, slant, rightHandCircular, leftHandCircular, mixed, unknown
 }
 

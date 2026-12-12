@@ -67,8 +67,8 @@ git commit -s
 
 If you add code from another project:
 
-1. Check that its licence is compatible with GPLv3.
-2. Keep it in its own directory with its licence file.
+1. Check that its license is compatible with GPLv3.
+2. Keep it in its own directory with its license file.
 3. Add a row to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) in the same
    pull request.
 

@@ -106,7 +106,7 @@ public struct MeshtasticRegion: Sendable, Equatable {
         Int(((endMHz - startMHz) / (spacingMHz + bandwidthHz / 1e6)).rounded(.down))
     }
 
-    /// Centre frequency of a zero-based channel, in hertz.
+    /// Center frequency of a zero-based channel, in hertz.
     public func frequencyHz(channel: Int, bandwidthHz: Double) -> Double {
         (startMHz + bandwidthHz / 2e6 + Double(channel) * (bandwidthHz / 1e6)) * 1e6
     }

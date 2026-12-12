@@ -257,7 +257,7 @@ final class StreamSink: @unchecked Sendable {
         lock.withLock { self.continuation = continuation }
     }
 
-    /// Blocks are labelled with the settings in force when they arrive; the
+    /// Blocks are labeled with the settings in force when they arrive; the
     /// few milliseconds of samples in flight during a retune can carry the
     /// old frequency.
     func update(_ settings: [ReceiverSettings]) {

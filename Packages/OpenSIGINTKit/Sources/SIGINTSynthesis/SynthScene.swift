@@ -4,7 +4,7 @@
 import Foundation
 
 /// A synthetic scene: a set of emitters plus complex white Gaussian noise,
-/// rendered at one sample rate around one centre frequency.
+/// rendered at one sample rate around one center frequency.
 ///
 /// A scene is plain data (Codable), so it can be saved as JSON, passed to the
 /// `sigint-synth` command-line tool, and stored in the recording it produces
@@ -186,7 +186,7 @@ public enum SynthError: LocalizedError, Equatable {
         case .snrWithoutNoise(let id):
             return "Emitter \(id) sets its level as an SNR, but the scene has no noise."
         case .outOfBand(let id, let lower, let upper, let nyquist):
-            return String(format: "Emitter %@ spans %.0f to %.0f Hz from centre, outside the +/-%.0f Hz the sample rate can represent.", id, lower, upper, nyquist)
+            return String(format: "Emitter %@ spans %.0f to %.0f Hz from center, outside the +/-%.0f Hz the sample rate can represent.", id, lower, upper, nyquist)
         }
     }
 }

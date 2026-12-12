@@ -13,10 +13,11 @@ import SwiftUI
 /// the analysis band.
 ///
 /// Gestures: click anywhere to move the audio VFO (when listening); drag the
-/// VFO filter's edge to change its width; drag across the waterfall to set
-/// an analysis band (A-02), drag a band edge to move it; drag the spectrum
-/// to pan; pinch (or the zoom buttons) to zoom; double-click the spectrum to
-/// retune the receiver there.
+/// VFO filter's edge to change its width. On the waterfall, the mouse mode
+/// decides what a drag does: Tune slides the receiver's center frequency
+/// (as does the scroll wheel), Analyze sets an analysis band (A-02) or moves
+/// its edges. Drag the spectrum to pan; pinch (or the zoom buttons) to zoom;
+/// double-click the spectrum to retune the receiver there.
 public struct WaterfallView: View {
     @Bindable var controller: StationController
 
@@ -81,6 +82,76 @@ private func configure(_ view: MTKView, coordinator: Coordinator, controller: St
     view.delegate = coordinator.renderer
 }
 
+// MARK: Scroll wheel
+
+#if os(macOS)
+/// Watches sideways scrolling over the waterfall (trackpad, or Shift with a
+/// mouse wheel) without taking clicks: Tune mode slides the receiver with it. Scrolls are summed
+/// and applied at most 20 times a second.
+private struct ScrollWheelCatcher: NSViewRepresentable {
+    /// Called with the scroll distance in points; returns true if it was used.
+    let onScroll: @MainActor (CGFloat) -> Bool
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.onScroll = onScroll
+        return view
+    }
+
+    func updateNSView(_ view: CatcherView, context: Context) {
+        view.onScroll = onScroll
+    }
+
+    final class CatcherView: NSView {
+        var onScroll: (@MainActor (CGFloat) -> Bool)?
+        private var monitor: Any?
+        private var pending: CGFloat = 0
+        private var scheduled = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                // Local monitors run on the main thread.
+                MainActor.assumeIsolated { () -> NSEvent? in
+                    guard let self, event.window === self.window else { return event }
+                    let point = self.convert(event.locationInWindow, from: nil)
+                    guard self.bounds.contains(point) else { return event }
+                    // Horizontal only (a trackpad swipe, or Shift with a mouse wheel):
+                    // vertical scrolling is left for the waterfall's history.
+                    guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
+                    var delta = event.scrollingDeltaX
+                    if !event.hasPreciseScrollingDeltas { delta *= 12 }
+                    return self.add(delta) ? nil : event
+                }
+            }
+        }
+
+        private func add(_ delta: CGFloat) -> Bool {
+            // A zero scroll asks whether scrolling is wanted now (Tune mode).
+            guard let onScroll, onScroll(0) else { return false }
+            pending += delta
+            if !scheduled {
+                scheduled = true
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard let self else { return }
+                    self.scheduled = false
+                    let amount = self.pending
+                    self.pending = 0
+                    _ = self.onScroll?(amount)
+                }
+            }
+            return true
+        }
+    }
+}
+#endif
+
 // MARK: Overlay
 
 /// Frequency and dB axes, the analysis band and the gestures.
@@ -91,6 +162,8 @@ private struct WaterfallOverlay: View {
     @State private var panStart: FrequencyViewport?
     @State private var zoomStart: FrequencyViewport?
     @State private var draggingFilter = false
+    @State private var tuneDrag: (center: Double, span: Double)?
+    @State private var lastTuneSent = Date.distantPast
 
     private enum Edge { case lower, upper }
 
@@ -130,6 +203,13 @@ private struct WaterfallOverlay: View {
                     }
             }
             .gesture(zoomGesture(width: size.width))
+            #if os(macOS)
+            .background(ScrollWheelCatcher { delta in
+                guard controller.mouseMode == .tune, controller.receiver != nil else { return false }
+                controller.slideTuner(by: -Double(delta / max(size.width, 1)) * controller.viewport.visibleWidth)
+                return true
+            })
+            #endif
         }
     }
 
@@ -150,6 +230,10 @@ private struct WaterfallOverlay: View {
                     setFilterWidth(edgeAt: here)
                     return
                 }
+                if controller.mouseMode == .tune {
+                    slideTuner(translation: value.translation.width, width: width, final: false)
+                    return
+                }
                 if dragStart == nil && draggedEdge == nil {
                     let start = frequency(atX: value.startLocation.x, width: width)
                     draggedEdge = edge(near: value.startLocation.x, width: width)
@@ -164,11 +248,30 @@ private struct WaterfallOverlay: View {
                     setBand(start, here)
                 }
             }
-            .onEnded { _ in
+            .onEnded { value in
+                if controller.mouseMode == .tune && !draggingFilter && tuneDrag != nil {
+                    slideTuner(translation: value.translation.width, width: width, final: true)
+                }
                 dragStart = nil
                 draggedEdge = nil
                 draggingFilter = false
+                tuneDrag = nil
             }
+    }
+
+    // MARK: Tune mode
+
+    /// Grab-and-drag tuning: the spectrum follows the pointer. Retunes at most
+    /// 20 times a second while dragging.
+    private func slideTuner(translation: CGFloat, width: CGFloat, final: Bool) {
+        guard let center = controller.displayedSettings?.centerFrequencyHz else { return }
+        if tuneDrag == nil { tuneDrag = (center, controller.viewport.visibleWidth) }
+        guard let start = tuneDrag else { return }
+        let target = start.center - Double(translation / max(width, 1)) * start.span
+        let now = Date()
+        guard final || now.timeIntervalSince(lastTuneSent) > 0.05 else { return }
+        lastTuneSent = now
+        controller.slideTuner(by: target - center)
     }
 
     // MARK: VFO

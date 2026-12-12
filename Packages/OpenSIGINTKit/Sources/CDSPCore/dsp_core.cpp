@@ -244,7 +244,7 @@ extern "C" int dsp_spectrum_process(dsp_spectrum *s, const float *iq, float *out
     }
     s->frames += 1;
 
-    // Reorder from FFT order (DC first) to centred order (DC at n/2).
+    // Reorder from FFT order (DC first) to centered order (DC at n/2).
     const int half = n / 2;
     for (int k = 0; k < n; ++k) {
         const int src = (k + half) % n;

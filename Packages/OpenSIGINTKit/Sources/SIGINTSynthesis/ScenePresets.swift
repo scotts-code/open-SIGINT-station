@@ -94,7 +94,7 @@ public enum ScenePresets {
 
     /// Meshtastic packets on LongFast (SF11, 250 kHz, sync word 0x2B,
     /// 16-symbol preamble) in the US default slot at 906.875 MHz, received
-    /// at 1 MS/s centred 125 kHz below it, with a 1.2 kHz transmitter error.
+    /// at 1 MS/s centered 125 kHz below it, with a 1.2 kHz transmitter error.
     ///
     /// The frames are complete Meshtastic packets from two synthetic nodes
     /// (!00005157 and !00007e57), encrypted with the default channel key:

@@ -27,7 +27,7 @@ For each measurement report, `Identifier.identify(_:)`:
 
 ## How one parameter is judged
 
-A signature allows a set of values for a parameter: ranges (centre
+A signature allows a set of values for a parameter: ranges (center
 frequency 8 to 38 MHz) or nominal values with a tolerance (50 or 25 sweeps
 per second, plus or minus 2%). The tolerance is the library's uncertainty
 about its own figure, not the receiver's.
@@ -113,7 +113,7 @@ are the externals Phase 2 measures:
 
 | Parameter | Report field |
 |---|---|
-| `centerFrequency` | centre frequency |
+| `centerFrequency` | center frequency |
 | `bandwidth3dB`, `bandwidth26dB`, `occupiedBandwidth` | x-dB and 99% bandwidths |
 | `sweepSpan`, `sweepRate`, `sweepRepetitionFrequency` | sweep span (what signal guides call an FMCW radar's bandwidth), slope, sweeps per second |
 | `pulseWidth`, `pri`, `prf`, `dutyCycle`, `intrapulseChirpRate` | pulse train |
@@ -137,7 +137,7 @@ Digisonde, chirp sounders, SuperDARN, WWV/WWVH, CHU, FT8, WSPR, HFDL and AM
 broadcasting. Radar figures come from the
 [Signal Identification Wiki](https://www.sigidwiki.com/wiki/Category:Radar)
 as read on 2026-12-09, one source link per signature. The wiki states no
-content licence, so only the parameter values are used (facts), never its
+content license, so only the parameter values are used (facts), never its
 text. Where an entry widens a figure beyond the source, its `note` says so.
 
 ## The allocation table
@@ -149,7 +149,7 @@ radar and a few VHF and UHF bands that matter for monitoring (marine and
 air band, radiosondes, 902-928 MHz). Fixed and mobile services that share
 much of HF are left out, and a frequency outside the listed bands is
 reported as "not in the table" rather than guessed. Each detection's
-centre frequency, widened by its bandwidth and 2 standard uncertainties, is
+center frequency, widened by its bandwidth and 2 standard uncertainties, is
 looked up, so a signal near a band edge is reported as touching both bands.
 
 Known local emitters (`LocalEmitter`) are entered by the user and kept in
@@ -171,4 +171,4 @@ identified as WWV and 533 us pulses at 200 per second as a Digisonde.
 The synthetic receiver has no frequency error. With a real receiver,
 identifying a time station by its carrier (5 Hz allowed for ionospheric
 Doppler) needs frequency calibration first (A-09); until then its
-uncertainty makes the result "possible", which is the intended behaviour.
+uncertainty makes the result "possible", which is the intended behavior.

@@ -213,6 +213,73 @@ final class StationControllerTests: XCTestCase {
         third.close()
     }
 
+    func testBandMenuAndBandStep() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        let forty = try XCTUnwrap(BandPlan.presets.first { $0.name == "40 m" })
+        controller.setAudioEnabled(true)
+        controller.tune(toBand: forty)
+        XCTAssertEqual(controller.channelSettings.first?.centerFrequencyHz, 7.15e6)
+        XCTAssertEqual(controller.audio.demod.mode, .lsb)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7.15e6)
+        XCTAssertEqual(controller.currentBand?.name, "40 m")
+
+        let width = controller.usableWidth
+        XCTAssertGreaterThan(width, 1e6)
+        XCTAssertLessThan(width, 2e6)
+        controller.stepBand(1)
+        XCTAssertEqual(controller.channelSettings.first?.centerFrequencyHz ?? 0, 7.15e6 + width, accuracy: 1)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7.15e6 + width, accuracy: 1, "VFO moved along once outside the capture")
+        controller.stepBand(-1)
+        XCTAssertEqual(controller.channelSettings.first?.centerFrequencyHz ?? 0, 7.15e6, accuracy: 1)
+
+        // A band wider than the capture starts at its lower end.
+        let fm = try XCTUnwrap(BandPlan.presets.first { $0.name == "FM broadcast" })
+        XCTAssertEqual(BandPlan.tuningCenter(for: fm, usableWidth: width), 88e6 + width / 2)
+
+        controller.saveCurrentAsBand(named: "Test span")
+        XCTAssertEqual(controller.userBands.map(\.name), ["Test span"])
+        controller.removeUserBand(controller.userBands[0])
+        XCTAssertTrue(controller.userBands.isEmpty)
+        controller.close()
+    }
+
+    func testTimersAndEventLog() async throws {
+        let controller = makeController()
+        XCTAssertEqual(controller.visibleTimers, [.stream, .sinceChange])
+        XCTAssertNil(controller.elapsed(.stream))
+        try openSimulated(controller)
+        XCTAssertNotNil(controller.elapsed(.stream))
+        XCTAssertNil(controller.elapsed(.bandDwell), "no band set")
+        controller.analysisBand = AnalysisBand(mode: .manual(lower: 9.9e6, upper: 10.1e6))
+        XCTAssertEqual(controller.elapsed(.bandDwell) ?? -1, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.elapsed(.sinceChange) ?? -1, 0, accuracy: 0.5)
+        controller.tune(to: 9.5e6)
+        controller.close()
+        XCTAssertNil(controller.elapsed(.stream))
+        let text = controller.events.text()
+        XCTAssertTrue(text.contains("Session started"))
+        XCTAssertTrue(text.contains("Opened"))
+        XCTAssertTrue(text.contains("Analysis band"))
+        XCTAssertTrue(text.contains("Receiver: 9.5"), text)
+        XCTAssertTrue(text.contains("Stopped"))
+        let file = try XCTUnwrap(controller.events.fileURL)
+        let written = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(written.contains("Session started"), "the log is written as it happens")
+        XCTAssertEqual(StationTimer.format(3_725), "1:02:05")
+        XCTAssertEqual(StationTimer.format(65), "01:05")
+    }
+
+    func testMouseModeAndTimersAreRemembered() throws {
+        let first = makeController()
+        first.mouseMode = .analyze
+        first.visibleTimers = [.session]
+        first.saveSession()
+        let second = makeController()
+        XCTAssertEqual(second.mouseMode, .analyze)
+        XCTAssertEqual(second.visibleTimers, [.session])
+    }
+
     func testStartingSettingsForOtherProfiles() {
         let settings = StationController.startingSettings(for: .conservativeDefault(sampleRate: 2.4e6))
         XCTAssertEqual(settings.first?.sampleRate, 2.4e6)

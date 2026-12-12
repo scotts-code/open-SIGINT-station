@@ -236,7 +236,7 @@ final class AllocationTests: XCTestCase {
 
     func testLocalEmitters() throws {
         let t = try AllocationTable.bundledUS()
-        let locals = [LocalEmitter(name: "Neighbour's plasma TV", frequencyHz: 7.15e6, toleranceHz: 2e3)]
+        let locals = [LocalEmitter(name: "Neighbor's plasma TV", frequencyHz: 7.15e6, toleranceHz: 2e3)]
         XCTAssertEqual(t.lookup(centerHz: 7.151e6, localEmitters: locals).localEmitters.count, 1)
         XCTAssertEqual(t.lookup(centerHz: 7.16e6, localEmitters: locals).localEmitters.count, 0)
         XCTAssertTrue(t.lookup(centerHz: 7.151e6, localEmitters: locals).explanation.contains("plasma TV"))
