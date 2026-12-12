@@ -9,6 +9,7 @@ import Observation
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDetect
 import SIGINTDisplay
 import SIGINTMeasure
 import SIGINTProfiles
@@ -294,6 +295,22 @@ public final class StationController {
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
     @ObservationIgnored var eventDetector = SpectrumEventDetector()
+
+    // Carrier inventory (StationController+Inventory).
+    @ObservationIgnored var carrierTracker = CarrierTracker()
+    /// Carriers on now, refreshed a few times a second.
+    public internal(set) var carriers: [TrackedCarrier] = []
+    /// Measurements and users of carriers on now (and of recent ones).
+    public internal(set) var carrierInfo: [Int: CarrierInfo] = [:]
+    /// Transmitters seen per slot.
+    public internal(set) var slotUsers: [Int: [CarrierUser]] = [:]
+    /// The newest log records (the rest are on disk).
+    public internal(set) var recentCarrierRecords: [CarrierRecord] = []
+    @ObservationIgnored let carrierLog: CarrierLogStore
+    @ObservationIgnored var pendingCarrierSaves: [PendingCarrierSave] = []
+    @ObservationIgnored var carrierSaveTimes: [Double] = []
+    @ObservationIgnored var carrierRefreshTick = 0
+    public internal(set) var carrierSaveCount = 0
     @ObservationIgnored var lastLineSettings: LineSettings?
     /// The trace value of every line, kept as lines arrive so the strip
     /// beside the waterfall moves with it line by line.
@@ -401,6 +418,8 @@ public final class StationController {
             .appendingPathComponent("events_\(stamp).log"))
         modulationReferences = ModulationReferenceStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
+        carrierLog = CarrierLogStore(directory: sessionURL?.deletingLastPathComponent().appendingPathComponent("Inventory",
+                                                                                                          isDirectory: true))
         backgroundSurveys = BackgroundSurveyStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         self.drivers = drivers
@@ -615,6 +634,8 @@ public final class StationController {
         if let name = sourceName { log("Stopped \(name)") }
         if isRecording { stopRecording() }
         stopProcessing()
+        endCarriers()
+        pendingCarrierSaves.removeAll()
         receiver?.close()
         receiver = nil
         openDevice = nil
