@@ -71,7 +71,10 @@ final class StationHistoryTests: XCTestCase {
         let extracted = try await XCTUnwrapAsync(await controller.extract(region))
         XCTAssertEqual(extracted.centerFrequency, 10e6)
         XCTAssertLessThanOrEqual(extracted.sampleRate, 2e6 / 4)
-        XCTAssertEqual(extracted.duration, region.duration, accuracy: 0.05)
+        // The extract covers the box's samples. Wall-clock line times (region.duration)
+        // drift from the sample count on a slow CI runner, so compare samples.
+        let boxSeconds = Double(region.samples.count) / region.sampleRate
+        XCTAssertEqual(extracted.duration, boxSeconds, accuracy: 0.01)
 
         await controller.saveSelection()
         let url = try XCTUnwrap(controller.lastRecording)
