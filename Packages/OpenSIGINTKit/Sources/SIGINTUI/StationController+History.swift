@@ -1,0 +1,446 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import Observation
+import SIGINTCore
+import SIGINTDisplay
+import SIGINTProfiles
+import SIGINTSources
+
+/// The History section's settings, saved with the session.
+public struct HistorySettings: Equatable, Sendable, Codable {
+    /// How far back the waterfall can be scrolled.
+    public var depth: HistoryDepth = .fifteenMinutes
+    /// Seconds of raw IQ kept in memory.
+    public var iqSeconds: Double = 30
+    /// Save the raw signal around each event to a SigMF file.
+    public var autoSave = false
+    public var autoSaveBefore: Double = 2
+    public var autoSaveAfter: Double = 2
+    public var autoSaveKinds: Set<SpectrumEventKind> = [.impulse]
+    /// Event kinds listed and marked.
+    public var shownKinds: Set<SpectrumEventKind> = Set(SpectrumEventKind.allCases)
+    public var traceSide: TraceSide = .right
+    public var traceMetric: IntensityMetric = .median
+    public var occupancyThresholdDB: Float = 3
+
+    /// Choices for the raw IQ buffer, seconds.
+    public static let iqChoices: [Double] = [10, 30, 60, 120, 300]
+    /// Most auto-saves in any hour, so a storm of impulses cannot fill the disk.
+    public static let maximumAutoSavesPerHour = 60
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case depth, iqSeconds, autoSave, autoSaveBefore, autoSaveAfter, autoSaveKinds, shownKinds, traceSide, traceMetric
+        case occupancyThresholdDB
+    }
+
+    // Every field is optional in the file, so a session saved by an older
+    // or newer build still loads.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = HistorySettings()
+        depth = (try? c.decodeIfPresent(HistoryDepth.self, forKey: .depth)) ?? d.depth
+        iqSeconds = (try? c.decodeIfPresent(Double.self, forKey: .iqSeconds)) ?? d.iqSeconds
+        autoSave = (try? c.decodeIfPresent(Bool.self, forKey: .autoSave)) ?? d.autoSave
+        autoSaveBefore = (try? c.decodeIfPresent(Double.self, forKey: .autoSaveBefore)) ?? d.autoSaveBefore
+        autoSaveAfter = (try? c.decodeIfPresent(Double.self, forKey: .autoSaveAfter)) ?? d.autoSaveAfter
+        autoSaveKinds = (try? c.decodeIfPresent(Set<SpectrumEventKind>.self, forKey: .autoSaveKinds)) ?? d.autoSaveKinds
+        shownKinds = (try? c.decodeIfPresent(Set<SpectrumEventKind>.self, forKey: .shownKinds)) ?? d.shownKinds
+        traceSide = (try? c.decodeIfPresent(TraceSide.self, forKey: .traceSide)) ?? d.traceSide
+        traceMetric = (try? c.decodeIfPresent(IntensityMetric.self, forKey: .traceMetric)) ?? d.traceMetric
+        occupancyThresholdDB = (try? c.decodeIfPresent(Float.self, forKey: .occupancyThresholdDB)) ?? d.occupancyThresholdDB
+    }
+}
+
+/// An auto-save waiting for the seconds after its event to arrive.
+struct PendingAutoSave: Sendable {
+    var channel: Int
+    var session: Int
+    var samples: Range<Int>
+    var sampleRate: Double
+    var kind: SpectrumEventKind
+    var eventStart: Double
+}
+
+extension StationController {
+    // MARK: Lines in
+
+    /// Starts a new run of sample indices (a source started or restarted).
+    func beginHistorySession() {
+        streamSession += 1
+        pendingAutoSaves.removeAll()
+        if let closing = displayHistory.newest {
+            spectrumEvents.apply(eventDetector.closeAll(time: closing.time, line: displayHistory.appendedCount - 1,
+                                                        sampleIndex: closing.sampleIndex))
+        }
+        eventDetector.reset()
+    }
+
+    /// Stores a new waterfall line in the long history and looks for events.
+    func appendHistoryLine(_ row: WaterfallRow) {
+        let wanted = DisplayHistory.capacity(seconds: historySettings.depth.seconds, linesPerSecond: waterfall.rowsPerSecond)
+        if displayHistory.capacity != wanted { displayHistory.resize(capacity: wanted) }
+        let time = Date().timeIntervalSinceReferenceDate
+        let line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
+                               session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
+                               levels: DisplayHistory.quantize(row.powerDB), floorDB: waterfall.scale.floorDB,
+                               ceilingDB: waterfall.scale.ceilingDB)
+        let number = displayHistory.appendedCount
+        displayHistory.append(line)
+        let changes = eventDetector.process(row.powerDB, line: number, time: time, sampleIndex: row.sampleIndex,
+                                            samplesPerLine: row.powerDB.count, channel: displayedChannel,
+                                            centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
+                                            linesPerSecond: waterfall.rowsPerSecond)
+        guard !changes.isEmpty else { return }
+        spectrumEvents.apply(changes)
+        if let oldest = displayHistory.oldestNumber { spectrumEvents.prune(before: oldest) }
+        if historySettings.autoSave {
+            for event in changes where historySettings.autoSaveKinds.contains(event.kind) { scheduleAutoSave(for: event) }
+        }
+    }
+
+    func historySettingsChanged(from old: HistorySettings) {
+        if old.iqSeconds != historySettings.iqSeconds { capture.setRollingDuration(historySettings.iqSeconds) }
+        if old.depth != historySettings.depth {
+            displayHistory.resize(capacity: DisplayHistory.capacity(seconds: historySettings.depth.seconds,
+                                                                    linesPerSecond: waterfall.rowsPerSecond))
+            if let anchor = historyAnchor, let oldest = displayHistory.oldestNumber, anchor < oldest { historyAnchor = oldest }
+        }
+        if old.traceMetric != historySettings.traceMetric || old.occupancyThresholdDB != historySettings.occupancyThresholdDB
+            || old.traceSide != historySettings.traceSide {
+            traceTick = 0
+        }
+        scheduleSave()
+    }
+
+    /// Called with the status refresh (five times a second).
+    func refreshHistory() {
+        runAutoSaves()
+        traceTick += 1
+        // The trace: twice a second while live, and whenever the view moved.
+        if traceTick % 3 == 1 { updateIntensityTrace() }
+        for inspector in inspectors where inspector.source == .live && !inspector.frozen {
+            feedLive(inspector)
+        }
+    }
+
+    // MARK: Scrolling
+
+    /// Lines the waterfall shows top to bottom.
+    public var linesOnScreen: Int { history.capacity }
+
+    /// The line at the top of the waterfall.
+    public var topLineNumber: Int? { historyAnchor ?? displayHistory.newestNumber }
+
+    /// The line at a height on the waterfall: 0 is the top, 1 the bottom.
+    public func lineNumber(atFraction fraction: Double) -> Int? {
+        guard let top = topLineNumber else { return nil }
+        return top - Int((min(max(fraction, 0), 0.9999) * Double(linesOnScreen)).rounded(.down))
+    }
+
+    /// Height on the waterfall of a line (0 top, 1 bottom; outside when off screen).
+    public func fraction(ofLine number: Int) -> Double? {
+        guard let top = topLineNumber else { return nil }
+        return Double(top - number) / Double(max(linesOnScreen, 1))
+    }
+
+    public var isFollowingLive: Bool { historyAnchor == nil }
+
+    /// Seconds of raw IQ the buffer actually holds at the current rate (the
+    /// memory limit can shorten the chosen duration).
+    public var iqReach: Double { capture.bufferReach(sampleRate: captureRate) }
+
+    /// Sample indices of the displayed channel held in the raw IQ buffer.
+    public var bufferedSamples: Range<Int>? { capture.sampleRange(channel: displayedChannel) }
+
+    /// Newest line on screen whose raw signal is gone; lines above it still
+    /// have IQ. Nil when every line on screen has it.
+    public func firstLineWithoutIQ() -> Int? {
+        guard let top = topLineNumber, let oldest = displayHistory.oldestNumber else { return nil }
+        guard let range = bufferedSamples else { return top }
+        var number = top
+        let bottom = max(top - linesOnScreen, oldest)
+        while number >= bottom {
+            guard let line = displayHistory.line(number: number) else { return number }
+            if line.session != streamSession || line.sampleIndex - line.samplesPerLine < range.lowerBound { return number }
+            number -= 1
+        }
+        return nil
+    }
+
+    /// Moves the view `lines` back in time (negative: forward). Reaching the
+    /// newest line goes back to live.
+    public func scrollHistory(byLines lines: Int) {
+        guard let newest = displayHistory.newestNumber, let oldest = displayHistory.oldestNumber else { return }
+        let lowest = min(oldest + linesOnScreen - 1, newest)
+        let target = (historyAnchor ?? newest) - lines
+        if target >= newest {
+            historyAnchor = nil
+        } else {
+            historyAnchor = max(target, lowest)
+        }
+        traceTick = 0
+    }
+
+    /// Puts line `number` at the top of the view (or the newest, live).
+    public func showHistory(topLine number: Int) {
+        guard let newest = displayHistory.newestNumber else { return }
+        historyAnchor = nil
+        scrollHistory(byLines: newest - number)
+    }
+
+    public func goLive() {
+        historyAnchor = nil
+        traceTick = 0
+    }
+
+    /// Time a line was received (seconds since 2001-01-01).
+    public func time(ofLine number: Int) -> Double? { displayHistory.line(number: number)?.time }
+
+    // MARK: Events
+
+    /// Events of the kinds shown, oldest first.
+    public var shownEvents: [SpectrumEvent] {
+        spectrumEvents.events.filter { historySettings.shownKinds.contains($0.kind) }
+    }
+
+    /// Scrolls to an event (a third of the way down the view) and selects it.
+    /// The event, with a small margin, also becomes the selected region.
+    public func show(_ event: SpectrumEvent) {
+        selectedEventID = event.id
+        showHistory(topLine: event.lastLine + linesOnScreen / 3)
+        let margin = max(2, Int(waterfall.rowsPerSecond / 4))
+        selectRegion(fromLine: event.firstLine - margin, toLine: event.lastLine + margin,
+                     frequencies: event.frequency.lowerBound, event.frequency.upperBound, setBand: false)
+    }
+
+    /// Steps to the next (older when `forward` is false) event of the kinds shown.
+    public func stepEvent(forward: Bool) {
+        if let event = spectrumEvents.step(from: selectedEventID, forward: forward, kinds: historySettings.shownKinds) {
+            show(event)
+        }
+    }
+
+    /// How a kind of event repeats, over the events still in the history.
+    public func repetition(of kind: SpectrumEventKind) -> RepetitionSummary? {
+        RepetitionSummary(spectrumEvents.events.filter { $0.kind == kind && !$0.isOpen })
+    }
+
+    /// Whether an event's raw signal is still in memory.
+    public func iqState(of event: SpectrumEvent) -> IQCoverage.State {
+        guard let line = displayHistory.line(number: event.lastLine), line.session == streamSession,
+              let range = capture.sampleRange(channel: event.channel) else { return .displayOnly }
+        if range.lowerBound <= event.firstSample { return .full }
+        return range.lowerBound < event.lastSample ? .partial : .displayOnly
+    }
+
+    // MARK: Regions
+
+    /// Selects the box between two lines and two frequencies. Its frequency
+    /// edges also become the analysis band, unless `setBand` is false.
+    public func selectRegion(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double, setBand: Bool = true) {
+        let low = min(a, b), high = max(a, b)
+        let oldest = displayHistory.oldestNumber ?? low
+        let newest = displayHistory.newestNumber ?? high
+        guard let region = WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: f0, f1,
+                                                   in: displayHistory, linesPerSecond: waterfall.rowsPerSecond) else { return }
+        selection = region
+        if setBand && f0 != f1 { analysisBand.mode = .manual(lower: min(f0, f1), upper: max(f0, f1)) }
+    }
+
+    public func clearSelection() { selection = nil }
+
+    /// How much of a region the raw IQ buffer holds.
+    public func coverage(of region: WaterfallRegion) -> IQCoverage {
+        let line = displayHistory.line(number: region.lines.upperBound)
+        guard line?.session == streamSession else { return IQCoverage(region: region, buffered: nil) }
+        return IQCoverage(region: region, buffered: capture.sampleRange(channel: region.channel))
+    }
+
+    /// Wall-clock time of a source sample, from the newest line.
+    func timeOfSample(_ index: Int) -> Double {
+        guard let newest = displayHistory.newest, newest.sampleRate > 0 else { return Date().timeIntervalSinceReferenceDate }
+        return newest.time - Double(newest.sampleIndex - index) / newest.sampleRate
+    }
+
+    /// Cuts a region's raw signal out of the buffer (off the main thread).
+    public func extract(_ region: WaterfallRegion) async -> ExtractedRegion? {
+        guard coverage(of: region).state != .displayOnly,
+              let slice = capture.slice(channel: region.channel, range: region.samples) else { return nil }
+        let reference = displayHistory.newest
+        let newestTime = reference?.time ?? Date().timeIntervalSinceReferenceDate
+        let newestIndex = reference?.sampleIndex ?? slice.startIndex
+        let rate = slice.sampleRate
+        return await Task.detached(priority: .userInitiated) {
+            ExtractedRegion(region: region, slice: slice) { index in newestTime - Double(newestIndex - index) / rate }
+        }.value
+    }
+
+    /// Saves the selected region's raw signal as SigMF.
+    public func saveSelection() async {
+        guard let selection else { return }
+        guard let extracted = await extract(selection) else {
+            errorMessage = "Only display data exists for this region: the raw signal is no longer in memory."
+            return
+        }
+        save(extracted)
+    }
+
+    /// Writes an extracted region to the recordings folder.
+    @discardableResult
+    public func save(_ extracted: ExtractedRegion) -> URL? {
+        do {
+            let url = try newRecordingURL(prefix: "region")
+            try extracted.save(baseURL: url, context: regionContext(sampleRate: extracted.region.sampleRate))
+            lastRecording = url
+            return url
+        } catch {
+            errorMessage = "Could not save the region: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    /// The recording context for regions: the receiver's when there is one,
+    /// otherwise (a recording playing) a conservative unknown receiver.
+    func regionContext(sampleRate: Double) -> RecordingContext {
+        if let receiver, let settings = displayedSettings {
+            return RecordingContext(receiver: receiver.profile, settings: settings, antenna: activeAntenna)
+        }
+        let settings = ReceiverSettings(sampleRate: sampleRate, centerFrequencyHz: captureCenter ?? 0)
+        return RecordingContext(receiver: .conservativeDefault(sampleRate: sampleRate), settings: settings)
+    }
+
+    // MARK: Auto-save
+
+    func scheduleAutoSave(for event: SpectrumEvent) {
+        guard event.sampleRate > 0 else { return }
+        let before = Int(historySettings.autoSaveBefore * event.sampleRate)
+        let after = Int(historySettings.autoSaveAfter * event.sampleRate)
+        let wanted = (event.firstSample - before) ..< (event.lastSample + after)
+        // Join an auto-save that overlaps (a long or repeated event).
+        if let i = pendingAutoSaves.firstIndex(where: { $0.channel == event.channel && $0.samples.overlaps(wanted) }) {
+            let joined = min(pendingAutoSaves[i].samples.lowerBound, wanted.lowerBound)
+                ..< max(pendingAutoSaves[i].samples.upperBound, wanted.upperBound)
+            pendingAutoSaves[i].samples = joined
+            return
+        }
+        guard event.isOpen else { return }
+        pendingAutoSaves.append(PendingAutoSave(channel: event.channel, session: streamSession, samples: wanted,
+                                                sampleRate: event.sampleRate, kind: event.kind, eventStart: event.startTime))
+    }
+
+    func runAutoSaves() {
+        guard !pendingAutoSaves.isEmpty else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        autoSaveTimes.removeAll { now - $0 > 3_600 }
+        var waiting: [PendingAutoSave] = []
+        for pending in pendingAutoSaves {
+            guard pending.session == streamSession, let range = capture.sampleRange(channel: pending.channel) else { continue }
+            guard range.upperBound >= pending.samples.upperBound else {
+                waiting.append(pending)
+                continue
+            }
+            guard autoSaveTimes.count < HistorySettings.maximumAutoSavesPerHour,
+                  let slice = capture.slice(channel: pending.channel, range: pending.samples) else { continue }
+            autoSaveTimes.append(now)
+            do {
+                let url = try newRecordingURL(prefix: "event-\(pending.kind == .impulse ? "impulse" : "carrier")")
+                var context = regionContext(sampleRate: slice.sampleRate)
+                context.settings.sampleRate = slice.sampleRate
+                if let centre = slice.centerFrequency { context.settings.centerFrequencyHz = centre }
+                let recorder = try IQRecorder(baseURL: url, context: context, channel: pending.channel,
+                                              startDate: Date(timeIntervalSinceReferenceDate: timeOfSample(slice.startIndex)),
+                                              description: "Auto-saved around a \(pending.kind.name.lowercased())")
+                try recorder.append(IQBlock(samples: slice.samples, sampleRate: slice.sampleRate,
+                                            centerFrequency: slice.centerFrequency, startIndex: slice.startIndex,
+                                            channel: pending.channel))
+                try recorder.finish()
+                lastAutoSave = url
+                autoSaveCount += 1
+            } catch {
+                errorMessage = "Auto-save failed: \(error.localizedDescription)"
+            }
+        }
+        pendingAutoSaves = waiting
+    }
+
+    // MARK: Intensity trace
+
+    /// The band the trace summarises: the analysis band when one is set,
+    /// otherwise what is on screen.
+    public var traceBand: ClosedRange<Double> {
+        if case .manual(let lower, let upper) = analysisBand.mode { return lower ... upper }
+        return viewport.visible
+    }
+
+    func updateIntensityTrace() {
+        guard historySettings.traceSide != .off, traceTask == nil, let top = topLineNumber else { return }
+        let lines = displayHistory.lines(from: top, count: linesOnScreen)
+        let band = traceBand
+        let metric = historySettings.traceMetric
+        let threshold = historySettings.occupancyThresholdDB
+        traceTask = Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { () -> (IntensityTrace, PeriodicityEstimate?) in
+                let trace = IntensityTrace(lines: lines, band: band, metric: metric, occupancyThresholdDB: threshold)
+                var interval = 0.0
+                if lines.count > 1, let first = lines.first, let last = lines.last {
+                    interval = (first.time - last.time) / Double(lines.count - 1)
+                }
+                let oldestFirst = Array(trace.values.reversed())
+                return (trace, PeriodicityEstimate(values: oldestFirst, interval: interval))
+            }.value
+            guard let self else { return }
+            self.intensityTrace = result.0
+            self.periodicity = result.1
+            self.traceTask = nil
+        }
+    }
+
+    // MARK: Inspectors
+
+    /// Opens an inspector on a region (from the buffer) and returns its id.
+    @discardableResult
+    public func openInspector(for region: WaterfallRegion) -> Int {
+        let inspector = InspectorController(id: nextInspectorID, station: self, region: region)
+        nextInspectorID += 1
+        inspectors.append(inspector)
+        Task { await inspector.loadRegion() }
+        return inspector.id
+    }
+
+    /// Opens a live inspector on the analysis band (or the view) and returns its id.
+    @discardableResult
+    public func openLiveInspector() -> Int {
+        let inspector = InspectorController(id: nextInspectorID, station: self, band: traceBand)
+        nextInspectorID += 1
+        inspectors.append(inspector)
+        return inspector.id
+    }
+
+    public func inspector(id: Int) -> InspectorController? { inspectors.first { $0.id == id } }
+
+    public func closeInspector(id: Int) {
+        inspectors.removeAll { $0.id == id }
+    }
+
+    /// Feeds a live inspector the newest samples of its band.
+    func feedLive(_ inspector: InspectorController) {
+        guard !inspector.isWorking, let range = capture.sampleRange(channel: displayedChannel),
+              let newest = displayHistory.newest, newest.sampleRate > 0 else { return }
+        if inspector.followsAnalysisBand { inspector.setBand(traceBand) }
+        let rate = newest.sampleRate
+        let margin = 4_096
+        var start = inspector.liveEnd ?? (range.upperBound - Int(0.5 * rate))
+        if range.upperBound - start > Int(2 * rate) { start = range.upperBound - Int(0.5 * rate) }
+        let from = max(start - margin, range.lowerBound)
+        guard range.upperBound - from > 3 * margin,
+              let slice = capture.slice(channel: displayedChannel, range: from ..< range.upperBound) else { return }
+        inspector.liveEnd = range.upperBound - margin
+        inspector.process(liveSlice: slice, keepFrom: start, keepTo: range.upperBound - margin)
+    }
+}
+#endif

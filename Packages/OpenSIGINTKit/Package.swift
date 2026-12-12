@@ -73,7 +73,7 @@ let package = Package(
         .target(name: "SIGINTAudio", dependencies: ["SIGINTCore", "CDSPCore"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
-                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTSDRplay", "SIGINTAudio"]),
+                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.

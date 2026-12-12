@@ -24,15 +24,32 @@ import UIKit
 /// opens a context menu. Everything works on a trackpad.
 public struct WaterfallView: View {
     @Bindable var controller: StationController
+    @State private var hover: CGPoint?
 
     public init(controller: StationController) {
         self.controller = controller
     }
 
     public var body: some View {
-        ZStack {
-            MetalWaterfall(controller: controller)
-            WaterfallOverlay(controller: controller)
+        HStack(spacing: 0) {
+            if controller.historySettings.traceSide == .left {
+                IntensityTraceStrip(controller: controller)
+            }
+            ZStack {
+                MetalWaterfall(controller: controller)
+                WaterfallOverlay(controller: controller)
+                HistoryOverlay(controller: controller, hover: hover)
+            }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location): hover = location
+                case .ended: hover = nil
+                }
+            }
+            if controller.historySettings.traceSide == .right {
+                IntensityTraceStrip(controller: controller)
+            }
+            HistoryBar(controller: controller)
         }
         .background(Color.black)
     }
@@ -260,9 +277,12 @@ private struct WaterfallOverlay: View {
     /// Where the last right-click landed, as fractions of the display (0, 0
     /// top left), for the context menu's commands.
     @State private var menuPoint = CGPoint(x: 0.5, y: 0.5)
+    /// The box being drawn with ⇧ on the waterfall, in the waterfall area's points.
+    @State private var boxStart: CGPoint?
+    @State private var boxEnd: CGPoint?
 
     private enum Edge { case lower, upper }
-    private enum DragAction { case filter, band, pan, tune, ignore }
+    private enum DragAction { case filter, band, box, pan, tune, ignore }
 
     var body: some View {
         GeometryReader { geometry in
@@ -275,6 +295,7 @@ private struct WaterfallOverlay: View {
                     drawMarkers(context, size: canvasSize)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
+                    drawBoxInProgress(context, split: split)
                 }
                 .allowsHitTesting(false)
 
@@ -282,7 +303,7 @@ private struct WaterfallOverlay: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .frame(width: size.width, height: split)
-                    .gesture(dragGesture(width: size.width))
+                    .gesture(dragGesture(width: size.width, height: max(split, 1), inWaterfall: false))
                     .onTapGesture(count: 2) { location in
                         guard currentModifiers().isEmpty else { return }
                         controller.tune(to: frequency(atX: location.x, width: size.width))
@@ -295,8 +316,9 @@ private struct WaterfallOverlay: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .frame(width: size.width, height: max(size.height - split, 0))
+                    .background(scrollCatcher(height: max(size.height - split, 1)))
                     .offset(y: split)
-                    .gesture(dragGesture(width: size.width))
+                    .gesture(dragGesture(width: size.width, height: max(size.height - split, 1), inWaterfall: true))
                     .onTapGesture { location in
                         let point = CGPoint(x: location.x, y: location.y + split)
                         click(at: point, size: size, split: split, inWaterfall: true)
@@ -379,11 +401,14 @@ private struct WaterfallOverlay: View {
     }
 
     /// One drag for the whole display; the modifier held when it starts
-    /// picks what it does.
-    private func dragGesture(width: CGFloat) -> some Gesture {
+    /// picks what it does. `height` is the area's height (spectrum or
+    /// waterfall); locations are in that area's points.
+    private func dragGesture(width: CGFloat, height: CGFloat, inWaterfall: Bool) -> some Gesture {
         DragGesture(minimumDistance: 3)
             .onChanged { value in
-                if dragAction == nil { dragAction = startDrag(at: value.startLocation.x, width: width) }
+                if dragAction == nil {
+                    dragAction = startDrag(at: value.startLocation.x, width: width, inWaterfall: inWaterfall)
+                }
                 let here = frequency(atX: value.location.x, width: width)
                 switch dragAction {
                 case .filter:
@@ -397,6 +422,9 @@ private struct WaterfallOverlay: View {
                     } else if let start = dragStart {
                         setBand(start, here)
                     }
+                case .box:
+                    if boxStart == nil { boxStart = value.startLocation }
+                    boxEnd = value.location
                 case .pan:
                     if panStart == nil { panStart = controller.viewport }
                     guard var view = panStart else { return }
@@ -412,6 +440,11 @@ private struct WaterfallOverlay: View {
                 if dragAction == .tune && tuneDrag != nil {
                     slideTuner(translation: value.translation.width, width: width, final: true)
                 }
+                if dragAction == .box, let start = boxStart, let end = boxEnd {
+                    commitBox(from: start, to: end, width: width, height: height)
+                }
+                boxStart = nil
+                boxEnd = nil
                 dragAction = nil
                 dragStart = nil
                 draggedEdge = nil
@@ -420,15 +453,20 @@ private struct WaterfallOverlay: View {
             }
     }
 
-    private func startDrag(at x: CGFloat, width: CGFloat) -> DragAction {
+    private func startDrag(at x: CGFloat, width: CGFloat, inWaterfall: Bool) -> DragAction {
         switch PointerSet(currentModifiers()) {
         case .navigate:
             if nearFilterEdge(x, width: width) { return .filter }
             // With nothing to retune (a recording), a plain drag pans.
             return controller.receiver != nil ? .tune : .pan
         case .analyze:
+            // Near a band edge: move it. On the waterfall: a time and
+            // frequency box (which also sets the band). On the spectrum: a
+            // band with no time limits.
             draggedEdge = edge(near: x, width: width)
-            if draggedEdge == nil { dragStart = frequency(atX: x, width: width) }
+            if draggedEdge != nil { return .band }
+            if inWaterfall { return .box }
+            dragStart = frequency(atX: x, width: width)
             return .band
         case .view:
             return .pan
@@ -488,6 +526,40 @@ private struct WaterfallOverlay: View {
         guard final || now.timeIntervalSince(lastTuneSent) > 0.05 else { return }
         lastTuneSent = now
         controller.slideTuner(by: target - center)
+
+    }
+
+    // MARK: Box selection and scrolling
+
+    private func commitBox(from start: CGPoint, to end: CGPoint, width: CGFloat, height: CGFloat) {
+        let top = Double(min(start.y, end.y) / height)
+        let bottom = Double(max(start.y, end.y) / height)
+        guard let newer = controller.lineNumber(atFraction: top),
+              let older = controller.lineNumber(atFraction: bottom) else { return }
+        let f0 = frequency(atX: start.x, width: width)
+        let f1 = frequency(atX: end.x, width: width)
+        controller.selectRegion(fromLine: older, toLine: newer, frequencies: f0, f1)
+    }
+
+    private func drawBoxInProgress(_ context: GraphicsContext, split: CGFloat) {
+        guard let start = boxStart, let end = boxEnd else { return }
+        let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
+                          width: abs(end.x - start.x), height: abs(end.y - start.y))
+        context.fill(Path(rect), with: .color(Color.yellow.opacity(0.12)))
+        context.stroke(Path(rect), with: .color(Color.yellow), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+    }
+
+    @ViewBuilder
+    private func scrollCatcher(height: CGFloat) -> some View {
+        #if os(macOS)
+        VerticalScrollCatcher { points, precise in
+            let linesPerPoint = precise ? Double(controller.linesOnScreen) / Double(height) : 30
+            let lines = Int((Double(points) * linesPerPoint).rounded())
+            if lines != 0 { controller.scrollHistory(byLines: lines) }
+        }
+        #else
+        Color.clear
+        #endif
     }
 
     // MARK: VFO

@@ -2,8 +2,13 @@
 name: Build
 
 on:
+  # Branches with a pull request are built by the pull_request event. Building
+  # them on push as well doubled the macOS jobs; a push job that waited too long
+  # for a macOS runner was cancelled and blocked merging as a required check.
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

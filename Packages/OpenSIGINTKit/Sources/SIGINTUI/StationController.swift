@@ -75,7 +75,7 @@ public final class StationController {
     public private(set) var receiver: (any ReceiverSource)?
     public private(set) var fileSource: FileSource?
     public private(set) var sourceName: String?
-    public private(set) var errorMessage: String?
+    public internal(set) var errorMessage: String?
 
     /// Settings being edited; `applyReceiverSettings()` sends them to the
     /// receiver. One entry per channel.
@@ -143,9 +143,11 @@ public final class StationController {
 
     public private(set) var isRecording = false
     public private(set) var recordingSeconds: Double = 0
-    public private(set) var lastRecording: URL?
-    public var rollingBufferSeconds: Double = 30 {
-        didSet { capture.setRollingDuration(rollingBufferSeconds) }
+    public internal(set) var lastRecording: URL?
+    /// Seconds of raw IQ kept in memory (the History section's setting).
+    public var rollingBufferSeconds: Double {
+        get { historySettings.iqSeconds }
+        set { historySettings.iqSeconds = newValue }
     }
 
     // MARK: Timers and event log
@@ -267,6 +269,38 @@ public final class StationController {
     /// Bands the user saved, shown in the Band menu.
     public private(set) var userBands: [BandPreset] = []
 
+    // MARK: History, events and regions
+
+    /// Scrollable depth, raw IQ buffer, auto-save and the intensity trace.
+    public var historySettings = HistorySettings() {
+        didSet { historySettingsChanged(from: oldValue) }
+    }
+    /// Every waterfall line for as far back as the depth setting reaches, at
+    /// screen resolution. Not observed: the renderer reads it every frame,
+    /// and `history` changing already redraws the overlay.
+    @ObservationIgnored public internal(set) var displayHistory = DisplayHistory(capacity: 27_000)
+    /// The line at the top of the waterfall while scrolled back; nil while
+    /// following live.
+    public internal(set) var historyAnchor: Int?
+    public internal(set) var spectrumEvents = SpectrumEventList()
+    public var selectedEventID: Int?
+    /// The box drawn on the waterfall with ⇧-drag.
+    public internal(set) var selection: WaterfallRegion?
+    /// The intensity trace for the lines on screen, with its periodicity.
+    public internal(set) var intensityTrace: IntensityTrace?
+    public internal(set) var periodicity: PeriodicityEstimate?
+    /// Open inspector windows.
+    public internal(set) var inspectors: [InspectorController] = []
+    public internal(set) var lastAutoSave: URL?
+    public internal(set) var autoSaveCount = 0
+    @ObservationIgnored var eventDetector = SpectrumEventDetector()
+    @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
+    @ObservationIgnored var autoSaveTimes: [Double] = []
+    @ObservationIgnored var streamSession = 0
+    @ObservationIgnored var traceTick = 0
+    @ObservationIgnored var traceTask: Task<Void, Never>?
+    @ObservationIgnored var nextInspectorID = 1
+
     // MARK: Audio
 
     public var audio = AudioSettings() {
@@ -300,7 +334,7 @@ public final class StationController {
     @ObservationIgnored public let recordingsDirectory: URL
     @ObservationIgnored private let settingsBox = LockedBox(WaterfallSettings())
     @ObservationIgnored private let channelBox = LockedBox(0)
-    @ObservationIgnored private let capture: CaptureSink
+    @ObservationIgnored let capture: CaptureSink
     @ObservationIgnored private var processingTask: Task<Void, Never>?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var securityScopedURL: URL?
@@ -310,6 +344,9 @@ public final class StationController {
     @ObservationIgnored private var speaker: SpeakerOutput?
     #endif
     @ObservationIgnored public let sessionURL: URL?
+    /// Modulation spectra kept for comparison, next to the session file
+    /// (Application Support, never the repository).
+    @ObservationIgnored public let modulationReferences: ModulationReferenceStore
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -345,11 +382,13 @@ public final class StationController {
         let stamp = EventLog.fileStamp(Date())
         events = EventLog(fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("Logs", isDirectory: true)
             .appendingPathComponent("events_\(stamp).log"))
+        modulationReferences = ModulationReferenceStore(
+            url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
         history = WaterfallHistory(capacity: historyRows)
-        capture = CaptureSink(rollingSeconds: 30)
+        capture = CaptureSink(rollingSeconds: HistorySettings().iqSeconds)
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
@@ -685,7 +724,7 @@ public final class StationController {
         recordingSeconds = 0
     }
 
-    private func recordingContext() -> RecordingContext? {
+    func recordingContext() -> RecordingContext? {
         guard let receiver, let settings = displayedSettings else {
             errorMessage = "Recording needs a receiver. To keep part of a recording, use the recording itself."
             return nil
@@ -693,14 +732,14 @@ public final class StationController {
         return RecordingContext(receiver: receiver.profile, settings: settings, antenna: activeAntenna)
     }
 
-    private func newRecordingURL() throws -> URL {
+    func newRecordingURL(prefix: String = "rec") throws -> URL {
         try FileManager.default.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         let frequency = displayedSettings.map { String(format: "%.0fkHz", $0.centerFrequencyHz / 1e3) } ?? "unknown"
-        return recordingsDirectory.appendingPathComponent("rec_\(formatter.string(from: Date()))_\(frequency)")
+        return recordingsDirectory.appendingPathComponent("\(prefix)_\(formatter.string(from: Date()))_\(frequency)")
     }
 
     // MARK: Display
@@ -801,7 +840,7 @@ public final class StationController {
 
     /// Saves the session half a second after the last change, so a crash
     /// loses at most that much.
-    private func scheduleSave() {
+    func scheduleSave() {
         guard !restoring, sessionURL != nil else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -817,9 +856,10 @@ public final class StationController {
             savedSource?.channelSettings = channelSettings
             savedSource?.displayedChannel = displayedChannel
         }
-        let state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio,
+        var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio,
                                  userBands: userBands, visibleTimers: Array(visibleTimers),
                                  spectrumFraction: spectrumFraction, keepAwake: keepAwakeWhileStreaming)
+        state.history = historySettings
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -837,6 +877,7 @@ public final class StationController {
         defer { restoring = false }
         if let saved = state.waterfall { waterfall = saved }
         if let saved = state.analysisBand { analysisBand = saved }
+        if let saved = state.history { historySettings = saved }
         if var saved = state.audio {
             // Start quiet: audio comes on when the user turns it on.
             saved.enabled = false
@@ -1134,6 +1175,7 @@ public final class StationController {
 
     private func start(_ source: any SignalSource, stream existing: AsyncStream<IQBlock>? = nil) {
         resetDisplay()
+        beginHistorySession()
         let stream = existing ?? source.makeBlockStream()
         let settingsBox = self.settingsBox
         let capture = self.capture
@@ -1235,6 +1277,7 @@ public final class StationController {
             resetDisplay()
         }
         history.append(row)
+        appendHistoryLine(row)
         spectrum = row.powerDB
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
         if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
@@ -1256,6 +1299,7 @@ public final class StationController {
 
     private func refreshStatus() {
         checkStall()
+        refreshHistory()
         let audioStatus = audioSink.status()
         if audio.enabled {
             if abs(audioLevelDB - audioStatus.levelDB) > 0.5 { audioLevelDB = audioStatus.levelDB }
@@ -1311,7 +1355,23 @@ final class CaptureSink: @unchecked Sendable {
     private var lastBlock = ContinuousClock.now
 
     init(rollingSeconds: Double) {
-        buffer = RollingIQBuffer(duration: rollingSeconds)
+        buffer = RollingIQBuffer(duration: rollingSeconds, maximumBytesPerChannel: CaptureSink.maximumBufferBytes, storage: .int16)
+    }
+
+    /// Most memory the raw IQ buffer may take per channel, whatever the
+    /// duration chosen.
+    static let maximumBufferBytes = 4 << 30
+
+    func sampleRange(channel: Int) -> Range<Int>? {
+        lock.withLock { buffer.sampleRange(channel: channel) }
+    }
+
+    func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {
+        lock.withLock { buffer.slice(channel: channel, range: range) }
+    }
+
+    func bufferReach(sampleRate: Double) -> Double {
+        lock.withLock { buffer.reach(sampleRate: sampleRate) }
     }
 
     func setRollingDuration(_ seconds: Double) {
@@ -1430,6 +1490,7 @@ struct SessionState: Codable {
     var visibleTimers: [StationTimer]?
     var spectrumFraction: Double?
     var keepAwake: Bool?
+    var history: HistorySettings?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
          userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
@@ -1456,6 +1517,7 @@ struct SessionState: Codable {
         visibleTimers = try? c.decodeIfPresent([StationTimer].self, forKey: .visibleTimers)
         spectrumFraction = try? c.decodeIfPresent(Double.self, forKey: .spectrumFraction)
         keepAwake = try? c.decodeIfPresent(Bool.self, forKey: .keepAwake)
+        history = try? c.decodeIfPresent(HistorySettings.self, forKey: .history)
     }
 }
 
