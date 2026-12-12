@@ -33,6 +33,12 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     public var useBackgroundZones = true
     /// Lines averaged when drawing the trace (1 is off); analysis uses the raw values.
     public var traceSmoothing = 1
+    /// Tint the analysis band, selections and zones on the waterfall. Off by
+    /// default: a tint over the waterfall reads like stronger signal, so
+    /// they are drawn as outlines.
+    public var tintOverlays = false
+    /// Draw event marks on the waterfall.
+    public var showEventMarks = true
 
     /// Choices for the raw IQ buffer, seconds.
     public static let iqChoices: [Double] = [10, 30, 60, 120, 300]
@@ -43,7 +49,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case depth, iqSeconds, autoSave, autoSaveBefore, autoSaveAfter, autoSaveKinds, shownKinds, traceSide, traceMetric
-        case occupancyThresholdDB, backgroundZones, useBackgroundZones, traceSmoothing
+        case occupancyThresholdDB, backgroundZones, useBackgroundZones, traceSmoothing, tintOverlays, showEventMarks
     }
 
     // Every field is optional in the file, so a session saved by an older
@@ -64,6 +70,8 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         backgroundZones = (try? c.decodeIfPresent([ClosedRange<Double>].self, forKey: .backgroundZones)) ?? d.backgroundZones
         useBackgroundZones = (try? c.decodeIfPresent(Bool.self, forKey: .useBackgroundZones)) ?? d.useBackgroundZones
         traceSmoothing = (try? c.decodeIfPresent(Int.self, forKey: .traceSmoothing)) ?? d.traceSmoothing
+        tintOverlays = (try? c.decodeIfPresent(Bool.self, forKey: .tintOverlays)) ?? d.tintOverlays
+        showEventMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showEventMarks)) ?? d.showEventMarks
     }
 }
 
@@ -154,6 +162,9 @@ extension StationController {
         displayHistory.append(line)
         if historySettings.traceSide != .off {
             if traceRing.key == currentTraceKey { traceRing.append(line, number: number) } else { rebuildTraceRing() }
+        }
+        if let profile = receiver?.profile, row.sampleRate > 0 {
+            eventDetector.usableFraction = min(profile.usableBandwidth(sampleRate: row.sampleRate) / row.sampleRate, 0.98)
         }
         let changes = eventDetector.process(row.powerDB, line: number, time: time, sampleIndex: row.sampleIndex,
                                             samplesPerLine: row.powerDB.count, channel: displayedChannel,
@@ -278,6 +289,12 @@ extension StationController {
     /// The event, with a small margin, also becomes the selected region.
     public func show(_ event: SpectrumEvent) {
         selectedEventID = event.id
+        flashEventID = event.id
+        let id = event.id
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1_500))
+            if self?.flashEventID == id { self?.flashEventID = nil }
+        }
         showHistory(topLine: event.lastLine + linesOnScreen / 3)
         let margin = max(2, Int(waterfall.rowsPerSecond / 4))
         selectRegion(fromLine: event.firstLine - margin, toLine: event.lastLine + margin,

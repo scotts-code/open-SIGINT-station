@@ -215,6 +215,19 @@ public final class InspectorController: Identifiable {
         }.value
         measurements = result.rows
         notes = result.notes
+        // The coarse display-data track too, for comparison with the IQ result.
+        if let region {
+            var lines: [HistoryLine] = []
+            for number in region.lines { if let line = station.displayHistory.line(number: number) { lines.append(line) } }
+            let band = region.frequency
+            let track = await Task.detached(priority: .userInitiated) {
+                DisplaySweepTrack.rows(lines: lines, band: band, receiver: receiver, settings: settings, antenna: antenna)
+            }.value
+            if track.rows.contains(where: { $0.name == "Sweep rate" && $0.value != "not measured" }) {
+                measurements += track.rows
+                notes += track.notes
+            }
+        }
         isWorking = false
     }
 

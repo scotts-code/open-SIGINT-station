@@ -173,6 +173,13 @@ public final class StationController {
     public internal(set) var settingsChanges: [Int] = []
     /// What changed at each of those lines, such as "retuned to 9.927 MHz".
     public internal(set) var settingsChangeNotes: [Int: String] = [:]
+    /// The latest display-data sweep track of a selected box.
+    public internal(set) var sweepTrack: SweepTrackResult?
+    /// An event just jumped to, drawn highlighted for a moment.
+    public internal(set) var flashEventID: Int?
+    /// The event tick under the pointer on the history bar, with its height
+    /// (0 top, 1 bottom of the waterfall area), for a popup over the waterfall.
+    public var barHoverEvent: (id: Int, fraction: Double)?
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0

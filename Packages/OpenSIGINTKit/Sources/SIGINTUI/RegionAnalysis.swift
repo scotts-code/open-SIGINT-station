@@ -275,6 +275,8 @@ public enum RegionMeasurement {
         }
         if let sweep = report.sweep {
             add("Sweep rate", sweep.rate, note: sweep.shape.rawValue)
+            add("Sweep start", sweep.start)
+            add("Sweep stop", sweep.stop)
             add("Sweep span", sweep.span)
             add("Sweep repeat", sweep.repetitionInterval, note: "\(sweep.sweeps) sweeps")
         }
@@ -303,7 +305,11 @@ public enum RegionMeasurement {
             if a >= 1 { return String(format: "%.3f s", value) }
             if a >= 1e-3 { return String(format: "%.2f ms", value * 1e3) }
             return String(format: "%.1f µs", value * 1e6)
-        case .hertzPerSecond: return String(format: "%.3g Hz/s", value)
+        case .hertzPerSecond:
+            let a = abs(value)
+            if a >= 1e6 { return String(format: "%.3f MHz/s", value / 1e6) }
+            if a >= 1e3 { return String(format: "%.3f kHz/s", value / 1e3) }
+            return String(format: "%.2f Hz/s", value)
         case .decibels: return String(format: "%.1f dB", value)
         case .dBFS: return String(format: "%.1f dBFS", value)
         case .percent: return String(format: "%.1f%%", value)

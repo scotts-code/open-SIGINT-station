@@ -77,6 +77,23 @@ extension StationController {
         return found.count
     }
 
+    // MARK: Sweep tracking
+
+    /// Measures a sweep in a box from the display history (works after the
+    /// raw signal has left the IQ buffer). Sets `sweepTrack`.
+    public func trackSweep(_ region: WaterfallRegion) async {
+        var lines: [HistoryLine] = []
+        for number in region.lines { if let line = displayHistory.line(number: number) { lines.append(line) } }
+        let profile = receiver?.profile
+        let settings = displayedSettings
+        let antenna = activeAntenna
+        let band = region.frequency
+        let result = await Task.detached(priority: .userInitiated) {
+            DisplaySweepTrack.rows(lines: lines, band: band, receiver: profile, settings: settings, antenna: antenna)
+        }.value
+        sweepTrack = SweepTrackResult(region: region, rows: result.rows, notes: result.notes)
+    }
+
     // MARK: Background statistics and surveys
 
     /// Statistics of up to `seconds` of display history at the current

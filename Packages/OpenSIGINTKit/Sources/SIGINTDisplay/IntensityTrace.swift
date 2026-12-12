@@ -372,9 +372,7 @@ public struct TraceRing: Sendable {
         if !row.isEmpty {
             switch key.metric {
             case .median:
-                var sorted = row
-                sorted.sort()
-                value = sorted[sorted.count / 2]
+                value = Self.centralMean(row)
             case .totalPower:
                 var sum = 0.0
                 for db in row { sum += pow(10, Double(db) / 10) }
@@ -398,6 +396,18 @@ public struct TraceRing: Sendable {
         values[i] = value
         numbers[i] = number
         segments[i] = line.segment
+    }
+
+    /// Mean of the middle fifth (40-60 %) of the values: as robust as the
+    /// median, but finer than the history's 2/3 dB steps, so the trace does
+    /// not jump between two levels.
+    static func centralMean(_ row: [Float]) -> Float {
+        var sorted = row
+        sorted.sort()
+        let low = Int(Double(sorted.count) * 0.4), high = max(Int(Double(sorted.count) * 0.6), low + 1)
+        var sum: Float = 0
+        for i in low ..< min(high, sorted.count) { sum += sorted[i] }
+        return sum / Float(min(high, sorted.count) - low)
     }
 
     static func pooled(lines: [HistoryLine], bands: [ClosedRange<Double>]) -> [[Float]] {

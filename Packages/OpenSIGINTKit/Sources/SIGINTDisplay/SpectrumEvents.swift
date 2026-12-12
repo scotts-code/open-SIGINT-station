@@ -74,6 +74,10 @@ public struct SpectrumEventDetector: Sendable {
     public var warmUpSeconds: Double = 2
     /// Columns the detector works on.
     public var columns = 1_024
+    /// Share of the span inside the receiver's filters; the rest (the
+    /// roll-off at both edges) is ignored, so the falling floor there is
+    /// not marked as carriers or impulses.
+    public var usableFraction: Double = 0.9
     /// Background zones (absolute frequencies, hertz). When set, impulses are
     /// judged on the median of the zones' bins alone, so strong signals
     /// elsewhere in the band cannot mask a small broadband rise.
@@ -126,11 +130,13 @@ public struct SpectrumEventDetector: Sendable {
         let peaks = width == powerDB.count
             ? powerDB
             : WaterfallHistory.decimate(powerDB, binRange: 0 ... Double(powerDB.count), columns: width)
-        let edge = width / 20
+        let edgeShare = min(max((1 - usableFraction) / 2, 0.02), 0.4)
+        let edge = Int(Double(width) * edgeShare)
         let usable = edge ..< max(width - edge, edge + 1)
+        let binEdge = Int(Double(powerDB.count) * edgeShare)
         let centre = centerFrequency ?? 0
         let median = Self.zoneMedian(powerDB, zones: zones, centre: centre, sampleRate: sampleRate)
-            ?? Self.median(powerDB, from: powerDB.count / 20, to: powerDB.count - powerDB.count / 20)
+            ?? Self.median(powerDB, from: binEdge, to: powerDB.count - binEdge)
         let perColumn = sampleRate / Double(width)
         func frequency(ofColumn c: Int) -> Double { centre - sampleRate / 2 + (Double(c) + 0.5) * perColumn }
         // The event may have begun anywhere since the previous line.
