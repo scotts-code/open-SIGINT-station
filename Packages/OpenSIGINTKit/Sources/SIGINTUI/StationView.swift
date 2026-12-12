@@ -17,7 +17,6 @@ import SwiftUI
 /// controls.
 public struct StationView: View {
     @State private var controller: StationController
-    @State private var showingImporter = false
 
     /// A station screen with its own controller.
     public init() {
@@ -33,7 +32,7 @@ public struct StationView: View {
     public var body: some View {
         HStack(spacing: 0) {
             ScrollView {
-                StationControls(controller: controller, showingImporter: $showingImporter)
+                StationControls(controller: controller)
                     .padding(12)
             }
             .frame(width: 290)
@@ -78,7 +77,10 @@ public struct StationView: View {
             controller.screensDidWake()
         }
         #endif
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sigmfMeta, .sigmfData, .data]) { result in
+        .sheet(isPresented: $controller.showingEventLog) {
+            EventLogView(controller: controller)
+        }
+        .fileImporter(isPresented: $controller.showingImporter, allowedContentTypes: [.sigmfMeta, .sigmfData, .data]) { result in
             if case .success(let url) = result { controller.openRecording(url: url) }
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -167,7 +169,6 @@ private struct StatusBar: View {
 /// menu to choose them and open the event log.
 private struct TimerStrip: View {
     let controller: StationController
-    @State private var showingLog = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -198,16 +199,13 @@ private struct TimerStrip: View {
                     ))
                 }
                 Divider()
-                Button("Show Event Log…") { showingLog = true }
+                Button("Show Event Log…") { controller.showingEventLog = true }
             } label: {
                 Image(systemName: "timer")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help("Choose which timers show here, or open the event log. All timers are tracked all the time.")
-        }
-        .sheet(isPresented: $showingLog) {
-            EventLogView(controller: controller)
         }
     }
 }
@@ -287,29 +285,79 @@ private struct FileTransport: View {
 
 private struct StationControls: View {
     @Bindable var controller: StationController
-    @Binding var showingImporter: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            SourceSection(controller: controller, showingImporter: $showingImporter)
+            Collapsible(controller: controller, section: .source) {
+                SourceSection(controller: controller)
+            }
             if controller.receiver != nil {
-                TuningSection(controller: controller)
+                Collapsible(controller: controller, section: .receiver) { TuningSection(controller: controller) }
             }
             if controller.sourceName != nil {
-                AudioSection(controller: controller)
+                Collapsible(controller: controller, section: .audio) { AudioSection(controller: controller) }
             }
             if controller.receiver != nil {
-                AntennaSection(controller: controller)
+                Collapsible(controller: controller, section: .antenna) { AntennaSection(controller: controller) }
             }
-            DisplaySection(controller: controller)
-            AnalysisBandSection(controller: controller)
-            HistorySection(controller: controller)
-            EventsSection(controller: controller)
+            Collapsible(controller: controller, section: .display) { DisplaySection(controller: controller) }
+            Collapsible(controller: controller, section: .analysisBand) { AnalysisBandSection(controller: controller) }
+            Collapsible(controller: controller, section: .history) { HistorySection(controller: controller) }
+            Collapsible(controller: controller, section: .events) { EventsSection(controller: controller) }
             if controller.receiver != nil {
-                RecordingSection(controller: controller)
+                Collapsible(controller: controller, section: .recording) { RecordingSection(controller: controller) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A sidebar section with a disclosure arrow. Folded, it is one line: the
+/// title and the section's key values (such as the analysis band limits).
+private struct Collapsible<Content: View>: View {
+    @Bindable var controller: StationController
+    let section: SidebarSection
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if controller.isCollapsed(section) {
+            Button(action: toggle) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.bold())
+                        .frame(width: 12)
+                    Text(section.title).font(.headline)
+                    if let summary = controller.summary(for: section) {
+                        Text(summary)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Show the " + section.title + " controls.")
+        } else {
+            HStack(alignment: .top, spacing: 6) {
+                Button(action: toggle) {
+                    Image(systemName: "chevron.down")
+                        .font(.caption.bold())
+                        .frame(width: 12, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Fold this section to one line. Its key values stay visible.")
+                content()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func toggle() {
+        withAnimation(.easeInOut(duration: 0.15)) { controller.toggleCollapsed(section) }
     }
 }
 
@@ -321,7 +369,6 @@ private struct SectionTitle: View {
 
 private struct SourceSection: View {
     let controller: StationController
-    @Binding var showingImporter: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -345,11 +392,9 @@ private struct SourceSection: View {
                         }
                     }
                     Divider()
-                    Button("Open Recording…") { showingImporter = true }
-                        .keyboardShortcut("o", modifiers: .command)
+                    Button("Open Recording… (⌘O)") { controller.showingImporter = true }
                     Divider()
-                    Button("Rescan for Receivers") { controller.scanReceivers() }
-                        .keyboardShortcut("r", modifiers: .command)
+                    Button("Rescan for Receivers (⌘R)") { controller.scanReceivers() }
                 } label: {
                     Text(controller.sourceName ?? "Choose a source").lineLimit(1)
                 }
@@ -595,13 +640,11 @@ private struct BandControls: View {
                 } label: {
                     Label("Down " + stepText, systemImage: "chevron.left").labelStyle(.titleAndIcon)
                 }
-                .keyboardShortcut(.leftArrow, modifiers: .command)
                 Button {
                     controller.stepBand(1)
                 } label: {
                     Label("Up " + stepText, systemImage: "chevron.right").labelStyle(.titleAndIcon)
                 }
-                .keyboardShortcut(.rightArrow, modifiers: .command)
             }
             .help("Step the receiver by its usable bandwidth, so steps tile the spectrum without gaps (⌘← and ⌘→). You can also drag on the display, or scroll sideways (Shift with a mouse wheel).")
         }
@@ -896,17 +939,13 @@ private struct DisplaySection: View {
             HStack {
                 Text("Zoom")
                 Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
-                    .keyboardShortcut("=", modifiers: .command)
                     .help("Zoom in (⌘=), centered on the listening frequency or the analysis band if one is on screen, else the middle. Pinch, or scroll with ⌘ held, to zoom at the pointer.")
                 Button { controller.zoom(by: 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
-                    .keyboardShortcut("-", modifiers: .command)
                     .help("Zoom out (⌘-).")
                 Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .keyboardShortcut("[", modifiers: .command)
                     .disabled(!controller.canZoomBack)
                     .help("Back to the previous zoom (⌘[).")
                 Button("Full span") { controller.zoomToFullSpan() }
-                    .keyboardShortcut("0", modifiers: .command)
                     .disabled(!controller.isZoomed)
                     .help("Show the whole capture (⌘0, or Esc while zoomed).")
             }

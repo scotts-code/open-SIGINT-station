@@ -408,6 +408,24 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(makeController().keepAwakeWhileStreaming)
     }
 
+    func testFoldedSectionsShowKeyValuesAndAreRemembered() async throws {
+        let first = makeController()
+        first.analysisBand.mode = .manual(lower: 7.0e6, upper: 7.3e6)
+        let band = try XCTUnwrap(first.summary(for: .analysisBand))
+        XCTAssertTrue(band.contains("7.000") && band.contains("7.300"), band)
+        XCTAssertEqual(first.summary(for: .audio), "Off")
+        XCTAssertEqual(first.summary(for: .source), "None")
+        first.toggleCollapsed(.analysisBand)
+        first.toggleCollapsed(.display)
+        XCTAssertTrue(first.isCollapsed(.analysisBand))
+        first.saveSession()
+        let second = makeController()
+        XCTAssertEqual(second.collapsedSections, [.analysisBand, .display])
+        second.setAllCollapsed(false)
+        XCTAssertTrue(second.collapsedSections.isEmpty)
+        for section in SidebarSection.allCases { XCTAssertFalse(section.title.isEmpty) }
+    }
+
     func testStartingSettingsForOtherProfiles() async throws {
         let settings = StationController.startingSettings(for: .conservativeDefault(sampleRate: 2.4e6))
         XCTAssertEqual(settings.first?.sampleRate, 2.4e6)
