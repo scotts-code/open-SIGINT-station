@@ -171,6 +171,8 @@ public final class StationController {
     @ObservationIgnored var historySegment = 0
     /// Line numbers where the display settings changed (newest last).
     public internal(set) var settingsChanges: [Int] = []
+    /// What changed at each of those lines, such as "retuned to 9.927 MHz".
+    public internal(set) var settingsChangeNotes: [Int: String] = [:]
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0

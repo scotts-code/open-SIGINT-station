@@ -76,6 +76,26 @@ struct LineSettings: Equatable {
     var centerFrequency: Double?
     var channel: Int
     var receiver: ReceiverSettings?
+
+    /// A short note on what changed, for the marker on the waterfall.
+    func change(to new: LineSettings) -> String {
+        var parts: [String] = []
+        if centerFrequency != new.centerFrequency, let centre = new.centerFrequency {
+            parts.append("retuned to " + FrequencyFormatting.string(hertz: centre))
+        }
+        if sampleRate != new.sampleRate { parts.append("rate " + FrequencyFormatting.sampleRate(new.sampleRate)) }
+        if bins != new.bins { parts.append("FFT \(bins) → \(new.bins)") }
+        if window != new.window { parts.append("window") }
+        if averaging != new.averaging { parts.append("averaging") }
+        if channel != new.channel { parts.append("channel") }
+        var receiverOld = receiver, receiverNew = new.receiver
+        receiverOld?.centerFrequencyHz = 0
+        receiverNew?.centerFrequencyHz = 0
+        receiverOld?.sampleRate = 0
+        receiverNew?.sampleRate = 0
+        if receiverOld != receiverNew { parts.append("gain or input") }
+        return parts.isEmpty ? "settings changed" : parts.joined(separator: ", ")
+    }
 }
 
 /// An auto-save waiting for the seconds after its event to arrive.
@@ -120,6 +140,7 @@ extension StationController {
             // the detector start over instead of marking the step an impulse.
             historySegment += 1
             settingsChanges.append(number)
+            settingsChangeNotes[number] = previous.change(to: settings)
             spectrumEvents.apply(eventDetector.closeAll(time: time, line: number - 1, sampleIndex: row.sampleIndex))
             eventDetector.reset()
             traceTick = 0
@@ -128,6 +149,7 @@ extension StationController {
         line.segment = historySegment
         if let oldest = displayHistory.oldestNumber, let first = settingsChanges.first, first < oldest {
             settingsChanges.removeAll { $0 < oldest }
+            settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
         }
         displayHistory.append(line)
         if historySettings.traceSide != .off {

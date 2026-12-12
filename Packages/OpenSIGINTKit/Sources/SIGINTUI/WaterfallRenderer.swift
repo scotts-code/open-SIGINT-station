@@ -127,10 +127,25 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             rowScales = device.makeBuffer(length: rows * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared)
             filledRows = 0
             newestRow = rows - 1
-            // Oldest first, so the newest ends up in `newestRow`.
-            let count = snapshot.history.count
-            for age in stride(from: count - 1, through: 0, by: -1) {
-                if let row = snapshot.history.row(age: age) { upload(row, snapshot) }
+            if let newest = snapshot.displayHistory.newestNumber {
+                // From the long history, each line placed by its own absolute
+                // frequencies: after a retune or zoom the overlapping part of
+                // older lines stays, the rest is blank.
+                let empty = [Float](repeating: -300, count: columns)
+                for age in stride(from: rows - 1, through: 0, by: -1) {
+                    if let line = snapshot.displayHistory.line(number: newest - age) {
+                        let values = DisplayHistory.resample(line, visible: snapshot.viewport.visible, columns: columns)
+                        write(values, floorDB: line.floorDB, ceilingDB: line.ceilingDB)
+                    } else if age < snapshot.displayHistory.count {
+                        write(empty, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
+                    }
+                }
+            } else {
+                // Oldest first, so the newest ends up in `newestRow`.
+                let count = snapshot.history.count
+                for age in stride(from: count - 1, through: 0, by: -1) {
+                    if let row = snapshot.history.row(age: age) { upload(row, snapshot) }
+                }
             }
         } else {
             let fresh = snapshot.history.appendedCount - uploadedCount

@@ -134,7 +134,9 @@ private struct WaterfallOverlay: View {
                     .frame(width: size.width, height: split)
                     .gesture(panGesture(width: size.width))
                     .onTapGesture(count: 2) { location in
-                        controller.tune(to: controller.viewport.frequency(atFraction: Double(location.x / max(size.width, 1))))
+                        // Centre on the clicked frequency, rounded to 1 kHz.
+                        let clicked = controller.viewport.frequency(atFraction: Double(location.x / max(size.width, 1)))
+                        controller.tune(to: (clicked / 1_000).rounded() * 1_000)
                     }
                     .onTapGesture(count: 1) { location in
                         setVFO(atX: location.x, width: size.width)

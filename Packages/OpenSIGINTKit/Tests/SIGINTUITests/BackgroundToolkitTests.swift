@@ -39,6 +39,36 @@ final class BackgroundToolkitTests: XCTestCase {
         }
     }
 
+    func testTuningStepIsRoundAndSnapsToTheGrid() {
+        XCTAssertEqual(TuningStep.size(sampleRate: 2e6), 200e3)
+        XCTAssertEqual(TuningStep.size(sampleRate: 8e6), 1e6)
+        XCTAssertEqual(TuningStep.size(sampleRate: 6e6), 500e3)
+        XCTAssertEqual(TuningStep.size(sampleRate: 250e3), 20e3)
+        XCTAssertEqual(TuningStep.stepped(10e6, by: 200e3), 10.2e6, accuracy: 1e-3)
+        XCTAssertEqual(TuningStep.stepped(10e6, by: -200e3), 9.8e6, accuracy: 1e-3)
+        // An odd frequency snaps onto the grid.
+        XCTAssertEqual(TuningStep.stepped(9_126_753, by: 200e3), 9.2e6, accuracy: 1e-3)
+        XCTAssertEqual(TuningStep.stepped(9_126_753, by: -200e3), 9.0e6, accuracy: 1e-3)
+        XCTAssertEqual(TuningStep.stepped(100e3, by: -200e3), 0)
+    }
+
+    func testRetuneIsNotedAndKeepsHistory() async throws {
+        let controller = makeController()
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        defer { controller.close() }
+        try await wait { controller.displayHistory.count >= 10 }
+        let before = controller.displayHistory.count
+        controller.tune(to: 10.2e6)
+        try await wait { controller.settingsChanges.count == 1 }
+        let change = controller.settingsChanges[0]
+        XCTAssertTrue(controller.settingsChangeNotes[change]?.hasPrefix("retuned to") ?? false)
+        // Older lines are kept, with their own centre frequency.
+        XCTAssertGreaterThanOrEqual(controller.displayHistory.count, before)
+        XCTAssertEqual(controller.displayHistory.line(number: change - 1)?.centerFrequency, 10e6)
+    }
+
     func testZonesMergeFeedTheDetectorAndAreSaved() throws {
         let first = makeController()
         first.addBackgroundZone(9.2e6 ... 9.3e6)

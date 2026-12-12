@@ -147,7 +147,7 @@ struct HistoryOverlay: View {
             line.move(to: CGPoint(x: 0, y: yy))
             line.addLine(to: CGPoint(x: size.width, y: yy))
             context.stroke(line, with: .color(Color.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-            label(context, "settings changed", at: CGPoint(x: size.width - 8, y: yy - 2), anchor: .bottomTrailing, color: .white)
+            label(context, controller.settingsChangeNotes[number] ?? "settings changed", at: CGPoint(x: size.width - 8, y: yy - 2), anchor: .bottomTrailing, color: .white)
         }
     }
 
