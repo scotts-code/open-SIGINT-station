@@ -151,4 +151,24 @@ final class IQRecorderTests: XCTestCase {
         XCTAssertEqual(retuned.startIndex, 6_000)
         XCTAssertEqual(retuned.centerFrequency, 11e6)
     }
+
+    func testLongBufferAgesOutInBatchesAndStillSlicesExactly() {
+        // 100 samples per block, 1,000 samples per second, 5 s kept: 50 blocks.
+        var buffer = RollingIQBuffer(duration: 5, storage: .int16)
+        func block(_ n: Int) -> IQBlock {
+            var samples = [Float](repeating: 0, count: 200)
+            for i in 0 ..< 100 { samples[2 * i] = Float((n * 100 + i) % 1_000) / 1_000 }
+            return IQBlock(samples: samples, sampleRate: 1_000, centerFrequency: 1e6, startIndex: n * 100)
+        }
+        for n in 0 ..< 5_000 { buffer.append(block(n)) }
+        XCTAssertEqual(buffer.sampleRange(channel: 0), 495_000 ..< 500_000)
+        XCTAssertEqual(buffer.blocks(channel: 0).count, 50)
+        XCTAssertEqual(buffer.bufferedDuration(channel: 0), 5, accuracy: 1e-9)
+        let slice = buffer.slice(channel: 0, range: 497_050 ..< 497_250)
+        XCTAssertEqual(slice?.count, 200)
+        XCTAssertEqual(slice?.missingSamples, 0)
+        XCTAssertEqual(slice.map { Double($0.samples[0]) } ?? -1, 0.05, accuracy: 1e-4)
+        XCTAssertEqual(buffer.slice(channel: 0, range: 1_000 ..< 497_000)?.tooOldSamples, 494_000)
+        XCTAssertEqual(buffer.blocks(channel: 0, from: 499_800).map(\.startIndex), [499_800, 499_900])
+    }
 }

@@ -1026,8 +1026,10 @@ final class CaptureSink: @unchecked Sendable {
         lock.withLock { buffer.sampleRange(channel: channel) }
     }
 
+    /// Copies out of a snapshot, so a long slice never holds up the stream.
     func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {
-        lock.withLock { buffer.slice(channel: channel, range: range) }
+        let snapshot = lock.withLock { buffer }
+        return snapshot.slice(channel: channel, range: range)
     }
 
     func bufferReach(sampleRate: Double) -> Double {
@@ -1059,14 +1061,36 @@ final class CaptureSink: @unchecked Sendable {
     }
 
     func startRecording(baseURL: URL, context: RecordingContext, channel: Int, fromBufferSeconds seconds: Double?) throws {
-        try lock.withLock {
-            if let recorder { try recorder.finish() }
-            recorderProblem = nil
-            if let seconds {
-                recorder = try buffer.startRecording(baseURL: baseURL, context: context, channel: channel, seconds: seconds)
-            } else {
-                recorder = try IQRecorder(baseURL: baseURL, context: context, channel: channel)
+        let (previous, snapshot) = lock.withLock { () -> (IQRecorder?, RollingIQBuffer) in
+            defer { recorder = nil; recorderProblem = nil }
+            return (recorder, buffer)
+        }
+        try previous?.finish()
+        guard let seconds else {
+            let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel)
+            lock.withLock { recorder = fresh }
+            return
+        }
+        // Writing minutes of buffered signal takes a while: do it from a
+        // snapshot, outside the lock, so the stream keeps flowing (holding the
+        // lock here made the receiver drop samples). Then catch up on what
+        // arrived meanwhile and carry on live.
+        let fresh = try snapshot.startRecording(baseURL: baseURL, context: context, channel: channel, seconds: seconds)
+        var written = snapshot.sampleRange(channel: channel)?.upperBound ?? 0
+        while true {
+            let (done, catchUp) = lock.withLock { () -> (Bool, [IQBlock]) in
+                let newer = buffer.blocks(channel: channel, from: written)
+                if newer.isEmpty || newer.reduce(0, { $0 + $1.count }) < 1 << 16 {
+                    // Little left: finish under the lock so nothing is missed.
+                    for block in newer { _ = try? fresh.append(block) }
+                    recorder = fresh
+                    return (true, [])
+                }
+                return (false, newer)
             }
+            if done { return }
+            for block in catchUp { _ = try fresh.append(block) }
+            written = catchUp.last.map { $0.startIndex + $0.count } ?? written
         }
     }
 

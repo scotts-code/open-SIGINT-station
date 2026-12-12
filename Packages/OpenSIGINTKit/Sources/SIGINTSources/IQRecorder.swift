@@ -166,8 +166,17 @@ public struct RollingIQBuffer: Sendable {
         var shorts: [Int16]
     }
 
-    private var channels: [Int: [Stored]] = [:]
+    /// Blocks per channel. Entries before `heads[channel]` have aged out and
+    /// are dropped in batches, so appending stays cheap with a long buffer.
+    private var channelBlocks: [Int: [Stored]] = [:]
+    private var heads: [Int: Int] = [:]
     private var counts: [Int: Int] = [:]
+
+    /// The blocks still held on a channel, oldest first.
+    private func held(_ channel: Int) -> ArraySlice<Stored>? {
+        guard let all = channelBlocks[channel] else { return nil }
+        return all[min(heads[channel] ?? 0, all.count)...]
+    }
 
     public init(duration: Double = 30, maximumBytesPerChannel: Int = 512 << 20, storage: Storage = .float32) {
         self.duration = duration
@@ -191,25 +200,35 @@ public struct RollingIQBuffer: Sendable {
     }
 
     public mutating func append(_ block: IQBlock) {
-        var blocks = channels[block.channel] ?? []
-        var count = counts[block.channel] ?? 0
+        let channel = block.channel
+        let stored = store(block)
+        var count = counts[channel] ?? 0
+        var head = heads[channel] ?? 0
         // A new sample rate or a restart makes the old samples a different
         // capture: start again.
-        if let last = blocks.last, last.sampleRate != block.sampleRate || block.startIndex < last.startIndex {
-            blocks.removeAll()
+        if let last = channelBlocks[channel]?.last, last.sampleRate != block.sampleRate || block.startIndex < last.startIndex {
+            channelBlocks[channel] = []
+            head = 0
             count = 0
         }
-        blocks.append(store(block))
+        // Mutated in place (no copy of the block list per append).
+        channelBlocks[channel, default: []].append(stored)
         count += block.count
         let limit = capacity(sampleRate: block.sampleRate)
-        var drop = 0
-        while drop < blocks.count - 1, count - blocks[drop].count >= limit {
-            count -= blocks[drop].count
-            drop += 1
+        let total = channelBlocks[channel]?.count ?? 0
+        while head < total - 1, let oldest = channelBlocks[channel]?[head], count - oldest.count >= limit {
+            count -= oldest.count
+            // Free the samples now; the entry itself goes in the next batch.
+            channelBlocks[channel]?[head].shorts = []
+            channelBlocks[channel]?[head].floats = []
+            head += 1
         }
-        if drop > 0 { blocks.removeFirst(drop) }
-        channels[block.channel] = blocks
-        counts[block.channel] = count
+        if head >= 1_024 && head * 2 >= total {
+            channelBlocks[channel]?.removeFirst(head)
+            head = 0
+        }
+        heads[channel] = head
+        counts[channel] = count
     }
 
     private func store(_ block: IQBlock) -> Stored {
@@ -250,17 +269,28 @@ public struct RollingIQBuffer: Sendable {
     }
 
     /// The buffered blocks of a channel, oldest first.
-    public func blocks(channel: Int) -> [IQBlock] { (channels[channel] ?? []).map(Self.block) }
+    public func blocks(channel: Int) -> [IQBlock] { (held(channel) ?? []).map(Self.block) }
+
+    /// The buffered blocks of a channel that start at or after a sample index.
+    public func blocks(channel: Int, from sampleIndex: Int) -> [IQBlock] {
+        guard let stored = held(channel) else { return [] }
+        var low = stored.startIndex, high = stored.endIndex
+        while low < high {
+            let mid = (low + high) / 2
+            if stored[mid].startIndex < sampleIndex { low = mid + 1 } else { high = mid }
+        }
+        return stored[low...].map(Self.block)
+    }
 
     /// Seconds of signal buffered on a channel.
     public func bufferedDuration(channel: Int) -> Double {
-        guard let first = channels[channel]?.first else { return 0 }
+        guard let first = held(channel)?.first else { return 0 }
         return Double(counts[channel] ?? 0) / first.sampleRate
     }
 
     /// Sample indices buffered on a channel (oldest to just past the newest).
     public func sampleRange(channel: Int) -> Range<Int>? {
-        guard let first = channels[channel]?.first, let last = channels[channel]?.last else { return nil }
+        guard let blocks = held(channel), let first = blocks.first, let last = blocks.last else { return nil }
         return first.startIndex ..< (last.startIndex + last.count)
     }
 
@@ -287,8 +317,15 @@ public struct RollingIQBuffer: Sendable {
     /// Samples `range` of a channel, as far as they are still buffered.
     /// Returns nil when none of the range is held.
     public func slice(channel: Int, range: Range<Int>) -> Slice? {
-        guard let stored = channels[channel], !range.isEmpty else { return nil }
-        let overlapping = stored.filter { $0.startIndex < range.upperBound && $0.startIndex + $0.count > range.lowerBound }
+        guard let stored = held(channel), !range.isEmpty else { return nil }
+        // Blocks are in sample order: binary-search the first one that
+        // reaches the range instead of walking a long buffer.
+        var low = stored.startIndex, high = stored.endIndex
+        while low < high {
+            let mid = (low + high) / 2
+            if stored[mid].startIndex + stored[mid].count <= range.lowerBound { low = mid + 1 } else { high = mid }
+        }
+        let overlapping = stored[low...].prefix { $0.startIndex < range.upperBound }.filter { $0.startIndex < range.upperBound && $0.startIndex + $0.count > range.lowerBound }
         guard let newest = overlapping.last else { return nil }
         // After a retune, keep only the blocks since the last change.
         var kept: [Stored] = []
@@ -312,14 +349,15 @@ public struct RollingIQBuffer: Sendable {
             samples.replaceSubrange(offset ..< (offset + piece.count), with: piece)
             filled += to - from
         }
-        let oldest = channels[channel]?.first?.startIndex ?? start
+        let oldest = stored.first?.startIndex ?? start
         return Slice(samples: samples, sampleRate: first.sampleRate, centerFrequency: first.centerFrequency, startIndex: start,
                      channel: channel, missingSamples: (end - start) - filled,
                      tooOldSamples: max(0, min(oldest, range.upperBound) - range.lowerBound), retuned: retuned)
     }
 
     public mutating func removeAll() {
-        channels.removeAll()
+        channelBlocks.removeAll()
+        heads.removeAll()
         counts.removeAll()
     }
 

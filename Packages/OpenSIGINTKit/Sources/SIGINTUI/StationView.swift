@@ -108,6 +108,7 @@ private struct StatusBar: View {
             }
             if controller.droppedSamples > 0 {
                 Text("\(controller.droppedSamples) samples dropped").foregroundStyle(.orange)
+                    .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
             if controller.isRecording {
                 Label(String(format: "Recording %.1f s", controller.recordingSeconds), systemImage: "record.circle")

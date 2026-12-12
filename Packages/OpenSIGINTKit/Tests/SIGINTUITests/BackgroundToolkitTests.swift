@@ -60,13 +60,48 @@ final class BackgroundToolkitTests: XCTestCase {
         defer { controller.close() }
         try await wait { controller.displayHistory.count >= 10 }
         let before = controller.displayHistory.count
+        // A slow machine can see a settings change of its own right after
+        // open (settings arriving); look for the retune among the changes.
+        let earlier = Set(controller.settingsChanges)
         controller.tune(to: 10.2e6)
-        try await wait { controller.settingsChanges.count == 1 }
-        let change = controller.settingsChanges[0]
-        XCTAssertTrue(controller.settingsChangeNotes[change]?.hasPrefix("retuned to") ?? false)
+        func retune() -> Int? {
+            controller.settingsChanges.first { !earlier.contains($0)
+                && (controller.settingsChangeNotes[$0]?.contains("retuned to") ?? false) }
+        }
+        try await wait { retune() != nil }
+        let change = try XCTUnwrap(retune())
         // Older lines are kept, with their own centre frequency.
         XCTAssertGreaterThanOrEqual(controller.displayHistory.count, before)
         XCTAssertEqual(controller.displayHistory.line(number: change - 1)?.centerFrequency, 10e6)
+    }
+
+    func testDetectionSettingsReachTheDetectorAndOffStopsIt() async throws {
+        let controller = makeController()
+        controller.historySettings.impulseThresholdDB = 6
+        controller.historySettings.carrierMinimumBandwidthHz = 5e3
+        controller.toggleDetector(.newCarrier)
+        XCTAssertEqual(controller.eventDetector.impulseThresholdDB, 6)
+        XCTAssertEqual(controller.eventDetector.carrierMinimumBandwidthHz, 5e3)
+        XCTAssertFalse(controller.eventDetector.detectCarriers)
+        XCTAssertFalse(controller.isDetecting(.newCarrier))
+        controller.toggleHistoryTicks()
+        XCTAssertTrue(controller.barEvents.isEmpty)
+        // Saved and loaded with the rest of the history settings.
+        let data = try JSONEncoder().encode(controller.historySettings)
+        let loaded = try JSONDecoder().decode(HistorySettings.self, from: data)
+        XCTAssertEqual(loaded, controller.historySettings)
+        // An older file without these keys gets the defaults.
+        let old = try JSONDecoder().decode(HistorySettings.self, from: Data("{}".utf8))
+        XCTAssertTrue(old.detectionEnabled && old.detectImpulses && old.detectCarriers && old.showHistoryTicks)
+        // Off: lines still arrive, but nothing is marked.
+        controller.toggleDetection()
+        XCTAssertFalse(controller.historySettings.detectionEnabled)
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        defer { controller.close() }
+        try await wait { controller.displayHistory.count >= 20 }
+        XCTAssertTrue(controller.spectrumEvents.events.isEmpty)
     }
 
     func testZonesMergeFeedTheDetectorAndAreSaved() throws {

@@ -208,7 +208,6 @@ struct HistorySection: View {
     /// modulation spectrum can watch instead of the whole band.
     private var zoneRows: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Show event marks on the waterfall", isOn: $controller.historySettings.showEventMarks)
             Toggle("Tint bands and boxes on the waterfall", isOn: $controller.historySettings.tintOverlays)
                 .help("Off: the analysis band, boxes and zones are outlines, so the waterfall colors inside them are unchanged.")
             Toggle("Use background zones", isOn: $controller.historySettings.useBackgroundZones)
@@ -266,6 +265,7 @@ struct HistorySection: View {
 /// The marked events, newest first, with buttons to step through them.
 struct EventsSection: View {
     @Bindable var controller: StationController
+    @State private var showingDetection = false
 
     var body: some View {
         let events = Array(controller.shownEvents.suffix(60).reversed())
@@ -273,13 +273,23 @@ struct EventsSection: View {
             HStack {
                 Text("Events").font(.headline)
                 Text("(\(controller.shownEvents.count))").foregroundStyle(.secondary)
+                if !controller.historySettings.detectionEnabled {
+                    Text("detection off").font(.caption).foregroundStyle(.orange)
+                }
                 Spacer()
-                Button { controller.stepEvent(forward: false) } label: { Image(systemName: "chevron.up") }
-                    .help("Previous (older) event")
-                    .accessibilityLabel("Previous event")
-                Button { controller.stepEvent(forward: true) } label: { Image(systemName: "chevron.down") }
-                    .help("Next (newer) event")
-                    .accessibilityLabel("Next event")
+                Button { showingDetection.toggle() } label: { Image(systemName: "gearshape") }
+                    .help("Detection: what to look for, how sensitive, and where marks are shown")
+                    .accessibilityLabel("Detection settings")
+                    .popover(isPresented: $showingDetection, arrowEdge: .trailing) {
+                        DetectionSettingsView(controller: controller)
+                    }
+                // The list is newest first, so up is newer and down is older.
+                Button { controller.stepEvent(forward: true) } label: { Image(systemName: "chevron.up") }
+                    .help("Newer event (up the list)")
+                    .accessibilityLabel("Newer event")
+                Button { controller.stepEvent(forward: false) } label: { Image(systemName: "chevron.down") }
+                    .help("Older event (down the list)")
+                    .accessibilityLabel("Older event")
             }
             HStack {
                 Toggle("Impulses", isOn: shownBinding(.impulse))
@@ -292,6 +302,9 @@ struct EventsSection: View {
             if events.isEmpty {
                 Text("Nothing marked yet.").font(.caption).foregroundStyle(.secondary)
             }
+            Text("Events older than the waterfall depth (\(controller.historySettings.depth.name)) are dropped with the history.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             ForEach(events) { event in
                 EventRow(event: event, selected: event.id == controller.selectedEventID,
                          iq: controller.iqState(of: event)) {
@@ -511,7 +524,7 @@ struct HistoryBar: View {
         let span = CGFloat(newest - oldest)
         var best: SpectrumEvent?
         var bestDistance: CGFloat = 4
-        for event in controller.shownEvents {
+        for event in controller.barEvents {
             let tickY = split + CGFloat(newest - event.lastLine) / span * height
             let distance = abs(tickY - y)
             if distance <= bestDistance {
@@ -620,7 +633,7 @@ struct HistoryBar: View {
             edge.addLine(to: CGPoint(x: size.width, y: iqEnd))
             context.stroke(edge, with: .color(Color.green), lineWidth: 2)
         }
-        for event in controller.shownEvents {
+        for event in controller.barEvents {
             let mark = Path(CGRect(x: 3, y: y(event.lastLine) - 1, width: size.width - 6, height: 2))
             context.fill(mark, with: .color(event.kind.color.opacity(event.id == controller.selectedEventID ? 1 : 0.7)))
         }

@@ -135,6 +135,36 @@ final class HistoryAndEventTests: XCTestCase {
         XCTAssertGreaterThan(closed[0].duration, 6)
     }
 
+    func testDetectorsCanBeSwitchedOffAndNarrowCarriersIgnored() {
+        // Impulses off: an impulse is not marked, a carrier still is.
+        var scene = Scene()
+        scene.detector.detectImpulses = false
+        for _ in 0 ..< 120 { scene.step() }
+        for _ in 0 ..< 3 { scene.step(impulse: 8) }
+        for _ in 0 ..< 60 { scene.step(carrierAt: 1_400) }
+        XCTAssertFalse(scene.list.events.contains { $0.kind == .impulse })
+        XCTAssertEqual(scene.list.events.filter { $0.kind == .newCarrier }.count, 1)
+        // Carriers switched off while one is open: it ends, and no new one starts.
+        scene.detector.detectCarriers = false
+        scene.step(carrierAt: 1_400)
+        XCTAssertFalse(scene.list.events.contains(where: \.isOpen))
+        for _ in 0 ..< 60 { scene.step(carrierAt: 600) }
+        XCTAssertEqual(scene.list.events.filter { $0.kind == .newCarrier }.count, 1)
+        // Impulses back on: marked again.
+        scene.detector.detectImpulses = true
+        for _ in 0 ..< 90 { scene.step() }
+        for _ in 0 ..< 3 { scene.step(impulse: 8) }
+        scene.step()
+        XCTAssertEqual(scene.list.events.filter { $0.kind == .impulse }.count, 1)
+
+        // A two-bin carrier is narrower than 10 kHz: not marked.
+        var narrow = Scene()
+        narrow.detector.carrierMinimumBandwidthHz = 10e3
+        for _ in 0 ..< 120 { narrow.step() }
+        for _ in 0 ..< 60 { narrow.step(carrierAt: 1_400) }
+        XCTAssertTrue(narrow.list.events.isEmpty, "\(narrow.list.events)")
+    }
+
     func testStepsThroughEventsAndSummarisesRepetition() {
         var list = SpectrumEventList()
         var events: [SpectrumEvent] = []

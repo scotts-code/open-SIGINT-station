@@ -62,3 +62,20 @@ FFT size). Each change starts a new segment, marked "settings changed" on the
 waterfall and the trace. Each segment is drawn against its own baseline, the
 impulse detector starts again rather than marking the step, and the
 periodicity readout uses only the newest segment.
+
+## Choosing what is detected
+
+Automatic event detection can be switched off, or narrowed to the detectors
+you want, from the **Detection** menu in the menu bar (⇧⌘D toggles detection,
+⇧⌘E toggles the marks on the waterfall) or from the gear on the Events header.
+The gear also sets each detector's sensitivity:
+
+| Detector | Settings |
+|---|---|
+| Broadband impulses | rise of the band (or zone) median above its baseline, dB |
+| New carriers | level above the slow background (dB), how long it lasts (s), minimum width (kHz) |
+
+With detection off the detector does no work at all; marks made earlier stay.
+Marks on the waterfall and ticks on the history bar can be hidden separately.
+Sweeps are not detected automatically yet: Shift-drag a box over one and use
+Track Sweep.
