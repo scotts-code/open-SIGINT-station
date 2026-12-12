@@ -328,7 +328,7 @@ struct EventsSection: View {
             }
             if all.count > shown.count {
                 Button("\(all.count - shown.count) more in the Events window…") { openWindow(id: EventsWindow.windowID) }
-                    .buttonStyle(.link)
+                    .buttonStyle(.borderless)
                     .font(.caption)
             }
         }
