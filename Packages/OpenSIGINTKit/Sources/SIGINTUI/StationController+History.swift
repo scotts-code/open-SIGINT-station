@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import Observation
+import SIGINTAnalysis
 import SIGINTCore
 import SIGINTDisplay
 import SIGINTProfiles
@@ -25,6 +26,33 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     public var traceSide: TraceSide = .right
     public var traceMetric: IntensityMetric = .median
     public var occupancyThresholdDB: Float = 3
+    /// Signal-free frequency segments (absolute, hertz) for watching the
+    /// background alone: the trace, impulse marks and modulation spectrum use
+    /// them when `useBackgroundZones` is on and a zone is in view.
+    public var backgroundZones: [ClosedRange<Double>] = []
+    public var useBackgroundZones = true
+    /// Lines averaged when drawing the trace (1 is off); analysis uses the raw values.
+    public var traceSmoothing = 1
+    /// Tint the analysis band, selections and zones on the waterfall. Off by
+    /// default: a tint over the waterfall reads like stronger signal, so
+    /// they are drawn as outlines.
+    public var tintOverlays = false
+    /// Draw event marks on the waterfall.
+    public var showEventMarks = true
+    /// Draw event ticks on the history bar.
+    public var showHistoryTicks = true
+    /// Automatic event detection. Off: the detector does no work at all.
+    public var detectionEnabled = true
+    public var detectImpulses = true
+    public var detectCarriers = true
+    /// A broadband impulse: the band's median rises this far above its baseline.
+    public var impulseThresholdDB: Float = 3
+    /// A new carrier: this far above the slow background ...
+    public var carrierThresholdDB: Float = 10
+    /// ... for at least this long ...
+    public var carrierSeconds: Double = 1
+    /// ... and at least this wide (0 marks any width).
+    public var carrierMinimumBandwidthHz: Double = 0
 
     /// Choices for the raw IQ buffer, seconds.
     public static let iqChoices: [Double] = [10, 30, 60, 120, 300]
@@ -35,7 +63,9 @@ public struct HistorySettings: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case depth, iqSeconds, autoSave, autoSaveBefore, autoSaveAfter, autoSaveKinds, shownKinds, traceSide, traceMetric
-        case occupancyThresholdDB
+        case occupancyThresholdDB, backgroundZones, useBackgroundZones, traceSmoothing, tintOverlays, showEventMarks
+        case showHistoryTicks, detectionEnabled, detectImpulses, detectCarriers, impulseThresholdDB, carrierThresholdDB
+        case carrierSeconds, carrierMinimumBandwidthHz
     }
 
     // Every field is optional in the file, so a session saved by an older
@@ -53,6 +83,51 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         traceSide = (try? c.decodeIfPresent(TraceSide.self, forKey: .traceSide)) ?? d.traceSide
         traceMetric = (try? c.decodeIfPresent(IntensityMetric.self, forKey: .traceMetric)) ?? d.traceMetric
         occupancyThresholdDB = (try? c.decodeIfPresent(Float.self, forKey: .occupancyThresholdDB)) ?? d.occupancyThresholdDB
+        backgroundZones = (try? c.decodeIfPresent([ClosedRange<Double>].self, forKey: .backgroundZones)) ?? d.backgroundZones
+        useBackgroundZones = (try? c.decodeIfPresent(Bool.self, forKey: .useBackgroundZones)) ?? d.useBackgroundZones
+        traceSmoothing = (try? c.decodeIfPresent(Int.self, forKey: .traceSmoothing)) ?? d.traceSmoothing
+        tintOverlays = (try? c.decodeIfPresent(Bool.self, forKey: .tintOverlays)) ?? d.tintOverlays
+        showEventMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showEventMarks)) ?? d.showEventMarks
+        showHistoryTicks = (try? c.decodeIfPresent(Bool.self, forKey: .showHistoryTicks)) ?? d.showHistoryTicks
+        detectionEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .detectionEnabled)) ?? d.detectionEnabled
+        detectImpulses = (try? c.decodeIfPresent(Bool.self, forKey: .detectImpulses)) ?? d.detectImpulses
+        detectCarriers = (try? c.decodeIfPresent(Bool.self, forKey: .detectCarriers)) ?? d.detectCarriers
+        impulseThresholdDB = (try? c.decodeIfPresent(Float.self, forKey: .impulseThresholdDB)) ?? d.impulseThresholdDB
+        carrierThresholdDB = (try? c.decodeIfPresent(Float.self, forKey: .carrierThresholdDB)) ?? d.carrierThresholdDB
+        carrierSeconds = (try? c.decodeIfPresent(Double.self, forKey: .carrierSeconds)) ?? d.carrierSeconds
+        carrierMinimumBandwidthHz = (try? c.decodeIfPresent(Double.self, forKey: .carrierMinimumBandwidthHz))
+            ?? d.carrierMinimumBandwidthHz
+    }
+}
+
+/// What a waterfall line was made with; a change starts a new segment.
+struct LineSettings: Equatable {
+    var bins: Int
+    var window: SpectrumWindow
+    var averaging: Float
+    var sampleRate: Double
+    var centerFrequency: Double?
+    var channel: Int
+    var receiver: ReceiverSettings?
+
+    /// A short note on what changed, for the marker on the waterfall.
+    func change(to new: LineSettings) -> String {
+        var parts: [String] = []
+        if centerFrequency != new.centerFrequency, let center = new.centerFrequency {
+            parts.append("retuned to " + FrequencyFormatting.string(hertz: center))
+        }
+        if sampleRate != new.sampleRate { parts.append("rate " + FrequencyFormatting.sampleRate(new.sampleRate)) }
+        if bins != new.bins { parts.append("FFT \(bins) → \(new.bins)") }
+        if window != new.window { parts.append("window") }
+        if averaging != new.averaging { parts.append("averaging") }
+        if channel != new.channel { parts.append("channel") }
+        var receiverOld = receiver, receiverNew = new.receiver
+        receiverOld?.centerFrequencyHz = 0
+        receiverNew?.centerFrequencyHz = 0
+        receiverOld?.sampleRate = 0
+        receiverNew?.sampleRate = 0
+        if receiverOld != receiverNew { parts.append("gain or input") }
+        return parts.isEmpty ? "settings changed" : parts.joined(separator: ", ")
     }
 }
 
@@ -85,12 +160,38 @@ extension StationController {
         let wanted = DisplayHistory.capacity(seconds: historySettings.depth.seconds, linesPerSecond: waterfall.rowsPerSecond)
         if displayHistory.capacity != wanted { displayHistory.resize(capacity: wanted) }
         let time = Date().timeIntervalSinceReferenceDate
-        let line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
+        var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
                                levels: DisplayHistory.quantize(row.powerDB), floorDB: waterfall.scale.floorDB,
                                ceilingDB: waterfall.scale.ceilingDB)
         let number = displayHistory.appendedCount
+        let settings = LineSettings(bins: row.powerDB.count, window: waterfall.window, averaging: waterfall.averaging,
+                                    sampleRate: row.sampleRate, centerFrequency: row.centerFrequency, channel: displayedChannel,
+                                    receiver: displayedSettings)
+        if let previous = lastLineSettings, previous != settings {
+            // Levels step when these change: start a new segment, and let
+            // the detector start over instead of marking the step an impulse.
+            historySegment += 1
+            settingsChanges.append(number)
+            settingsChangeNotes[number] = previous.change(to: settings)
+            spectrumEvents.apply(eventDetector.closeAll(time: time, line: number - 1, sampleIndex: row.sampleIndex))
+            eventDetector.reset()
+            traceTick = 0
+        }
+        lastLineSettings = settings
+        line.segment = historySegment
+        if let oldest = displayHistory.oldestNumber, let first = settingsChanges.first, first < oldest {
+            settingsChanges.removeAll { $0 < oldest }
+            settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
+        }
         displayHistory.append(line)
+        if historySettings.traceSide != .off {
+            if traceRing.key == currentTraceKey { traceRing.append(line, number: number) } else { rebuildTraceRing() }
+        }
+        if let profile = receiver?.profile, row.sampleRate > 0 {
+            eventDetector.usableFraction = min(profile.usableBandwidth(sampleRate: row.sampleRate) / row.sampleRate, 0.98)
+        }
+        guard historySettings.detectionEnabled else { return }
         let changes = eventDetector.process(row.powerDB, line: number, time: time, sampleIndex: row.sampleIndex,
                                             samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                             centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
@@ -111,11 +212,56 @@ extension StationController {
             if let anchor = historyAnchor, let oldest = displayHistory.oldestNumber, anchor < oldest { historyAnchor = oldest }
         }
         if old.traceMetric != historySettings.traceMetric || old.occupancyThresholdDB != historySettings.occupancyThresholdDB
-            || old.traceSide != historySettings.traceSide {
+            || old.traceSide != historySettings.traceSide || old.backgroundZones != historySettings.backgroundZones
+            || old.useBackgroundZones != historySettings.useBackgroundZones {
             traceTick = 0
         }
+        eventDetector.zones = historySettings.useBackgroundZones ? historySettings.backgroundZones : []
+        applyDetectionSettings(wasEnabled: old.detectionEnabled)
         scheduleSave()
     }
+
+    /// Hands the detection settings to the detector. Switching detection
+    /// off ends the open events; switching it on starts the detector fresh.
+    func applyDetectionSettings(wasEnabled: Bool) {
+        let s = historySettings
+        eventDetector.detectImpulses = s.detectImpulses
+        eventDetector.detectCarriers = s.detectCarriers
+        eventDetector.impulseThresholdDB = s.impulseThresholdDB
+        eventDetector.carrierThresholdDB = s.carrierThresholdDB
+        eventDetector.carrierSeconds = s.carrierSeconds
+        eventDetector.carrierMinimumBandwidthHz = s.carrierMinimumBandwidthHz
+        guard wasEnabled != s.detectionEnabled else { return }
+        if let newest = displayHistory.newest {
+            spectrumEvents.apply(eventDetector.closeAll(time: newest.time, line: displayHistory.appendedCount - 1,
+                                                        sampleIndex: newest.sampleIndex))
+        }
+        eventDetector.reset()
+    }
+
+    // MARK: Detection menu
+
+    /// Turns automatic event detection on or off.
+    public func toggleDetection() { historySettings.detectionEnabled.toggle() }
+    /// Turns one detector on or off.
+    public func toggleDetector(_ kind: SpectrumEventKind) {
+        switch kind {
+        case .impulse: historySettings.detectImpulses.toggle()
+        case .newCarrier: historySettings.detectCarriers.toggle()
+        }
+    }
+    /// Whether a detector is on (and detection as a whole).
+    public func isDetecting(_ kind: SpectrumEventKind) -> Bool {
+        switch kind {
+        case .impulse: return historySettings.detectImpulses
+        case .newCarrier: return historySettings.detectCarriers
+        }
+    }
+    public func toggleEventMarks() { historySettings.showEventMarks.toggle() }
+    public func toggleHistoryTicks() { historySettings.showHistoryTicks.toggle() }
+
+    /// Events drawn as ticks on the history bar.
+    public var barEvents: [SpectrumEvent] { historySettings.showHistoryTicks ? shownEvents : [] }
 
     /// Called with the status refresh (five times a second).
     func refreshHistory() {
@@ -212,6 +358,12 @@ extension StationController {
     /// The event, with a small margin, also becomes the selected region.
     public func show(_ event: SpectrumEvent) {
         selectedEventID = event.id
+        flashEventID = event.id
+        let id = event.id
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1_500))
+            if self?.flashEventID == id { self?.flashEventID = nil }
+        }
         showHistory(topLine: event.lastLine + linesOnScreen / 3)
         let margin = max(2, Int(waterfall.rowsPerSecond / 4))
         selectRegion(fromLine: event.firstLine - margin, toLine: event.lastLine + margin,
@@ -351,7 +503,7 @@ extension StationController {
                 let url = try newRecordingURL(prefix: "event-\(pending.kind == .impulse ? "impulse" : "carrier")")
                 var context = regionContext(sampleRate: slice.sampleRate)
                 context.settings.sampleRate = slice.sampleRate
-                if let centre = slice.centerFrequency { context.settings.centerFrequencyHz = centre }
+                if let center = slice.centerFrequency { context.settings.centerFrequencyHz = center }
                 let recorder = try IQRecorder(baseURL: url, context: context, channel: pending.channel,
                                               startDate: Date(timeIntervalSinceReferenceDate: timeOfSample(slice.startIndex)),
                                               description: "Auto-saved around a \(pending.kind.name.lowercased())")
@@ -377,20 +529,43 @@ extension StationController {
         return viewport.visible
     }
 
+    /// What the per-line trace is computed for now.
+    var currentTraceKey: TraceRing.Key {
+        TraceRing.Key(bands: traceBands, metric: historySettings.traceMetric,
+                      occupancyThresholdDB: historySettings.occupancyThresholdDB)
+    }
+
+    /// Recomputes the per-line trace for the lines on screen (after a change
+    /// of metric, band or zones, or scrolling to lines it does not hold).
+    func rebuildTraceRing() {
+        guard let top = topLineNumber else { return }
+        let count = min(linesOnScreen, displayHistory.count)
+        var lines: [(number: Int, line: HistoryLine)] = []
+        lines.reserveCapacity(count)
+        for number in stride(from: top - count + 1, through: top, by: 1) {
+            if let line = displayHistory.line(number: number) { lines.append((number, line)) }
+        }
+        traceRing.rebuild(key: currentTraceKey, lines: lines, capacity: displayHistory.capacity)
+    }
+
     func updateIntensityTrace() {
+        if historySettings.traceSide != .off, let top = topLineNumber,
+           traceRing.key != currentTraceKey || (traceRing.value(line: top) == nil && displayHistory.line(number: top) != nil) {
+            rebuildTraceRing()
+        }
         guard historySettings.traceSide != .off, traceTask == nil, let top = topLineNumber else { return }
         let lines = displayHistory.lines(from: top, count: linesOnScreen)
-        let band = traceBand
+        let bands = traceBands
         let metric = historySettings.traceMetric
         let threshold = historySettings.occupancyThresholdDB
         traceTask = Task { [weak self] in
             let result = await Task.detached(priority: .utility) { () -> (IntensityTrace, PeriodicityEstimate?) in
-                let trace = IntensityTrace(lines: lines, band: band, metric: metric, occupancyThresholdDB: threshold)
+                let trace = IntensityTrace(lines: lines, bands: bands, metric: metric, occupancyThresholdDB: threshold)
                 var interval = 0.0
                 if lines.count > 1, let first = lines.first, let last = lines.last {
                     interval = (first.time - last.time) / Double(lines.count - 1)
                 }
-                let oldestFirst = Array(trace.values.reversed())
+                let oldestFirst = Array(trace.firstSegment.reversed())
                 return (trace, PeriodicityEstimate(values: oldestFirst, interval: interval))
             }.value
             guard let self else { return }

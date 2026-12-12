@@ -59,13 +59,15 @@ public struct ModulationSpectrum: Sendable, Equatable {
     ///     `sampleRate` divided by a whole number.
     ///   - segmentSeconds: length of each averaged segment; the resolution is
     ///     about its inverse.
+    ///   - zones: background zones as offsets from the center, hertz. When
+    ///     set, the median level uses only the short-FFT bins inside them.
     public init?(samples: [Float], sampleRate: Double, level: Level = .median, envelopeRate: Double = 2_000,
-                 segmentSeconds: Double = 2) {
+                 segmentSeconds: Double = 2, zones: [ClosedRange<Double>] = []) {
         let count = samples.count / 2
         guard sampleRate > 0, count > 0 else { return nil }
         let hop = max(Int((sampleRate / envelopeRate).rounded(.down)), 1)
         let rate = sampleRate / Double(hop)
-        let envelope = Self.levels(samples: samples, hop: hop, level: level)
+        let envelope = Self.levels(samples: samples, hop: hop, level: level, sampleRate: sampleRate, zones: zones)
         var n = 16
         while n * 2 <= Int(rate * segmentSeconds) && n < 1 << 20 { n *= 2 }
         guard envelope.count >= n else { return nil }
@@ -101,7 +103,8 @@ public struct ModulationSpectrum: Sendable, Equatable {
     }
 
     /// The level series: one value per `hop` samples, in dB.
-    static func levels(samples: [Float], hop: Int, level: Level) -> [Float] {
+    static func levels(samples: [Float], hop: Int, level: Level, sampleRate: Double = 0,
+                       zones: [ClosedRange<Double>] = []) -> [Float] {
         let count = samples.count / 2
         let blocks = count / hop
         var out = [Float](repeating: 0, count: blocks)
@@ -115,9 +118,10 @@ public struct ModulationSpectrum: Sendable, Equatable {
                 }
             }
         case .median:
-            // A short FFT over each block (at most 64 points), median bin.
+            // A short FFT over each block (at most 64 points, 256 with zones
+            // so narrow zones still hold bins), median bin.
             var size = 16
-            while size * 2 <= min(hop, 64) { size *= 2 }
+            while size * 2 <= min(hop, zones.isEmpty ? 64 : 256) { size *= 2 }
             guard hop >= 16, let fft = dsp_fft_create(Int32(size)) else {
                 return levels(samples: samples, hop: hop, level: .totalPower)
             }
@@ -125,7 +129,16 @@ public struct ModulationSpectrum: Sendable, Equatable {
             var window = [Float](repeating: 0, count: size)
             dsp_window_fill(DSP_WINDOW_HANN, Int32(size), &window)
             var frame = [Float](repeating: 0, count: 2 * size)
-            var bins = [Float](repeating: 0, count: size)
+            // FFT bins (natural order: 0 is DC) whose frequency lies in a zone.
+            var picked: [Int] = []
+            if !zones.isEmpty && sampleRate > 0 {
+                for k in 0 ..< size {
+                    let f = Double(k < size / 2 ? k : k - size) * sampleRate / Double(size)
+                    if zones.contains(where: { $0.contains(f) }) { picked.append(k) }
+                }
+            }
+            if picked.isEmpty { picked = Array(0 ..< size) }
+            var bins = [Float](repeating: 0, count: picked.count)
             for b in 0 ..< blocks {
                 let start = b * hop + (hop - size) / 2
                 for i in 0 ..< size {
@@ -133,9 +146,9 @@ public struct ModulationSpectrum: Sendable, Equatable {
                     frame[2 * i + 1] = samples[2 * (start + i) + 1] * window[i]
                 }
                 frame.withUnsafeMutableBufferPointer { f in dsp_fft_forward(fft, f.baseAddress, f.baseAddress) }
-                for k in 0 ..< size { bins[k] = frame[2 * k] * frame[2 * k] + frame[2 * k + 1] * frame[2 * k + 1] }
+                for (j, k) in picked.enumerated() { bins[j] = frame[2 * k] * frame[2 * k] + frame[2 * k + 1] * frame[2 * k + 1] }
                 bins.sort()
-                out[b] = 10 * log10(max(bins[size / 2], 1e-20))
+                out[b] = 10 * log10(max(bins[bins.count / 2], 1e-20))
             }
         }
         return out

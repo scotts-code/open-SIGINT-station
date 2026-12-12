@@ -39,6 +39,28 @@ enum HistoryFormat {
         return String(format: "%.0f ms", value * 1_000)
     }
 
+    /// Several lines for a popup: what the event is, when, where, how strong,
+    /// and whether its raw signal is still held.
+    static func describe(_ event: SpectrumEvent, iq: IQCoverage.State) -> String {
+        var lines: [String] = []
+        switch event.kind {
+        case .impulse:
+            lines.append("Broadband impulse: the band's median level rose")
+        case .newCarrier:
+            lines.append("New carrier: a steady signal appeared")
+        }
+        lines.append("At \(clock(event.startTime)), lasting \(seconds(event.duration))")
+        lines.append(FrequencyFormatting.string(hertz: event.frequency.lowerBound, decimals: 3) + " to "
+                     + FrequencyFormatting.string(hertz: event.frequency.upperBound, decimals: 3))
+        lines.append(String(format: "+%.1f dB over the background, peak %.1f dBFS", event.peakExcessDB, event.peakLevelDB))
+        switch iq {
+        case .full: lines.append("Raw IQ held: shift-drag or click it in Events to inspect")
+        case .partial: lines.append("Raw IQ held for part of it")
+        case .displayOnly: lines.append("Display data only (raw IQ gone)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     static func eventDetail(_ event: SpectrumEvent) -> String {
         let width = FrequencyFormatting.string(hertz: event.bandwidth)
         let excess = String(format: "+%.0f dB", event.peakExcessDB)
@@ -52,7 +74,8 @@ enum HistoryFormat {
 }
 
 extension SpectrumEventKind {
-    var color: Color { self == .impulse ? Color.orange : Color.cyan }
+    /// Bright colors that stand out on any color map (drawn over a dark halo).
+    var color: Color { self == .impulse ? Color.orange : Color(red: 1, green: 0.3, blue: 1) }
 }
 
 // MARK: Sidebar: history
@@ -73,6 +96,7 @@ struct HistorySection: View {
             iqRows
             autoSaveRows
             traceRows
+            zoneRows
         }
     }
 
@@ -166,12 +190,54 @@ struct HistorySection: View {
                     Stepper(String(format: "Above baseline by %.1f dB", controller.historySettings.occupancyThresholdDB),
                             value: $controller.historySettings.occupancyThresholdDB, in: 0.5 ... 20, step: 0.5)
                 }
+                Picker("Smoothing", selection: $controller.historySettings.traceSmoothing) {
+                    Text("Off").tag(1)
+                    ForEach([3, 5, 9, 15], id: \.self) { n in Text("\(n) lines").tag(n) }
+                }
+                .help("Averages the drawn trace over a few lines. Periodicity and analysis use the raw values.")
                 Text(periodicityText).font(.caption).foregroundStyle(.secondary)
                 Button("Inspect Band Live") {
                     openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
                 }
                 .help("Opens a window with a zoomed live view of the analysis band, its modulation spectrum and measurements.")
             }
+        }
+    }
+
+    /// Background zones: signal-free segments the trace, impulse marks and
+    /// modulation spectrum can watch instead of the whole band.
+    private var zoneRows: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Tint bands and boxes on the waterfall", isOn: $controller.historySettings.tintOverlays)
+                .help("Off: the analysis band, boxes and zones are outlines, so the waterfall colors inside them are unchanged.")
+            Toggle("Use background zones", isOn: $controller.historySettings.useBackgroundZones)
+                .help("When on, the trace, impulse marks and modulation spectrum look only at the zones, so strong signals cannot mask a small broadband rise.")
+            ForEach(controller.historySettings.backgroundZones, id: \.self) { zone in
+                HStack {
+                    Text(FrequencyFormatting.string(hertz: zone.lowerBound) + " – " + FrequencyFormatting.string(hertz: zone.upperBound))
+                        .font(.caption)
+                        .monospacedDigit()
+                    Spacer()
+                    Button {
+                        controller.removeBackgroundZone(zone)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove zone")
+                }
+            }
+            HStack {
+                Button("Pick Quiet Zones") { controller.pickQuietZones() }
+                    .help("Finds the steadiest, lowest segments in the lines on screen, away from carriers and the band edges.")
+                Button("Add Selection") { controller.addSelectionAsBackgroundZone() }
+                    .disabled(controller.selection == nil)
+                    .help("Shift-drag a box over a quiet stretch first.")
+                if !controller.historySettings.backgroundZones.isEmpty {
+                    Button("Clear") { controller.clearBackgroundZones() }
+                }
+            }
+            .controlSize(.small)
         }
     }
 
@@ -199,6 +265,7 @@ struct HistorySection: View {
 /// The marked events, newest first, with buttons to step through them.
 struct EventsSection: View {
     @Bindable var controller: StationController
+    @State private var showingDetection = false
 
     var body: some View {
         let events = Array(controller.shownEvents.suffix(60).reversed())
@@ -206,13 +273,23 @@ struct EventsSection: View {
             HStack {
                 Text("Events").font(.headline)
                 Text("(\(controller.shownEvents.count))").foregroundStyle(.secondary)
+                if !controller.historySettings.detectionEnabled {
+                    Text("detection off").font(.caption).foregroundStyle(.orange)
+                }
                 Spacer()
-                Button { controller.stepEvent(forward: false) } label: { Image(systemName: "chevron.up") }
-                    .help("Previous (older) event")
-                    .accessibilityLabel("Previous event")
-                Button { controller.stepEvent(forward: true) } label: { Image(systemName: "chevron.down") }
-                    .help("Next (newer) event")
-                    .accessibilityLabel("Next event")
+                Button { showingDetection.toggle() } label: { Image(systemName: "gearshape") }
+                    .help("Detection: what to look for, how sensitive, and where marks are shown")
+                    .accessibilityLabel("Detection settings")
+                    .popover(isPresented: $showingDetection, arrowEdge: .trailing) {
+                        DetectionSettingsView(controller: controller)
+                    }
+                // The list is newest first, so up is newer and down is older.
+                Button { controller.stepEvent(forward: true) } label: { Image(systemName: "chevron.up") }
+                    .help("Newer event (up the list)")
+                    .accessibilityLabel("Newer event")
+                Button { controller.stepEvent(forward: false) } label: { Image(systemName: "chevron.down") }
+                    .help("Older event (down the list)")
+                    .accessibilityLabel("Older event")
             }
             HStack {
                 Toggle("Impulses", isOn: shownBinding(.impulse))
@@ -225,6 +302,9 @@ struct EventsSection: View {
             if events.isEmpty {
                 Text("Nothing marked yet.").font(.caption).foregroundStyle(.secondary)
             }
+            Text("Events older than the waterfall depth (\(controller.historySettings.depth.name)) are dropped with the history.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             ForEach(events) { event in
                 EventRow(event: event, selected: event.id == controller.selectedEventID,
                          iq: controller.iqState(of: event)) {
@@ -296,38 +376,133 @@ struct IntensityTraceStrip: View {
     static let width: CGFloat = 70
 
     var body: some View {
-        GeometryReader { geometry in
+        // Redrawn every frame from the per-line values, so it scrolls with
+        // the waterfall line by line instead of in jumps.
+        TimelineView(.animation) { _ in
             Canvas { context, size in
                 draw(context, size: size)
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
         }
+        .overlay(alignment: .topLeading) { metricMenu }
         .frame(width: Self.width)
         .background(Color(white: 0.07))
+    }
+
+    /// The header: click to change what the trace shows.
+    private var metricMenu: some View {
+        Menu {
+            Picker("Shows", selection: Binding(get: { controller.historySettings.traceMetric },
+                                               set: { controller.historySettings.traceMetric = $0 })) {
+                ForEach(IntensityMetric.allCases) { metric in Text(metric.name).tag(metric) }
+            }
+            .pickerStyle(.inline)
+            Picker("Smoothing", selection: Binding(get: { controller.historySettings.traceSmoothing },
+                                                   set: { controller.historySettings.traceSmoothing = $0 })) {
+                Text("Off").tag(1)
+                ForEach([3, 5, 9, 15], id: \.self) { n in Text("\(n) lines").tag(n) }
+            }
+            Picker("Side", selection: Binding(get: { controller.historySettings.traceSide },
+                                              set: { controller.historySettings.traceSide = $0 })) {
+                ForEach(TraceSide.allCases) { side in Text(side.name).tag(side) }
+            }
+            Toggle("Background zones only", isOn: Binding(get: { controller.historySettings.useBackgroundZones },
+                                                          set: { controller.historySettings.useBackgroundZones = $0 }))
+                .disabled(controller.historySettings.backgroundZones.isEmpty)
+        } label: {
+            HStack(spacing: 2) {
+                Text(Self.header(controller.historySettings.traceMetric))
+                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+            }
+            .font(.caption2)
+            .foregroundStyle(Color.white.opacity(0.85))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.leading, 4)
+        .padding(.top, 3)
+        .help("What the trace shows, its smoothing and side")
+    }
+
+    static func header(_ metric: IntensityMetric) -> String {
+        switch metric {
+        case .median: return "Median"
+        case .occupancy: return "Occupancy"
+        case .totalPower: return "Total"
+        }
     }
 
     private func draw(_ context: GraphicsContext, size: CGSize) {
         let split = size.height * WaterfallRenderer.spectrumFraction
         let metric = controller.historySettings.traceMetric
-        let header = metric == .occupancy ? "Occupancy" : (metric == .median ? "Median" : "Total")
-        context.draw(Text(header).font(.caption2).foregroundColor(.white.opacity(0.8)),
-                     at: CGPoint(x: 4, y: 4), anchor: .topLeading)
-        guard let trace = controller.intensityTrace, !trace.values.isEmpty else { return }
-        let range = max(trace.highest - trace.lowest, metric == .occupancy ? 5 : 1)
-        let unit = metric.unit
-        let top = String(format: "%+.1f %@", trace.lowest + range, unit)
-        context.draw(Text(top).font(.caption2.monospacedDigit()).foregroundColor(.white.opacity(0.6)),
+        guard let top = controller.topLineNumber else { return }
+        let rows = max(controller.linesOnScreen, 1)
+        let ring = controller.traceRing
+        // Values top (newest) down, with their segments.
+        var values = [Float](repeating: .nan, count: rows)
+        var segments = [Int](repeating: Int.min, count: rows)
+        for i in 0 ..< rows {
+            if let entry = ring.value(line: top - i) {
+                values[i] = entry.value
+                segments[i] = entry.segment
+            }
+        }
+        // Each settings segment against its own median.
+        var baselines: [Int: Float] = [:]
+        if metric != .occupancy {
+            var bySegment: [Int: [Float]] = [:]
+            for i in 0 ..< rows where values[i].isFinite { bySegment[segments[i], default: []].append(values[i]) }
+            for (segment, list) in bySegment {
+                let sorted = list.sorted()
+                baselines[segment] = sorted[sorted.count / 2]
+            }
+        }
+        var rises = [Float](repeating: .nan, count: rows)
+        for i in 0 ..< rows where values[i].isFinite { rises[i] = values[i] - (baselines[segments[i]] ?? 0) }
+        rises = Self.smoothed(rises, segments: segments, lines: controller.historySettings.traceSmoothing)
+        let finite = rises.filter { $0.isFinite }
+        guard let lowest = finite.min(), let highest = finite.max() else { return }
+        let range = max(highest - lowest, metric == .occupancy ? 5 : 1)
+        let topText = String(format: "%+.1f %@", lowest + range, metric.unit)
+        context.draw(Text(topText).font(.caption2.monospacedDigit()).foregroundColor(.white.opacity(0.6)),
                      at: CGPoint(x: 4, y: split - 4), anchor: .bottomLeading)
-        let rows = CGFloat(max(controller.linesOnScreen, 1))
         let height = size.height - split
+        let rowHeight = height / CGFloat(rows)
         var path = Path()
         var started = false
-        for (i, value) in trace.values.enumerated() where value.isFinite {
-            let x = 4 + CGFloat((value - trace.baseline - trace.lowest) / range) * (size.width - 8)
-            let y = split + (CGFloat(i) + 0.5) / rows * height
+        for i in 0 ..< rows {
+            guard rises[i].isFinite else { started = false; continue }
+            if i > 0 && segments[i] != segments[i - 1] { started = false }
+            let x = 4 + CGFloat((rises[i] - lowest) / range) * (size.width - 8)
+            let y = split + (CGFloat(i) + 0.5) * rowHeight
             if started { path.addLine(to: CGPoint(x: x, y: y)) } else { path.move(to: CGPoint(x: x, y: y)); started = true }
         }
         context.stroke(path, with: .color(Color(red: 1, green: 0.8, blue: 0.3)), lineWidth: 1)
+        // Settings changes.
+        for i in 1 ..< rows where segments[i] != segments[i - 1] && segments[i] != Int.min && segments[i - 1] != Int.min {
+            var mark = Path()
+            let y = split + CGFloat(i) * rowHeight
+            mark.move(to: CGPoint(x: 0, y: y))
+            mark.addLine(to: CGPoint(x: size.width, y: y))
+            context.stroke(mark, with: .color(Color.white.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
+    }
+
+    /// Moving average over `lines` lines, not across a settings change.
+    static func smoothed(_ values: [Float], segments: [Int], lines: Int) -> [Float] {
+        guard lines > 1 else { return values }
+        let half = lines / 2
+        var out = values
+        for i in values.indices where values[i].isFinite {
+            var sum: Float = 0
+            var count: Float = 0
+            for j in max(0, i - half) ... min(values.count - 1, i + half) where values[j].isFinite && segments[j] == segments[i] {
+                sum += values[j]
+                count += 1
+            }
+            out[i] = sum / count
+        }
+        return out
     }
 }
 
@@ -335,7 +510,30 @@ struct IntensityTraceStrip: View {
 /// Drag or click to move through time.
 struct HistoryBar: View {
     let controller: StationController
-    static let width: CGFloat = 16
+    static let width: CGFloat = 22
+    /// Dragging the handle this close to the top goes back to live.
+    static let snapPoints: CGFloat = 10
+    @State private var hovering = false
+    @State private var dragging = false
+    @State private var pendingTick: SpectrumEvent?
+
+    /// The event whose tick is within 4 points of a height on the bar.
+    private func tick(at y: CGFloat, split: CGFloat, height: CGFloat) -> SpectrumEvent? {
+        let history = controller.displayHistory
+        guard let oldest = history.oldestNumber, let newest = history.newestNumber, newest > oldest else { return nil }
+        let span = CGFloat(newest - oldest)
+        var best: SpectrumEvent?
+        var bestDistance: CGFloat = 4
+        for event in controller.barEvents {
+            let tickY = split + CGFloat(newest - event.lastLine) / span * height
+            let distance = abs(tickY - y)
+            if distance <= bestDistance {
+                bestDistance = distance
+                best = event
+            }
+        }
+        return best
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -343,24 +541,72 @@ struct HistoryBar: View {
             let height = max(geometry.size.height - split, 1)
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in draw(context, size: size, split: split) }
+                // The whole column takes the drag, the part beside the
+                // spectrum too, so the handle can always be pulled to the top.
                 Color.clear
                     .contentShape(Rectangle())
-                    .frame(height: height)
-                    .offset(y: split)
-                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                        move(toFraction: Double(value.location.y / height))
-                    })
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            // A click on an event tick jumps to it; anything
+                            // else moves the view.
+                            if !dragging, let event = tick(at: value.startLocation.y, split: split, height: height) {
+                                if abs(value.translation.height) < 3 {
+                                    pendingTick = event
+                                    return
+                                }
+                            }
+                            pendingTick = nil
+                            dragging = true
+                            move(toY: value.location.y - split, height: height)
+                        }
+                        .onEnded { _ in
+                            if let event = pendingTick { controller.show(event) }
+                            pendingTick = nil
+                            dragging = false
+                        })
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let point):
+                            hovering = true
+                            if let event = tick(at: point.y, split: split, height: height) {
+                                controller.barHoverEvent = (event.id, Double((point.y - split) / height))
+                            } else {
+                                controller.barHoverEvent = nil
+                            }
+                        case .ended:
+                            hovering = false
+                            controller.barHoverEvent = nil
+                        }
+                    }
+                if !controller.isFollowingLive {
+                    Button {
+                        controller.goLive()
+                    } label: {
+                        Image(systemName: "arrow.up.to.line")
+                            .font(.system(size: 11, weight: .bold))
+                            .frame(width: Self.width - 2, height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.white)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.accentColor))
+                    .position(x: Self.width / 2, y: max(split - 14, 12))
+                    .help("Back to live")
+                }
             }
         }
         .frame(width: Self.width)
-        .background(Color(white: 0.1))
-        .help("Whole history. Drag to move back in time; the box is what the waterfall shows.")
+        .background(Color(white: 0.16))
+        .help("Whole history: green where raw IQ is still held, gray for display data only. Orange ticks are impulses, magenta ticks new carriers, white lines settings changes. Click a tick to jump to it. Drag the handle to move back in time; drag it to the top to go live.")
     }
 
-    private func move(toFraction fraction: Double) {
+    private func move(toY y: CGFloat, height: CGFloat) {
         let history = controller.displayHistory
         guard let oldest = history.oldestNumber, let newest = history.newestNumber else { return }
-        let f = min(max(fraction, 0), 1)
+        if y <= Self.snapPoints {
+            controller.goLive()
+            return
+        }
+        let f = min(max(Double(y / height), 0), 1)
         // Newest at the top, oldest at the bottom; the grabbed point becomes
         // the middle of the view.
         let line = newest - Int(f * Double(newest - oldest))
@@ -369,18 +615,49 @@ struct HistoryBar: View {
 
     private func draw(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         let history = controller.displayHistory
+        let height = size.height - split
+        // Track.
+        let track = CGRect(x: 2, y: split, width: size.width - 4, height: height)
+        context.fill(Path(roundedRect: track, cornerRadius: 3), with: .color(Color(white: 0.24)))
         guard let oldest = history.oldestNumber, let newest = history.newestNumber, newest > oldest,
               let top = controller.topLineNumber else { return }
-        let height = size.height - split
         let span = CGFloat(newest - oldest)
         func y(_ line: Int) -> CGFloat { split + CGFloat(newest - line) / span * height }
-        for event in controller.shownEvents {
+        // Two zones: green where the raw IQ still reaches, gray below (display data only).
+        let iqEnd = controller.firstLineWithoutIQ().map { min(max(y($0), split), size.height) } ?? size.height
+        context.fill(Path(roundedRect: CGRect(x: 2, y: split, width: size.width - 4, height: iqEnd - split), cornerRadius: 3),
+                     with: .color(Color.green.opacity(0.35)))
+        if iqEnd < size.height - 1 {
+            var edge = Path()
+            edge.move(to: CGPoint(x: 0, y: iqEnd))
+            edge.addLine(to: CGPoint(x: size.width, y: iqEnd))
+            context.stroke(edge, with: .color(Color.green), lineWidth: 2)
+        }
+        for event in controller.barEvents {
             let mark = Path(CGRect(x: 3, y: y(event.lastLine) - 1, width: size.width - 6, height: 2))
             context.fill(mark, with: .color(event.kind.color.opacity(event.id == controller.selectedEventID ? 1 : 0.7)))
         }
+        for line in controller.settingsChanges where line >= oldest {
+            let mark = Path(CGRect(x: 2, y: y(line), width: size.width - 4, height: 1))
+            context.fill(mark, with: .color(Color.white.opacity(0.6)))
+        }
+        // Handle: what the waterfall shows, at least 14 points tall.
         let bottom = top - controller.linesOnScreen
-        let box = CGRect(x: 1, y: y(top), width: size.width - 2, height: max(y(bottom) - y(top), 3))
-        context.stroke(Path(roundedRect: box, cornerRadius: 2), with: .color(.white), lineWidth: 1)
+        let handleHeight = max(y(bottom) - y(top), 14)
+        let handleTop = min(max(y(top), split), size.height - handleHeight)
+        let handle = CGRect(x: 1, y: handleTop, width: size.width - 2, height: handleHeight)
+        let active = hovering || dragging
+        let fill = controller.isFollowingLive ? Color.green : Color.accentColor
+        context.fill(Path(roundedRect: handle, cornerRadius: 3), with: .color(fill.opacity(active ? 0.85 : 0.6)))
+        context.stroke(Path(roundedRect: handle, cornerRadius: 3), with: .color(.white), lineWidth: active ? 2 : 1)
+        // Grip lines.
+        let middle = handle.midY
+        for dy in [-3.0, 0.0, 3.0] {
+            var grip = Path()
+            grip.move(to: CGPoint(x: handle.minX + 5, y: middle + CGFloat(dy)))
+            grip.addLine(to: CGPoint(x: handle.maxX - 5, y: middle + CGFloat(dy)))
+            context.stroke(grip, with: .color(Color.white.opacity(0.9)), lineWidth: 1)
+        }
     }
 }
 

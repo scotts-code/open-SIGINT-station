@@ -294,6 +294,22 @@ public final class StationController {
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
     @ObservationIgnored var eventDetector = SpectrumEventDetector()
+    @ObservationIgnored var lastLineSettings: LineSettings?
+    /// The trace value of every line, kept as lines arrive so the strip
+    /// beside the waterfall moves with it line by line.
+    @ObservationIgnored public internal(set) var traceRing = TraceRing()
+    @ObservationIgnored var historySegment = 0
+    /// Line numbers where the display settings changed (newest last).
+    public internal(set) var settingsChanges: [Int] = []
+    /// What changed at each of those lines, such as "retuned to 9.927 MHz".
+    public internal(set) var settingsChangeNotes: [Int: String] = [:]
+    /// The latest display-data sweep track of a selected box.
+    public internal(set) var sweepTrack: SweepTrackResult?
+    /// An event just jumped to, drawn highlighted for a moment.
+    public internal(set) var flashEventID: Int?
+    /// The event tick under the pointer on the history bar, with its height
+    /// (0 top, 1 bottom of the waterfall area), for a popup over the waterfall.
+    public var barHoverEvent: (id: Int, fraction: Double)?
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
@@ -347,6 +363,7 @@ public final class StationController {
     /// Modulation spectra kept for comparison, next to the session file
     /// (Application Support, never the repository).
     @ObservationIgnored public let modulationReferences: ModulationReferenceStore
+    @ObservationIgnored public let backgroundSurveys: BackgroundSurveyStore
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -384,6 +401,8 @@ public final class StationController {
             .appendingPathComponent("events_\(stamp).log"))
         modulationReferences = ModulationReferenceStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
+        backgroundSurveys = BackgroundSurveyStore(
+            url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
@@ -1366,8 +1385,10 @@ final class CaptureSink: @unchecked Sendable {
         lock.withLock { buffer.sampleRange(channel: channel) }
     }
 
+    /// Copies out of a snapshot, so a long slice never holds up the stream.
     func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {
-        lock.withLock { buffer.slice(channel: channel, range: range) }
+        let snapshot = lock.withLock { buffer }
+        return snapshot.slice(channel: channel, range: range)
     }
 
     func bufferReach(sampleRate: Double) -> Double {
@@ -1399,14 +1420,36 @@ final class CaptureSink: @unchecked Sendable {
     }
 
     func startRecording(baseURL: URL, context: RecordingContext, channel: Int, fromBufferSeconds seconds: Double?) throws {
-        try lock.withLock {
-            if let recorder { try recorder.finish() }
-            recorderProblem = nil
-            if let seconds {
-                recorder = try buffer.startRecording(baseURL: baseURL, context: context, channel: channel, seconds: seconds)
-            } else {
-                recorder = try IQRecorder(baseURL: baseURL, context: context, channel: channel)
+        let (previous, snapshot) = lock.withLock { () -> (IQRecorder?, RollingIQBuffer) in
+            defer { recorder = nil; recorderProblem = nil }
+            return (recorder, buffer)
+        }
+        try previous?.finish()
+        guard let seconds else {
+            let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel)
+            lock.withLock { recorder = fresh }
+            return
+        }
+        // Writing minutes of buffered signal takes a while: do it from a
+        // snapshot, outside the lock, so the stream keeps flowing (holding the
+        // lock here made the receiver drop samples). Then catch up on what
+        // arrived meanwhile and carry on live.
+        let fresh = try snapshot.startRecording(baseURL: baseURL, context: context, channel: channel, seconds: seconds)
+        var written = snapshot.sampleRange(channel: channel)?.upperBound ?? 0
+        while true {
+            let (done, catchUp) = lock.withLock { () -> (Bool, [IQBlock]) in
+                let newer = buffer.blocks(channel: channel, from: written)
+                if newer.isEmpty || newer.reduce(0, { $0 + $1.count }) < 1 << 16 {
+                    // Little left: finish under the lock so nothing is missed.
+                    for block in newer { _ = try? fresh.append(block) }
+                    recorder = fresh
+                    return (true, [])
+                }
+                return (false, newer)
             }
+            if done { return }
+            for block in catchUp { _ = try fresh.append(block) }
+            written = catchUp.last.map { $0.startIndex + $0.count } ?? written
         }
     }
 

@@ -21,6 +21,9 @@ struct OpenSIGINTStationApp: App {
         #if os(macOS)
         .windowToolbarStyle(.unified)
         #endif
+        .commands {
+            DetectionCommands(controller: controller)
+        }
 
         InspectorScene(controller: controller)
     }

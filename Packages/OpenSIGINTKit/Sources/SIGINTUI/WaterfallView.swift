@@ -282,6 +282,7 @@ private struct WaterfallOverlay: View {
     @State private var boxEnd: CGPoint?
 
     private enum Edge { case lower, upper }
+    private static let space = "waterfallOverlay"
     private enum DragAction { case filter, band, box, pan, tune, ignore }
 
     var body: some View {
@@ -303,10 +304,11 @@ private struct WaterfallOverlay: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .frame(width: size.width, height: split)
-                    .gesture(dragGesture(width: size.width, height: max(split, 1), inWaterfall: false))
+                    .gesture(dragGesture(width: size.width, height: max(split, 1), inWaterfall: false, split: 0))
                     .onTapGesture(count: 2) { location in
                         guard currentModifiers().isEmpty else { return }
-                        controller.tune(to: frequency(atX: location.x, width: size.width))
+                        // Center on the clicked frequency, rounded to 1 kHz.
+                        controller.tune(to: (frequency(atX: location.x, width: size.width) / 1_000).rounded() * 1_000)
                     }
                     .onTapGesture(count: 1) { location in
                         click(at: location, size: size, split: split, inWaterfall: false)
@@ -318,7 +320,7 @@ private struct WaterfallOverlay: View {
                     .frame(width: size.width, height: max(size.height - split, 0))
                     .background(scrollCatcher(height: max(size.height - split, 1)))
                     .offset(y: split)
-                    .gesture(dragGesture(width: size.width, height: max(size.height - split, 1), inWaterfall: true))
+                    .gesture(dragGesture(width: size.width, height: max(size.height - split, 1), inWaterfall: true, split: split))
                     .onTapGesture { location in
                         let point = CGPoint(x: location.x, y: location.y + split)
                         click(at: point, size: size, split: split, inWaterfall: true)
@@ -345,6 +347,7 @@ private struct WaterfallOverlay: View {
                     .offset(y: split - 4.5)
             }
             .gesture(zoomGesture(width: size.width))
+            .coordinateSpace(name: Self.space)
             #if os(macOS)
             .background(ScrollWheelCatcher(onScroll: { delta in
                 guard controller.receiver != nil else { return false }
@@ -403,8 +406,11 @@ private struct WaterfallOverlay: View {
     /// One drag for the whole display; the modifier held when it starts
     /// picks what it does. `height` is the area's height (spectrum or
     /// waterfall); locations are in that area's points.
-    private func dragGesture(width: CGFloat, height: CGFloat, inWaterfall: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 3)
+    private func dragGesture(width: CGFloat, height: CGFloat, inWaterfall: Bool, split: CGFloat = 0) -> some Gesture {
+        // Read in the whole overlay's space (x is the same as the area's);
+        // box points are made relative to the top of the waterfall, so the
+        // box lands under the pointer whatever the offset of the area.
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
             .onChanged { value in
                 if dragAction == nil {
                     dragAction = startDrag(at: value.startLocation.x, width: width, inWaterfall: inWaterfall)
@@ -423,8 +429,8 @@ private struct WaterfallOverlay: View {
                         setBand(start, here)
                     }
                 case .box:
-                    if boxStart == nil { boxStart = value.startLocation }
-                    boxEnd = value.location
+                    if boxStart == nil { boxStart = WaterfallGeometry.waterfallPoint(value.startLocation, split: split) }
+                    boxEnd = WaterfallGeometry.waterfallPoint(value.location, split: split)
                 case .pan:
                     if panStart == nil { panStart = controller.viewport }
                     guard var view = panStart else { return }
@@ -502,6 +508,11 @@ private struct WaterfallOverlay: View {
         if !controller.markers.isEmpty {
             Button("Clear Markers") { controller.clearMarkers() }
         }
+        if controller.selection != nil {
+            Button("Add Selection as Background Zone") { controller.addSelectionAsBackgroundZone() }
+        }
+        Divider()
+        Menu("Detection") { DetectionMenuItems(controller: controller) }
         Divider()
         Button("Copy Frequency") {
             #if os(macOS)
@@ -532,8 +543,8 @@ private struct WaterfallOverlay: View {
     // MARK: Box selection and scrolling
 
     private func commitBox(from start: CGPoint, to end: CGPoint, width: CGFloat, height: CGFloat) {
-        let top = Double(min(start.y, end.y) / height)
-        let bottom = Double(max(start.y, end.y) / height)
+        let top = WaterfallGeometry.fraction(ofWaterfallY: min(start.y, end.y), height: height)
+        let bottom = WaterfallGeometry.fraction(ofWaterfallY: max(start.y, end.y), height: height)
         guard let newer = controller.lineNumber(atFraction: top),
               let older = controller.lineNumber(atFraction: bottom) else { return }
         let f0 = frequency(atX: start.x, width: width)
@@ -666,8 +677,13 @@ private struct WaterfallOverlay: View {
         guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
         let x0 = CGFloat(controller.viewport.fraction(of: lower)) * size.width
         let x1 = CGFloat(controller.viewport.fraction(of: upper)) * size.width
-        let rect = CGRect(x: min(x0, x1), y: 0, width: abs(x1 - x0), height: size.height)
-        context.fill(Path(rect), with: .color(Color.yellow.opacity(0.12)))
+        // Outline only over the waterfall, so the colors inside the band are
+        // never changed; the tint, if on, covers the spectrum only.
+        let split = size.height * WaterfallRenderer.spectrumFraction
+        let low = min(x0, x1), width = abs(x1 - x0)
+        context.fill(Path(CGRect(x: low, y: 0, width: width, height: split)),
+                     with: .color(Color.yellow.opacity(controller.historySettings.tintOverlays ? 0.12 : 0.06)))
+        context.fill(Path(CGRect(x: low, y: split, width: width, height: 4)), with: .color(Color.yellow.opacity(0.8)))
         for x in [x0, x1] {
             var line = Path()
             line.move(to: CGPoint(x: x, y: 0))

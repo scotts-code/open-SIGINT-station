@@ -30,9 +30,14 @@ public struct HistoryLine: Sendable, Equatable {
     /// The dB scale the line was shown with when it arrived (floor, ceiling).
     public var floorDB: Float
     public var ceilingDB: Float
+    /// Run of lines made with the same settings (FFT size, window,
+    /// averaging, rate, tuning, gain): levels only compare within one.
+    public var segment: Int
 
     public init(time: Double, sampleIndex: Int, samplesPerLine: Int, channel: Int = 0, session: Int = 0,
-                centerFrequency: Double?, sampleRate: Double, levels: [UInt8], floorDB: Float, ceilingDB: Float) {
+                centerFrequency: Double?, sampleRate: Double, levels: [UInt8], floorDB: Float, ceilingDB: Float,
+                segment: Int = 0) {
+        self.segment = segment
         self.time = time
         self.sampleIndex = sampleIndex
         self.samplesPerLine = samplesPerLine
@@ -45,10 +50,10 @@ public struct HistoryLine: Sendable, Equatable {
         self.ceilingDB = ceilingDB
     }
 
-    /// The captured span, hertz (relative to the centre when that is unknown).
+    /// The captured span, hertz (relative to the center when that is unknown).
     public var span: ClosedRange<Double> {
-        let centre = centerFrequency ?? 0
-        return (centre - sampleRate / 2) ... (centre + sampleRate / 2)
+        let center = centerFrequency ?? 0
+        return (center - sampleRate / 2) ... (center + sampleRate / 2)
     }
 
     /// Level in dBFS at `frequency`, or nil outside the line's span.

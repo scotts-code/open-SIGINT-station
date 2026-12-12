@@ -19,11 +19,18 @@ struct HistoryOverlay: View {
             let size = geometry.size
             let split = size.height * WaterfallRenderer.spectrumFraction
             ZStack(alignment: .topLeading) {
-                Canvas { context, canvasSize in
-                    drawTimeAxis(context, size: canvasSize, split: split)
-                    drawEvents(context, size: canvasSize, split: split)
-                    drawSelection(context, size: canvasSize, split: split)
-                    drawHover(context, size: canvasSize, split: split)
+                // Redrawn every frame so marks and times move with the
+                // waterfall line by line.
+                TimelineView(.animation) { _ in
+                    Canvas { context, canvasSize in
+                        drawZones(context, size: canvasSize, split: split)
+                        drawTimeAxis(context, size: canvasSize, split: split)
+                        drawSettingsChanges(context, size: canvasSize, split: split)
+                        drawEvents(context, size: canvasSize, split: split)
+                        drawSelection(context, size: canvasSize, split: split)
+                        drawHover(context, size: canvasSize, split: split)
+                        drawBarHover(context, size: canvasSize, split: split)
+                    }
                 }
                 .allowsHitTesting(false)
 
@@ -38,6 +45,28 @@ struct HistoryOverlay: View {
                     .position(barPosition(box: box, size: size))
                 }
             }
+        }
+    }
+
+    // MARK: Background zones
+
+    /// Background zones as faint teal strips with a dashed edge.
+    private func drawZones(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        let zones = controller.activeBackgroundZones
+        guard !zones.isEmpty else { return }
+        for zone in zones {
+            let x0 = x(of: zone.lowerBound, width: size.width)
+            let x1 = x(of: zone.upperBound, width: size.width)
+            guard x1 > 0, x0 < size.width else { continue }
+            let strip = CGRect(x: x0, y: split, width: max(x1 - x0, 1), height: size.height - split)
+            if controller.historySettings.tintOverlays { context.fill(Path(strip), with: .color(Color.teal.opacity(0.10))) }
+            context.fill(Path(CGRect(x: x0, y: split, width: max(x1 - x0, 1), height: 3)), with: .color(Color.teal.opacity(0.8)))
+            var edges = Path()
+            edges.move(to: CGPoint(x: x0, y: split))
+            edges.addLine(to: CGPoint(x: x0, y: size.height))
+            edges.move(to: CGPoint(x: x1, y: split))
+            edges.addLine(to: CGPoint(x: x1, y: size.height))
+            context.stroke(edges, with: .color(Color.teal.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
         }
     }
 
@@ -93,9 +122,7 @@ struct HistoryOverlay: View {
         }
         context.fill(Path(CGRect(x: 0, y: split, width: 4, height: iqBottom - split)), with: .color(Color.green.opacity(0.85)))
         context.fill(Path(CGRect(x: 0, y: iqBottom, width: 4, height: size.height - iqBottom)), with: .color(Color.gray.opacity(0.6)))
-        if iqBottom < size.height - 12 && iqBottom > split + 12 {
-            label(context, "raw IQ above", at: CGPoint(x: 8, y: iqBottom), anchor: .leading, color: .green)
-        }
+        drawIQLimit(context, size: size, split: split, iqBottom: iqBottom, limited: cutoff != nil)
         // Times every 100 points or so.
         let steps = max(Int(height / 100), 1)
         for i in 0 ... steps {
@@ -111,34 +138,126 @@ struct HistoryOverlay: View {
         }
     }
 
+    /// A dotted white line where the FFT size, window, averaging, rate,
+    /// tuning or gain changed: levels above and below it do not compare.
+    /// The raw IQ limit: a thin line across the waterfall with its reach, an
+    /// orange strip down the right edge below it, and a banner when the
+    /// whole view is below it.
+    private func drawIQLimit(_ context: GraphicsContext, size: CGSize, split: CGFloat, iqBottom: CGFloat, limited: Bool) {
+        guard limited else { return }
+        let reach = HistoryFormat.seconds(controller.iqReach)
+        if iqBottom > split + 1 && iqBottom < size.height - 1 {
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: iqBottom))
+            line.addLine(to: CGPoint(x: size.width, y: iqBottom))
+            context.stroke(line, with: .color(Color.black.opacity(0.7)), lineWidth: 4)
+            context.stroke(line, with: .color(Color.green), style: StrokeStyle(lineWidth: 1.5, dash: [8, 4]))
+            tag(context, "raw IQ limit, \(reach): display data only below", at: CGPoint(x: 8, y: iqBottom + 3),
+                anchor: .topLeading, color: .green)
+        }
+        // The waterfall's colors are never changed: below the limit only the
+        // edge strips say so (gray on the left, orange on the right).
+        let top = max(iqBottom, split)
+        if top < size.height {
+            context.fill(Path(CGRect(x: size.width - 4, y: top, width: 4, height: size.height - top)),
+                         with: .color(Color.orange.opacity(0.9)))
+        }
+        if iqBottom <= split + 1 {
+            tag(context, "Display data only, no raw IQ (the buffer holds the last \(reach))",
+                at: CGPoint(x: size.width / 2, y: split + 26), anchor: .top, color: .orange)
+        }
+    }
+
+    private func drawSettingsChanges(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        for number in controller.settingsChanges {
+            guard let yy = y(ofLine: number, size: size, split: split), yy > split, yy < size.height else { continue }
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: yy))
+            line.addLine(to: CGPoint(x: size.width, y: yy))
+            context.stroke(line, with: .color(Color.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            label(context, controller.settingsChangeNotes[number] ?? "settings changed", at: CGPoint(x: size.width - 8, y: yy - 2), anchor: .bottomTrailing, color: .white)
+        }
+    }
+
+    /// Event marks: a bright dashed line or box over a dark halo, so it
+    /// stands out on any color map, with a label tag. The one under the
+    /// pointer, or selected, is drawn heavier.
     private func drawEvents(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
-        guard let top = controller.topLineNumber else { return }
+        guard controller.historySettings.showEventMarks, let top = controller.topLineNumber else { return }
         let bottom = top - controller.linesOnScreen
+        let halo = Color.black.opacity(0.75)
         for event in controller.shownEvents where event.lastLine >= bottom && event.firstLine <= top {
-            let selected = event.id == controller.selectedEventID
             let color = event.kind.color
+            let flashing = controller.flashEventID == event.id
             switch event.kind {
             case .impulse:
                 guard let yy = y(ofLine: (event.firstLine + event.lastLine) / 2, size: size, split: split) else { continue }
+                let near = hover.map { abs($0.y - yy) <= 4 } ?? false
+                let heavy = near || flashing || event.id == controller.selectedEventID
                 var line = Path()
                 line.move(to: CGPoint(x: 0, y: yy))
                 line.addLine(to: CGPoint(x: size.width, y: yy))
-                context.stroke(line, with: .color(color.opacity(selected ? 1 : 0.6)),
-                               style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: [6, 4]))
+                context.stroke(line, with: .color(halo), lineWidth: heavy ? 5 : 3)
+                context.stroke(line, with: .color(flashing ? .white : color), style: StrokeStyle(lineWidth: heavy ? 2.5 : 1.2, dash: [6, 4]))
+                if yy > split + 10 {
+                    tag(context, String(format: "impulse +%.1f dB", event.peakExcessDB), at: CGPoint(x: 90, y: yy - 3),
+                        anchor: .bottomLeading, color: color)
+                }
+                if near, let point = hover { popup(context, for: event, at: point, size: size) }
             case .newCarrier:
                 guard let y0 = y(ofLine: event.lastLine, size: size, split: split),
                       let y1 = y(ofLine: event.firstLine, size: size, split: split) else { continue }
-                let x0 = x(of: event.frequency.lowerBound, width: size.width) - 3
-                let x1 = x(of: event.frequency.upperBound, width: size.width) + 3
-                let box = CGRect(x: x0, y: max(y0, split), width: max(x1 - x0, 6), height: max(y1 - max(y0, split), 2))
-                context.stroke(Path(box), with: .color(color.opacity(selected ? 1 : 0.7)), lineWidth: selected ? 2 : 1)
+                let x0 = x(of: event.frequency.lowerBound, width: size.width) - 4
+                let x1 = x(of: event.frequency.upperBound, width: size.width) + 4
+                let box = CGRect(x: x0, y: max(y0, split), width: max(x1 - x0, 8), height: max(y1 - max(y0, split), 3))
+                let near = hover.map { box.insetBy(dx: -4, dy: -4).contains($0) } ?? false
+                let heavy = near || flashing || event.id == controller.selectedEventID
+                context.stroke(Path(box), with: .color(halo), lineWidth: heavy ? 5 : 3)
+                context.stroke(Path(box), with: .color(flashing ? .white : color), style: StrokeStyle(lineWidth: heavy ? 2.5 : 1.2, dash: [4, 3]))
+                tag(context, "carrier " + FrequencyFormatting.string(hertz: event.centerFrequency, decimals: 3),
+                    at: CGPoint(x: box.maxX + 3, y: box.minY), anchor: .topLeading, color: color)
+                if near, let point = hover { popup(context, for: event, at: point, size: size) }
             }
         }
     }
 
+    /// The popup for an event tick under the pointer on the history bar,
+    /// at the right edge of the waterfall.
+    private func drawBarHover(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        guard let hovered = controller.barHoverEvent,
+              let event = controller.shownEvents.first(where: { $0.id == hovered.id }) else { return }
+        let y = split + CGFloat(hovered.fraction) * (size.height - split)
+        popup(context, for: event, at: CGPoint(x: size.width - 4, y: y), size: size)
+    }
+
+    /// What an event is, beside the pointer.
+    private func popup(_ context: GraphicsContext, for event: SpectrumEvent, at point: CGPoint, size: CGSize) {
+        let lines = HistoryFormat.describe(event, iq: controller.iqState(of: event))
+        let text = context.resolve(Text(lines).font(.caption.monospacedDigit()).foregroundColor(.white))
+        let measured = text.measure(in: CGSize(width: 320, height: 200))
+        var x = point.x + 14, y = point.y + 14
+        if x + measured.width + 12 > size.width { x = point.x - measured.width - 20 }
+        if y + measured.height + 10 > size.height { y = point.y - measured.height - 20 }
+        let rect = CGRect(x: x, y: y, width: measured.width + 12, height: measured.height + 8)
+        context.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(Color.black.opacity(0.85)))
+        context.stroke(Path(roundedRect: rect, cornerRadius: 5), with: .color(event.kind.color), lineWidth: 1)
+        context.draw(text, in: CGRect(x: x + 6, y: y + 4, width: measured.width, height: measured.height))
+    }
+
+    /// A label on a dark tag.
+    private func tag(_ context: GraphicsContext, _ string: String, at point: CGPoint, anchor: UnitPoint, color: Color) {
+        let text = context.resolve(Text(string).font(.caption2.monospacedDigit().weight(.semibold)).foregroundColor(color))
+        let measured = text.measure(in: CGSize(width: 400, height: 40))
+        let x = point.x - anchor.x * measured.width
+        let y = point.y - anchor.y * measured.height
+        let rect = CGRect(x: x - 3, y: y - 1, width: measured.width + 6, height: measured.height + 2)
+        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(Color.black.opacity(0.7)))
+        context.draw(text, in: CGRect(x: x, y: y, width: measured.width, height: measured.height))
+    }
+
     private func drawSelection(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let region = controller.selection, let box = rect(of: region, size: size, split: split) else { return }
-        context.fill(Path(box), with: .color(Color.yellow.opacity(0.1)))
+        if controller.historySettings.tintOverlays { context.fill(Path(box), with: .color(Color.yellow.opacity(0.1))) }
         context.stroke(Path(box), with: .color(Color.yellow), lineWidth: 1.5)
         let text = String(format: "%@ to %@, %@, %@", FrequencyFormatting.string(hertz: region.frequency.lowerBound, decimals: 3),
                           FrequencyFormatting.string(hertz: region.frequency.upperBound, decimals: 3),
@@ -187,9 +306,16 @@ struct HistoryOverlay: View {
             controller.goLive()
         } label: {
             Label("Live", systemImage: "arrow.up.to.line")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.blue))
+                .overlay(Capsule().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                .shadow(color: .black.opacity(0.6), radius: 3)
         }
-        .buttonStyle(.borderedProminent)
-        .help("Back to the newest line")
+        .buttonStyle(.plain)
+        .help("Back to the newest line (End)")
     }
 }
 
@@ -199,24 +325,35 @@ struct SelectionBar: View {
     let controller: StationController
     let region: WaterfallRegion
     let openInspector: (Int) -> Void
-    static let width: CGFloat = 330
-    static let height: CGFloat = 78
+    static let width: CGFloat = 560
+    static let height: CGFloat = 104
 
     var body: some View {
         let coverage = controller.coverage(of: region)
         let hasIQ = coverage.state != .displayOnly
         VStack(alignment: .leading, spacing: 6) {
-            Text(coverage.summary)
+            Text(coverage.summary + (hasIQ ? "" : " Track Sweep still works; a longer Raw IQ buffer keeps the signal for full analysis."))
                 .font(.caption)
                 .foregroundStyle(coverage.state == .full ? Color.green : Color.orange)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+            if let track = controller.sweepTrack, track.region == region {
+                Text(track.summary)
+                    .font(.caption.monospacedDigit())
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
             HStack(spacing: 8) {
                 Button("Inspect") { openInspector(controller.openInspector(for: region)) }
                     .disabled(!hasIQ)
                     .help("Opens the region in its own window, zoomed, with measurements and its modulation spectrum.")
                 Button("Save as SigMF") { Task { await controller.saveSelection() } }
                     .disabled(!hasIQ)
+                Button("Track Sweep") { Task { await controller.trackSweep(region) } }
+                    .help("Measures a sweep's rate, start and stop from the display data, even after the raw signal has left the IQ buffer.")
+                Button("Add as Background Zone") { controller.addSelectionAsBackgroundZone() }
+                    .help("Uses the box's frequency range as a signal-free zone for the trace, impulse marks and modulation spectrum.")
                 Spacer()
                 Button {
                     controller.clearSelection()
