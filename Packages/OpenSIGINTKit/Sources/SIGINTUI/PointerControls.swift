@@ -53,7 +53,7 @@ public enum PointerSet: String, CaseIterable, Sendable {
         case .navigate:
             return "Click: listen · Drag or scroll sideways: slide tuner · Double-click spectrum: tune · Right-click: menu"
         case .analyze:
-            return "⇧ Drag: draw the analysis band · Drag a band edge: adjust it"
+            return "⇧ Drag on waterfall: time × frequency box (sets the band) · on spectrum: band only · at a band edge: move it"
         case .measure:
             return "⌥ Click: place marker A, then B (Δf, Δt) · a third click starts again"
         case .view:
