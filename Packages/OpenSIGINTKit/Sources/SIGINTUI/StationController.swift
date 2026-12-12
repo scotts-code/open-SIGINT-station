@@ -248,6 +248,15 @@ public final class StationController {
 
     // MARK: Tuning aids
 
+    /// Share of the display height for the spectrum plot, above the waterfall.
+    public var spectrumFraction: Double = 0.3 {
+        didSet {
+            let clamped = min(max(spectrumFraction, 0.1), 0.8)
+            if clamped != spectrumFraction { spectrumFraction = clamped }
+            scheduleSave()
+        }
+    }
+
     public var mouseMode: MouseMode = .tune {
         didSet { scheduleSave() }
     }
@@ -795,7 +804,8 @@ public final class StationController {
             savedSource?.displayedChannel = displayedChannel
         }
         let state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio,
-                                 mouseMode: mouseMode, userBands: userBands, visibleTimers: Array(visibleTimers))
+                                 mouseMode: mouseMode, userBands: userBands, visibleTimers: Array(visibleTimers),
+                                 spectrumFraction: spectrumFraction)
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -822,6 +832,7 @@ public final class StationController {
         if let saved = state.mouseMode { mouseMode = saved }
         if let saved = state.userBands { userBands = saved }
         if let saved = state.visibleTimers { visibleTimers = Set(saved) }
+        if let saved = state.spectrumFraction { spectrumFraction = saved }
     }
 
     // MARK: Audio
@@ -1281,6 +1292,33 @@ struct SessionState: Codable {
     var mouseMode: MouseMode?
     var userBands: [BandPreset]?
     var visibleTimers: [StationTimer]?
+    var spectrumFraction: Double?
+
+    init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
+         mouseMode: MouseMode?, userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?) {
+        self.source = source
+        self.waterfall = waterfall
+        self.analysisBand = analysisBand
+        self.audio = audio
+        self.mouseMode = mouseMode
+        self.userBands = userBands
+        self.visibleTimers = visibleTimers
+        self.spectrumFraction = spectrumFraction
+    }
+
+    /// Each part is read on its own, so a part an older or newer version
+    /// wrote differently is skipped instead of losing the whole session.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        source = try? c.decodeIfPresent(Source.self, forKey: .source)
+        waterfall = try? c.decodeIfPresent(WaterfallSettings.self, forKey: .waterfall)
+        analysisBand = try? c.decodeIfPresent(AnalysisBand.self, forKey: .analysisBand)
+        audio = try? c.decodeIfPresent(AudioSettings.self, forKey: .audio)
+        mouseMode = try? c.decodeIfPresent(MouseMode.self, forKey: .mouseMode)
+        userBands = try? c.decodeIfPresent([BandPreset].self, forKey: .userBands)
+        visibleTimers = try? c.decodeIfPresent([StationTimer].self, forKey: .visibleTimers)
+        spectrumFraction = try? c.decodeIfPresent(Double.self, forKey: .spectrumFraction)
+    }
 }
 
 /// Carries the receiver to the restart task.

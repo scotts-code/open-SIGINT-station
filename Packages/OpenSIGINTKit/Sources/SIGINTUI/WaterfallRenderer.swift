@@ -16,6 +16,8 @@ import SIGINTDisplay
 /// resizing rebuilds the texture from the full-resolution history.
 final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// Share of the height given to the spectrum; the overlay uses the same.
+    /// Default share of the height for the spectrum plot; the user can drag
+    /// the divider (`StationController.spectrumFraction`).
     static let spectrumFraction: CGFloat = 0.3
 
     private let controller: StationController
@@ -31,6 +33,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     private var lutTexture: MTLTexture?
     private var lutMap: ColorMap?
     private var columns = 0
+    private var pendingColumns: Int?
+    private var pendingSince = Date()
     /// Texture row that holds the newest line.
     private var newestRow = 0
     private var filledRows = 0
@@ -81,7 +85,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass)
         else { return }
 
-        let spectrumHeight = Double(size.height) * Double(Self.spectrumFraction)
+        let spectrumHeight = Double(size.height) * snapshot.spectrumFraction
         drawWaterfall(encoder, snapshot, viewport: MTLViewport(originX: 0, originY: spectrumHeight, width: Double(size.width),
                                                                 height: Double(size.height) - spectrumHeight, znear: 0, zfar: 1))
         let traceViewport = MTLViewport(originX: 0, originY: 0, width: Double(size.width), height: spectrumHeight, znear: 0, zfar: 1)
@@ -101,7 +105,23 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             lutTexture = makeLUT(snapshot.colorMap)
             lutMap = snapshot.colorMap
         }
-        let wantedColumns = min(max(width, 64), 4_096)
+        // Columns come in powers of two, so resizing the window rebuilds the
+        // texture from the history only when the width crosses one, not on
+        // every frame of a live resize. The shader stretches to fit.
+        var wantedColumns = 512
+        while wantedColumns < width && wantedColumns < 4_096 { wantedColumns *= 2 }
+        // While the window is being resized, keep stretching the old texture;
+        // rebuild once the width has settled for a moment.
+        if rowTexture != nil && wantedColumns != columns {
+            let now = Date()
+            if pendingColumns != wantedColumns {
+                pendingColumns = wantedColumns
+                pendingSince = now
+            }
+            if now.timeIntervalSince(pendingSince) < 0.3 { wantedColumns = columns }
+        } else {
+            pendingColumns = nil
+        }
         let rows = snapshot.history.capacity
         let rebuild = rowTexture == nil || columns != wantedColumns || rowTexture?.height != rows
             || uploadedViewport != snapshot.viewport || uploadedGeneration != snapshot.generation
@@ -244,6 +264,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var colorMap: ColorMap
         var generation: Int
         var autoScale: Bool
+        var spectrumFraction: Double
 
         @MainActor
         init(_ controller: StationController) {
@@ -256,6 +277,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             colorMap = controller.waterfall.colorMap
             generation = controller.displayGeneration
             autoScale = controller.waterfall.autoScale
+            spectrumFraction = controller.spectrumFraction
         }
     }
 

@@ -152,6 +152,37 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
 }
 #endif
 
+// MARK: Divider
+
+/// The draggable line between the spectrum and the waterfall. Double-click
+/// puts it back.
+private struct SplitHandle: View {
+    let controller: StationController
+    let height: CGFloat
+    @State private var start: Double?
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        if start == nil { start = controller.spectrumFraction }
+                        let base = start ?? controller.spectrumFraction
+                        controller.spectrumFraction = base + Double(value.translation.height / max(height, 1))
+                    }
+                    .onEnded { _ in start = nil }
+            )
+            .onTapGesture(count: 2) { controller.spectrumFraction = Double(WaterfallRenderer.spectrumFraction) }
+            #if os(macOS)
+            .onHover { inside in
+                if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+            }
+            #endif
+            .help("Drag to change how much height the spectrum gets. Double-click to reset.")
+    }
+}
+
 // MARK: Overlay
 
 /// Frequency and dB axes, the analysis band and the gestures.
@@ -170,7 +201,7 @@ private struct WaterfallOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let split = size.height * WaterfallRenderer.spectrumFraction
+            let split = size.height * CGFloat(controller.spectrumFraction)
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
                     drawBand(context, size: canvasSize)
@@ -201,6 +232,11 @@ private struct WaterfallOverlay: View {
                     .onTapGesture { location in
                         setVFO(atX: location.x, width: size.width)
                     }
+            }
+            .overlay(alignment: .topLeading) {
+                SplitHandle(controller: controller, height: size.height)
+                    .frame(width: size.width, height: 9)
+                    .offset(y: split - 4.5)
             }
             .gesture(zoomGesture(width: size.width))
             #if os(macOS)
