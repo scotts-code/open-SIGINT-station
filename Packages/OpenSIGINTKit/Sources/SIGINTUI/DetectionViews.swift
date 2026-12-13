@@ -48,6 +48,11 @@ public struct DetectionCommands: Commands {
         CommandMenu("Detection") {
             DetectionMenuItems(controller: controller)
         }
+        // Lives here so the app needs no extra commands of its own, like the
+        // Events window in InspectorScene.
+        CommandMenu("Propagation") {
+            PropagationMenuItems(controller: controller)
+        }
     }
 }
 

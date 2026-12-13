@@ -36,6 +36,23 @@ The first table is in the rough order the requirements set for after v1.
 | Automatic sweep detection | Not built | Sweeps are counted in the carrier log only when measured with Track Sweep. |
 | Remembered slots and users across launches | Not built | Slots and users are kept for the session; the carrier log is kept on disk. |
 
+## Station tools
+
+| Feature | What it adds | Notes |
+|---------|--------------|-------|
+| Time-of-day views | Occupancy and noise heatmaps by hour of day (and by day of week), built from the carrier log and the background surveys | Pairs with the [propagation context](propagation-context.md): the same hours can be compared on quiet and disturbed days. |
+| RSPduo dual-tuner watch | Two bands watched at once on the RSPduo's two tuners, each with its own waterfall, history and carrier log | Also a first step toward the direction-finding tests (F-18), which need both tuners running together ([SDRplay RSPduo](sdrplay-rspduo.md)). |
+| Notes and bookmarks | Notes on frequencies, events and recordings, a bookmark list to return to, and export to CSV or as SigMF annotations | Notes stay in Application Support like the other logs, and the privacy check applies to anything exported into the repository. |
+| Cross-checks against PSKReporter and the Reverse Beacon Network | Compares the app's FT8 and WSPR decodes (and CW spots) with what other stations reported at the same time, to validate the decoders on air | Read-only queries; check each service's terms and rate limits first. Complements the on-air check against WSJT-X under Decoders. |
+| Audio-only and CAT-scope source type | A source for radios without I/Q (such as the IC-705, FTX-1 and IC-7110): demodulated audio in, plus the radio's own band scope over CAT where it offers one | Measurements from these sources are limited to the audio passband and the scope's resolution, and their uncertainties must say so (externals first). |
+
+## Propagation context
+
+| Feature | Status | Notes |
+|---------|--------|-------|
+| Propagation values in recordings | Not built | Write Kp, F10.7, the X-ray class and the followed ionosonde's foF2 and MUF into each SigMF recording's metadata, so a recording keeps its context. |
+| Path-based MUF | Not built | Estimate the MUF for a path to a chosen region from several ionosondes, instead of one station's MUF(3000). Must not need the user's own position to leave the Mac. |
+
 ## Open questions
 
 - An always-on host for the station.

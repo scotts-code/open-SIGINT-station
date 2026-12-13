@@ -306,6 +306,7 @@ private struct StationControls: View {
             AnalysisBandSection(controller: controller)
             HistorySection(controller: controller)
             EventsSection(controller: controller)
+            PropagationSection(controller: controller)
             if controller.receiver != nil {
                 RecordingSection(controller: controller)
             }

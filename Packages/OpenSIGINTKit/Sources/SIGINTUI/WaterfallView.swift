@@ -49,6 +49,9 @@ public struct WaterfallView: View {
             if controller.historySettings.traceSide == .right {
                 IntensityTraceStrip(controller: controller)
             }
+            if controller.propagation.settings.enabled && controller.propagation.settings.showOnTimeline {
+                PropagationStrip(controller: controller)
+            }
             HistoryBar(controller: controller)
         }
         .background(Color.black)
