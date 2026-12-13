@@ -1,0 +1,149 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import SIGINTDetect
+import SIGINTMeasure
+
+/// How a radar emitter was seen.
+public enum RadarEmitterKind: String, Sendable, Codable, Equatable, CaseIterable {
+    /// A pulse train: PDWs, PRI pattern and scan from pulse amplitudes.
+    case pulsed
+    /// A frequency sweep, such as an FMCW or over-the-horizon radar.
+    case swept
+}
+
+/// One radar emitter found in the analyzed signal: the Phase 2 report, the
+/// pulses behind it, and the radar parameters worked out from them.
+public struct RadarEmitter: Sendable, Identifiable, Equatable {
+    /// The report's id (1, 2, ... in frequency order).
+    public var id: Int
+    public var kind: RadarEmitterKind
+    public var report: SignalReport
+    /// The emitter's pulses in time order (empty for a sweep).
+    public var pulses: [PulseDescriptor]
+    public var derived: [DerivedRadarParameter]
+
+    public init(id: Int, kind: RadarEmitterKind, report: SignalReport, pulses: [PulseDescriptor], derived: [DerivedRadarParameter]) {
+        self.id = id
+        self.kind = kind
+        self.report = report
+        self.pulses = pulses
+        self.derived = derived
+    }
+
+    /// Pulses whose tops reached full scale.
+    public var clippedPulseCount: Int { pulses.filter { $0.clipped == true }.count }
+
+    /// Carrier (pulsed) or sweep center (swept), hertz.
+    public var frequency: Double? { report.centerFrequency.value?.value }
+}
+
+/// The result of analyzing a stretch of signal as radar.
+public struct RadarAnalysis: Sendable, Equatable {
+    public var emitters: [RadarEmitter]
+    /// Every pulse found, in time order, including pulses that did not
+    /// join an emitter.
+    public var pulses: [PulseDescriptor]
+    /// Reports that are not radar-like (continuous carriers, bursts,
+    /// impulses), kept so the window can say what else was there.
+    public var otherReports: [SignalReport]
+    /// The analyzed band, hertz (absolute when the center was known).
+    public var band: ClosedRange<Double>
+    /// The analyzed time, seconds from the start of the samples given.
+    public var time: ClosedRange<Double>
+    public var sampleRate: Double
+    /// Whether clipping could be checked (raw receiver samples were given).
+    public var clippingChecked: Bool
+    public var notes: [String]
+
+    public init(emitters: [RadarEmitter], pulses: [PulseDescriptor], otherReports: [SignalReport], band: ClosedRange<Double>,
+                time: ClosedRange<Double>, sampleRate: Double, clippingChecked: Bool, notes: [String]) {
+        self.emitters = emitters
+        self.pulses = pulses
+        self.otherReports = otherReports
+        self.band = band
+        self.time = time
+        self.sampleRate = sampleRate
+        self.clippingChecked = clippingChecked
+        self.notes = notes
+    }
+
+    public var duration: Double { time.upperBound - time.lowerBound }
+
+    /// Pulses anywhere in the analysis that reached full scale.
+    public var clippedPulseCount: Int { pulses.filter { $0.clipped == true }.count }
+
+    public func emitter(id: Int) -> RadarEmitter? { emitters.first { $0.id == id } }
+}
+
+/// Runs the Phase 2 measurement pipeline on raw receiver samples and keeps
+/// what matters for radar: pulsed and swept emitters with their pulses,
+/// clipping marks and derived radar parameters. It measures nothing new;
+/// everything comes from `SignalAnalyzer` and the `SIGINTMeasure` models.
+public struct RadarAnalyzer: Sendable {
+    public var signalAnalyzer = SignalAnalyzer()
+    /// Speed of propagation for range figures, meters per second.
+    public var propagationSpeed = DerivedRadarParameters.speedOfLight
+
+    public init() {}
+
+    /// - Parameters:
+    ///   - samples: interleaved IQ straight from the receiver (not a
+    ///     filtered channel), so clipping at full scale can be seen.
+    ///   - rawSamples: false when `samples` were already filtered, which
+    ///     turns the clipping check off.
+    public func analyze<A: AccuracyModeling>(samples: [Float], sampleRate: Double, centerFrequency: Double?,
+                                             band: AnalysisBand = .auto, usableBandwidth: Double? = nil,
+                                             rawSamples: Bool = true, accuracy: A) -> Result<RadarAnalysis, AnalysisBand.Problem> {
+        var analyzer = signalAnalyzer
+        if !rawSamples { analyzer.clipLevel = nil }
+        switch analyzer.analyze(samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency, band: band,
+                                usableBandwidth: usableBandwidth, accuracy: accuracy) {
+        case let .failure(problem):
+            return .failure(problem)
+        case let .success(output):
+            return .success(Self.radarAnalysis(from: output, sampleRate: sampleRate, clippingChecked: analyzer.clipLevel != nil,
+                                               propagationSpeed: propagationSpeed))
+        }
+    }
+
+    /// Sorts a measurement output into radar emitters and the rest.
+    public static func radarAnalysis(from output: SignalAnalyzer.Output, sampleRate: Double, clippingChecked: Bool,
+                                     propagationSpeed: Double = DerivedRadarParameters.speedOfLight) -> RadarAnalysis {
+        var emitters: [RadarEmitter] = []
+        var others: [SignalReport] = []
+        for report in output.reports {
+            if let kind = kind(of: report) {
+                let pulses = output.emitterPulses[report.id] ?? []
+                let derived = DerivedRadarParameters.compute(for: report, kind: kind, propagationSpeed: propagationSpeed)
+                emitters.append(RadarEmitter(id: report.id, kind: kind, report: report, pulses: pulses, derived: derived))
+            } else {
+                others.append(report)
+            }
+        }
+        let start = Double(output.band.samples.lowerBound) / sampleRate
+        let end = Double(output.band.samples.upperBound) / sampleRate
+        var notes = output.notes
+        if emitters.isEmpty {
+            notes.append(output.reports.isEmpty ? "Nothing stood out from the noise." : "No pulse train or sweep was found: nothing here looks like radar.")
+        }
+        let clipped = output.pulses.filter { $0.clipped == true }.count
+        if clipped > 0 {
+            notes.append("\(clipped) pulses reached the receiver's full scale. Lower the gain (or add attenuation) to measure the main beam.")
+        }
+        if !clippingChecked {
+            notes.append("Clipping was not checked: it needs the receiver's raw samples.")
+        }
+        return RadarAnalysis(emitters: emitters, pulses: output.pulses, otherReports: others, band: output.band.frequencies,
+                             time: start ... max(end, start), sampleRate: sampleRate, clippingChecked: clippingChecked, notes: notes)
+    }
+
+    /// Pulsed when the report has a pulse train of 3 or more pulses with a
+    /// PRI pattern; swept when it has a measured sweep.
+    static func kind(of report: SignalReport) -> RadarEmitterKind? {
+        if let sweep = report.sweep, report.family == .swept, sweep.rate.value != nil { return .swept }
+        if let pulses = report.pulses, pulses.pulseCount >= 3, report.family == .pulsed { return .pulsed }
+        return nil
+    }
+}

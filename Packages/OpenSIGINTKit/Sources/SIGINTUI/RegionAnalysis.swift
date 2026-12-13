@@ -235,7 +235,11 @@ public enum RegionMeasurement {
         used.sampleRate = region.sampleRate
         used.centerFrequencyHz = region.centerFrequency
         let accuracy = ProfileAccuracy(receiver: profile, settings: used, antenna: antenna)
-        let analyzer = SignalAnalyzer()
+        var analyzer = SignalAnalyzer()
+        // The region is a filtered cut-out, whose smoothed tops never sit at
+        // full scale: clipping can't be checked here (the Radar Analysis
+        // window checks it on the raw samples).
+        analyzer.clipLevel = nil
         let result = analyzer.analyze(samples: region.samples, sampleRate: region.sampleRate,
                                       centerFrequency: region.centerKnown ? region.centerFrequency : nil, accuracy: accuracy)
         switch result {
@@ -315,6 +319,12 @@ public enum RegionMeasurement {
         case .percent: return String(format: "%.1f%%", value)
         case .ratio: return String(format: "%.3g", value)
         case .count: return String(format: "%.0f", value)
+        case .meters:
+            let a = abs(value)
+            if a >= 10_000 { return String(format: "%.0f km", value / 1e3) }
+            if a >= 1_000 { return String(format: "%.2f km", value / 1e3) }
+            return String(format: "%.0f m", value)
+        case .degrees: return String(format: "%.2f°", value)
         }
     }
 }
