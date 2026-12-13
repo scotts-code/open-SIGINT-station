@@ -585,6 +585,7 @@ private struct TuningSection: View {
                 ), in: 0 ... 9)
                 .help("RF front-end attenuation step. 0 is the most gain; raise it near strong stations to avoid overload. The dB per step depends on frequency.")
             }
+            ReceiverFilterToggles(controller: controller, channel: channel)
         }
     }
 

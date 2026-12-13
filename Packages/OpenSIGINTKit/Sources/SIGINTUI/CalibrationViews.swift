@@ -267,22 +267,31 @@ struct ReceiverFiltersSection: View {
         let profile = controller.activeProfile
         let settings = controller.displayedSettings
         let filters = profile?.switchableFilters ?? []
+        let channel = controller.displayedChannel
         Section("Receiver filters") {
             if filters.isEmpty {
                 Text("This receiver has no switchable filters in its profile.")
                     .foregroundStyle(.secondary)
             }
             ForEach(filters) { filter in
-                HStack {
-                    Text(filter.name)
-                    Spacer()
-                    Text(state(of: filter, settings: settings))
-                        .foregroundStyle(.secondary)
+                if controller.receiver != nil, settings.map({ filter.applies(toInput: $0.inputName) }) == true {
+                    Toggle(filter.name, isOn: Binding(
+                        get: { controller.isFilterOn(filter, channel: channel) },
+                        set: { controller.setFilter(filter, on: $0, channel: channel) }
+                    ))
+                    .help(filter.switchHelp)
+                } else {
+                    HStack {
+                        Text(filter.name)
+                        Spacer()
+                        Text(state(of: filter, settings: settings))
+                            .foregroundStyle(.secondary)
+                    }
+                    .help(filter.notes ?? "")
                 }
-                .help(filter.notes ?? "")
             }
             if !filters.isEmpty {
-                Text("Switch these in the receiver settings. When on, they count as the last stage of the chain.")
+                Text("Also in the sidebar's Receiver section. When on, a filter counts as the last stage of the chain and its stopbands are shaded on the spectrum.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -293,6 +302,29 @@ struct ReceiverFiltersSection: View {
         guard let settings else { return "" }
         if !filter.applies(toInput: settings.inputName) { return "Not on this input" }
         return filter.isOn(in: settings) ? "On" : "Off"
+    }
+}
+
+/// Switches for the receiver's built-in filters (the RSPduo's MW/FM, DAB
+/// and Hi-Z MW notches) on one channel, for the sidebar's Receiver section.
+/// Only filters that work on the channel's input are shown.
+struct ReceiverFilterToggles: View {
+    let controller: StationController
+    let channel: Int
+
+    var body: some View {
+        let filters = controller.switchableFilters(forChannel: channel)
+        if !filters.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(filters) { filter in
+                    Toggle(filter.name, isOn: Binding(
+                        get: { controller.isFilterOn(filter, channel: channel) },
+                        set: { controller.setFilter(filter, on: $0, channel: channel) }
+                    ))
+                    .help(filter.switchHelp)
+                }
+            }
+        }
     }
 }
 
