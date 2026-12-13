@@ -54,7 +54,8 @@ public struct ScanDisplay: Equatable, Sendable {
     public var maximum: [Float]
     public var floor: [Float]
     public var occupancy: [Float]
-    /// Stitched waterfall: one row per finished pass (newest last), plus the pass in progress.
+    /// Stitched waterfall: one row per finished pass (newest last), plus
+    /// the pass in progress, in stored dBFS levels (no unit offset).
     public var passRows: [[UInt8]]
     public var currentPass: [Float]
     public var bands: [ScanBandSummary]
@@ -100,7 +101,8 @@ public struct ScanDisplay: Equatable, Sendable {
         floor = lowest(grid.floor)
         occupancy = strongest(grid.occupancy, shift: false)
         passRows = grid.passRows.suffix(240).map { row in picks.map { p in row[p ..< min(p + step, row.count)].max() ?? 0 } }
-        currentPass = strongest(grid.currentPass)
+        // Colors only: the waterfall keeps the stored dBFS levels.
+        currentPass = strongest(grid.currentPass, shift: false)
         self.bands = bands
         hits = survey.hits
         steps = survey.steps
