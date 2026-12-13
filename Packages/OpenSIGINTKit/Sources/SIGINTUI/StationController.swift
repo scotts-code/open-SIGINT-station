@@ -368,6 +368,25 @@ public final class StationController {
     @ObservationIgnored var traceTask: Task<Void, Never>?
     @ObservationIgnored var nextInspectorID = 1
 
+    // MARK: Unattended monitoring (StationController+Monitoring)
+
+    /// Schedules, alert rules and the daily summary, saved in their own file.
+    public var monitorSettings = MonitorSettings() {
+        didSet { monitorSettingsChanged(from: oldValue) }
+    }
+    /// Alerts fired since launch, newest last (all are in the alert log).
+    public internal(set) var monitorAlerts: [MonitorAlert] = []
+    /// Scheduled sessions running now.
+    public internal(set) var monitorSessions: [MonitorSessionState] = []
+    /// The newest summary report written.
+    public internal(set) var lastSummaryURL: URL?
+    @ObservationIgnored var monitor = MonitorRuntime()
+    /// Starts a scan for a scheduled Scan session; set by the automatic
+    /// scanner when the app has one. Returns false when it cannot scan, and
+    /// the session watches instead.
+    @ObservationIgnored public var scheduledScanHandler: (@MainActor (MonitorScanRequest) -> Bool)?
+    /// Stops the scan a session started.
+    @ObservationIgnored public var scheduledScanStopHandler: (@MainActor (MonitorScanRequest) -> Void)?
     // MARK: Automatic scanning
 
     /// What the scan is doing (idle when none is running).
@@ -486,6 +505,7 @@ public final class StationController {
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
+        restoreMonitoring()
         log("Session started: open-SIGINT-station " + AppVersion.current.text)
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
     }
@@ -521,6 +541,18 @@ public final class StationController {
     public func reopenLastReceiver() -> Bool {
         guard sourceName == nil, let saved = savedSource, saved.autoOpen != false,
               let device = catalog.flatMap(\.devices).first(where: saved.matches) else { return false }
+        open(device)
+        return receiver != nil
+    }
+
+    /// Opens the receiver used last, for a scheduled session: like
+    /// `reopenLastReceiver`, but also after Stop. Returns true when one is open.
+    @discardableResult
+    func openLastReceiverForSession() -> Bool {
+        if receiver != nil { return true }
+        guard sourceName == nil, let saved = savedSource else { return false }
+        scanReceivers()
+        guard let device = catalog.flatMap(\.devices).first(where: saved.matches) else { return false }
         open(device)
         return receiver != nil
     }
@@ -1247,8 +1279,9 @@ public final class StationController {
         if needsManualRestart { restartAfterStall() }
     }
 
-    private func updateSleepBlocker() {
-        sleepBlocker.set(keepAwakeWhileStreaming && receiver != nil, reason: "open-SIGINT-station is streaming from a receiver")
+    func updateSleepBlocker() {
+        let streaming = keepAwakeWhileStreaming && receiver != nil
+        sleepBlocker.set(streaming || monitorWantsAwake, reason: "open-SIGINT-station is streaming or monitoring")
     }
 
     /// Stops and restarts the receiver's stream off the main thread, since a
@@ -1385,6 +1418,7 @@ public final class StationController {
         }
         history.append(row)
         appendHistoryLine(row)
+        monitorLine(row)
         scanReceive(row)
         spectrum = row.powerDB
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }

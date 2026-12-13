@@ -204,26 +204,7 @@ struct SaveRuleEditor: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Remove rule")
             }
-            HStack {
-                Menu(rule.modulations.isEmpty ? "Any modulation" : rule.modulations.map(\.name).sorted().joined(separator: ", ")) {
-                    ForEach(ModulationClass.allCases, id: \.self) { m in
-                        Toggle(m.name, isOn: Binding(get: { rule.modulations.contains(m) },
-                                                     set: { if $0 { rule.modulations.insert(m) } else { rule.modulations.remove(m) } }))
-                    }
-                }
-                Menu(rule.statuses.isEmpty ? "Any status" : rule.statuses.map(\.name).sorted().joined(separator: ", ")) {
-                    ForEach(CarrierStatus.allCases, id: \.self) { s in
-                        Toggle(s.name, isOn: Binding(get: { rule.statuses.contains(s) },
-                                                     set: { if $0 { rule.statuses.insert(s) } else { rule.statuses.remove(s) } }))
-                    }
-                }
-            }
-            .font(.caption)
-            HStack {
-                OptionalNumberField(title: "From MHz", value: $rule.lowerFrequencyHz, scale: 1e6)
-                OptionalNumberField(title: "To MHz", value: $rule.upperFrequencyHz, scale: 1e6)
-                OptionalNumberField(title: "Max kHz", value: $rule.maximumBandwidthHz, scale: 1e3)
-            }
+            CarrierCriteriaFields(criteria: $rule.criteria)
             HStack {
                 Toggle("IQ", isOn: $rule.saveIQ)
                 Toggle("Picture", isOn: $rule.saveImage)
