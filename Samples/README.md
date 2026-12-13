@@ -34,6 +34,10 @@ Tools/sigint-synth --preset radar --out Samples/synthetic_radar --truth-json Sam
 | `lora` | LoRa packets at SF7 and SF9, 125 kHz |
 | `mesh` | Meshtastic packets on LongFast at 906.875 MHz from two synthetic nodes, decodable with the default channel key |
 | `comms` | CW, keyed CW, AM and FM |
+| `sband` | 20 MS/s at 2.9 GHz: ASR-9 class airport radar on two carriers, NEXRAD, S-band marine radar ([sources](../Docs/radar-test-scenes.md)) |
+| `sband-clipped` | The airport radar through an 8-bit HackRF One receiver model, main beam clipped |
+| `cband` | 20 MS/s at 5.62 GHz: TDWR and a TV-station type weather radar |
+| `altimeter` | An FMCW radio altimeter at 4.3 GHz, heard only where its 132.8 MHz sweep crosses the HackRF's passband |
 
 Signal levels are set in dBFS or as an SNR against the scene's noise. The
 SNR is measured across the whole sample bandwidth, so the SNR in a narrow
