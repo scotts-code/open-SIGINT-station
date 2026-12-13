@@ -11,14 +11,22 @@ public struct RecordingContext: Sendable {
     public var receiver: ReceiverProfile
     public var settings: ReceiverSettings
     public var antenna: AntennaProfile?
+    /// What sits between the antenna and the receiver.
+    public var chain: SignalChain?
+    /// The level calibration in force, if any. The frequency reference is
+    /// the receiver profile's.
+    public var levelCalibration: LevelCalibration?
     /// Serial numbers and antenna sites stay out unless the user asks.
     public var privacy: ProfileMetadata.PrivacyOptions
 
     public init(receiver: ReceiverProfile, settings: ReceiverSettings, antenna: AntennaProfile? = nil,
+                chain: SignalChain? = nil, levelCalibration: LevelCalibration? = nil,
                 privacy: ProfileMetadata.PrivacyOptions = .init()) {
         self.receiver = receiver
         self.settings = settings
         self.antenna = antenna
+        self.chain = chain
+        self.levelCalibration = levelCalibration
         self.privacy = privacy
     }
 }
@@ -64,7 +72,8 @@ public final class IQRecorder {
     public init(baseURL: URL, context: RecordingContext, channel: Int = 0, startDate: Date = Date(),
                 description: String? = nil) throws {
         let global = try ProfileMetadata.globalFields(receiver: context.receiver, settings: context.settings,
-                                                      antenna: context.antenna, privacy: context.privacy)
+                                                      antenna: context.antenna, chain: context.chain,
+                                                      levelCalibration: context.levelCalibration, privacy: context.privacy)
         writer = try SigMFWriter(baseURL: baseURL, sampleRate: context.settings.sampleRate,
                                  centerFrequency: context.settings.centerFrequencyHz, startDate: startDate,
                                  description: description, recorder: Self.recorderName, extraGlobal: global)

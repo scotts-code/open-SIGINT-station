@@ -519,7 +519,8 @@ extension StationController {
     /// otherwise (a recording playing) a conservative unknown receiver.
     func regionContext(sampleRate: Double) -> RecordingContext {
         if let receiver, let settings = displayedSettings {
-            return RecordingContext(receiver: receiver.profile, settings: settings, antenna: activeAntenna)
+            return RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
+                                    chain: activeChain, levelCalibration: activeLevelCalibration)
         }
         let settings = ReceiverSettings(sampleRate: sampleRate, centerFrequencyHz: captureCenter ?? 0)
         return RecordingContext(receiver: .conservativeDefault(sampleRate: sampleRate), settings: settings)

@@ -159,3 +159,33 @@ Recordings carry, in the SigMF `global` object (extension namespace `oss`):
 `core:hw` also names the chain's parts and any receiver filters that were on.
 Component serial numbers are removed, like receiver serial numbers, unless
 you choose to keep them.
+
+## The Calibration menu
+
+The **Calibration** menu in the menu bar opens one Calibration window with
+four tabs:
+
+- **Signal Chain:** pick or create the chain on the displayed channel's
+  input, add components from the library, reorder or bypass them, see the
+  receiver's switchable filters, and read the gain, level correction, its
+  uncertainty and the system noise figure at any frequency.
+- **Components:** your component library. Add one from a template or blank,
+  edit its datasheet figures (passbands, stopbands with rejection, gain,
+  noise figure, cable length), and import a Touchstone `.s2p` or CSV sweep.
+- **Frequency Reference:** the receiver's clock (internal, external with
+  GPS lock state, or shared), the uncertainty it gives at the tuned
+  frequency, and the ppm correction against WWV, WWVH or CHU. An
+  ⌥-click marker on the carrier can fill in the measured frequency.
+- **Levels:** the conditions in force, saved calibrations, entry tables for
+  each tier, and the P.372 check.
+
+**Show Filter Stopbands** in the same menu outlines, over the spectrum,
+every stretch where the chain or the receiver's filters cut the signal by
+10 dB or more, so a quiet stretch there isn't read as an empty band. The
+waterfall's colors are never changed.
+
+With a level calibration that matches the current settings, levels the app
+shows in dBm (background surveys and the noise floor) are referred to the
+antenna terminals through the chain. Without one they stay in dBFS.
+Recordings made while a chain or calibration is in force carry them in
+their metadata.

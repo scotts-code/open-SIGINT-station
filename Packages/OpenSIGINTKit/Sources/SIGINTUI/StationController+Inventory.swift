@@ -233,7 +233,12 @@ extension StationController {
     /// empty memory and is not saved, so playing one back does not add its
     /// carriers to a receiver's.
     func switchCarrierMemory() {
-        let key = receiver?.profile.id
+        switchCarrierMemory(to: receiver?.profile.id)
+    }
+
+    /// Loads the memory saved under `key` (nil: an empty one that is not
+    /// saved), after saving the current one.
+    func switchCarrierMemory(to key: String?) {
         guard key != carrierMemoryKey else { return }
         saveCarrierMemory()
         carrierMemoryKey = key
