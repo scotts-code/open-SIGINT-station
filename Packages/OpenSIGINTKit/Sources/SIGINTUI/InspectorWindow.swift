@@ -341,15 +341,15 @@ private struct InspectorWaterfall: View {
         let lines = inspector.lines
         let scale = inspector.scale
         let isRegion = inspector.source == .region
-        let colorMap = self.colorMap
+        // Built once per change of lines or scale, not on every redraw, so
+        // resizing the window only rescales the picture.
+        let image = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colorMap: colorMap)
         Canvas { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
-            let columns = min(max(Int(size.width), 16), 2_048)
-            guard let image = WaterfallImage.make(lines: lines, columns: columns, scale: scale,
-                                                  colorMap: colorMap) else { return }
+            guard let image else { return }
             let rows = CGFloat(InspectorController.maximumLines)
             let drawn = CGFloat(lines.count) / rows * size.height
-            let picture = Image(decorative: image, scale: 1).interpolation(.none)
+            let picture = Image(decorative: image, scale: 1).interpolation(.medium)
             context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: isRegion ? size.height : drawn))
         }
         .overlay {

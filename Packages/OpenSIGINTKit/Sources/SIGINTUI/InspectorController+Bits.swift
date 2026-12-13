@@ -65,15 +65,18 @@ extension InspectorController {
         let settings = effectiveBitsSettings
         let policy = station.privacyPolicy
         let center: Double? = extracted.centerKnown ? extracted.centerFrequency : nil
-        let result = await Task.detached(priority: .userInitiated) { () -> (FrameAnalysis, [ConstellationPoint]) in
+        let result = await Task.detached(priority: .userInitiated) { () -> (FrameAnalysis, [ConstellationPoint], [TraceOverview]) in
             let analysis = FrameAnalyzer.analyze(samples: extracted.samples, sampleRate: extracted.sampleRate,
                                                  centerFrequency: center, bandwidth: extracted.bandwidth,
                                                  settings: settings, policy: policy)
             let offset = analysis.measurement.modulation == .psk ? (analysis.measurement.tones.first ?? 0) : 0
             let points = Constellation.points(samples: extracted.samples, sampleRate: extracted.sampleRate,
                                               bursts: analysis.measurement.search.bursts, offsetHz: offset)
-            return (analysis, points)
+            let traces = analysis.traces
+            let overviews = [traces.amplitude, traces.frequency, traces.phase].map { TraceOverview($0) }
+            return (analysis, points, overviews)
         }.value
+        traceOverviews = result.2
         frameAnalysis = result.0
         constellation = result.1
         if cursors == nil { cursors = defaultCursors(for: result.0, sampleRate: extracted.sampleRate) }
