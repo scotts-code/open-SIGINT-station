@@ -333,6 +333,13 @@ public final class StationController {
     /// The newest log records (the rest are on disk).
     public internal(set) var recentCarrierRecords: [CarrierRecord] = []
     @ObservationIgnored let carrierLog: CarrierLogStore
+    /// Slots and users remembered between runs, per receiver.
+    @ObservationIgnored let carrierMemory: CarrierMemoryStore
+    /// The receiver profile whose memory is loaded (nil for a recording,
+    /// whose carriers are not remembered).
+    @ObservationIgnored var carrierMemoryKey: String?
+    @ObservationIgnored var carrierMemoryDirty = false
+    @ObservationIgnored var carrierMemoryTask: Task<Void, Never>?
     @ObservationIgnored var pendingCarrierSaves: [PendingCarrierSave] = []
     @ObservationIgnored var carrierSaveTimes: [Double] = []
     @ObservationIgnored var carrierRefreshTick = 0
@@ -446,6 +453,8 @@ public final class StationController {
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
         carrierLog = CarrierLogStore(directory: sessionURL?.deletingLastPathComponent().appendingPathComponent("Inventory",
                                                                                                           isDirectory: true))
+        carrierMemory = CarrierMemoryStore(directory: sessionURL?.deletingLastPathComponent().appendingPathComponent("CarrierMemory",
+                                                                                                                isDirectory: true))
         backgroundSurveys = BackgroundSurveyStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         self.drivers = drivers
@@ -920,6 +929,7 @@ public final class StationController {
     }
 
     public func saveSession() {
+        saveCarrierMemory()
         guard let sessionURL else { return }
         if receiver != nil {
             savedSource?.channelSettings = channelSettings

@@ -45,6 +45,15 @@ public struct CarrierUser: Sendable, Codable, Equatable, Identifiable {
     public var transmissions: Int
     public var firstSeen: Double
     public var lastSeen: Double
+
+    public init(id: Int, name: String, fingerprint: CarrierFingerprint, transmissions: Int, firstSeen: Double, lastSeen: Double) {
+        self.id = id
+        self.name = name
+        self.fingerprint = fingerprint
+        self.transmissions = transmissions
+        self.firstSeen = firstSeen
+        self.lastSeen = lastSeen
+    }
 }
 
 /// How sure a match is.
