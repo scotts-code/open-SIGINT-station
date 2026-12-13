@@ -263,6 +263,15 @@ public final class StationController {
         }
     }
 
+    /// Sidebar sections folded down to their header line.
+    public var collapsedSections: Set<SidebarSection> = [] {
+        didSet { scheduleSave() }
+    }
+    /// The Open Recording file panel (the sidebar button and File menu).
+    public var showingImporter = false
+    /// The event log sheet (the timer menu and Analysis menu).
+    public var showingEventLog = false
+
     /// Modifier keys held over the display (drives the status-bar legend).
     public var heldModifiers: PointerModifiers = []
     /// Up to two measurement markers (⌥-click), oldest first.
@@ -307,6 +316,13 @@ public final class StationController {
     /// The newest log records (the rest are on disk).
     public internal(set) var recentCarrierRecords: [CarrierRecord] = []
     @ObservationIgnored let carrierLog: CarrierLogStore
+    /// Slots and users remembered between runs, per receiver.
+    @ObservationIgnored let carrierMemory: CarrierMemoryStore
+    /// The receiver profile whose memory is loaded (nil for a recording,
+    /// whose carriers are not remembered).
+    @ObservationIgnored var carrierMemoryKey: String?
+    @ObservationIgnored var carrierMemoryDirty = false
+    @ObservationIgnored var carrierMemoryTask: Task<Void, Never>?
     @ObservationIgnored var pendingCarrierSaves: [PendingCarrierSave] = []
     @ObservationIgnored var carrierSaveTimes: [Double] = []
     @ObservationIgnored var carrierRefreshTick = 0
@@ -440,6 +456,8 @@ public final class StationController {
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
         carrierLog = CarrierLogStore(directory: sessionURL?.deletingLastPathComponent().appendingPathComponent("Inventory",
                                                                                                           isDirectory: true))
+        carrierMemory = CarrierMemoryStore(directory: sessionURL?.deletingLastPathComponent().appendingPathComponent("CarrierMemory",
+                                                                                                                isDirectory: true))
         backgroundSurveys = BackgroundSurveyStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         self.drivers = drivers
@@ -451,7 +469,7 @@ public final class StationController {
         refreshAntennas()
         restoreSession()
         restoreMonitoring()
-        log("Session started")
+        log("Session started: open-SIGINT-station " + AppVersion.current.text)
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
@@ -924,6 +942,7 @@ public final class StationController {
     }
 
     public func saveSession() {
+        saveCarrierMemory()
         guard let sessionURL else { return }
         if receiver != nil {
             savedSource?.channelSettings = channelSettings
@@ -931,7 +950,8 @@ public final class StationController {
         }
         var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio,
                                  userBands: userBands, visibleTimers: Array(visibleTimers),
-                                 spectrumFraction: spectrumFraction, keepAwake: keepAwakeWhileStreaming)
+                                 spectrumFraction: spectrumFraction, keepAwake: keepAwakeWhileStreaming,
+                                 collapsedSections: collapsedSections.map(\.rawValue).sorted())
         state.history = historySettings
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -961,6 +981,7 @@ public final class StationController {
         if let saved = state.visibleTimers { visibleTimers = Set(saved) }
         if let saved = state.spectrumFraction { spectrumFraction = saved }
         if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
+        if let saved = state.collapsedSections { collapsedSections = Set(saved.compactMap(SidebarSection.init(rawValue:))) }
     }
 
     // MARK: Audio
@@ -1590,10 +1611,11 @@ struct SessionState: Codable {
     var spectrumFraction: Double?
     var keepAwake: Bool?
     var history: HistorySettings?
+    var collapsedSections: [String]?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
          userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
-         keepAwake: Bool? = nil) {
+         keepAwake: Bool? = nil, collapsedSections: [String]? = nil) {
         self.source = source
         self.waterfall = waterfall
         self.analysisBand = analysisBand
@@ -1602,6 +1624,7 @@ struct SessionState: Codable {
         self.visibleTimers = visibleTimers
         self.spectrumFraction = spectrumFraction
         self.keepAwake = keepAwake
+        self.collapsedSections = collapsedSections
     }
 
     /// Each part is read on its own, so a part an older or newer version
@@ -1617,6 +1640,7 @@ struct SessionState: Codable {
         spectrumFraction = try? c.decodeIfPresent(Double.self, forKey: .spectrumFraction)
         keepAwake = try? c.decodeIfPresent(Bool.self, forKey: .keepAwake)
         history = try? c.decodeIfPresent(HistorySettings.self, forKey: .history)
+        collapsedSections = try? c.decodeIfPresent([String].self, forKey: .collapsedSections)
     }
 }
 

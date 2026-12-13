@@ -146,6 +146,14 @@ struct InventorySettingsView: View {
                         ForEach(Self.forgetChoices, id: \.1) { choice in Text(choice.0).tag(choice.1) }
                     }
                     .help("A carrier back in a slot within this time is Returning; after it, New again.")
+                    HStack {
+                        Text("Slots and users are remembered between launches, per receiver.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Forget All") { controller.forgetCarrierMemory() }
+                            .help("Forgets every remembered slot and user name of this receiver. The carrier log is kept.")
+                    }
                 }
                 .disabled(!controller.historySettings.inventoryEnabled)
                 Divider()
