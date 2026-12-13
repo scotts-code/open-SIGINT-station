@@ -9,6 +9,7 @@ import Observation
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDecode
 import SIGINTDetect
 import SIGINTDisplay
 import SIGINTHackRF
@@ -84,6 +85,9 @@ public final class StationController {
     public private(set) var recordingAnnotations: RecordingAnnotations?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     public private(set) var sourceName: String?
+    /// Blocked bands and modes for every decoder, the bits workspace
+    /// included (N-12).
+    public var privacyPolicy: PrivacyPolicy = .usDefault
     public internal(set) var errorMessage: String?
 
     /// Settings being edited; `applyReceiverSettings()` sends them to the
@@ -459,6 +463,8 @@ public final class StationController {
     /// Space weather and ionosonde context for the timeline (off until the
     /// user turns it on).
     @ObservationIgnored public let propagation: PropagationController
+    /// The Radar Analysis window's results and choices.
+    @ObservationIgnored public let radar: RadarWorkspace
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -504,6 +510,7 @@ public final class StationController {
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         scans = ScanStore(directory: sessionURL?.deletingLastPathComponent())
         propagation = PropagationController(directory: sessionURL?.deletingLastPathComponent())
+        radar = RadarWorkspace()
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory

@@ -14,6 +14,8 @@ public enum ParameterUnit: String, Sendable, Codable, Equatable {
     case percent
     case ratio
     case count
+    case meters
+    case degrees
 }
 
 /// Whether a value is the measurement itself or only a limit on it.

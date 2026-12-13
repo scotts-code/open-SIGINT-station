@@ -32,10 +32,15 @@ public struct PulseDescriptor: Sendable, Codable, Equatable {
     /// Sample rate of the channel the pulse was measured in, if known: it
     /// sets the timing resolution.
     public var sampleRate: Double?
+    /// The pulse reached the receiver's full scale (its top is clipped), so
+    /// its amplitude is only a lower bound. nil when it was not checked (the
+    /// check needs the receiver's raw samples, not a filtered channel).
+    public var clipped: Bool?
 
     public init(timeOfArrival: Double, pulseWidth: Double, frequency: Double, amplitudeDBFS: Double,
                 snrDB: Double, riseTime: Double? = nil, fallTime: Double? = nil, chirpRate: Double = 0,
-                frequencyResidual: Double = 0, truncated: Bool = false, sampleRate: Double? = nil) {
+                frequencyResidual: Double = 0, truncated: Bool = false, sampleRate: Double? = nil,
+                clipped: Bool? = nil) {
         self.timeOfArrival = timeOfArrival
         self.pulseWidth = pulseWidth
         self.frequency = frequency
@@ -47,6 +52,7 @@ public struct PulseDescriptor: Sendable, Codable, Equatable {
         self.frequencyResidual = frequencyResidual
         self.truncated = truncated
         self.sampleRate = sampleRate
+        self.clipped = clipped
     }
 }
 

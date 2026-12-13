@@ -307,6 +307,8 @@ public struct SignatureMatcher: Sendable {
         case .dBFS: return String(format: "%.1f dBFS", v)
         case .percent: return String(format: "%.2f%%", v)
         case .ratio, .count: return String(format: "%.3g", v)
+        case .meters: symbol = "m"
+        case .degrees: return String(format: "%.2f\u{00B0}", v)
         }
         let a = abs(v)
         let prefixes: [(Double, String)] = [(1e9, "G"), (1e6, "M"), (1e3, "k"), (1, ""), (1e-3, "m"), (1e-6, "\u{00B5}"), (1e-9, "n")]
