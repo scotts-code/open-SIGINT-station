@@ -23,7 +23,7 @@ let package = Package(
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
                 "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay", "SIGINTAudio",
-                "SIGINTPropagation", "SIGINTScan",
+                "SIGINTPropagation", "SIGINTScan", "SIGINTRadar",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -77,10 +77,15 @@ let package = Package(
         // and per-band noise against ITU-R P.372. Pure Swift and time-driven,
         // so it is tested without a receiver.
         .target(name: "SIGINTScan", dependencies: ["SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
+        // Radar analysis on top of the Phase 2 measurements: pulsed and swept
+        // emitters with their pulses, derived radar parameters (range,
+        // beamwidth, rotation), plot data and exports. It measures nothing
+        // itself; it gathers what SIGINTMeasure and SIGINTDetect measure.
+        .target(name: "SIGINTRadar", dependencies: ["SIGINTDetect", "SIGINTMeasure"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio",
-                                           "SIGINTPropagation", "SIGINTScan"]),
+                                           "SIGINTPropagation", "SIGINTScan", "SIGINTRadar"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -147,6 +152,9 @@ let package = Package(
         .testTarget(name: "SIGINTMeasureTests", dependencies: ["SIGINTMeasure"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTIdentifyTests",
                     dependencies: ["SIGINTIdentify", "SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis"],
+                    swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTRadarTests",
+                    dependencies: ["SIGINTRadar", "SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis", "SIGINTCore"],
                     swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTPropagationTests", dependencies: ["SIGINTPropagation"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDecodeTests", dependencies: ["SIGINTDecode", "SIGINTCore"], swiftSettings: strictConcurrency),

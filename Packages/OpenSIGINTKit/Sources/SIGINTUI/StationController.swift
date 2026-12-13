@@ -452,6 +452,8 @@ public final class StationController {
     /// Space weather and ionosonde context for the timeline (off until the
     /// user turns it on).
     @ObservationIgnored public let propagation: PropagationController
+    /// The Radar Analysis window's results and choices.
+    @ObservationIgnored public let radar: RadarWorkspace
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -497,6 +499,7 @@ public final class StationController {
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         scans = ScanStore(directory: sessionURL?.deletingLastPathComponent())
         propagation = PropagationController(directory: sessionURL?.deletingLastPathComponent())
+        radar = RadarWorkspace()
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory

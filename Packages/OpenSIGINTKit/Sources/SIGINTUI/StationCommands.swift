@@ -26,6 +26,7 @@ public struct StationCommands: Commands {
         receiverMenu
         audioMenu
         analysisMenu
+        radarMenu
         calibrationMenu
         helpMenu
     }
@@ -196,6 +197,7 @@ public struct StationCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(controller.sourceName == nil)
+            AnalyzeSelectionAsRadarButton(controller: controller)
             Button("Clear Selection") { controller.clearSelection() }
                 .disabled(controller.selection == nil)
             Divider()
@@ -207,6 +209,15 @@ public struct StationCommands: Commands {
             Divider()
             Button("Show Event Log…") { controller.showingEventLog = true }
                 .keyboardShortcut("l", modifiers: [.command, .option])
+        }
+    }
+
+    // MARK: Radar
+
+    /// The Radar menu: the Radar Analysis window and what to analyze in it.
+    private var radarMenu: some Commands {
+        CommandMenu("Radar") {
+            RadarMenuItems(controller: controller)
         }
     }
 

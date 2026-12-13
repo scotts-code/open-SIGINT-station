@@ -54,6 +54,17 @@ public struct InspectorScene: Scene {
         .defaultSize(width: 980, height: 720)
         #endif
 
+        // The Radar Analysis window, here for the same reason.
+        WindowGroup("Radar Analysis", id: RadarWindow.windowID) {
+            RadarWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 900, minHeight: 520)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 1_180, height: 760)
+        #endif
+
         // The propagation timeline, here for the same reason.
         WindowGroup("Propagation Timeline", id: PropagationWindow.windowID) {
             PropagationWindow(controller: controller)
