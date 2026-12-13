@@ -57,6 +57,19 @@ whole interface before any hardware is involved.
   pinch zoom at the pointer; ⌘0 or Esc returns to full span; ⌘[ zooms back.
 - [ ] Right-click the spectrum: Listen Here, Tune Here, Zoom In Here, Full
   Span, markers and Copy Frequency should all work.
+- [ ] Scroll up and down over the waterfall (mouse wheel and trackpad), then
+  drag the history bar's handle on the right edge. The waterfall should move
+  smoothly with no pause in the live spectrum, no torn or garbled rows at the
+  top, and the "samples dropped" count in the status bar should stay at zero.
+  The time labels on the left sit on round times (every few seconds) and
+  scroll down with the waterfall, live or scrolled back; they don't stay put
+  and change their text.
+- [ ] Drag the tuner left and right for a few seconds and step bands up and
+  down: the display should follow without lag and no samples should drop.
+  Each retune leaves a white dotted line; a burst of retunes shares one label
+  ("retuned to … (+N more)"). Hover a white line on the history bar: a popup
+  gives its time and what changed. Old lines show black where they were
+  tuned outside the current span.
 - [ ] Drag the divider between spectrum and waterfall; double-click it to
   reset. Resize the window: the waterfall should redraw after you stop, with
   no lag while dragging.
@@ -64,7 +77,8 @@ whole interface before any hardware is involved.
   > Diagnostics), set FFT 65536 and 60 lines per second.
 
 **Report:** the frame rate with those settings (the gate needs 30 fps or
-more); any control that doesn't do what Docs/controls.md says.
+more); any samples dropped while scrolling, dragging or tuning; any control
+that doesn't do what Docs/controls.md says.
 
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 

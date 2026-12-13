@@ -362,6 +362,28 @@ extension StationController {
 
     public var isFollowingLive: Bool { historyAnchor == nil }
 
+    /// Time labels for a waterfall `height` points tall: each sits on the
+    /// line where the clock passes a round time, so labels scroll with the
+    /// lines (live or scrolled back) instead of staying put and changing.
+    /// Spaced at least `minimumSpacing` points apart.
+    public func timeTicks(height: Double, minimumSpacing: Double = 70) -> [TimeTicks.Tick] {
+        guard height > 0, let top = topLineNumber else { return [] }
+        var lines: [(number: Int, time: Double)] = []
+        lines.reserveCapacity(linesOnScreen + 1)
+        // One line past the bottom, so a tick on the bottom line counts.
+        for number in stride(from: top, through: top - linesOnScreen, by: -1) {
+            guard let line = displayHistory.line(number: number) else { break }
+            lines.append((number, line.time))
+        }
+        guard lines.count > 1, let first = lines.first, let last = lines.last else { return [] }
+        // Lines per second as received (the setting is a ceiling).
+        let elapsed = first.time - last.time
+        let rate = elapsed > 0 ? Double(lines.count - 1) / elapsed : waterfall.rowsPerSecond
+        let pointsPerLine = height / Double(max(linesOnScreen, 1))
+        let interval = TimeTicks.interval(pointsPerSecond: rate * pointsPerLine, minimumSpacing: minimumSpacing)
+        return TimeTicks.ticks(lines: lines, interval: interval).filter { $0.line <= top && $0.line > top - linesOnScreen }
+    }
+
     // MARK: Recording annotations
 
     /// The open recording's annotations on the lines in view, one box per

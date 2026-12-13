@@ -288,6 +288,8 @@ private struct WaterfallOverlay: View {
     /// The box being drawn with ⇧ on the waterfall, in the waterfall area's points.
     @State private var boxStart: CGPoint?
     @State private var boxEnd: CGPoint?
+    /// Scrolling not yet worth a whole waterfall line.
+    @State private var scrollRemainder = ScrollAccumulator()
 
     private enum Edge { case lower, upper }
     private static let space = "waterfallOverlay"
@@ -572,9 +574,12 @@ private struct WaterfallOverlay: View {
     @ViewBuilder
     private func scrollCatcher(height: CGFloat) -> some View {
         #if os(macOS)
+        // The catcher sums the scroll and reports it once a frame; whole
+        // lines move, the remainder carries over, so a slow trackpad scroll
+        // moves steadily instead of rounding to nothing.
         VerticalScrollCatcher { points, precise in
             let linesPerPoint = precise ? Double(controller.linesOnScreen) / Double(height) : 30
-            let lines = Int((Double(points) * linesPerPoint).rounded())
+            let lines = scrollRemainder.add(points: Double(points), linesPerPoint: linesPerPoint)
             if lines != 0 { controller.scrollHistory(byLines: lines) }
         }
         #else
