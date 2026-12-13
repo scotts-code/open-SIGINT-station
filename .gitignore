@@ -33,6 +33,10 @@ Workspaces/
 *.profile.json
 *.antenna.json
 *.receiver.json
+*.component.json
+*.chain.json
+chain-assignments.json
+level-calibrations.json
 *.sqlite
 *.sqlite3
 *.db
