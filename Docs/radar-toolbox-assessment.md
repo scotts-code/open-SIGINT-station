@@ -17,6 +17,8 @@ the other side of the link. It is a passive, receive-only station:
 * an RSPduo (1 kHz to 2 GHz; one channel up to 8 MHz wide, or two channels
   of about 1.5 MHz each on a shared clock in dual-tuner mode) and ham radio
   I/Q sources;
+* possibly a HackRF One later, which reaches 6 GHz (see
+  [above 2 GHz](#above-2-ghz-what-a-hackrf-one-adds));
 * no transmitter, no antenna array, so no bearings yet;
 * the rule from the requirements: measure the externals first (frequency,
   bandwidth, PW, PRI, scan, sweep), each with its uncertainty, and only then
@@ -95,7 +97,7 @@ training data should look like.
 | Radar and communications waveform classification (Wigner-Ville + CNN) | Fits | The same job as the planned Core ML classifier. `sigint-synth` can make the labeled training data, as MATLAB does with its own waveform generators. |
 | LPI radar waveform classification (time-frequency CNN) | Partly fits | Telling LFM, Costas, Frank, P1 to P4 and T1 to T4 codes apart is the intrapulse gap in the app today. Measure it with rules first (instantaneous frequency and phase); the CNN comes later. Many LPI radars are wideband and above 2 GHz, so expect only a few in range. |
 | Label radar signals with Signal Labeler | Fits | A labeling tool (mark pulses and emitters on the waterfall, save them as SigMF annotations) would turn real recordings into truth sets, the way synthetic scenes already are. |
-| CBRS band radar detection in 5G using YOLOX | Partly fits | The idea of finding pulses inside busy comms spectrum as objects in a spectrogram is useful as a second detector. The CBRS band itself (3.55 to 3.7 GHz) is out of range. |
+| CBRS band radar detection in 5G using YOLOX | Partly fits | The idea of finding pulses inside busy comms spectrum as objects in a spectrogram is useful as a second detector. The CBRS band itself (3.55 to 3.7 GHz) is out of the RSPduo's range; a HackRF One reaches it. |
 | CBRS band radar parameter estimation using YOLOX | Partly fits | An ML cross-check of PW and PRI. The app already measures these with uncertainties; a model could flag disagreements. |
 | From ADC to AI: a radar data deep learning tutorial | Partly fits | The workflow (raw samples, then labels, then training) maps to `sigint-synth` plus the labeling tool. The data is a radar's own echoes. |
 | Generate novel radar waveforms using a GAN | Doesn't fit | Designs new waveforms; the app needs to recognize real ones. |
@@ -125,7 +127,7 @@ range).
 | Frequency agility in radar, communications and EW; interference mitigation using frequency agility | Partly fits | As a signature to detect and group. An agile radar often hops over more than our 8 MHz, so we may see only part of its hop set; the report should say so. |
 | PRF agility based on target detection; waveform scheduling based on target detection | Partly fits | Shows up as PRI mode changes, which the dwell-switch analysis partly covers. A mode history over a long observation would cover the rest. |
 | Search and track scheduling; multibeam radar for adaptive search and track; adaptive tracking with a managed radar; QoS optimization for resource management | Partly fits, as background only | Explains why a phased array's revisits look irregular. Good for designing the electronic scan class and for synthetic test scenes; nothing to port. |
-| FMCW radar altimeter simulation | Doesn't fit | Radio altimeters are at 4.2 to 4.4 GHz, out of range. FMCW measurement itself is already in the sweep analyzer. |
+| FMCW radar altimeter simulation | Doesn't fit with the RSPduo; partly fits with a HackRF | Radio altimeters are at 4.2 to 4.4 GHz, out of the RSPduo's range. FMCW measurement itself is already in the sweep analyzer; see [above 2 GHz](#above-2-ghz-what-a-hackrf-one-adds). |
 | Processing reflections from the Demorad sensor platform | Doesn't fit | Processes a 24 GHz radar's own echoes. |
 
 ### Synthetic aperture radar (SAR): doesn't fit
@@ -172,6 +174,149 @@ Three of them fit better than anything above:
 | Ambiguity function and matched filtering of a waveform | Fits | Once an intercepted pulse's modulation is known, its ambiguity function gives the radar's range resolution and Doppler tolerance: real radar characteristics, measured from outside. |
 | Radar equation and detectability | Partly fits | Turned around, it becomes an intercept link budget: given a radar's power and distance, what SNR should reach the station? And given PRI, PW and scan, what does that say about the radar's unambiguous range, range resolution and beamwidth? |
 
+## Above 2 GHz: what a HackRF One adds
+
+Added 2026-12-13, because a HackRF One (1 MHz to 6 GHz) is being considered
+as a second front end, along with a tinySA Ultra+ (ZS407) and a Leo Bodnar
+LBE-1421 GPS-locked reference. The verdicts above were written for the
+RSPduo alone. This section says what changes above 2 GHz. Driver work for
+the HackRF itself is not radar work; it sits in the
+[future features](future-features.md) list with the HackRF Pro.
+
+### The hardware, as it matters for radar
+
+| Device | What it gives the radar work | Limits that matter |
+|---|---|---|
+| HackRF One | I/Q from 1 MHz to 6 GHz, 2 to 20 MS/s, so about 15 to 16 MHz usable in one capture | 8-bit samples; no preselection filter, so strong signals elsewhere make spurs; a DC spike at the tuned center (tune off to one side); the stock board has no TCXO (the Pro has one), so treat its clock as tens of ppm until calibrated; 20 MS/s is close to what USB 2.0 can carry, so watch for dropped samples; **maximum input is -5 dBm**, so near a strong radar it needs an attenuator or a limiter to avoid damage. It can transmit; this app never does. |
+| tinySA Ultra+ (ZS407) | A swept spectrum analyzer from 100 kHz to 7.3 GHz in Ultra mode, with resolution bandwidths up to 850 kHz and a zero-span mode | Not an I/Q source. Zero span needs bursts of about 50 µs or longer for a correct level at 850 kHz RBW, so it can't measure radar pulse widths (about 1 µs). Good for finding which radar bands are active, and for a slow power-against-time trace that shows a scan period of seconds. It would need its own "spectrum-only" source type in the app. |
+| Leo Bodnar LBE-1421 | Two GPS-locked outputs, set separately: output 1 from 1 Hz to 800 MHz (or 1PPS), output 2 from 1 Hz to 1.4 GHz | One unit can feed both receivers at once: 24 MHz into the RSPduo's clock input and 10 MHz into the HackRF's CLKIN (a 3.3 V square wave, which the LBE-1421 provides). This fixes frequency and sample-clock accuracy. It does not line up sample timestamps between the two receivers: that is the separate time and phase calibration item. |
+
+Why the reference matters more at S and C band: a frequency error in ppm
+scales with the carrier. 20 ppm at 3 GHz is 60 kHz, more than the width
+of many emissions there, and the same 20 ppm stretches every measured PRI
+by 20 ns per millisecond. Locked to the LBE-1421, both errors become
+negligible next to the measurement noise. The calibration work (the
+frequency reference per receiver profile, the WWV ppm check) already
+models this; the HackRF needs its own receiver profile that uses it.
+
+### Radars that come into reach between 2 and 6 GHz
+
+US allocations, as for the table above. Whether each one can be heard
+depends on where you are, and on line of sight: these bands don't bend over
+the horizon the way HF does.
+
+| Band | Radar | What it looks like |
+|---|---|---|
+| 2.7 to 2.9 GHz | Airport surveillance radars (ASR-9 class) | Pulses of about 1 µs, PRF around 1 kHz in staggered blocks, often two carriers (frequency diversity), circular scan of about 4.8 s. Newer solid-state designs use longer, pulse-compressed pulses. |
+| 2.7 to 3.0 GHz | NEXRAD weather radar (WSR-88D) | Short pulse about 1.57 µs and long pulse about 4.5 µs, PRF roughly 320 to 1,300 Hz. Each elevation cut can alternate a long-PRI surveillance scan with a short-PRI Doppler scan, so it looks like dwell switching, with the scan pattern repeating every few minutes. |
+| 2.9 to 3.1 GHz | S-band marine radar on ships | Pulse length changes with the range scale, from tens of ns to about 1 µs; antennas turn about 20 to 45 rpm. Only near the coast or large waterways. |
+| 3.1 to 3.65 GHz | Military S-band radars, including the shipborne and coastal radars the CBRS band (3.55 to 3.7 GHz) protects | Varied and often agile. Mostly coastal. |
+| 4.2 to 4.4 GHz | Radio altimeters on aircraft | FMCW, sweeping more than 100 MHz, so the HackRF sees only a slice. Weak, only under flight paths. |
+| 5.25 to 5.925 GHz | C-band weather radars, including TDWR at 5.60 to 5.65 GHz near large airports, and TV-station weather radars | TDWR: pulses of about 1.1 µs, PRF up to about 2 kHz. The band is shared with 5 GHz Wi-Fi (which must avoid radars there), so expect busy spectrum. |
+| about 3.2 and 5.4 GHz | S-band (NISAR) and C-band (Sentinel-1) SAR satellites | Untested idea, as with the L-band SAR above: wide pulsed chirps, heard only during a pass, and only a slice of the chirp. |
+
+This changes three earlier verdicts:
+
+* **FMCW radar altimeter simulation** moves from "doesn't fit" to
+  **partly fits**: altimeters are now in range, and the sweep analyzer
+  needs to report a sweep that is wider than the capture (rate and
+  repetition measured, start and stop only bounded).
+* **CBRS band radar detection and parameter estimation** keep their
+  verdict, but the band itself is now reachable, so the ML second-detector
+  idea could be tried on real signals near the coast.
+* **Weather radar** still doesn't fit as the toolbox uses it (processing
+  the radar's own echoes), but NEXRAD and TDWR become good targets to
+  **measure**: well documented, always on, and published parameters to
+  score against.
+
+### Still out of reach
+
+Everything above 6 GHz: X-band marine radar (9.3 to 9.5 GHz) and X-band
+weather radar, police speed radars (10.5, 24 and 34 GHz), airport surface
+radars (Ku band), and the 24 and 77 GHz automotive radars. The automotive
+verdict stands. The tinySA Ultra+ might show that an X-band marine radar
+is present (its maker says it can observe signals up to 12 GHz), but not
+measure it.
+
+### What 20 MS/s and 8 bits mean for the measurements
+
+These are estimates from the app's own uncertainty rules (see
+[measuring signal externals](phase2-measurement.md)); they need checking on
+synthetic scenes and then on air.
+
+* **Pulse width.** A sample is 50 ns. The 50% points are interpolated, and
+  the app already adds a 0.15-sample edge term (about 7.5 ns), so pulses of
+  about 0.5 µs and longer (ATC, NEXRAD, TDWR) are measured well. Pulses
+  shorter than about 0.2 µs (marine short-pulse modes) are smeared by the
+  receive filter: expect a rough value with a large uncertainty, or only a
+  bound such as "at most 0.15 µs", which the app already knows how to say.
+* **Rise and fall time.** The receive chain's own rise time is a few tens of
+  ns at this bandwidth, and radar transmitter edges are often 50 to 200 ns,
+  so many rise times will be "not measured" with the reason given. This
+  limits fingerprinting individual radars by their edges.
+* **TOA and PRI.** With the app's rule, TOA uncertainty is about
+  t_rise / (0.8 sqrt(2 SNR)): roughly 10 ns per pulse at 20 dB SNR. Over a
+  few hundred pulses the fitted PRI is good to well under a nanosecond, so
+  stagger levels and dwell switches are easy to resolve. Without a
+  reference, the clock error (tens of ns per millisecond) is the largest
+  term, which is why the LBE-1421 matters.
+* **Intrapulse modulation.** A chirp up to about 15 MHz is seen whole.
+  Wider chirps (altimeters, SAR) are seen as a slice: the slope is still
+  measurable, the total sweep is only bounded. Phase codes need about three
+  or more samples per chip, so chips of about 0.15 µs and longer (up to
+  about 6 Mchip/s) can be read; shorter chips blur.
+* **Frequency diversity and agility.** Two ASR carriers a few MHz apart fit
+  in one capture; agile radars that hop over tens or hundreds of MHz don't,
+  so the report must say "hop set partly seen".
+* **8-bit dynamic range.** In theory about 50 dB, in practice less. A
+  radar's main beam can be 30 to 40 dB above its sidelobes, so one gain
+  setting can't hold both: set the gain for the main beam, and the sidelobes
+  drop into the noise (the scan period is still measured, the sidelobe
+  levels are not). If the main beam clips at full scale, pulse amplitudes
+  and the scan-lobe fit go wrong. **The app doesn't detect clipping yet**:
+  the pulse extractor should flag pulses whose tops sit at full scale, and
+  the scan analyzer should leave them out of the lobe fit.
+
+### Synthetic scenes and identification data these bands need
+
+None of this exists yet; it would come with the radar work, not the
+HackRF driver.
+
+* **Receiver realism in the renderer.** `SynthRenderer` has no ADC model
+  today. It needs an option for 8-bit quantization with clipping at full
+  scale, a DC spike, and a clock error in ppm, so the 8-bit effects above
+  can be tested against truth.
+* **New presets in `sigint-synth`**, at 20 MS/s:
+  * `sband`: an ATC-type radar (1 µs pulses, block-staggered PRF, two
+    diversity carriers, 4.8 s circular scan); a NEXRAD-type radar (short and
+    long pulses, alternating surveillance and Doppler PRFs per cut, scan
+    level stepping with elevation); a marine radar whose short pulse is
+    below the bound, to test the "at most" path; and a version with the main
+    beam clipped.
+  * `cband`: a TDWR-type radar, and an FMCW altimeter whose sweep is wider
+    than the capture.
+  * New emitter features for these: synchronous pulses on two carriers,
+    scan level steps by elevation cut, and a sweep wider than the band.
+* **Allocation table.** `allocations-us.json` stops at 1.7 GHz. It needs the
+  radar and radionavigation bands from 2.7 to 5.925 GHz listed above.
+* **Signatures.** A new library file next to `signatures-hf.json` (for
+  example `signatures-microwave.json`) with ATC surveillance, WSR-88D,
+  TDWR, S-band marine and radio altimeter entries, each with PW, PRF and
+  scan ranges and a cited source, as the HF file does.
+* **Receiver profiles.** A HackRF One profile (8 bits, 2 to 20 MS/s, the
+  crystal's ppm as a cautious bound until measured, a 10 MHz external
+  reference, the -5 dBm input limit as a warning), and a spectrum-only
+  profile for the tinySA.
+
+### Effect on the build order
+
+The order stays the same. Step 1 gains better test targets (NEXRAD and an
+airport radar are on all the time and well documented), and clipping
+detection belongs in step 1 because without it the scan plots mislead on
+8-bit data. The renderer's ADC model and the `sband` and `cband` presets
+fit best alongside step 2, so real HackRF recordings and synthetic truth
+arrive together.
+
 ## Summary
 
 | Area | Verdict | Main reason |
@@ -181,6 +326,7 @@ Three of them fit better than anything above:
 | Multifunction radar | Partly fits | Agility, mode changes and electronic scan are things to recognize, not simulate |
 | SAR | Doesn't fit | Imaging needs our own coherent transmitter, a moving platform and wide bandwidth |
 | Automotive radar | Doesn't fit | 24/77 GHz, arrays and own echoes |
+| With a HackRF One (2 to 6 GHz) | More targets, same verdicts | S-band ATC, NEXRAD and marine, C-band TDWR and altimeters come into range; X band and up stay out; 8-bit clipping needs handling |
 | Receiver-side extras (parameter extraction, ambiguity function, link budget) | Fits | The closest match to what the app does |
 
 ## Should radar get its own module and menu?
@@ -265,6 +411,10 @@ coherent multi-channel receiver and its own calibration first.
   [Automotive Radar](https://www.mathworks.com/help/radar/automotive-radar.html)
 * MathWorks, Phased Array System Toolbox:
   [Radar and EW Systems](https://www.mathworks.com/help/phased/radar-and-ew-systems.html)
+* Hardware: [HackRF One documentation](https://hackrf.readthedocs.io/)
+  and its [external clock interface](https://hackrf.readthedocs.io/en/latest/external_clock_interface.html);
+  [tinySA Ultra+ ZS407](https://www.elektor.com/products/tinysa-ultra-zs407-spectrum-analyzer) (retailer page);
+  [Leo Bodnar LBE-1421](https://www.hamradio.co.uk/accessories/all-accessories/leo-lbe-1421) (retailer page)
 * This repository: [measuring signal externals](phase2-measurement.md),
   [identifying signals](phase4-identification.md),
   [future features](future-features.md), [RSPduo notes](sdrplay-rspduo.md)
