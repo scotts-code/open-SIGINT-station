@@ -17,7 +17,7 @@ days you pick, or once at a set date. A session can:
 | Watch | Keeps the receiver running, so the carrier log, alerts and summary cover the session. Stores no raw signal. |
 | Record | Records the raw signal of the displayed channel for the whole session (SigMF, in Recordings). Recordings grow fast: 16 MB/s at 2 MS/s (cf32), nearly 58 GB an hour. |
 | Survey | At the end, saves a background survey (floor, percentiles, occupancy) for comparing later. It covers the session or the waterfall's history depth, whichever is shorter. |
-| Scan | Scans a frequency range with the automatic scanner. Until the app has one, the session watches instead and says so in its summary. |
+| Scan | Runs the automatic scanner (Scan menu) over the session's range, or over the plan set up in the Scan window when no range is set. The plan's other settings (dwell, revisits, precision) apply, and its ranges are left as they were. The scan stops when the session ends and its results are saved like any scan. If it cannot start, the session watches and says why in its summary. |
 
 A session can also tune to a frequency first and tune back when it ends. If
 no receiver is open when a session starts, the station opens the last one
@@ -96,6 +96,7 @@ They hold no serial numbers or locations.
   beacons, pending recordings and the daily report; a once-a-second floor
   read from the waterfall lines; carrier rules from the inventory.
 - Scan sessions call `StationController.scheduledScanHandler` with a
-  `MonitorScanRequest` (range and end time) and `scheduledScanStopHandler`
-  at the end. The automatic scanner sets these when it lands; until then the
-  handler is nil and the session watches.
+  `MonitorScanRequest` (optional range and end time) and
+  `scheduledScanStopHandler` at the end. By default these start and stop the
+  automatic scanner (`startScan` / `stopScan`); a session stops only the scan
+  it started.

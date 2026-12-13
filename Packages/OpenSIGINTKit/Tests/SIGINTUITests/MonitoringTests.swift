@@ -395,6 +395,32 @@ final class MonitoringControllerTests: XCTestCase {
         XCTAssertEqual(summary.alerts.first?.id, alert.id)
     }
 
+    func testScanSessionRunsTheScannerOverItsRangeAndStopsIt() async throws {
+        let controller = makeController()
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        defer { controller.close() }
+        try await wait { controller.displayHistory.newest != nil }
+        controller.monitorSettings.enabled = true
+        defer { controller.monitorSettings.enabled = false }
+        let savedRanges = controller.scans.plan.ranges
+        var schedule = MonitorSchedule()
+        schedule.name = "Scan"
+        schedule.action = .scan
+        schedule.scanLowerHz = 9e6
+        schedule.scanUpperHz = 12e6
+        schedule.summaryAtEnd = false
+        controller.runScheduleNow(schedule)
+        XCTAssertTrue(controller.scanStatus.isRunning, controller.scanStatus.message ?? "")
+        XCTAssertEqual(controller.scans.plan.ranges, savedRanges, "the saved plan is left as it was")
+        let notes = try XCTUnwrap(controller.monitorSessions.first?.notes)
+        XCTAssertTrue(notes.contains("Scanning 9.000–12.000 MHz."), "\(notes)")
+        controller.endAllSessions()
+        XCTAssertFalse(controller.scanStatus.isRunning)
+        XCTAssertEqual(controller.scanStatus.message, "The scheduled session ended.")
+    }
+
     func testRecordSessionRecordsAndStops() async throws {
         let controller = makeController()
         controller.scanReceivers()

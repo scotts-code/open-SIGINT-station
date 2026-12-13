@@ -493,7 +493,7 @@ public enum MonitorAction: String, Codable, Sendable, CaseIterable, Identifiable
         case .watch: return "Keeps the receiver running: the carrier log, alerts and summary cover the session. Stores no raw signal."
         case .record: return "Records the raw signal of the displayed channel for the whole session. Recordings get large quickly."
         case .survey: return "At the end, saves a background survey (floor, percentiles, occupancy) of the session for comparing later."
-        case .scan: return "Scans the frequency range with the automatic scanner, if this build has it; otherwise watches."
+        case .scan: return "Runs the automatic scanner over the range, or over the Scan window's plan when no range is set. Stops it at the end."
         }
     }
 }
@@ -516,7 +516,7 @@ public struct MonitorSchedule: Codable, Sendable, Equatable, Identifiable {
     public var centerFrequencyHz: Double?
     /// Retune to where the receiver was when the session ends.
     public var returnAfter = true
-    /// Scan sessions: the range to scan.
+    /// Scan sessions: the range to scan (nil: the Scan window's plan).
     public var scanLowerHz: Double?
     public var scanUpperHz: Double?
     /// Write a summary report when the session ends.
@@ -562,8 +562,12 @@ public struct MonitorSchedule: Codable, Sendable, Equatable, Identifiable {
             text = "\(MonitorFormat.weekdays(weekdays)) " + String(format: "%02d:%02d", hour, minute)
         }
         text += " for \(MonitorFormat.duration(duration)): \(action.name)"
-        if action == .scan, let low = scanLowerHz, let high = scanUpperHz {
-            text += String(format: " %.3f–%.3f MHz", low / 1e6, high / 1e6)
+        if action == .scan {
+            if let low = scanLowerHz, let high = scanUpperHz {
+                text += String(format: " %.3f–%.3f MHz", low / 1e6, high / 1e6)
+            } else {
+                text += " (Scan window's plan)"
+            }
         } else if let centerFrequencyHz {
             text += String(format: " at %.3f MHz", centerFrequencyHz / 1e6)
         }

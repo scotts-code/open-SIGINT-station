@@ -6,12 +6,14 @@ import Foundation
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
+import SIGINTScan
 
 /// What a scheduled Scan session asks the scanner for.
 public struct MonitorScanRequest: Sendable, Equatable {
     public var sessionID: UUID
-    public var lowerHz: Double
-    public var upperHz: Double
+    /// The range to scan; nil scans the plan set up in the Scan window.
+    public var lowerHz: Double?
+    public var upperHz: Double?
     public var end: Date
 }
 
@@ -56,6 +58,9 @@ struct MonitorRuntime {
     var notifier: MonitorNotifier?
     /// Runs started by hand, which end at their own time.
     var manual: [UUID: ScheduleOccurrence] = [:]
+    /// When the scan a session started began, so ending the session stops
+    /// that scan and not one started later by hand.
+    var scheduledScanStart: Date?
 }
 
 extension StationController {
@@ -76,6 +81,7 @@ extension StationController {
         monitor.settingsURL = sessionURL?.deletingLastPathComponent().appendingPathComponent("monitoring.json")
         monitor.alertStore = DailyJSONLStore(directory: directory, prefix: "alerts")
         monitor.sampleStore = DailyJSONLStore(directory: directory, prefix: "samples")
+        connectScanner()
         guard let url = monitor.settingsURL, let data = try? Data(contentsOf: url),
               let saved = try? JSONDecoder().decode(MonitorSettings.self, from: data) else { return }
         monitor.restoring = true
@@ -203,16 +209,19 @@ extension StationController {
         case .survey:
             state.notes.append("A background survey is saved at the end.")
         case .scan:
+            var request = MonitorScanRequest(sessionID: occurrence.scheduleID, end: occurrence.end)
+            var what = "the Scan window's plan"
             if let low = schedule.scanLowerHz, let high = schedule.scanUpperHz, high > low {
-                let request = MonitorScanRequest(sessionID: occurrence.scheduleID, lowerHz: low, upperHz: high, end: occurrence.end)
-                if let handler = scheduledScanHandler, handler(request) {
-                    state.scan = request
-                    state.notes.append(String(format: "Scanning %.3f–%.3f MHz.", low / 1e6, high / 1e6))
-                } else {
-                    state.notes.append("This build has no automatic scanner yet, so the session watched instead.")
-                }
+                request.lowerHz = low
+                request.upperHz = high
+                what = String(format: "%.3f–%.3f MHz", low / 1e6, high / 1e6)
+            }
+            if let handler = scheduledScanHandler, handler(request) {
+                state.scan = request
+                state.notes.append("Scanning \(what).")
             } else {
-                state.notes.append("No scan range was set, so the session watched instead.")
+                let why = scanStatus.message.map { " (\($0))" } ?? ""
+                state.notes.append("The scan could not start\(why), so the session watched instead.")
             }
         }
         monitorSessions.append(state)
@@ -286,6 +295,42 @@ extension StationController {
     var manualRuns: [UUID: ScheduleOccurrence] {
         get { monitor.manual }
         set { monitor.manual = newValue }
+    }
+
+    // MARK: Scanner
+
+    /// Points the scan hooks at the automatic scanner.
+    func connectScanner() {
+        if scheduledScanHandler == nil {
+            scheduledScanHandler = { [weak self] request in self?.startScheduledScan(request) ?? false }
+        }
+        if scheduledScanStopHandler == nil {
+            scheduledScanStopHandler = { [weak self] request in self?.stopScheduledScan(request) }
+        }
+    }
+
+    /// Starts a scan for a session: of its range when it has one (the saved
+    /// plan's other settings are used, and its ranges are left as they were),
+    /// otherwise of the saved plan. Returns false when it could not start.
+    func startScheduledScan(_ request: MonitorScanRequest) -> Bool {
+        let saved = scans.plan
+        if let low = request.lowerHz, let high = request.upperHz, high > low {
+            var plan = saved
+            plan.ranges = [ScanRange(name: "Scheduled session", lowerHz: low, upperHz: high)]
+            plan.passes = 0
+            scans.plan = plan
+        }
+        startScan()
+        if scans.plan != saved { scans.plan = saved }
+        guard scanStatus.isRunning else { return false }
+        monitor.scheduledScanStart = scanStatus.started
+        return true
+    }
+
+    func stopScheduledScan(_ request: MonitorScanRequest) {
+        defer { monitor.scheduledScanStart = nil }
+        guard scanStatus.isRunning, let started = monitor.scheduledScanStart, scanStatus.started == started else { return }
+        stopScan(reason: "The scheduled session ended.")
     }
 
     func saveSessionSurvey(_ state: MonitorSessionState, now: Date) {

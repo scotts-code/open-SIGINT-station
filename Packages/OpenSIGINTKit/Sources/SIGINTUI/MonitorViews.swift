@@ -266,6 +266,7 @@ struct ScheduleEditor: View {
                 if schedule.action == .scan {
                     OptionalNumberField(title: "Scan from MHz", value: $schedule.scanLowerHz, scale: 1e6)
                     OptionalNumberField(title: "to MHz", value: $schedule.scanUpperHz, scale: 1e6)
+                    Text("Empty: the Scan window's plan").font(.caption2).foregroundStyle(.secondary)
                 } else {
                     OptionalNumberField(title: "Tune to MHz", value: $schedule.centerFrequencyHz, scale: 1e6)
                     Toggle("Tune back after", isOn: $schedule.returnAfter)
