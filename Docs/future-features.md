@@ -46,7 +46,7 @@ phase have to be known.
 |---------|--------------|-------|
 | Shared timestamps | Every receiver's samples tied to one clock, such as a GPS PPS (pulse per second) edge, to well under a microsecond | NTP is fine for log timestamps (milliseconds), but far too coarse for direction finding: 1 µs of timing error is already 300 m of path difference. |
 | Per-channel delay and phase table | The cable, filter and tuner delay and the phase offset of each channel, measured against a common reference signal, stored per frequency and redone when the hardware or tuning changes | The first time and phase calibration step to build. Its values feed the accuracy model so bearings carry an uncertainty. |
-| First test: RSPduo dual tuner | Both tuners of one RSPduo share a clock, so the two channels can be calibrated and compared without GPS | A cheap first check of the method before multi-receiver setups or a KrakenSDR. Phase stays coherent only within one run, so the table is remeasured each time the stream starts. |
+| First test: RSPduo dual tuner | Both tuners of one RSPduo share a clock, so the two channels can be calibrated and compared without GPS | A cheap first check of the method before multi-receiver setups or a KrakenSDR. The phase between the tuners may change after a restart or retune, so plan to remeasure the table each time the stream starts until tests show otherwise. |
 
 ## Open questions
 
