@@ -121,7 +121,7 @@ public struct ProfileStore: Sendable {
 
     // MARK: Files
 
-    private func createDirectory() throws {
+    func createDirectory() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
@@ -130,7 +130,7 @@ public struct ProfileStore: Sendable {
         return directory.appendingPathComponent(id + suffix)
     }
 
-    private func write<T: Encodable>(_ value: T, id: String, suffix: String) throws {
+    func write<T: Encodable>(_ value: T, id: String, suffix: String) throws {
         let url = try url(id: id, suffix: suffix)
         try createDirectory()
         try JSONEncoder.profiles.encode(value).write(to: url, options: .atomic)
@@ -138,7 +138,7 @@ public struct ProfileStore: Sendable {
 
     private struct Versioned: Decodable { var schemaVersion: Int }
 
-    private func read<T: Decodable>(_ type: T.Type, id: String, suffix: String, supported: Int) throws -> T {
+    func read<T: Decodable>(_ type: T.Type, id: String, suffix: String, supported: Int) throws -> T {
         let url = try url(id: id, suffix: suffix)
         guard FileManager.default.fileExists(atPath: url.path) else { throw StoreError.notFound(id) }
         let data = try Data(contentsOf: url)
@@ -149,13 +149,13 @@ public struct ProfileStore: Sendable {
         return try JSONDecoder.profiles.decode(type, from: data)
     }
 
-    private func delete(id: String, suffix: String) throws {
+    func delete(id: String, suffix: String) throws {
         let url = try url(id: id, suffix: suffix)
         guard FileManager.default.fileExists(atPath: url.path) else { throw StoreError.notFound(id) }
         try FileManager.default.removeItem(at: url)
     }
 
-    private func ids(suffix: String) throws -> [String] {
+    func ids(suffix: String) throws -> [String] {
         guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
         return try FileManager.default.contentsOfDirectory(atPath: directory.path)
             .filter { $0.hasSuffix(suffix) }
