@@ -75,6 +75,18 @@ public struct InspectorScene: Scene {
         #if os(macOS)
         .defaultSize(width: 980, height: 760)
         #endif
+
+        // Help > Mouse and Keyboard Controls, read from the bundled
+        // Docs/controls.md.
+        WindowGroup("Mouse and Keyboard Controls", id: ControlsHelpWindow.windowID) {
+            ControlsHelpWindow()
+                #if os(macOS)
+                .frame(minWidth: 640, minHeight: 400)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 1_000, height: 720)
+        #endif
     }
 }
 
