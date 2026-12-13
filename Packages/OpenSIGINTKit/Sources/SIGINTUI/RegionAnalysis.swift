@@ -151,6 +151,21 @@ public struct ExtractedRegion: Sendable {
         self.notes = notes
     }
 
+    /// A region from samples already cut to the channel (tests, and
+    /// signals that do not come from the IQ buffer).
+    init(region: WaterfallRegion, samples: [Float], sampleRate: Double, centerFrequency: Double, centerKnown: Bool,
+         bandwidth: Double, startTime: Double = 0) {
+        self.region = region
+        self.samples = samples
+        self.sampleRate = sampleRate
+        self.centerFrequency = centerFrequency
+        self.centerKnown = centerKnown
+        self.bandwidth = bandwidth
+        self.startTime = startTime
+        startIndex = 0
+        notes = []
+    }
+
     /// Writes the extracted signal as a SigMF recording.
     @discardableResult
     public func save(baseURL: URL, context: RecordingContext) throws -> SigMFRecording {
