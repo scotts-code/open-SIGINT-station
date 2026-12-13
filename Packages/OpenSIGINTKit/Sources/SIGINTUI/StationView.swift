@@ -305,6 +305,7 @@ private struct StationControls: View {
             Collapsible(controller: controller, section: .analysisBand) { AnalysisBandSection(controller: controller) }
             Collapsible(controller: controller, section: .history) { HistorySection(controller: controller) }
             Collapsible(controller: controller, section: .events) { EventsSection(controller: controller) }
+            Collapsible(controller: controller, section: .propagation) { PropagationSection(controller: controller) }
             if controller.receiver != nil {
                 Collapsible(controller: controller, section: .recording) { RecordingSection(controller: controller) }
             }
