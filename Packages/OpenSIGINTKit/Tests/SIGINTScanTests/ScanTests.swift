@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
+import SIGINTProfiles
 @testable import SIGINTScan
 import XCTest
 
@@ -399,7 +400,7 @@ final class ScanSurveyTests: XCTestCase {
 final class ScanNoiseTests: XCTestCase {
     func testEnvironmentsAndVerdicts() {
         // P.372 residential at 10 MHz: Fam = 72.5 - 27.7 = 44.8 dB, so -129.2 dBm/Hz.
-        XCTAssertEqual(ScanNoiseEnvironment.residential.densityDBmPerHz(atHz: 10e6), -129.18, accuracy: 0.01)
+        XCTAssertEqual(NoiseEnvironment.residential.densityDBmPerHz(atHz: 10e6), -129.18, accuracy: 0.01)
         XCTAssertEqual(ScanNoiseComparison(frequencyHz: 10e6, measuredDBmPerHz: -129, receiverNoiseFigureDB: nil).nearest, .residential)
         XCTAssertEqual(ScanNoiseComparison(frequencyHz: 10e6, measuredDBmPerHz: -100, receiverNoiseFigureDB: nil).verdict,
                        .aboveEnvironments)

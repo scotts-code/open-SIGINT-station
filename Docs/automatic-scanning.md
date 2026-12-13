@@ -6,8 +6,8 @@ occupancy. Like the rest of the station it measures and does not identify:
 it reports levels, centers, widths, how often things are there and how the
 noise compares with ITU-R P.372, never what a signal is.
 
-Open it from the **Scan** menu: **Start Scan** (⌥⌘S), **Pause Scan**
-(⌥⌘P), **Scan Plan and Results…**, quick **Scan Ranges** presets, and
+Open it from **Analysis ▸ Scan**: **Start Scan** (⌥⌘S), **Pause Scan**
+(⇧⌥⌘S), **Scan Plan and Results…**, quick **Scan Ranges** presets, and
 **Add Current Span to Scan Plan**. The plan is kept between launches.
 
 ## How a scan runs
@@ -135,9 +135,8 @@ against a receiver, a recording or a test: `ScanPlan` and `ScanStepPlanner`
 (steps), `ScanStepAccumulator` (one dwell: columns, candidates, precision,
 the end decision), `ScanScheduler` (settling, dwell, sweep order,
 revisits, passes, pause), `ScanSurvey` and `ScanSurveyGrid` (stitching, hits,
-band summaries, saved records) and `ScanNoiseEnvironment` /
-`ScanNoiseComparison` (the P.372 table; the signal-chain work adds the same
-table to SIGINTProfiles, and this copy can go once both are in).
-`StationController+Scan` drives the receiver and `ScanViews` is the menu and
-window. Tests: `Tests/SIGINTScanTests` (synthetic bands) and
+band summaries, saved records) and `ScanNoiseComparison` (a band floor
+against SIGINTProfiles' `NoiseEnvironment`, the P.372 table).
+`StationController+Scan` drives the receiver and `ScanViews` is the menu
+items and window. Tests: `Tests/SIGINTScanTests` (synthetic bands) and
 `Tests/SIGINTUITests/ScanControllerTests` (the simulated receiver).

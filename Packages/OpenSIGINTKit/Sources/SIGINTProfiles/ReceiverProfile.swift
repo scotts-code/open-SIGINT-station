@@ -59,7 +59,22 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
     /// Known internal spurs, measured once per receiver.
     public var spurs: [Spur]
     public var calibration: ReceiverCalibration?
+    /// Filters built into the receiver that the user switches, such as
+    /// broadcast notches. nil in profiles saved before they existed.
+    public var switchableFilters: [ReceiverFilter]?
+    /// The clock the receiver runs from. When set it replaces
+    /// `referenceAccuracyPPM` and `calibration`'s frequency offset.
+    public var frequencyReference: FrequencyReference?
     public var notes: String?
+    /// How the I/Q samples reach the host, and what driver that needs.
+    /// Absent in profiles written before these fields existed.
+    public var iqInterfaces: [IQInterface]?
+    /// Where the figures in this profile come from.
+    public var sources: [ProfileSource]?
+    /// Figures that are assumptions or estimates rather than published
+    /// specifications, one sentence each, naming the field. Measurement
+    /// reports should treat limits derived from these as provisional.
+    public var uncertainValues: [String]?
 
     public init(
         id: String, name: String, manufacturer: String? = nil, model: String? = nil, serialNumber: String? = nil,
@@ -68,7 +83,9 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         referenceAccuracyPPM: Double, supportsExternalReference: Bool = false, supportsPPS: Bool = false,
         timestampSource: TimestampSource = .hostClock, timestampJitterSeconds: Double = 0.005,
         gainControl: GainControl, coherentChannels: Int = 1, noiseFigureDB: [FrequencyPoint] = [],
-        spurs: [Spur] = [], calibration: ReceiverCalibration? = nil, notes: String? = nil
+        spurs: [Spur] = [], calibration: ReceiverCalibration? = nil, switchableFilters: [ReceiverFilter]? = nil,
+        frequencyReference: FrequencyReference? = nil, notes: String? = nil,
+        iqInterfaces: [IQInterface]? = nil, sources: [ProfileSource]? = nil, uncertainValues: [String]? = nil
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.id = id
@@ -93,7 +110,12 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         self.noiseFigureDB = noiseFigureDB
         self.spurs = spurs
         self.calibration = calibration
+        self.switchableFilters = switchableFilters
+        self.frequencyReference = frequencyReference
         self.notes = notes
+        self.iqInterfaces = iqInterfaces
+        self.sources = sources
+        self.uncertainValues = uncertainValues
     }
 
     // MARK: Derived limits
@@ -144,14 +166,30 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
     /// is bound / sqrt(3) (JCGM 100:2008, the GUM, 4.3.7). After a
     /// calibration the measured offset is corrected and its residual, a
     /// standard uncertainty, is used instead.
+    ///
+    /// A `frequencyReference` that says more than the internal rating (an
+    /// external or disciplined clock, or a ppm correction) takes precedence:
+    /// its rating, lock state and correction decide
+    /// (`FrequencyReference.standardUncertaintyPPM`).
     public var referenceStandardUncertaintyPPM: Double {
+        if let reference = decisiveReference { return reference.standardUncertaintyPPM() }
         if let calibration { return calibration.residualPPM }
+        if let frequencyReference { return frequencyReference.standardUncertaintyPPM() }
         return referenceAccuracyPPM / 3.0.squareRoot()
     }
 
     /// Known frequency offset to correct, in ppm (0 if uncalibrated).
     public var referenceOffsetPPM: Double {
-        calibration?.frequencyOffsetPPM ?? 0
+        if let reference = decisiveReference { return reference.offsetPPM }
+        return calibration?.frequencyOffsetPPM ?? 0
+    }
+
+    /// The frequency reference when it overrides the older `calibration`
+    /// fields: anything but a plain, uncorrected internal oscillator.
+    public var decisiveReference: FrequencyReference? {
+        guard let frequencyReference else { return nil }
+        if frequencyReference.source == .internalOscillator, frequencyReference.correction == nil { return nil }
+        return frequencyReference
     }
 }
 

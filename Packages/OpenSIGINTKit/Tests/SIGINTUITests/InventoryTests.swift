@@ -69,6 +69,56 @@ final class InventoryTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(counts.last?.active ?? 0, 1)
     }
 
+    func testSlotsAndRenamedUsersAreRememberedAcrossLaunches() async throws {
+        func standard(_ controller: StationController) -> TrackedCarrier? {
+            controller.carriers.first { abs($0.centerFrequency - 10e6) < 5e3 }
+        }
+        let first = makeController()
+        first.scanReceivers()
+        first.open(try XCTUnwrap(first.catalog.first?.devices.first))
+        try await wait { standard(first) != nil }
+        let carrier = try XCTUnwrap(standard(first))
+        XCTAssertEqual(carrier.status, .new)
+        try await wait { first.carrierInfo[carrier.id]?.user != nil }
+        let user = try XCTUnwrap(first.slotUsers[carrier.slotID]?.first)
+        first.renameUser(slot: carrier.slotID, user: user.id, to: "Standard")
+        first.close()
+        first.saveSession()
+        XCTAssertNotNil(first.carrierMemory.load(key: try XCTUnwrap(first.carrierMemoryKey)))
+
+        // Next launch: the same slot, Returning, and the name kept.
+        let second = makeController()
+        second.scanReceivers()
+        second.open(try XCTUnwrap(second.catalog.first?.devices.first))
+        defer { second.close() }
+        try await wait { standard(second) != nil }
+        let again = try XCTUnwrap(standard(second))
+        XCTAssertEqual(again.slotID, carrier.slotID)
+        XCTAssertEqual(again.status, .returning)
+        try await wait { second.carrierInfo[again.id]?.user != nil }
+        XCTAssertEqual(second.carrierInfo[again.id]?.user, "Standard")
+
+        // Forget All starts the receiver's memory over (the carrier on now keeps its slot).
+        second.forgetCarrierMemory()
+        XCTAssertEqual(second.rememberedSlotCount, second.carriers.count)
+    }
+
+    func testCarrierMemoryRoundTripsAndDropsUsersOfMissingSlots() throws {
+        let store = CarrierMemoryStore(directory: directory)
+        let slot = CarrierSlot(id: 3, centerFrequency: 7.04e6, bandwidth: 500, firstSeen: 1_000, lastSeen: 2_000,
+                               starts: [1_000, 1_600], appearances: 2)
+        let print = CarrierFingerprint(modulation: .fsk, order: 2)
+        let user = CarrierUser(id: 1, name: "Beacon", fingerprint: print, transmissions: 2, firstSeen: 1_000, lastSeen: 2_000)
+        let memory = CarrierMemory(savedAt: 2_100, nextSlotID: 9, slots: [slot], users: [3: [user], 4: [user]])
+        XCTAssertEqual(memory.users.map(\.slot), [3])
+        try store.save(memory, key: "sdrplay/rsp duo")
+        XCTAssertEqual(store.url(for: "sdrplay/rsp duo")?.lastPathComponent, "sdrplay_rsp_duo.json")
+        let loaded = try XCTUnwrap(store.load(key: "sdrplay/rsp duo"))
+        XCTAssertEqual(loaded, memory)
+        XCTAssertEqual(loaded.usersBySlot(keeping: [3])[3]?.first?.name, "Beacon")
+        XCTAssertNil(store.load(key: "other"))
+    }
+
     func testInventorySettingsAreSaved() async throws {
         var settings = HistorySettings()
         settings.carrierSettings.forgetAfterSeconds = 86_400

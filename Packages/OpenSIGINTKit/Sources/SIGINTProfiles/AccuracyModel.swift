@@ -19,6 +19,10 @@ public struct AccuracyModel: Sendable {
     public let receiver: ReceiverProfile
     public let settings: ReceiverSettings
     public let antenna: AntennaProfile?
+    /// What sits between the antenna and the receiver, if described.
+    public let chain: SignalChain?
+    /// The level calibration that applies to these settings, if any.
+    public let levelCalibration: LevelCalibration?
 
     /// Minimum samples across a pulse for a width measurement; from the
     /// requirements' pulse-level table ("needs at least about 4 samples").
@@ -28,11 +32,17 @@ public struct AccuracyModel: Sendable {
     /// Minimum scans observed for a scan-period measurement.
     public static let minimumScans = 3
 
-    public init(receiver: ReceiverProfile, settings: ReceiverSettings, antenna: AntennaProfile? = nil) {
+    public init(receiver: ReceiverProfile, settings: ReceiverSettings, antenna: AntennaProfile? = nil,
+                chain: SignalChain? = nil, levelCalibration: LevelCalibration? = nil) {
         self.receiver = receiver
         self.settings = settings
         self.antenna = antenna
+        self.chain = chain
+        self.levelCalibration = levelCalibration
     }
+
+    /// The path from the antenna terminals to the samples.
+    public var chainAnalysis: ChainAnalysis { ChainAnalysis(chain: chain, receiver: receiver, settings: settings) }
 
     // MARK: Derived quantities
 
@@ -72,7 +82,8 @@ public struct AccuracyModel: Sendable {
     public func frequency(atHz frequency: Double? = nil, snrDB: Double? = nil, samples: Int? = nil) -> MeasurementAssessment {
         let f = frequency ?? settings.centerFrequencyHz
         guard receiver.covers(f) else { return .notMeasurable(.outsideTuningRange(frequencyHz: f)) }
-        var contributions = [Uncertainty.Contribution(name: "reference oscillator", standard: receiver.referenceStandardUncertaintyPPM * 1e-6 * abs(f))]
+        let referenceName = receiver.decisiveReference.map { "reference (\($0.label))" } ?? "reference oscillator"
+        var contributions = [Uncertainty.Contribution(name: referenceName, standard: receiver.referenceStandardUncertaintyPPM * 1e-6 * abs(f))]
         let quantization = binWidth / 12.0.squareRoot()
         if let snrDB, let samples, samples > 1 {
             let n = Double(samples)
@@ -235,17 +246,64 @@ public struct AccuracyModel: Sendable {
     /// Absolute amplitude (dBm, or field strength with an antenna factor):
     /// needs a receiver amplitude calibration and a calibrated antenna
     /// (AN-04). Adds the calibration's uncertainty to the relative one.
+    /// A `levelCalibration` counts as the receiver calibration.
     public func absoluteAmplitude(snrDB: Double, samples: Int) -> MeasurementAssessment {
-        guard let calibration = receiver.calibration, !calibration.fullScaleDBm.isEmpty, antenna?.isCalibrated == true else {
+        let legacy = receiver.calibration.flatMap { $0.fullScaleDBm.isEmpty ? nil : ($0.amplitudeUncertaintyDB ?? 1) }
+        guard let calibrationU = levelCalibration?.uncertaintyDB ?? legacy, antenna?.isCalibrated == true else {
             return .notMeasurable(.notCalibrated(parameter: "Absolute amplitude"))
         }
         guard case .measurable(var relative) = amplitude(snrDB: snrDB, samples: samples) else {
             return amplitude(snrDB: snrDB, samples: samples)
         }
         relative = Uncertainty(unit: .decibels, contributions: relative.contributions + [
-            .init(name: "amplitude calibration", standard: calibration.amplitudeUncertaintyDB ?? 1),
+            .init(name: "amplitude calibration", standard: calibrationU),
         ])
         return .measurable(relative)
+    }
+
+    /// Power at the antenna terminals (dBm), from a level calibration and,
+    /// when the calibration is at the receiver input, the signal chain.
+    ///
+    /// Contributions, independent and added in quadrature: the reading
+    /// noise (as `amplitude`), the calibration (its tier's uncertainty) and
+    /// the chain correction (each stage's data tier; a frequency in a
+    /// stopband is very uncertain because datasheets give a minimum
+    /// rejection there).
+    public func antennaLevel(snrDB: Double, samples: Int, atHz frequency: Double? = nil) -> MeasurementAssessment {
+        let f = frequency ?? settings.centerFrequencyHz
+        guard let levelCalibration else { return .notMeasurable(.notCalibrated(parameter: "Level at the antenna")) }
+        let relative = amplitude(snrDB: snrDB, samples: samples)
+        guard case .measurable(let reading) = relative else { return relative }
+        var contributions = reading.contributions
+        contributions.append(.init(name: "level calibration (\(levelCalibration.tier.label.lowercased()))",
+                                   standard: levelCalibration.uncertaintyDB))
+        if levelCalibration.referencePlane == .receiverInput {
+            let path = chainAnalysis
+            if !path.components.isEmpty {
+                let tier = chain?.tier(atHz: f)?.label.lowercased() ?? "receiver filters"
+                contributions.append(.init(name: "chain correction (\(tier))", standard: path.levelUncertaintyDB(atHz: f)))
+            }
+        }
+        return .measurable(Uncertainty(unit: .decibels, contributions: contributions))
+    }
+
+    /// dBm at the antenna terminals for a reading in dBFS, nil without a
+    /// level calibration that covers the frequency.
+    public func antennaDBm(fromDBFS reading: Double, atHz frequency: Double) -> Double? {
+        guard let levelCalibration, let atPlane = levelCalibration.dBm(fromDBFS: reading, atHz: frequency) else { return nil }
+        guard levelCalibration.referencePlane == .receiverInput else { return atPlane }
+        return atPlane + chainAnalysis.levelCorrectionDB(atHz: frequency)
+    }
+
+    // MARK: Frequency separation
+
+    /// The smallest difference in carrier frequency that can be called real
+    /// when comparing carriers measured at different times or on different
+    /// receivers (k = 2), from the frequency reference alone. It bounds how
+    /// finely transmitters can be told apart by frequency offset.
+    public func minimumFrequencySeparationHz(atHz frequency: Double? = nil) -> Double {
+        let f = frequency ?? settings.centerFrequencyHz
+        return 2 * 2.0.squareRoot() * receiver.referenceStandardUncertaintyPPM * 1e-6 * abs(f)
     }
 
     // MARK: Scan

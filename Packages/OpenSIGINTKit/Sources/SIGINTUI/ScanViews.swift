@@ -10,7 +10,7 @@ import SwiftUI
 
 // MARK: Menu
 
-/// The Scan menu's items.
+/// The Scan menu's items (a submenu of the Analysis menu).
 public struct ScanMenuItems: View {
     let controller: StationController
     @Environment(\.openWindow) private var openWindow
@@ -23,7 +23,7 @@ public struct ScanMenuItems: View {
             .keyboardShortcut("s", modifiers: [.command, .option])
             .disabled(!status.isRunning && controller.scanUnavailableReason != nil)
         Button(status.isPaused ? "Resume Scan" : "Pause Scan") { controller.toggleScanPause() }
-            .keyboardShortcut("p", modifiers: [.command, .option])
+            .keyboardShortcut("s", modifiers: [.command, .option, .shift])
             .disabled(!status.isRunning)
         Divider()
         Button("Scan Plan and Results…") { openWindow(id: ScanWindow.windowID) }
@@ -35,19 +35,6 @@ public struct ScanMenuItems: View {
         .disabled(status.isRunning)
         Button("Add Current Span to Scan Plan") { controller.addCurrentSpanToScanPlan() }
             .disabled(controller.displayedSettings == nil)
-    }
-}
-
-/// Adds the Scan menu to the menu bar.
-public struct ScanCommands: Commands {
-    let controller: StationController
-
-    public init(controller: StationController) { self.controller = controller }
-
-    public var body: some Commands {
-        CommandMenu("Scan") {
-            ScanMenuItems(controller: controller)
-        }
     }
 }
 
@@ -122,7 +109,7 @@ private struct ScanStatusBar: View {
                 .help(controller.scanUnavailableReason ?? "Start or stop the scan (⌥⌘S).")
             Button(status.isPaused ? "Resume" : "Pause") { controller.toggleScanPause() }
                 .disabled(!status.isRunning)
-                .help("Pausing holds the receiver on the current step; everything else keeps working (⌥⌘P).")
+                .help("Pausing holds the receiver on the current step; everything else keeps working (⇧⌥⌘S).")
             VStack(alignment: .leading, spacing: 2) {
                 Text(headline(status)).font(.headline).monospacedDigit()
                 Text(detail(status)).font(.caption).foregroundStyle(.secondary).monospacedDigit()

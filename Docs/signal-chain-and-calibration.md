@@ -1,0 +1,161 @@
+# Signal chain and calibration
+
+What sits between the antenna and the samples changes every level the app
+shows and limits every frequency it measures. This page explains how the
+station describes that path, how it is calibrated, and how the results feed
+the accuracy numbers. The code is in `Packages/OpenSIGINTKit/Sources/SIGINTProfiles`.
+
+## The signal chain
+
+A **signal chain** (`SignalChain`) belongs to one receiver input. It runs
+from the antenna, through filters, preamps, attenuators, cables and
+splitters in order, to the receiver. The receiver's own switchable filters
+(such as the RSPduo's broadcast notches) are added at the end from the
+receiver settings, so a notch you switch on in the Source menu is part of
+the chain without editing it.
+
+Each part is a **component** (`ChainComponent`) copied from your component
+library. A stage can be bypassed without removing it, which is handy for a
+filter you switch in and out.
+
+From the chain the app works out:
+
+| Result | How |
+|--------|-----|
+| Level at the antenna terminals | Reading at the receiver minus the chain's gain (`levelCorrectionDB`) |
+| Uncertainty of that correction | Each stage's uncertainty, added in quadrature |
+| System noise figure | Friis cascade of the stages, with the receiver's datasheet noise figure last |
+| Stopbands to shade | Regions where some part cuts the signal by 10 dB or more (`ChainAnalysis.stopbands`) |
+
+### Component data comes in tiers
+
+1. **Datasheet:** a passband gain or loss, a noise figure, passbands, and
+   stopbands with their minimum rejection. Rough, but enough to start. A
+   level correction with datasheet figures is taken as good to about 1 dB.
+   Inside a stopband it is taken as 6 dB, because datasheets give only a
+   minimum ("more than 30 dB").
+2. **Measured:** a response table from a Touchstone `.s2p` file (a vector
+   network analyzer or NanoVNA sweep) or a CSV of frequency, gain and,
+   optionally, noise figure. Inside the table's span it replaces the
+   datasheet figures, and the correction is taken as good to 0.3 dB.
+
+Touchstone files are read as described in the IBIS
+Touchstone specification (IBIS Open Forum, [ibis.org](https://ibis.org)):
+versions 1.x and the common part of 2.0, S-parameters in MA, DB or RI, any
+frequency unit, wrapped lines, and the 2.0 `[Two-Port Data Order]` keyword.
+Only the file name is kept with the data, never its folder.
+
+The library starts with templates (an MW broadcast reject filter, an FM
+band-stop, an HF preamp, a 10 dB pad, a 2-way splitter and LMR-400 coax).
+Templates use round, typical figures and say so: replace them with your own
+part's datasheet or a sweep.
+
+### RSPduo notch filters
+
+From the [RSPduo datasheet v0.5](https://www.sdrplay.com/docs/RSPduoDatasheetV0.5.pdf):
+
+| Filter | Port | Rejection |
+|--------|------|-----------|
+| FM notch | 50-ohm ports | >30 dB 77–115 MHz, >50 dB 85–107 MHz, >3 dB 144–148 MHz |
+| MW notch | 50-ohm ports | >15 dB 400–1650 kHz, >30 dB 500–1530 kHz, >40 dB 540–1490 kHz |
+| DAB notch | 50-ohm ports | >20 dB 155–235 MHz, >30 dB 160–230 MHz |
+| MW notch | Hi-Z port | >15 dB 490–1640 kHz, >30 dB 560–1470 kHz |
+
+The SDRplay API has one RF notch control for the 50-ohm ports that switches
+the MW and FM notches together, a DAB notch control, and an AM notch control
+for the Hi-Z port. They map to the driver options `sdrplay.rfNotch`,
+`sdrplay.dabNotch` and `sdrplay.amNotch`.
+
+## Frequency reference
+
+Each receiver profile has a **frequency reference** (`FrequencyReference`):
+
+- **Internal oscillator**, with its rated accuracy (the RSPduo's TCXO is
+  0.5 ppm).
+- **External reference**, such as a GPS-disciplined oscillator, with its
+  free-running, locked and holdover ratings and its GPS lock status. The
+  RSPduo's clock input takes **24 MHz** (MCX, sine or square, 1 to 3.3 V
+  peak to peak), not 10 MHz, so a 10 MHz GPSDO needs a 24 MHz output or a
+  synthesizer in between. It is switched in only if present at power-up.
+- **Shared** with another receiver profile, for two receivers on one clock.
+
+A rated bound is treated as the half-width of a uniform distribution, so the
+standard uncertainty is the bound divided by √3 (GUM, JCGM 100:2008, 4.3.7).
+
+### ppm correction against a known signal
+
+Tune a standard-frequency station (WWV, WWVH or CHU), measure its carrier
+with no correction applied, and the difference is the receiver's error:
+
+    offset (ppm) = (measured − known) / known × 10⁶
+
+The correction's uncertainty combines the frequency estimator's uncertainty
+with a path term for ionospheric Doppler (0.3 Hz as a planning figure for
+sky-wave HF; measure at midday and average over minutes to keep it small).
+If the reference has a rated drift, the uncertainty grows with the age of
+the correction, and it never becomes worse than the rating. While a GPSDO
+reports lock, its locked rating applies and any manual correction is ignored.
+
+### What the reference limits
+
+The reference uncertainty, in ppm times the frequency, is a contribution to
+every frequency and rate measurement in `AccuracyModel`. It also sets
+`minimumFrequencySeparationHz`: the smallest difference in carrier frequency
+that can be called real when comparing carriers across captures, days or
+receivers (k = 2, two readings, so 2√2 u f). At 10 MHz the RSPduo's TCXO
+gives about 8 Hz; a locked GPSDO brings it to well under a millihertz. This
+is the limit on telling transmitters apart by frequency offset in the carrier
+inventory. Carriers in the same capture share the error, so it cancels there.
+
+## Level calibration tiers
+
+A level calibration (`LevelCalibration`) gives the power, in dBm, that reads
+0 dBFS, against frequency. It holds only for its **conditions**: the
+receiver, the chain, the input, the mode, the fixed gain and the driver
+options (LNA state, notches, bias-T). Change any of them and it no longer
+applies. The store keeps one of each tier per set of conditions and uses the
+best one.
+
+| Tier | How | Standard uncertainty |
+|------|-----|----------------------|
+| Datasheet | Terminate the input in 50 ohms and read the noise floor. Full scale = −174 dBm/Hz + datasheet NF − floor (dBFS/Hz). | 3 dB (datasheet NFs are typical, not tested) |
+| Signal generator | Feed known levels at several frequencies. Full scale = generator level − cable loss − reading. | Generator accuracy, cable loss and reading noise in quadrature, plus the scatter of repeated points |
+| Noise source | Y-factor with a calibrated noise source: Y = N_on / N_off, NF = ENR − 10 log₁₀(Y − 1), then full scale from the "off" floor (Keysight application note 57-1) | ENR uncertainty and the readings, amplified by Y / (Y − 1) |
+
+A calibration made at the receiver input still needs the chain correction to
+give levels at the antenna terminals. One made through the whole chain is
+marked as referred to the antenna terminals and is used as is.
+
+`AccuracyModel.antennaLevel` combines the reading noise, the calibration and
+the chain correction into the uncertainty of a level at the antenna.
+
+### ITU-R P.372 sanity check
+
+On a real antenna, a calibrated noise floor should land among the median
+external noise levels of [ITU-R P.372](https://www.itu.int/rec/R-REC-P.372)
+(Table 1: Fam = c − d log₁₀ f, f in MHz, 0.3 to 250 MHz; city 76.8/27.7,
+residential 72.5/27.7, rural 67.2/27.7, quiet rural 53.6/28.6, galactic
+52.0/23.0). The check (`RadioNoiseCheck`) reports:
+
+- **Plausible:** among the environments.
+- **Receiver-limited:** the receiver's own noise is above the quietest band
+  noise, so the floor shows the receiver. Common above about 30 MHz.
+- **Too low:** more than 6 dB below quiet rural. Suspect the calibration, a
+  loss missing from the chain, or an inefficient antenna.
+- **Too high:** more than 10 dB above city. Local interference or a
+  calibration error.
+
+It is a sanity check, not a calibration: P.372 gives medians, and real sites
+vary by several dB.
+
+## What goes into recordings
+
+Recordings carry, in the SigMF `global` object (extension namespace `oss`):
+
+    oss:signal_chain         the chain, with every component's data
+    oss:frequency_reference  the reference, its lock state and any ppm correction
+    oss:level_calibration    the level calibration in use, if any
+
+`core:hw` also names the chain's parts and any receiver filters that were on.
+Component serial numbers are removed, like receiver serial numbers, unless
+you choose to keep them.
