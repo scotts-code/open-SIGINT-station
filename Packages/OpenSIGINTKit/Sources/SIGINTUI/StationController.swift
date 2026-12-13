@@ -397,6 +397,9 @@ public final class StationController {
     /// (Application Support, never the repository).
     @ObservationIgnored public let modulationReferences: ModulationReferenceStore
     @ObservationIgnored public let backgroundSurveys: BackgroundSurveyStore
+    /// Space weather and ionosonde context for the timeline (off until the
+    /// user turns it on).
+    @ObservationIgnored public let propagation: PropagationController
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -440,6 +443,7 @@ public final class StationController {
                                                                                                                 isDirectory: true))
         backgroundSurveys = BackgroundSurveyStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
+        propagation = PropagationController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
@@ -449,6 +453,7 @@ public final class StationController {
         refreshAntennas()
         restoreSession()
         log("Session started: open-SIGINT-station " + AppVersion.current.text)
+        propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the

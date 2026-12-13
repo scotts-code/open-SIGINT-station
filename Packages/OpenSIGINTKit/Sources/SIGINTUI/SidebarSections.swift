@@ -7,7 +7,7 @@ import SIGINTCore
 /// The sidebar's sections. Each can fold down to one header line that
 /// still shows its key values (`StationController.summary(for:)`).
 public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
-    case source, receiver, audio, antenna, display, analysisBand, history, events, recording
+    case source, receiver, audio, antenna, display, analysisBand, history, events, propagation, recording
 
     public var title: String {
         switch self {
@@ -19,6 +19,7 @@ public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
         case .analysisBand: return "Analysis band"
         case .history: return "History"
         case .events: return "Events"
+        case .propagation: return "Propagation"
         case .recording: return "Recording"
         }
     }
@@ -62,9 +63,22 @@ extension StationController {
             return historySettings.depth.name + (historyAnchor == nil ? " · live" : " · scrolled back")
         case .events:
             return "\(shownEvents.count)"
+        case .propagation:
+            return propagationSummary
         case .recording:
             return isRecording ? String(format: "Recording %.0f s", recordingSeconds) : nil
         }
+    }
+
+    /// "Kp 2.33 · C1.4 · MUF 21.3 MHz", or "Off".
+    var propagationSummary: String {
+        guard propagation.settings.enabled else { return "Off" }
+        let c = propagation.conditions(at: Date())
+        var parts: [String] = []
+        if let kp = c.kp { parts.append(String(format: "Kp %.2f", kp.kp)) }
+        if let name = c.xray?.flareClass { parts.append(name) }
+        if let muf = c.ionosonde?.mufD { parts.append(String(format: "MUF %.1f MHz", muf)) }
+        return parts.isEmpty ? "No data yet" : parts.joined(separator: " · ")
     }
 
     public func isCollapsed(_ section: SidebarSection) -> Bool { collapsedSections.contains(section) }
