@@ -66,15 +66,15 @@ planned, not yet scheduled.
 | Feature | Status | Notes |
 |---------|--------|-------|
 | HackRF One, tinySA Ultra+ and LBE-1421 profiles | In progress | 8 bits, 2 to 20 MS/s, the crystal's ppm as a cautious bound until measured, a 10 MHz external reference from the LBE-1421. The tinySA gets a spectrum-only profile. |
-| Input-limit warning | Planned | The HackRF One's maximum input is -5 dBm. Warn when levels near it, and tell the user to add an attenuator or limiter near strong radars. |
-| Clipping detector | Built | Part of radar step 1 ([radar analysis](radar-analysis.md#clipping)). It works on any receiver's raw samples, not only the HackRF's. |
+| Input-limit warning | Partly built | The HackRF controls always show the -5 dBm limit (orange with the RF amp on). Still planned: warn when measured levels near it, and tell the user to add an attenuator or limiter near strong radars. |
+| Clipping detector | Built | The HackRF driver reports Overload when more than 0.1% of samples sit at full scale. Radar step 1 marks each clipped pulse ([radar analysis](radar-analysis.md#clipping)), on any receiver's raw samples. |
 | ADC model in the renderer | Planned | `SynthRenderer` option for 8-bit quantization with clipping at full scale, a DC spike, and a clock error in ppm, so 8-bit effects can be tested against truth. Fits best alongside radar step 2. |
 | `sband` and `cband` scenes | Planned | At 20 MS/s: ATC-type radar (1 µs pulses, block-staggered PRF, two diversity carriers, 4.8 s scan), NEXRAD-type radar, a marine radar below the pulse-width bound, a clipped main beam, TDWR-type radar, and an FMCW altimeter wider than the capture. Needs synchronous pulses on two carriers, scan level steps by elevation, and a sweep wider than the band. |
 | Allocations from 2.7 to 5.925 GHz | Planned | `allocations-us.json` stops at 1.7 GHz today. |
 | Microwave signatures | Planned | A `signatures-microwave.json` with ATC surveillance, WSR-88D, TDWR, S-band marine and radio altimeter entries, each with PW, PRF and scan ranges and a cited source. |
 | Sweep wider than the capture | Planned | The sweep analyzer reports rate and repetition, and only bounds start and stop. |
 | Spectrum-only source type | Planned | For the tinySA: swept spectrum and a zero-span power trace for scan periods. It can't measure radar pulse widths. |
-| HackRF One driver | Planned | Not radar work. Watch for dropped samples at 20 MS/s on USB 2.0, and tune off the DC spike. Receive only: the app never transmits. |
+| HackRF One driver | Built, needs a live test | `SIGINTHackRF`, receive only. Watch for dropped samples at 20 MS/s on USB 2.0, and tune off the DC spike. See [the driver notes](sdr-and-analyzer-profiles.md#hackrf-one-driver). |
 
 ## Signal inspection and bits
 
@@ -131,7 +131,7 @@ already. None of them has a driver yet.
 | Sound card I/Q source | Not built | Core Audio stereo capture with I/Q balance correction, plus serial CAT for the center frequency. Covers the Elecraft KX3 RX I/Q jack (with its roll-off correction) and K3/K3S IF output boards such as the LP-PAN. |
 | FlexRadio DAX IQ | Not built | SmartSDR discovery, the TCP command API (port 4992), a VITA-49 parser for UDP port 4991, and DAX IQ channels tied to a panadapter. One driver covers the FLEX-6000, FLEX-8000 and Aurora radios. |
 | Elecraft K4 Ethernet I/Q | Waiting for documentation | Elecraft's programmer's reference still marks raw I/Q as pending. The protocol is available on request. |
-| HackRF One receive driver | Not built | libhackrf (BSD-3-Clause) for receive streaming, tuning, gains, the baseband filter and CLKIN status. Receive only: never start transmit. See [HackRF, tinySA and LBE-1421](sdr-and-analyzer-profiles.md). |
+| HackRF One receive driver | Built, needs a live test | `SIGINTHackRF`: libhackrf loaded at run time, receive only. See [HackRF, tinySA and LBE-1421](sdr-and-analyzer-profiles.md#hackrf-one-driver). |
 | Power-sweep source (tinySA, hackrf_sweep) | Not built | A source type that delivers sweeps instead of I/Q, shown as a spectrum and waterfall with `SweepAccuracy` limits. tinySA: USB serial `scanraw`. HackRF: firmware sweep mode. |
 | tinySA zero-span pulse timing | Not built | Power against time at one frequency (50 µs bursts at 850 kHz RBW) for coarse pulse width and PRI on strong radars. |
 | Radio front end plus SDR on its IF or RX OUT | Not built | A profile that combines a transceiver's reference error with the SDR that digitizes its IF output or RX OUT tap (K3/K3S, FTDX5000, Kenwood RX OUT). Until then, use the SDR's own profile. |
