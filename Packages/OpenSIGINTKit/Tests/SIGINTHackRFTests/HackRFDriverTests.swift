@@ -86,7 +86,8 @@ final class HackRFConfigurationTests: XCTestCase {
         var output = [Float](repeating: 9, count: input.count)
         let clipped = oss_hackrf_convert(input, Int32(input.count), &output)
         XCTAssertEqual(clipped, 2)
-        XCTAssertEqual(output, [-1, 127.0 / 128, 0, 0.5, -0.5, 1.0 / 128])
+        let expected: [Float] = [-1, Float(127) / 128, 0, 0.5, -0.5, Float(1) / 128]
+        XCTAssertEqual(output, expected)
     }
 
     func testShimHasNoTransmitPath() throws {
