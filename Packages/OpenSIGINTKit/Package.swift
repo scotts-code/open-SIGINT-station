@@ -80,7 +80,7 @@ let package = Package(
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio",
-                                           "SIGINTPropagation", "SIGINTScan"]),
+                                           "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -143,7 +143,7 @@ let package = Package(
         .testTarget(name: "SIGINTSynthesisTests", dependencies: ["SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTLoRaTests", dependencies: ["SIGINTLoRa", "SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTMeshTests", dependencies: ["SIGINTMesh", "SIGINTLoRa", "SIGINTSynthesis"], swiftSettings: strictConcurrency),
-        .testTarget(name: "SIGINTFlipperTests", dependencies: ["SIGINTFlipper"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTFlipperTests", dependencies: ["SIGINTFlipper", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTMeasureTests", dependencies: ["SIGINTMeasure"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTIdentifyTests",
                     dependencies: ["SIGINTIdentify", "SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis"],
