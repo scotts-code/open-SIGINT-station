@@ -80,7 +80,8 @@ let package = Package(
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio",
-                                           "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper"]),
+                                           "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper", "SIGINTFrames",
+                                           "SIGINTDecode"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -136,7 +137,7 @@ let package = Package(
         // it does not export; allowing that at link time lets the
         // controller tests run on Linux too.
         .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
-                                                   "SIGINTPropagation"],
+                                                   "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTSynthesis", "SIGINTDetect"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),

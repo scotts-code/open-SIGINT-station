@@ -1,0 +1,444 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(SwiftUI)
+import SIGINTCore
+import SIGINTFrames
+import SIGINTMeasure
+import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
+
+// MARK: Traces
+
+/// The Traces tab: amplitude, instantaneous frequency and phase over the
+/// region, symbol cursors dragged across them, and a constellation.
+struct TracesPanel: View {
+    @Bindable var inspector: InspectorController
+    @State private var plotWidth: CGFloat = 600
+
+    var body: some View {
+        if let analysis = inspector.frameAnalysis, let extract = inspector.extract {
+            content(analysis: analysis, duration: extract.duration)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Traces show the region's amplitude, frequency and phase over time, measured from the raw signal. Nothing is decoded.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Button("Show Traces") { Task { await inspector.analyzeFrames() } }
+                    .disabled(inspector.isWorking)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(analysis: FrameAnalysis, duration: Double) -> some View {
+        let traces = analysis.traces
+        Text("Drag across a trace to place the symbol cursors; set the number of cells to the symbols they cover.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        Text("Amplitude").font(.headline)
+        TracePlot(values: traces.amplitude, duration: duration, cursors: $inspector.cursors, width: $plotWidth)
+            .frame(height: 90)
+        Text("Frequency").font(.headline)
+        TracePlot(values: traces.frequency, duration: duration, cursors: $inspector.cursors, width: $plotWidth)
+            .frame(height: 90)
+        Text("Phase").font(.headline)
+        TracePlot(values: traces.phase, duration: duration, cursors: $inspector.cursors, width: $plotWidth)
+            .frame(height: 90)
+        CursorReadout(inspector: inspector, analysis: analysis, secondsPerPixel: duration / Double(max(plotWidth, 1)))
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Constellation").font(.headline)
+                ConstellationPlot(points: inspector.constellation)
+                    .frame(width: 220, height: 220)
+            }
+            EvidenceView(analysis: analysis)
+        }
+    }
+}
+
+/// One trace, drawn as a min/max band per pixel, with the cursors on top.
+private struct TracePlot: View {
+    let values: [Float]
+    let duration: Double
+    @Binding var cursors: SymbolCursors?
+    @Binding var width: CGFloat
+    @State private var dragFrom: Double?
+
+    var body: some View {
+        GeometryReader { geometry in
+            Canvas { context, size in
+                draw(context, size: size)
+            }
+            .background(Color.black.opacity(0.85))
+            .contentShape(Rectangle())
+            .gesture(drag(width: geometry.size.width))
+            .onAppear { width = geometry.size.width }
+            .onChange(of: geometry.size.width) { _, newWidth in width = newWidth }
+        }
+    }
+
+    private func time(at x: CGFloat, width: CGFloat) -> Double {
+        let fraction = Double(min(max(x / max(width, 1), 0), 1))
+        return fraction * duration
+    }
+
+    private func drag(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 3)
+            .onChanged { value in
+                let start = dragFrom ?? time(at: value.startLocation.x, width: width)
+                dragFrom = start
+                let cells = cursors?.cells ?? 8
+                cursors = SymbolCursors(start: start, end: time(at: value.location.x, width: width), cells: cells)
+            }
+            .onEnded { _ in dragFrom = nil }
+    }
+
+    private func draw(_ context: GraphicsContext, size: CGSize) {
+        let points = max(Int(size.width), 1)
+        guard values.count > 1 else { return }
+        let band = SignalTraces.envelope(values, points: points)
+        var low: Float = .infinity
+        var high: Float = -.infinity
+        for v in band.minimum where v.isFinite { low = min(low, v) }
+        for v in band.maximum where v.isFinite { high = max(high, v) }
+        guard low.isFinite, high.isFinite else { return }
+        let range = max(high - low, 1e-9)
+        var path = Path()
+        let columns = min(band.minimum.count, band.maximum.count)
+        for column in 0 ..< columns {
+            let x = CGFloat(column) * size.width / CGFloat(max(columns, 1))
+            let y0 = size.height * CGFloat(1 - (band.maximum[column] - low) / range)
+            let y1 = size.height * CGFloat(1 - (band.minimum[column] - low) / range)
+            path.move(to: CGPoint(x: x, y: y0))
+            path.addLine(to: CGPoint(x: x, y: max(y1, y0 + 0.5)))
+        }
+        context.stroke(path, with: .color(.green), lineWidth: 1)
+        drawCursors(context, size: size)
+    }
+
+    private func drawCursors(_ context: GraphicsContext, size: CGSize) {
+        guard let cursors, duration > 0 else { return }
+        let edges = cursors.edges
+        for (index, edge) in edges.enumerated() {
+            let x = CGFloat(edge / duration) * size.width
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 0))
+            line.addLine(to: CGPoint(x: x, y: size.height))
+            let outer = index == 0 || index == edges.count - 1
+            context.stroke(line, with: .color(outer ? .yellow : .yellow.opacity(0.5)), lineWidth: outer ? 1.5 : 0.7)
+        }
+    }
+}
+
+/// The cursors' period and rate with uncertainties, beside the automatic
+/// chip rate estimate.
+private struct CursorReadout: View {
+    @Bindable var inspector: InspectorController
+    let analysis: FrameAnalysis
+    let secondsPerPixel: Double
+
+    var body: some View {
+        let resolution = inspector.cursorResolution(secondsPerPixel: secondsPerPixel)
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Symbol cursors").font(.headline)
+                if let cursors = inspector.cursors {
+                    Stepper("\(cursors.cells) cells", value: cellsBinding, in: 1 ... 4_096)
+                    row("Period", cursors.period(edgeResolution: resolution))
+                    row("Rate", cursors.rate(edgeResolution: resolution))
+                    Text("Edges placed to " + RegionMeasurement.format(resolution, .seconds))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Drag across a trace to place them.").foregroundStyle(.secondary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Automatic estimate").font(.headline)
+                row("Chip rate", analysis.measurement.symbolRate)
+                if let z = inspector.cursors?.agreement(with: analysis.measurement.symbolRate, edgeResolution: resolution) {
+                    Text(String(format: "Difference %.1f σ (%@)", z, abs(z) <= 2 ? "agrees" : "does not agree"))
+                        .font(.caption)
+                        .foregroundStyle(abs(z) <= 2 ? Color.secondary : Color.orange)
+                }
+                if let rate = analysis.measurement.symbolRate.value?.value {
+                    Button("Set Cursors from Estimate") {
+                        let start = inspector.cursors?.start ?? 0
+                        let cells = inspector.cursors?.cells ?? 16
+                        inspector.cursors = SymbolCursors(start: start, rate: rate, cells: cells)
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var cellsBinding: Binding<Int> {
+        let inspector = inspector
+        return Binding(
+            get: { inspector.cursors?.cells ?? 1 },
+            set: { cells in
+                guard let old = inspector.cursors else { return }
+                inspector.cursors = SymbolCursors(start: old.start, end: old.end, cells: cells)
+            }
+        )
+    }
+
+    private func row(_ name: String, _ parameter: Parameter) -> some View {
+        let text = RegionMeasurement.format(parameter)
+        let shown: String = text.uncertainty.isEmpty ? text.value : text.value + " ± " + text.uncertainty
+        return HStack {
+            Text(name).frame(width: 80, alignment: .leading)
+            Text(shown).monospacedDigit()
+        }
+        .font(.callout)
+    }
+}
+
+/// IQ points scaled to unit RMS.
+private struct ConstellationPlot: View {
+    let points: [ConstellationPoint]
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = min(size.width, size.height) / 4.5
+            let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+            var axes = Path()
+            axes.move(to: CGPoint(x: 0, y: middle.y))
+            axes.addLine(to: CGPoint(x: size.width, y: middle.y))
+            axes.move(to: CGPoint(x: middle.x, y: 0))
+            axes.addLine(to: CGPoint(x: middle.x, y: size.height))
+            context.stroke(axes, with: .color(.gray.opacity(0.5)), lineWidth: 0.5)
+            for point in points {
+                let x = middle.x + CGFloat(point.i) * scale
+                let y = middle.y - CGFloat(point.q) * scale
+                context.fill(Path(CGRect(x: x - 1, y: y - 1, width: 2, height: 2)), with: .color(.green.opacity(0.6)))
+            }
+        }
+        .background(Color.black.opacity(0.85))
+    }
+}
+
+/// Bursts, modulation and the evidence for it: the measurements the app
+/// may always show, decoded or not.
+private struct EvidenceView: View {
+    let analysis: FrameAnalysis
+
+    var body: some View {
+        let m = analysis.measurement
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Measured").font(.headline)
+            Text("\(m.search.bursts.count) burst\(m.search.bursts.count == 1 ? "" : "s")\(m.search.keyed ? ", keyed" : "")")
+            Text("Modulation: " + (m.modulation?.rawValue.uppercased() ?? "unknown"))
+            if m.tones.count == 2 {
+                Text("Tones: " + FrequencyFormatting.string(hertz: m.tones[0]) + ", " + FrequencyFormatting.string(hertz: m.tones[1]))
+            } else if m.modulation == .psk, let offset = m.tones.first {
+                Text("Carrier offset removed: " + FrequencyFormatting.string(hertz: offset))
+            }
+            if let evidence = m.evidence {
+                Text(String(describing: evidence))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(4)
+            }
+        }
+        .font(.callout)
+    }
+}
+
+// MARK: Bits
+
+/// The Bits tab: slicer and line code choices, the frames, their structure
+/// and any CRC that fits, and export when Save decoded bits is on.
+struct BitsPanel: View {
+    let station: StationController
+    @Bindable var inspector: InspectorController
+    @State private var rateText = ""
+    @State private var confirmingSave = false
+    @State private var exportError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            controls
+            if let analysis = inspector.frameAnalysis {
+                outcome(analysis)
+            } else {
+                Text("Bits are decoded only where the privacy blocklist allows, and only when the RF frequency is known. They are shown here and forgotten when the window closes unless Save decoded bits is on.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            saving
+        }
+        .alert("Save decoded bits?", isPresented: $confirmingSave) {
+            Button("Turn On") { station.historySettings.saveDecodedBits = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(BitsSaving.warning)
+        }
+        .alert("Could not export the bits", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exportError ?? "")
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            Picker("Modulation", selection: $inspector.bitsSettings.slicer.modulation) {
+                Text("Automatic").tag(FrameModulation?.none)
+                ForEach(FrameModulation.allCases, id: \.self) { m in Text(m.rawValue.uppercased()).tag(FrameModulation?.some(m)) }
+            }
+            .frame(width: 200)
+            Picker("Line code", selection: $inspector.lineCode) {
+                ForEach(LineCodeChoice.allCases) { code in Text(code.rawValue).tag(code) }
+            }
+            .frame(width: 240)
+            TextField("Chip rate", text: $rateText, prompt: Text("measured"))
+                .frame(width: 110)
+                .onSubmit { applyRate() }
+            Toggle("Invert", isOn: $inspector.bitsSettings.slicer.invert)
+            Toggle("LSB first", isOn: $inspector.lsbFirst)
+            Button("Decode") {
+                applyRate()
+                Task { await inspector.analyzeFrames() }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(inspector.isWorking)
+        }
+    }
+
+    private func applyRate() {
+        let value = Double(rateText.trimmingCharacters(in: .whitespaces))
+        inspector.bitsSettings.slicer.symbolRate = (value ?? 0) > 0 ? value : nil
+    }
+
+    @ViewBuilder
+    private func outcome(_ analysis: FrameAnalysis) -> some View {
+        switch analysis.bits {
+        case .blocked(let reasons):
+            Label("Not decoded: " + reasons.joined(separator: "; ") + ". The measurements in the Traces tab are still shown.",
+                  systemImage: "hand.raised")
+                .foregroundStyle(.orange)
+        case .failed(let reason):
+            Label("Not decoded: " + reason, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+        case .decoded(let frames):
+            FrameList(frames: frames, sampleRate: inspector.extract?.sampleRate ?? 1)
+            if let structure = analysis.structure { StructureView(structure: structure) }
+            CRCView(matches: analysis.crcMatches)
+        }
+    }
+
+    private var saving: some View {
+        HStack(spacing: 10) {
+            Toggle("Save decoded bits", isOn: Binding(
+                get: { station.historySettings.saveDecodedBits },
+                set: { on in
+                    if on { confirmingSave = true } else { station.historySettings.saveDecodedBits = false }
+                }
+            ))
+            .help("Off by default. Turning it on shows a warning first.")
+            Spacer()
+            Button("Export CSV…") { export(csv: true) }
+                .disabled(!canExport)
+            Button("Export for Wireshark…") { export(csv: false) }
+                .disabled(!canExport)
+        }
+    }
+
+    private var canExport: Bool {
+        station.historySettings.saveDecodedBits && !(inspector.frameAnalysis?.bits.messages.isEmpty ?? true)
+    }
+
+    private func export(csv: Bool) {
+        #if os(macOS)
+        do {
+            let data: Data = csv ? Data(try inspector.bitsCSV().utf8) : try inspector.bitsPcap()
+            let panel = NSSavePanel()
+            panel.title = csv ? "Export Bits as CSV" : "Export Bits for Wireshark"
+            panel.nameFieldStringValue = "bits-inspector-\(inspector.id)." + (csv ? "csv" : "pcap")
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            try data.write(to: url, options: .atomic)
+        } catch FrameExport.ExportError.savingOff {
+            exportError = "Save decoded bits is off."
+        } catch {
+            exportError = error.localizedDescription
+        }
+        #endif
+    }
+}
+
+/// One line per frame: start, chips, bits, hex.
+private struct FrameList: View {
+    let frames: [FrameMessage]
+    let sampleRate: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(frames.count) frame\(frames.count == 1 ? "" : "s")").font(.headline)
+            ForEach(frames) { frame in
+                Text(line(frame))
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func line(_ frame: FrameMessage) -> String {
+        let start = String(format: "%8.2f ms", Double(frame.start) / sampleRate * 1_000)
+        let errors = frame.codeErrors > 0 ? "  \(frame.codeErrors) code errors" : ""
+        return "#\(frame.index)  \(start)  \(frame.chipCount) chips  \(frame.bits.count) bits  \(frame.bits.hexString)\(errors)"
+    }
+}
+
+private struct StructureView: View {
+    let structure: FrameStructure
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Structure").font(.headline)
+            Text("Preamble: \(structure.preambleBits) alternating bits")
+            if !structure.commonStart.isEmpty {
+                Text("Common start: \(structure.commonStart.bitString)").font(.system(.callout, design: .monospaced))
+            }
+            Text(String(format: "%.1f copies per packet", structure.copiesPerPacket))
+            row("Copy gap", structure.copyGap)
+            row("Packet interval", structure.packetInterval)
+            row("Burst length", structure.burstDuration)
+        }
+        .font(.callout)
+    }
+
+    private func row(_ name: String, _ parameter: Parameter) -> some View {
+        let text = RegionMeasurement.format(parameter)
+        let shown: String = text.uncertainty.isEmpty ? text.value : text.value + " ± " + text.uncertainty
+        return Text(name + ": " + shown)
+    }
+}
+
+private struct CRCView: View {
+    let matches: [CRCMatch]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("CRC").font(.headline)
+            if matches.isEmpty {
+                Text("No preset CRC fits every frame.").foregroundStyle(.secondary)
+            }
+            ForEach(matches) { match in
+                Text(describe(match))
+            }
+        }
+        .font(.callout)
+    }
+
+    private func describe(_ match: CRCMatch) -> String {
+        let luck = String(format: "%.1g", match.chanceOfLuck)
+        return "\(match.parameters.name) over bits \(match.dataStart)… fits \(match.messages) frames (\(match.distinctMessages) different); chance by luck \(luck)"
+    }
+}
+#endif

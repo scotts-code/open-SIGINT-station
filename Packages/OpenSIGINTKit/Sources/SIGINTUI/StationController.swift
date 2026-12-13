@@ -9,6 +9,7 @@ import Observation
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDecode
 import SIGINTDetect
 import SIGINTDisplay
 import SIGINTMeasure
@@ -77,6 +78,9 @@ public final class StationController {
     public private(set) var receiver: (any ReceiverSource)?
     public private(set) var fileSource: FileSource?
     public private(set) var sourceName: String?
+    /// Blocked bands and modes for every decoder, the bits workspace
+    /// included (N-12).
+    public var privacyPolicy: PrivacyPolicy = .usDefault
     public internal(set) var errorMessage: String?
 
     /// Settings being edited; `applyReceiverSettings()` sends them to the
