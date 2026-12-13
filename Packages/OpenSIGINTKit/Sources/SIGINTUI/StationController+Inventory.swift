@@ -138,7 +138,7 @@ extension StationController {
                       frequency: carrier.centerFrequency, bandwidth: carrier.bandwidth, snrDB: Double(carrier.snrDB),
                       status: carrier.status, modulation: info.estimate?.modulation ?? .unknown, order: info.estimate?.order ?? 0,
                       symbolRate: info.estimate?.symbolRate?.value, duration: kind == .off ? carrier.duration : nil,
-                      period: carrierTracker.slots[carrier.slotID]?.period)
+                      period: carrierTracker.slots[carrier.slotID]?.period, scan: scanRecordTag)
     }
 
     func addRecords(_ records: [CarrierRecord]) {
