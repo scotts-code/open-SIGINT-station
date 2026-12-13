@@ -41,6 +41,8 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     public var showEventMarks = true
     /// Draw event ticks on the history bar.
     public var showHistoryTicks = true
+    /// Draw an open recording's SigMF annotations as boxes on the waterfall.
+    public var showRecordingAnnotations = true
     /// Order of the Events list in the sidebar.
     public var eventSort: EventSort = .newest
     /// Carrier inventory: on, how carriers are found and remembered, and
@@ -76,7 +78,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case depth, iqSeconds, autoSave, autoSaveBefore, autoSaveAfter, autoSaveKinds, shownKinds, traceSide, traceMetric
         case occupancyThresholdDB, backgroundZones, useBackgroundZones, traceSmoothing, tintOverlays, showEventMarks
-        case showHistoryTicks, detectionEnabled, detectImpulses, detectCarriers, impulseThresholdDB, carrierThresholdDB
+        case showHistoryTicks, showRecordingAnnotations, detectionEnabled, detectImpulses, detectCarriers, impulseThresholdDB, carrierThresholdDB
         case carrierSeconds, carrierMinimumBandwidthHz, eventSort
         case inventoryEnabled, carrierSettings, carrierSaveRules, carrierStorageLimitMB, eventListMode
     }
@@ -102,6 +104,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         tintOverlays = (try? c.decodeIfPresent(Bool.self, forKey: .tintOverlays)) ?? d.tintOverlays
         showEventMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showEventMarks)) ?? d.showEventMarks
         showHistoryTicks = (try? c.decodeIfPresent(Bool.self, forKey: .showHistoryTicks)) ?? d.showHistoryTicks
+        showRecordingAnnotations = (try? c.decodeIfPresent(Bool.self, forKey: .showRecordingAnnotations)) ?? d.showRecordingAnnotations
         eventSort = (try? c.decodeIfPresent(EventSort.self, forKey: .eventSort)) ?? d.eventSort
         inventoryEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .inventoryEnabled)) ?? d.inventoryEnabled
         carrierSettings = (try? c.decodeIfPresent(CarrierSettings.self, forKey: .carrierSettings)) ?? d.carrierSettings
@@ -354,6 +357,28 @@ extension StationController {
     }
 
     public var isFollowingLive: Bool { historyAnchor == nil }
+
+    // MARK: Recording annotations
+
+    /// The open recording's annotations on the lines in view, one box per
+    /// run of lines (a looping recording shows them again each time round).
+    /// Cached until the view scrolls or a line arrives.
+    public func annotationBoxes() -> [RecordingAnnotations.Box] {
+        guard historySettings.showRecordingAnnotations, let annotations = recordingAnnotations, !annotations.isEmpty,
+              let top = topLineNumber else { return [] }
+        let key = [top, displayHistory.newestNumber ?? -1, linesOnScreen, streamSession]
+        if let cache = annotationBoxCache, cache.key == key { return cache.boxes }
+        var lines: [(number: Int, samples: Range<Int>)] = []
+        var number = top
+        for line in displayHistory.lines(from: top, count: linesOnScreen) {
+            defer { number -= 1 }
+            guard line.session == streamSession, line.samplesPerLine > 0 else { continue }
+            lines.append((number, max(line.sampleIndex - line.samplesPerLine, 0) ..< line.sampleIndex))
+        }
+        let boxes = annotations.boxes(lines: lines)
+        annotationBoxCache = (key, boxes)
+        return boxes
+    }
 
     /// Seconds of raw IQ the buffer actually holds at the current rate (the
     /// memory limit can shorten the chosen duration).
