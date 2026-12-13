@@ -112,7 +112,7 @@ public struct SDRplayDriver: ReceiverDriver {
 /// port, notches and bias-T change in place while streaming; a change of
 /// mode, sample rate or filter restarts the stream, which shows as a jump in
 /// `IQBlock.startIndex`.
-public final class SDRplayReceiver: ReceiverSource, @unchecked Sendable {
+public final class SDRplayReceiver: ReceiverSource, OverloadReporting, @unchecked Sendable {
     public let device: ReceiverDeviceInfo
     public let profile: ReceiverProfile
 

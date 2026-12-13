@@ -9,6 +9,8 @@ public struct RenderedScene: Sendable {
     /// Interleaved complex samples (I0, Q0, I1, Q1, ...), full scale 1.0.
     public var samples: [Float]
     public var truth: GroundTruth
+    /// I or Q values that the receiver model clipped (0 without one).
+    public var clippedValueCount: Int = 0
 
     /// The samples as an `IQBlock`, as a signal source would deliver them.
     public var block: IQBlock {
@@ -18,7 +20,7 @@ public struct RenderedScene: Sendable {
 
 /// Options for writing a scene to SigMF.
 public struct SynthWriteOptions: Sendable {
-    /// Add one annotation per pulse and per LoRa packet, as well as one per
+    /// Add one annotation per pulse and per packet, as well as one per
     /// emitter. Long, dense scenes can produce many annotations.
     public var perPulseAnnotations: Bool
     /// Samples rendered and written at a time.
@@ -58,7 +60,7 @@ public enum SynthRenderer {
         while let block = stream.next(maxSamples: 65_536) {
             samples.append(contentsOf: block)
         }
-        return RenderedScene(samples: samples, truth: stream.truth)
+        return RenderedScene(samples: samples, truth: stream.truth, clippedValueCount: stream.clippedValueCount)
     }
 
     /// Writes a scene as a SigMF recording (`cf32_le`) at `baseURL` (without
@@ -75,6 +77,7 @@ public enum SynthRenderer {
             "oss:scene": try JSONValue(encoding: scene),
         ]
         if let noise = scene.noisePowerDBFS { global["oss:noise_power_dbfs"] = .double(noise) }
+        if let receiver = scene.receiver { global["oss:receiver_model"] = try JSONValue(encoding: receiver) }
         SigMFMetadata.declareExtension(in: &global, name: SigMFMetadata.projectNamespace, version: SigMFMetadata.projectNamespaceVersion)
         let writer = try SigMFWriter(
             baseURL: baseURL,
@@ -105,12 +108,16 @@ public struct SceneStream: Sendable {
     private let noiseSigma: Double?
     private let renderers: [any EmitterRenderer]
     private var noise: SeededRandom
+    private let receiver: ReceiverModel?
     private var position = 0
+    /// I or Q values clipped by the receiver model so far.
+    public private(set) var clippedValueCount = 0
 
     public init(scene: SynthScene) throws {
         guard scene.sampleRate > 0, scene.sampleRate.isFinite else { throw SynthError.invalidScene("sample rate must be positive") }
         guard scene.duration > 0, scene.duration.isFinite else { throw SynthError.invalidScene("duration must be positive") }
         guard scene.sampleCount <= 1 << 31 else { throw SynthError.invalidScene("scene is too long: at most 2^31 samples") }
+        try scene.receiver?.validate(sampleRate: scene.sampleRate)
         var seen = Set<String>()
         for emitter in scene.emitters {
             guard !emitter.id.isEmpty else { throw SynthError.invalidScene("every emitter needs an id") }
@@ -124,8 +131,10 @@ public struct SceneStream: Sendable {
         }
         truth = GroundTruth(
             sampleRate: scene.sampleRate, centerFrequencyHz: scene.centerFrequencyHz, duration: scene.duration,
-            sampleCount: scene.sampleCount, noisePowerDBFS: scene.noisePowerDBFS, emitters: planned.map(\.truth)
+            sampleCount: scene.sampleCount, noisePowerDBFS: scene.noisePowerDBFS, emitters: planned.map(\.truth),
+            receiver: scene.receiver, quantizationNoiseDBFS: scene.receiver?.quantizationNoiseDBFS
         )
+        receiver = scene.receiver
         renderers = planned.map(\.renderer)
         sampleRate = scene.sampleRate
         sampleCount = scene.sampleCount
@@ -153,6 +162,9 @@ public struct SceneStream: Sendable {
                 im[i] += sigma * noise.gaussian()
             }
         }
+        if let receiver {
+            clippedValueCount += receiver.apply(re: &re, im: &im)
+        }
         var out = [Float](repeating: 0, count: 2 * count)
         for i in 0..<count {
             out[2 * i] = Float(re[i])
@@ -171,7 +183,9 @@ public struct SceneStream: Sendable {
 /// `EmitterTruth` without the pulse and burst lists). With per-pulse
 /// annotations, each pulse adds one with `oss:emitter`, `oss:pulse_index`,
 /// `oss:toa_s`, `oss:pulse_width_s` and `oss:amplitude_dbfs`, and each LoRa
-/// packet one with `oss:emitter` and `oss:burst_index`.
+/// packet or digital packet copy one with `oss:emitter` and
+/// `oss:burst_index`; digital packets add `oss:bits` (the frame bits),
+/// `oss:payload_hex`, `oss:packet_index` and `oss:copy_index`.
 public enum SynthAnnotations {
     public struct Annotation: Sendable {
         public var sampleStart: Int
@@ -224,13 +238,22 @@ public enum SynthAnnotations {
                     "core:freq_upper_edge": .double(edges.upper),
                     "oss:emitter": .string(emitter.id),
                     "oss:burst_index": .int(Int64(burst.index)),
-                ]))
+                ].merging(packetFields(burst)) { a, _ in a }))
             }
         }
         return result
     }
 
     /// A one-line human summary of an emitter's truth.
+    static func packetFields(_ burst: BurstTruth) -> [String: JSONValue] {
+        var fields: [String: JSONValue] = [:]
+        if let bits = burst.bits { fields["oss:bits"] = .string(bits) }
+        if let hex = burst.payloadHex { fields["oss:payload_hex"] = .string(hex) }
+        if let packet = burst.packetIndex { fields["oss:packet_index"] = .int(Int64(packet)) }
+        if let copy = burst.copyIndex { fields["oss:copy_index"] = .int(Int64(copy)) }
+        return fields
+    }
+
     public static func comment(for e: EmitterTruth) -> String {
         var parts = [String(format: "%@ at %.1f Hz offset, %.1f dBFS", e.kind.rawValue, e.carrierOffsetHz, e.powerDBFS)]
         if let snr = e.snrDB { parts.append(String(format: "SNR %.1f dB (full band)", snr)) }
@@ -241,6 +264,9 @@ public enum SynthAnnotations {
             parts.append(String(format: "sweep %.0f Hz wide at %.1f Hz/s, %.3f sweeps/s", sweep.bandwidthHz, sweep.rateHzPerSecond, sweep.repetitionHz))
         }
         if let lora = e.lora { parts.append(String(format: "SF%d, %.0f Hz", lora.spreadingFactor, lora.bandwidthHz)) }
+        if let packet = e.packet {
+            parts.append(String(format: "%@ %@, %.0f chips/s, %d copies", packet.modulation.rawValue, packet.lineCode.rawValue, packet.symbolRate, packet.repeats))
+        }
         return parts.joined(separator: "; ")
     }
 }

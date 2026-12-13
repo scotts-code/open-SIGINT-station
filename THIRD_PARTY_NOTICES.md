@@ -58,6 +58,7 @@ repository. Users install them separately.
 | Component | Why it is not included | How to get it |
 |-----------|------------------------|---------------|
 | SDRplay API | Proprietary license | Download from sdrplay.com and install it; open-SIGINT-station loads it at run time under the [SDR vendor library exception](LICENSE-EXCEPTION.md) |
+| libhackrf (Great Scott Gadgets) | Installed system library, not vendored. BSD-3-Clause, compatible with GPLv3; no exception needed. `CHackRFShim` repeats the receive-call declarations and the `hackrf_transfer` and device-list layouts from libhackrf's public `hackrf.h` (interface facts only) | `brew install hackrf`; open-SIGINT-station loads it at run time |
 
 ## Adding a component
 

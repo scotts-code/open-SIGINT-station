@@ -165,7 +165,11 @@ final class SignalAnalyzerTests: XCTestCase {
         }
         let out = try analyze(scene)
         let r = try report(out, near: center, tolerance: 20e3)
-        XCTAssertEqual(r.pulses?.pulseWidth.reason, "PW below 4 samples at 1 MS/s")
+        // Not measured, but bounded: the requirement's reason goes in the notes.
+        let width = try XCTUnwrap(r.pulses?.pulseWidth.value)
+        XCTAssertEqual(width.bound, .atMost)
+        XCTAssertGreaterThanOrEqual(width.value, 3e-6)
+        XCTAssertTrue(r.notes.contains { $0.hasPrefix("PW below 4 samples at 1 MS/s") }, "\(r.notes)")
     }
 
     func testReportsExportAsJSONAndPDWsAsCSV() throws {

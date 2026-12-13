@@ -1,0 +1,559 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Needs only Observation, so it builds and is tested on Linux; the views
+// are Apple-only (DecoderViews.swift).
+#if canImport(Observation)
+import Foundation
+import Observation
+import SIGINTCore
+import SIGINTDecode
+import SIGINTDetect
+import SIGINTFlipper
+import SIGINTMesh
+import SIGINTSources
+
+/// How one live band is doing, for the Decoders window.
+public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var label: String
+    public var lastWindow: Date?
+    public var lastCount = 0
+    public var total = 0
+    public var problem: String?
+}
+
+/// A Meshtastic sender heard, built from the decoded packets.
+public struct MeshNodeSummary: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var firstHeard: Date
+    public var lastHeard: Date
+    public var packets: Int
+    public var preset: String?
+    public var frequencyHz: Double
+    /// Hops the last packet had taken; 0 is heard directly.
+    public var hops: Int?
+    /// Level and SNR of the last packet heard directly (relays measure the relay).
+    public var directPowerDBFS: Double?
+    public var directSNRDB: Double?
+    public var longName: String?
+    public var shortName: String?
+}
+
+/// A decoder the Decode Selection menu offers.
+public struct SelectionDecoder: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+}
+
+/// An imported Flipper Zero Marauder scan.
+public struct WiFiImport: Sendable {
+    public var fileName: String
+    public var survey: WiFiSurvey
+    public var skipped: Int
+    public var truncated: Bool
+}
+
+/// Runs the decoders for the app: live on the receiver's stream, on a
+/// waterfall selection, or over a recording, and imports Flipper scans.
+/// Every decode goes through `DecoderRegistry`, so the privacy policy is
+/// checked before anything is demodulated (N-12). Meshtastic bodies are
+/// read only for channels the user added; the list starts empty.
+@MainActor
+@Observable
+public final class DecoderController {
+    public var settings: DecoderSettings {
+        didSet { if settings != oldValue { settingsChanged(from: oldValue) } }
+    }
+    /// Meshtastic channels the user is a member of. Empty until they add one.
+    public private(set) var meshChannels: [MeshChannelSetting] = []
+    /// Decoded messages, oldest first (the newest `maximumEntries`).
+    public private(set) var entries: [DecodeLogEntry] = []
+    /// Bands being decoded live.
+    public private(set) var jobs: [DecodeJobStatus] = []
+    /// Bands left out of the live plan and why (privacy policy, coverage, sample rate).
+    public private(set) var planNotes: [String] = []
+    public private(set) var meshNodes: [MeshNodeSummary] = []
+    public private(set) var wifi: WiFiImport?
+    /// The result of the last one-off action (selection or recording decode, import).
+    public internal(set) var lastResult: String?
+    public private(set) var isDecodingRecording = false
+    public private(set) var recordingProgress: Double = 0
+    /// The Decoders window's open tab: "log", "mesh" or "wifi".
+    public var tab = "log"
+    /// Search text for the log.
+    public var filter = ""
+
+    public static let maximumEntries = 5_000
+    /// The station's privacy policy (`StationController.privacyPolicy`), taken when attached.
+    public private(set) var policy: PrivacyPolicy
+
+    @ObservationIgnored weak var station: StationController?
+    @ObservationIgnored let settingsURL: URL?
+    @ObservationIgnored let channelsURL: URL?
+    @ObservationIgnored private(set) var registry: DecoderRegistry
+    @ObservationIgnored private let engine = DecoderEngine()
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var nextID = 1
+    @ObservationIgnored var tick: Duration = .seconds(1)
+
+    /// - Parameter directory: the session folder in Application Support;
+    ///   nil keeps everything in memory (tests).
+    public init(directory: URL?, policy: PrivacyPolicy = .usDefault) {
+        self.policy = policy
+        settingsURL = directory?.appendingPathComponent("decoders.json")
+        channelsURL = directory?.appendingPathComponent("mesh-channels.json")
+        settings = settingsURL.flatMap { url in
+            (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(DecoderSettings.self, from: $0) }
+        } ?? DecoderSettings()
+        meshChannels = channelsURL.flatMap { url in
+            (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([MeshChannelSetting].self, from: $0) }
+        } ?? []
+        registry = .station(policy: policy, keyring: MeshtasticKeyring())
+        rebuildRegistry()
+    }
+
+    func attach(_ station: StationController) {
+        self.station = station
+        policy = station.privacyPolicy
+        rebuildRegistry()
+        updateLoop()
+    }
+
+    // MARK: Settings and channels
+
+    private func settingsChanged(from old: DecoderSettings) {
+        save(settings, to: settingsURL, privateFile: false)
+        let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
+                     ("Meshtastic", old.meshLive, settings.meshLive)]
+        for (name, was, now) in names where was != now {
+            station?.log("Live \(name) decoding: \(now ? "on" : "off")")
+        }
+        restartLive()
+    }
+
+    /// Adds a channel to the keyring. Returns an error text when the key is
+    /// not valid base64.
+    @discardableResult
+    public func addMeshChannel(name: String, psk: String) -> String? {
+        let entry = MeshChannelSetting(name: name.trimmingCharacters(in: .whitespaces), psk: psk.trimmingCharacters(in: .whitespaces))
+        guard entry.channel != nil else { return "The key must be base64, as the Meshtastic app shows it (for example AQ==)." }
+        guard !meshChannels.contains(entry) else { return nil }
+        meshChannels.append(entry)
+        channelsChanged()
+        station?.log("Meshtastic channel added: \(entry.name)")
+        return nil
+    }
+
+    /// Adds the preset's default public channel (its name with key "AQ==").
+    public func addDefaultMeshChannel(_ preset: MeshtasticPreset) {
+        addMeshChannel(name: preset.displayName, psk: "AQ==")
+    }
+
+    public func removeMeshChannel(_ entry: MeshChannelSetting) {
+        meshChannels.removeAll { $0 == entry }
+        channelsChanged()
+        station?.log("Meshtastic channel removed: \(entry.name)")
+    }
+
+    public var keyring: MeshtasticKeyring { MeshtasticKeyring(channels: meshChannels.compactMap(\.channel)) }
+
+    private func channelsChanged() {
+        save(meshChannels, to: channelsURL, privateFile: true)
+        rebuildRegistry()
+        restartLive()
+    }
+
+    private func rebuildRegistry() {
+        registry = .station(policy: policy, keyring: keyring)
+    }
+
+    private func save(_ value: some Encodable, to url: URL?, privateFile: Bool) {
+        guard let url else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(value) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+        if privateFile {
+            // Channel keys: readable by the owner only.
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+    }
+
+    // MARK: Live decoding
+
+    private func restartLive() {
+        let engine = engine
+        Task { await engine.reset() }
+        jobs = []
+        planNotes = []
+        updateLoop()
+    }
+
+    private func updateLoop() {
+        guard settings.anyLive else {
+            loop?.cancel()
+            loop = nil
+            jobs = []
+            return
+        }
+        guard loop == nil else { return }
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.step()
+                guard let tick = self?.tick else { return }
+                try? await Task.sleep(for: tick)
+            }
+        }
+    }
+
+    /// One pass of the live loop: new samples into the bands, decode what is due.
+    func step() async {
+        guard settings.anyLive, let station, station.receiver != nil else {
+            if !jobs.isEmpty { jobs = [] }
+            await engine.reset()
+            return
+        }
+        let result = await engine.step(capture: station.capture, channel: station.displayedChannel, settings: settings,
+                                       registry: registry, usableHalfWidth: station.usableWidth / 2, now: Date().timeIntervalSince1970)
+        if let plan = result.newPlan { applyPlan(plan) }
+        apply(result.events)
+    }
+
+    private func applyPlan(_ plan: DecoderPlan) {
+        jobs = plan.jobs.map { DecodeJobStatus(id: $0.id, label: $0.label) }
+        planNotes = plan.blocked.map { "\($0.label): not decoded, " + $0.reasons.joined(separator: "; ") } + plan.notes
+        let names = plan.jobs.map(\.label).joined(separator: ", ")
+        station?.log(names.isEmpty ? "Live decoding: nothing to decode in this capture" : "Live decoding: " + names)
+        for b in plan.blocked { station?.log("\(b.label) blocked by the privacy policy") }
+    }
+
+    func apply(_ events: [DecoderPipelineEvent]) {
+        for event in events {
+            switch event {
+            case let .decoded(_, list):
+                add(list)
+            case let .window(jobID, end, count):
+                if let i = jobs.firstIndex(where: { $0.id == jobID }) {
+                    jobs[i].lastWindow = end
+                    jobs[i].lastCount = count
+                    jobs[i].total += count
+                    jobs[i].problem = nil
+                }
+            case let .failed(jobID, text):
+                if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].problem = text }
+            }
+        }
+    }
+
+    private func add(_ list: [DecodeLogEntry]) {
+        var list = list
+        if !settings.showUndecodedLoRa { list.removeAll { $0.fields["status"] == "undecoded" } }
+        guard !list.isEmpty else { return }
+        for i in list.indices {
+            list[i].id = nextID
+            nextID += 1
+        }
+        entries += list
+        if entries.count > Self.maximumEntries { entries.removeFirst(entries.count - Self.maximumEntries) }
+        for entry in list where entry.decoderID == MeshtasticSignalDecoder.id { recordNode(entry) }
+    }
+
+    private func recordNode(_ entry: DecodeLogEntry) {
+        guard let sender = entry.fields["sender"] else { return }
+        var node = meshNodes.first { $0.id == sender } ?? MeshNodeSummary(
+            id: sender, firstHeard: entry.time, lastHeard: entry.time, packets: 0, frequencyHz: entry.frequencyHz)
+        node.lastHeard = max(node.lastHeard, entry.time)
+        node.packets += 1
+        node.preset = entry.fields["preset"]
+        node.frequencyHz = entry.frequencyHz
+        node.hops = entry.fields["hops"].flatMap(Int.init)
+        if node.hops == 0 {
+            node.directPowerDBFS = entry.fields["powerDBFS"].flatMap(Double.init)
+            node.directSNRDB = entry.snrDB
+        }
+        if let long = entry.fields["longName"] { node.longName = long }
+        if let short = entry.fields["shortName"] { node.shortName = short }
+        meshNodes.removeAll { $0.id == sender }
+        meshNodes.insert(node, at: 0)
+    }
+
+    public func clearLog() {
+        entries = []
+        meshNodes = []
+        for i in jobs.indices { jobs[i].total = 0 }
+    }
+
+    /// Entries matching the search text, newest first.
+    public var filteredEntries: [DecodeLogEntry] {
+        let needle = filter.trimmingCharacters(in: .whitespaces).lowercased()
+        let list = needle.isEmpty ? entries : entries.filter {
+            $0.text.lowercased().contains(needle) || $0.source.lowercased().contains(needle)
+        }
+        return list.reversed()
+    }
+
+    // MARK: One-off decodes
+
+    /// Decoders offered for a waterfall selection.
+    public var selectionDecoders: [SelectionDecoder] {
+        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR")]
+        for preset in settings.meshPresets {
+            list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
+        }
+        return list
+    }
+
+    /// Runs one decoder on the ⇧-drag box (its band and time), from the
+    /// raw IQ buffer. For Meshtastic the box's center is taken as the
+    /// channel frequency.
+    public func decodeSelection(decoderID: String) async {
+        guard let station, let region = station.selection else {
+            lastResult = "Draw a box on the waterfall first (⇧-drag over the signal)."
+            return
+        }
+        guard let slice = station.capture.slice(channel: region.channel, range: region.samples), let fc = slice.centerFrequency else {
+            lastResult = "That part of the waterfall is no longer in the raw IQ buffer. Lengthen it in the History section."
+            return
+        }
+        let registry = registry
+        let name = registry.decoders[decoderID]?.descriptor.name ?? decoderID
+        var lo = region.frequency.lowerBound, hi = region.frequency.upperBound
+        var decimation: Int?
+        if let preset = MeshtasticPreset.allCases.first(where: { DecoderPlan.meshID($0) == decoderID }) {
+            let center = (lo + hi) / 2
+            lo = center - preset.bandwidthHz / 2
+            hi = center + preset.bandwidthHz / 2
+            decimation = DecoderPlan.meshDecimation(sampleRate: slice.sampleRate, bandwidthHz: preset.bandwidthHz)
+            if decimation == nil {
+                lastResult = "Meshtastic needs a sample rate that is a whole multiple of \(FrequencyLabel.khz(preset.bandwidthHz))."
+                return
+            }
+        }
+        let start: Double? = region.time.lowerBound + Date.timeIntervalBetween1970AndReferenceDate
+        let low = lo, high = hi, fixed = decimation
+        let outcome = await Task.detached(priority: .userInitiated) {
+            Self.decodeBand(registry: registry, decoderID: decoderID, samples: slice.samples, sampleRate: slice.sampleRate,
+                            captureCenter: fc, lowerHz: low, upperHz: high, decimation: fixed, startTime: start)
+        }.value
+        switch outcome {
+        case let .decoded(messages):
+            let t0 = start ?? Date().timeIntervalSince1970
+            add(messages.map { m in
+                DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: t0 + m.timeOffset), decoderID: m.decoderID, source: "Selection",
+                               frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
+            })
+            lastResult = "\(name): \(messages.count) decoded in the selection."
+        case let .blocked(reasons):
+            lastResult = "\(name) is not allowed here: " + reasons.joined(separator: "; ")
+            station.log("\(name) on the selection blocked by the privacy policy")
+        case let .unknownDecoder(id):
+            lastResult = "No decoder \(id)."
+        case let .failed(text):
+            lastResult = "\(name) failed: \(text)"
+        }
+        tab = "log"
+    }
+
+    /// Cuts a band out of wideband IQ and runs a decoder on it.
+    nonisolated static func decodeBand(registry: DecoderRegistry, decoderID: String, samples: [Float], sampleRate: Double,
+                                       captureCenter: Double, lowerHz: Double, upperHz: Double, decimation: Int?,
+                                       startTime: Double?) -> DecodeOutcome {
+        guard let descriptor = registry.decoders[decoderID]?.descriptor else { return .unknownDecoder(decoderID) }
+        // Check before demodulating anything; the registry checks again.
+        if case let .blocked(reasons) = registry.policy.check(descriptor, lowerHz: lowerHz, upperHz: upperHz) {
+            return .blocked(reasons: reasons)
+        }
+        let bandwidth = max(upperHz - lowerHz, 1)
+        let center = (lowerHz + upperHz) / 2
+        let d = decimation ?? max(1, Int((sampleRate / max(2.5 * bandwidth, 1.25 * descriptor.minimumSampleRate)).rounded(.down)))
+        guard let channel = Channel(from: samples, sampleRate: sampleRate, offset: center - captureCenter, bandwidth: bandwidth,
+                                    decimation: d) else { return .failed("nothing to decode") }
+        let block = IQBlock(samples: channel.samples, sampleRate: channel.sampleRate, centerFrequency: center, startIndex: 0)
+        return registry.run(decoderID, on: DecoderInput(block: block, lowerHz: lowerHz, upperHz: upperHz, startTime: startTime))
+    }
+
+    /// Decodes a whole SigMF recording with every decoder whose band it
+    /// covers: FT8 and WSPR on their standard frequencies (in UTC slots
+    /// from the recording's start time), Meshtastic on the chosen presets.
+    /// Only the first capture segment is used if the recording was retuned.
+    public func decodeRecording(url: URL) {
+        guard !isDecodingRecording else { return }
+        isDecodingRecording = true
+        recordingProgress = 0
+        lastResult = nil
+        tab = "log"
+        var all = settings
+        all.ft8Live = true
+        all.wsprLive = true
+        all.meshLive = true
+        let registry = registry
+        let report: @Sendable (Double) -> Void = { [weak self] fraction in
+            Task { @MainActor in self?.recordingProgress = fraction }
+        }
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                DecoderController.decodeRecordingFile(url: url, settings: all, registry: registry, progress: report)
+            }.value
+            isDecodingRecording = false
+            recordingProgress = 1
+            switch result {
+            case let .success((events, plan)):
+                apply(events)
+                let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
+                var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
+                text += plan.jobs.isEmpty ? ". No FT8, WSPR or Meshtastic frequency is inside this recording." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
+                if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
+                lastResult = text
+                station?.log("Decoded recording \(url.lastPathComponent): \(count) messages")
+            case let .failure(error):
+                lastResult = "Could not decode \(url.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    nonisolated static func decodeRecordingFile(url: URL, settings: DecoderSettings, registry: DecoderRegistry,
+                                                progress: @escaping @Sendable (Double) -> Void)
+        -> Result<([DecoderPipelineEvent], DecoderPlan), Error> {
+        do {
+            let recording = try SigMFRecording(url: url)
+            guard let fc = recording.centerFrequency else {
+                return .failure(SigMFError.missingField("core:frequency"))
+            }
+            let reader = try SigMFSampleReader(recording: recording)
+            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: recording.sampleRate, registry: registry)
+            let t0 = recording.metadata.startDate?.timeIntervalSince1970 ?? 0
+            let pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: recording.sampleRate,
+                                           timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: t0, sampleRate: recording.sampleRate),
+                                           sourceName: recording.name)
+            guard !plan.jobs.isEmpty else { return .success(([], plan)) }
+            let end = recording.metadata.captureStarts.dropFirst().first { $0 > 0 } ?? recording.sampleCount
+            var events: [DecoderPipelineEvent] = []
+            var index = 0
+            let chunk = 1 << 20
+            while index < end {
+                let count = min(chunk, end - index)
+                let data = try reader.readRaw(at: index, count: count)
+                let samples = try SampleConverter.complexFloats(from: data, datatype: recording.datatype)
+                events += pipeline.ingest(samples, startIndex: index) ?? []
+                index += count
+                progress(Double(index) / Double(end))
+            }
+            events += pipeline.finish()
+            return .success((events, plan))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    // MARK: Flipper Zero
+
+    /// Reads a Marauder pcap or serial log. Only access point beacons and
+    /// probe responses are listed; probing clients are counted, not shown,
+    /// because their addresses identify people's phones.
+    public func importFlipper(url: URL) {
+        do {
+            let summary = try FlipperImport.load(contentsOf: url)
+            wifi = WiFiImport(fileName: url.lastPathComponent, survey: summary.survey, skipped: summary.skipped, truncated: summary.truncated)
+            let aps = summary.survey.accessPoints.count
+            lastResult = "\(url.lastPathComponent): \(aps) access points" + (summary.truncated ? " (the file ends early)" : "") + "."
+            station?.log("Imported Flipper Marauder scan \(url.lastPathComponent): \(aps) access points")
+            tab = "wifi"
+        } catch {
+            lastResult = "Could not read \(url.lastPathComponent) as a Marauder pcap or log: \(error.localizedDescription)"
+        }
+    }
+
+    public func clearWiFi() { wifi = nil }
+
+    // MARK: Export
+
+    /// The log as CSV (UTC times), for File > Export in the window.
+    public func csv(_ list: [DecodeLogEntry]? = nil) -> String {
+        let formatter = ISO8601DateFormatter()
+        func quote(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
+        var lines = ["time_utc,decoder,source,frequency_hz,snr_db,message"]
+        for e in list ?? entries {
+            let snr = e.snrDB.map { String(format: "%.1f", $0) } ?? ""
+            lines.append([formatter.string(from: e.time), e.decoderID, quote(e.source), String(format: "%.1f", e.frequencyHz), snr,
+                          quote(e.text)].joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// The live decoding state, off the main actor: the pipeline for the
+/// current capture and how far into the raw IQ buffer it has read.
+actor DecoderEngine {
+    struct StepResult {
+        var events: [DecoderPipelineEvent] = []
+        /// Set when the capture changed and a new plan was made.
+        var newPlan: DecoderPlan?
+    }
+
+    private var pipeline: DecoderPipeline?
+    private var cursor: Int?
+
+    func reset() {
+        pipeline = nil
+        cursor = nil
+    }
+
+    /// Most samples read from the buffer per step before starting over
+    /// (decoding fell far behind).
+    static let maximumBacklogSeconds = 30.0
+
+    func step(capture: CaptureSink, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
+              usableHalfWidth: Double?, now: Double) -> StepResult {
+        var result = StepResult()
+        guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
+              let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
+              let fc = probe.centerFrequency, probe.sampleRate > 0 else { return result }
+        let rate = probe.sampleRate
+        if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate {
+            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth, registry: registry)
+            // Start far enough back to decode the slot under way, if the
+            // buffer still holds it.
+            let back = plan.jobs.map { job -> Double in
+                switch job.timing {
+                case let .slotted(period, preroll, length): return min(period, length) + preroll + 1
+                case let .continuous(longest, preamble): return longest + preamble + 1
+                }
+            }.max() ?? 0
+            cursor = max(range.lowerBound, range.upperBound - Int(back * rate))
+            pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: rate,
+                                       timeBase: DecoderTimeBase(referenceIndex: range.upperBound, referenceTime: now, sampleRate: rate))
+            result.newPlan = plan
+        }
+        guard let pipeline, var position = cursor else { return result }
+        guard !pipeline.plan.jobs.isEmpty else {
+            cursor = range.upperBound
+            return result
+        }
+        if position < range.lowerBound || Double(range.upperBound - position) > Self.maximumBacklogSeconds * rate {
+            // Fell out of the buffer: start again on the newest samples.
+            reset()
+            return result
+        }
+        let piece = 1 << 21
+        while position < range.upperBound {
+            let end = min(position + piece, range.upperBound)
+            guard let slice = capture.slice(channel: channel, range: position ..< end), slice.startIndex == position, !slice.retuned,
+                  let events = pipeline.ingest(slice.samples, startIndex: position) else {
+                reset()
+                return result
+            }
+            result.events += events
+            position = slice.startIndex + slice.count
+        }
+        cursor = position
+        // Keep slot timing on the wall clock if the sample clock wanders.
+        if abs(pipeline.timeBase.time(ofSample: position) - now) > 0.5 {
+            pipeline.retime(DecoderTimeBase(referenceIndex: position, referenceTime: now, sampleRate: rate))
+        }
+        return result
+    }
+}
+#endif

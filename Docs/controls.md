@@ -27,7 +27,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 
 | Shortcut | Command | Menu |
 |---|---|---|
-| ⌘O | Open Recording | File |
+| ⌘O | Open Recording (SigMF, or a raw IQ file: see [raw IQ import](raw-iq-import.md)) | File |
 | ⇧⌘R | Record IQ / Stop | File |
 | ⌘= / ⌘- | Zoom in / out | View |
 | ⌘[ | Zoom back | View |
@@ -41,11 +41,18 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Audio |
 | ⌥⌘B | Zoom to the analysis band | Analysis |
 | ⌘I | Inspect the selection | Analysis |
+| (none) | Open the selection as bits ([bits workspace](bits-workspace.md)) | Analysis |
 | ⇧⌘I | Inspect the live signal | Analysis |
 | ⌥⌘L | Show the event log | Analysis |
 | ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
+| ⇧⌘K | Decoders window | Decode |
 | Space | Play / pause a recording | |
+
+A recording's SigMF annotations are drawn as thin orange boxes on the
+waterfall, with their label; hold the pointer over one for its comment and
+frequency edges. Turn them off with Analysis → Detection → Show Recording Annotations on
+Waterfall.
 
 ## Sidebar
 

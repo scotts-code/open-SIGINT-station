@@ -12,6 +12,24 @@ public struct GroundTruth: Codable, Sendable, Equatable {
     public var sampleCount: Int
     public var noisePowerDBFS: Double?
     public var emitters: [EmitterTruth]
+    /// The receiver the samples imitate, if any.
+    public var receiver: ReceiverModel?
+    /// Quantization noise power added by the receiver's ADC, in dBFS, on top
+    /// of `noisePowerDBFS`; nil without quantization.
+    public var quantizationNoiseDBFS: Double?
+
+    public init(sampleRate: Double, centerFrequencyHz: Double, duration: Double, sampleCount: Int,
+                noisePowerDBFS: Double?, emitters: [EmitterTruth],
+                receiver: ReceiverModel? = nil, quantizationNoiseDBFS: Double? = nil) {
+        self.sampleRate = sampleRate
+        self.centerFrequencyHz = centerFrequencyHz
+        self.duration = duration
+        self.sampleCount = sampleCount
+        self.noisePowerDBFS = noisePowerDBFS
+        self.emitters = emitters
+        self.receiver = receiver
+        self.quantizationNoiseDBFS = quantizationNoiseDBFS
+    }
 
     public func emitter(id: String) -> EmitterTruth? {
         emitters.first { $0.id == id }
@@ -70,7 +88,12 @@ public struct EmitterTruth: Codable, Sendable, Equatable {
 
     // LoRa
     public var lora: LoRaTruth?
-    /// Every burst (LoRa packet), in time order.
+
+    // Digital packets
+    public var packet: PacketTruth? = nil
+
+    /// Every burst (a LoRa packet, or one copy of a digital packet), in
+    /// time order.
     public var bursts: [BurstTruth]
 
     init(
@@ -117,6 +140,14 @@ public struct PulseTruth: Codable, Sendable, Equatable {
     public var amplitudeDBFS: Double
     /// Interval from the previous pulse's TOA; nil for the first pulse.
     public var priBefore: Double?
+    /// Whether the pulse on its own reaches the ADC's clip level (its
+    /// envelope amplitude, with scan gain, is at or above full scale on I
+    /// or Q at some phase); nil when the scene has no receiver model.
+    /// Noise and overlapping emitters can clip a pulse marked false.
+    public var clipped: Bool?
+    /// The elevation cut the pulse was sent in (from 0), for scans made of
+    /// elevation cuts.
+    public var cut: Int?
 }
 
 /// One burst, such as a LoRa packet.
@@ -129,6 +160,13 @@ public struct BurstTruth: Codable, Sendable, Equatable {
     public var payloadSymbols: [Int]
     /// The LoRa frame this packet carries, as hex, when the payload is coded.
     public var frameHex: String?
+    /// Digital packets: the frame bits ("0" and "1"), before the line code.
+    public var bits: String? = nil
+    /// Digital packets: the payload bytes as hex, without sync or CRC.
+    public var payloadHex: String? = nil
+    /// Digital packets: which packet this copy belongs to, and which copy.
+    public var packetIndex: Int? = nil
+    public var copyIndex: Int? = nil
 
     public init(index: Int, start: Double, duration: Double, startSample: Double, payloadSymbols: [Int], frameHex: String? = nil) {
         self.index = index
@@ -149,11 +187,30 @@ public struct ScanTruth: Codable, Sendable, Equatable {
     public var illuminationTime: Double?
     /// Times of each main-beam peak within the scene.
     public var peakTimes: [Double]
+    /// Scan gain at each main-beam peak, in dB, for scans whose peaks
+    /// differ (elevation cuts); nil when every peak is 0 dB.
+    public var peakLevelsDB: [Double]?
+    /// For elevation cuts: when each cut starts within the scene, its
+    /// elevation cut index (from 0) and its rotation period.
+    public var cuts: [ScanCutTruth]?
+}
+
+/// One elevation cut of a volume scan, as it happened in the scene.
+public struct ScanCutTruth: Codable, Sendable, Equatable {
+    public var index: Int
+    public var startTime: Double
+    public var endTime: Double
+    public var rotationPeriod: Double
+    public var levelDB: Double
+    public var label: String?
 }
 
 public enum ScanKind: String, Codable, Sendable {
     case circular
     case conical
+    /// A volume scan: circular rotations at a sequence of elevation cuts,
+    /// each with its own rotation period and received main-beam level.
+    case elevationCuts
 }
 
 /// Swept-signal truth (FMCW and OTH radars, ionosondes).
@@ -170,6 +227,14 @@ public struct SweepTruth: Codable, Sendable, Equatable {
     public var shape: SweepShape
     /// Start time of each sweep within the scene.
     public var sweepStartTimes: [Double]
+    /// For a sweep wider than the receiver's passband: the lowest and
+    /// highest absolute frequency received, at the 50% amplitude points of
+    /// the passband's skirts. nil when the whole sweep is received.
+    public var observedLowerHz: Double?
+    public var observedUpperHz: Double?
+    /// For a sweep wider than the passband: the time between the 50%
+    /// amplitude points of each crossing of the passband.
+    public var crossingDuration: Double?
 }
 
 /// LoRa physical-layer truth.

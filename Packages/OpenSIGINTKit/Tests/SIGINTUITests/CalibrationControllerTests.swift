@@ -90,5 +90,31 @@ final class CalibrationControllerTests: XCTestCase {
         controller.refreshCalibration()
         XCTAssertNil(controller.activeLevelCalibration)
     }
+    func testNotchSwitchesFeedTheChainAndShading() async throws {
+        let controller = try openController()
+        defer { controller.close() }
+        // The default input is the Hi-Z port: only its MW notch applies.
+        XCTAssertEqual(controller.switchableFilters(forChannel: 0).map(\.driverOption), ["sdrplay.amNotch"])
+        let hiZ = try XCTUnwrap(controller.switchableFilters(forChannel: 0).first)
+        XCTAssertTrue(controller.stopbands(in: 400e3 ... 2e6).isEmpty)
+        controller.setFilter(hiZ, on: true, channel: 0)
+        XCTAssertTrue(controller.isFilterOn(hiZ, channel: 0))
+        XCTAssertEqual(controller.channelSettings[0].driverOptions?["sdrplay.amNotch"], 1)
+        XCTAssertFalse(controller.stopbands(in: 400e3 ... 2e6).isEmpty)
+        XCTAssertGreaterThan(controller.chainAnalysis?.levelCorrectionDB(atHz: 1e6) ?? 0, 25)
+        controller.setFilter(hiZ, on: false, channel: 0)
+        XCTAssertTrue(controller.stopbands(in: 400e3 ... 2e6).isEmpty)
+
+        // The 50-ohm port has the MW/FM and DAB notches instead.
+        controller.updateSettings(forChannel: 0) { $0.inputName = "Tuner 1 50 ohm" }
+        let filters = controller.switchableFilters(forChannel: 0)
+        XCTAssertEqual(filters.map(\.driverOption), ["sdrplay.rfNotch", "sdrplay.dabNotch"])
+        controller.setFilter(filters[0], on: true, channel: 0)
+        XCTAssertFalse(controller.stopbands(in: 80e6 ... 110e6).isEmpty)
+        XCTAssertTrue(controller.stopbands(in: 160e6 ... 230e6).isEmpty)
+        XCTAssertTrue(controller.events.entries.contains { $0.text.contains("MW and FM broadcast notch: on") })
+        XCTAssertTrue(filters[0].switchHelp.contains("FM more than 50 dB"))
+        XCTAssertFalse(filters[0].switchHelp.contains("2 m"))
+    }
 }
 #endif

@@ -27,6 +27,9 @@ public struct SynthScene: Codable, Sendable, Equatable {
     public var emitters: [EmitterSpec]
     /// Free text for the recording's `core:description`.
     public var description: String?
+    /// An imperfect receiver to imitate (ADC bits, clipping, passband, DC
+    /// offset), or nil for an ideal floating-point capture.
+    public var receiver: ReceiverModel?
 
     public init(
         sampleRate: Double,
@@ -35,7 +38,8 @@ public struct SynthScene: Codable, Sendable, Equatable {
         seed: UInt64 = 1,
         noisePowerDBFS: Double? = -60,
         emitters: [EmitterSpec],
-        description: String? = nil
+        description: String? = nil,
+        receiver: ReceiverModel? = nil
     ) {
         self.sampleRate = sampleRate
         self.centerFrequencyHz = centerFrequencyHz
@@ -44,6 +48,7 @@ public struct SynthScene: Codable, Sendable, Equatable {
         self.noisePowerDBFS = noisePowerDBFS
         self.emitters = emitters
         self.description = description
+        self.receiver = receiver
     }
 
     /// Number of complex samples the scene renders to.
@@ -101,7 +106,7 @@ public enum SignalLevel: Codable, Sendable, Equatable {
 }
 
 /// One emitter in a scene. In JSON each emitter is an object with a `type`
-/// field ("cw", "am", "fm", "pulsed", "sweep" or "lora") and the fields of
+/// field ("cw", "am", "fm", "pulsed", "sweep", "lora" or "packet") and the fields of
 /// that type's spec.
 public enum EmitterSpec: Codable, Sendable, Equatable {
     case cw(CWSpec)
@@ -110,6 +115,7 @@ public enum EmitterSpec: Codable, Sendable, Equatable {
     case pulsed(PulsedSpec)
     case sweep(SweepSpec)
     case lora(LoRaSpec)
+    case packet(PacketSpec)
 
     public var id: String {
         switch self {
@@ -119,6 +125,7 @@ public enum EmitterSpec: Codable, Sendable, Equatable {
         case .pulsed(let spec): return spec.id
         case .sweep(let spec): return spec.id
         case .lora(let spec): return spec.id
+        case .packet(let spec): return spec.id
         }
     }
 
@@ -130,6 +137,7 @@ public enum EmitterSpec: Codable, Sendable, Equatable {
         case .pulsed: return .pulsed
         case .sweep: return .sweep
         case .lora: return .lora
+        case .packet: return .packet
         }
     }
 
@@ -145,6 +153,7 @@ public enum EmitterSpec: Codable, Sendable, Equatable {
         case .pulsed: self = .pulsed(try PulsedSpec(from: decoder))
         case .sweep: self = .sweep(try SweepSpec(from: decoder))
         case .lora: self = .lora(try LoRaSpec(from: decoder))
+        case .packet: self = .packet(try PacketSpec(from: decoder))
         }
     }
 
@@ -158,13 +167,14 @@ public enum EmitterSpec: Codable, Sendable, Equatable {
         case .pulsed(let spec): try spec.encode(to: encoder)
         case .sweep(let spec): try spec.encode(to: encoder)
         case .lora(let spec): try spec.encode(to: encoder)
+        case .packet(let spec): try spec.encode(to: encoder)
         }
     }
 }
 
 /// The emitter types the generator can make.
 public enum EmitterKind: String, Codable, Sendable, CaseIterable {
-    case cw, am, fm, pulsed, sweep, lora
+    case cw, am, fm, pulsed, sweep, lora, packet
 }
 
 /// Why a scene cannot be rendered.

@@ -26,6 +26,7 @@ public struct StationCommands: Commands {
         receiverMenu
         audioMenu
         analysisMenu
+        radarMenu
         calibrationMenu
         helpMenu
     }
@@ -73,6 +74,8 @@ public struct StationCommands: Commands {
                 Button("Record Audio") { controller.startAudioRecording() }
                     .disabled(!controller.audio.enabled)
             }
+            Divider()
+            Button("Export Wi-Fi Capture for Wireshark…") { WiFiExport.run() }
             Divider()
             Button("Show Recordings in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([StationController.defaultDirectory("Recordings")])
@@ -191,11 +194,18 @@ public struct StationCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: .command)
             .disabled(controller.selection == nil)
+            Button("Open Selection as Bits") {
+                if let region = controller.selection {
+                    openWindow(id: InspectorScene.windowID, value: controller.openBits(for: region))
+                }
+            }
+            .disabled(controller.selection == nil)
             Button("Inspect Live Signal") {
                 openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
             }
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(controller.sourceName == nil)
+            AnalyzeSelectionAsRadarButton(controller: controller)
             Button("Clear Selection") { controller.clearSelection() }
                 .disabled(controller.selection == nil)
             Divider()
@@ -207,6 +217,15 @@ public struct StationCommands: Commands {
             Divider()
             Button("Show Event Log…") { controller.showingEventLog = true }
                 .keyboardShortcut("l", modifiers: [.command, .option])
+        }
+    }
+
+    // MARK: Radar
+
+    /// The Radar menu: the Radar Analysis window and what to analyze in it.
+    private var radarMenu: some Commands {
+        CommandMenu("Radar") {
+            RadarMenuItems(controller: controller)
         }
     }
 

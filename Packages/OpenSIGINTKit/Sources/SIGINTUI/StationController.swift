@@ -9,8 +9,10 @@ import Observation
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDecode
 import SIGINTDetect
 import SIGINTDisplay
+import SIGINTHackRF
 import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTScan
@@ -76,7 +78,16 @@ public final class StationController {
     public private(set) var catalog: [ReceiverCatalog.Entry] = []
     public private(set) var receiver: (any ReceiverSource)?
     public private(set) var fileSource: FileSource?
+    /// A raw IQ file waiting for the user to confirm its sample rate,
+    /// frequency and format (see `RawImportSheet`).
+    public var pendingRawImport: RawImportDraft?
+    /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
+    public private(set) var recordingAnnotations: RecordingAnnotations?
+    @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     public private(set) var sourceName: String?
+    /// Blocked bands and modes for every decoder, the bits workspace
+    /// included (N-12).
+    public var privacyPolicy: PrivacyPolicy = .usDefault
     public internal(set) var errorMessage: String?
 
     /// Settings being edited; `applyReceiverSettings()` sends them to the
@@ -452,6 +463,10 @@ public final class StationController {
     /// Space weather and ionosonde context for the timeline (off until the
     /// user turns it on).
     @ObservationIgnored public let propagation: PropagationController
+    /// The Radar Analysis window's results and choices.
+    @ObservationIgnored public let radar: RadarWorkspace
+    /// FT8, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
+    @ObservationIgnored public let decoders: DecoderController
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -474,11 +489,11 @@ public final class StationController {
     public nonisolated static let automaticRestarts = 3
 
     /// - Parameters:
-    ///   - drivers: receiver drivers to offer, the SDRplay driver and the
-    ///     simulated receiver by default.
+    ///   - drivers: receiver drivers to offer, the SDRplay and HackRF
+    ///     drivers and the simulated receiver by default.
     ///   - profileDirectory: where receiver and antenna profiles are kept.
     ///   - recordingsDirectory: where recordings go.
-    public init(drivers: [any ReceiverDriver] = [SDRplayDriver(), SimulatedReceiverDriver()],
+    public init(drivers: [any ReceiverDriver] = [SDRplayDriver(), HackRFDriver(), SimulatedReceiverDriver()],
                 profileDirectory: URL = StationController.defaultDirectory("Profiles"),
                 recordingsDirectory: URL = StationController.defaultDirectory("Recordings"),
                 historyRows: Int = 1_024,
@@ -497,6 +512,8 @@ public final class StationController {
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         scans = ScanStore(directory: sessionURL?.deletingLastPathComponent())
         propagation = PropagationController(directory: sessionURL?.deletingLastPathComponent())
+        radar = RadarWorkspace()
+        decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
@@ -508,6 +525,7 @@ public final class StationController {
         restoreMonitoring()
         log("Session started: open-SIGINT-station " + AppVersion.current.text)
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
+        decoders.attach(self)
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
@@ -558,8 +576,15 @@ public final class StationController {
     }
 
     /// Settings to start a receiver with: the RSPduo's Hi-Z input at 10 MHz
-    /// (WWV, the Phase 1 test signal), 2 MS/s, fixed gain.
+    /// (WWV, the Phase 1 test signal), 2 MS/s, fixed gain. The HackRF One
+    /// starts at 10 MHz too, at 10 MS/s and 32 dB.
     public nonisolated static func startingSettings(for profile: ReceiverProfile) -> [ReceiverSettings] {
+        if profile.id == ReceiverProfile.hackrfOne.id {
+            // 10 MS/s (the HackRF aliases below 8 MS/s) and GSG's suggested
+            // IF 16 + baseband 16 dB, RF amp and antenna power off.
+            return [ReceiverSettings(sampleRate: 10e6, centerFrequencyHz: 10e6, inputName: profile.inputs.first?.name,
+                                     modeName: profile.operatingModes.first?.name, gain: .fixed(dB: 32))]
+        }
         let mode = profile.operatingModes.first { $0.channels == 1 } ?? profile.operatingModes.first
         let rate = mode.map { mode -> Double in
             switch mode.sampleRates {
@@ -590,7 +615,7 @@ public final class StationController {
             return
         }
         let saved = try? profileStore.receiver(id: device.profileID)
-        let profile = saved ?? (device.profileID == ReceiverProfile.rspduo.id ? ReceiverProfile.rspduo : nil)
+        let profile = saved ?? ReceiverProfile.builtIn(id: device.profileID)
         let starting = settings ?? Self.startingSettings(for: profile ?? .rspduo)
         do {
             let receiver = try driver.open(device, settings: starting, profile: saved)
@@ -684,23 +709,60 @@ public final class StationController {
 
     /// Plays a SigMF recording through the same waterfall (D-04): the Phase 1
     /// gate compares a replayed WWV recording with the live spectrum.
+    /// A raw IQ file (.cu8, .cs16, .cf32, WAV and so on) opens directly when
+    /// a description was saved beside it earlier; otherwise the app asks for
+    /// what the file cannot say (see `RawIQImport`).
     public func openRecording(url: URL) {
         close()
         #if canImport(Darwin)
         if url.startAccessingSecurityScopedResource() { securityScopedURL = url }
         #endif
         do {
-            let source = try FileSource(url: url)
-            fileSource = source
-            sourceName = source.recording.name
-            errorMessage = nil
-            noteChange("Opened recording \(source.recording.name)")
-            start(source)
-            source.play()
-            updateSpeaker()
+            if RawIQImport.canImport(url) {
+                if let recording = RawIQImport.existingRecording(for: url) {
+                    try play(FileSource(recording: recording))
+                } else {
+                    pendingRawImport = RawImportDraft(url: url, description: try RawIQImport.describe(url))
+                }
+                return
+            }
+            try play(FileSource(url: url))
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// The user confirmed a raw file's description.
+    public func finishRawImport(_ draft: RawImportDraft) {
+        pendingRawImport = nil
+        do {
+            let opened = try RawIQImport.open(draft.url, description: draft.description, saveSidecar: draft.saveDescription)
+            try play(FileSource(recording: opened.recording))
+            if let saved = opened.savedSidecar {
+                log("Saved the description of \(draft.url.lastPathComponent) as \(saved.lastPathComponent)")
+            } else if let reason = opened.saveError {
+                log("Could not save the description of \(draft.url.lastPathComponent): \(reason) It applies until the file is closed.")
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func cancelRawImport() {
+        pendingRawImport = nil
+        close()
+    }
+
+    private func play(_ source: FileSource) throws {
+        fileSource = source
+        sourceName = source.recording.name
+        recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
+        annotationBoxCache = nil
+        errorMessage = nil
+        noteChange("Opened recording \(source.recording.name)")
+        start(source)
+        source.play()
+        updateSpeaker()
     }
 
     public func toggleFilePlayback() {
@@ -734,6 +796,8 @@ public final class StationController {
         openDevice = nil
         fileSource?.stop()
         fileSource = nil
+        recordingAnnotations = nil
+        annotationBoxCache = nil
         sourceName = nil
         channelSettings = []
         captureCenter = nil
@@ -1454,8 +1518,8 @@ public final class StationController {
                 isRecordingAudio = false
             }
         }
-        if let sdrplay = receiver as? SDRplayReceiver {
-            let now = !sdrplay.overloadedChannels.isEmpty
+        if let reporting = receiver as? any OverloadReporting {
+            let now = !reporting.overloadedChannels.isEmpty
             if overloaded != now { overloaded = now }
         }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message {
@@ -1752,4 +1816,21 @@ final class AudioSink: @unchecked Sendable {
         lock.withLock { Status(levelDB: levelDB, squelchOpen: open, recordedSeconds: writer?.duration ?? 0, problem: problem) }
     }
 }
+
+/// A raw IQ file the user is describing: what was guessed, as edited.
+public struct RawImportDraft: Identifiable, Sendable {
+    public var url: URL
+    public var description: RawIQImport.Description
+    /// Save the description beside the file, so it opens without questions
+    /// next time.
+    public var saveDescription = true
+
+    public var id: URL { url }
+
+    public init(url: URL, description: RawIQImport.Description) {
+        self.url = url
+        self.description = description
+    }
+}
+
 #endif

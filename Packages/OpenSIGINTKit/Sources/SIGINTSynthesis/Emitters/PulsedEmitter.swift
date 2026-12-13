@@ -245,11 +245,24 @@ public enum ScanSpec: Codable, Sendable, Equatable {
     /// Conical scan: sinusoidal amplitude modulation,
     /// gain(dB) = -(depthDB / 2) (1 - cos(2 pi (t - firstPeakTime) / period)).
     case conical(period: Double, depthDB: Double, firstPeakTime: Double)
+    /// A volume scan, as weather radars make: whole rotations at one
+    /// elevation after another, then the volume starts again after
+    /// `volumeGap` seconds. Each rotation is a circular scan whose main
+    /// beam passes the receiver at `bearingFraction` of the way through it,
+    /// with an illumination time of beamwidth / 360 of the rotation period;
+    /// each cut adds its own `levelDB`, because the receiver sits lower in
+    /// the elevation pattern as the beam climbs. Between volumes the gain
+    /// stays at the last cut's sidelobe level.
+    case elevationCuts(cuts: [ElevationCut], beamwidthDegrees: Double, sidelobeLevelDB: Double,
+                       bearingFraction: Double, volumeStartTime: Double, volumeGap: Double)
 
+    /// The rotation period (the first cut's, for elevation cuts) or the
+    /// conical modulation period.
     public var period: Double {
         switch self {
         case .circular(let period, _, _, _): return period
         case .conical(let period, _, _): return period
+        case .elevationCuts(let cuts, _, _, _, _, _): return cuts.first?.rotationPeriod ?? 0
         }
     }
 
@@ -257,7 +270,30 @@ public enum ScanSpec: Codable, Sendable, Equatable {
         switch self {
         case .circular(_, _, _, let first): return first
         case .conical(_, _, let first): return first
+        case .elevationCuts(let cuts, _, _, let bearing, let start, _):
+            return start + bearing * (cuts.first?.rotationPeriod ?? 0)
         }
+    }
+
+    /// The time one whole volume takes, gap included (elevation cuts only).
+    public var volumePeriod: Double? {
+        guard case .elevationCuts(let cuts, _, _, _, _, let gap) = self else { return nil }
+        return cuts.reduce(0.0) { $0 + $1.duration } + gap
+    }
+
+    /// Where a time falls in a volume scan: the cut (nil in the gap
+    /// between volumes) and the start time of that cut.
+    func locateCut(at t: Double) -> (cut: Int?, cutStart: Double) {
+        guard case .elevationCuts(let cuts, _, _, _, let start, _) = self, let volume = volumePeriod, volume > 0 else {
+            return (nil, 0)
+        }
+        let volumes = ((t - start) / volume).rounded(.down)
+        var cutStart = start + volumes * volume
+        for (i, cut) in cuts.enumerated() {
+            if t < cutStart + cut.duration { return (i, cutStart) }
+            cutStart += cut.duration
+        }
+        return (nil, cutStart)
     }
 
     /// Scan gain in dB at time t (0 dB at a beam peak).
@@ -270,6 +306,17 @@ public enum ScanSpec: Codable, Sendable, Equatable {
             return max(-12 * (dt / illumination) * (dt / illumination), sidelobe)
         case .conical(let period, let depth, let first):
             return -(depth / 2) * (1 - Foundation.cos(2 * Double.pi * (t - first) / period))
+        case .elevationCuts(let cuts, let beamwidth, let sidelobe, let bearing, _, _):
+            let (index, cutStart) = locateCut(at: t)
+            guard let index else { return sidelobe + (cuts.last?.levelDB ?? 0) }
+            let cut = cuts[index]
+            let period = cut.rotationPeriod
+            let illumination = beamwidth / 360 * period
+            let v = t - cutStart
+            var dt = v - ((v / period).rounded(.down) + bearing) * period
+            if dt > period / 2 { dt -= period }
+            if dt < -period / 2 { dt += period }
+            return max(-12 * (dt / illumination) * (dt / illumination), sidelobe) + cut.levelDB
         }
     }
 
@@ -281,15 +328,34 @@ public enum ScanSpec: Codable, Sendable, Equatable {
             }
         case .conical(let period, let depth, _):
             guard period > 0, depth >= 0 else { throw SynthError.invalidEmitter(id: id, reason: "a conical scan needs a positive period and a depth of 0 dB or more") }
+        case .elevationCuts(let cuts, let beamwidth, let sidelobe, let bearing, let start, let gap):
+            guard !cuts.isEmpty, cuts.allSatisfy({ $0.rotationPeriod > 0 && $0.rotations > 0 && $0.levelDB.isFinite }) else {
+                throw SynthError.invalidEmitter(id: id, reason: "a volume scan needs at least one cut, each with a positive rotation period and rotation count")
+            }
+            guard beamwidth > 0, beamwidth < 360, sidelobe <= 0, (0 ..< 1).contains(bearing), gap >= 0, start.isFinite else {
+                throw SynthError.invalidEmitter(id: id, reason: "a volume scan needs a beamwidth from 0 to 360 degrees, a sidelobe level of 0 dB or less, a bearing fraction from 0 to below 1 and a gap of 0 or more")
+            }
         }
     }
 
     private enum CodingKeys: String, CodingKey {
         case type, period, illuminationTime, sidelobeLevelDB, firstPeakTime, depthDB
+        case cuts, beamwidthDegrees, bearingFraction, volumeStartTime, volumeGap
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        if try c.decode(String.self, forKey: .type) == "elevationCuts" {
+            self = .elevationCuts(
+                cuts: try c.decode([ElevationCut].self, forKey: .cuts),
+                beamwidthDegrees: try c.decode(Double.self, forKey: .beamwidthDegrees),
+                sidelobeLevelDB: try c.decodeIfPresent(Double.self, forKey: .sidelobeLevelDB) ?? -30,
+                bearingFraction: try c.decodeIfPresent(Double.self, forKey: .bearingFraction) ?? 0.5,
+                volumeStartTime: try c.decodeIfPresent(Double.self, forKey: .volumeStartTime) ?? 0,
+                volumeGap: try c.decodeIfPresent(Double.self, forKey: .volumeGap) ?? 0
+            )
+            return
+        }
         let period = try c.decode(Double.self, forKey: .period)
         let first = try c.decodeIfPresent(Double.self, forKey: .firstPeakTime) ?? period / 2
         switch try c.decode(String.self, forKey: .type) {
@@ -321,7 +387,48 @@ public enum ScanSpec: Codable, Sendable, Equatable {
             try c.encode(period, forKey: .period)
             try c.encode(depth, forKey: .depthDB)
             try c.encode(first, forKey: .firstPeakTime)
+        case .elevationCuts(let cuts, let beamwidth, let sidelobe, let bearing, let start, let gap):
+            try c.encode("elevationCuts", forKey: .type)
+            try c.encode(cuts, forKey: .cuts)
+            try c.encode(beamwidth, forKey: .beamwidthDegrees)
+            try c.encode(sidelobe, forKey: .sidelobeLevelDB)
+            try c.encode(bearing, forKey: .bearingFraction)
+            try c.encode(start, forKey: .volumeStartTime)
+            try c.encode(gap, forKey: .volumeGap)
         }
+    }
+}
+
+/// One elevation cut of a volume scan.
+public struct ElevationCut: Codable, Sendable, Equatable {
+    /// Seconds per rotation at this elevation.
+    public var rotationPeriod: Double
+    /// Whole rotations made at this elevation.
+    public var rotations: Int
+    /// Received main-beam level at this elevation, in dB relative to the
+    /// pulsed emitter's level (0 for the lowest cut, falling as it climbs).
+    public var levelDB: Double
+    /// Free text, such as "0.5 deg, surveillance".
+    public var label: String?
+
+    public init(rotationPeriod: Double, rotations: Int = 1, levelDB: Double, label: String? = nil) {
+        self.rotationPeriod = rotationPeriod
+        self.rotations = rotations
+        self.levelDB = levelDB
+        self.label = label
+    }
+
+    /// Time spent at this elevation.
+    public var duration: Double { rotationPeriod * Double(rotations) }
+
+    private enum CodingKeys: String, CodingKey { case rotationPeriod, rotations, levelDB, label }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rotationPeriod = try c.decode(Double.self, forKey: .rotationPeriod)
+        rotations = try c.decodeIfPresent(Int.self, forKey: .rotations) ?? 1
+        levelDB = try c.decodeIfPresent(Double.self, forKey: .levelDB) ?? 0
+        label = try c.decodeIfPresent(String.self, forKey: .label)
     }
 }
 
@@ -376,10 +483,13 @@ extension PulsedSpec: EmitterPlanning {
         while toa + pulseWidth + fallLength / 2 <= interval.end {
             if toa - riseLength / 2 >= interval.start {
                 let gain = scan?.gainDB(at: toa) ?? 0
-                pulses.append(PulseTruth(
+                var pulse = PulseTruth(
                     index: pulses.count, toa: toa, toaSample: toa * context.sampleRate, width: pulseWidth,
                     carrierHz: carrier, amplitudeDBFS: power + gain, priBefore: previous.map { toa - $0 }
-                ))
+                )
+                pulse.clipped = context.clips(amplitude: Decibels.amplitude(dBFS: power + gain))
+                if case .elevationCuts? = scan { pulse.cut = scan?.locateCut(at: toa).cut }
+                pulses.append(pulse)
                 previous = toa
             }
             toa += pri.interval(after: index, random: &random)
@@ -399,20 +509,25 @@ extension PulsedSpec: EmitterPlanning {
         truth.priPattern = pri
         truth.pulses = pulses
         if let scan {
-            var peaks: [Double] = []
-            var peak = scan.firstPeakTime
-            while peak < interval.start { peak += scan.period }
-            while peak <= interval.end {
-                peaks.append(peak)
-                peak += scan.period
+            if case .elevationCuts(let cuts, let beamwidth, _, let bearing, let start, _) = scan {
+                truth.scan = Self.volumeTruth(cuts: cuts, beamwidth: beamwidth, bearing: bearing, start: start,
+                                              volume: scan.volumePeriod ?? 0, interval: interval)
+            } else {
+                var peaks: [Double] = []
+                var peak = scan.firstPeakTime
+                while peak < interval.start { peak += scan.period }
+                while peak <= interval.end {
+                    peaks.append(peak)
+                    peak += scan.period
+                }
+                let illumination: Double?
+                let kind: ScanKind
+                switch scan {
+                case .circular(_, let time, _, _): (kind, illumination) = (.circular, time)
+                case .conical, .elevationCuts: (kind, illumination) = (.conical, nil)
+                }
+                truth.scan = ScanTruth(kind: kind, period: scan.period, illuminationTime: illumination, peakTimes: peaks)
             }
-            let illumination: Double?
-            let kind: ScanKind
-            switch scan {
-            case .circular(_, let time, _, _): (kind, illumination) = (.circular, time)
-            case .conical: (kind, illumination) = (.conical, nil)
-            }
-            truth.scan = ScanTruth(kind: kind, period: scan.period, illuminationTime: illumination, peakTimes: peaks)
         }
 
         let renderer = PulsedRenderer(
@@ -422,6 +537,41 @@ extension PulsedSpec: EmitterPlanning {
             pulses: pulses.map { .init(toa: $0.toa, amplitude: amplitude * Decibels.amplitude(dBFS: $0.amplitudeDBFS - power)) }
         )
         return PlannedEmitter(truth: truth, renderer: renderer)
+    }
+}
+
+extension PulsedSpec {
+    /// Peaks, peak levels and cuts of a volume scan within an interval.
+    static func volumeTruth(cuts: [ElevationCut], beamwidth: Double, bearing: Double, start: Double,
+                            volume: Double, interval: (start: Double, end: Double)) -> ScanTruth {
+        var peaks: [Double] = []
+        var levels: [Double] = []
+        var cutTruths: [ScanCutTruth] = []
+        var volumeStart = start + ((interval.start - start) / volume).rounded(.down) * volume
+        while volumeStart <= interval.end {
+            var cutStart = volumeStart
+            for (i, cut) in cuts.enumerated() {
+                let cutEnd = cutStart + cut.duration
+                if cutEnd > interval.start, cutStart < interval.end {
+                    cutTruths.append(ScanCutTruth(index: i, startTime: cutStart, endTime: cutEnd,
+                                                  rotationPeriod: cut.rotationPeriod, levelDB: cut.levelDB, label: cut.label))
+                }
+                for k in 0 ..< cut.rotations {
+                    let peak = cutStart + (Double(k) + bearing) * cut.rotationPeriod
+                    if peak >= interval.start, peak <= interval.end {
+                        peaks.append(peak)
+                        levels.append(cut.levelDB)
+                    }
+                }
+                cutStart = cutEnd
+            }
+            volumeStart += volume
+        }
+        var truth = ScanTruth(kind: .elevationCuts, period: cuts[0].rotationPeriod,
+                              illuminationTime: beamwidth / 360 * cuts[0].rotationPeriod, peakTimes: peaks)
+        truth.peakLevelsDB = levels
+        truth.cuts = cutTruths
+        return truth
     }
 }
 

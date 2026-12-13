@@ -1,0 +1,253 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import SIGINTDecode
+import SIGINTMesh
+
+/// What the Decode menu runs while a receiver streams. Saved in
+/// decoders.json beside the session file. Everything is off by default.
+public struct DecoderSettings: Codable, Equatable, Sendable {
+    /// FT8 on every standard FT8 frequency inside the capture, each 15 s slot.
+    public var ft8Live = false
+    /// WSPR on every standard WSPR frequency inside the capture, each even minute.
+    public var wsprLive = false
+    /// Meshtastic on the chosen presets' channels, continuously.
+    public var meshLive = false
+    public var meshPresets: [MeshtasticPreset] = [.longFast]
+    /// "US" (902-928 MHz) or "EU_868".
+    public var meshRegion = "US"
+    /// Meshtastic's frequency slot; 0 picks it from the primary channel name.
+    public var meshFrequencySlot = 0
+    /// The mesh's primary channel name; empty uses the preset's name (the
+    /// firmware default), which sets the default slot.
+    public var meshPrimaryChannelName = ""
+    /// List LoRa packets that were heard but did not decode.
+    public var showUndecodedLoRa = true
+
+    public init() {}
+
+    public var anyLive: Bool { ft8Live || wsprLive || meshLive }
+
+    public var region: MeshtasticRegion { meshRegion == MeshtasticRegion.eu868.name ? .eu868 : .us }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = DecoderSettings()
+        ft8Live = try c.decodeIfPresent(Bool.self, forKey: .ft8Live) ?? d.ft8Live
+        wsprLive = try c.decodeIfPresent(Bool.self, forKey: .wsprLive) ?? d.wsprLive
+        meshLive = try c.decodeIfPresent(Bool.self, forKey: .meshLive) ?? d.meshLive
+        meshPresets = try c.decodeIfPresent([MeshtasticPreset].self, forKey: .meshPresets) ?? d.meshPresets
+        meshRegion = try c.decodeIfPresent(String.self, forKey: .meshRegion) ?? d.meshRegion
+        meshFrequencySlot = try c.decodeIfPresent(Int.self, forKey: .meshFrequencySlot) ?? d.meshFrequencySlot
+        meshPrimaryChannelName = try c.decodeIfPresent(String.self, forKey: .meshPrimaryChannelName) ?? d.meshPrimaryChannelName
+        showUndecodedLoRa = try c.decodeIfPresent(Bool.self, forKey: .showUndecodedLoRa) ?? d.showUndecodedLoRa
+    }
+}
+
+/// A Meshtastic channel the user is a member of: its name and key as the
+/// Meshtastic apps show them. Kept in mesh-channels.json (owner-only file
+/// permissions) in Application Support, never in the repository.
+public struct MeshChannelSetting: Codable, Equatable, Sendable, Identifiable {
+    public var name: String
+    /// Base64 PSK, for example "AQ==" for the default key.
+    public var psk: String
+
+    public init(name: String, psk: String) {
+        self.name = name
+        self.psk = psk
+    }
+
+    public var id: String { name + "\u{1F}" + psk }
+
+    public var channel: MeshtasticChannel? { MeshtasticChannel(name: name, base64PSK: psk) }
+}
+
+/// Standard dial frequencies (USB dial, hertz), as WSJT-X lists them for
+/// region 2. The signals sit 200-3000 Hz (FT8) and 1400-1600 Hz (WSPR)
+/// above the dial.
+public enum DecoderFrequencies {
+    public static let ft8Dials: [Double] = [
+        1.840, 3.573, 5.357, 7.074, 10.136, 14.074, 18.100, 21.074, 24.915, 28.074, 50.313, 50.323, 144.174, 222.065, 432.065,
+    ].map { $0 * 1e6 }
+    public static let wsprDials: [Double] = [
+        0.136, 0.4742, 1.8366, 3.5686, 5.2872, 7.0386, 10.1387, 14.0956, 18.1046, 21.0946, 24.9246, 28.1246, 50.293, 144.489, 432.300,
+    ].map { $0 * 1e6 }
+
+    /// FT8 audio passband searched above the dial.
+    public static let ft8Audio = 100.0 ... 3_100.0
+    /// WSPR's 200 Hz window above the dial, with a little margin.
+    public static let wsprAudio = 1_390.0 ... 1_610.0
+}
+
+/// When a decoder looks at its band.
+public enum DecodeTiming: Equatable, Sendable {
+    /// Fixed UTC slots: a window from `preroll` seconds before each slot
+    /// start (a multiple of `period` since 1970) lasting `length` seconds.
+    case slotted(period: Double, preroll: Double, length: Double)
+    /// Packets at any time: windows overlapping by the longest packet.
+    case continuous(longest: Double, preamble: Double)
+}
+
+/// One band one decoder watches.
+public struct DecodeJob: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var decoderID: String
+    /// Shown in the Decoders window, "FT8 14.074 MHz".
+    public var label: String
+    /// The band given to the decoder (and checked by the privacy policy).
+    public var lowerHz: Double
+    public var upperHz: Double
+    /// The band cut out of the capture: center and filter width.
+    public var tapCenterHz: Double
+    public var tapBandwidthHz: Double
+    /// Integer decimation from the capture rate.
+    public var decimation: Int
+    public var timing: DecodeTiming
+    /// Seconds of narrowband signal to keep.
+    public var keepSeconds: Double
+}
+
+/// The jobs for a capture, and why other bands were left out.
+public struct DecoderPlan: Equatable, Sendable {
+    public var jobs: [DecodeJob]
+    /// Bands the privacy policy refused, with the reasons.
+    public var blocked: [(label: String, reasons: [String])]
+    /// Problems worth showing, such as a sample rate Meshtastic cannot use.
+    public var notes: [String]
+
+    public static func == (a: DecoderPlan, b: DecoderPlan) -> Bool {
+        a.jobs == b.jobs && a.notes == b.notes && a.blocked.map(\.label) == b.blocked.map(\.label)
+    }
+
+    /// At most this many bands at once, so a wide capture does not load
+    /// the Mac with a dozen filters.
+    public static let maximumJobs = 8
+
+    /// - Parameters:
+    ///   - centerHz, sampleRate: the capture.
+    ///   - usableHalfWidth: clean spectrum either side of the center.
+    public static func make(settings: DecoderSettings, centerHz: Double, sampleRate: Double, usableHalfWidth: Double? = nil,
+                            registry: DecoderRegistry) -> DecoderPlan {
+        var plan = DecoderPlan(jobs: [], blocked: [], notes: [])
+        guard sampleRate > 0 else { return plan }
+        let half = usableHalfWidth ?? 0.45 * sampleRate
+        func inside(_ lo: Double, _ hi: Double) -> Bool { lo >= centerHz - half && hi <= centerHz + half }
+        func allowed(_ decoderID: String, _ label: String, _ lo: Double, _ hi: Double) -> Bool {
+            guard let descriptor = registry.decoders[decoderID]?.descriptor else { return false }
+            if case let .blocked(reasons) = registry.policy.check(descriptor, lowerHz: lo, upperHz: hi) {
+                plan.blocked.append((label, reasons))
+                return false
+            }
+            return true
+        }
+        func autoDecimation(_ bandwidth: Double) -> Int { max(1, Int((sampleRate / (2.5 * bandwidth)).rounded(.down))) }
+
+        if settings.ft8Live {
+            for dial in DecoderFrequencies.ft8Dials {
+                let lo = dial + DecoderFrequencies.ft8Audio.lowerBound, hi = dial + DecoderFrequencies.ft8Audio.upperBound
+                let label = "FT8 " + FrequencyLabel.mhz(dial)
+                guard inside(lo, hi), allowed("ft8", label, lo, hi) else { continue }
+                plan.jobs.append(DecodeJob(id: "ft8@\(Int(dial))", decoderID: "ft8", label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
+                                           timing: .slotted(period: 15, preroll: 1, length: 15), keepSeconds: 40))
+            }
+        }
+        if settings.wsprLive {
+            for dial in DecoderFrequencies.wsprDials {
+                let lo = dial + DecoderFrequencies.wsprAudio.lowerBound, hi = dial + DecoderFrequencies.wsprAudio.upperBound
+                let label = "WSPR " + FrequencyLabel.mhz(dial)
+                guard inside(lo, hi), allowed("wspr", label, lo, hi) else { continue }
+                plan.jobs.append(DecodeJob(id: "wspr@\(Int(dial))", decoderID: "wspr", label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: dial + 1_500, tapBandwidthHz: 400, decimation: autoDecimation(400),
+                                           timing: .slotted(period: 120, preroll: 1, length: 115), keepSeconds: 150))
+            }
+        }
+        if settings.meshLive {
+            let region = settings.region
+            for preset in settings.meshPresets {
+                let channel = region.channel(for: preset, channelName: settings.meshPrimaryChannelName,
+                                             frequencySlot: settings.meshFrequencySlot)
+                let f = region.frequencyHz(channel: channel, bandwidthHz: preset.bandwidthHz)
+                let bw = preset.bandwidthHz
+                let label = "Meshtastic \(preset.displayName) " + FrequencyLabel.mhz(f)
+                guard inside(f - bw / 2, f + bw / 2) else {
+                    plan.notes.append("\(label) is outside the capture: tune within \(FrequencyLabel.mhz(f)) to hear it.")
+                    continue
+                }
+                guard let d = meshDecimation(sampleRate: sampleRate, bandwidthHz: bw) else {
+                    plan.notes.append("\(label) needs a sample rate that is a whole multiple of "
+                        + FrequencyLabel.khz(bw) + " (such as 2 MS/s).")
+                    continue
+                }
+                guard allowed(meshID(preset), label, f - bw / 2, f + bw / 2) else { continue }
+                plan.jobs.append(DecodeJob(id: "mesh@\(preset.displayName)", decoderID: meshID(preset), label: label,
+                                           lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw, decimation: d,
+                                           timing: .continuous(longest: preset.longestPacketSeconds, preamble: preset.preambleSeconds),
+                                           keepSeconds: 2 * preset.longestPacketSeconds + 8))
+            }
+        }
+        if plan.jobs.count > maximumJobs {
+            plan.notes.append("Only the first \(maximumJobs) of \(plan.jobs.count) bands are decoded; narrow the capture to pick.")
+            plan.jobs = Array(plan.jobs.prefix(maximumJobs))
+        }
+        return plan
+    }
+
+    /// Registry id of the Meshtastic decoder for a preset.
+    public static func meshID(_ preset: MeshtasticPreset) -> String { "meshtastic-" + preset.displayName }
+
+    /// The largest decimation that leaves a whole multiple (at least 2) of
+    /// the LoRa bandwidth, as the LoRa demodulator needs; nil if none does.
+    public static func meshDecimation(sampleRate: Double, bandwidthHz: Double) -> Int? {
+        let ratio = sampleRate / bandwidthHz
+        guard ratio >= 2 - 1e-9 else { return nil }
+        var d = Int(ratio / 2)
+        while d >= 1 {
+            let k = ratio / Double(d)
+            if abs(k - k.rounded()) < 1e-6, k.rounded() >= 2 { return d }
+            d -= 1
+        }
+        return nil
+    }
+}
+
+enum FrequencyLabel {
+    static func mhz(_ hz: Double) -> String {
+        // Four decimals, trailing zeros trimmed down to three: 14.074, 0.4742.
+        var text = String(format: "%.4f", hz / 1e6)
+        if text.hasSuffix("0") { text.removeLast() }
+        return text + " MHz"
+    }
+
+    static func khz(_ hz: Double) -> String { String(format: "%g kHz", hz / 1e3) }
+}
+
+/// A Meshtastic decoder registered under its preset's id, so several
+/// presets can run at once through one registry.
+struct PresetMeshtasticDecoder: SignalDecoder {
+    let inner: MeshtasticSignalDecoder
+
+    var descriptor: DecoderDescriptor {
+        var d = inner.descriptor
+        d.id = DecoderPlan.meshID(inner.preset)
+        d.name = "Meshtastic \(inner.preset.displayName)"
+        return d
+    }
+
+    func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] {
+        try inner.decode(input, clearance: clearance)
+    }
+}
+
+extension DecoderRegistry {
+    /// FT8, WSPR and Meshtastic (every preset, with the user's keyring)
+    /// behind one privacy policy.
+    static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring) -> DecoderRegistry {
+        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder()])
+        for preset in MeshtasticPreset.allCases {
+            registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))
+        }
+        return registry
+    }
+}

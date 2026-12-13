@@ -11,6 +11,8 @@ struct SceneContext: Sendable {
     let sampleCount: Int
     /// Total noise power (linear, full scale = 1), or nil for no noise.
     let noisePower: Double?
+    /// The receiver being imitated, if any.
+    let receiver: ReceiverModel?
 
     init(scene: SynthScene) {
         sampleRate = scene.sampleRate
@@ -18,6 +20,19 @@ struct SceneContext: Sendable {
         duration = scene.duration
         sampleCount = scene.sampleCount
         noisePower = scene.noisePowerDBFS.map(Decibels.powerRatio)
+        receiver = scene.receiver
+    }
+
+    /// Half the receiver's analog passband, if the scene imitates a
+    /// receiver with one narrower than the sample band.
+    var passbandHalfWidth: Double? {
+        receiver?.passbandHz.map { min($0 / 2, nyquist) }
+    }
+
+    /// Whether a pulse of this linear amplitude would drive the ADC to
+    /// full scale, or nil when the scene has no receiver model.
+    func clips(amplitude: Double) -> Bool? {
+        receiver.map { amplitude >= $0.effectiveClipLevel }
     }
 
     var nyquist: Double { sampleRate / 2 }
@@ -96,6 +111,7 @@ extension EmitterSpec {
         case .pulsed(let spec): return spec
         case .sweep(let spec): return spec
         case .lora(let spec): return spec
+        case .packet(let spec): return spec
         }
     }
 }

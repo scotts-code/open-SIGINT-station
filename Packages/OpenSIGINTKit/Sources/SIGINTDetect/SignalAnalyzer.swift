@@ -47,6 +47,14 @@ public struct SignalAnalyzer: Sendable {
     /// frequency to hold a candidate, and the valley depth, as a fraction
     /// of the lower neighboring peak, that separates two candidates.
     public var minimumOccupancy = 1.5
+    /// Fewest samples a pulse may span in the whole-band search for short
+    /// pulses. One, so that a pulse shorter than a sample (a 50 ns marine
+    /// radar pulse at 20 MS/s) is still found; its width is then only
+    /// bounded.
+    public var shortPulseMinimumSamples = 1
+    /// Pulses shorter than this many samples (and too short for the
+    /// accuracy model to measure) get an upper bound on their width.
+    static let boundedWidthSamples = 4.0
     public var valleyFraction = 0.2
 
     /// A straight sweep found in the spectrogram (frequencies relative to
@@ -57,12 +65,21 @@ public struct SignalAnalyzer: Sendable {
         func frequency(at t: Double) -> Double { fit.intercept + fit.slope * t }
     }
 
+    /// A pulse whose raw samples reach this fraction of full scale (1.0, in
+    /// I or Q) at `clippedSamples` or more points is marked clipped. Only
+    /// meaningful when `analyze` gets the receiver's raw samples; nil turns
+    /// the check off.
+    public var clipLevel: Float? = 0.99
+    public var clippedSamples = 2
+
     public init() {}
 
     public struct Output: Sendable {
         public var reports: [SignalReport]
         /// Every pulse found, in time order, for PDW export.
         public var pulses: [PulseDescriptor]
+        /// The pulses behind each pulsed report, by report id, in time order.
+        public var emitterPulses: [Int: [PulseDescriptor]] = [:]
         public var band: AnalysisBand.Resolved
         public var spectrogram: Spectrogram?
         public var emissions: [Emission]
@@ -184,7 +201,9 @@ public struct SignalAnalyzer: Sendable {
         // and only pulses shorter than two frames that no candidate already
         // measured are kept.
         if let wide = Channel(from: work, sampleRate: workRate, offset: 0, bandwidth: workRate, decimation: 1) {
-            let found = extractor.extract(from: wide, noisePower: nil, frequencyOffset: context.center, timeOffset: context.startTime)
+            var wideExtractor = extractor
+            wideExtractor.minimumSamples = shortPulseMinimumSamples
+            let found = wideExtractor.extract(from: wide, noisePower: nil, frequencyOffset: context.center, timeOffset: context.startTime)
             let known = allPulses.map(\.timeOfArrival).sorted()
             let short = found.pulses.filter { p in
                 p.pulseWidth < 2 * spectrogram.frameDuration
@@ -196,17 +215,30 @@ public struct SignalAnalyzer: Sendable {
         // Sort every pulse from every candidate into emitters together, so
         // the weak pulses at the edge of a scanning beam (often caught by a
         // narrower candidate) join their emitter.
+        if let level = clipLevel {
+            for i in allPulses.indices {
+                allPulses[i].clipped = Self.isClipped(allPulses[i], samples: samples, sampleRate: sampleRate, level: level,
+                                                      minimumCount: clippedSamples)
+            }
+        }
         let whole = allPulses.filter { !$0.truncated }
         let grouped = foldStragglers(grouper.group(whole, accuracy: accuracyAtWork), pulses: whole)
         let (emitters, imageNotes) = foldImages(grouped, pulses: whole)
+        // Reports are renumbered after sorting; a provisional id keeps each
+        // pulsed report tied to its pulses until then.
+        let provisionalBase = 1_000_000
+        var membersByProvisional: [Int: [PulseDescriptor]] = [:]
         for (gi, g) in emitters.enumerated() {
-            let members = g.pulses.map { whole[$0] }
+            let members = g.pulses.map { whole[$0] }.sorted { $0.timeOfArrival < $1.timeOfArrival }
             let rate = Statistics.median(members.compactMap(\.sampleRate))
             let acc = accuracy.withSampleRate(rate > 0 ? rate : workRate)
-            reports.append(measurePulseGroup(members, basis: g.basis,
-                                             spectrum: pulseSpectrum(members, spectrogram: spectrogram, noise: detection.noise, context: context),
-                                             context: context, accuracy: acc, frameDuration: spectrogram.frameDuration,
-                                             bandBins: bandBins, frequencyResolution: spectrogram.binWidth, notes: imageNotes[gi]))
+            var report = measurePulseGroup(members, basis: g.basis,
+                                           spectrum: pulseSpectrum(members, spectrogram: spectrogram, noise: detection.noise, context: context),
+                                           context: context, accuracy: acc, frameDuration: spectrogram.frameDuration,
+                                           bandBins: bandBins, frequencyResolution: spectrogram.binWidth, notes: imageNotes[gi])
+            report.id = provisionalBase + gi
+            membersByProvisional[report.id] = members
+            reports.append(report)
         }
         for group in sweepGroups {
             reports.append(measureSweep(group, detection: detection, spectrogram: spectrogram, context: context,
@@ -218,10 +250,31 @@ public struct SignalAnalyzer: Sendable {
         }
 
         reports.sort { ($0.centerFrequency.value?.value ?? 0, $0.firstSeen) < ($1.centerFrequency.value?.value ?? 0, $1.firstSeen) }
-        for i in reports.indices { reports[i].id = i + 1 }
+        var emitterPulses: [Int: [PulseDescriptor]] = [:]
+        for i in reports.indices {
+            if let members = membersByProvisional[reports[i].id] { emitterPulses[i + 1] = members }
+            reports[i].id = i + 1
+        }
         allPulses.sort { $0.timeOfArrival < $1.timeOfArrival }
-        return .success(Output(reports: reports, pulses: allPulses, band: resolved, spectrogram: spectrogram,
-                               emissions: detection.emissions, notes: notes))
+        return .success(Output(reports: reports, pulses: allPulses, emitterPulses: emitterPulses, band: resolved,
+                               spectrogram: spectrogram, emissions: detection.emissions, notes: notes))
+    }
+
+    /// True when `level` of full scale is reached, in I or Q, at
+    /// `minimumCount` or more samples between the pulse's 50% points (plus
+    /// one sample either side). `samples` are the raw interleaved IQ the
+    /// TOAs count from.
+    static func isClipped(_ pulse: PulseDescriptor, samples: [Float], sampleRate: Double, level: Float, minimumCount: Int) -> Bool {
+        let count = samples.count / 2
+        let first = max(0, Int((pulse.timeOfArrival * sampleRate).rounded(.down)) - 1)
+        let end = min(count, Int(((pulse.timeOfArrival + pulse.pulseWidth) * sampleRate).rounded(.up)) + 1)
+        guard end > first else { return false }
+        var hits = 0
+        for i in first ..< end where abs(samples[2 * i]) >= level || abs(samples[2 * i + 1]) >= level {
+            hits += 1
+            if hits >= minimumCount { return true }
+        }
+        return false
     }
 
     /// About 1 kHz bins, a power of two from 256 to 8192.
@@ -655,7 +708,15 @@ public struct SignalAnalyzer: Sendable {
         }
         let meanWidth = Statistics.mean(widths)
         let pw: Parameter
+        let samplesPerPulse = meanWidth * accuracy.sampleRate
         switch accuracy.pulseWidth(meanWidth, snrDB: snr, riseTime: rise) {
+        case let .notMeasurable(reason) where samplesPerPulse > 0 && samplesPerPulse < Self.boundedWidthSamples:
+            // Too few samples to measure, but enough to bound: the receive
+            // filter only ever widens a pulse, so the true width is at most
+            // what was seen plus one sample for where the edges fell.
+            let sample = 1 / accuracy.sampleRate
+            pw = .measured(MeasuredValue(meanWidth + sample, uncertainty: 0.5 * sample, unit: .seconds, bound: .atMost))
+            notes.append(reason + String(format: " (pulses span %.1f samples): the pulse width is an upper bound, not a measurement", samplesPerPulse))
         case let .notMeasurable(reason): pw = .notMeasured(reason: reason)
         case let .measurable(u, _):
             // The edge noise averages down over the pulses; the bias of
@@ -679,8 +740,12 @@ public struct SignalAnalyzer: Sendable {
             riseParameter = .notMeasured(reason: snr < 23 ? String(format: "rise time needs 23 dB SNR, have %.1f dB", snr) : "edges faster than a sample")
         }
 
-        // Carrier frequency and pulse-to-pulse spread.
-        let freqs = pulses.map(\.frequency)
+        // Carrier frequency and pulse-to-pulse spread. Clipped pulses are
+        // left out while at least three others remain: clipping adds
+        // harmonics that pull the frequency estimate.
+        let clippedForFrequency = pulses.filter { $0.clipped == true }.count
+        let frequencyPulses = clippedForFrequency > 0 && pulses.count - clippedForFrequency >= 3 ? pulses.filter { $0.clipped != true } : pulses
+        let freqs = frequencyPulses.map(\.frequency)
         let meanFreq = Statistics.mean(freqs)
         let perPulse = accuracy.frequency(atHz: meanFreq, snrDB: snr, samples: max(2, Int(meanWidth * accuracy.sampleRate))).standard ?? 0
         let ref = accuracy.referenceUncertainty(atHz: meanFreq)
@@ -690,12 +755,25 @@ public struct SignalAnalyzer: Sendable {
         // pulse whose noise is not white.
         let segments = min(16, Int(meanWidth * accuracy.sampleRate) / 8)
         let withinPulse = segments >= 3 ? Statistics.median(pulses.map(\.frequencyResidual)) / Double(segments).squareRoot() : 0
-        let noisePart = max(max(perPulse, withinPulse) / n.squareRoot(), Statistics.standardError(freqs))
+        let noisePart = max(max(perPulse, withinPulse) / Double(freqs.count).squareRoot(), Statistics.standardError(freqs))
         let fu = quadratureSum(noisePart, ref)
         let spread = Statistics.standardDeviation(freqs)
 
-        // Amplitude.
-        let amps = pulses.map(\.amplitudeDBFS)
+        // Amplitude. Clipped pulses read low by an unknown amount, so they
+        // are left out of the amplitude while at least three others remain.
+        // The scan still uses them: a clipped beam top is still the
+        // strongest part, so the beam hits and the scan period hold, but the
+        // beam's shape (its 3 dB illumination time) does not.
+        let clippedCount = pulses.filter { $0.clipped == true }.count
+        let unclipped = pulses.filter { $0.clipped != true }
+        let levelPulses = clippedCount > 0 && unclipped.count >= 3 ? unclipped : pulses
+        if clippedCount > 0 {
+            let amplitudeNote = levelPulses.count < pulses.count
+                ? "they are left out of the amplitude" : "too many to leave out of the amplitude, which reads low"
+            notes.append("\(clippedCount) of \(pulses.count) pulses reached full scale (clipped): \(amplitudeNote); the scan period still holds but the beam shape does not; lower the gain to measure it")
+        }
+        let amps = levelPulses.map(\.amplitudeDBFS)
+        let scanAmps = pulses.map(\.amplitudeDBFS)
         let ampU = accuracy.amplitude(snrDB: snr, samples: max(1, Int(meanWidth * accuracy.sampleRate))).standard ?? 0
         let amplitude = MeasuredValue(Statistics.median(amps), uncertainty: max(ampU / n.squareRoot(), Statistics.standardError(amps)), unit: .dBFS)
 
@@ -716,8 +794,11 @@ public struct SignalAnalyzer: Sendable {
         }
 
         // Scan from pulse amplitudes.
-        let scan = scanAnalyzer.analyze(times: pulses.map(\.timeOfArrival), amplitudesDB: amps, observation: context.observation,
+        var scan = scanAnalyzer.analyze(times: pulses.map(\.timeOfArrival), amplitudesDB: scanAmps, observation: context.observation,
                                         amplitudeNoiseDB: ampU, accuracy: accuracy)
+        if clippedCount > 0, scan.illuminationTime.value != nil {
+            scan.illuminationTime = .notMeasured(reason: "the main beam is clipped (\(clippedCount) pulses at full scale), so its 3 dB width is unknown; lower the gain")
+        }
 
         let first = pulses.map(\.timeOfArrival).min()!
         let last = pulses.map { $0.timeOfArrival + $0.pulseWidth }.max()!
@@ -737,7 +818,9 @@ public struct SignalAnalyzer: Sendable {
         let (family, reason) = classifier.classify(features)
         var report = SignalReport(
             id: 0, family: family, familyReason: reason, firstSeen: first, lastSeen: last,
-            centerFrequency: .measured(MeasuredValue(meanFreq, uncertainty: fu, unit: .hertz)),
+            centerFrequency: samplesPerPulse < 2
+                ? .notMeasured(reason: String(format: "pulses span %.1f samples, too few to estimate a carrier", samplesPerPulse))
+                : .measured(MeasuredValue(meanFreq, uncertainty: fu, unit: .hertz)),
             bandwidth: bandwidth,
             power: .measured(amplitude),
             snr: .measured(MeasuredValue(snr, uncertainty: ampU, unit: .decibels)),
@@ -745,7 +828,8 @@ public struct SignalAnalyzer: Sendable {
                 pulseCount: pulses.count, pulseWidth: pw, riseTime: riseParameter, amplitude: .measured(amplitude),
                 intrapulseChirpRate: .measured(MeasuredValue(chirp, uncertainty: chirpU, unit: .hertzPerSecond)),
                 pulseToPulseFrequencySpread: .measured(MeasuredValue(spread, uncertainty: spread / (2 * max(n - 1, 1)).squareRoot(), unit: .hertz)),
-                pri: pri, groupingBasis: basis
+                pri: pri, groupingBasis: basis,
+                clippedPulses: pulses.contains { $0.clipped != nil } ? clippedCount : nil
             ),
             scan: scan, possibleSpur: accuracy.isPossibleSpur(atHz: meanFreq), notes: notes
         )
@@ -826,7 +910,11 @@ public struct SignalAnalyzer: Sendable {
 
     /// Folds away groups that are spectral images of another emitter's
     /// pulses: at least half of the group's pulses (three or more) lie
-    /// inside pulses of groups with more total on-time, within 2 µs.
+    /// inside pulses of groups with more total on-time, within a margin of
+    /// half the pulse width, at least 0.25 µs and at most 2 µs. The margin
+    /// scales with the width so that a second carrier sent a few µs after a
+    /// short pulse (frequency diversity, as airport radars use) is not
+    /// taken for an image of the first.
     /// By chance, a pulse lands inside another emitter's pulses at about
     /// that emitter's duty cycle (a few per cent for a radar).
     /// A phase-coded pulse seen away from its carrier breaks into pieces at
@@ -898,11 +986,20 @@ public struct SignalAnalyzer: Sendable {
                 continue
             }
             keptOrder.append(gi)
-            windows += g.pulses.map { (pulses[$0].timeOfArrival - 2e-6, pulses[$0].timeOfArrival + pulses[$0].pulseWidth + 2e-6, gi) }
+            windows += g.pulses.map { i -> (start: Double, end: Double, group: Int) in
+                let margin = Self.imageMargin(width: pulses[i].pulseWidth)
+                return (pulses[i].timeOfArrival - margin, pulses[i].timeOfArrival + pulses[i].pulseWidth + margin, gi)
+            }
             windows.sort { $0.start < $1.start }
         }
         let kept = keptOrder.sorted()
         return (kept.map { groups[$0] }, kept.map { folded[$0] ?? [] })
+    }
+
+    /// How far outside a pulse an image of it may start: half its width,
+    /// from 0.25 µs to 2 µs.
+    static func imageMargin(width: Double) -> Double {
+        min(2e-6, max(0.5 * width, 0.25e-6))
     }
 
     /// True when `t` falls on a missed pulse of the train with sorted
@@ -930,13 +1027,21 @@ public struct SignalAnalyzer: Sendable {
     /// pulse's main lobe (2 / PW). Such stragglers are weak pulses whose
     /// frequency estimate is too noisy for the grouper's tolerance, for
     /// example at the edge of a scanning beam.
+    /// Groups of any size made mostly of clipped pulses are folded the same
+    /// way: clipping adds harmonics that pull a pulse's frequency estimate
+    /// by tens of kHz, so the top of a clipped main beam splits off from
+    /// the rest of its emitter.
     func foldStragglers(_ groups: [PulseGrouper.Group], pulses: [PulseDescriptor]) -> [PulseGrouper.Group] {
-        var result = groups.filter { $0.pulses.count >= 3 }
+        func mostlyClipped(_ g: PulseGrouper.Group) -> Bool {
+            2 * g.pulses.filter { pulses[$0].clipped == true }.count >= g.pulses.count
+        }
+        func straggler(_ g: PulseGrouper.Group) -> Bool { g.pulses.count < 3 || mostlyClipped(g) }
+        var result = groups.filter { !straggler($0) }
         let big = result.indices.filter { result[$0].pulses.count >= 10 }
         let stats = big.map { i -> (f: Double, w: Double) in
             (Statistics.median(result[i].pulses.map { pulses[$0].frequency }), Statistics.median(result[i].pulses.map { pulses[$0].pulseWidth }))
         }
-        for g in groups where g.pulses.count < 3 {
+        for g in groups where straggler(g) {
             let f = Statistics.median(g.pulses.map { pulses[$0].frequency })
             let w = Statistics.median(g.pulses.map { pulses[$0].pulseWidth })
             let match = zip(big, stats).filter { _, s in abs(s.w - w) <= 0.25 * s.w && abs(s.f - f) <= 2 / max(s.w, 1e-9) }

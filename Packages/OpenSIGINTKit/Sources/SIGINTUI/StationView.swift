@@ -6,11 +6,13 @@ import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
 import SIGINTDisplay
+import SIGINTHackRF
 import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTSDRplay
 import SIGINTSources
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The Phase 1 main screen: a receiver or a recording on a live Metal
 /// waterfall, with tuning, gain, antenna, analysis band and recording
@@ -80,7 +82,10 @@ public struct StationView: View {
         .sheet(isPresented: $controller.showingEventLog) {
             EventLogView(controller: controller)
         }
-        .fileImporter(isPresented: $controller.showingImporter, allowedContentTypes: [.sigmfMeta, .sigmfData, .data]) { result in
+        .sheet(item: $controller.pendingRawImport) { draft in
+            RawImportSheet(controller: controller, draft: draft)
+        }
+        .fileImporter(isPresented: $controller.showingImporter, allowedContentTypes: UTType.recordingTypes) { result in
             if case .success(let url) = result { controller.openRecording(url: url) }
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -546,12 +551,73 @@ private struct TuningSection: View {
         switch mode.sampleRates {
         case .discrete(let rates): return rates
         case .range(let low, let high):
-            let candidates: [Double] = [2e6, 3e6, 4e6, 5e6, 6e6, 8e6, 10e6]
+            let candidates: [Double] = [2e6, 3e6, 4e6, 5e6, 6e6, 8e6, 10e6, 12.5e6, 16e6, 20e6]
             return candidates.filter { $0 >= low && $0 <= high }
         }
     }
 
     private var gainControls: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if isHackRF {
+                hackRFControls
+            } else {
+                sdrplayGainControls
+            }
+        }
+    }
+
+    private var isHackRF: Bool {
+        controller.receiver is HackRFReceiver || controller.receiver?.profile.id == ReceiverProfile.hackrfOne.id
+    }
+
+    /// HackRF One: total IF plus baseband gain (no AGC), the RF amp and
+    /// antenna power, with the input-limit warning always in view.
+    private var hackRFControls: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            NumberSlider(title: "Gain", value: Binding(
+                get: {
+                    if case .fixed(let dB)? = controller.settings(forChannel: channel)?.gain { return dB }
+                    return 32
+                },
+                set: { value in
+                    controller.updateSettings(forChannel: channel) { $0.gain = .fixed(dB: value.rounded()) }
+                }
+            ), range: 0 ... 102, step: 2, unit: "dB",
+            help: "IF (0 to 40 dB in 8 dB steps) plus baseband (0 to 62 dB in 2 dB steps) gain. Start near 32 dB; lower it if Overload appears.")
+            Toggle("RF amp (+11 dB)", isOn: hackRFOption(HackRFConfiguration.Option.amp))
+                .help("Turns on the front-end amplifier. With it on, more than -5 dBm at the antenna port can destroy the HackRF.")
+            Toggle("Antenna power (3.3 V)", isOn: hackRFOption(HackRFConfiguration.Option.antennaPower))
+                .help("Powers an active antenna or LNA through the antenna port, up to 50 mA. Leave off for passive antennas.")
+            Label(HackRFConfiguration.inputLimitWarning(ampEnabled: hackRFFlag(HackRFConfiguration.Option.amp)),
+                  systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(hackRFFlag(HackRFConfiguration.Option.amp) ? Color.orange : Color.secondary)
+            if let warning = (controller.receiver as? HackRFReceiver)?.referenceWarning {
+                Label(warning, systemImage: "clock.badge.exclamationmark")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func hackRFFlag(_ name: String) -> Bool {
+        (controller.settings(forChannel: channel)?.driverOptions?[name] ?? 0) != 0
+    }
+
+    private func hackRFOption(_ name: String) -> Binding<Bool> {
+        Binding<Bool>(
+            get: { hackRFFlag(name) },
+            set: { on in
+                controller.updateSettings(forChannel: channel) { settings in
+                    var options = settings.driverOptions ?? [:]
+                    options[name] = on ? 1 : 0
+                    settings.driverOptions = options
+                }
+            }
+        )
+    }
+
+    private var sdrplayGainControls: some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle("Receiver AGC", isOn: Binding(
                 get: { !(controller.settings(forChannel: channel)?.gain.isFixed ?? true) },
@@ -585,6 +651,7 @@ private struct TuningSection: View {
                 ), in: 0 ... 9)
                 .help("RF front-end attenuation step. 0 is the most gain; raise it near strong stations to avoid overload. The dB per step depends on frequency.")
             }
+            ReceiverFilterToggles(controller: controller, channel: channel)
         }
     }
 
