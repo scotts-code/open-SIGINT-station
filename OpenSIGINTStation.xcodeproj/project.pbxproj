@@ -60,6 +60,7 @@
 				05A1C0DE0000000000000008 /* Sources */,
 				05A1C0DE0000000000000003 /* Frameworks */,
 				05A1C0DE0000000000000009 /* Resources */,
+				05A1C0DE0000000000000016 /* Stamp Build Version */,
 			);
 			buildRules = (
 			);
@@ -122,6 +123,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		05A1C0DE0000000000000016 /* Stamp Build Version */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Stamp Build Version";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Writes the build number (commits in this checkout) and the short git commit\n# into the built Info.plist, so the About window says exactly which build runs.\nplist=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\ncount=0\ncommit=unknown\nif git -C \"${SRCROOT}\" rev-parse HEAD >/dev/null 2>&1; then\n  count=$(git -C \"${SRCROOT}\" rev-list --count HEAD)\n  commit=$(git -C \"${SRCROOT}\" rev-parse --short HEAD)\n  if [ -n \"$(git -C \"${SRCROOT}\" status --porcelain --untracked-files=no)\" ]; then\n    commit=\"${commit}-modified\"\n  fi\nfi\n/usr/libexec/PlistBuddy -c \"Set :CFBundleVersion ${count}\" \"${plist}\"\n/usr/libexec/PlistBuddy -c \"Delete :OSSGitCommit\" \"${plist}\" >/dev/null 2>&1 || true\n/usr/libexec/PlistBuddy -c \"Add :OSSGitCommit string ${commit}\" \"${plist}\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		05A1C0DE0000000000000008 /* Sources */ = {
@@ -212,6 +236,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -252,6 +277,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
