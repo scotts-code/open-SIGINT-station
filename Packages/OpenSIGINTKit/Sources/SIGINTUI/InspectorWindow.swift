@@ -352,6 +352,14 @@ private struct InspectorWaterfall: View {
             let picture = Image(decorative: image, scale: 1).interpolation(.none)
             context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: isRegion ? size.height : drawn))
         }
+        .overlay {
+            // Say why it is black while a region is still being cut out.
+            if lines.isEmpty && isRegion && inspector.isWorking {
+                Text("Cutting the region out of the raw signal…")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
     }
 }
 
