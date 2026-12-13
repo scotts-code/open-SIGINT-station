@@ -48,7 +48,13 @@ extension SweepSpec: EmitterPlanning {
         guard repetitionHz > 0, startOffsetHz != stopOffsetHz else {
             throw SynthError.invalidEmitter(id: id, reason: "a sweep needs a positive repetition rate and different start and stop frequencies")
         }
-        try context.requireInBand(id: id, lowerOffsetHz: startOffsetHz, upperOffsetHz: stopOffsetHz)
+        // With a receiver passband, a sweep may run past the band: only the
+        // part inside the passband is rendered, as the receiver's filter
+        // would pass it. Without one it must fit the sample band.
+        let passband = context.passbandHalfWidth
+        if passband == nil {
+            try context.requireInBand(id: id, lowerOffsetHz: startOffsetHz, upperOffsetHz: stopOffsetHz)
+        }
         let (amplitude, power) = try context.resolve(level, id: id)
         let interval = try context.activeInterval(id: id, start: startTime, end: endTime)
         let shape = self.shape ?? .sawtooth
@@ -73,10 +79,23 @@ extension SweepSpec: EmitterPlanning {
             startHz: center + startOffsetHz, stopHz: center + stopOffsetHz, bandwidthHz: abs(span),
             rateHzPerSecond: rate, repetitionHz: repetitionHz, period: period, shape: shape, sweepStartTimes: starts
         )
+        let low = min(startOffsetHz, stopOffsetHz), high = max(startOffsetHz, stopOffsetHz)
+        if let passband, low < -passband || high > passband {
+            // Observed edges at the filter skirt's 50% amplitude points.
+            let skirt = 0.05 * passband
+            let seenLow = max(low, -passband + skirt / 2), seenHigh = min(high, passband - skirt / 2)
+            guard seenLow < seenHigh else {
+                throw SynthError.invalidEmitter(id: id, reason: "the sweep never enters the receiver's passband")
+            }
+            truth.sweep?.observedLowerHz = center + seenLow
+            truth.sweep?.observedUpperHz = center + seenHigh
+            truth.sweep?.crossingDuration = (seenHigh - seenLow) / abs(rate)
+        }
         let renderer = SweepRenderer(
             sampleRate: context.sampleRate,
             firstSample: context.sample(atOrAfter: interval.start), endSample: context.sample(atOrAfter: interval.end),
-            startTime: interval.start, amplitude: amplitude, f0: startOffsetHz, f1: stopOffsetHz, period: period, shape: shape
+            startTime: interval.start, amplitude: amplitude, f0: startOffsetHz, f1: stopOffsetHz, period: period, shape: shape,
+            passbandHalfWidth: passband
         )
         return PlannedEmitter(truth: truth, renderer: renderer)
     }
@@ -92,6 +111,31 @@ struct SweepRenderer: EmitterRenderer {
     let f1: Double
     let period: Double
     let shape: SweepShape
+    /// Half the receiver passband, if any: outside it the sweep is not
+    /// rendered, and over its outer 5% the amplitude tapers linearly to 0
+    /// (a filter skirt, so the sweep doesn't switch on as a hard step).
+    var passbandHalfWidth: Double? = nil
+
+    /// Instantaneous frequency at time tau into the sweep sequence.
+    func frequency(at tau: Double) -> Double {
+        let u = tau - (tau / period).rounded(.down) * period
+        switch shape {
+        case .sawtooth:
+            return f0 + (f1 - f0) * u / period
+        case .triangle:
+            let half = period / 2
+            return u < half ? f0 + (f1 - f0) * u / half : f1 - (f1 - f0) * (u - half) / half
+        }
+    }
+
+    /// Amplitude factor of the receiver's passband at a frequency.
+    func passbandGain(_ f: Double) -> Double {
+        guard let edge = passbandHalfWidth else { return 1 }
+        let skirt = 0.05 * edge
+        let inside = edge - abs(f)
+        if inside <= 0 { return 0 }
+        return inside >= skirt ? 1 : inside / skirt
+    }
 
     /// Phase in cycles at time tau into the sweep sequence.
     ///
@@ -126,7 +170,12 @@ struct SweepRenderer: EmitterRenderer {
         guard lower < upper else { return }
         for n in lower..<upper {
             let tau = Double(n) / sampleRate - startTime
-            Phase.add(amplitude: amplitude, cycles: cycles(at: tau), at: n - startSample, re: &re, im: &im)
+            var a = amplitude
+            if passbandHalfWidth != nil {
+                a *= passbandGain(frequency(at: tau))
+                if a == 0 { continue }
+            }
+            Phase.add(amplitude: a, cycles: cycles(at: tau), at: n - startSample, re: &re, im: &im)
         }
     }
 }

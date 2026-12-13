@@ -69,8 +69,8 @@ planned, not yet scheduled.
 | HackRF One, tinySA Ultra+ and LBE-1421 profiles | In progress | 8 bits, 2 to 20 MS/s, the crystal's ppm as a cautious bound until measured, a 10 MHz external reference from the LBE-1421. The tinySA gets a spectrum-only profile. |
 | Input-limit warning | Planned | The HackRF One's maximum input is -5 dBm. Warn when levels near it, and tell the user to add an attenuator or limiter near strong radars. |
 | Clipping detector | Planned | Part of radar step 1 above; useful for any 8-bit receiver. |
-| ADC model in the renderer | Planned | `SynthRenderer` option for 8-bit quantization with clipping at full scale, a DC spike, and a clock error in ppm, so 8-bit effects can be tested against truth. Fits best alongside radar step 2. |
-| `sband` and `cband` scenes | Planned | At 20 MS/s: ATC-type radar (1 µs pulses, block-staggered PRF, two diversity carriers, 4.8 s scan), NEXRAD-type radar, a marine radar below the pulse-width bound, a clipped main beam, TDWR-type radar, and an FMCW altimeter wider than the capture. Needs synchronous pulses on two carriers, scan level steps by elevation, and a sweep wider than the band. |
+| ADC model in the renderer | Done, except clock error | `SynthScene.receiver`: ADC bits with clipping at full scale, analog passband, DC offset; `ReceiverModel.hackRFOne`. A clock error in ppm is still to do. See [radar test scenes](radar-test-scenes.md). |
+| `sband` and `cband` scenes | Done | `sband`, `sband-clipped`, `cband` and `altimeter` presets at 20 MS/s from published parameters, with volume scans (elevation cuts), a sweep wider than the band and scoring tests. See [radar test scenes](radar-test-scenes.md) for sources and the gaps they found. |
 | Allocations from 2.7 to 5.925 GHz | Planned | `allocations-us.json` stops at 1.7 GHz today. |
 | Microwave signatures | Planned | A `signatures-microwave.json` with ATC surveillance, WSR-88D, TDWR, S-band marine and radio altimeter entries, each with PW, PRF and scan ranges and a cited source. |
 | Sweep wider than the capture | Planned | The sweep analyzer reports rate and repetition, and only bounds start and stop. |

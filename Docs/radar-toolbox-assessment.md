@@ -279,8 +279,10 @@ synthetic scenes and then on air.
 
 ### Synthetic scenes and identification data these bands need
 
-None of this exists yet; it would come with the radar work, not the
-HackRF driver.
+Update: the receiver model and the scenes now exist; see
+[radar test scenes](radar-test-scenes.md) for what was built, the sources,
+and the gaps the first scoring run found. The allocation table and the
+signature file below are still to do.
 
 * **Receiver realism in the renderer.** `SynthRenderer` has no ADC model
   today. It needs an option for 8-bit quantization with clipping at full

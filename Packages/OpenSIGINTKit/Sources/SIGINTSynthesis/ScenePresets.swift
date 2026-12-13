@@ -7,7 +7,7 @@ import Foundation
 /// exercises one area of the measurement pipeline. Parameters are typical
 /// of the signal class, not copies of any particular transmitter.
 public enum ScenePresets {
-    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms"]
+    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms", "sband", "sband-clipped", "cband", "altimeter"]
 
     public static func scene(named name: String, seed: UInt64 = 1) -> SynthScene? {
         switch name {
@@ -17,6 +17,10 @@ public enum ScenePresets {
         case "lora": return lora(seed: seed)
         case "mesh": return mesh(seed: seed)
         case "comms": return comms(seed: seed)
+        case "sband": return sband(seed: seed)
+        case "sband-clipped": return sbandClipped(seed: seed)
+        case "cband": return cband(seed: seed)
+        case "altimeter": return altimeter(seed: seed)
         default: return nil
         }
     }
