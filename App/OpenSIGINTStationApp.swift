@@ -27,6 +27,7 @@ struct OpenSIGINTStationApp: App {
         #endif
 
         InspectorScene(controller: controller)
+        CalibrationScene(controller: controller)
         MonitorScene(controller: controller)
     }
 }

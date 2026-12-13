@@ -26,6 +26,7 @@ public struct StationCommands: Commands {
         receiverMenu
         audioMenu
         analysisMenu
+        calibrationMenu
         helpMenu
     }
 
@@ -212,6 +213,16 @@ public struct StationCommands: Commands {
         guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
         let margin = (upper - lower) * 0.1
         controller.zoom(to: (lower - margin) ... (upper + margin))
+    }
+
+    // MARK: Calibration
+
+    /// Signal chain, component library, frequency reference and level
+    /// calibration, each a tab of the Calibration window.
+    private var calibrationMenu: some Commands {
+        CommandMenu("Calibration") {
+            CalibrationMenuItems(controller: controller)
+        }
     }
 
     // MARK: Help
