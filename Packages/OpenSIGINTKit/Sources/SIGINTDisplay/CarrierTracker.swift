@@ -160,10 +160,37 @@ public struct CarrierTracker: Sendable {
         columnsOf = [:]
     }
 
-    /// Restores remembered slots (from a saved session).
-    public mutating func restore(slots saved: [CarrierSlot]) {
-        slots = Dictionary(uniqueKeysWithValues: saved.map { ($0.id, $0) })
-        nextSlot = (saved.map(\.id).max() ?? 0) + 1
+    /// The id the next new slot gets (saved with the slots so ids are never
+    /// reused, even for slots that were forgotten).
+    public var nextSlotID: Int { nextSlot }
+
+    /// Restores remembered slots (from an earlier run). Slots unused for
+    /// longer than the forget time at `time` are dropped.
+    public mutating func restore(slots saved: [CarrierSlot], nextSlotID: Int? = nil, time: Double? = nil) {
+        var unique: [Int: CarrierSlot] = [:]
+        for slot in saved { unique[slot.id] = slot }
+        slots = unique
+        nextSlot = max((saved.map(\.id).max() ?? 0) + 1, nextSlotID ?? 1)
+        if let time { forgetOldSlots(time: time) }
+    }
+
+    /// Forgets every remembered slot (carriers on now keep theirs).
+    public mutating func forgetSlots() {
+        let onSlots = Set(current.map(\.slotID))
+        slots = slots.filter { onSlots.contains($0.key) }
+    }
+
+    /// The remembered slots as they should be saved: a slot in use now was
+    /// last seen at its carrier's last line.
+    public func slotsForSaving() -> [CarrierSlot] {
+        var out = slots
+        for carrier in current {
+            if var slot = out[carrier.slotID], carrier.lastSeen > slot.lastSeen {
+                slot.lastSeen = carrier.lastSeen
+                out[carrier.slotID] = slot
+            }
+        }
+        return out.values.sorted { $0.id < $1.id }
     }
 
     /// Ends every carrier, as when the stream stops or is retuned.
@@ -172,6 +199,12 @@ public struct CarrierTracker: Sendable {
             var c = carrier
             c.isOn = false
             return .ended(c)
+        }
+        for carrier in current {
+            if var slot = slots[carrier.slotID], carrier.lastSeen > slot.lastSeen {
+                slot.lastSeen = carrier.lastSeen
+                slots[carrier.slotID] = slot
+            }
         }
         reset()
         return ended
