@@ -140,6 +140,23 @@ public final class StationController {
     public private(set) var antennas: [AntennaProfile] = []
     public private(set) var activeAntenna: AntennaProfile?
 
+    // MARK: Signal chain and calibration
+
+    /// The user's component library, chains and level calibrations.
+    public internal(set) var components: [ChainComponent] = []
+    public internal(set) var chains: [SignalChain] = []
+    public internal(set) var levelCalibrations: [LevelCalibration] = []
+    /// The chain in front of the displayed channel's input.
+    public internal(set) var activeChain: SignalChain?
+    /// The best level calibration for the displayed channel's conditions.
+    public internal(set) var activeLevelCalibration: LevelCalibration?
+    /// The frequency reference saved for the open receiver, if the user set one.
+    public internal(set) var savedFrequencyReference: FrequencyReference?
+    /// Draw the stopbands of the chain and the receiver's filters over the spectrum.
+    public var shadeStopbands = true
+    /// The Calibration window's open tab: "chain", "components", "reference" or "levels".
+    public var calibrationTab = "chain"
+
     // MARK: Recording (F-14)
 
     public private(set) var isRecording = false
@@ -467,7 +484,7 @@ public final class StationController {
 
     /// The profile of the receiver in use, or a stand-in for a recording.
     public var activeProfile: ReceiverProfile? {
-        if let receiver { return receiver.profile }
+        if let receiver { return calibratedProfile(receiver.profile) }
         if let fileSource { return ProfileMetadata.read(from: fileSource.recording.metadata).receiver }
         return nil
     }
@@ -692,9 +709,11 @@ public final class StationController {
         antennas = (try? profileStore.antennas()) ?? []
         guard let profile = receiver?.profile, let input = displayedSettings?.inputName else {
             activeAntenna = nil
+            refreshCalibration()
             return
         }
         activeAntenna = try? profileStore.activeAntenna(receiverID: profile.id, inputName: input)
+        refreshCalibration()
     }
 
     /// Puts an antenna on the displayed channel's input in one action (AN-03).
@@ -792,7 +811,8 @@ public final class StationController {
             errorMessage = "Recording needs a receiver. To keep part of a recording, use the recording itself."
             return nil
         }
-        return RecordingContext(receiver: receiver.profile, settings: settings, antenna: activeAntenna)
+        return RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
+                                chain: activeChain, levelCalibration: activeLevelCalibration)
     }
 
     func newRecordingURL(prefix: String = "rec") throws -> URL {
