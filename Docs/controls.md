@@ -46,6 +46,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘L | Show the event log | Analysis |
 | ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
+| ⇧⌘K | Decoders window | Decode |
 | Space | Play / pause a recording | |
 
 A recording's SigMF annotations are drawn as thin orange boxes on the

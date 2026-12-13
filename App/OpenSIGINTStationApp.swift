@@ -23,11 +23,13 @@ struct OpenSIGINTStationApp: App {
         .commands {
             StationCommands(controller: controller)
             MonitorCommands(controller: controller)
+            DecoderCommands(controller: controller)
         }
         #endif
 
         InspectorScene(controller: controller)
         CalibrationScene(controller: controller)
         MonitorScene(controller: controller)
+        DecoderScene(controller: controller)
     }
 }

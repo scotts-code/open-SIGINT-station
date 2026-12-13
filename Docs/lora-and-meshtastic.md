@@ -134,8 +134,11 @@ Tools/sigint-synth --preset mesh --out Samples/synthetic_mesh
 ```
 
 writes two synthetic Meshtastic packets from nodes `!00005157` and
-`!00007e57`. `SIGINTMeshTests` decodes them; the app's mesh view will once the
-Mac interface lands.
+`!00007e57`. `SIGINTMeshTests` decodes them, and so does the app: open the
+recording's `.sigmf-meta` with Decode > Decode Recording and look in the
+Decoders window's Messages and Meshtastic tabs (add the default LongFast
+channel there first to read the bodies). See "In the app" in
+[decoders.md](decoders.md).
 
 ## Limits
 
