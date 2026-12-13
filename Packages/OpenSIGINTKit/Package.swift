@@ -22,7 +22,8 @@ let package = Package(
             targets: [
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
-                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay", "SIGINTAudio", "SIGINTScan",
+                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay", "SIGINTAudio",
+                "SIGINTPropagation", "SIGINTScan",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -78,7 +79,8 @@ let package = Package(
         .target(name: "SIGINTScan", dependencies: ["SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
-                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio", "SIGINTScan"]),
+                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio",
+                                           "SIGINTPropagation", "SIGINTScan"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -114,6 +116,10 @@ let package = Package(
         // decoder runs, and the decoders themselves.
         .target(name: "SIGINTDecode", dependencies: ["SIGINTCore", "CDSPCore"],
                 exclude: ["FT8/ThirdParty"], swiftSettings: strictConcurrency),
+        // Propagation context: space weather from NOAA SWPC and ionosonde
+        // values, fetched only when turned on, cached on disk, and explained
+        // in plain language for the timeline. Foundation only.
+        .target(name: "SIGINTPropagation", swiftSettings: strictConcurrency),
         // Command-line front end: Tools/sigint-synth.
         .executableTarget(name: "sigint-synth", dependencies: ["SIGINTSynthesis"], swiftSettings: strictConcurrency),
         // Command-line receiver check: Tools/sigint-rx.
@@ -124,7 +130,8 @@ let package = Package(
         // Swift 6.1's Linux Observation library refers to a runtime symbol
         // it does not export; allowing that at link time lets the
         // controller tests run on Linux too.
-        .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay"],
+        .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
+                                                   "SIGINTPropagation"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
@@ -141,6 +148,7 @@ let package = Package(
         .testTarget(name: "SIGINTIdentifyTests",
                     dependencies: ["SIGINTIdentify", "SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis"],
                     swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTPropagationTests", dependencies: ["SIGINTPropagation"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDecodeTests", dependencies: ["SIGINTDecode", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDetectTests",
                     dependencies: ["SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis", "SIGINTCore", "CDSPCore"],

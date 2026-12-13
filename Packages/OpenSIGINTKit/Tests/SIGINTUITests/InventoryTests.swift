@@ -69,6 +69,11 @@ final class InventoryTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(counts.last?.active ?? 0, 1)
     }
 
+    /// The Mac CI runner is much slower than Linux here: two simulated
+    /// receivers start one after the other, and the second launch took more
+    /// than 10 s to list its first carrier there.
+    private static let relaunchTimeout = 40.0
+
     func testSlotsAndRenamedUsersAreRememberedAcrossLaunches() async throws {
         func standard(_ controller: StationController) -> TrackedCarrier? {
             controller.carriers.first { abs($0.centerFrequency - 10e6) < 5e3 }
@@ -76,10 +81,10 @@ final class InventoryTests: XCTestCase {
         let first = makeController()
         first.scanReceivers()
         first.open(try XCTUnwrap(first.catalog.first?.devices.first))
-        try await wait { standard(first) != nil }
+        try await wait(Self.relaunchTimeout) { standard(first) != nil }
         let carrier = try XCTUnwrap(standard(first))
         XCTAssertEqual(carrier.status, .new)
-        try await wait { first.carrierInfo[carrier.id]?.user != nil }
+        try await wait(Self.relaunchTimeout) { first.carrierInfo[carrier.id]?.user != nil }
         let user = try XCTUnwrap(first.slotUsers[carrier.slotID]?.first)
         first.renameUser(slot: carrier.slotID, user: user.id, to: "Standard")
         first.close()
@@ -91,11 +96,11 @@ final class InventoryTests: XCTestCase {
         second.scanReceivers()
         second.open(try XCTUnwrap(second.catalog.first?.devices.first))
         defer { second.close() }
-        try await wait { standard(second) != nil }
+        try await wait(Self.relaunchTimeout) { standard(second) != nil }
         let again = try XCTUnwrap(standard(second))
         XCTAssertEqual(again.slotID, carrier.slotID)
         XCTAssertEqual(again.status, .returning)
-        try await wait { second.carrierInfo[again.id]?.user != nil }
+        try await wait(Self.relaunchTimeout) { second.carrierInfo[again.id]?.user != nil }
         XCTAssertEqual(second.carrierInfo[again.id]?.user, "Standard")
 
         // Forget All starts the receiver's memory over (the carrier on now keeps its slot).

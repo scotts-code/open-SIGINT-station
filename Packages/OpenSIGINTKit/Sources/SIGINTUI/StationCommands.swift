@@ -201,6 +201,7 @@ public struct StationCommands: Commands {
             Button("Clear Markers") { controller.clearMarkers() }
                 .disabled(controller.markers.isEmpty)
             Menu("Detection") { DetectionMenuItems(controller: controller) }
+            Menu("Propagation") { PropagationMenuItems(controller: controller) }
             Menu("Scan") { ScanMenuItems(controller: controller) }
             Divider()
             Button("Show Event Log…") { controller.showingEventLog = true }
