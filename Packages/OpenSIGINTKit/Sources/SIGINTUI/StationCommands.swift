@@ -74,6 +74,8 @@ public struct StationCommands: Commands {
                     .disabled(!controller.audio.enabled)
             }
             Divider()
+            Button("Export Wi-Fi Capture for Wireshark…") { WiFiExport.run() }
+            Divider()
             Button("Show Recordings in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([StationController.defaultDirectory("Recordings")])
             }
