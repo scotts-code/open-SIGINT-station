@@ -43,6 +43,8 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘I | Inspect the selection | Analysis |
 | ⇧⌘I | Inspect the live signal | Analysis |
 | ⌥⌘L | Show the event log | Analysis |
+| ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
+| ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
 | Space | Play / pause a recording | |
 
 ## Sidebar

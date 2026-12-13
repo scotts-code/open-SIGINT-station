@@ -11,7 +11,7 @@ import SwiftUI
 
 /// The inspector windows: add this scene next to the main window group.
 /// Each window shows one `InspectorController`, by id.
-/// The inspector windows and the Events window.
+/// The inspector windows, the Events window and the Scan window.
 public struct InspectorScene: Scene {
     public static let windowID = "inspector"
     let controller: StationController
@@ -41,6 +41,17 @@ public struct InspectorScene: Scene {
         }
         #if os(macOS)
         .defaultSize(width: 760, height: 520)
+        #endif
+
+        // The scan window: plan, progress and results.
+        WindowGroup("Scan", id: ScanWindow.windowID) {
+            ScanWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 760, minHeight: 480)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 980, height: 720)
         #endif
 
         // The propagation timeline, here for the same reason.

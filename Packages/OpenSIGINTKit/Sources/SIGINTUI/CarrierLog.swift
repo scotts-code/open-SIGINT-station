@@ -32,10 +32,13 @@ public struct CarrierRecord: Codable, Sendable, Equatable, Identifiable {
     public var duration: Double?
     /// The slot's period when it repeats regularly.
     public var period: Double?
+    /// Set when a scan was running: where it was. With a scan, on and off
+    /// times are bounded by the dwell, and a period may be the revisit time.
+    public var scan: CarrierScanContext?
 
     public init(id: UUID = UUID(), kind: Kind, time: Double, transmission: UUID, slot: Int, user: String? = nil, frequency: Double,
                 bandwidth: Double, snrDB: Double, status: CarrierStatus, modulation: ModulationClass = .unknown, order: Int = 0,
-                symbolRate: Double? = nil, duration: Double? = nil, period: Double? = nil) {
+                symbolRate: Double? = nil, duration: Double? = nil, period: Double? = nil, scan: CarrierScanContext? = nil) {
         self.id = id
         self.kind = kind
         self.time = time
@@ -51,6 +54,26 @@ public struct CarrierRecord: Codable, Sendable, Equatable, Identifiable {
         self.symbolRate = symbolRate
         self.duration = duration
         self.period = period
+        self.scan = scan
+    }
+}
+
+/// Where an automatic scan was when a carrier record was made.
+public struct CarrierScanContext: Codable, Sendable, Equatable {
+    /// The scan (its saved results carry the same id).
+    public var scan: UUID
+    public var step: Int
+    public var pass: Int
+    public var revisit: Bool
+    /// The carrier left view because the scan moved on, not because it went off.
+    public var endedByRetune: Bool
+
+    public init(scan: UUID, step: Int, pass: Int, revisit: Bool, endedByRetune: Bool = false) {
+        self.scan = scan
+        self.step = step
+        self.pass = pass
+        self.revisit = revisit
+        self.endedByRetune = endedByRetune
     }
 }
 

@@ -23,7 +23,7 @@ let package = Package(
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
                 "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay", "SIGINTAudio",
-                "SIGINTPropagation",
+                "SIGINTPropagation", "SIGINTScan",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -72,10 +72,15 @@ let package = Package(
         // Listening: the AM/SSB/CW/FM demodulator (C++ core), WAV files and
         // the speaker output.
         .target(name: "SIGINTAudio", dependencies: ["SIGINTCore", "CDSPCore"], swiftSettings: strictConcurrency),
+        // Automatic scanning across more spectrum than one capture: scan
+        // plans, settling and adaptive dwell, revisits, the stitched survey
+        // and per-band noise against ITU-R P.372. Pure Swift and time-driven,
+        // so it is tested without a receiver.
+        .target(name: "SIGINTScan", dependencies: ["SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio",
-                                           "SIGINTPropagation"]),
+                                           "SIGINTPropagation", "SIGINTScan"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -129,6 +134,7 @@ let package = Package(
                                                    "SIGINTPropagation"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDisplayTests", dependencies: ["SIGINTDisplay"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSDRplayTests", dependencies: ["SIGINTSDRplay", "CSDRplayShim", "SIGINTSources", "SIGINTProfiles"],
                     swiftSettings: strictConcurrency),
