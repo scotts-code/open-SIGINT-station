@@ -111,7 +111,7 @@ Not yet handled:
 ## In the app
 
 Everything here is reachable from the **Decode** menu and the **Decoders**
-window (⇧⌘D). Every decode goes through `DecoderRegistry`, so the privacy
+window (⇧⌘K). Every decode goes through `DecoderRegistry`, so the privacy
 policy is checked before any band is cut out or demodulated; a refused
 band is listed in the window and the event log, and nothing else happens
 to it.

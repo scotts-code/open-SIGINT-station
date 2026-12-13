@@ -54,7 +54,7 @@ public struct DecoderMenuItems: View {
         #endif
         Divider()
         Button("Decoders Window…") { openWindow(id: DecoderWindow.windowID) }
-            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .keyboardShortcut("k", modifiers: [.command, .shift])
     }
 
     private func binding(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
