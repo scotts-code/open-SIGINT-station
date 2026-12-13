@@ -75,6 +75,13 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
     /// specifications, one sentence each, naming the field. Measurement
     /// reports should treat limits derived from these as provisional.
     public var uncertainValues: [String]?
+    /// What the source delivers: I/Q samples, power sweeps or both. nil
+    /// means I/Q only, as for every profile written before sweeps existed.
+    public var dataProducts: [DataProduct]?
+    /// Sweep limits, for a source that delivers power sweeps.
+    public var sweepCapability: SweepCapability?
+    /// The receiver's external reference clock input, if it has one.
+    public var externalClockInput: ClockInput?
 
     public init(
         id: String, name: String, manufacturer: String? = nil, model: String? = nil, serialNumber: String? = nil,
@@ -85,7 +92,8 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         gainControl: GainControl, coherentChannels: Int = 1, noiseFigureDB: [FrequencyPoint] = [],
         spurs: [Spur] = [], calibration: ReceiverCalibration? = nil, switchableFilters: [ReceiverFilter]? = nil,
         frequencyReference: FrequencyReference? = nil, notes: String? = nil,
-        iqInterfaces: [IQInterface]? = nil, sources: [ProfileSource]? = nil, uncertainValues: [String]? = nil
+        iqInterfaces: [IQInterface]? = nil, sources: [ProfileSource]? = nil, uncertainValues: [String]? = nil,
+        dataProducts: [DataProduct]? = nil, sweepCapability: SweepCapability? = nil, externalClockInput: ClockInput? = nil
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.id = id
@@ -116,6 +124,9 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         self.iqInterfaces = iqInterfaces
         self.sources = sources
         self.uncertainValues = uncertainValues
+        self.dataProducts = dataProducts
+        self.sweepCapability = sweepCapability
+        self.externalClockInput = externalClockInput
     }
 
     // MARK: Derived limits

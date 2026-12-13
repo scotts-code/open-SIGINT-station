@@ -59,7 +59,8 @@ extension ReceiverProfile {
         ],
         switchableFilters: ReceiverFilter.rspduoNotches,
         frequencyReference: .rspduoInternal,
-        notes: "Reference profile from the datasheet. Run a WWV calibration to replace the 0.5 ppm bound with a measured offset."
+        notes: "Reference profile from the datasheet. Run a WWV calibration to replace the 0.5 ppm bound with a measured offset.",
+        externalClockInput: .rspduo
     )
 
     /// The RSPduo's clock input takes 24 MHz (MCX, sine or square, 1 to
