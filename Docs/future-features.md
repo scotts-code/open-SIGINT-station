@@ -48,6 +48,20 @@ phase have to be known.
 | Per-channel delay and phase table | The cable, filter and tuner delay and the phase offset of each channel, measured against a common reference signal, stored per frequency and redone when the hardware or tuning changes | The first time and phase calibration step to build. Its values feed the accuracy model so bearings carry an uncertainty. |
 | First test: RSPduo dual tuner | Both tuners of one RSPduo share a clock, so the two channels can be calibrated and compared without GPS | A cheap first check of the method before multi-receiver setups or a KrakenSDR. The phase between the tuners may change after a restart or retune, so plan to remeasure the table each time the stream starts until tests show otherwise. |
 
+## Receiver drivers
+
+The [amateur radio profiles](ham-radio-profiles.md) describe these radios
+already. None of them has a driver yet.
+
+| Feature | Status | Notes |
+|---------|--------|-------|
+| Icom IC-7610 and IC-7760 USB I/Q | Not built | USB 3 FTDI FT60x bulk reader plus CI-V on the same link. FTDI's D3XX library is binary-only, so check it against the [linking exception](../LICENSE-EXCEPTION.md) or use libusb if the bridge allows it. |
+| Icom IC-R8600 USB I/Q | Not built | libusb bulk reader (Windows uses the generic WinUSB class), I/Q enable and rate commands, and 16 or 24-bit unpacking. |
+| Sound card I/Q source | Not built | Core Audio stereo capture with I/Q balance correction, plus serial CAT for the center frequency. Covers the Elecraft KX3 RX I/Q jack (with its roll-off correction) and K3/K3S IF output boards such as the LP-PAN. |
+| FlexRadio DAX IQ | Not built | SmartSDR discovery, the TCP command API (port 4992), a VITA-49 parser for UDP port 4991, and DAX IQ channels tied to a panadapter. One driver covers the FLEX-6000, FLEX-8000 and Aurora radios. |
+| Elecraft K4 Ethernet I/Q | Waiting for documentation | Elecraft's programmer's reference still marks raw I/Q as pending. The protocol is available on request. |
+| Radio front end plus SDR on its IF or RX OUT | Not built | A profile that combines a transceiver's reference error with the SDR that digitizes its IF output or RX OUT tap (K3/K3S, FTDX5000, Kenwood RX OUT). Until then, use the SDR's own profile. |
+
 ## Open questions
 
 - An always-on host for the station.
