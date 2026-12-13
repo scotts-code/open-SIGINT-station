@@ -47,6 +47,17 @@ public enum PointerSet: String, CaseIterable, Sendable {
         }
     }
 
+    /// Short words for the badge shown on the display while the set's key
+    /// is held, or nil for the plain set.
+    public var badge: (title: String, hint: String)? {
+        switch self {
+        case .navigate: return nil
+        case .analyze: return ("⇧ ANALYZE", "drag on the waterfall for a time × frequency box, on the spectrum for a band")
+        case .measure: return ("⌥ MEASURE", "click to place marker A, then B")
+        case .view: return ("⌘ VIEW", "scroll or pinch to zoom, drag to pan")
+        }
+    }
+
     /// One line for the status bar while the set is active.
     public var legend: String {
         switch self {
