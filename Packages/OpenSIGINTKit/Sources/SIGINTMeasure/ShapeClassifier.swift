@@ -62,7 +62,10 @@ public struct ShapeFeatures: Sendable, Equatable {
 ///    that a straight line explains (R^2 >= `minimumSweepR2`).
 /// 2. Continuous: on for at least `continuousOccupancy` of the time.
 /// 3. Impulsive: pulses shorter than two analysis frames that cover at least
-///    `impulsiveBandFraction` of the band.
+///    `impulsiveBandFraction` of the band, unless they keep a radar's
+///    regular PRI (constant, stagger or dwell-and-switch, 3 pulses or
+///    more): very short radar pulses, such as a marine radar's 50 ns
+///    pulses, are just as wide, and those go on to rule 4.
 /// 4. Pulsed: at least 3 pulses, a radar-like PRI pattern (anything but
 ///    irregular) and a duty cycle under `maximumPulsedOccupancy`.
 /// 5. Burst: anything else that switches on and off.
@@ -82,11 +85,14 @@ public struct ShapeClassifier: Sendable {
         if f.occupancy >= continuousOccupancy {
             return (.continuous, String(format: "on for %.0f%% of the time", 100 * f.occupancy))
         }
-        if f.pulseCount >= 1, f.medianPulseWidth < 2 * f.frameDuration, f.bandFraction >= impulsiveBandFraction {
+        let regularTrain = f.pulseCount >= 3 && [PRIPattern.constant, .stagger, .dwellSwitch].contains(f.priPattern)
+        if f.pulseCount >= 1, f.medianPulseWidth < 2 * f.frameDuration, f.bandFraction >= impulsiveBandFraction, !regularTrain {
             return (.impulsive, String(format: "short events covering %.0f%% of the band", 100 * f.bandFraction))
         }
         if f.pulseCount >= 3, let p = f.priPattern, p != .irregular, f.occupancy < maximumPulsedOccupancy {
-            return (.pulsed, String(format: "%d pulses with a %@ PRI, duty cycle %.2g%%", f.pulseCount, p.rawValue, 100 * f.occupancy))
+            let wide = f.medianPulseWidth < 2 * f.frameDuration && f.bandFraction >= impulsiveBandFraction
+            return (.pulsed, String(format: "%d %@pulses with a %@ PRI, duty cycle %.2g%%", f.pulseCount,
+                                    wide ? "short, wideband " : "", p.rawValue, 100 * f.occupancy))
         }
         if f.pulseCount >= 1 {
             return (.burst, String(format: "%d on/off transmissions without a radar-like PRI, on %.0f%% of the time", f.pulseCount, 100 * f.occupancy))

@@ -16,6 +16,11 @@ public enum ScanType: String, Sendable, Codable, Equatable {
     /// Always visible with a small, periodic, sinusoidal amplitude change:
     /// conical scan.
     case conical
+    /// Main-beam hits whose intervals change and whose PRF or peak level
+    /// changes from hit to hit: a volume scan, rotating at one elevation
+    /// after another (weather radars), often with a different PRF and
+    /// rotation rate per elevation.
+    case volume
     /// Amplitude changes that fit none of the above with the data available.
     case unknown
 }
@@ -49,7 +54,11 @@ public struct ScanAnalysis: Sendable, Codable, Equatable {
 /// 3. Each hit's peak time and -3 dB width come from a parabola fitted to
 ///    amplitude in dB over its top 6 dB: a Gaussian beam is exactly a
 ///    parabola in dB, and a sinc^2 main lobe nearly so.
-/// 4. Three or more whole hits: equal intervals mean circular scan, two
+/// 4. Three or more whole hits: equal intervals mean circular scan. If
+///    the intervals differ and so do the hits' PRFs (by `volumePRIChange`)
+///    or their peak levels fall step by step (by `volumeLevelDropDB`
+///    overall), it is a volume scan; the period is then the mean interval
+///    between hits, with their spread as its uncertainty. Otherwise two
 ///    alternating intervals mean sector scan.
 /// 5. Visible all the time but modulated: an autocorrelation peak gives the
 ///    period of a conical scan.
@@ -59,6 +68,12 @@ public struct ScanAnalyzer: Sendable {
     public var hitGapFactor: Double = 5
     /// Largest relative spread of hit intervals still called equal.
     public var periodTolerance: Double = 0.05
+    /// Relative change in a hit's mean pulse spacing from one hit to the
+    /// next that counts as a PRF change, for volume scans.
+    public var volumePRIChange: Double = 0.1
+    /// Fall in main-beam peak level, first hit to last, that counts as the
+    /// beam climbing through elevations.
+    public var volumeLevelDropDB: Double = 3
 
     public init() {}
 
@@ -116,6 +131,8 @@ public struct ScanAnalyzer: Sendable {
             // 3. Peak time and -3 dB width of each whole hit.
             var peaks: [Double] = []
             var widths: [Double] = []
+            var levels: [Double] = []
+            var hitPRIs: [Double] = []
             for hit in hits {
                 // A hit touching the start or end of the data is cut off.
                 let cutStart = t[hit.first!] - observation.lowerBound <= gapLimit && hit.first! == 0
@@ -124,6 +141,8 @@ public struct ScanAnalyzer: Sendable {
                 guard let lobe = fitLobe(times: hit.map { t[$0] }, amplitudes: hit.map { a[$0] }) else { continue }
                 peaks.append(lobe.peak)
                 widths.append(lobe.width3dB)
+                levels.append(lobe.level)
+                hitPRIs.append((t[hit.last!] - t[hit.first!]) / Double(max(hit.count - 1, 1)))
             }
             result.beamHits = peaks.count
             if !widths.isEmpty {
@@ -153,7 +172,25 @@ public struct ScanAnalyzer: Sendable {
                 result.explanation = String(format: "%d main-beam hits %.4g s apart: circular scan.", peaks.count, fit.slope)
                 return result
             }
-            // 4b. Sector: intervals alternate between two values.
+            // 4b. Volume: the intervals differ, and the PRF or the peak level
+            // changes from hit to hit.
+            if peaks.count >= 3 {
+                let priChanges = zip(hitPRIs.dropFirst(), hitPRIs).contains { abs($0 - $1) > volumePRIChange * min($0, $1) }
+                let falling = zip(levels.dropFirst(), levels).allSatisfy { $0 <= $1 + 1 } && levels.first! - levels.last! >= volumeLevelDropDB
+                if priChanges || falling {
+                    let spread = PRIAnalyzer.standardDeviation(intervals)
+                    let clock = accuracy.scanPeriod(meanInterval, scans: peaks.count).standard ?? 0
+                    result.type = .volume
+                    result.period = .measured(MeasuredValue(meanInterval, uncertainty: quadratureSum(spread, clock), unit: .seconds))
+                    let why = [priChanges ? "the PRF changes between hits" : nil,
+                               falling ? String(format: "the peak level falls %.1f dB", levels.first! - levels.last!) : nil]
+                        .compactMap { $0 }.joined(separator: " and ")
+                    result.explanation = String(format: "%d main-beam hits %.4g to %.4g s apart, and %@: volume scan (rotations at a series of elevations), about %.4g s per rotation.",
+                                                peaks.count, intervals.min()!, intervals.max()!, why, meanInterval)
+                    return result
+                }
+            }
+            // 4c. Sector: intervals alternate between two values.
             if intervals.count >= 2 {
                 let even = stride(from: 0, to: intervals.count, by: 2).map { intervals[$0] }
                 let odd = stride(from: 1, to: intervals.count, by: 2).map { intervals[$0] }
@@ -204,7 +241,7 @@ public struct ScanAnalyzer: Sendable {
 
     /// Fits dB = c0 + c1 x + c2 x^2 to the top 6 dB of a lobe. Returns the
     /// vertex time and the width where the parabola is 3 dB down.
-    func fitLobe(times: [Double], amplitudes: [Double]) -> (peak: Double, width3dB: Double)? {
+    func fitLobe(times: [Double], amplitudes: [Double]) -> (peak: Double, width3dB: Double, level: Double)? {
         guard let top = amplitudes.max() else { return nil }
         let keep = amplitudes.indices.filter { amplitudes[$0] >= top - 6 }
         guard keep.count >= 3 else { return nil }
@@ -214,7 +251,7 @@ public struct ScanAnalyzer: Sendable {
         guard let c = Self.quadraticFit(x: x, y: y), c.2 < 0 else { return nil }
         let vertex = -c.1 / (2 * c.2)
         guard vertex >= x.min()! - 1e-12, vertex <= x.max()! + 1e-12 else { return nil }
-        return (t0 + vertex, 2 * (3 / -c.2).squareRoot())
+        return (t0 + vertex, 2 * (3 / -c.2).squareRoot(), c.0 + c.1 * vertex + c.2 * vertex * vertex)
     }
 
     /// Least squares y = c0 + c1 x + c2 x^2 via the normal equations.

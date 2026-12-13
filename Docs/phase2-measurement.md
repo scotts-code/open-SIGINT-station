@@ -84,8 +84,10 @@ fixed terms such as the receiver's reference oscillator:
      per-position means), sliding, and jitter (sqrt(3) sd / mean after
      Tukey fences); irregular above 30%.
    * Scan: beam hits from the pulse amplitudes, a parabola in dB through
-     each lobe's top; circular when hit intervals agree within 5%, sector
-     when they alternate, conical by autocorrelation.
+     each lobe's top; circular when hit intervals agree within 5%; volume
+     (rotations at a series of elevations, as weather radars make) when
+     the intervals differ and the PRF changes between hits or the peaks
+     step down; sector when they alternate; conical by autocorrelation.
    * Bandwidth: -3 dB and -26 dB (ITU-R SM.443) and 99% occupied
      (ITU-R SM.328) after subtracting the noise floor. Continuous signals
      use a fine spectrum from their own channel (about 256 bins across
