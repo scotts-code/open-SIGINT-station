@@ -26,8 +26,17 @@ struct TracesPanel: View {
                 Text("Traces show the region's amplitude, frequency and phase over time, measured from the raw signal. Nothing is decoded.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Button("Show Traces") { Task { await inspector.analyzeFrames() } }
-                    .disabled(inspector.isWorking)
+                if inspector.isWorking {
+                    // A long region can take several seconds; say so instead of a blank pane.
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(inspector.extract == nil ? "Cutting the region out of the raw signal…"
+                                                      : "Measuring traces… a long region can take a while.")
+                            .font(.callout)
+                    }
+                } else {
+                    Button("Show Traces") { Task { await inspector.analyzeFrames() } }
+                }
             }
         }
     }
