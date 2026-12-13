@@ -12,6 +12,7 @@ import SIGINTCore
 import SIGINTDecode
 import SIGINTDetect
 import SIGINTDisplay
+import SIGINTHackRF
 import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTScan
@@ -484,11 +485,11 @@ public final class StationController {
     public nonisolated static let automaticRestarts = 3
 
     /// - Parameters:
-    ///   - drivers: receiver drivers to offer, the SDRplay driver and the
-    ///     simulated receiver by default.
+    ///   - drivers: receiver drivers to offer, the SDRplay and HackRF
+    ///     drivers and the simulated receiver by default.
     ///   - profileDirectory: where receiver and antenna profiles are kept.
     ///   - recordingsDirectory: where recordings go.
-    public init(drivers: [any ReceiverDriver] = [SDRplayDriver(), SimulatedReceiverDriver()],
+    public init(drivers: [any ReceiverDriver] = [SDRplayDriver(), HackRFDriver(), SimulatedReceiverDriver()],
                 profileDirectory: URL = StationController.defaultDirectory("Profiles"),
                 recordingsDirectory: URL = StationController.defaultDirectory("Recordings"),
                 historyRows: Int = 1_024,
@@ -568,8 +569,15 @@ public final class StationController {
     }
 
     /// Settings to start a receiver with: the RSPduo's Hi-Z input at 10 MHz
-    /// (WWV, the Phase 1 test signal), 2 MS/s, fixed gain.
+    /// (WWV, the Phase 1 test signal), 2 MS/s, fixed gain. The HackRF One
+    /// starts at 10 MHz too, at 10 MS/s and 32 dB.
     public nonisolated static func startingSettings(for profile: ReceiverProfile) -> [ReceiverSettings] {
+        if profile.id == ReceiverProfile.hackrfOne.id {
+            // 10 MS/s (the HackRF aliases below 8 MS/s) and GSG's suggested
+            // IF 16 + baseband 16 dB, RF amp and antenna power off.
+            return [ReceiverSettings(sampleRate: 10e6, centerFrequencyHz: 10e6, inputName: profile.inputs.first?.name,
+                                     modeName: profile.operatingModes.first?.name, gain: .fixed(dB: 32))]
+        }
         let mode = profile.operatingModes.first { $0.channels == 1 } ?? profile.operatingModes.first
         let rate = mode.map { mode -> Double in
             switch mode.sampleRates {
@@ -600,7 +608,7 @@ public final class StationController {
             return
         }
         let saved = try? profileStore.receiver(id: device.profileID)
-        let profile = saved ?? (device.profileID == ReceiverProfile.rspduo.id ? ReceiverProfile.rspduo : nil)
+        let profile = saved ?? ReceiverProfile.builtIn(id: device.profileID)
         let starting = settings ?? Self.startingSettings(for: profile ?? .rspduo)
         do {
             let receiver = try driver.open(device, settings: starting, profile: saved)
@@ -1503,8 +1511,8 @@ public final class StationController {
                 isRecordingAudio = false
             }
         }
-        if let sdrplay = receiver as? SDRplayReceiver {
-            let now = !sdrplay.overloadedChannels.isEmpty
+        if let reporting = receiver as? any OverloadReporting {
+            let now = !reporting.overloadedChannels.isEmpty
             if overloaded != now { overloaded = now }
         }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message {
