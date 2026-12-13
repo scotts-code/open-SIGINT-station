@@ -77,6 +77,12 @@ public final class StationController {
     public private(set) var catalog: [ReceiverCatalog.Entry] = []
     public private(set) var receiver: (any ReceiverSource)?
     public private(set) var fileSource: FileSource?
+    /// A raw IQ file waiting for the user to confirm its sample rate,
+    /// frequency and format (see `RawImportSheet`).
+    public var pendingRawImport: RawImportDraft?
+    /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
+    public private(set) var recordingAnnotations: RecordingAnnotations?
+    @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     public private(set) var sourceName: String?
     /// Blocked bands and modes for every decoder, the bits workspace
     /// included (N-12).
@@ -688,23 +694,60 @@ public final class StationController {
 
     /// Plays a SigMF recording through the same waterfall (D-04): the Phase 1
     /// gate compares a replayed WWV recording with the live spectrum.
+    /// A raw IQ file (.cu8, .cs16, .cf32, WAV and so on) opens directly when
+    /// a description was saved beside it earlier; otherwise the app asks for
+    /// what the file cannot say (see `RawIQImport`).
     public func openRecording(url: URL) {
         close()
         #if canImport(Darwin)
         if url.startAccessingSecurityScopedResource() { securityScopedURL = url }
         #endif
         do {
-            let source = try FileSource(url: url)
-            fileSource = source
-            sourceName = source.recording.name
-            errorMessage = nil
-            noteChange("Opened recording \(source.recording.name)")
-            start(source)
-            source.play()
-            updateSpeaker()
+            if RawIQImport.canImport(url) {
+                if let recording = RawIQImport.existingRecording(for: url) {
+                    try play(FileSource(recording: recording))
+                } else {
+                    pendingRawImport = RawImportDraft(url: url, description: try RawIQImport.describe(url))
+                }
+                return
+            }
+            try play(FileSource(url: url))
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// The user confirmed a raw file's description.
+    public func finishRawImport(_ draft: RawImportDraft) {
+        pendingRawImport = nil
+        do {
+            let opened = try RawIQImport.open(draft.url, description: draft.description, saveSidecar: draft.saveDescription)
+            try play(FileSource(recording: opened.recording))
+            if let saved = opened.savedSidecar {
+                log("Saved the description of \(draft.url.lastPathComponent) as \(saved.lastPathComponent)")
+            } else if let reason = opened.saveError {
+                log("Could not save the description of \(draft.url.lastPathComponent): \(reason) It applies until the file is closed.")
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func cancelRawImport() {
+        pendingRawImport = nil
+        close()
+    }
+
+    private func play(_ source: FileSource) throws {
+        fileSource = source
+        sourceName = source.recording.name
+        recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
+        annotationBoxCache = nil
+        errorMessage = nil
+        noteChange("Opened recording \(source.recording.name)")
+        start(source)
+        source.play()
+        updateSpeaker()
     }
 
     public func toggleFilePlayback() {
@@ -738,6 +781,8 @@ public final class StationController {
         openDevice = nil
         fileSource?.stop()
         fileSource = nil
+        recordingAnnotations = nil
+        annotationBoxCache = nil
         sourceName = nil
         channelSettings = []
         captureCenter = nil
@@ -1756,4 +1801,21 @@ final class AudioSink: @unchecked Sendable {
         lock.withLock { Status(levelDB: levelDB, squelchOpen: open, recordedSeconds: writer?.duration ?? 0, problem: problem) }
     }
 }
+
+/// A raw IQ file the user is describing: what was guessed, as edited.
+public struct RawImportDraft: Identifiable, Sendable {
+    public var url: URL
+    public var description: RawIQImport.Description
+    /// Save the description beside the file, so it opens without questions
+    /// next time.
+    public var saveDescription = true
+
+    public var id: URL { url }
+
+    public init(url: URL, description: RawIQImport.Description) {
+        self.url = url
+        self.description = description
+    }
+}
+
 #endif

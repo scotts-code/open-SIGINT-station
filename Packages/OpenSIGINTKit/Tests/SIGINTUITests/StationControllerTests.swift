@@ -149,6 +149,56 @@ final class StationControllerTests: XCTestCase {
         controller.close()
     }
 
+    func testRawIQFileAsksThenOpensAndReopensWithoutAsking() async throws {
+        let url = directory.appendingPathComponent("weather_433.92MHz.cu8")
+        try Data(repeating: 128, count: 2 * 24_000).write(to: url)
+        let controller = makeController()
+        defer { controller.close() }
+
+        controller.openRecording(url: url)
+        XCTAssertNil(controller.fileSource, "waits for the user to confirm")
+        var draft = try XCTUnwrap(controller.pendingRawImport)
+        XCTAssertEqual(draft.description.datatype, .cu8)
+        XCTAssertEqual(draft.description.centerFrequency ?? 0, 433.92e6, accuracy: 1)
+        XCTAssertNil(draft.description.sampleRate)
+        draft.description.sampleRate = 48_000
+        controller.finishRawImport(draft)
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertNil(controller.pendingRawImport)
+        XCTAssertEqual(controller.fileSource?.recording.sampleCount, 24_000)
+        try await wait { controller.history.count >= 1 }
+        XCTAssertEqual(controller.captureCenter ?? 0, 433.92e6, accuracy: 1)
+        controller.close()
+
+        controller.openRecording(url: url)
+        XCTAssertNil(controller.pendingRawImport, "the saved description is used")
+        XCTAssertEqual(controller.fileSource?.recording.sampleRate, 48_000)
+    }
+
+    func testRecordingAnnotationsBecomeWaterfallBoxes() async throws {
+        var metadata = SigMFMetadata()
+        metadata.version = SigMFMetadata.specVersion
+        metadata.datatypeString = "cf32_le"
+        metadata.sampleRate = 48_000
+        metadata.captures = [["core:sample_start": .int(0), "core:frequency": .double(315e6)]]
+        metadata.annotations = [["core:sample_start": .int(0), "core:sample_count": .int(48_000),
+                                 "core:label": .string("whole file")]]
+        let base = directory.appendingPathComponent("annotated")
+        try metadata.encoded().write(to: base.appendingPathExtension("sigmf-meta"))
+        try Data(count: 48_000 * 8).write(to: base.appendingPathExtension("sigmf-data"))
+
+        let controller = makeController()
+        defer { controller.close() }
+        controller.openRecording(url: base.appendingPathExtension("sigmf-meta"))
+        XCTAssertEqual(controller.recordingAnnotations?.items.first?.label, "whole file")
+        try await wait { controller.history.count >= 2 }
+        let boxes = controller.annotationBoxes()
+        XCTAssertFalse(boxes.isEmpty)
+        XCTAssertEqual(boxes.first?.index, 0)
+        controller.historySettings.showRecordingAnnotations = false
+        XCTAssertTrue(controller.annotationBoxes().isEmpty)
+    }
+
     func testSettingsAccessAfterStopIsSafe() async throws {
         // The input picker read channel 0 after Stop had emptied the list.
         let controller = makeController()

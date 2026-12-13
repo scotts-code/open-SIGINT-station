@@ -27,6 +27,7 @@ public struct DetectionMenuItems: View {
         Toggle("Show Event Marks on Waterfall", isOn: binding(\.showEventMarks))
             .keyboardShortcut("e", modifiers: [.command, .shift])
         Toggle("Show Event Ticks on History Bar", isOn: binding(\.showHistoryTicks))
+        Toggle("Show Recording Annotations on Waterfall", isOn: binding(\.showRecordingAnnotations))
     }
 
     private func binding(_ path: WritableKeyPath<HistorySettings, Bool>) -> Binding<Bool> {

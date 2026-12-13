@@ -27,7 +27,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 
 | Shortcut | Command | Menu |
 |---|---|---|
-| ⌘O | Open Recording | File |
+| ⌘O | Open Recording (SigMF, or a raw IQ file: see [raw IQ import](raw-iq-import.md)) | File |
 | ⇧⌘R | Record IQ / Stop | File |
 | ⌘= / ⌘- | Zoom in / out | View |
 | ⌘[ | Zoom back | View |
@@ -47,6 +47,11 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
 | Space | Play / pause a recording | |
+
+A recording's SigMF annotations are drawn as thin orange boxes on the
+waterfall, with their label; hold the pointer over one for its comment and
+frequency edges. Turn them off with Analysis → Detection → Show Recording Annotations on
+Waterfall.
 
 ## Sidebar
 

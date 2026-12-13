@@ -11,6 +11,7 @@ import SIGINTProfiles
 import SIGINTSDRplay
 import SIGINTSources
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The Phase 1 main screen: a receiver or a recording on a live Metal
 /// waterfall, with tuning, gain, antenna, analysis band and recording
@@ -80,7 +81,10 @@ public struct StationView: View {
         .sheet(isPresented: $controller.showingEventLog) {
             EventLogView(controller: controller)
         }
-        .fileImporter(isPresented: $controller.showingImporter, allowedContentTypes: [.sigmfMeta, .sigmfData, .data]) { result in
+        .sheet(item: $controller.pendingRawImport) { draft in
+            RawImportSheet(controller: controller, draft: draft)
+        }
+        .fileImporter(isPresented: $controller.showingImporter, allowedContentTypes: UTType.recordingTypes) { result in
             if case .success(let url) = result { controller.openRecording(url: url) }
         }
         .dropDestination(for: URL.self) { urls, _ in
