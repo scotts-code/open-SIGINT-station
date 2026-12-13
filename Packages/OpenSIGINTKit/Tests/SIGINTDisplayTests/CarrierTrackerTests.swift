@@ -108,4 +108,42 @@ final class CarrierTrackerTests: XCTestCase {
         XCTAssertTrue(scene.tracker.current.isEmpty)
         XCTAssertEqual(scene.tracker.slots.count, 1)
     }
+
+    func testRestoredSlotsMakeACarrierReturningAndKeepTheirIDs() throws {
+        var first = Scene()
+        first.run(seconds: 2, [(700, 3, 18)])
+        first.run(seconds: 1, [(700, 3, 18)])
+        // Saved while the carrier is still on: the slot was last seen now.
+        let saved = first.tracker.slotsForSaving()
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(saved[0].lastSeen, first.time - 0.1, accuracy: 0.11)
+        let nextID = first.tracker.nextSlotID
+
+        var second = Scene()
+        second.time = first.time + 600
+        second.tracker.restore(slots: saved, nextSlotID: nextID, time: second.time)
+        second.run(seconds: 2, [(700, 3, 18), (1_300, 3, 18)])
+        let statuses = Dictionary(uniqueKeysWithValues: second.appeared.map { ($0.slotID, $0.status) })
+        XCTAssertEqual(statuses[saved[0].id], .returning)
+        let newSlot = try XCTUnwrap(second.appeared.first { $0.slotID != saved[0].id })
+        XCTAssertEqual(newSlot.status, .new)
+        XCTAssertGreaterThanOrEqual(newSlot.slotID, nextID)
+        XCTAssertEqual(second.tracker.slots[saved[0].id]?.appearances, 2)
+    }
+
+    func testRestoringDropsSlotsPastTheForgetTimeUnlessNever() {
+        var scene = Scene()
+        scene.run(seconds: 2, [(700, 3, 18)])
+        _ = scene.tracker.endAll(time: scene.time)
+        let saved = scene.tracker.slotsForSaving()
+        var tracker = CarrierTracker()
+        tracker.settings.forgetAfterSeconds = 3_600
+        tracker.restore(slots: saved, time: scene.time + 7_200)
+        XCTAssertTrue(tracker.slots.isEmpty)
+        tracker.settings.forgetAfterSeconds = 0
+        tracker.restore(slots: saved, time: scene.time + 7_200)
+        XCTAssertEqual(tracker.slots.count, 1)
+        tracker.forgetSlots()
+        XCTAssertTrue(tracker.slots.isEmpty)
+    }
 }
