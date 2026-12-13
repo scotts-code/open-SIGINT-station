@@ -291,6 +291,7 @@ private struct WaterfallOverlay: View {
             let split = size.height * CGFloat(controller.spectrumFraction)
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
+                    drawStopbands(context, size: canvasSize, split: split)
                     drawBand(context, size: canvasSize)
                     drawVFO(context, size: canvasSize)
                     drawMarkers(context, size: canvasSize)
@@ -672,6 +673,32 @@ private struct WaterfallOverlay: View {
     }
 
     // MARK: Drawing
+
+    /// Where the signal chain or the receiver's filters cut the band by
+    /// 10 dB or more: a dashed outline over the spectrum with a label, so
+    /// a quiet stretch there is not read as an empty band. The waterfall's
+    /// colors are left alone.
+    private func drawStopbands(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        let bands = controller.stopbands(in: controller.viewport.visible)
+        guard !bands.isEmpty, split > 20 else { return }
+        let color = Color.gray
+        for band in bands {
+            let x0 = CGFloat(controller.viewport.fraction(of: band.range.lowerHz)) * size.width
+            let x1 = CGFloat(controller.viewport.fraction(of: band.range.upperHz)) * size.width
+            guard x1 > 0, x0 < size.width else { continue }
+            let box = CGRect(x: max(x0, 0), y: 1, width: max(min(x1, size.width) - max(x0, 0), 1), height: split - 2)
+            if controller.historySettings.tintOverlays {
+                context.fill(Path(box), with: .color(color.opacity(0.12)))
+            }
+            context.stroke(Path(box), with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+            let text: Text = Text(String(format: "Filtered: %.0f dB+", band.attenuationDB))
+                .font(.caption2)
+                .foregroundColor(Color.white.opacity(0.8))
+            if box.width > 70 {
+                context.draw(text, at: CGPoint(x: box.midX, y: 12), anchor: .center)
+            }
+        }
+    }
 
     private func drawBand(_ context: GraphicsContext, size: CGSize) {
         guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }

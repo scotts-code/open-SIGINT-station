@@ -1,0 +1,250 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Signal chains, the component library, the frequency reference and level
+// calibrations, as the Calibration menu edits them. Everything is saved in
+// the profile folder (Application Support), never in the repository.
+#if canImport(Observation)
+import Foundation
+import SIGINTProfiles
+
+extension StationController {
+    // MARK: Loading
+
+    /// Reloads the library, chains and calibrations, and works out which
+    /// apply to the displayed channel.
+    public func refreshCalibration() {
+        components = (try? profileStore.components()) ?? []
+        chains = (try? profileStore.chains()) ?? []
+        levelCalibrations = (try? profileStore.levelCalibrations()) ?? []
+        guard let profile = receiver?.profile else {
+            activeChain = nil
+            activeLevelCalibration = nil
+            savedFrequencyReference = nil
+            return
+        }
+        let input = displayedSettings?.inputName
+        activeChain = try? profileStore.activeChain(receiverID: profile.id, inputName: input)
+        if let saved = try? profileStore.receiver(id: profile.id), saved.frequencyReference != nil {
+            savedFrequencyReference = profileStore.resolvedReference(for: saved)
+        } else {
+            savedFrequencyReference = nil
+        }
+        if let conditions = calibrationConditions {
+            activeLevelCalibration = try? profileStore.bestLevelCalibration(for: conditions)
+        } else {
+            activeLevelCalibration = nil
+        }
+    }
+
+    /// The receiver profile with what the user set in the Calibration menu
+    /// applied: the saved frequency reference and, for a receiver whose
+    /// built-in profile has switchable filters, those filters.
+    func calibratedProfile(_ profile: ReceiverProfile) -> ReceiverProfile {
+        var profile = profile
+        if let savedFrequencyReference { profile.frequencyReference = savedFrequencyReference }
+        if profile.switchableFilters == nil, profile.id == ReceiverProfile.rspduo.id {
+            profile.switchableFilters = ReceiverProfile.rspduo.switchableFilters
+        }
+        if profile.frequencyReference == nil, profile.id == ReceiverProfile.rspduo.id {
+            profile.frequencyReference = ReceiverProfile.rspduo.frequencyReference
+        }
+        return profile
+    }
+
+    /// The conditions a level calibration must match for the displayed
+    /// channel; nil without a receiver or with AGC on.
+    public var calibrationConditions: CalibrationConditions? {
+        guard let profile = receiver?.profile, let settings = displayedSettings else { return nil }
+        return CalibrationConditions(receiverID: profile.id, chainID: activeChain?.id, settings: settings)
+    }
+
+    /// The whole path for the displayed channel.
+    public var chainAnalysis: ChainAnalysis? {
+        guard let profile = activeProfile, let settings = displayedSettings else { return nil }
+        return ChainAnalysis(chain: activeChain, receiver: profile, settings: settings)
+    }
+
+    /// Accuracy model with the chain and level calibration, for the displayed channel.
+    public var calibratedAccuracy: AccuracyModel? {
+        guard let profile = activeProfile, let settings = displayedSettings else { return nil }
+        return AccuracyModel(receiver: profile, settings: settings, antenna: activeAntenna, chain: activeChain,
+                             levelCalibration: activeLevelCalibration)
+    }
+
+    /// dBFS to dBm at the antenna terminals at a frequency, from the active
+    /// level calibration and chain; nil without a calibration.
+    public func antennaLevelOffset(atHz frequency: Double) -> Double? {
+        calibratedAccuracy?.antennaDBm(fromDBFS: 0, atHz: frequency)
+    }
+
+    /// Stopbands to shade across a span, nil-safe.
+    public func stopbands(in span: ClosedRange<Double>) -> [ShadedStopband] {
+        guard shadeStopbands, let path = chainAnalysis, span.upperBound > span.lowerBound else { return [] }
+        return path.stopbands(in: FrequencyRange(lowerHz: span.lowerBound, upperHz: span.upperBound))
+    }
+
+    // MARK: Components
+
+    public func saveComponent(_ component: ChainComponent) {
+        perform { try profileStore.save(component) }
+    }
+
+    public func deleteComponent(id: String) {
+        perform { try profileStore.deleteComponent(id: id) }
+    }
+
+    /// Copies a starter template into the library under a fresh id.
+    @discardableResult
+    public func addComponent(from template: ChainComponent) -> ChainComponent {
+        var copy = template
+        copy.id = Self.uniqueID(base: template.id.replacingOccurrences(of: "template-", with: ""),
+                                taken: Set(components.map(\.id)))
+        copy.name = template.name.replacingOccurrences(of: " (template)", with: "")
+        saveComponent(copy)
+        return copy
+    }
+
+    /// Reads a Touchstone `.s2p` or CSV file into a component's measured response.
+    public func importMeasuredResponse(from url: URL, into componentID: String) {
+        perform {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            var component = try profileStore.component(id: componentID)
+            var measured = try NetworkDataImport.load(text, fileName: url.lastPathComponent)
+            measured.date = Date()
+            component.measured = measured
+            try profileStore.save(component)
+            log("Imported \(url.lastPathComponent) into \(component.name)")
+        }
+    }
+
+    // MARK: Chains
+
+    public func saveChain(_ chain: SignalChain) {
+        perform { try profileStore.save(chain) }
+    }
+
+    public func deleteChain(id: String) {
+        perform { try profileStore.deleteChain(id: id) }
+    }
+
+    /// A new, empty chain for the displayed channel's input, put in use.
+    @discardableResult
+    public func newChain(name: String) -> SignalChain? {
+        let profile = receiver?.profile
+        let chain = SignalChain(id: Self.uniqueID(base: "chain", taken: Set(chains.map(\.id))), name: name,
+                                receiverID: profile?.id, inputName: displayedSettings?.inputName, antennaID: activeAntenna?.id)
+        saveChain(chain)
+        useChain(id: chain.id)
+        return chain
+    }
+
+    /// Puts a chain (or none) in front of the displayed channel's input.
+    public func useChain(id: String?) {
+        guard let profile = receiver?.profile else {
+            errorMessage = "Open a receiver to choose the chain on its input."
+            return
+        }
+        let input = displayedSettings?.inputName
+        perform {
+            var assignments = try profileStore.chainAssignments()
+            assignments.assign(chainID: id, receiverID: profile.id, inputName: input)
+            try profileStore.save(assignments)
+            let name = id.flatMap { id in chains.first { $0.id == id }?.name } ?? "none"
+            log("Signal chain on \(input ?? "the input"): \(name)")
+        }
+    }
+
+    /// Adds a library component to the end of a chain (just before the receiver).
+    public func append(componentID: String, toChain chainID: String) {
+        guard var chain = chains.first(where: { $0.id == chainID }),
+              let component = components.first(where: { $0.id == componentID }) else { return }
+        chain.stages.append(ChainStage(component: component))
+        saveChain(chain)
+    }
+
+    // MARK: Frequency reference
+
+    /// Saves a frequency reference for the open receiver. It applies to
+    /// measurements at once and to the receiver profile from then on.
+    public func setFrequencyReference(_ reference: FrequencyReference) {
+        guard let current = receiver?.profile else {
+            errorMessage = "Open a receiver to set its frequency reference."
+            return
+        }
+        perform {
+            var profile = (try? profileStore.receiver(id: current.id)) ?? current
+            profile.frequencyReference = reference
+            try profileStore.save(profile)
+            log("Frequency reference: \(reference.label)")
+        }
+    }
+
+    /// The frequency reference in force for the open receiver.
+    public var currentFrequencyReference: FrequencyReference? {
+        activeProfile.map { profileStore.resolvedReference(for: $0) }
+    }
+
+    /// Records a ppm correction from a known signal, measured with no
+    /// correction applied.
+    public func applyPPMCorrection(signal: KnownReferenceSignal, measuredFrequencyHz: Double, estimatorUncertaintyHz: Double) {
+        guard var reference = currentFrequencyReference else {
+            errorMessage = "Open a receiver to correct its frequency."
+            return
+        }
+        let correction = PPMCorrection.measure(against: signal, measuredFrequencyHz: measuredFrequencyHz,
+                                               estimatorUncertaintyHz: estimatorUncertaintyHz)
+        reference.correction = correction
+        setFrequencyReference(reference)
+        log(String(format: "Frequency correction %+.3f ppm against %@", correction.offsetPPM, signal.name))
+    }
+
+    public func clearPPMCorrection() {
+        guard var reference = currentFrequencyReference else { return }
+        reference.correction = nil
+        setFrequencyReference(reference)
+    }
+
+    // MARK: Level calibration
+
+    public func saveLevelCalibration(_ calibration: LevelCalibration) {
+        perform {
+            try profileStore.save(calibration)
+            log("Level calibration saved: \(calibration.tier.label)")
+        }
+    }
+
+    public func deleteLevelCalibration(id: UUID) {
+        perform { try profileStore.deleteLevelCalibration(id: id) }
+    }
+
+    /// Checks a calibrated floor (dBFS per hertz at a frequency) against
+    /// ITU-R P.372; nil without a level calibration.
+    public func radioNoiseCheck(floorDBFSPerHz: Double, atHz frequency: Double) -> RadioNoiseCheck? {
+        guard let offset = antennaLevelOffset(atHz: frequency) else { return nil }
+        let nf = chainAnalysis?.systemNoiseFigureDB(atHz: frequency)
+        return RadioNoiseCheck.check(frequencyHz: frequency, measuredDBmPerHz: floorDBFSPerHz + offset, systemNoiseFigureDB: nf)
+    }
+
+    // MARK: Helpers
+
+    private func perform(_ work: () throws -> Void) {
+        do {
+            try work()
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        refreshCalibration()
+    }
+
+    nonisolated static func uniqueID(base: String, taken: Set<String>) -> String {
+        let clean = String(base.lowercased().map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
+        let stem = clean.isEmpty ? "item" : clean
+        if !taken.contains(stem) { return stem }
+        var n = 2
+        while taken.contains("\(stem)-\(n)") { n += 1 }
+        return "\(stem)-\(n)"
+    }
+}
+#endif

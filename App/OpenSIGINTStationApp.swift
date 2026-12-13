@@ -23,8 +23,10 @@ struct OpenSIGINTStationApp: App {
         #endif
         .commands {
             DetectionCommands(controller: controller)
+            CalibrationCommands(controller: controller)
         }
 
         InspectorScene(controller: controller)
+        CalibrationScene(controller: controller)
     }
 }

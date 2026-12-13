@@ -108,10 +108,13 @@ extension StationController {
         }.value
     }
 
-    /// dBFS to dBm offset from the receiver's amplitude calibration, when it
-    /// has one and the gain is fixed.
+    /// dBFS to dBm offset, when a level calibration applies and the gain is
+    /// fixed. With a level calibration from the Calibration menu the level
+    /// is referred to the antenna terminals (through the signal chain);
+    /// otherwise the receiver profile's older amplitude calibration is used.
     public var levelCalibrationOffset: Double? {
         guard let receiver, let center = displayHistory.newest?.centerFrequency else { return nil }
+        if let offset = antennaLevelOffset(atHz: center) { return offset }
         return BackgroundSurvey.calibrationOffset(receiver: receiver.profile, settings: displayedSettings, at: center)
     }
 
