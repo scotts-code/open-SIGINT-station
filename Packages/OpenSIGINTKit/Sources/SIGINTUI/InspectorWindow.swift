@@ -42,6 +42,17 @@ public struct InspectorScene: Scene {
         #if os(macOS)
         .defaultSize(width: 760, height: 520)
         #endif
+
+        // The propagation timeline, here for the same reason.
+        WindowGroup("Propagation Timeline", id: PropagationWindow.windowID) {
+            PropagationWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 640, minHeight: 480)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 980, height: 760)
+        #endif
     }
 }
 

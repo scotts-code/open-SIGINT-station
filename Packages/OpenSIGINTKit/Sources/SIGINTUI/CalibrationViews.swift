@@ -1,0 +1,910 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(MetalKit) && canImport(SwiftUI)
+import SIGINTCore
+import SIGINTProfiles
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: Menu and window
+
+/// The Calibration menu's items (the menu itself is in `StationCommands`):
+/// the signal chain, the component library, the frequency reference and
+/// level calibrations, each a tab of one Calibration window.
+public struct CalibrationMenuItems: View {
+    @Bindable var controller: StationController
+    @Environment(\.openWindow) private var openWindow
+
+    public init(controller: StationController) { self.controller = controller }
+
+    public var body: some View {
+        Button("Signal Chain…") { open("chain") }
+        Button("Component Library…") { open("components") }
+        Divider()
+        Button("Frequency Reference…") { open("reference") }
+        Button("Correct Frequency Against a Known Signal…") { open("reference") }
+        Divider()
+        Button("Level Calibration…") { open("levels") }
+        Divider()
+        Toggle("Show Filter Stopbands", isOn: $controller.shadeStopbands)
+    }
+
+    private func open(_ tab: String) {
+        controller.calibrationTab = tab
+        openWindow(id: CalibrationScene.windowID, value: CalibrationScene.windowValue)
+    }
+}
+
+/// The Calibration window. Add it to the app's scenes next to the inspector.
+public struct CalibrationScene: Scene {
+    public static let windowID = "calibration"
+    static let windowValue = "calibration"
+    let controller: StationController
+
+    public init(controller: StationController) { self.controller = controller }
+
+    public var body: some Scene {
+        WindowGroup("Calibration", id: Self.windowID, for: String.self) { _ in
+            CalibrationWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 640, minHeight: 520)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 760, height: 640)
+        #endif
+    }
+}
+
+struct CalibrationWindow: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TabView(selection: $controller.calibrationTab) {
+                ChainEditorView(controller: controller)
+                    .tabItem { Label("Signal Chain", systemImage: "link") }
+                    .tag("chain")
+                ComponentLibraryView(controller: controller)
+                    .tabItem { Label("Components", systemImage: "square.stack.3d.up") }
+                    .tag("components")
+                ReferenceView(controller: controller)
+                    .tabItem { Label("Frequency Reference", systemImage: "clock") }
+                    .tag("reference")
+                LevelCalibrationView(controller: controller)
+                    .tabItem { Label("Levels", systemImage: "speedometer") }
+                    .tag("levels")
+            }
+            if let message = controller.errorMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(6)
+            }
+        }
+        .padding()
+        .navigationTitle("Calibration")
+        .onAppear { controller.refreshCalibration() }
+    }
+}
+
+// MARK: Formatting helpers
+
+enum CalibrationFormat {
+    static func mhz(_ hz: Double) -> String { String(format: "%.4f MHz", hz / 1e6) }
+    static func db(_ value: Double) -> String { String(format: "%+.1f dB", value) }
+
+    /// A binding that shows hertz as megahertz.
+    static func megahertz(_ binding: Binding<Double>) -> Binding<Double> {
+        Binding<Double>(get: { binding.wrappedValue / 1e6 }, set: { binding.wrappedValue = $0 * 1e6 })
+    }
+
+    /// A binding for an optional number: nil shows as 0 until edited.
+    static func orZero(_ binding: Binding<Double?>, default value: Double = 0) -> Binding<Double> {
+        Binding<Double>(get: { binding.wrappedValue ?? value }, set: { binding.wrappedValue = $0 })
+    }
+}
+
+/// A labelled number field.
+struct NumberField: View {
+    let title: String
+    @Binding var value: Double
+    var unit: String = ""
+    var help: String = ""
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField(title, value: $value, format: .number)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 110)
+            Text(unit)
+                .foregroundStyle(.secondary)
+                .frame(width: 60, alignment: .leading)
+        }
+        .help(help)
+    }
+}
+
+// MARK: Signal chain
+
+struct ChainEditorView: View {
+    @Bindable var controller: StationController
+    @State private var newName = ""
+    @State private var probeMHz = 10.0
+
+    var body: some View {
+        Form {
+            Section("Input") {
+                Text(inputDescription)
+                    .foregroundStyle(.secondary)
+                Picker("Chain on this input", selection: chainSelection) {
+                    Text("None").tag("")
+                    ForEach(controller.chains) { chain in
+                        Text(chain.name).tag(chain.id)
+                    }
+                }
+                .help("The chain describes what sits between the antenna and this receiver input. Levels are corrected through it.")
+                HStack {
+                    TextField("New chain name", text: $newName)
+                    Button("New Chain") {
+                        controller.newChain(name: newName.isEmpty ? "Chain" : newName)
+                        newName = ""
+                    }
+                    .disabled(controller.receiver == nil)
+                }
+            }
+            if let chain = controller.activeChain {
+                ChainStagesSection(controller: controller, chain: chain)
+            }
+            ReceiverFiltersSection(controller: controller)
+            ChainSummarySection(controller: controller, probeMHz: $probeMHz)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var inputDescription: String {
+        guard let profile = controller.receiver?.profile else { return "No receiver open. Open one from the Source menu." }
+        let input = controller.displayedSettings?.inputName ?? "default input"
+        let antenna = controller.activeAntenna?.name ?? "no antenna profile"
+        return "\(profile.name), \(input), \(antenna)"
+    }
+
+    private var chainSelection: Binding<String> {
+        Binding<String>(
+            get: { controller.activeChain?.id ?? "" },
+            set: { controller.useChain(id: $0.isEmpty ? nil : $0) }
+        )
+    }
+}
+
+struct ChainStagesSection: View {
+    let controller: StationController
+    let chain: SignalChain
+
+    var body: some View {
+        Section("Stages, from the antenna") {
+            if chain.stages.isEmpty {
+                Text("Empty. Add components from your library below.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(chain.stages.enumerated()), id: \.element.id) { index, stage in
+                StageRow(stage: stage, isFirst: index == 0, isLast: index == chain.stages.count - 1) { action in
+                    apply(action, at: index)
+                }
+            }
+            Menu("Add Component") {
+                if controller.components.isEmpty {
+                    Text("The library is empty. Add components in the Components tab.")
+                }
+                ForEach(controller.components) { component in
+                    Button(component.name) { controller.append(componentID: component.id, toChain: chain.id) }
+                }
+            }
+            Button("Delete This Chain", role: .destructive) { controller.deleteChain(id: chain.id) }
+        }
+    }
+
+    private func apply(_ action: StageRow.Action, at index: Int) {
+        var edited = chain
+        switch action {
+        case .up:
+            guard index > 0 else { return }
+            edited.stages.swapAt(index, index - 1)
+        case .down:
+            guard index + 1 < edited.stages.count else { return }
+            edited.stages.swapAt(index, index + 1)
+        case .toggleBypass:
+            edited.stages[index].bypassed.toggle()
+        case .remove:
+            edited.stages.remove(at: index)
+        }
+        controller.saveChain(edited)
+    }
+}
+
+struct StageRow: View {
+    enum Action { case up, down, toggleBypass, remove }
+
+    let stage: ChainStage
+    let isFirst: Bool
+    let isLast: Bool
+    let perform: (Action) -> Void
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(stage.component.name)
+                    .strikethrough(stage.bypassed)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(stage.bypassed ? "Use" : "Bypass") { perform(.toggleBypass) }
+                .help("Bypassed stages stay in the chain but are left out of the corrections.")
+            Button { perform(.up) } label: { Image(systemName: "arrow.up") }
+                .disabled(isFirst)
+            Button { perform(.down) } label: { Image(systemName: "arrow.down") }
+                .disabled(isLast)
+            Button { perform(.remove) } label: { Image(systemName: "trash") }
+        }
+    }
+
+    private var detail: String {
+        let part = stage.component
+        let tier = part.measured == nil ? "datasheet" : "measured"
+        return "\(part.kind.label), \(CalibrationFormat.db(part.datasheet.passbandGainDB)) passband, \(tier)"
+    }
+}
+
+struct ReceiverFiltersSection: View {
+    let controller: StationController
+
+    var body: some View {
+        let profile = controller.activeProfile
+        let settings = controller.displayedSettings
+        let filters = profile?.switchableFilters ?? []
+        Section("Receiver filters") {
+            if filters.isEmpty {
+                Text("This receiver has no switchable filters in its profile.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(filters) { filter in
+                HStack {
+                    Text(filter.name)
+                    Spacer()
+                    Text(state(of: filter, settings: settings))
+                        .foregroundStyle(.secondary)
+                }
+                .help(filter.notes ?? "")
+            }
+            if !filters.isEmpty {
+                Text("Switch these in the receiver settings. When on, they count as the last stage of the chain.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func state(of filter: ReceiverFilter, settings: ReceiverSettings?) -> String {
+        guard let settings else { return "" }
+        if !filter.applies(toInput: settings.inputName) { return "Not on this input" }
+        return filter.isOn(in: settings) ? "On" : "Off"
+    }
+}
+
+struct ChainSummarySection: View {
+    let controller: StationController
+    @Binding var probeMHz: Double
+
+    var body: some View {
+        Section("At a frequency") {
+            NumberField(title: "Frequency", value: $probeMHz, unit: "MHz")
+            if let path = controller.chainAnalysis {
+                let f = probeMHz * 1e6
+                LabeledContent("Gain to the receiver", value: CalibrationFormat.db(path.gainDB(atHz: f)))
+                LabeledContent("Level correction", value: CalibrationFormat.db(path.levelCorrectionDB(atHz: f)))
+                LabeledContent("Correction uncertainty", value: String(format: "%.1f dB (1σ)", path.levelUncertaintyDB(atHz: f)))
+                if let nf = path.systemNoiseFigureDB(atHz: f) {
+                    LabeledContent("System noise figure", value: String(format: "%.1f dB", nf))
+                }
+            } else {
+                Text("Open a receiver to see the corrections.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: Component library
+
+struct ComponentLibraryView: View {
+    @Bindable var controller: StationController
+    @State private var selection: String?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading) {
+                List(selection: $selection) {
+                    ForEach(controller.components) { component in
+                        Text(component.name).tag(component.id as String?)
+                    }
+                }
+                .frame(minWidth: 200)
+                HStack {
+                    Menu("Add") {
+                        ForEach(ComponentLibrary.starters) { template in
+                            Button(template.name) { selection = controller.addComponent(from: template).id }
+                        }
+                        Divider()
+                        Button("Blank Component") {
+                            let blank = ChainComponent(id: "component", name: "New component", kind: .other)
+                            selection = controller.addComponent(from: blank).id
+                        }
+                    }
+                    Button("Delete") {
+                        if let id = selection { controller.deleteComponent(id: id) }
+                        selection = nil
+                    }
+                    .disabled(selection == nil)
+                }
+            }
+            .frame(width: 230)
+            if let id = selection, let component = controller.components.first(where: { $0.id == id }) {
+                ComponentEditor(controller: controller, original: component)
+                    .id(component.id)
+            } else {
+                Text("Choose a component, or add one from a template. Templates carry typical figures: enter your own part's datasheet values, or import a Touchstone .s2p or CSV sweep.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+struct ComponentEditor: View {
+    let controller: StationController
+    let original: ChainComponent
+    @State private var draft: ChainComponent
+    @State private var importing = false
+
+    init(controller: StationController, original: ChainComponent) {
+        self.controller = controller
+        self.original = original
+        _draft = State(initialValue: original)
+    }
+
+    var body: some View {
+        Form {
+            Section("Part") {
+                TextField("Name", text: $draft.name)
+                Picker("Kind", selection: $draft.kind) {
+                    ForEach(ChainComponent.Kind.allCases, id: \.self) { kind in
+                        Text(kind.label).tag(kind)
+                    }
+                }
+                TextField("Manufacturer", text: text(\.manufacturer))
+                TextField("Model", text: text(\.model))
+            }
+            Section("Datasheet") {
+                NumberField(title: "Passband gain", value: $draft.datasheet.passbandGainDB, unit: "dB",
+                            help: "Negative for a loss: insertion loss, a splitter's -3.5 dB.")
+                NumberField(title: "Noise figure", value: CalibrationFormat.orZero($draft.datasheet.noiseFigureDB), unit: "dB",
+                            help: "For passive parts leave 0: their noise figure equals their loss.")
+                RangeListEditor(title: "Passbands", ranges: $draft.datasheet.passbands)
+                StopbandListEditor(stopbands: $draft.datasheet.stopbands)
+            }
+            if draft.kind == .cable {
+                Section("Cable") {
+                    NumberField(title: "Length", value: cableLength, unit: "m")
+                }
+            }
+            Section("Measured response") {
+                if let measured = draft.measured {
+                    Text("\(measured.fileName ?? "Measured data"): \(measured.gainDB.count) points, \(span(measured))")
+                    Button("Remove Measured Data") { draft.measured = nil }
+                } else {
+                    Text("None. Import a Touchstone .s2p (from a VNA or NanoVNA) or a CSV of frequency, gain and noise figure.")
+                        .foregroundStyle(.secondary)
+                }
+                Button("Import .s2p or CSV…") { importing = true }
+            }
+            HStack {
+                Spacer()
+                Button("Revert") { draft = original }
+                Button("Save") { controller.saveComponent(draft) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .formStyle(.grouped)
+        .fileImporter(isPresented: $importing, allowedContentTypes: Self.importTypes) { result in
+            guard case .success(let url) = result else { return }
+            controller.saveComponent(draft)
+            let scoped = url.startAccessingSecurityScopedResource()
+            controller.importMeasuredResponse(from: url, into: draft.id)
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            if let updated = controller.components.first(where: { $0.id == draft.id }) { draft = updated }
+        }
+    }
+
+    static var importTypes: [UTType] {
+        var types: [UTType] = [.commaSeparatedText, .plainText]
+        if let s2p = UTType(filenameExtension: "s2p") { types.append(s2p) }
+        return types
+    }
+
+    private var cableLength: Binding<Double> {
+        Binding<Double>(
+            get: { draft.cable?.lengthMeters ?? 0 },
+            set: { length in
+                var cable = draft.cable ?? CableSpec(lengthMeters: 0, lossDBPer100m: [])
+                cable.lengthMeters = length
+                draft.cable = cable
+            }
+        )
+    }
+
+    private func text(_ path: WritableKeyPath<ChainComponent, String?>) -> Binding<String> {
+        Binding<String>(get: { draft[keyPath: path] ?? "" }, set: { draft[keyPath: path] = $0.isEmpty ? nil : $0 })
+    }
+
+    private func span(_ measured: MeasuredResponse) -> String {
+        guard let span = measured.span else { return "" }
+        return CalibrationFormat.mhz(span.lowerHz) + " to " + CalibrationFormat.mhz(span.upperHz)
+    }
+}
+
+struct RangeListEditor: View {
+    let title: String
+    @Binding var ranges: [FrequencyRange]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Button("Add") { ranges.append(FrequencyRange(lowerHz: 1e6, upperHz: 30e6)) }
+            }
+            if ranges.isEmpty {
+                Text("None: works at every frequency.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(ranges.indices, id: \.self) { index in
+                HStack {
+                    TextField("From", value: CalibrationFormat.megahertz($ranges[index].lowerHz), format: .number)
+                    Text("to")
+                    TextField("To", value: CalibrationFormat.megahertz($ranges[index].upperHz), format: .number)
+                    Text("MHz")
+                    Button { ranges.remove(at: index) } label: { Image(systemName: "minus.circle") }
+                }
+            }
+        }
+    }
+}
+
+struct StopbandListEditor: View {
+    @Binding var stopbands: [Stopband]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Stopbands")
+                Spacer()
+                Button("Add") {
+                    stopbands.append(Stopband(range: FrequencyRange(lowerHz: 0.53e6, upperHz: 1.7e6), rejectionDB: 30))
+                }
+            }
+            ForEach(stopbands.indices, id: \.self) { index in
+                HStack {
+                    TextField("From", value: CalibrationFormat.megahertz($stopbands[index].range.lowerHz), format: .number)
+                    Text("to")
+                    TextField("To", value: CalibrationFormat.megahertz($stopbands[index].range.upperHz), format: .number)
+                    Text("MHz, at least")
+                    TextField("Rejection", value: $stopbands[index].rejectionDB, format: .number)
+                        .frame(width: 50)
+                    Text("dB")
+                    Button { stopbands.remove(at: index) } label: { Image(systemName: "minus.circle") }
+                }
+            }
+        }
+    }
+}
+
+// MARK: Frequency reference
+
+struct ReferenceView: View {
+    let controller: StationController
+    @State private var draft = FrequencyReference.internalOscillator(ppm: 0.5)
+    @State private var loaded = false
+
+    var body: some View {
+        Form {
+            if controller.receiver == nil {
+                Text("Open a receiver to set its frequency reference.")
+                    .foregroundStyle(.secondary)
+            }
+            ReferenceEditor(draft: $draft, receiverIDs: receiverIDs)
+            Section {
+                HStack {
+                    Spacer()
+                    Button("Save Reference") { controller.setFrequencyReference(draft) }
+                        .disabled(controller.receiver == nil)
+                }
+            }
+            ReferenceStatusSection(controller: controller)
+            PPMCorrectionSection(controller: controller)
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: load)
+    }
+
+    private var receiverIDs: [String] {
+        let saved = (try? controller.profileStore.receivers().map(\.id)) ?? []
+        let own = controller.receiver?.profile.id
+        return ([ReceiverProfile.rspduo.id] + saved).filter { $0 != own }.reduce(into: [String]()) { list, id in
+            if !list.contains(id) { list.append(id) }
+        }
+    }
+
+    private func load() {
+        guard !loaded, let current = controller.currentFrequencyReference else { return }
+        draft = current
+        loaded = true
+    }
+}
+
+struct ReferenceEditor: View {
+    @Binding var draft: FrequencyReference
+    let receiverIDs: [String]
+
+    var body: some View {
+        Section("Clock") {
+            Picker("Source", selection: $draft.source) {
+                ForEach(FrequencyReference.Source.allCases, id: \.self) { source in
+                    Text(source.label).tag(source)
+                }
+            }
+            TextField("Description", text: $draft.label)
+            if draft.source == .shared {
+                Picker("Same clock as", selection: sharedID) {
+                    Text("Choose").tag("")
+                    ForEach(receiverIDs, id: \.self) { id in
+                        Text(id).tag(id)
+                    }
+                }
+            } else {
+                NumberField(title: "Rated accuracy", value: $draft.ratedAccuracyPPM, unit: "ppm",
+                            help: "The datasheet bound, for example 0.5 ppm for the RSPduo's TCXO.")
+                NumberField(title: "Rated drift", value: CalibrationFormat.orZero($draft.ratedDriftPPMPerDay), unit: "ppm/day",
+                            help: "Aging or drift. A ppm correction gets less certain as it ages by this rate.")
+            }
+            if draft.source == .external {
+                NumberField(title: "Clock frequency", value: clockMHz, unit: "MHz",
+                            help: "What the receiver's clock input takes. The RSPduo takes 24 MHz; most GPSDOs give 10 MHz.")
+                Toggle("GPS disciplined", isOn: $draft.gpsDisciplined)
+                if draft.gpsDisciplined {
+                    NumberField(title: "Locked accuracy", value: CalibrationFormat.orZero($draft.lockedAccuracyPPM), unit: "ppm",
+                                help: "For example 1e-5 ppm (1e-11).")
+                    NumberField(title: "Holdover accuracy", value: CalibrationFormat.orZero($draft.holdoverAccuracyPPM), unit: "ppm")
+                    Picker("GPS lock", selection: $draft.lockStatus) {
+                        ForEach(FrequencyReference.LockStatus.allCases, id: \.self) { status in
+                            Text(status.label).tag(status)
+                        }
+                    }
+                    .help("Set this from the GPSDO's lock light or status output.")
+                }
+            }
+        }
+    }
+
+    private var sharedID: Binding<String> {
+        Binding<String>(get: { draft.sharedWithReceiverID ?? "" }, set: { draft.sharedWithReceiverID = $0.isEmpty ? nil : $0 })
+    }
+
+    private var clockMHz: Binding<Double> {
+        Binding<Double>(get: { (draft.clockFrequencyHz ?? 10e6) / 1e6 }, set: { draft.clockFrequencyHz = $0 * 1e6 })
+    }
+}
+
+struct ReferenceStatusSection: View {
+    let controller: StationController
+
+    var body: some View {
+        Section("In use") {
+            if let reference = controller.currentFrequencyReference {
+                let center = controller.displayedSettings?.centerFrequencyHz ?? 10e6
+                LabeledContent("Reference", value: reference.label)
+                LabeledContent("Uncertainty", value: String(format: "%.4g ppm (1σ)", reference.standardUncertaintyPPM()))
+                LabeledContent("At \(CalibrationFormat.mhz(center))",
+                               value: String(format: "%.3g Hz (1σ)", reference.standardUncertaintyPPM() * 1e-6 * center))
+                LabeledContent("Smallest real difference", value: String(format: "%.3g Hz", reference.minimumSeparationHz(atHz: center)))
+                    .help("Carriers measured at different times or on different receivers that differ by less than this can't be told apart by frequency alone.")
+            } else {
+                Text("No receiver open.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct PPMCorrectionSection: View {
+    let controller: StationController
+    @State private var signalName = "WWV 10 MHz"
+    @State private var measuredHz = 10e6
+    @State private var estimatorHz = 0.5
+
+    var body: some View {
+        Section("Correct against a known signal") {
+            Picker("Signal", selection: $signalName) {
+                ForEach(KnownReferenceSignal.standards) { signal in
+                    Text(signal.name).tag(signal.name)
+                }
+            }
+            NumberField(title: "Measured carrier", value: $measuredHz, unit: "Hz",
+                        help: "Measure with no correction applied: zoom in, put an ⌥-click marker on the carrier, and read it here.")
+            if let marker = controller.markers.first {
+                Button(String(format: "Use Marker (%.1f Hz)", marker.frequency)) { measuredHz = marker.frequency }
+            }
+            NumberField(title: "Measurement uncertainty", value: $estimatorHz, unit: "Hz",
+                        help: "Your estimate of the measurement's own error. Ionospheric Doppler (0.3 Hz) is added for sky-wave stations.")
+            if let signal = selectedSignal {
+                let ppm = (measuredHz - signal.frequencyHz) / signal.frequencyHz * 1e6
+                LabeledContent("Offset", value: String(format: "%+.4f ppm", ppm))
+            }
+            HStack {
+                if let correction = controller.currentFrequencyReference?.correction {
+                    Text(String(format: "Current: %+.4f ppm from %@", correction.offsetPPM, correction.signal))
+                        .foregroundStyle(.secondary)
+                    Button("Clear") { controller.clearPPMCorrection() }
+                }
+                Spacer()
+                Button("Apply Correction") {
+                    if let signal = selectedSignal {
+                        controller.applyPPMCorrection(signal: signal, measuredFrequencyHz: measuredHz, estimatorUncertaintyHz: estimatorHz)
+                    }
+                }
+                .disabled(controller.receiver == nil || selectedSignal == nil)
+            }
+        }
+    }
+
+    private var selectedSignal: KnownReferenceSignal? {
+        KnownReferenceSignal.standards.first { $0.name == signalName }
+    }
+}
+
+// MARK: Level calibration
+
+struct LevelCalibrationView: View {
+    let controller: StationController
+    @State private var tier = LevelCalibrationTier.signalGenerator
+
+    var body: some View {
+        Form {
+            Section("Conditions") {
+                Text(conditionsText)
+                    .foregroundStyle(.secondary)
+                if let active = controller.activeLevelCalibration {
+                    LabeledContent("In use", value: "\(active.tier.label), ±\(String(format: "%.1f", active.uncertaintyDB)) dB (1σ)")
+                } else {
+                    Text("No level calibration matches these settings, so levels stay in dBFS.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            SavedCalibrationsSection(controller: controller)
+            Section("New calibration") {
+                Picker("Method", selection: $tier) {
+                    ForEach(LevelCalibrationTier.allCases, id: \.self) { tier in
+                        Text(tier.label).tag(tier)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            switch tier {
+            case .datasheet: DatasheetCalibrationSection(controller: controller)
+            case .signalGenerator: GeneratorCalibrationSection(controller: controller)
+            case .noiseSource: NoiseSourceCalibrationSection(controller: controller)
+            }
+            NoiseCheckSection(controller: controller)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var conditionsText: String {
+        guard let conditions = controller.calibrationConditions else {
+            return "Open a receiver and set a fixed gain: a level calibration holds only for fixed gain."
+        }
+        var parts = [conditions.receiverID]
+        if let input = conditions.inputName { parts.append(input) }
+        if let gain = conditions.gainDB { parts.append(String(format: "gain %.0f dB", gain)) }
+        parts.append("chain: " + (controller.activeChain?.name ?? "none"))
+        return parts.joined(separator: ", ") + ". Change any of these and a new calibration is needed."
+    }
+}
+
+struct SavedCalibrationsSection: View {
+    let controller: StationController
+
+    var body: some View {
+        let mine = controller.levelCalibrations.filter { $0.conditions.receiverID == controller.receiver?.profile.id }
+        Section("Saved for this receiver") {
+            if mine.isEmpty {
+                Text("None yet.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(mine) { calibration in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(calibration.tier.label)
+                        Text(summary(calibration))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if calibration.id == controller.activeLevelCalibration?.id {
+                        Text("In use")
+                            .foregroundStyle(.green)
+                    }
+                    Button { controller.deleteLevelCalibration(id: calibration.id) } label: { Image(systemName: "trash") }
+                }
+            }
+        }
+    }
+
+    private func summary(_ calibration: LevelCalibration) -> String {
+        let gain = calibration.conditions.gainDB.map { String(format: "gain %.0f dB", $0) } ?? "gain ?"
+        let input = calibration.conditions.inputName ?? "input ?"
+        return "\(input), \(gain), \(calibration.fullScaleDBm.count) points, ±\(String(format: "%.1f", calibration.uncertaintyDB)) dB"
+    }
+}
+
+/// One editable row of numbers.
+struct NumberRow: Identifiable {
+    let id = UUID()
+    var values: [Double]
+}
+
+/// A small table of numbers with column titles.
+struct NumberTable: View {
+    let columns: [String]
+    @Binding var rows: [NumberRow]
+    let defaults: [Double]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                ForEach(columns, id: \.self) { title in
+                    Text(title)
+                        .font(.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Spacer().frame(width: 24)
+            }
+            ForEach($rows) { $row in
+                HStack {
+                    ForEach(row.values.indices, id: \.self) { index in
+                        TextField("", value: $row.values[index], format: .number)
+                            .frame(maxWidth: .infinity)
+                    }
+                    Button { rows.removeAll { $0.id == row.id } } label: { Image(systemName: "minus.circle") }
+                        .frame(width: 24)
+                }
+            }
+            Button("Add Row") { rows.append(NumberRow(values: rows.last?.values ?? defaults)) }
+        }
+    }
+}
+
+struct DatasheetCalibrationSection: View {
+    let controller: StationController
+    @State private var rows = [NumberRow(values: [10, -150])]
+
+    var body: some View {
+        Section("Datasheet noise figure") {
+            Text("Terminate the input in 50 ohms, read the noise floor in dBFS per hertz at each frequency, and the receiver's datasheet noise figure gives full scale. Rough: about 3 dB.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            NumberTable(columns: ["MHz", "Floor dBFS/Hz"], rows: $rows, defaults: [10, -150])
+            Button("Save Calibration") { save() }
+                .disabled(controller.calibrationConditions == nil)
+        }
+    }
+
+    private func save() {
+        guard let conditions = controller.calibrationConditions, let profile = controller.activeProfile else { return }
+        let floors = rows.map { FrequencyPoint(frequencyHz: $0.values[0] * 1e6, value: $0.values[1]) }
+        if let calibration = LevelCalibration.fromDatasheet(conditions: conditions, receiver: profile, floors: floors) {
+            controller.saveLevelCalibration(calibration)
+        } else {
+            controller.errorMessage = "This receiver's profile has no noise figure table, so the datasheet method can't be used."
+        }
+    }
+}
+
+struct GeneratorCalibrationSection: View {
+    let controller: StationController
+    @State private var rows = [NumberRow(values: [10, -60, 0.5, -50, 0.6])]
+    @State private var atAntenna = false
+
+    var body: some View {
+        Section("Signal generator") {
+            Text("Feed a known level and read the tone's power. Generator accuracy is a standard uncertainty: a ±1 dB rating is about 0.6 dB.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            NumberTable(columns: ["MHz", "Generator dBm", "Cable loss dB", "Reading dBFS", "Accuracy dB"],
+                        rows: $rows, defaults: [10, -60, 0.5, -50, 0.6])
+            Toggle("Fed at the antenna end of the chain", isOn: $atAntenna)
+                .help("On: the generator was connected where the antenna goes, so the chain is already included.")
+            Button("Save Calibration") { save() }
+                .disabled(controller.calibrationConditions == nil)
+        }
+    }
+
+    private func save() {
+        guard let conditions = controller.calibrationConditions else { return }
+        let points = rows.map { row in
+            SignalGeneratorPoint(frequencyHz: row.values[0] * 1e6, generatorDBm: row.values[1], cableLossDB: row.values[2],
+                                 readingDBFS: row.values[3], generatorAccuracyDB: row.values[4])
+        }
+        let plane: ReferencePlane = atAntenna ? .antennaTerminals : .receiverInput
+        if let calibration = LevelCalibration.fromSignalGenerator(conditions: conditions, points: points, referencePlane: plane) {
+            controller.saveLevelCalibration(calibration)
+        }
+    }
+}
+
+struct NoiseSourceCalibrationSection: View {
+    let controller: StationController
+    @State private var rows = [NumberRow(values: [100, 15, -125, -140])]
+
+    var body: some View {
+        Section("Noise source (Y-factor)") {
+            Text("Read the noise density with the source on and off. ENR comes from the source's calibration table.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            NumberTable(columns: ["MHz", "ENR dB", "On dBFS/Hz", "Off dBFS/Hz"], rows: $rows, defaults: [100, 15, -125, -140])
+            Button("Save Calibration") { save() }
+                .disabled(controller.calibrationConditions == nil)
+        }
+    }
+
+    private func save() {
+        guard let conditions = controller.calibrationConditions else { return }
+        let points = rows.map { row in
+            NoiseSourcePoint(frequencyHz: row.values[0] * 1e6, enrDB: row.values[1], onDBFSPerHz: row.values[2], offDBFSPerHz: row.values[3])
+        }
+        if let calibration = LevelCalibration.fromNoiseSource(conditions: conditions, points: points) {
+            controller.saveLevelCalibration(calibration)
+        } else {
+            controller.errorMessage = "The source made no difference (on not above off), so no noise figure could be found."
+        }
+    }
+}
+
+struct NoiseCheckSection: View {
+    let controller: StationController
+    @State private var frequencyMHz = 7.0
+    @State private var floor = -150.0
+
+    var body: some View {
+        Section("ITU-R P.372 sanity check") {
+            Text("With the antenna connected, read the noise floor in a quiet stretch. A good calibration lands among the P.372 noise environments.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            NumberField(title: "Frequency", value: $frequencyMHz, unit: "MHz")
+            NumberField(title: "Floor", value: $floor, unit: "dBFS/Hz")
+            if let check = controller.radioNoiseCheck(floorDBFSPerHz: floor, atHz: frequencyMHz * 1e6) {
+                LabeledContent("At the antenna", value: String(format: "%.1f dBm/Hz", check.measuredDBmPerHz))
+                Text(check.explanation)
+            } else {
+                Text("Needs a level calibration for the current settings.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+#endif

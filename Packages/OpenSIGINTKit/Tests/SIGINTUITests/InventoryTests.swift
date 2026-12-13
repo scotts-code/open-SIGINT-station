@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTDetect
+import SIGINTMeasure
 @testable import SIGINTDisplay
 import SIGINTSources
 @testable import SIGINTUI
@@ -69,36 +70,71 @@ final class InventoryTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(counts.last?.active ?? 0, 1)
     }
 
+    /// Feeds the inventory display lines without a receiver: 2,048 bins over
+    /// 2 MHz centered on 10 MHz, with a carrier 20 dB up at 10 MHz when `on`.
+    /// Deterministic and independent of how fast the machine is.
+    private func feed(_ controller: StationController, seconds: Double, from start: Double, on: Bool) -> Double {
+        var state: UInt64 = 7
+        var time = start
+        for _ in 0 ..< Int(seconds * 10) {
+            var line = [Float](repeating: -100, count: 2_048)
+            for i in line.indices {
+                state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                line[i] += Float(Double(state >> 11) / Double(1 << 53)) * 6 - 3
+            }
+            if on { for i in 1_023 ... 1_025 { line[i] = -80 } }
+            controller.updateCarriers(line, time: time, centerFrequency: 10e6, sampleRate: 2e6)
+            time += 0.1
+        }
+        return time
+    }
+
+    /// What the classifier would report for the carrier (it needs raw
+    /// signal, which this test does not have).
+    private func measureStandard(_ controller: StationController, _ carrier: TrackedCarrier) {
+        let print = CarrierFingerprint(modulation: .carrier, frequency: MeasuredValue(10e6, uncertainty: 1, unit: .hertz),
+                                       bandwidth: MeasuredValue(carrier.bandwidth, uncertainty: 2_000, unit: .hertz))
+        controller.measured(carrier, estimate: ModulationEstimate(modulation: .carrier, reason: "test"), fingerprint: print)
+    }
+
     func testSlotsAndRenamedUsersAreRememberedAcrossLaunches() async throws {
         func standard(_ controller: StationController) -> TrackedCarrier? {
             controller.carriers.first { abs($0.centerFrequency - 10e6) < 5e3 }
         }
+        let now = Date().timeIntervalSinceReferenceDate
         let first = makeController()
-        first.scanReceivers()
-        first.open(try XCTUnwrap(first.catalog.first?.devices.first))
-        try await wait { standard(first) != nil }
+        first.switchCarrierMemory(to: "simulated")
+        var time = feed(first, seconds: 3, from: now - 60, on: true)
         let carrier = try XCTUnwrap(standard(first))
         XCTAssertEqual(carrier.status, .new)
-        try await wait { first.carrierInfo[carrier.id]?.user != nil }
+        measureStandard(first, carrier)
+        XCTAssertEqual(first.carrierInfo[carrier.id]?.user, "A")
         let user = try XCTUnwrap(first.slotUsers[carrier.slotID]?.first)
         first.renameUser(slot: carrier.slotID, user: user.id, to: "Standard")
-        first.close()
+        time = feed(first, seconds: 5, from: time, on: false)
+        XCTAssertNil(standard(first))
         first.saveSession()
-        XCTAssertNotNil(first.carrierMemory.load(key: try XCTUnwrap(first.carrierMemoryKey)))
+        XCTAssertNotNil(first.carrierMemory.load(key: "simulated"))
 
         // Next launch: the same slot, Returning, and the name kept.
         let second = makeController()
-        second.scanReceivers()
-        second.open(try XCTUnwrap(second.catalog.first?.devices.first))
-        defer { second.close() }
-        try await wait { standard(second) != nil }
+        second.switchCarrierMemory(to: "simulated")
+        XCTAssertEqual(second.rememberedSlotCount, 1)
+        _ = feed(second, seconds: 3, from: time + 10, on: true)
         let again = try XCTUnwrap(standard(second))
         XCTAssertEqual(again.slotID, carrier.slotID)
         XCTAssertEqual(again.status, .returning)
-        try await wait { second.carrierInfo[again.id]?.user != nil }
+        measureStandard(second, again)
         XCTAssertEqual(second.carrierInfo[again.id]?.user, "Standard")
 
-        // Forget All starts the receiver's memory over (the carrier on now keeps its slot).
+        // A recording starts with an empty memory and does not overwrite the receiver's.
+        second.switchCarrierMemory(to: nil)
+        XCTAssertEqual(second.rememberedSlotCount, 0)
+        second.switchCarrierMemory(to: "simulated")
+        XCTAssertEqual(second.rememberedSlotCount, 1)
+        XCTAssertEqual(second.slotUsers[carrier.slotID]?.first?.name, "Standard")
+
+        // Forget All starts the receiver's memory over.
         second.forgetCarrierMemory()
         XCTAssertEqual(second.rememberedSlotCount, second.carriers.count)
     }

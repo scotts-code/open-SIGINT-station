@@ -57,8 +57,16 @@ extension ReceiverProfile {
             FrequencyPoint(frequencyHz: 660e6, value: 3.6), FrequencyPoint(frequencyHz: 1.5e9, value: 4.3),
             FrequencyPoint(frequencyHz: 1.8e9, value: 5.0),
         ],
+        switchableFilters: ReceiverFilter.rspduoNotches,
+        frequencyReference: .rspduoInternal,
         notes: "Reference profile from the datasheet. Run a WWV calibration to replace the 0.5 ppm bound with a measured offset."
     )
+
+    /// The RSPduo's clock input takes 24 MHz (MCX, sine or square, 1 to
+    /// 3.3 V peak to peak), switched in automatically if present at power-up
+    /// (RSPduo datasheet v0.5, "Reference clock"). A 10 MHz GPSDO needs a
+    /// 24 MHz output or a synthesizer in between.
+    public static let rspduoExternalClockHz = 24e6
 
     /// A cautious profile for a receiver nobody has described yet (R-04):
     /// an 8-bit ADC, a 50 ppm crystal, 75% usable bandwidth and an
