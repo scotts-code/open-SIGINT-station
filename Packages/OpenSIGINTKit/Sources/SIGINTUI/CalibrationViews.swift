@@ -583,6 +583,12 @@ struct ReferenceEditor: View {
                             help: "Aging or drift. A ppm correction gets less certain as it ages by this rate.")
             }
             if draft.source == .external {
+                Menu("Fill In from a Known GPSDO") {
+                    ForEach(GPSDODevice.library) { device in
+                        Button(device.name) { fill(from: device) }
+                    }
+                }
+                .help("Sets the ratings from the unit's datasheet. Keeps the clock frequency, so set that to what this receiver takes first.")
                 NumberField(title: "Clock frequency", value: clockMHz, unit: "MHz",
                             help: "What the receiver's clock input takes. The RSPduo takes 24 MHz; most GPSDOs give 10 MHz.")
                 Toggle("GPS disciplined", isOn: $draft.gpsDisciplined)
@@ -599,6 +605,13 @@ struct ReferenceEditor: View {
                 }
             }
         }
+    }
+
+    private func fill(from device: GPSDODevice) {
+        let frequency: Double = draft.clockFrequencyHz ?? 10e6
+        var reference = device.reference(frequencyHz: frequency, lockStatus: draft.lockStatus)
+        reference.correction = draft.correction
+        draft = reference
     }
 
     private var sharedID: Binding<String> {

@@ -74,5 +74,5 @@ Waterfall.
 - Big-endian raw files (SigMF `_be` types can still be played from a
   `.sigmf-meta` written by hand).
 - Real (not complex) samples.
-- Flipper Zero `.sub` RAW files: planned after v1, see the
-  [URH and inspectrum assessment](urh-inspectrum-assessment.md).
+- Flipper Zero `.sub` RAW files: planned after v1, see
+  [future features](future-features.md).
