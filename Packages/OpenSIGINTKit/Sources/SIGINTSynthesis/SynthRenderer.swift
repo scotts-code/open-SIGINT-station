@@ -9,6 +9,8 @@ public struct RenderedScene: Sendable {
     /// Interleaved complex samples (I0, Q0, I1, Q1, ...), full scale 1.0.
     public var samples: [Float]
     public var truth: GroundTruth
+    /// I or Q values that the receiver model clipped (0 without one).
+    public var clippedValueCount: Int = 0
 
     /// The samples as an `IQBlock`, as a signal source would deliver them.
     public var block: IQBlock {
@@ -58,7 +60,7 @@ public enum SynthRenderer {
         while let block = stream.next(maxSamples: 65_536) {
             samples.append(contentsOf: block)
         }
-        return RenderedScene(samples: samples, truth: stream.truth)
+        return RenderedScene(samples: samples, truth: stream.truth, clippedValueCount: stream.clippedValueCount)
     }
 
     /// Writes a scene as a SigMF recording (`cf32_le`) at `baseURL` (without
@@ -75,6 +77,7 @@ public enum SynthRenderer {
             "oss:scene": try JSONValue(encoding: scene),
         ]
         if let noise = scene.noisePowerDBFS { global["oss:noise_power_dbfs"] = .double(noise) }
+        if let receiver = scene.receiver { global["oss:receiver_model"] = try JSONValue(encoding: receiver) }
         SigMFMetadata.declareExtension(in: &global, name: SigMFMetadata.projectNamespace, version: SigMFMetadata.projectNamespaceVersion)
         let writer = try SigMFWriter(
             baseURL: baseURL,
@@ -105,12 +108,16 @@ public struct SceneStream: Sendable {
     private let noiseSigma: Double?
     private let renderers: [any EmitterRenderer]
     private var noise: SeededRandom
+    private let receiver: ReceiverModel?
     private var position = 0
+    /// I or Q values clipped by the receiver model so far.
+    public private(set) var clippedValueCount = 0
 
     public init(scene: SynthScene) throws {
         guard scene.sampleRate > 0, scene.sampleRate.isFinite else { throw SynthError.invalidScene("sample rate must be positive") }
         guard scene.duration > 0, scene.duration.isFinite else { throw SynthError.invalidScene("duration must be positive") }
         guard scene.sampleCount <= 1 << 31 else { throw SynthError.invalidScene("scene is too long: at most 2^31 samples") }
+        try scene.receiver?.validate(sampleRate: scene.sampleRate)
         var seen = Set<String>()
         for emitter in scene.emitters {
             guard !emitter.id.isEmpty else { throw SynthError.invalidScene("every emitter needs an id") }
@@ -124,8 +131,10 @@ public struct SceneStream: Sendable {
         }
         truth = GroundTruth(
             sampleRate: scene.sampleRate, centerFrequencyHz: scene.centerFrequencyHz, duration: scene.duration,
-            sampleCount: scene.sampleCount, noisePowerDBFS: scene.noisePowerDBFS, emitters: planned.map(\.truth)
+            sampleCount: scene.sampleCount, noisePowerDBFS: scene.noisePowerDBFS, emitters: planned.map(\.truth),
+            receiver: scene.receiver, quantizationNoiseDBFS: scene.receiver?.quantizationNoiseDBFS
         )
+        receiver = scene.receiver
         renderers = planned.map(\.renderer)
         sampleRate = scene.sampleRate
         sampleCount = scene.sampleCount
@@ -152,6 +161,9 @@ public struct SceneStream: Sendable {
                 re[i] += sigma * noise.gaussian()
                 im[i] += sigma * noise.gaussian()
             }
+        }
+        if let receiver {
+            clippedValueCount += receiver.apply(re: &re, im: &im)
         }
         var out = [Float](repeating: 0, count: 2 * count)
         for i in 0..<count {

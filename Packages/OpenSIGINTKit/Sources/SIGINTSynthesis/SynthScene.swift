@@ -27,6 +27,9 @@ public struct SynthScene: Codable, Sendable, Equatable {
     public var emitters: [EmitterSpec]
     /// Free text for the recording's `core:description`.
     public var description: String?
+    /// An imperfect receiver to imitate (ADC bits, clipping, passband, DC
+    /// offset), or nil for an ideal floating-point capture.
+    public var receiver: ReceiverModel?
 
     public init(
         sampleRate: Double,
@@ -35,7 +38,8 @@ public struct SynthScene: Codable, Sendable, Equatable {
         seed: UInt64 = 1,
         noisePowerDBFS: Double? = -60,
         emitters: [EmitterSpec],
-        description: String? = nil
+        description: String? = nil,
+        receiver: ReceiverModel? = nil
     ) {
         self.sampleRate = sampleRate
         self.centerFrequencyHz = centerFrequencyHz
@@ -44,6 +48,7 @@ public struct SynthScene: Codable, Sendable, Equatable {
         self.noisePowerDBFS = noisePowerDBFS
         self.emitters = emitters
         self.description = description
+        self.receiver = receiver
     }
 
     /// Number of complex samples the scene renders to.
