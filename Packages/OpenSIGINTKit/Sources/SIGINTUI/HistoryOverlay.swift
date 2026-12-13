@@ -26,6 +26,7 @@ struct HistoryOverlay: View {
                         drawZones(context, size: canvasSize, split: split)
                         drawTimeAxis(context, size: canvasSize, split: split)
                         drawSettingsChanges(context, size: canvasSize, split: split)
+                        drawAnnotations(context, size: canvasSize, split: split)
                         drawEvents(context, size: canvasSize, split: split)
                         drawSelection(context, size: canvasSize, split: split)
                         drawHover(context, size: canvasSize, split: split)
@@ -217,6 +218,57 @@ struct HistoryOverlay: View {
                 tag(context, "carrier " + FrequencyFormatting.string(hertz: event.centerFrequency, decimals: 3),
                     at: CGPoint(x: box.maxX + 3, y: box.minY), anchor: .topLeading, color: color)
                 if near, let point = hover { popup(context, for: event, at: point, size: size) }
+            }
+        }
+    }
+
+    // MARK: Recording annotations
+
+    /// A SigMF recording's annotations as thin orange boxes, labelled when
+    /// there is room; one without frequency edges spans the whole width.
+    /// The comment shows when the pointer is over the box.
+    private func drawAnnotations(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        guard let annotations = controller.recordingAnnotations else { return }
+        let boxes = controller.annotationBoxes()
+        guard !boxes.isEmpty else { return }
+        let color = Color.orange
+        let halo = Color.black.opacity(0.6)
+        let lineHeight = (size.height - split) / CGFloat(max(controller.linesOnScreen, 1))
+        var hovered: RecordingAnnotation?
+        for box in boxes {
+            let item = annotations.items[box.index]
+            guard let top = y(ofLine: box.topLine, size: size, split: split),
+                  let bottom = y(ofLine: box.bottomLine, size: size, split: split) else { continue }
+            let y0 = max(top, split)
+            let y1 = min(bottom + lineHeight, size.height)
+            guard y1 > y0 else { continue }
+            var x0: CGFloat = 1
+            var x1: CGFloat = size.width - 1
+            if let low = item.lowerFrequency, let high = item.upperFrequency {
+                x0 = x(of: low, width: size.width)
+                x1 = x(of: high, width: size.width)
+            }
+            guard x1 >= 0, x0 <= size.width else { continue }
+            let rect = CGRect(x: x0, y: y0, width: max(x1 - x0, 3), height: max(y1 - y0, 2))
+            context.stroke(Path(rect), with: .color(halo), lineWidth: 2.5)
+            context.stroke(Path(rect), with: .color(color), lineWidth: 1)
+            if let label = item.label, rect.height > 14, rect.minY > split + 2 {
+                tag(context, label, at: CGPoint(x: rect.minX + 2, y: rect.minY + 1), anchor: .topLeading, color: color)
+            }
+            if let point = hover, rect.insetBy(dx: -3, dy: -3).contains(point) { hovered = item }
+        }
+        if let item = hovered, let point = hover {
+            var lines: [String] = []
+            if let label = item.label { lines.append(label) }
+            if let comment = item.comment, comment != item.label {
+                // The tag holds about three lines: the comment's first line only.
+                lines.append(comment.split(separator: "\n").first.map(String.init) ?? comment)
+            }
+            if let low = item.lowerFrequency, let high = item.upperFrequency {
+                lines.append(FrequencyFormatting.string(hertz: low, decimals: 3) + " – " + FrequencyFormatting.string(hertz: high, decimals: 3))
+            }
+            if !lines.isEmpty {
+                tag(context, lines.joined(separator: "\n"), at: CGPoint(x: point.x + 14, y: point.y + 14), anchor: .topLeading, color: color)
             }
         }
     }

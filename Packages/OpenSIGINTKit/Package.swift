@@ -22,8 +22,8 @@ let package = Package(
             targets: [
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
-                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay", "SIGINTAudio",
-                "SIGINTPropagation", "SIGINTScan",
+                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTDisplay", "SIGINTAudio",
+                "SIGINTPropagation", "SIGINTScan", "SIGINTFrames",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -64,6 +64,18 @@ let package = Package(
         ),
         .target(name: "SIGINTSDRplay", dependencies: ["CSDRplayShim", "SIGINTSources", "SIGINTProfiles", "SIGINTCore"],
                 swiftSettings: strictConcurrency),
+        // HackRF One, receive only. The C shim loads libhackrf (BSD-3-Clause)
+        // at run time and declares the few receive calls it uses itself, so
+        // no libhackrf header or library is needed to build or test. Its
+        // function table has no transmit entry.
+        .target(
+            name: "CHackRFShim",
+            linkerSettings: [
+                .linkedLibrary("dl", .when(platforms: [.linux])),
+            ]
+        ),
+        .target(name: "SIGINTHackRF", dependencies: ["CHackRFShim", "SIGINTSources", "SIGINTProfiles", "SIGINTCore"],
+                swiftSettings: strictConcurrency),
         // Signal processing in Swift, built on the C++ core.
         .target(name: "SIGINTAnalysis", dependencies: ["SIGINTCore", "CDSPCore"]),
         // What the waterfall and spectrum show, independent of how they are
@@ -79,8 +91,8 @@ let package = Package(
         .target(name: "SIGINTScan", dependencies: ["SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
-                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio",
-                                           "SIGINTPropagation", "SIGINTScan", "SIGINTDecode", "SIGINTMesh", "SIGINTFlipper"]),
+                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
+                                           "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper", "SIGINTDecode", "SIGINTMesh"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -116,6 +128,11 @@ let package = Package(
         // decoder runs, and the decoders themselves.
         .target(name: "SIGINTDecode", dependencies: ["SIGINTCore", "CDSPCore"],
                 exclude: ["FT8/ThirdParty"], swiftSettings: strictConcurrency),
+        // The bits workspace: signal traces, burst finding, slicing OOK, ASK,
+        // 2-FSK and BPSK into chips, line decoding, frame structure, CRC
+        // search, and CSV and pcap export behind the bits-saving switch.
+        // Slicing runs only through the decoder registry (privacy gate).
+        .target(name: "SIGINTFrames", dependencies: ["SIGINTCore", "SIGINTMeasure", "SIGINTDecode"], swiftSettings: strictConcurrency),
         // Propagation context: space weather from NOAA SWPC and ionosonde
         // values, fetched only when turned on, cached on disk, and explained
         // in plain language for the timeline. Foundation only.
@@ -123,7 +140,7 @@ let package = Package(
         // Command-line front end: Tools/sigint-synth.
         .executableTarget(name: "sigint-synth", dependencies: ["SIGINTSynthesis"], swiftSettings: strictConcurrency),
         // Command-line receiver check: Tools/sigint-rx.
-        .executableTarget(name: "sigint-rx", dependencies: ["SIGINTSDRplay", "SIGINTSources", "SIGINTAnalysis", "SIGINTProfiles", "SIGINTCore"]),
+        .executableTarget(name: "sigint-rx", dependencies: ["SIGINTSDRplay", "SIGINTHackRF", "SIGINTSources", "SIGINTAnalysis", "SIGINTProfiles", "SIGINTCore"]),
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
         .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
@@ -136,6 +153,8 @@ let package = Package(
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDisplayTests", dependencies: ["SIGINTDisplay"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTHackRFTests", dependencies: ["SIGINTHackRF", "CHackRFShim", "SIGINTSources", "SIGINTProfiles", "SIGINTCore"],
+                    swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSDRplayTests", dependencies: ["SIGINTSDRplay", "CSDRplayShim", "SIGINTSources", "SIGINTProfiles"],
                     swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTAnalysisTests", dependencies: ["SIGINTAnalysis", "CDSPCore"]),
@@ -143,12 +162,15 @@ let package = Package(
         .testTarget(name: "SIGINTSynthesisTests", dependencies: ["SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTLoRaTests", dependencies: ["SIGINTLoRa", "SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTMeshTests", dependencies: ["SIGINTMesh", "SIGINTLoRa", "SIGINTSynthesis", "SIGINTDecode", "SIGINTCore"], swiftSettings: strictConcurrency),
-        .testTarget(name: "SIGINTFlipperTests", dependencies: ["SIGINTFlipper"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTFlipperTests", dependencies: ["SIGINTFlipper", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTMeasureTests", dependencies: ["SIGINTMeasure"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTIdentifyTests",
                     dependencies: ["SIGINTIdentify", "SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis"],
                     swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTPropagationTests", dependencies: ["SIGINTPropagation"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTFramesTests",
+                    dependencies: ["SIGINTFrames", "SIGINTDecode", "SIGINTDetect", "SIGINTSynthesis", "SIGINTCore", "SIGINTMeasure"],
+                    swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDecodeTests", dependencies: ["SIGINTDecode", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDetectTests",
                     dependencies: ["SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis", "SIGINTCore", "CDSPCore"],

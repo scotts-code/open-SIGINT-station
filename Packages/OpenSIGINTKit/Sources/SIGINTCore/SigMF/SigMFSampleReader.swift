@@ -26,7 +26,7 @@ public final class SigMFSampleReader {
         let available = max(0, min(count, recording.sampleCount - start))
         guard available > 0 else { return Data() }
         let size = recording.datatype.bytesPerSample
-        try handle.seek(toOffset: UInt64(start * size))
+        try handle.seek(toOffset: UInt64(recording.dataOffset + start * size))
         return try handle.read(upToCount: available * size) ?? Data()
     }
 }

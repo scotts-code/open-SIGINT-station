@@ -28,6 +28,11 @@ public enum SigMFError: LocalizedError, Equatable {
 }
 
 /// A SigMF recording on disk: a `.sigmf-meta` file and its `.sigmf-data` file.
+///
+/// A non-conforming dataset is also supported: when the metadata names a
+/// data file in `core:dataset` (for example a raw `.cu8` file described by a
+/// sidecar written by `RawIQImport`), that file is read instead, skipping
+/// `core:header_bytes` at its start and `core:trailing_bytes` at its end.
 public struct SigMFRecording: Sendable {
     public let metadataURL: URL
     public let dataURL: URL
@@ -36,6 +41,8 @@ public struct SigMFRecording: Sendable {
     public let sampleRate: Double
     /// Number of whole samples in the data file.
     public let sampleCount: Int
+    /// Bytes before the first sample (a WAV header, say); 0 for a conforming dataset.
+    public let dataOffset: Int
 
     /// Opens a recording from either of its two files, or from the shared base
     /// path without an extension.
@@ -46,14 +53,28 @@ public struct SigMFRecording: Sendable {
         case "": base = url
         default: throw SigMFError.unsupportedFile(url)
         }
-        metadataURL = base.appendingPathExtension("sigmf-meta")
-        dataURL = base.appendingPathExtension("sigmf-data")
+        let metadataURL = base.appendingPathExtension("sigmf-meta")
+        guard FileManager.default.fileExists(atPath: metadataURL.path) else { throw SigMFError.missingMetadataFile(metadataURL) }
+        let metadata = try SigMFMetadata.decode(from: Data(contentsOf: metadataURL))
+        let dataURL: URL
+        if let dataset = metadata.dataset {
+            dataURL = metadataURL.deletingLastPathComponent().appendingPathComponent(dataset)
+        } else {
+            dataURL = base.appendingPathExtension("sigmf-data")
+        }
+        try self.init(metadata: metadata, metadataURL: metadataURL, dataURL: dataURL)
+    }
 
+    /// A recording from metadata held in memory, for a data file whose
+    /// description could not be saved beside it. `metadataURL` is where the
+    /// description would live; it need not exist.
+    public init(metadata: SigMFMetadata, metadataURL: URL, dataURL: URL) throws {
+        self.metadataURL = metadataURL
+        self.dataURL = dataURL
+        self.metadata = metadata
         let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: metadataURL.path) else { throw SigMFError.missingMetadataFile(metadataURL) }
         guard fileManager.fileExists(atPath: dataURL.path) else { throw SigMFError.missingDataFile(dataURL) }
 
-        metadata = try SigMFMetadata.decode(from: Data(contentsOf: metadataURL))
         guard let datatypeText = metadata.datatypeString else { throw SigMFError.missingField("core:datatype") }
         guard let datatype = SigMFDatatype(datatypeText) else { throw SigMFError.invalidDatatype(datatypeText) }
         self.datatype = datatype
@@ -62,11 +83,17 @@ public struct SigMFRecording: Sendable {
 
         let attributes = try fileManager.attributesOfItem(atPath: dataURL.path)
         let bytes = (attributes[.size] as? NSNumber)?.intValue ?? 0
-        sampleCount = bytes / datatype.bytesPerSample
+        let header = max(metadata.headerBytes, 0)
+        let trailing = max(metadata.trailingBytes, 0)
+        dataOffset = header
+        sampleCount = max(bytes - header - trailing, 0) / datatype.bytesPerSample
     }
 
     /// Display name: the file name without extensions.
-    public var name: String { metadataURL.deletingPathExtension().lastPathComponent }
+    public var name: String {
+        if metadata.dataset != nil { return dataURL.deletingPathExtension().lastPathComponent }
+        return metadataURL.deletingPathExtension().lastPathComponent
+    }
 
     /// Length in seconds.
     public var duration: Double { Double(sampleCount) / sampleRate }

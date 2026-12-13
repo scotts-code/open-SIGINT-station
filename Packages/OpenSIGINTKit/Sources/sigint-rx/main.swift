@@ -9,10 +9,12 @@
 //   Tools/sigint-rx list
 //   Tools/sigint-rx stream --frequency 10e6 --input hiz --seconds 10
 //   Tools/sigint-rx stream --simulated --frequency 10e6
+//   Tools/sigint-rx stream --hackrf --frequency 433.92e6 --rate 10e6
 
 import Foundation
 import SIGINTAnalysis
 import SIGINTCore
+import SIGINTHackRF
 import SIGINTProfiles
 import SIGINTSDRplay
 import SIGINTSources
@@ -23,6 +25,7 @@ usage: sigint-rx list
 
 stream options:
   --simulated            use the simulated RSPduo instead of hardware
+  --hackrf               use a HackRF One (receive only) instead of an SDRplay
   --device N             which listed receiver to use (default 0)
   --frequency HZ         center frequency (default 10e6)
   --rate SPS             sample rate (default 2e6)
@@ -32,6 +35,11 @@ stream options:
   --lna N                LNA state (default 0)
   --agc                  turn AGC on (measurements need it off)
   --seconds S            how long to stream (default 5)
+
+HackRF options (with --hackrf):
+  --gain DB              IF plus baseband gain, 0 to 102 (default 32)
+  --amp                  turn on the RF amp (+11 dB; keep the input below -5 dBm)
+  --antenna-power        3.3 V on the antenna port for an active antenna
 """
 
 func fail(_ message: String) -> Never {
@@ -50,6 +58,10 @@ struct Options {
     var lna = 0.0
     var agc = false
     var seconds = 5.0
+    var hackrf = false
+    var gain = 32.0
+    var amp = false
+    var antennaPower = false
 }
 
 func parse(_ arguments: [String]) -> Options {
@@ -77,6 +89,10 @@ func parse(_ arguments: [String]) -> Options {
         case "--lna": options.lna = number()
         case "--agc": options.agc = true
         case "--seconds": options.seconds = number()
+        case "--hackrf": options.hackrf = true
+        case "--gain": options.gain = number()
+        case "--amp": options.amp = true
+        case "--antenna-power": options.antennaPower = true
         case let other: fail("unknown option \(other)\n\n\(usage)")
         }
         index += 1
@@ -85,6 +101,13 @@ func parse(_ arguments: [String]) -> Options {
 }
 
 func settings(for options: Options) -> [ReceiverSettings] {
+    if options.hackrf {
+        var driverOptions: [String: Double] = [:]
+        if options.amp { driverOptions[HackRFConfiguration.Option.amp] = 1 }
+        if options.antennaPower { driverOptions[HackRFConfiguration.Option.antennaPower] = 1 }
+        return [ReceiverSettings(sampleRate: options.rate, centerFrequencyHz: options.frequency, inputName: "ANTENNA",
+                                 modeName: "receive", gain: .fixed(dB: options.gain), driverOptions: driverOptions)]
+    }
     let gain: GainSetting = options.agc ? .agc : .fixed(dB: options.gainReduction)
     let driverOptions = [SDRplayConfiguration.Option.lnaState: options.lna]
     func inputName(_ key: String?, frequency: Double) -> String {
@@ -143,7 +166,15 @@ struct ChannelStats {
 }
 
 func stream(_ options: Options) async {
-    let catalog = ReceiverCatalog(drivers: options.simulated ? [SimulatedReceiverDriver()] : [SDRplayDriver()])
+    let driver: any ReceiverDriver
+    if options.simulated {
+        driver = SimulatedReceiverDriver()
+    } else if options.hackrf {
+        driver = HackRFDriver()
+    } else {
+        driver = SDRplayDriver()
+    }
+    let catalog = ReceiverCatalog(drivers: [driver])
     let entry = catalog.scan()[0]
     if let problem = entry.problem { fail(problem) }
     guard entry.devices.indices.contains(options.device) else { fail("no receiver \(options.device): run sigint-rx list") }
@@ -165,6 +196,13 @@ func stream(_ options: Options) async {
             print("channel \(channel): \(overloaded ? "OVERLOAD: raise the gain reduction or the LNA state" : "overload cleared")")
         }
         if let version = SDRplayDriver.apiVersion { print("SDRplay API \(String(format: "%.2f", version))") }
+    }
+    if let hackrf = receiver as? HackRFReceiver {
+        hackrf.onOverloadChange = { _, overloaded in
+            print(overloaded ? "OVERLOAD: the ADC is clipping; lower --gain or turn off --amp" : "overload cleared")
+        }
+        if let version = HackRFDriver.libraryVersion { print("libhackrf \(version)") }
+        print("note: \(hackrf.inputLimitWarning)")
     }
     print("streaming from \(device.name) for \(options.seconds) s")
     for (channel, settings) in channelSettings.enumerated() {
@@ -194,13 +232,20 @@ func stream(_ options: Options) async {
         }
         if now - start >= .seconds(options.seconds) { break }
     }
+    if let hackrf = receiver as? HackRFReceiver {
+        switch hackrf.clockInputDetected {
+        case true?: print("CLKIN: external 10 MHz clock in use")
+        case false?: print("CLKIN: no clock detected, running on the internal crystal")
+        case nil: print("CLKIN: status unknown (firmware too old to report it)")
+        }
+    }
     if case .failed(let message) = receiver.state { print("receiver failed: \(message)") }
     receiver.close()
     print(totalDropped == 0 ? "done: no samples dropped" : "done: \(totalDropped) samples dropped")
 }
 
 func list() {
-    let catalog = ReceiverCatalog(drivers: [SDRplayDriver(), SimulatedReceiverDriver()])
+    let catalog = ReceiverCatalog(drivers: [SDRplayDriver(), HackRFDriver(), SimulatedReceiverDriver()])
     for entry in catalog.scan() {
         print("\(entry.driverName):")
         if let problem = entry.problem { print("  unavailable: \(problem)") }
