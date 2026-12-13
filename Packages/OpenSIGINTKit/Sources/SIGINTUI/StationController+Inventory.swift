@@ -130,6 +130,7 @@ extension StationController {
             for id in carrierInfo.keys.sorted().prefix(carrierInfo.count - 400) where !onIDs.contains(id) { carrierInfo[id] = nil }
         }
         addRecords(records)
+        carrierMemoryChanged()
     }
 
     func record(_ kind: CarrierRecord.Kind, _ carrier: TrackedCarrier, info: CarrierInfo, time: Double) -> CarrierRecord {
@@ -203,6 +204,7 @@ extension StationController {
         info.confidence = match.confidence
         info.alternatives = match.alternatives.compactMap { id in users.first { $0.id == id }?.name }
         carrierInfo[carrier.id] = info
+        carrierMemoryChanged()
         if let rule = historySettings.carrierSaveRules.first(where: { $0.matches(carrier, modulation: estimate.modulation) }) {
             requestCarrierSave(carrier, iq: rule.saveIQ, image: rule.saveImage, label: rule.name)
         }
@@ -217,6 +219,68 @@ extension StationController {
         for (id, info) in carrierInfo where info.user == old && carriers.first(where: { $0.id == id })?.slotID == slot {
             carrierInfo[id]?.user = name
         }
+        carrierMemoryChanged()
+        saveCarrierMemory()
+    }
+
+    // MARK: Memory between runs
+
+    /// Seconds between saves of the remembered slots while carriers come and go.
+    static let carrierMemorySaveDelay = 10.0
+
+    /// Loads the remembered slots and users of the source that is starting,
+    /// after saving those of the one before. A recording starts with an
+    /// empty memory and is not saved, so playing one back does not add its
+    /// carriers to a receiver's.
+    func switchCarrierMemory() {
+        let key = receiver?.profile.id
+        guard key != carrierMemoryKey else { return }
+        saveCarrierMemory()
+        carrierMemoryKey = key
+        slotUsers = [:]
+        carrierTracker.settings = historySettings.carrierSettings
+        let now = Date().timeIntervalSinceReferenceDate
+        guard let key, let memory = carrierMemory.load(key: key) else {
+            carrierTracker.restore(slots: [])
+            return
+        }
+        carrierTracker.restore(slots: memory.slots, nextSlotID: memory.nextSlotID, time: now)
+        slotUsers = memory.usersBySlot(keeping: Set(carrierTracker.slots.keys))
+    }
+
+    /// Marks the memory as changed and saves it a little later.
+    func carrierMemoryChanged() {
+        guard carrierMemoryKey != nil else { return }
+        carrierMemoryDirty = true
+        guard carrierMemoryTask == nil else { return }
+        carrierMemoryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.carrierMemorySaveDelay))
+            guard let self else { return }
+            self.carrierMemoryTask = nil
+            self.saveCarrierMemory()
+        }
+    }
+
+    /// Writes the remembered slots and users, if they changed.
+    func saveCarrierMemory() {
+        guard carrierMemoryDirty, let key = carrierMemoryKey else { return }
+        carrierMemoryDirty = false
+        let memory = CarrierMemory(savedAt: Date().timeIntervalSinceReferenceDate, nextSlotID: carrierTracker.nextSlotID,
+                                   slots: carrierTracker.slotsForSaving(), users: slotUsers)
+        try? carrierMemory.save(memory, key: key)
+    }
+
+    /// Slots remembered for the receiver in use.
+    public var rememberedSlotCount: Int { carrierTracker.slots.count }
+
+    /// Forgets every remembered slot and user of the receiver in use (the
+    /// carriers on now keep theirs). The carrier log is kept.
+    public func forgetCarrierMemory() {
+        carrierTracker.forgetSlots()
+        let kept = Set(carrierTracker.slots.keys)
+        slotUsers = slotUsers.filter { kept.contains($0.key) }
+        carrierMemoryChanged()
+        saveCarrierMemory()
     }
 
     // MARK: Carrier actions

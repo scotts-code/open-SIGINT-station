@@ -1,0 +1,232 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if os(macOS) && canImport(SwiftUI)
+import SIGINTAudio
+import SIGINTSources
+import SwiftUI
+
+/// The menu bar. It follows the Mac's layout (File, Edit, View, Window,
+/// Help) and adds the menus SDR programs such as SDR++, SDRuno and Gqrx
+/// share: Receiver, Audio and Analysis. Every command is also somewhere in
+/// the window; the menus make them findable and give them shortcuts.
+public struct StationCommands: Commands {
+    @Bindable var controller: StationController
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
+
+    public init(controller: StationController) {
+        self.controller = controller
+    }
+
+    public var body: some Commands {
+        aboutItem
+        fileMenu
+        viewMenu
+        receiverMenu
+        audioMenu
+        analysisMenu
+        helpMenu
+    }
+
+    // MARK: About
+
+    /// The standard About window, with the build number and commit, so a
+    /// screenshot says exactly which build is running.
+    private var aboutItem: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About open-SIGINT-station") {
+                let version = AppVersion.current
+                var credits = "Receive-only spectrum monitoring and signal analysis. GPL-3.0-or-later."
+                if let commit = version.commit { credits += "\nCommit " + commit }
+                NSApp.orderFrontStandardAboutPanel(options: [
+                    .applicationVersion: version.buildText,
+                    .credits: NSAttributedString(string: credits, attributes: [.font: NSFont.systemFont(ofSize: 11)]),
+                ])
+            }
+        }
+    }
+
+    // MARK: File
+
+    private var fileMenu: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Open Recording…") { controller.showingImporter = true }
+                .keyboardShortcut("o", modifiers: .command)
+            Divider()
+            if controller.isRecording {
+                Button("Stop IQ Recording") { controller.stopRecording() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+            } else {
+                Button("Record IQ") { controller.startRecording() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .disabled(controller.receiver == nil)
+            }
+            Button("Save Last \(Int(controller.rollingBufferSeconds)) s of IQ") {
+                controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
+            }
+            .disabled(controller.receiver == nil)
+            if controller.isRecordingAudio {
+                Button("Stop Audio Recording") { controller.stopAudioRecording() }
+            } else {
+                Button("Record Audio") { controller.startAudioRecording() }
+                    .disabled(!controller.audio.enabled)
+            }
+            Divider()
+            Button("Show Recordings in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([StationController.defaultDirectory("Recordings")])
+            }
+        }
+    }
+
+    // MARK: View
+
+    private var viewMenu: some Commands {
+        CommandGroup(before: .toolbar) {
+            Button("Zoom In") { controller.zoom(by: 2) }
+                .keyboardShortcut("=", modifiers: .command)
+            Button("Zoom Out") { controller.zoom(by: 0.5) }
+                .keyboardShortcut("-", modifiers: .command)
+            Button("Zoom Back") { controller.zoomBack() }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(!controller.canZoomBack)
+            Button("Full Span") { controller.zoomToFullSpan() }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(!controller.isZoomed)
+            Divider()
+            Toggle("Peak Hold", isOn: $controller.waterfall.showPeakHold)
+                .keyboardShortcut("p", modifiers: [.command, .option])
+            Toggle("Auto Range", isOn: $controller.waterfall.autoScale)
+            Divider()
+            Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }
+            Button("Open All Sidebar Sections") { controller.setAllCollapsed(false) }
+            Divider()
+        }
+    }
+
+    // MARK: Receiver
+
+    private var receiverMenu: some Commands {
+        CommandMenu("Receiver") {
+            ForEach(controller.catalog.flatMap(\.devices)) { device in
+                Toggle(device.name, isOn: Binding(
+                    get: { controller.receiver != nil && controller.sourceName == device.name },
+                    set: { on in if on { controller.open(device) } }
+                ))
+            }
+            Button("Rescan for Receivers") { controller.scanReceivers() }
+                .keyboardShortcut("r", modifiers: .command)
+            Button("Stop") { controller.stop() }
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(controller.sourceName == nil)
+            if controller.needsManualRestart {
+                Button("Restart Receiver") { controller.restartAfterStall() }
+            }
+            Divider()
+            Menu("Band") {
+                ForEach(BandPlan.groups, id: \.self) { group in
+                    Section(group) {
+                        ForEach(BandPlan.presets.filter { $0.group == group }) { band in
+                            Button(band.name) { controller.tune(toBand: band) }
+                        }
+                    }
+                }
+                if !controller.userBands.isEmpty {
+                    Section("Mine") {
+                        ForEach(controller.userBands) { band in
+                            Button(band.name) { controller.tune(toBand: band) }
+                        }
+                    }
+                }
+            }
+            .disabled(controller.receiver == nil)
+            Button("Step Down One Bandwidth") { controller.stepBand(-1) }
+                .keyboardShortcut(.leftArrow, modifiers: .command)
+                .disabled(controller.receiver == nil)
+            Button("Step Up One Bandwidth") { controller.stepBand(1) }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+                .disabled(controller.receiver == nil)
+            Divider()
+            Toggle("Keep Mac Awake While Streaming", isOn: $controller.keepAwakeWhileStreaming)
+        }
+    }
+
+    // MARK: Audio
+
+    private var audioMenu: some Commands {
+        CommandMenu("Audio") {
+            Toggle("Listen", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
+                .keyboardShortcut("l", modifiers: .command)
+                .disabled(controller.sourceName == nil)
+            Toggle("Mute", isOn: $controller.audio.muted)
+                .keyboardShortcut("m", modifiers: [.command, .option])
+            Divider()
+            ForEach(Array(DemodMode.allCases.enumerated()), id: \.element) { index, mode in
+                Toggle(mode.name, isOn: Binding(
+                    get: { controller.audio.demod.mode == mode },
+                    set: { on in if on { controller.setDemodMode(mode) } }
+                ))
+                .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
+            }
+        }
+    }
+
+    // MARK: Analysis
+
+    private var analysisMenu: some Commands {
+        CommandMenu("Analysis") {
+            Toggle("Analyze Whole Capture", isOn: Binding(
+                get: { controller.analysisBand.mode == .auto },
+                set: { auto in if auto { controller.analysisBand.mode = .auto } }
+            ))
+            Button("Zoom to Analysis Band") { zoomToBand() }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+                .disabled(controller.analysisBand.mode == .auto)
+            Divider()
+            Button("Inspect Selection") {
+                if let region = controller.selection {
+                    openWindow(id: InspectorScene.windowID, value: controller.openInspector(for: region))
+                }
+            }
+            .keyboardShortcut("i", modifiers: .command)
+            .disabled(controller.selection == nil)
+            Button("Inspect Live Signal") {
+                openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
+            }
+            .keyboardShortcut("i", modifiers: [.command, .shift])
+            .disabled(controller.sourceName == nil)
+            Button("Clear Selection") { controller.clearSelection() }
+                .disabled(controller.selection == nil)
+            Divider()
+            Button("Clear Markers") { controller.clearMarkers() }
+                .disabled(controller.markers.isEmpty)
+            Menu("Detection") { DetectionMenuItems(controller: controller) }
+            Menu("Propagation") { PropagationMenuItems(controller: controller) }
+            Divider()
+            Button("Show Event Log…") { controller.showingEventLog = true }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+        }
+    }
+
+    private func zoomToBand() {
+        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
+        let margin = (upper - lower) * 0.1
+        controller.zoom(to: (lower - margin) ... (upper + margin))
+    }
+
+    // MARK: Help
+
+    private var helpMenu: some Commands {
+        CommandGroup(replacing: .help) {
+            Button("Mouse and Keyboard Controls") {
+                if let url = URL(string: "https://github.com/scotts-code/open-SIGINT-station/blob/main/Docs/controls.md") {
+                    openURL(url)
+                }
+            }
+            Button("open-SIGINT-station on GitHub") {
+                if let url = URL(string: "https://github.com/scotts-code/open-SIGINT-station") { openURL(url) }
+            }
+        }
+    }
+}
+#endif

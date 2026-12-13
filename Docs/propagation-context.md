@@ -6,7 +6,7 @@ context puts space weather and ionosonde measurements on the same time axis
 as the waterfall history, the carrier log and the background surveys, so a
 change you see can be lined up with its likely cause.
 
-It is off until you turn it on (**Propagation > Fetch Propagation Data**, or
+It is off until you turn it on (**Analysis > Propagation > Fetch Propagation Data**, or
 the switch in the Propagation section of the sidebar).
 
 ## What it shows
@@ -31,7 +31,7 @@ above the station's MUF(3000) or below its foF2.
 - **Beside the history bar**: a narrow strip colored by Kp at each line's
   time (green quiet, yellow active, orange G1 to G2, red G3 and up), with
   yellow marks where flares peaked (thicker for R1 and up). Hover for the
-  values at that time. Turn it off with **Propagation > Show on Timeline**.
+  values at that time. Turn it off with **Analysis > Propagation > Show on Timeline**.
 - **Sidebar, Propagation section**: current conditions with their
   explanations (hover a line for the detail), the refresh button, the
   timeline window and settings.
