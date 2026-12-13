@@ -86,6 +86,24 @@ public struct SigMFMetadata: Codable, Equatable, Sendable {
         set { global["core:recorder"] = newValue.map(JSONValue.string) }
     }
 
+    /// File name of a non-conforming dataset (`core:dataset`), in the same
+    /// folder as the metadata file.
+    public var dataset: String? {
+        get { global["core:dataset"]?.stringValue }
+        set { global["core:dataset"] = newValue.map(JSONValue.string) }
+    }
+
+    /// Bytes to skip at the start of the data file. SigMF puts
+    /// `core:header_bytes` in the first capture segment.
+    public var headerBytes: Int {
+        Int(captures.first?["core:header_bytes"]?.doubleValue ?? 0)
+    }
+
+    /// Bytes to ignore at the end of the data file (`core:trailing_bytes`).
+    public var trailingBytes: Int {
+        Int(global["core:trailing_bytes"]?.doubleValue ?? 0)
+    }
+
     // MARK: Captures
 
     /// Start sample of each capture segment, in file order.
