@@ -8,12 +8,11 @@ test gates from the v1 build plan.
 
 The list starts with the quickest checks that need no antenna, then the
 RSPduo checks on the bench, then everything that needs the antennas, then an
-overnight run. Each step says where to click, what you should see, and what
+overnight run, then the HackRF One for when it arrives. Each step says where to click, what you should see, and what
 to report. Tick the boxes as you go and send back the **Report** lines (a
 copy of this file with notes is fine).
 
-Covers main up to PR 33 (commit `5328a9b`). Steps for open PRs 41 and 43 are
-at the end, ready for when they merge.
+Covers main up to PR 43 (commit `d55db1a`): PRs 10 to 43.
 
 **Before you start**
 
@@ -28,7 +27,7 @@ at the end, ready for when they merge.
 
 ---
 
-## Part A: no receiver needed (about 20 minutes)
+## Part A: no receiver needed (about 45 minutes)
 
 These run on the simulated receiver or a synthetic recording. They test the
 whole interface before any hardware is involved.
@@ -38,9 +37,10 @@ whole interface before any hardware is involved.
 - [ ] Open **open-SIGINT-station > About open-SIGINT-station**.
   Expect "build N · commit" with a short commit hash that matches
   `git rev-parse --short HEAD`.
-- [ ] Check the menu bar reads File, Edit, View, Receiver, Audio, Analysis,
-  Calibration, Monitor, Window, Help. Analysis should contain the
-  Detection, Propagation and Scan submenus.
+- [ ] Check the menu bar has File, Edit, View, Receiver, Audio, Analysis,
+  Radar, Calibration, Monitor, Decode, Window and Help. Analysis should
+  contain the Detection, Propagation and Scan submenus. File should have
+  Export Wi-Fi Capture for Wireshark….
 - [ ] **Help > Mouse and Keyboard Controls** opens the controls page.
 
 **Report:** the About text; any menu missing, misnamed or doing nothing.
@@ -79,15 +79,32 @@ more); any control that doesn't do what Docs/controls.md says.
 
 **Report:** anything that didn't come back after the relaunch.
 
-### A4. Play a recording (Phase 0 gate)
+### A4. Recordings, annotations and raw IQ files (Phase 0 gate, PR 36)
 
-- [ ] In Terminal:
-  `Tools/sigint-synth --preset oth --out ~/Desktop/synthetic_oth`
+- [ ] In Terminal, make the synthetic scenes used in Part A:
+
+  ```
+  mkdir -p ~/Desktop/synth && cd ~/Desktop/synth
+  for p in oth radar ism mesh sband; do ~/path/to/open-sigint-station/Tools/sigint-synth --preset $p --out synthetic_$p; done
+  ```
+
+  (Use your clone's path. `sband` is 20 MS/s, about 160 MB.)
 - [ ] File > Open Recording… (⌘O) and pick `synthetic_oth.sigmf-meta`.
   Expect the HF sweeps to play as a live waterfall. Space pauses and plays.
+- [ ] Thin orange boxes should mark each signal: these are the file's SigMF
+  annotations. Hover one for its label and edges. Analysis > Detection >
+  Show Recording Annotations on Waterfall hides them.
+- [ ] Raw file: copy `synthetic_oth.sigmf-data` to `oth_test.cf32` and open
+  that. A sheet should ask for the format (32-bit float, from the extension),
+  sample rate and center frequency; enter 500 kS/s and 14 MHz (the values in
+  the `.sigmf-meta`). The length shown should be 1 s. After Open it should
+  play like the original, and a `oth_test.sigmf-meta` should appear beside
+  it. Open it again: no sheet this time.
+- [ ] Drag a raw file onto the window: the same sheet should appear.
 
-**Report:** whether it played smoothly, and whether the sweeps look like
-straight slanted lines.
+**Report:** whether playback was smooth and the sweeps look like straight
+slanted lines; whether the annotation boxes line up with the signals; any
+trouble with the raw-file sheet.
 
 ### A5. Inspector, measurements and Track Sweep on a recording (PRs 12, 14)
 
@@ -152,6 +169,73 @@ the notes read sensibly for today's conditions.
 **Report:** anything in the Calibration window that's confusing or doesn't
 save.
 
+### A9. Bits workspace (PRs 31, 34, 37)
+
+With `synthetic_ism.sigmf-meta` playing (433.92 MHz on-off and FSK packets):
+
+- [ ] ⇧-drag a box around one burst and choose Analysis > Open Selection as
+  Bits. An inspector should open on the Bits tab.
+- [ ] Press **Decode** with the automatic settings. Expect frames with their
+  time, chip and bit counts and hex, the frame structure (preamble, copies,
+  packet interval) and any CRC that fits, with its chance by luck.
+- [ ] Traces tab: amplitude, instantaneous frequency and phase, and a
+  constellation. Drag across a trace to place the symbol cursors, set the
+  number of cells, and compare with the automatic chip rate. **Set Cursors
+  from Estimate** should line them up with the symbols.
+- [ ] Export CSV… and Export for Wireshark… should be greyed out. Turn on
+  **Save decoded bits** at the bottom: a warning should appear first. Then
+  export both, and open the pcap in Wireshark with
+  `Tools/wireshark/oss_bits.lua` (see Docs/wireshark-export.md).
+- [ ] Quit and relaunch: Save decoded bits should still be on. Turn it off.
+
+**Report:** whether the decoded hex repeats across the copies of a packet;
+how far the cursor rate is from the automatic rate; whether Wireshark shows
+the frames.
+
+### A10. Radar workspace (PRs 39, 40, 42)
+
+- [ ] Open `synthetic_radar.sigmf-meta`. Radar > Radar Analysis Window
+  (⌥⌘R), then **Analyze Recent** in the window (or Radar > Analyze Recent
+  Signal as Radar).
+- [ ] The emitter list should show the scene's radars. For each, the Summary
+  tab gives measured rows, PRI and scan details, and derived parameters
+  (unambiguous range, duty cycle, rotation rate, beamwidth) with
+  uncertainties. One radar in this scene should come out near 149.9 km
+  unambiguous range, 2% duty cycle, 120 rpm and 14.4° beamwidth.
+- [ ] Plots tab: PW, frequency and amplitude over time, PRI sequence,
+  delta-TOA, CDIF and SDIF. Pulses tab: the pulse table.
+- [ ] ⇧-drag a box over one radar and use Radar > Analyze Selection as Radar
+  (⌥⌘A).
+- [ ] Radar > Save Pulse Table and Reports: a `.csv` and a `.json` should
+  appear in the recordings folder. Radar > Clear Radar Results empties the
+  window.
+- [ ] Repeat with `synthetic_sband.sigmf-meta` (airport radar on two
+  carriers, NEXRAD, marine radar). NEXRAD should be reported as a volume
+  scan.
+
+**Report:** a screenshot of the Summary tab for each scene; any plot that is
+empty or unreadable.
+
+### A11. Decode a recording and import a Flipper scan (PRs 29, 43)
+
+- [ ] Decode > Decode Recording… and pick `synthetic_mesh.sigmf-meta`. Open
+  Decode > Decoders Window… (⇧⌘K). The Messages tab should list Meshtastic
+  packets as header only, "on a channel you have not added".
+- [ ] In the Meshtastic tab press **Add Default LongFast Channel** and decode
+  the recording again. The synthetic nodes' names and texts should now show,
+  and the node list should fill in.
+- [ ] Copy a Marauder capture (`.pcap`) or serial log off the Flipper's SD
+  card. Decode > Import Flipper Marauder Scan… and pick it. The Wi-Fi tab
+  should list access points (network, BSSID, channel, security, level);
+  probing devices are only counted.
+- [ ] File > Export Wi-Fi Capture for Wireshark…, pick the same pcap, leave
+  **Include probe requests** off, and save. An alert should say what was
+  kept. Open the file in Wireshark: beacons and probe responses only.
+- [ ] Messages tab: Export CSV… writes the list; Clear empties it.
+
+**Report:** how many packets and nodes the mesh recording gave; how many
+access points the import listed; whether Wireshark opened the export.
+
 ---
 
 ## Part B: RSPduo on the bench, no antenna (about 20 minutes)
@@ -192,18 +276,22 @@ save.
 **Report:** whether it recovered from the unplug and from sleep without a
 relaunch; the dropped-samples count after 30 minutes; the event log.
 
-### B3. Filter stopbands (PR 21)
+### B3. Notch switches and filter stopbands (PRs 21, 41)
 
-- [ ] Tune to 100 MHz on Tuner 1 50 ohm. In Calibration > Signal Chain…, add
-  the FM broadcast band-stop template to the chain on that input, then turn
-  on Calibration > Show Filter Stopbands.
-- [ ] Expect an outline over the spectrum across 88 to 108 MHz. The waterfall
-  colors should not change. Bypass the stage and the outline should go.
+- [ ] Tuner 1 50 ohm, about 98 MHz, with any antenna or a short wire. Under
+  the gain controls in Sidebar > Receiver there should be two switches:
+  "MW and FM broadcast notch" and "DAB notch".
+- [ ] Turn on Calibration > Show Filter Stopbands, then the MW and FM
+  broadcast notch. FM stations should drop 30 to 50 dB, a dashed outline
+  should cover about 77 to 115 MHz, and the event log should say "MW and FM
+  broadcast notch: on". The waterfall colors should not change.
+- [ ] The same switches should be in Calibration > Signal Chain… under
+  Receiver filters, and follow the sidebar.
+- [ ] Switch to the Hi-Z input: only "MW notch (Hi-Z)" should be offered.
+- [ ] Record a few seconds of IQ with a notch on. The recording's
+  `.sigmf-meta` should list the filter under `oss:signal_chain`.
 
-The RSPduo's own notches get switches in PR 41; that check is under
-"Waiting on open PRs" below.
-
-**Report:** a screenshot of the outline.
+**Report:** how far FM stations dropped; a screenshot of the outline.
 
 ---
 
@@ -328,24 +416,34 @@ a slow waterfall and a few minutes of history.
 with a screenshot. This is the Phase 2 gate; automatic sweep detection
 doesn't exist yet, so these are tracked by hand.
 
-### C9. Captures for the decoders (Phase 4 gate, part 1)
+### C9. Live FT8, WSPR and Meshtastic (Phase 3 and 4 gates, PR 43)
 
-The FT8, WSPR and Meshtastic decoders aren't in the app on main yet. Once
-PR 43 merges, decode these recordings with Decode > Decode Recording (see
-"Waiting on open PRs" below); until then they are the test material. Keep these recordings
-off GitHub: real recordings can show where you are.
+Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 
-- [ ] FT8: tune 14.074 MHz (USB dial), 2 MS/s is fine. Run WSJT-X on another
-  radio or a second SDR if you can, and save 2 minutes of IQ (Record IQ,
-  ⇧⌘R) while noting the decodes WSJT-X shows.
-- [ ] WSPR: tune 14.0956 MHz and record at least 4 minutes starting on an
-  even minute.
-- [ ] Meshtastic (Phase 3): with your own node on LongFast, put tuner 2 on
-  906.875 MHz and record a minute while the node sends a few messages.
+- [ ] **FT8:** Hi-Z, 14.074 MHz, 2 MS/s. Turn on Decode > Live FT8. The
+  Messages tab should list "FT8 14.074 MHz" as a live band, and decodes
+  should appear at the end of each 15 s slot with UTC times. Run WSJT-X on
+  another radio at the same time if you can and compare a few minutes.
+- [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
+  at the end of each even-minute slot.
+- [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
+  Decode > Decode Selection > FT8.
+- [ ] **Meshtastic:** with your own node on LongFast, put tuner 2 on 906.5 MHz
+  at 2 MS/s and turn on Live Meshtastic. Before adding a channel, packets
+  show header only. After Add Default LongFast Channel, your node should
+  show with its ID, name, hops and level. At 2.048 MS/s the window should
+  say the rate must leave a whole multiple of 250 kHz.
+- [ ] **Privacy gate:** tune tuner 2 into a blocked band, for example
+  850 MHz. Nothing should decode, and the window and event log should give
+  the reason.
+- [ ] Record 2 minutes of IQ around 14.074 MHz (⇧⌘R) and run Decode >
+  Decode Recording… on it: the decodes should match the live ones. Keep real
+  recordings off GitHub: they can show where you are.
 
-**Report:** where the recordings are saved and their lengths, plus the
-WSJT-X decode list (calls can be shortened). Don't upload the recordings
-anywhere; we'll decide how to use them.
+**Report:** decodes per slot next to WSJT-X's for the same minutes (calls
+can be shortened); whether your Meshtastic node showed with ID, preset and
+RSSI (Phase 3 gate); anything that decoded in a blocked band (it never
+should).
 
 ### C10. A day of unattended monitoring (PR 23)
 
@@ -364,80 +462,60 @@ anywhere; we'll decide how to use them.
 **Report:** the daily report (or its overview section), how many alerts fired
 and whether any were plainly wrong, and whether the Mac slept anyway.
 
+### C11. Your 433.92 MHz weather station (Phase 4 gate, part 2)
+
+- [ ] Tuner 1 50 ohm (whip), 433.92 MHz, 2 MS/s. Wait for the weather
+  station's sensor to send (often every 30 to 60 s); it shows as a short
+  burst.
+- [ ] ⇧-drag a box around one burst, Analysis > Open Selection as Bits, and
+  Decode. Try Manchester or pulse width under Line code if NRZ gives noise.
+- [ ] Compare a few bursts: the bits that hold temperature and humidity
+  should change when the readings do, and the rest should stay the same.
+
+**Report:** modulation, chip rate, line code, frame length, any CRC found,
+and the hex of two or three frames with the readings the station showed at
+the time.
+
+## Part D: HackRF One (when it arrives, PR 38)
+
+The driver is receive only. These come from the live-test list in
+Docs/sdr-and-analyzer-profiles.md.
+
+- [ ] `brew install hackrf`, then `hackrf_info` to check the board and
+  firmware.
+- [ ] `Tools/sigint-rx list` shows the HackRF One.
+- [ ] `Tools/sigint-rx stream --hackrf --frequency 100e6 --rate 10e6 --seconds 10`
+  holds about 10 MS/s with no gaps. Repeat at `--rate 20e6`.
+- [ ] In the app, choose the HackRF in the Source pull-down. An FM station
+  should show at the right frequency, with a DC spike at the center. The
+  sidebar should show its own gain panel with "RF amp (+11 dB)" and "Antenna
+  power (3.3 V)" switches, both off, and the -5 dBm input warning (orange
+  while the amp is on).
+- [ ] Raise the gain until Overload appears, then lower it until it clears.
+- [ ] Unplug it mid-stream: the app should report the failure within a few
+  seconds.
+- [ ] With an active antenna, Antenna power should power it while enabled and
+  turn off when the stream stops.
+- [ ] LBE-1421: first check on a scope that its 10 MHz output never goes below
+  0 V. Then connect it to CLKIN: sigint-rx should report "external 10 MHz
+  clock in use". Unplug it and restart: the app should warn.
+- [ ] Radar on the air: at 2.7 to 2.9 GHz, 20 MS/s, look for an airport
+  surveillance radar or NEXRAD. Leave at least 15 s of signal in the raw IQ
+  buffer, then Radar > Analyze Recent Signal as Radar. If pulses are marked
+  clipped, lower the gain and try again.
+
+**Report:** sample rates at 10 and 20 MS/s and any gaps; whether Overload and
+the CLKIN warning behaved; the Radar window's Summary for any radar found.
+
 ---
 
 ## Not testable on the Mac yet
 
 | Item | Why |
 |------|-----|
-| FT8, WSPR and Meshtastic decode, Flipper import | Waiting on PR 43 (steps below) |
-| Identification in the app | In the package only |
-| HackRF One, tinySA Ultra+, LBE-1421 | Profiles only, no drivers. Before connecting the LBE-1421 to a HackRF, check on a scope that its output never goes below 0 V |
-| Ham radio I/Q profiles | Profiles only, no drivers |
+| Identification in the app | In the package only (signature library and matcher) |
+| tinySA Ultra+ and ham radio I/Q radios | Profiles only, no drivers |
 | v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and identification in the app |
-
-## Waiting on open PRs
-
-These steps are ready to run once their PRs merge. They will move into the
-parts above at that point.
-
-### PR 41: RSPduo notch switches
-
-Sidebar > Receiver shows a toggle per filter under the gain controls, only
-for the inputs it works on. The same toggles are in Calibration > Signal
-Chain > Receiver filters.
-
-- [ ] Tuner 1 50 ohm, about 98 MHz. Expect "MW and FM broadcast notch" and
-  "DAB notch". Turn on the MW and FM notch: FM stations should drop 30 to
-  50 dB, a dashed stopband outline should appear on the spectrum (with Show
-  Filter Stopbands on, it should cover 77 to 115 MHz), and the event log
-  should say "MW and FM broadcast notch: on".
-- [ ] Switch to the Hi-Z input: only "MW notch (Hi-Z)" should be offered.
-- [ ] Record a few seconds of IQ with a notch on. The recording's
-  `.sigmf-meta` should list the filter under `oss:signal_chain`.
-
-This replaces the FM band-stop template in B3 as the stopband check.
-
-**Report:** how far FM stations dropped; a screenshot of the outline.
-
-### PR 43: Decode menu and Decoders window
-
-Open the Decoders window from the Decode menu (⇧⌘K).
-
-- [ ] **Live FT8 (Phase 4 gate):** Hi-Z, 14.074 MHz, 2 MS/s. The window should
-  list "FT8 14.074 MHz", and decodes should appear at the end of each 15 s
-  slot with UTC times. Compare with WSJT-X if you can run it at the same time.
-- [ ] **Live WSPR (Phase 4 gate):** tune 14.0956 MHz. Decodes should appear
-  at the end of each even-minute slot.
-- [ ] **Live Meshtastic (Phase 3 gate):** tuner 2 at 906.5 MHz, 2 MS/s, with
-  your own node sending. With no channels added, packets show header only
-  ("on a channel you have not added"). After **Add Default LongFast
-  Channel**, node names and texts should show. At 2.048 MS/s the window
-  should note that the rate must be a whole multiple of 250 kHz.
-- [ ] **Decode Selection:** ⇧-drag a box over an FT8 signal and decode it.
-- [ ] **Decode Recording:** decode the C9 captures, and a synthetic file from
-  `Tools/sigint-synth --preset mesh --out ~/Desktop/synthetic_mesh`.
-- [ ] **Import Flipper Marauder Scan (Phase 3 gate):** pick a Marauder pcap or
-  serial log. The Wi-Fi tab should list access points; probing devices are
-  only counted.
-- [ ] **Privacy gate:** tune into a blocked band (for example 850 MHz on
-  tuner 1). Nothing should decode, and the window should give the reason.
-- [ ] **Export CSV** writes the decodes; **Clear** empties the list.
-
-**Report:** decodes per slot next to WSJT-X's for the same minutes; whether
-your own Meshtastic node appeared with its ID, preset and RSSI; how many
-access points the Flipper import listed; anything that decoded in a
-blocked band (it never should).
-
-### Others
-
-- **PR 29, Wi-Fi export for Wireshark:** File > Export Wi-Fi Capture for
-  Wireshark from a Flipper Marauder capture; open the file in Wireshark.
-- **PR 31, packet emitters, and PR 34, bits workspace model:** no app
-  interface yet. The Bits window and the 433.92 MHz weather-station check
-  (Phase 4 gate) come with the next bits PR.
-- Radar workspace, HackRF driver and the 2 to 6 GHz radar scenes are being
-  built now.
 
 ## Report template
 
@@ -453,8 +531,12 @@ C1 replay vs live (frequency, floor):
 C4 modulation classes on known signals:
 C7 WWV offset (ppm) and corrected center ± uncertainty:
 C8 sweeps tracked (frequency, rate, bandwidth):
-C9 recordings made:
+A9 to A11 bits, radar, mesh decode, Flipper import:
+B3 FM drop with the notch:
+C9 FT8/WSPR decodes vs WSJT-X; own Meshtastic node:
 C10 daily report overview, alerts:
+C11 weather station frames:
+D HackRF rates, overload, CLKIN, radar:
 Crashes (attach reports):
 Anything else:
 ```
