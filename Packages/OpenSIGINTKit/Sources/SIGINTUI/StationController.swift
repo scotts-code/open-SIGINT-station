@@ -828,6 +828,12 @@ public final class StationController {
 
     /// Stops the source and releases the receiver.
     public func close() {
+        // A retune still waiting to be logged goes in before the stop.
+        if retuneSettleTask != nil {
+            retuneSettleTask?.cancel()
+            retuneSettleTask = nil
+            log("Receiver: \(Self.describe(channelSettings))")
+        }
         if let name = sourceName { log("Stopped \(name)") }
         if scanStatus.isRunning { stopScan(reason: "Stopped: the source closed.", returnToStart: false) }
         if isRecording { stopRecording() }

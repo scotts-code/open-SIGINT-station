@@ -95,6 +95,6 @@ final class WaterfallScrollingTests: XCTestCase {
         var total = 0
         for _ in 0 ..< 10 { total += scroll.add(points: 0.3, linesPerPoint: 1) }
         XCTAssertEqual(total, 3)
-        XCTAssertEqual(scroll.add(points: -5, linesPerPoint: 2), -9)
+        XCTAssertEqual(scroll.add(points: -5, linesPerPoint: 2), -10)
     }
 }

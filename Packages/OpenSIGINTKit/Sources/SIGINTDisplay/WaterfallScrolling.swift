@@ -226,7 +226,8 @@ public struct ScrollAccumulator: Sendable {
     /// Adds `points` of scrolling at `linesPerPoint`; returns whole lines to move.
     public mutating func add(points: Double, linesPerPoint: Double) -> Int {
         remainder += points * linesPerPoint
-        let lines = remainder.rounded(.towardZero)
+        // A hair of slack so sums like 10 × 0.3 count as 3, not 2.999….
+        let lines = (remainder + (remainder < 0 ? -1e-9 : 1e-9)).rounded(.towardZero)
         remainder -= lines
         return Int(lines)
     }
