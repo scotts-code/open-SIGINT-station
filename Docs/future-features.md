@@ -41,15 +41,14 @@ not repeated here.
 ## Radar analysis module
 
 From the [MATLAB Radar Toolbox review](radar-toolbox-assessment.md).
-Planned, not yet scheduled. A new package module `SIGINTRadar` uses
-`SIGINTMeasure`, `SIGINTDetect` and `SIGINTIdentify` without moving code out
-of them, and a top-level **Radar** menu opens a **Radar Analysis** window.
-The Analysis menu gets **Analyze Selection as Radar**. The steps are in
-build order; each ends with something visible.
+Step 1 is built (see [radar analysis](radar-analysis.md)): the package
+module `SIGINTRadar`, the top-level **Radar** menu, the **Radar Analysis**
+window and **Analyze Selection as Radar** in the Analysis menu. The other
+steps are planned, in build order; each ends with something visible.
 
 | Step | What it adds | Notes |
 |------|--------------|-------|
-| 1. Radar workspace on existing data | Emitter list, pulse table (CSV and SigMF), TOA, delta-TOA, CDIF/SDIF, amplitude-over-time and PRI-sequence plots, and derived parameters (unambiguous range, duty cycle, range resolution, beamwidth) traced to the measurements | No new signal processing. Includes **clipping detection**: the pulse extractor flags pulses whose tops sit at full scale, and the scan analyzer leaves them out of the lobe fit. Without it the scan plots mislead on 8-bit data. Test on the `radar` and `oth` scenes, then DME or 1030 MHz on the air. |
+| 1. Radar workspace on existing data | **Built.** Emitter list, pulse table, plots and derived parameters: see [radar analysis](radar-analysis.md) | Still to do: an on-air check on DME or 1030 MHz, and the pulse table in SigMF annotations (today it saves as CSV and JSON). Clipping detection is built: clipped pulses are left out of the amplitude, and the scan keeps them for the period but withholds the beam width. |
 | 2. Labeling tool | Mark pulses and emitters by hand and save them as SigMF annotations, so real recordings are scored like synthetic ones | Reuses the v1 annotation display. |
 | 3. Intrapulse analysis | Instantaneous frequency and phase per pulse; LFM against nonlinear FM against phase codes; chip rate and code length (Barker, Frank, P1 to P4); ambiguity function of the intercepted pulse | Reuses the v1 inspector traces. `sigint-synth` gains those codes and Costas as emitters with ground truth; today it has only none, LFM and Barker-13. |
 | 4. Agility and behavior over time | Groups pulse-to-pulse frequency-agile pulses into one emitter, keeps a mode history (PRI and waveform changes), adds an electronic-scan class for irregular revisits | New synthetic emitters for each behavior. The report must say when a hop set is only partly seen. |
@@ -68,7 +67,7 @@ planned, not yet scheduled.
 |---------|--------|-------|
 | HackRF One, tinySA Ultra+ and LBE-1421 profiles | In progress | 8 bits, 2 to 20 MS/s, the crystal's ppm as a cautious bound until measured, a 10 MHz external reference from the LBE-1421. The tinySA gets a spectrum-only profile. |
 | Input-limit warning | Partly built | The HackRF controls always show the -5 dBm limit (orange with the RF amp on). Still planned: warn when measured levels near it, and tell the user to add an attenuator or limiter near strong radars. |
-| Clipping detector | Partly built | The HackRF driver reports Overload when more than 0.1% of samples sit at full scale. The per-emitter clipping flag is still part of radar step 1 above. |
+| Clipping detector | Built | The HackRF driver reports Overload when more than 0.1% of samples sit at full scale. Radar step 1 marks each clipped pulse ([radar analysis](radar-analysis.md#clipping)), on any receiver's raw samples. |
 | ADC model in the renderer | Planned | `SynthRenderer` option for 8-bit quantization with clipping at full scale, a DC spike, and a clock error in ppm, so 8-bit effects can be tested against truth. Fits best alongside radar step 2. |
 | `sband` and `cband` scenes | Planned | At 20 MS/s: ATC-type radar (1 µs pulses, block-staggered PRF, two diversity carriers, 4.8 s scan), NEXRAD-type radar, a marine radar below the pulse-width bound, a clipped main beam, TDWR-type radar, and an FMCW altimeter wider than the capture. Needs synchronous pulses on two carriers, scan level steps by elevation, and a sweep wider than the band. |
 | Allocations from 2.7 to 5.925 GHz | Planned | `allocations-us.json` stops at 1.7 GHz today. |

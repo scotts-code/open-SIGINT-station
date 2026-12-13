@@ -57,12 +57,21 @@ public struct SignalAnalyzer: Sendable {
         func frequency(at t: Double) -> Double { fit.intercept + fit.slope * t }
     }
 
+    /// A pulse whose raw samples reach this fraction of full scale (1.0, in
+    /// I or Q) at `clippedSamples` or more points is marked clipped. Only
+    /// meaningful when `analyze` gets the receiver's raw samples; nil turns
+    /// the check off.
+    public var clipLevel: Float? = 0.99
+    public var clippedSamples = 2
+
     public init() {}
 
     public struct Output: Sendable {
         public var reports: [SignalReport]
         /// Every pulse found, in time order, for PDW export.
         public var pulses: [PulseDescriptor]
+        /// The pulses behind each pulsed report, by report id, in time order.
+        public var emitterPulses: [Int: [PulseDescriptor]] = [:]
         public var band: AnalysisBand.Resolved
         public var spectrogram: Spectrogram?
         public var emissions: [Emission]
@@ -196,17 +205,30 @@ public struct SignalAnalyzer: Sendable {
         // Sort every pulse from every candidate into emitters together, so
         // the weak pulses at the edge of a scanning beam (often caught by a
         // narrower candidate) join their emitter.
+        if let level = clipLevel {
+            for i in allPulses.indices {
+                allPulses[i].clipped = Self.isClipped(allPulses[i], samples: samples, sampleRate: sampleRate, level: level,
+                                                      minimumCount: clippedSamples)
+            }
+        }
         let whole = allPulses.filter { !$0.truncated }
         let grouped = foldStragglers(grouper.group(whole, accuracy: accuracyAtWork), pulses: whole)
         let (emitters, imageNotes) = foldImages(grouped, pulses: whole)
+        // Reports are renumbered after sorting; a provisional id keeps each
+        // pulsed report tied to its pulses until then.
+        let provisionalBase = 1_000_000
+        var membersByProvisional: [Int: [PulseDescriptor]] = [:]
         for (gi, g) in emitters.enumerated() {
-            let members = g.pulses.map { whole[$0] }
+            let members = g.pulses.map { whole[$0] }.sorted { $0.timeOfArrival < $1.timeOfArrival }
             let rate = Statistics.median(members.compactMap(\.sampleRate))
             let acc = accuracy.withSampleRate(rate > 0 ? rate : workRate)
-            reports.append(measurePulseGroup(members, basis: g.basis,
-                                             spectrum: pulseSpectrum(members, spectrogram: spectrogram, noise: detection.noise, context: context),
-                                             context: context, accuracy: acc, frameDuration: spectrogram.frameDuration,
-                                             bandBins: bandBins, frequencyResolution: spectrogram.binWidth, notes: imageNotes[gi]))
+            var report = measurePulseGroup(members, basis: g.basis,
+                                           spectrum: pulseSpectrum(members, spectrogram: spectrogram, noise: detection.noise, context: context),
+                                           context: context, accuracy: acc, frameDuration: spectrogram.frameDuration,
+                                           bandBins: bandBins, frequencyResolution: spectrogram.binWidth, notes: imageNotes[gi])
+            report.id = provisionalBase + gi
+            membersByProvisional[report.id] = members
+            reports.append(report)
         }
         for group in sweepGroups {
             reports.append(measureSweep(group, detection: detection, spectrogram: spectrogram, context: context,
@@ -218,10 +240,31 @@ public struct SignalAnalyzer: Sendable {
         }
 
         reports.sort { ($0.centerFrequency.value?.value ?? 0, $0.firstSeen) < ($1.centerFrequency.value?.value ?? 0, $1.firstSeen) }
-        for i in reports.indices { reports[i].id = i + 1 }
+        var emitterPulses: [Int: [PulseDescriptor]] = [:]
+        for i in reports.indices {
+            if let members = membersByProvisional[reports[i].id] { emitterPulses[i + 1] = members }
+            reports[i].id = i + 1
+        }
         allPulses.sort { $0.timeOfArrival < $1.timeOfArrival }
-        return .success(Output(reports: reports, pulses: allPulses, band: resolved, spectrogram: spectrogram,
-                               emissions: detection.emissions, notes: notes))
+        return .success(Output(reports: reports, pulses: allPulses, emitterPulses: emitterPulses, band: resolved,
+                               spectrogram: spectrogram, emissions: detection.emissions, notes: notes))
+    }
+
+    /// True when `level` of full scale is reached, in I or Q, at
+    /// `minimumCount` or more samples between the pulse's 50% points (plus
+    /// one sample either side). `samples` are the raw interleaved IQ the
+    /// TOAs count from.
+    static func isClipped(_ pulse: PulseDescriptor, samples: [Float], sampleRate: Double, level: Float, minimumCount: Int) -> Bool {
+        let count = samples.count / 2
+        let first = max(0, Int((pulse.timeOfArrival * sampleRate).rounded(.down)) - 1)
+        let end = min(count, Int(((pulse.timeOfArrival + pulse.pulseWidth) * sampleRate).rounded(.up)) + 1)
+        guard end > first else { return false }
+        var hits = 0
+        for i in first ..< end where abs(samples[2 * i]) >= level || abs(samples[2 * i + 1]) >= level {
+            hits += 1
+            if hits >= minimumCount { return true }
+        }
+        return false
     }
 
     /// About 1 kHz bins, a power of two from 256 to 8192.
@@ -694,8 +737,21 @@ public struct SignalAnalyzer: Sendable {
         let fu = quadratureSum(noisePart, ref)
         let spread = Statistics.standardDeviation(freqs)
 
-        // Amplitude.
-        let amps = pulses.map(\.amplitudeDBFS)
+        // Amplitude. Clipped pulses read low by an unknown amount, so they
+        // are left out of the amplitude while at least three others remain.
+        // The scan still uses them: a clipped beam top is still the
+        // strongest part, so the beam hits and the scan period hold, but the
+        // beam's shape (its 3 dB illumination time) does not.
+        let clippedCount = pulses.filter { $0.clipped == true }.count
+        let unclipped = pulses.filter { $0.clipped != true }
+        let levelPulses = clippedCount > 0 && unclipped.count >= 3 ? unclipped : pulses
+        if clippedCount > 0 {
+            let amplitudeNote = levelPulses.count < pulses.count
+                ? "they are left out of the amplitude" : "too many to leave out of the amplitude, which reads low"
+            notes.append("\(clippedCount) of \(pulses.count) pulses reached full scale (clipped): \(amplitudeNote); the scan period still holds but the beam shape does not; lower the gain to measure it")
+        }
+        let amps = levelPulses.map(\.amplitudeDBFS)
+        let scanAmps = pulses.map(\.amplitudeDBFS)
         let ampU = accuracy.amplitude(snrDB: snr, samples: max(1, Int(meanWidth * accuracy.sampleRate))).standard ?? 0
         let amplitude = MeasuredValue(Statistics.median(amps), uncertainty: max(ampU / n.squareRoot(), Statistics.standardError(amps)), unit: .dBFS)
 
@@ -716,8 +772,11 @@ public struct SignalAnalyzer: Sendable {
         }
 
         // Scan from pulse amplitudes.
-        let scan = scanAnalyzer.analyze(times: pulses.map(\.timeOfArrival), amplitudesDB: amps, observation: context.observation,
+        var scan = scanAnalyzer.analyze(times: pulses.map(\.timeOfArrival), amplitudesDB: scanAmps, observation: context.observation,
                                         amplitudeNoiseDB: ampU, accuracy: accuracy)
+        if clippedCount > 0, scan.illuminationTime.value != nil {
+            scan.illuminationTime = .notMeasured(reason: "the main beam is clipped (\(clippedCount) pulses at full scale), so its 3 dB width is unknown; lower the gain")
+        }
 
         let first = pulses.map(\.timeOfArrival).min()!
         let last = pulses.map { $0.timeOfArrival + $0.pulseWidth }.max()!
@@ -745,7 +804,8 @@ public struct SignalAnalyzer: Sendable {
                 pulseCount: pulses.count, pulseWidth: pw, riseTime: riseParameter, amplitude: .measured(amplitude),
                 intrapulseChirpRate: .measured(MeasuredValue(chirp, uncertainty: chirpU, unit: .hertzPerSecond)),
                 pulseToPulseFrequencySpread: .measured(MeasuredValue(spread, uncertainty: spread / (2 * max(n - 1, 1)).squareRoot(), unit: .hertz)),
-                pri: pri, groupingBasis: basis
+                pri: pri, groupingBasis: basis,
+                clippedPulses: pulses.contains { $0.clipped != nil } ? clippedCount : nil
             ),
             scan: scan, possibleSpur: accuracy.isPossibleSpur(atHz: meanFreq), notes: notes
         )

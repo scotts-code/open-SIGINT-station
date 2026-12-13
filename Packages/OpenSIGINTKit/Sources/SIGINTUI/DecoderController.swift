@@ -85,7 +85,8 @@ public final class DecoderController {
     public var filter = ""
 
     public static let maximumEntries = 5_000
-    public let policy: PrivacyPolicy
+    /// The station's privacy policy (`StationController.privacyPolicy`), taken when attached.
+    public private(set) var policy: PrivacyPolicy
 
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored let settingsURL: URL?
@@ -114,6 +115,8 @@ public final class DecoderController {
 
     func attach(_ station: StationController) {
         self.station = station
+        policy = station.privacyPolicy
+        rebuildRegistry()
         updateLoop()
     }
 
