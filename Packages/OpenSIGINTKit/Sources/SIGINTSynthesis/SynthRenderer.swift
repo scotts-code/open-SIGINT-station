@@ -20,7 +20,7 @@ public struct RenderedScene: Sendable {
 
 /// Options for writing a scene to SigMF.
 public struct SynthWriteOptions: Sendable {
-    /// Add one annotation per pulse and per LoRa packet, as well as one per
+    /// Add one annotation per pulse and per packet, as well as one per
     /// emitter. Long, dense scenes can produce many annotations.
     public var perPulseAnnotations: Bool
     /// Samples rendered and written at a time.
@@ -183,7 +183,9 @@ public struct SceneStream: Sendable {
 /// `EmitterTruth` without the pulse and burst lists). With per-pulse
 /// annotations, each pulse adds one with `oss:emitter`, `oss:pulse_index`,
 /// `oss:toa_s`, `oss:pulse_width_s` and `oss:amplitude_dbfs`, and each LoRa
-/// packet one with `oss:emitter` and `oss:burst_index`.
+/// packet or digital packet copy one with `oss:emitter` and
+/// `oss:burst_index`; digital packets add `oss:bits` (the frame bits),
+/// `oss:payload_hex`, `oss:packet_index` and `oss:copy_index`.
 public enum SynthAnnotations {
     public struct Annotation: Sendable {
         public var sampleStart: Int
@@ -236,13 +238,22 @@ public enum SynthAnnotations {
                     "core:freq_upper_edge": .double(edges.upper),
                     "oss:emitter": .string(emitter.id),
                     "oss:burst_index": .int(Int64(burst.index)),
-                ]))
+                ].merging(packetFields(burst)) { a, _ in a }))
             }
         }
         return result
     }
 
     /// A one-line human summary of an emitter's truth.
+    static func packetFields(_ burst: BurstTruth) -> [String: JSONValue] {
+        var fields: [String: JSONValue] = [:]
+        if let bits = burst.bits { fields["oss:bits"] = .string(bits) }
+        if let hex = burst.payloadHex { fields["oss:payload_hex"] = .string(hex) }
+        if let packet = burst.packetIndex { fields["oss:packet_index"] = .int(Int64(packet)) }
+        if let copy = burst.copyIndex { fields["oss:copy_index"] = .int(Int64(copy)) }
+        return fields
+    }
+
     public static func comment(for e: EmitterTruth) -> String {
         var parts = [String(format: "%@ at %.1f Hz offset, %.1f dBFS", e.kind.rawValue, e.carrierOffsetHz, e.powerDBFS)]
         if let snr = e.snrDB { parts.append(String(format: "SNR %.1f dB (full band)", snr)) }
@@ -253,6 +264,9 @@ public enum SynthAnnotations {
             parts.append(String(format: "sweep %.0f Hz wide at %.1f Hz/s, %.3f sweeps/s", sweep.bandwidthHz, sweep.rateHzPerSecond, sweep.repetitionHz))
         }
         if let lora = e.lora { parts.append(String(format: "SF%d, %.0f Hz", lora.spreadingFactor, lora.bandwidthHz)) }
+        if let packet = e.packet {
+            parts.append(String(format: "%@ %@, %.0f chips/s, %d copies", packet.modulation.rawValue, packet.lineCode.rawValue, packet.symbolRate, packet.repeats))
+        }
         return parts.joined(separator: "; ")
     }
 }

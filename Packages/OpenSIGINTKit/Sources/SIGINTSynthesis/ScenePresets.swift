@@ -7,7 +7,7 @@ import Foundation
 /// exercises one area of the measurement pipeline. Parameters are typical
 /// of the signal class, not copies of any particular transmitter.
 public enum ScenePresets {
-    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms", "sband", "sband-clipped", "cband", "altimeter"]
+    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms", "ism", "sband", "sband-clipped", "cband", "altimeter"]
 
     public static func scene(named name: String, seed: UInt64 = 1) -> SynthScene? {
         switch name {
@@ -17,12 +17,44 @@ public enum ScenePresets {
         case "lora": return lora(seed: seed)
         case "mesh": return mesh(seed: seed)
         case "comms": return comms(seed: seed)
+        case "ism": return ism(seed: seed)
         case "sband": return sband(seed: seed)
         case "sband-clipped": return sbandClipped(seed: seed)
         case "cband": return cband(seed: seed)
         case "altimeter": return altimeter(seed: seed)
         default: return nil
         }
+    }
+
+    /// Short digital packets like 433 MHz sensors and remotes, at 1 MS/s
+    /// around 433.92 MHz: OOK with PWM bits sent three times, 2-FSK with
+    /// Manchester, ASK and BPSK with NRZ, each with a sync word and a CRC
+    /// (except the ASK one). For testing the bits workspace.
+    public static func ism(seed: UInt64 = 1) -> SynthScene {
+        SynthScene(
+            sampleRate: 1_000_000, centerFrequencyHz: 433_920_000, duration: 1, seed: seed, noisePowerDBFS: -60,
+            emitters: [
+                .packet(PacketSpec(
+                    id: "ook-pwm", label: "OOK PWM sensor, 3 copies", offsetHz: -200_000, level: .snr(20), modulation: .ook,
+                    symbolRate: 4_000, lineCode: .pwm, syncWord: "2dd4", payloads: ["a1b2c3d4", "a1b2c3e5"], crc: "CRC-8/SMBUS",
+                    repeats: 3, repeatGap: 0.004, packetInterval: 0.4, firstPacketTime: 0.05
+                )),
+                .packet(PacketSpec(
+                    id: "fsk-manchester", label: "2-FSK Manchester", offsetHz: 150_000, level: .snr(15), modulation: .fsk,
+                    symbolRate: 10_000, deviationHz: 20_000, lineCode: .manchester, payloads: ["0102030405060708"],
+                    crc: "CRC-16/IBM-3740", packetInterval: 0.25, firstPacketTime: 0.02
+                )),
+                .packet(PacketSpec(
+                    id: "ask-nrz", label: "ASK NRZ", offsetHz: 350_000, level: .snr(20), modulation: .ask, symbolRate: 2_400,
+                    askDepth: 0.7, payloads: ["c0ffee"], packetInterval: 0.2, firstPacketTime: 0.03
+                )),
+                .packet(PacketSpec(
+                    id: "bpsk-nrz", label: "BPSK NRZ", offsetHz: -400_000, level: .snr(15), modulation: .bpsk, symbolRate: 5_000,
+                    preambleBits: 32, payloads: ["deadbeef00112233"], crc: "CRC-32/ISO-HDLC", packetInterval: 0.3, firstPacketTime: 0.01
+                )),
+            ],
+            description: "Synthetic ISM-band packets: OOK PWM, 2-FSK Manchester, ASK and BPSK"
+        )
     }
 
     /// The scene `Tools/make_test_signal.py` writes: a tone, a linear FM
