@@ -19,8 +19,9 @@ Covers main up to PR 43 (commit `d55db1a`): PRs 10 to 43.
 - Pull main and build the `OpenSIGINTStation` scheme in Xcode (Product >
   Run). If the SDRplay API is already installed, do Product > Clean Build
   Folder first so the driver is built against it.
-- Keep the event log open in a corner (Analysis > Show Event Log…, ⌥⌘L).
-  Its first line names the build, and most of the steps below write to it.
+- Keep the event log open in a corner (Analysis > Show Event Log, ⌥⌘L).
+  It opens in its own window, so move it aside and keep using the main
+  window. Its first line names the build, and most of the steps below write to it.
   **Copy All** in that window is the easiest way to send a log back.
 - If anything crashes, the crash report from the macOS dialog (or
   Console.app > Crash Reports) is the most useful thing to send.
@@ -333,6 +334,10 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
   sideways.
 - [ ] Check the Stream and Since change timers reset when they should.
+- [ ] Open the event log from the timer menu and with ⌥⌘L. It should open
+  as a separate window you can move and resize, and the main window should
+  keep working while it is open. New lines appear at the bottom as they
+  happen.
 
 **Report:** any band preset in the wrong place.
 

@@ -79,9 +79,6 @@ public struct StationView: View {
             controller.screensDidWake()
         }
         #endif
-        .sheet(isPresented: $controller.showingEventLog) {
-            EventLogView(controller: controller)
-        }
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
@@ -175,6 +172,7 @@ private struct StatusBar: View {
 /// menu to choose them and open the event log.
 private struct TimerStrip: View {
     let controller: StationController
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 10) {
@@ -205,7 +203,7 @@ private struct TimerStrip: View {
                     ))
                 }
                 Divider()
-                Button("Show Event Log…") { controller.showingEventLog = true }
+                Button("Show Event Log") { openWindow(id: EventLogWindow.windowID) }
             } label: {
                 Image(systemName: "timer")
             }
@@ -213,51 +211,6 @@ private struct TimerStrip: View {
             .fixedSize()
             .help("Choose which timers show here, or open the event log. All timers are tracked all the time.")
         }
-    }
-}
-
-/// The event log: stalls, restarts, setting changes, with timestamps (UTC).
-private struct EventLogView: View {
-    let controller: StationController
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Event log").font(.headline)
-            if let url = controller.events.fileURL {
-                Text("Also written as it happens to " + url.lastPathComponent + " in the app's Logs folder.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            ScrollView {
-                Text(controller.events.text())
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(controller.eventCount)
-            }
-            .frame(minWidth: 640, minHeight: 360)
-            HStack {
-                Button("Copy All") { copy(controller.events.text()) }
-                #if os(macOS)
-                if let url = controller.events.fileURL {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                }
-                #endif
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding()
-    }
-
-    private func copy(_ text: String) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #else
-        UIPasteboard.general.string = text
-        #endif
     }
 }
 

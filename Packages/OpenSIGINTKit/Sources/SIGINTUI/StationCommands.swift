@@ -215,7 +215,7 @@ public struct StationCommands: Commands {
             Menu("Propagation") { PropagationMenuItems(controller: controller) }
             Menu("Scan") { ScanMenuItems(controller: controller) }
             Divider()
-            Button("Show Event Log…") { controller.showingEventLog = true }
+            Button("Show Event Log") { openWindow(id: EventLogWindow.windowID) }
                 .keyboardShortcut("l", modifiers: [.command, .option])
         }
     }
