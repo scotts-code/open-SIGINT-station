@@ -18,8 +18,9 @@ import XCTest
 /// (plus amplitude noise) over several rotations.
 ///
 /// Rows marked "known gap" are printed but not required: they show what
-/// the radar work still has to handle (clipping, a sweep wider than the
-/// capture, volume scans).
+/// the radar work still has to handle (amplitudes of clipped pulses, a
+/// sweep wider than the capture, a narrow beam whose sidelobes stay
+/// visible).
 final class MicrowaveScoringTests: XCTestCase {
     struct Row {
         var scene: String
@@ -83,12 +84,20 @@ final class MicrowaveScoringTests: XCTestCase {
         return (out, rendered)
     }
 
-    /// The pulsed report nearest the emitter's carrier, within 1 MHz.
+    /// The pulsed report nearest the emitter's carrier, within 1 MHz; or,
+    /// for pulses too short to carry a carrier estimate, the pulsed report
+    /// without one whose mean PRI is within 1% of the truth's.
     func match(_ e: EmitterTruth, in reports: [SignalReport]) -> SignalReport? {
-        reports.filter { r in
+        let byCarrier = reports.filter { r in
             guard r.family == .pulsed, let f = r.centerFrequency.value?.value else { return false }
             return abs(f - e.carrierHz) <= 1e6
         }.min { abs($0.centerFrequency.value!.value - e.carrierHz) < abs($1.centerFrequency.value!.value - e.carrierHz) }
+        if let byCarrier { return byCarrier }
+        guard let pri = e.priPattern?.meanPRI else { return nil }
+        return reports.first { r in
+            r.family == .pulsed && r.centerFrequency.value == nil
+                && abs((r.pulses?.pri.meanPRI.value?.value ?? 0) - pri) <= 0.01 * pri
+        }
     }
 
     /// Scores carrier, pulse width and PRI of every pulsed emitter in a
@@ -125,7 +134,7 @@ final class MicrowaveScoringTests: XCTestCase {
     func testAirportSurveillanceRadarBeamPass() throws {
         let scene = MicrowaveRadars.scene(
             centerFrequencyHz: 2.9e9, duration: 0.06, seed: 1,
-            emitters: MicrowaveRadars.asr(offsetHz: -4e6, diversityOffsetHz: 2e6, diversityDelay: 50e-6, beamPeakTime: 0.03), description: "asr")
+            emitters: MicrowaveRadars.asr(offsetHz: -4e6, diversityOffsetHz: 2e6, beamPeakTime: 0.03), description: "asr")
         _ = try scorePulses("asr", scene)
         assertRequiredRows("asr")
     }
@@ -145,17 +154,21 @@ final class MicrowaveScoringTests: XCTestCase {
         assertRequiredRows("nexrad")
     }
 
-    /// 50 ns pulses are one sample at 20 MS/s. The pipeline should at least
-    /// bound their width ("at most"); today it doesn't find them at all,
-    /// so these rows are printed, not required.
+    /// 50 ns pulses are one sample at 20 MS/s: found by the whole-band
+    /// search, their width only bounded ("at most") and no carrier claimed.
     func testMarineRadarShortPulse() throws {
         let scene = MicrowaveRadars.scene(centerFrequencyHz: 2.9e9, duration: 0.03, seed: 3,
                                           emitters: [MicrowaveRadars.marineS(offsetHz: 5e6, beamPeakTime: 0.015)], description: "marine")
         let (out, rendered) = try run(scene)
         let e = rendered.truth.emitters[0]
         let r = match(e, in: out.reports)
-        add("marine-short", e, "PW (s)", e.pulseWidth!, r?.pulses?.pulseWidth, required: false)
-        add("marine-short", e, "PRI (s)", 1 / 3000.0, r?.pulses?.pri.meanPRI, required: false)
+        XCTAssertNotNil(r, "no pulsed report: \(out.reports.map { ($0.family, $0.familyReason) })")
+        add("marine-short", e, "PW (s)", e.pulseWidth!, r?.pulses?.pulseWidth)
+        add("marine-short", e, "PRI (s)", 1 / 3000.0, r?.pulses?.pri.meanPRI)
+        XCTAssertEqual(r?.pulses?.pulseWidth.value?.bound, .atMost)
+        XCTAssertNil(r?.centerFrequency.value, "a one-sample pulse has no carrier estimate")
+        XCTAssertEqual(r?.pulses?.pri.pattern, .constant)
+        assertRequiredRows("marine-short")
     }
 
     func testMarineRadarMediumPulse() throws {
@@ -182,19 +195,34 @@ final class MicrowaveScoringTests: XCTestCase {
         let scene = MicrowaveRadars.scene(centerFrequencyHz: 2.9e9, duration: 0.06, seed: 5,
                                           emitters: MicrowaveRadars.asr(offsetHz: -4e6, level: .dBFS(6), beamPeakTime: 0.03),
                                           receiver: receiver, description: "asr clipped")
-        // Clipping distorts the pulse (harmonics, a flattened top), so the
-        // carrier and width are printed but not required; PRI must survive.
-        let (out, rendered) = try scorePulses("asr-clipped", scene, carrierRequired: false, widthRequired: false)
+        // Clipping distorts the pulse (harmonics, a flattened top): the
+        // carrier comes from the unclipped pulses, the width is printed but
+        // not required, and the PRI must survive.
+        let (out, rendered) = try scorePulses("asr-clipped", scene, widthRequired: false)
         XCTAssertGreaterThan(rendered.clippedValueCount, 0)
         let e = rendered.truth.emitters[0]
         let clipped = e.pulses.filter { $0.clipped == true }
         XCTAssertGreaterThan(clipped.count, 5)
         // The strongest measured pulse sits near full scale, not at +6 dBFS.
         let toas = Set(clipped.map { ($0.toa * 1e6).rounded() })
-        let measuredPeak = out.pulses.filter { toas.contains(($0.timeOfArrival * 1e6).rounded()) }.map(\.amplitudeDBFS).max()
+        let measuredClipped = out.pulses.filter { toas.contains(($0.timeOfArrival * 1e6).rounded()) }
+        let measuredPeak = measuredClipped.map(\.amplitudeDBFS).max()
         Self.rows.append(Row(scene: "asr-clipped", emitter: e.id, parameter: "peak pulse power (dBFS)", truth: 6,
                              measured: measuredPeak.map { MeasuredValue($0, uncertainty: 0.5, unit: .dBFS) },
                              reason: "no clipped pulse matched", required: false))
+        // ...but the pulse descriptors say so: every pulse the truth marks
+        // clipped is flagged, and the report counts them.
+        XCTAssertEqual(measuredClipped.count, clipped.count, "every clipped pulse is found")
+        XCTAssertTrue(measuredClipped.allSatisfy { $0.clipped == true },
+                      "\(measuredClipped.filter { $0.clipped != true }.count) clipped pulses not flagged")
+        let flaggedButNot = out.pulses.filter { $0.clipped == true && !toas.contains(($0.timeOfArrival * 1e6).rounded()) }
+        let truthAmplitude = Dictionary(e.pulses.map { (($0.toa * 1e6).rounded(), $0.amplitudeDBFS) }, uniquingKeysWith: { a, _ in a })
+        for p in flaggedButNot {
+            // Noise can push a pulse just under full scale over it.
+            XCTAssertGreaterThan(truthAmplitude[(p.timeOfArrival * 1e6).rounded()] ?? -99, -1, "pulse at \(p.timeOfArrival) flagged clipped")
+        }
+        let report = match(e, in: out.reports)
+        XCTAssertGreaterThanOrEqual(report?.pulses?.clippedPulses ?? 0, clipped.count)
         assertRequiredRows("asr-clipped")
     }
 
@@ -216,7 +244,8 @@ final class MicrowaveScoringTests: XCTestCase {
 
     // MARK: Scan periods from the truth's pulse amplitudes
 
-    func scoreScan(_ name: String, _ scene: SynthScene, required: Bool = true, typeRequired: Bool? = nil) throws {
+    func scoreScan(_ name: String, _ scene: SynthScene, required: Bool = true, typeRequired: Bool? = nil,
+                   expectedType: ScanType = .circular) throws {
         let e = try SynthRenderer.truth(for: scene).emitters[0]
         // Deterministic amplitude noise, 0.5 dB rms (a sum of uniforms).
         var state: UInt64 = 12345
@@ -235,7 +264,7 @@ final class MicrowaveScoringTests: XCTestCase {
         let scan = ScanAnalyzer().analyze(times: visible.map(\.toa), amplitudesDB: visible.map { $0.amplitudeDBFS + noise() },
                                           observation: 0 ... scene.duration, amplitudeNoiseDB: 0.5, accuracy: accuracy)
         let truth = try XCTUnwrap(e.scan)
-        if typeRequired ?? required { XCTAssertEqual(scan.type, .circular, "\(name): \(scan.explanation)") }
+        if typeRequired ?? required { XCTAssertEqual(scan.type, expectedType, "\(name): \(scan.explanation)") }
         add(name, e, "scan period (s)", truth.period, scan.period, required: required)
         if let ill = truth.illuminationTime { add(name, e, "illumination (s)", ill, scan.illuminationTime, required: required) }
     }
@@ -256,9 +285,11 @@ final class MicrowaveScoringTests: XCTestCase {
         // (5th to 95th percentile) looks steady to the scan analyzer.
         try scoreScan("scan", scene(MicrowaveRadars.marineS(id: "marine-strong", offsetHz: 0, level: .snr(45), beamPeakTime: 0.5), 9),
                       required: false)
-        // A volume scan: rotation periods change from cut to cut and the
-        // peaks step down, which a circular-scan fit doesn't expect.
-        try scoreScan("scan", scene(MicrowaveRadars.nexrad(offsetHz: 0, firstPeakTime: 2), 110), required: false)
+        // A volume scan: rotation periods and PRF change from cut to cut and
+        // the peaks step down. The period is the mean interval between
+        // hits, with their spread as its uncertainty; the truth's is the
+        // first cut's rotation.
+        try scoreScan("scan", scene(MicrowaveRadars.nexrad(offsetHz: 0, firstPeakTime: 2), 110), expectedType: .volume)
         assertRequiredRows("scan")
     }
 

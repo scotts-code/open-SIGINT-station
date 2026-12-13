@@ -119,35 +119,53 @@ Scan periods are scored from the truth's pulse amplitudes (with 0.5 dB of
 amplitude noise, keeping pulses 10 dB over the noise) over several
 rotations, because 20 MS/s can't hold seconds of scan in a test.
 
-Results on the first run (Linux, Swift 6.4):
+Results (Linux, Swift 6.4), after the fixes listed below:
 
 | Radar | Carrier | Pulse width | PRI | Scan period, illumination |
 |-------|---------|-------------|-----|---------------------------|
-| ASR-9 class, both carriers | pass | pass | both dwells pass | pass |
-| ASR-9 class, clipped (8-bit) | printed (-2.9 σ) | printed (+1.2 σ) | both dwells pass | |
-| NEXRAD, surveillance cut | pass | pass | pass | gap: period reads 36 s (one surveillance plus one Doppler rotation) |
+| ASR-9 class, both carriers 3 µs apart | pass | pass | both dwells pass | pass |
+| ASR-9 class, clipped (8-bit) | pass (from the unclipped pulses) | printed (+1.9 σ) | both dwells pass | |
+| NEXRAD, surveillance cut | pass | pass | pass | pass: read as a volume scan, period 18.5 ± 1.8 s |
 | Marine, 0.3 µs | pass | pass | pass | printed: period at -3.5 σ (see below) |
-| Marine, 50 ns | gap: not detected | gap | gap | |
+| Marine, 50 ns | not claimed (one sample) | pass: at most 103 ns | pass | |
 | TDWR | pass | pass | pass | pass |
 | Altimeter slices | | crossing time at -13.7 σ (printed) | crossing interval passes (printed) | chirp rate passes (printed) |
 
-What the gaps say the radar work needs:
+### Fixed
 
-* **Diversity pulses close in time.** With the second ASR carrier 6 MHz
-  away and 3 µs after the first (the builder's default, used by the `sband`
-  preset), the pipeline reported one impulsive and one pulsed emission
-  instead of two pulsed ones. With 50 µs between them (the test)
-  both carriers measure correctly. Pulses on two carriers that nearly
-  coincide need to stay separate.
-* **One-sample pulses.** A 50 ns marine pulse at 20 MS/s is not detected at
-  30 dB SNR. The review expected an "at most" width; the detector needs to
-  keep pulses that short.
-* **Clipping.** The strongest clipped pulses measure about 3 dBFS instead
-  of the true 6, and nothing in the report says so. The radar workspace
-  thread is adding clipping marks to the pulse descriptors; once both are
-  in, score `PulseDescriptor.clipped` against `PulseTruth.clipped`.
-* **Volume scans.** The scan analyzer expects one rotation period; a NEXRAD
-  volume changes period and level from cut to cut.
+The first run of these scenes found these, now fixed in the shared
+measurement code:
+
+* **Diversity pulses close in time.** A second carrier 3 µs after a 1 µs
+  pulse was folded away as a "spectral image" of the first, because the
+  image test allowed 2 µs either side of every pulse. The margin is now
+  half the pulse width, from 0.25 to 2 µs, so radars with long pulses
+  (where coded-pulse images were seen) keep the 2 µs.
+* **One-sample pulses.** The whole-band search for short pulses now keeps
+  pulses one sample long (it needed three). A train of short wideband
+  pulses with a radar's PRI (constant, stagger or dwell-and-switch) is now
+  called pulsed instead of impulsive. Pulses under four samples get an
+  "at most" width (the width seen plus one sample) with the requirement's
+  reason in the notes, and pulses under two samples claim no carrier.
+* **Volume scans.** The scan analyzer has a new `volume` type: when the
+  main-beam intervals differ and either the PRF changes from hit to hit or
+  the peak level falls step by step, it reports a volume scan, with the
+  mean interval as the period and the intervals' spread as its
+  uncertainty. Before, the NEXRAD's alternating surveillance and Doppler
+  rotations read as a 36 s sector scan.
+* **Clipped beam tops.** Clipping pulls a pulse's frequency estimate by
+  tens of kHz, so the clipped top of a main beam split off as separate
+  emitters. Groups made mostly of clipped pulses now fold back into the
+  emitter they match (as stragglers already did), and the carrier is
+  taken from the unclipped pulses when at least three remain. The radar
+  workspace's clipping flags (`PulseDescriptor.clipped`) now match the
+  truth's `PulseTruth.clipped` on every clipped pulse.
+
+### Still open
+
+* **Clipped amplitudes.** The clipped pulses still read about 3 dBFS for
+  a true 6; the report now flags them and leaves them out of the
+  amplitude, which is the right answer for now.
 * **Narrow beams with visible sidelobes.** A strong marine radar whose
   sidelobes stay above the noise is called "steady": the main beam is
   under 1% of the time, so the 5th to 95th percentile amplitude spread is
