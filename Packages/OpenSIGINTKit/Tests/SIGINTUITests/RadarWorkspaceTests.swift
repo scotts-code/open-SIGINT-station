@@ -50,10 +50,23 @@ final class RadarWorkspaceTests: XCTestCase {
         let device = try XCTUnwrap(controller.catalog.first?.devices.first)
         controller.open(device)
         defer { controller.close() }
-        // Wait for a second of raw signal.
-        let deadline = Date().addingTimeInterval(20)
-        while (controller.bufferedSamples?.count ?? 0) < 2_000_000 {
-            guard Date() < deadline else { return XCTFail("no raw signal arrived") }
+        // Wait for a second of raw signal with (almost) nothing dropped.
+        // The buffer's range spans gaps, so its length alone isn't enough:
+        // a slow runner can drop a third of the first second, which leaves
+        // too few pulses to find (seen on Linux CI).
+        let second = 2_000_000
+        var missing = second
+        let deadline = Date().addingTimeInterval(60)
+        while true {
+            if let range = controller.bufferedSamples, range.count >= second,
+               let slice = controller.capture.slice(channel: controller.displayedChannel,
+                                                    range: (range.upperBound - second) ..< range.upperBound) {
+                missing = slice.missingSamples
+                if missing <= second / 100 { break }
+            }
+            guard Date() < deadline else {
+                return XCTFail("no second of raw signal arrived without drops (\(missing) samples missing in the newest second)")
+            }
             try await Task.sleep(for: .milliseconds(50))
         }
         controller.analysisBand.mode = .manual(lower: 10.40e6, upper: 10.50e6)
