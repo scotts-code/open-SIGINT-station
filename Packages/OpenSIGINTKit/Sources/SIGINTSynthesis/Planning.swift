@@ -111,6 +111,7 @@ extension EmitterSpec {
         case .pulsed(let spec): return spec
         case .sweep(let spec): return spec
         case .lora(let spec): return spec
+        case .packet(let spec): return spec
         }
     }
 }

@@ -88,7 +88,12 @@ public struct EmitterTruth: Codable, Sendable, Equatable {
 
     // LoRa
     public var lora: LoRaTruth?
-    /// Every burst (LoRa packet), in time order.
+
+    // Digital packets
+    public var packet: PacketTruth? = nil
+
+    /// Every burst (a LoRa packet, or one copy of a digital packet), in
+    /// time order.
     public var bursts: [BurstTruth]
 
     init(
@@ -155,6 +160,13 @@ public struct BurstTruth: Codable, Sendable, Equatable {
     public var payloadSymbols: [Int]
     /// The LoRa frame this packet carries, as hex, when the payload is coded.
     public var frameHex: String?
+    /// Digital packets: the frame bits ("0" and "1"), before the line code.
+    public var bits: String? = nil
+    /// Digital packets: the payload bytes as hex, without sync or CRC.
+    public var payloadHex: String? = nil
+    /// Digital packets: which packet this copy belongs to, and which copy.
+    public var packetIndex: Int? = nil
+    public var copyIndex: Int? = nil
 
     public init(index: Int, start: Double, duration: Double, startSample: Double, payloadSymbols: [Int], frameHex: String? = nil) {
         self.index = index

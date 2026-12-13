@@ -207,3 +207,10 @@ public struct ReceiverCatalog: Sendable {
         drivers.first { $0.name == name }
     }
 }
+
+/// A receiver that can tell when its input overloads (the ADC clips).
+/// Measurements made while overloaded are not trustworthy.
+public protocol OverloadReporting: AnyObject {
+    /// Channels whose input is overloaded now.
+    var overloadedChannels: Set<Int> { get }
+}
