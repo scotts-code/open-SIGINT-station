@@ -67,6 +67,23 @@ Later, for strong signals: turn-on transients and drift during a
 transmission. Phase-noise fingerprints need a better reference oscillator
 than the RSPduo's.
 
+## Remembered between launches
+
+Slots (with their start times, so periods survive) and the users of each
+slot, with any names you gave them, are kept in
+`Application Support/open-SIGINT-station/CarrierMemory/<receiver profile>.json`,
+one file per receiver profile. Frequencies are absolute, so retuning and
+coming back finds the same slots. The file is written about 10 s after a
+change, when you rename a user, when the stream stops and when the app quits.
+
+On the next launch, slots unused for longer than **Forget a slot after**
+(counted in real time, including while the app was closed) are dropped, so a
+carrier there is New again; with Never, the 10,000 most recently seen slots
+are kept. **Forget All** in the carrier settings clears the memory of the
+receiver in use (the carrier log is kept). Playing back a recording starts
+with an empty memory and saves nothing, so replayed carriers never mix with a
+receiver's. The file holds no serial number or location.
+
 ## The carrier log and queries
 
 Every carrier coming on and going off is one JSON line (about 200 bytes) in

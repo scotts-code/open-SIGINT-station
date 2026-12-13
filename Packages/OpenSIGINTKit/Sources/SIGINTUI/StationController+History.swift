@@ -199,6 +199,7 @@ extension StationController {
         pendingAutoSaves.removeAll()
         pendingCarrierSaves.removeAll()
         endCarriers()
+        switchCarrierMemory()
         if let closing = displayHistory.newest {
             spectrumEvents.apply(eventDetector.closeAll(time: closing.time, line: displayHistory.appendedCount - 1,
                                                         sampleIndex: closing.sampleIndex))

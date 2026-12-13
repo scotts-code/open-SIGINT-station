@@ -66,6 +66,15 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
     /// `referenceAccuracyPPM` and `calibration`'s frequency offset.
     public var frequencyReference: FrequencyReference?
     public var notes: String?
+    /// How the I/Q samples reach the host, and what driver that needs.
+    /// Absent in profiles written before these fields existed.
+    public var iqInterfaces: [IQInterface]?
+    /// Where the figures in this profile come from.
+    public var sources: [ProfileSource]?
+    /// Figures that are assumptions or estimates rather than published
+    /// specifications, one sentence each, naming the field. Measurement
+    /// reports should treat limits derived from these as provisional.
+    public var uncertainValues: [String]?
 
     public init(
         id: String, name: String, manufacturer: String? = nil, model: String? = nil, serialNumber: String? = nil,
@@ -75,7 +84,8 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         timestampSource: TimestampSource = .hostClock, timestampJitterSeconds: Double = 0.005,
         gainControl: GainControl, coherentChannels: Int = 1, noiseFigureDB: [FrequencyPoint] = [],
         spurs: [Spur] = [], calibration: ReceiverCalibration? = nil, switchableFilters: [ReceiverFilter]? = nil,
-        frequencyReference: FrequencyReference? = nil, notes: String? = nil
+        frequencyReference: FrequencyReference? = nil, notes: String? = nil,
+        iqInterfaces: [IQInterface]? = nil, sources: [ProfileSource]? = nil, uncertainValues: [String]? = nil
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.id = id
@@ -103,6 +113,9 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         self.switchableFilters = switchableFilters
         self.frequencyReference = frequencyReference
         self.notes = notes
+        self.iqInterfaces = iqInterfaces
+        self.sources = sources
+        self.uncertainValues = uncertainValues
     }
 
     // MARK: Derived limits
