@@ -19,10 +19,14 @@ public struct PulseTrainReport: Sendable, Codable, Equatable {
     public var pri: PRIAnalysis
     /// How the pulses were grouped into this emitter.
     public var groupingBasis: String
+    /// Pulses whose tops reached the receiver's full scale. They are left
+    /// out of the amplitude and scan fit when at least three others remain.
+    /// nil when clipping was not checked.
+    public var clippedPulses: Int?
 
     public init(pulseCount: Int, pulseWidth: Parameter, riseTime: Parameter, amplitude: Parameter,
                 intrapulseChirpRate: Parameter, pulseToPulseFrequencySpread: Parameter, pri: PRIAnalysis,
-                groupingBasis: String) {
+                groupingBasis: String, clippedPulses: Int? = nil) {
         self.pulseCount = pulseCount
         self.pulseWidth = pulseWidth
         self.riseTime = riseTime
@@ -31,6 +35,7 @@ public struct PulseTrainReport: Sendable, Codable, Equatable {
         self.pulseToPulseFrequencySpread = pulseToPulseFrequencySpread
         self.pri = pri
         self.groupingBasis = groupingBasis
+        self.clippedPulses = clippedPulses
     }
 }
 

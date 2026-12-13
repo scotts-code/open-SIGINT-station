@@ -11,6 +11,38 @@ The code is in `Packages/OpenSIGINTKit/Sources/SIGINTFrames`. The ideas come
 from the [URH and inspectrum assessment](urh-inspectrum-assessment.md); no
 code from either project is used.
 
+## Using it
+
+Select the burst on the waterfall (drag a box around it), then choose
+Analysis → Open Selection as Bits. An inspector window opens on the Bits
+tab and analyses the region. Two tabs belong to the workspace:
+
+* **Traces** shows the region's amplitude, instantaneous frequency and phase
+  (phase with the carrier taken out for BPSK) as min/max bands, and a
+  constellation of the samples inside the bursts. Nothing here is decoded,
+  so it works on every band. Drag across a trace to place the **symbol
+  cursors**, then set the number of cells to the number of symbols they
+  span. The panel shows the period and rate with their uncertainties next to
+  the automatic chip rate estimate, and how many standard uncertainties
+  apart the two are. Each cursor edge counts as placed to within one sample
+  or one screen pixel, whichever is coarser (r), so one period is known to
+  √2·r/√12 divided by the number of cells: spanning more symbols gives a
+  better period. Set Cursors from Estimate lays them at the measured rate to
+  check it by eye.
+* **Bits** has the slicer choices (modulation, automatic by default; line
+  code: NRZ, Manchester IEEE or Thomas, pulse width, NRZ-I; chip rate,
+  measured unless typed; invert; LSB first) and a Decode button. It lists
+  the frames with their time, chip and bit counts and hex, the frame
+  structure (preamble, common start, copies, copy gap, packet interval) and
+  any preset CRC that fits every frame with its chance of fitting by luck.
+  On a blocked band, or when the RF frequency is unknown, it says why and
+  decodes nothing.
+
+The **Save decoded bits** switch is at the bottom of the Bits tab. It is
+off by default and remembered between launches; turning it on shows the
+warning below first. Export CSV and Export for Wireshark work only while it
+is on.
+
 ## The steps
 
 | Step | Type | What it does | Content? |
@@ -76,7 +108,8 @@ frames and a 16-bit CRC, it isn't.
   still show, so a blocked signal is still characterized.
 * **315 and 433.92 MHz are open** (decided 2026-12-13), so a weather station
   can be read.
-* **Saving bits is off by default.** `BitsSaving.enabled` is false; every
+* **Saving bits is off by default.** The Save decoded bits switch
+  (`HistorySettings.saveDecodedBits`, giving `BitsSaving`) is off; every
   export (`FrameExport.csv`, `FrameExport.pcap`) throws `savingOff` until
   it is turned on, and turning it on shows `BitsSaving.warning` first: saved
   bits can identify devices, and the same bands carry key fobs, garage
