@@ -14,6 +14,17 @@ extension UTType {
     /// claim ownership of the type.
     static let sigmfMeta = UTType(filenameExtension: "sigmf-meta", conformingTo: .json) ?? .json
     static let sigmfData = UTType(filenameExtension: "sigmf-data", conformingTo: .data) ?? .data
+
+    /// Everything Open Recording accepts: SigMF, and the raw IQ files
+    /// `RawIQImport` can describe.
+    static var recordingTypes: [UTType] {
+        var types: [UTType] = [.sigmfMeta, .sigmfData, .wav]
+        for ext in RawIQImport.fileExtensions.sorted() {
+            if let type = UTType(filenameExtension: ext, conformingTo: .data) { types.append(type) }
+        }
+        types.append(.data)
+        return types
+    }
 }
 
 /// The Phase 0 main screen: open a SigMF recording and watch it play as a
