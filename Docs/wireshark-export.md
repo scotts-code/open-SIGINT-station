@@ -42,6 +42,30 @@ Useful Wireshark display filters for these files:
 | `wlan.ssid == "name"` | One network by name |
 | `wlan.rsn.akms.type == 8` | WPA3 (SAE) networks |
 
+## Bits from the bits workspace
+
+With **Save decoded bits** turned on ([the bits workspace](bits-workspace.md)),
+frames export as a pcap with link type USER0 (147), one packet per frame,
+timed from the start of the capture. Each packet is a 32-byte header and
+then the bits, packed most significant bit first:
+
+| Bytes | Field |
+|---|---|
+| 0-3 | magic `OSSB` |
+| 4 | version (1) |
+| 5 | modulation (0 unknown, 1 OOK, 2 ASK, 3 2-FSK, 4 BPSK) |
+| 6-7 | header length (32), little-endian |
+| 8-15 | RF center frequency, hertz, float64 little-endian |
+| 16-19 | chip rate, chips per second, float32 little-endian |
+| 20-23 | bit count, uint32 little-endian |
+| 24-27 | frame index, uint32 little-endian |
+| 28-29 | line code errors, uint16 little-endian |
+| 30-31 | reserved |
+
+To see the fields, copy `Tools/wireshark/oss_bits.lua` into Wireshark's
+personal Lua plugins folder (Help > About Wireshark > Folders) and restart
+Wireshark. Without it, Wireshark shows each packet as raw bytes.
+
 Exports go wherever you save them. Like recordings, they describe the place
 they were made, so keep them out of the repository
 ([CONTRIBUTING.md](../CONTRIBUTING.md), "Privacy").
