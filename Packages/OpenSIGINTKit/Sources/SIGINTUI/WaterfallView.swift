@@ -38,7 +38,8 @@ public struct WaterfallView: View {
             ZStack {
                 MetalWaterfall(controller: controller)
                 WaterfallOverlay(controller: controller)
-                HistoryOverlay(controller: controller, hover: hover)
+                // The divider's drag owns the pointer: no crosshair readout meanwhile.
+                HistoryOverlay(controller: controller, hover: controller.dividerActive ? nil : hover)
             }
             .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
             .onContinuousHover { phase in
@@ -46,7 +47,7 @@ public struct WaterfallView: View {
                 case .active(let location): hover = location
                 case .ended: hover = nil
                 }
-                PointerCursor.update(controller.pointerSet, inside: hover != nil)
+                if !controller.dividerActive { PointerCursor.update(controller.pointerSet, inside: hover != nil) }
             }
             .onChange(of: controller.pointerSet) {
                 PointerCursor.update(controller.pointerSet, inside: hover != nil)
@@ -98,6 +99,36 @@ private struct MetalWaterfall: UIViewRepresentable {
 /// Keeps the renderer alive for as long as the view.
 private final class Coordinator {
     var renderer: WaterfallRenderer?
+    private var observers: [NSObjectProtocol] = []
+
+    #if os(macOS)
+    /// After sleep, a screen waking or the displays changing, the view's
+    /// display link can stop: restart it.
+    @MainActor
+    func watchWake(of view: MTKView) {
+        let kick: @Sendable (Notification) -> Void = { [weak view] _ in
+            Task { @MainActor in
+                guard let view else { return }
+                view.isPaused = true
+                view.isPaused = false
+            }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: kick))
+        observers.append(workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main, using: kick))
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                                object: nil, queue: .main, using: kick))
+    }
+    #endif
+
+    deinit {
+        #if os(macOS)
+        for observer in observers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            NotificationCenter.default.removeObserver(observer)
+        }
+        #endif
+    }
 }
 
 @MainActor
@@ -109,6 +140,9 @@ private func configure(_ view: MTKView, coordinator: Coordinator, controller: St
     view.isPaused = false
     coordinator.renderer = WaterfallRenderer(view: view, controller: controller)
     view.delegate = coordinator.renderer
+    #if os(macOS)
+    coordinator.watchWake(of: view)
+    #endif
 }
 
 // MARK: Scroll wheel
@@ -241,32 +275,72 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
 
 // MARK: Divider
 
-/// The draggable line between the spectrum and the waterfall. Double-click
+/// The draggable bar between the spectrum and the waterfall. Double-click
 /// puts it back.
+///
+/// The grab zone is 14 points tall with a visible grip. The drag follows
+/// the pointer's position in the whole display (not the handle's own
+/// moving frame, which made the bar slip away from the pointer), and while
+/// the pointer is over it or dragging it the resize cursor stays and the
+/// waterfall's crosshair and readout stand aside.
 private struct SplitHandle: View {
     let controller: StationController
     let height: CGFloat
-    @State private var start: Double?
+    let space: String
+    static let grabHeight: CGFloat = 14
+    @State private var hovering = false
+    @State private var dragging = false
 
     var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        if start == nil { start = controller.spectrumFraction }
-                        let base = start ?? controller.spectrumFraction
-                        controller.spectrumFraction = base + Double(value.translation.height / max(height, 1))
-                    }
-                    .onEnded { _ in start = nil }
-            )
-            .onTapGesture(count: 2) { controller.spectrumFraction = Double(WaterfallRenderer.spectrumFraction) }
-            #if os(macOS)
-            .onHover { inside in
-                if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+        let active = hovering || dragging
+        ZStack {
+            Rectangle()
+                .fill(Color.white.opacity(active ? 0.55 : 0.18))
+                .frame(height: active ? 2 : 1)
+            Capsule()
+                .fill(Color(white: active ? 0.85 : 0.55))
+                .frame(width: 44, height: 5)
+                .overlay(Capsule().stroke(Color.black.opacity(0.6), lineWidth: 0.5))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .named(space))
+                .onChanged { value in
+                    if !dragging { setDragging(true) }
+                    controller.spectrumFraction = Double(value.location.y / max(height, 1))
+                    showResizeCursor()
+                }
+                .onEnded { _ in setDragging(false) }
+        )
+        .onTapGesture(count: 2) { controller.spectrumFraction = Double(WaterfallRenderer.spectrumFraction) }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active:
+                if !hovering { hovering = true; updateActive() }
+                showResizeCursor()
+            case .ended:
+                hovering = false
+                updateActive()
             }
-            #endif
-            .help("Drag to change how much height the spectrum gets. Double-click to reset.")
+        }
+        .help("Drag to change how much height the spectrum gets. Double-click to reset.")
+    }
+
+    private func setDragging(_ value: Bool) {
+        dragging = value
+        updateActive()
+    }
+
+    private func updateActive() {
+        let active = hovering || dragging
+        if controller.dividerActive != active { controller.dividerActive = active }
+    }
+
+    private func showResizeCursor() {
+        #if os(macOS)
+        NSCursor.resizeUpDown.set()
+        #endif
     }
 }
 
@@ -353,9 +427,9 @@ private struct WaterfallOverlay: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                SplitHandle(controller: controller, height: size.height)
-                    .frame(width: size.width, height: 9)
-                    .offset(y: split - 4.5)
+                SplitHandle(controller: controller, height: size.height, space: Self.space)
+                    .frame(width: size.width, height: SplitHandle.grabHeight)
+                    .offset(y: split - SplitHandle.grabHeight / 2)
             }
             .gesture(zoomGesture(width: size.width))
             .coordinateSpace(name: Self.space)

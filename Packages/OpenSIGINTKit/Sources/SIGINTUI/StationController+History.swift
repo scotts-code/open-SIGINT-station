@@ -244,6 +244,7 @@ extension StationController {
             settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
         }
         displayHistory.append(line)
+        keepAnchorInHistory()
         if historySettings.traceSide != .off {
             if traceRing.key == currentTraceKey { traceRing.append(line, number: number) } else { rebuildTraceRing() }
         }
@@ -440,6 +441,17 @@ extension StationController {
             historyAnchor = max(target, lowest)
         }
         traceTick = 0
+    }
+
+    /// A scrolled-back view whose lines have aged out of the history moves
+    /// forward with the oldest lines, instead of showing nothing.
+    func keepAnchorInHistory() {
+        guard let anchor = historyAnchor, let oldest = displayHistory.oldestNumber,
+              let newest = displayHistory.newestNumber else { return }
+        // Only once lines are being dropped from the full history; a short
+        // history simply shows what there is.
+        guard displayHistory.count >= displayHistory.capacity, anchor - linesOnScreen + 1 < oldest else { return }
+        historyAnchor = min(oldest + linesOnScreen - 1, newest)
     }
 
     /// Puts line `number` at the top of the view (or the newest, live).

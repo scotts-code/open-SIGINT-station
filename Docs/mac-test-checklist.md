@@ -70,8 +70,17 @@ whole interface before any hardware is involved.
   ("retuned to … (+N more)"). Hover a white line on the history bar: a popup
   gives its time and what changed. Old lines show black where they were
   tuned outside the current span.
-- [ ] Drag the divider between spectrum and waterfall; double-click it to
-  reset. Resize the window: the waterfall should redraw after you stop, with
+- [ ] Scroll back, then watch the Live button: its dot should be green while
+  lines arrive, with how much new data has come in since the top line. Drag
+  the history bar's handle to the bottom (oldest end) and wait: the view
+  stays on the oldest lines and moves along as they age out, never blank.
+  Press Stop and start the source again: the waterfall returns to live.
+- [ ] Drag the divider between spectrum and waterfall (the grip in the
+  middle of the line): the bar should stay under the pointer going up and
+  down, the cursor should stay the up-down resize arrow, and no crosshair
+  or readout should appear on the waterfall while dragging. The time labels,
+  history bar and trace strip should line up with the new split.
+  Double-click the divider to reset it. Resize the window: the waterfall should redraw after you stop, with
   no lag while dragging.
 - [ ] Turn on the Metal Performance HUD (Product > Scheme > Edit Scheme > Run
   > Diagnostics), set FFT 65536 and 60 lines per second.

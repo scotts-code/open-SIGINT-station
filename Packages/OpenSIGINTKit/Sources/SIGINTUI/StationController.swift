@@ -375,6 +375,9 @@ public final class StationController {
     /// The settings-change line (white) under the pointer on the history
     /// bar, with its height, for a popup saying when and what changed.
     public var barHoverChange: (line: Int, fraction: Double)?
+    /// The pointer is over, or dragging, the divider between the spectrum
+    /// and the waterfall: the waterfall's cursor and readout stand aside.
+    public var dividerActive = false
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
@@ -1389,6 +1392,8 @@ public final class StationController {
     /// again once without waiting for Restart.
     public func screensDidWake() {
         log("Screens woke")
+        // Redraw every waterfall row: the GPU may have dropped what it held.
+        displayGeneration += 1
         if needsManualRestart { restartAfterStall() }
     }
 
@@ -1427,6 +1432,10 @@ public final class StationController {
     // MARK: Processing
 
     private func start(_ source: any SignalSource, stream existing: AsyncStream<IQBlock>? = nil) {
+        // A stream started (by hand, after a stall, or again after the Mac
+        // woke) shows live lines: a view left scrolled back looked like a
+        // waterfall that had stopped.
+        goLive()
         resetDisplay()
         beginHistorySession()
         let stream = existing ?? source.makeBlockStream()

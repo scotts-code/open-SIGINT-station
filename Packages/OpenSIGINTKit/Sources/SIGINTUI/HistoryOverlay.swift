@@ -17,7 +17,7 @@ struct HistoryOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let split = size.height * WaterfallRenderer.spectrumFraction
+            let split = size.height * CGFloat(controller.spectrumFraction)
             ZStack(alignment: .topLeading) {
                 // Redrawn every frame so marks and times move with the
                 // waterfall line by line.
@@ -37,7 +37,7 @@ struct HistoryOverlay: View {
 
                 if let anchor = controller.historyAnchor {
                     liveButton(anchor: anchor)
-                        .position(x: size.width - 120, y: split + 22)
+                        .position(x: size.width - 170, y: split + 22)
                 }
                 if let region = controller.selection, let box = rect(of: region, size: size, split: split) {
                     SelectionBar(controller: controller, region: region) { id in
@@ -399,7 +399,25 @@ struct HistoryOverlay: View {
         Button {
             controller.goLive()
         } label: {
-            Label("Live", systemImage: "arrow.up.to.line")
+            // Says how far behind live the view is, and with a green dot
+            // whether new lines are still arriving, so a scrolled-back view
+            // is never mistaken for a stopped waterfall.
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                let now = Date().timeIntervalSinceReferenceDate
+                let newest = controller.displayHistory.newest?.time
+                let arriving = newest.map { now - $0 < 2 } ?? false
+                let behind = newest.flatMap { n in controller.time(ofLine: anchor).map { n - $0 } } ?? 0
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(arriving ? Color.green : Color.gray)
+                        .frame(width: 8, height: 8)
+                    Label("Live", systemImage: "arrow.up.to.line")
+                    if behind >= 1 {
+                        Text(HistoryFormat.ago(behind).replacingOccurrences(of: " ago", with: " of new lines"))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+            }
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 12)
@@ -409,7 +427,7 @@ struct HistoryOverlay: View {
                 .shadow(color: .black.opacity(0.6), radius: 3)
         }
         .buttonStyle(.plain)
-        .help("Back to the newest line (End)")
+        .help("Back to the newest line (End). The dot is green while new lines are arriving; the time is how much has arrived since the line at the top.")
     }
 }
 

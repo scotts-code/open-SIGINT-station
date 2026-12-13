@@ -70,6 +70,56 @@ final class ScrollingPipelineTests: XCTestCase {
         XCTAssertGreaterThan(controller.displayHistory.count, lines)
     }
 
+    private func makeController(_ directory: URL) -> StationController {
+        StationController(drivers: [SimulatedReceiverDriver()],
+                          profileDirectory: directory.appendingPathComponent("Profiles"),
+                          recordingsDirectory: directory.appendingPathComponent("Recordings"),
+                          historyRows: 64,
+                          sessionURL: directory.appendingPathComponent("session.json"))
+    }
+
+    func testAScrolledBackViewFollowsTheOldestLinesOutOfTheHistory() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let controller = makeController(directory)
+        controller.historySettings.depth = .fiveMinutes
+        func row(_ i: Int) -> WaterfallRow {
+            WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: i * 64)
+        }
+        for i in 0 ..< 200 { controller.receive(row(i)) }
+        controller.scrollHistory(byLines: 100)
+        XCTAssertEqual(controller.historyAnchor, 99)
+        // Enough new lines to push the view's lines out of the history
+        // (as over a long sleep): the view stays on lines that exist.
+        let capacity = controller.displayHistory.capacity
+        for i in 200 ..< 200 + capacity { controller.receive(row(i)) }
+        let anchor = try XCTUnwrap(controller.historyAnchor)
+        let oldest = try XCTUnwrap(controller.displayHistory.oldestNumber)
+        XCTAssertEqual(anchor, oldest + controller.linesOnScreen - 1)
+        XCTAssertNotNil(controller.displayHistory.line(number: anchor - controller.linesOnScreen + 1))
+    }
+
+    func testANewStreamShowsLiveLines() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let controller = makeController(directory)
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        defer { controller.close() }
+        let deadline = Date().addingTimeInterval(8)
+        while controller.displayHistory.count < 20 {
+            guard Date() < deadline else { return XCTFail("no lines") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        controller.scrollHistory(byLines: 10)
+        XCTAssertFalse(controller.isFollowingLive)
+        // As after sleep: released, then opened again.
+        controller.close()
+        controller.open(device)
+        XCTAssertTrue(controller.isFollowingLive)
+    }
+
     private func holdMainThread(seconds: Double) {
         Thread.sleep(forTimeInterval: seconds)
     }
