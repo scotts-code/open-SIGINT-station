@@ -108,6 +108,56 @@ Not yet handled:
 * type 2 and 3 messages (compound calls, 6-character locators);
 * a check against WSJT-X on the air.
 
+## In the app
+
+Everything here is reachable from the **Decode** menu and the **Decoders**
+window (⇧⌘D). Every decode goes through `DecoderRegistry`, so the privacy
+policy is checked before any band is cut out or demodulated; a refused
+band is listed in the window and the event log, and nothing else happens
+to it.
+
+**Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic, all off
+by default) works while a receiver streams. For every standard frequency
+inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
++ 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
+a narrow band out of the raw IQ buffer once a second (`NarrowbandTap`:
+filtered and decimated by the C++ core in overlapping chunks, with the
+mixer phase carried over, so it is the same as filtering the whole stream).
+FT8 is decoded at the end of each 15 s UTC slot, WSPR at the end of each
+even-minute slot, both from a window starting 1 s before the slot.
+Meshtastic is decoded continuously in windows that overlap by the longest
+packet, and each packet is kept once. Times come from the wall clock at
+the newest sample. At most 8 bands run at once. Changing frequency or
+sample rate makes a new plan; the bands in use are written to the event
+log.
+
+**Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
+the raw IQ buffer: the box's band and time. For Meshtastic the box's center
+is taken as the channel.
+
+**Decode Recording** decodes a whole SigMF recording with every decoder
+whose standard frequency it covers, in UTC slots from the recording's
+`core:datetime` (from the start of the file without one). Only the first
+capture segment of a retuned recording is used.
+
+**Meshtastic** needs a sample rate that is a whole multiple of the
+preset's bandwidth (2 MS/s works for every preset; 2.048 MS/s does not).
+Each packet's header is listed (sender, destination, hops, channel hash,
+level); the body is read only for channels added in the Meshtastic tab,
+which starts empty. "Add Default LongFast Channel" adds the public channel
+(the preset name with key `AQ==`). Keys are saved in `mesh-channels.json`
+in Application Support with owner-only permissions. Direct messages
+encrypted to a node's key are never read. The node list is built from the
+packets heard.
+
+**Import Flipper Marauder Scan** reads a Marauder pcap or serial log and
+lists the access points (network, BSSID, channel, security, strongest
+level) in the Wi-Fi tab. Probing devices are counted but not listed,
+because their addresses identify people's phones.
+
+Decoded messages stay in memory (the newest 5000) until you clear them or
+export them with Export CSV; nothing is written to disk on its own.
+
 ## Next
 
 * HFDL: the plan was to reuse dumphfdl (GPLv3). That needs a decision on

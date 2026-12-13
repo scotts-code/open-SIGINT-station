@@ -1,0 +1,419 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(MetalKit) && canImport(SwiftUI)
+import SIGINTCore
+import SIGINTDecode
+import SIGINTFlipper
+import SIGINTMesh
+import SwiftUI
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
+
+// MARK: Menu
+
+/// The Decode menu's items: live decoders, one-off decodes and imports.
+public struct DecoderMenuItems: View {
+    let controller: StationController
+    @Environment(\.openWindow) private var openWindow
+
+    public init(controller: StationController) { self.controller = controller }
+
+    public var body: some View {
+        let decoders = controller.decoders
+        Toggle("Live FT8", isOn: binding(\.ft8Live))
+            .help("Decodes FT8 on every standard FT8 frequency inside the capture, each 15 s slot.")
+        Toggle("Live WSPR", isOn: binding(\.wsprLive))
+            .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
+        Toggle("Live Meshtastic", isOn: binding(\.meshLive))
+            .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
+        Divider()
+        Menu("Decode Selection") {
+            ForEach(decoders.selectionDecoders) { item in
+                Button(item.name) { Task { await decoders.decodeSelection(decoderID: item.id) } }
+            }
+        }
+        .disabled(controller.selection == nil)
+        .help("Runs a decoder on the box drawn with ⇧-drag, from the raw IQ buffer.")
+        #if os(macOS)
+        Button("Decode Recording…") {
+            if let url = DecoderPanels.open(types: [.sigmfMeta, .sigmfData], title: "Decode a SigMF recording") {
+                decoders.decodeRecording(url: url)
+                openWindow(id: DecoderWindow.windowID)
+            }
+        }
+        .disabled(decoders.isDecodingRecording)
+        Button("Import Flipper Marauder Scan…") {
+            if let url = DecoderPanels.open(types: [.data, .plainText], title: "Import a Marauder pcap or log") {
+                decoders.importFlipper(url: url)
+                openWindow(id: DecoderWindow.windowID)
+            }
+        }
+        #endif
+        Divider()
+        Button("Decoders Window…") { openWindow(id: DecoderWindow.windowID) }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+    }
+
+    private func binding(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+        let decoders = controller.decoders
+        return Binding(get: { decoders.settings[keyPath: path] }, set: { decoders.settings[keyPath: path] = $0 })
+    }
+}
+
+/// The Decode menu.
+public struct DecoderCommands: Commands {
+    let controller: StationController
+
+    public init(controller: StationController) { self.controller = controller }
+
+    public var body: some Commands {
+        CommandMenu("Decode") {
+            DecoderMenuItems(controller: controller)
+        }
+    }
+}
+
+/// The Decoders window as a scene, for the app to add.
+public struct DecoderScene: Scene {
+    let controller: StationController
+
+    public init(controller: StationController) { self.controller = controller }
+
+    public var body: some Scene {
+        WindowGroup("Decoders", id: DecoderWindow.windowID) {
+            DecoderWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 640, minHeight: 420)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 860, height: 600)
+        #endif
+    }
+}
+
+#if os(macOS)
+enum DecoderPanels {
+    @MainActor
+    static func open(types: [UTType], title: String) -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.allowedContentTypes = types
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    @MainActor
+    static func save(text: String, name: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.allowedContentTypes = [.commaSeparatedText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+#endif
+
+// MARK: Window
+
+/// Decoded messages, Meshtastic nodes and channels, and imported Wi-Fi scans.
+struct DecoderWindow: View {
+    static let windowID = "decoders"
+    let controller: StationController
+
+    var body: some View {
+        @Bindable var decoders = controller.decoders
+        VStack(spacing: 0) {
+            if let result = decoders.lastResult {
+                HStack {
+                    Text(result).font(.callout).lineLimit(3)
+                    Spacer()
+                    Button { decoders.lastResult = nil } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless)
+                }
+                .padding(8)
+                .background(.quaternary)
+            }
+            if decoders.isDecodingRecording {
+                ProgressView("Decoding recording…", value: decoders.recordingProgress)
+                    .padding(8)
+            }
+            TabView(selection: $decoders.tab) {
+                DecodeLogTab(controller: controller)
+                    .tabItem { Text("Messages") }
+                    .tag("log")
+                MeshTab(controller: controller)
+                    .tabItem { Text("Meshtastic") }
+                    .tag("mesh")
+                WiFiTab(controller: controller)
+                    .tabItem { Text("Wi-Fi") }
+                    .tag("wifi")
+            }
+            .padding(8)
+        }
+        .navigationTitle("Decoders")
+    }
+}
+
+/// Live bands and the message log.
+private struct DecodeLogTab: View {
+    let controller: StationController
+    @State private var selection: DecodeLogEntry.ID?
+
+    var body: some View {
+        @Bindable var decoders = controller.decoders
+        VStack(alignment: .leading, spacing: 6) {
+            LiveStatusView(controller: controller)
+            HStack {
+                TextField("Search messages", text: $decoders.filter)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 260)
+                Toggle("Show undecoded LoRa", isOn: $decoders.settings.showUndecodedLoRa)
+                Spacer()
+                Text("\(decoders.entries.count) messages").foregroundStyle(.secondary)
+                #if os(macOS)
+                Button("Export CSV…") { DecoderPanels.save(text: decoders.csv(), name: "decoded-messages.csv") }
+                    .disabled(decoders.entries.isEmpty)
+                    .help("Saves the log as a CSV file. Messages are kept in memory only until you export them.")
+                #endif
+                Button("Clear") { decoders.clearLog() }
+                    .disabled(decoders.entries.isEmpty)
+            }
+            Table(decoders.filteredEntries, selection: $selection) {
+                TableColumn("UTC") { (entry: DecodeLogEntry) in
+                    Text(DecoderFormat.clock.string(from: entry.time)).monospacedDigit()
+                }
+                .width(min: 70, ideal: 80)
+                TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.source) }
+                    .width(min: 90, ideal: 140)
+                TableColumn("Frequency") { (entry: DecodeLogEntry) in
+                    Text(FrequencyFormatting.string(hertz: entry.frequencyHz, decimals: 0)).monospacedDigit()
+                }
+                .width(min: 90, ideal: 120)
+                TableColumn("SNR") { (entry: DecodeLogEntry) in
+                    Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "").monospacedDigit()
+                }
+                .width(min: 50, ideal: 60)
+                TableColumn("Message") { (entry: DecodeLogEntry) in Text(entry.text).textSelection(.enabled) }
+            }
+        }
+    }
+}
+
+/// What the live decoders are doing.
+private struct LiveStatusView: View {
+    let controller: StationController
+
+    var body: some View {
+        let decoders = controller.decoders
+        VStack(alignment: .leading, spacing: 2) {
+            if !decoders.settings.anyLive {
+                Text("Live decoding is off. Turn on FT8, WSPR or Meshtastic in the Decode menu, or decode a selection or a recording.")
+                    .foregroundStyle(.secondary)
+            } else if controller.receiver == nil {
+                Text("Live decoding waits for a receiver. Recordings are decoded with Decode > Decode Recording.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(decoders.jobs) { job in
+                HStack {
+                    Text(job.label).bold()
+                    Text(status(job)).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
+                }
+                .font(.callout)
+            }
+            ForEach(decoders.planNotes, id: \.self) { note in
+                Text(note).font(.callout).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func status(_ job: DecodeJobStatus) -> String {
+        if let problem = job.problem { return problem }
+        guard let last = job.lastWindow else { return "listening, first decode at the end of the slot" }
+        return "\(job.lastCount) in the window to \(DecoderFormat.clock.string(from: last)) UTC, \(job.total) in all"
+    }
+}
+
+/// Meshtastic settings, channels and the node list.
+private struct MeshTab: View {
+    let controller: StationController
+    @State private var name = ""
+    @State private var key = ""
+    @State private var problem: String?
+
+    var body: some View {
+        @Bindable var decoders = controller.decoders
+        HStack(alignment: .top, spacing: 12) {
+            Form {
+                Section("Mesh") {
+                    Picker("Region", selection: $decoders.settings.meshRegion) {
+                        Text("US 902-928 MHz").tag(MeshtasticRegion.us.name)
+                        Text("EU 868 MHz").tag(MeshtasticRegion.eu868.name)
+                    }
+                    ForEach(MeshtasticPreset.allCases, id: \.self) { preset in
+                        Toggle(preset.displayName, isOn: presetBinding(preset))
+                    }
+                    TextField("Primary channel name", text: $decoders.settings.meshPrimaryChannelName, prompt: Text("preset name"))
+                        .help("Sets the default frequency slot, as on the radios. Leave empty for the preset's own name.")
+                    Stepper("Frequency slot \(slotText)", value: $decoders.settings.meshFrequencySlot, in: 0 ... 104)
+                        .help("Meshtastic's frequency slot; 0 picks it from the channel name.")
+                }
+                Section("Channels you are a member of") {
+                    if decoders.meshChannels.isEmpty {
+                        Text("None. Packets are listed by sender, but nothing is read until you add a channel you belong to.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(decoders.meshChannels) { channel in
+                        HStack {
+                            Text(channel.name)
+                            Spacer()
+                            Button("Remove") { decoders.removeMeshChannel(channel) }
+                        }
+                    }
+                    TextField("Name", text: $name)
+                    SecureField("Key (base64)", text: $key)
+                    Button("Add Channel") {
+                        problem = decoders.addMeshChannel(name: name, psk: key)
+                        if problem == nil {
+                            name = ""
+                            key = ""
+                        }
+                    }
+                    .disabled(name.isEmpty || key.isEmpty)
+                    Button("Add Default \(defaultPreset.displayName) Channel") { decoders.addDefaultMeshChannel(defaultPreset) }
+                        .help("The public channel every new radio is on: the preset's name with key AQ==.")
+                    if let problem { Text(problem).font(.caption).foregroundStyle(.orange) }
+                    Text("Keys are kept in mesh-channels.json in Application Support, readable only by you. Direct messages are never read.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .frame(width: 330)
+            Table(decoders.meshNodes) {
+                TableColumn("Node") { (node: MeshNodeSummary) in Text(node.id).monospaced() }
+                    .width(min: 90, ideal: 100)
+                TableColumn("Name") { (node: MeshNodeSummary) in Text(nodeName(node)) }
+                TableColumn("Packets") { (node: MeshNodeSummary) in Text("\(node.packets)").monospacedDigit() }
+                    .width(min: 50, ideal: 60)
+                TableColumn("Hops") { (node: MeshNodeSummary) in Text(node.hops.map(String.init) ?? "") }
+                    .width(min: 40, ideal: 45)
+                TableColumn("Direct level") { (node: MeshNodeSummary) in Text(level(node)).monospacedDigit() }
+                    .width(min: 90, ideal: 120)
+                TableColumn("Last heard") { (node: MeshNodeSummary) in
+                    Text(DecoderFormat.clock.string(from: node.lastHeard)).monospacedDigit()
+                }
+                .width(min: 70, ideal: 80)
+            }
+        }
+    }
+
+    private var defaultPreset: MeshtasticPreset { controller.decoders.settings.meshPresets.first ?? .longFast }
+
+    private var slotText: String {
+        let slot = controller.decoders.settings.meshFrequencySlot
+        return slot == 0 ? "(from name)" : "\(slot)"
+    }
+
+    private func presetBinding(_ preset: MeshtasticPreset) -> Binding<Bool> {
+        let decoders = controller.decoders
+        return Binding(
+            get: { decoders.settings.meshPresets.contains(preset) },
+            set: { on in
+                var list = decoders.settings.meshPresets.filter { $0 != preset }
+                if on { list.append(preset) }
+                decoders.settings.meshPresets = MeshtasticPreset.allCases.filter { list.contains($0) }
+            }
+        )
+    }
+
+    private func nodeName(_ node: MeshNodeSummary) -> String {
+        switch (node.longName, node.shortName) {
+        case let (long?, short?): return "\(long) (\(short))"
+        case let (long?, nil): return long
+        default: return ""
+        }
+    }
+
+    private func level(_ node: MeshNodeSummary) -> String {
+        guard let power = node.directPowerDBFS else { return "" }
+        let snr = node.directSNRDB.map { String(format: ", SNR %.0f dB", $0) } ?? ""
+        return String(format: "%.0f dBFS", power) + snr
+    }
+}
+
+/// An imported Marauder scan.
+private struct WiFiTab: View {
+    let controller: StationController
+
+    var body: some View {
+        let decoders = controller.decoders
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                #if os(macOS)
+                Button("Import Flipper Marauder Scan…") {
+                    if let url = DecoderPanels.open(types: [.data, .plainText], title: "Import a Marauder pcap or log") {
+                        decoders.importFlipper(url: url)
+                    }
+                }
+                #endif
+                if let wifi = decoders.wifi {
+                    Text("\(wifi.fileName): \(wifi.survey.accessPoints.count) access points").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear") { decoders.clearWiFi() }
+                }
+            }
+            if let wifi = decoders.wifi {
+                Table(sorted(wifi.survey.accessPoints)) {
+                    TableColumn("Network") { (ap: IdentifiedAccessPoint) in Text(ap.value.ssid ?? "hidden") }
+                    TableColumn("BSSID") { (ap: IdentifiedAccessPoint) in Text(ap.value.bssid?.description ?? "").monospaced() }
+                        .width(min: 130, ideal: 140)
+                    TableColumn("Channel") { (ap: IdentifiedAccessPoint) in Text(ap.value.channel.map(String.init) ?? "") }
+                        .width(min: 50, ideal: 60)
+                    TableColumn("Security") { (ap: IdentifiedAccessPoint) in Text(ap.value.security.rawValue.uppercased()) }
+                        .width(min: 60, ideal: 80)
+                    TableColumn("Strongest") { (ap: IdentifiedAccessPoint) in
+                        Text(ap.value.strongestRSSIDBm.map { "\($0) dBm" } ?? "").monospacedDigit()
+                    }
+                    .width(min: 70, ideal: 80)
+                }
+                Text(clientsNote(wifi)).font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Import a pcap or log saved by the Flipper Zero's ESP32 Marauder app (scanap, sniffbeacon or sniffpmkid). Access points are listed with their channel, security and signal level.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+        }
+    }
+
+    private func sorted(_ list: [WiFiAccessPoint]) -> [IdentifiedAccessPoint] {
+        let ordered = list.sorted { ($0.strongestRSSIDBm ?? Int.min) > ($1.strongestRSSIDBm ?? Int.min) }
+        return ordered.enumerated().map { IdentifiedAccessPoint(id: $0.offset, value: $0.element) }
+    }
+
+    private func clientsNote(_ wifi: WiFiImport) -> String {
+        var text = "\(wifi.survey.clients.count) probing devices were seen; their addresses are not listed, because they identify people's phones."
+        if wifi.truncated { text += " The file ends early." }
+        return text
+    }
+}
+
+struct IdentifiedAccessPoint: Identifiable {
+    let id: Int
+    let value: WiFiAccessPoint
+}
+
+enum DecoderFormat {
+    static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        return formatter
+    }()
+}
+#endif

@@ -80,7 +80,7 @@ let package = Package(
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio",
-                                           "SIGINTPropagation", "SIGINTScan"]),
+                                           "SIGINTPropagation", "SIGINTScan", "SIGINTDecode", "SIGINTMesh", "SIGINTFlipper"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -93,7 +93,7 @@ let package = Package(
         .target(name: "SIGINTLoRa", dependencies: ["SIGINTCore", "CDSPCore", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         // Meshtastic on top of LoRa: presets, packet headers, protobufs,
         // decryption for channels the user is a member of, and the node list.
-        .target(name: "SIGINTMesh", dependencies: ["SIGINTLoRa", "SIGINTCore"], swiftSettings: strictConcurrency),
+        .target(name: "SIGINTMesh", dependencies: ["SIGINTLoRa", "SIGINTCore", "SIGINTDecode"], swiftSettings: strictConcurrency),
         // Flipper Zero imports: ESP32 Marauder passive Wi-Fi scans (pcap and
         // serial logs).
         .target(name: "SIGINTFlipper", dependencies: ["SIGINTCore"], swiftSettings: strictConcurrency),
@@ -131,7 +131,7 @@ let package = Package(
         // it does not export; allowing that at link time lets the
         // controller tests run on Linux too.
         .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
-                                                   "SIGINTPropagation"],
+                                                   "SIGINTPropagation", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
@@ -142,7 +142,7 @@ let package = Package(
         .testTarget(name: "SIGINTProfilesTests", dependencies: ["SIGINTProfiles", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSynthesisTests", dependencies: ["SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTLoRaTests", dependencies: ["SIGINTLoRa", "SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
-        .testTarget(name: "SIGINTMeshTests", dependencies: ["SIGINTMesh", "SIGINTLoRa", "SIGINTSynthesis"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTMeshTests", dependencies: ["SIGINTMesh", "SIGINTLoRa", "SIGINTSynthesis", "SIGINTDecode", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTFlipperTests", dependencies: ["SIGINTFlipper"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTMeasureTests", dependencies: ["SIGINTMeasure"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTIdentifyTests",
