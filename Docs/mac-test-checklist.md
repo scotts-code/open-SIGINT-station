@@ -402,7 +402,7 @@ This replaces the FM band-stop template in B3 as the stopband check.
 
 ### PR 43: Decode menu and Decoders window
 
-Open the Decoders window from the Decode menu. (PR 43 gives it ⇧⌘D, which main already uses to toggle detection; one of them will get another key.)
+Open the Decoders window from the Decode menu (⇧⌘K).
 
 - [ ] **Live FT8 (Phase 4 gate):** Hi-Z, 14.074 MHz, 2 MS/s. The window should
   list "FT8 14.074 MHz", and decodes should appear at the end of each 15 s
