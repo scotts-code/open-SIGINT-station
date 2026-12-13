@@ -11,8 +11,9 @@ A **signal chain** (`SignalChain`) belongs to one receiver input. It runs
 from the antenna, through filters, preamps, attenuators, cables and
 splitters in order, to the receiver. The receiver's own switchable filters
 (such as the RSPduo's broadcast notches) are added at the end from the
-receiver settings, so a notch you switch on in the Source menu is part of
-the chain without editing it.
+receiver settings, so a notch you switch on in the sidebar's Receiver
+section (or the Calibration window's Receiver filters list) is part of the
+chain without editing it.
 
 Each part is a **component** (`ChainComponent`) copied from your component
 library. A stage can be bypassed without removing it, which is handy for a
@@ -65,6 +66,16 @@ The SDRplay API has one RF notch control for the 50-ohm ports that switches
 the MW and FM notches together, a DAB notch control, and an AM notch control
 for the Hi-Z port. They map to the driver options `sdrplay.rfNotch`,
 `sdrplay.dabNotch` and `sdrplay.amNotch`.
+
+In the app each one is a switch under the gain controls in the sidebar's
+Receiver section, shown only for the inputs it works on: the MW and FM
+broadcast notch and the DAB notch on the two 50-ohm ports, the MW notch on
+the Hi-Z port. The same switches are in Calibration > Chain > Receiver
+filters. A switch changes the filter while streaming (no restart), logs the
+change in the event log, and from then on the chain analysis, the level
+correction, the dashed stopband outlines on the spectrum and the recording
+metadata (`oss:signal_chain`) all include the filter. The tooltip lists the
+datasheet rejection.
 
 ## Frequency reference
 

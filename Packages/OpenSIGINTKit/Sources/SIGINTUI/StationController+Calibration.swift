@@ -6,6 +6,7 @@
 // the profile folder (Application Support), never in the repository.
 #if canImport(Observation)
 import Foundation
+import SIGINTCore
 import SIGINTProfiles
 
 extension StationController {
@@ -82,6 +83,35 @@ extension StationController {
     public func stopbands(in span: ClosedRange<Double>) -> [ShadedStopband] {
         guard shadeStopbands, let path = chainAnalysis, span.upperBound > span.lowerBound else { return [] }
         return path.stopbands(in: FrequencyRange(lowerHz: span.lowerBound, upperHz: span.upperBound))
+    }
+
+    // MARK: Receiver filters
+
+    /// The receiver's switchable filters (such as the RSPduo's broadcast
+    /// notches) that work on a channel's selected input. Filters for other
+    /// inputs are left out: the receiver cannot switch them in there.
+    public func switchableFilters(forChannel channel: Int) -> [ReceiverFilter] {
+        guard receiver != nil, let profile = activeProfile, let settings = settings(forChannel: channel) else { return [] }
+        return (profile.switchableFilters ?? []).filter { $0.applies(toInput: settings.inputName) }
+    }
+
+    public func isFilterOn(_ filter: ReceiverFilter, channel: Int) -> Bool {
+        settings(forChannel: channel).map(filter.isOn(in:)) ?? false
+    }
+
+    /// Switches a receiver filter in or out. The driver changes it while
+    /// streaming, and the chain, the stopband shading, level corrections and
+    /// recording metadata follow because they read the same driver option.
+    public func setFilter(_ filter: ReceiverFilter, on: Bool, channel: Int) {
+        guard isFilterOn(filter, channel: channel) != on else { return }
+        updateSettings(forChannel: channel) { settings in
+            var options = settings.driverOptions ?? [:]
+            options[filter.driverOption] = on ? 1 : 0
+            settings.driverOptions = options
+        }
+        let tuner = channelSettings.count > 1 ? " (tuner \(channel + 1))" : ""
+        log("\(filter.name)\(tuner): \(on ? "on" : "off")")
+        refreshCalibration()
     }
 
     // MARK: Components
@@ -245,6 +275,31 @@ extension StationController {
         var n = 2
         while taken.contains("\(stem)-\(n)") { n += 1 }
         return "\(stem)-\(n)"
+    }
+}
+
+extension ReceiverFilter {
+    /// Tooltip for the filter's switch: what it rejects (the deepest
+    /// datasheet figure per region) and what turning it on costs.
+    public var switchHelp: String {
+        var deepest: [String: Stopband] = [:]
+        var order: [String] = []
+        for band in stopbands {
+            let label = band.label ?? name
+            if deepest[label] == nil { order.append(label) }
+            if band.rejectionDB > (deepest[label]?.rejectionDB ?? -1) { deepest[label] = band }
+        }
+        let parts: [String] = order.compactMap { label in
+            // Skirts of a few dB (the FM notch on 2 m) are not what it is for.
+            guard let band = deepest[label], band.rejectionDB >= 10 else { return nil }
+            let low = FrequencyFormatting.string(hertz: band.range.lowerHz)
+            let high = FrequencyFormatting.string(hertz: band.range.upperHz)
+            return "\(label) more than \(Int(band.rejectionDB.rounded())) dB from \(low) to \(high)"
+        }
+        var text = "Built-in notch filter. Rejects " + parts.joined(separator: "; ") + " (datasheet minimums)."
+        text += " Turn it on when strong broadcast stations overload the receiver; signals in the stopband are lost."
+        text += " When on, the stopband is shaded on the spectrum and counted in the signal chain."
+        return text
     }
 }
 #endif
