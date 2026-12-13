@@ -5,7 +5,8 @@ import Foundation
 
 // Library profiles for general-purpose SDRs and for spectrum analyzers that
 // deliver power sweeps. Each lists its sources; anything not published is in
-// `uncertainValues`. No drivers yet: see Docs/sdr-and-analyzer-profiles.md.
+// `uncertainValues`. The HackRF One has a receive-only driver (SIGINTHackRF);
+// the tinySA has none yet. See Docs/sdr-and-analyzer-profiles.md.
 //
 // The app is receive-only. The HackRF One can transmit; its profile and any
 // future driver use the receive path only.
@@ -60,6 +61,7 @@ extension ReceiverProfile {
             IQInterface(kind: .usbBulk, name: "USB 2.0 High Speed (Micro-B), libhackrf",
                         sampleFormat: "8-bit signed, I then Q interleaved",
                         control: "libhackrf vendor requests on the same USB link",
+                        driverStatus: .available,
                         driverNotes: "libhackrf (BSD-3-Clause, so no linking exception needed; packaged by Homebrew) gives receive streaming, tuning, gains, the baseband filter and clock status (hackrf_clock -i). The driver must never start transmit or set transmit gain. Firmware sweep mode (hackrf_sweep) can feed the power-sweep source too."),
         ],
         sources: [

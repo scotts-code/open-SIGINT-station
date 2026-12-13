@@ -22,7 +22,7 @@ let package = Package(
             targets: [
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
-                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTDisplay", "SIGINTAudio",
+                "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTDisplay", "SIGINTAudio",
                 "SIGINTPropagation", "SIGINTScan",
             ]
         ),
@@ -64,6 +64,18 @@ let package = Package(
         ),
         .target(name: "SIGINTSDRplay", dependencies: ["CSDRplayShim", "SIGINTSources", "SIGINTProfiles", "SIGINTCore"],
                 swiftSettings: strictConcurrency),
+        // HackRF One, receive only. The C shim loads libhackrf (BSD-3-Clause)
+        // at run time and declares the few receive calls it uses itself, so
+        // no libhackrf header or library is needed to build or test. Its
+        // function table has no transmit entry.
+        .target(
+            name: "CHackRFShim",
+            linkerSettings: [
+                .linkedLibrary("dl", .when(platforms: [.linux])),
+            ]
+        ),
+        .target(name: "SIGINTHackRF", dependencies: ["CHackRFShim", "SIGINTSources", "SIGINTProfiles", "SIGINTCore"],
+                swiftSettings: strictConcurrency),
         // Signal processing in Swift, built on the C++ core.
         .target(name: "SIGINTAnalysis", dependencies: ["SIGINTCore", "CDSPCore"]),
         // What the waterfall and spectrum show, independent of how they are
@@ -79,7 +91,7 @@ let package = Package(
         .target(name: "SIGINTScan", dependencies: ["SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
-                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTAudio",
+                                           "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
                                            "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
@@ -123,7 +135,7 @@ let package = Package(
         // Command-line front end: Tools/sigint-synth.
         .executableTarget(name: "sigint-synth", dependencies: ["SIGINTSynthesis"], swiftSettings: strictConcurrency),
         // Command-line receiver check: Tools/sigint-rx.
-        .executableTarget(name: "sigint-rx", dependencies: ["SIGINTSDRplay", "SIGINTSources", "SIGINTAnalysis", "SIGINTProfiles", "SIGINTCore"]),
+        .executableTarget(name: "sigint-rx", dependencies: ["SIGINTSDRplay", "SIGINTHackRF", "SIGINTSources", "SIGINTAnalysis", "SIGINTProfiles", "SIGINTCore"]),
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
         .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
@@ -136,6 +148,8 @@ let package = Package(
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDisplayTests", dependencies: ["SIGINTDisplay"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTHackRFTests", dependencies: ["SIGINTHackRF", "CHackRFShim", "SIGINTSources", "SIGINTProfiles", "SIGINTCore"],
+                    swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSDRplayTests", dependencies: ["SIGINTSDRplay", "CSDRplayShim", "SIGINTSources", "SIGINTProfiles"],
                     swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTAnalysisTests", dependencies: ["SIGINTAnalysis", "CDSPCore"]),
