@@ -40,11 +40,16 @@ public struct WaterfallView: View {
                 WaterfallOverlay(controller: controller)
                 HistoryOverlay(controller: controller, hover: hover)
             }
+            .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location): hover = location
                 case .ended: hover = nil
                 }
+                PointerCursor.update(controller.pointerSet, inside: hover != nil)
+            }
+            .onChange(of: controller.pointerSet) {
+                PointerCursor.update(controller.pointerSet, inside: hover != nil)
             }
             if controller.historySettings.traceSide == .right {
                 IntensityTraceStrip(controller: controller)
@@ -789,6 +794,60 @@ private struct MarkerChip: View {
         var text: String = FrequencyFormatting.string(hertz: marker.frequency, decimals: 3)
         if let level = marker.levelDB { text += String(format: " %.1f dB", Double(level)) }
         return text
+    }
+}
+
+// MARK: Pointer mode
+
+/// While ⇧, ⌥ or ⌘ is held: a colored outline around the display and a
+/// badge naming what the mouse does now.
+private struct PointerModeBadge: View {
+    let set: PointerSet
+
+    var body: some View {
+        if let badge = set.badge {
+            ZStack(alignment: .top) {
+                Rectangle()
+                    .strokeBorder(PointerModeBadge.tint(set).opacity(0.8), lineWidth: 2)
+                HStack(spacing: 6) {
+                    Text(badge.title).bold()
+                    Text(badge.hint)
+                }
+                .font(.caption)
+                .foregroundStyle(.black)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(PointerModeBadge.tint(set), in: Capsule())
+                .padding(.top, 6)
+            }
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
+    }
+
+    static func tint(_ set: PointerSet) -> Color {
+        switch set {
+        case .navigate: return .clear
+        case .analyze: return .yellow
+        case .measure: return .pink
+        case .view: return .cyan
+        }
+    }
+}
+
+/// The pointer's shape over the display: a crosshair while ⇧ (analysis) or
+/// ⌥ (measurement) is held, an open hand while ⌘ (view: drag pans).
+@MainActor
+private enum PointerCursor {
+    static func update(_ set: PointerSet, inside: Bool) {
+        #if os(macOS)
+        guard inside else { return }
+        switch set {
+        case .navigate: NSCursor.arrow.set()
+        case .analyze, .measure: NSCursor.crosshair.set()
+        case .view: NSCursor.openHand.set()
+        }
+        #endif
     }
 }
 

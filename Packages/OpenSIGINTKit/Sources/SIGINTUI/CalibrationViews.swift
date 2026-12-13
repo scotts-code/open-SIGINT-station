@@ -9,22 +9,9 @@ import UniformTypeIdentifiers
 
 // MARK: Menu and window
 
-/// The Calibration menu in the menu bar: the signal chain, the component
-/// library, the frequency reference and level calibrations, each a tab of
-/// one Calibration window.
-public struct CalibrationCommands: Commands {
-    let controller: StationController
-
-    public init(controller: StationController) { self.controller = controller }
-
-    public var body: some Commands {
-        CommandMenu("Calibration") {
-            CalibrationMenuItems(controller: controller)
-        }
-    }
-}
-
-/// The Calibration menu's items, also usable in another menu.
+/// The Calibration menu's items (the menu itself is in `StationCommands`):
+/// the signal chain, the component library, the frequency reference and
+/// level calibrations, each a tab of one Calibration window.
 public struct CalibrationMenuItems: View {
     @Bindable var controller: StationController
     @Environment(\.openWindow) private var openWindow
