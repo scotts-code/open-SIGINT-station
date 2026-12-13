@@ -148,28 +148,6 @@ residential 72.5/27.7, rural 67.2/27.7, quiet rural 53.6/28.6, galactic
 It is a sanity check, not a calibration: P.372 gives medians, and real sites
 vary by several dB.
 
-## Receivers and transceivers library
-
-`ReceiverLibrary` holds starting profiles to copy and refine. Besides the
-RSPduo it lists amateur transceivers by how they deliver I/Q:
-
-| Radio | I/Q path | Notes |
-|-------|----------|-------|
-| Icom IC-7610 | USB, 1.92 MS/s, 16-bit, 1.66 MHz usable, MAIN or SUB | Icom I/Q reference manual |
-| Icom IC-R8600 | USB, 0.24 to 5.12 MS/s, 16 or 24 bits | A receiver, listed with the Icom family |
-| Yaesu FTDX101D/MP | 9 MHz wideband first IF on a rear jack, for an external SDR | No I/Q output |
-| Kenwood TS-890S | None documented; RX OUT/RX IN to share the antenna with an SDR | Listed so the station knows not to look for I/Q |
-| Elecraft KX3 | Analog RX I/Q to a sound card, span = card rate (48/96/192 kHz) | Gain droops toward the span edges |
-| Elecraft K3/K3S | First IF out through the KXV3 option, for an SDR | No I/Q output |
-| Elecraft K4 | Raw I/Q over Ethernet, listed as pending by Elecraft | Two streams possible on K4D/K4HD |
-| FlexRadio FLEX-6000 | DAX IQ over Ethernet, 24 to 192 kHz | 0.5 ppm TCXO, 10 MHz input, GPSDO option |
-| FlexRadio FLEX-8000 | DAX IQ over Ethernet, 24 to 192 kHz, up to four streams | |
-
-Figures that were not confirmed against the maker's specification page are
-marked "Check" in each profile's notes. None of these radios has a driver in
-the app yet; the entries describe their limits for the accuracy model and
-the future drivers.
-
 ## What goes into recordings
 
 Recordings carry, in the SigMF `global` object (extension namespace `oss`):

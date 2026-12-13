@@ -65,9 +65,6 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
     /// The clock the receiver runs from. When set it replaces
     /// `referenceAccuracyPPM` and `calibration`'s frequency offset.
     public var frequencyReference: FrequencyReference?
-    /// How the receiver delivers I/Q to a computer, for transceivers and
-    /// receivers that are not SDRs first (see `ReceiverLibrary`).
-    public var iqInterface: IQInterface?
     public var notes: String?
 
     public init(
@@ -78,7 +75,7 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         timestampSource: TimestampSource = .hostClock, timestampJitterSeconds: Double = 0.005,
         gainControl: GainControl, coherentChannels: Int = 1, noiseFigureDB: [FrequencyPoint] = [],
         spurs: [Spur] = [], calibration: ReceiverCalibration? = nil, switchableFilters: [ReceiverFilter]? = nil,
-        frequencyReference: FrequencyReference? = nil, iqInterface: IQInterface? = nil, notes: String? = nil
+        frequencyReference: FrequencyReference? = nil, notes: String? = nil
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.id = id
@@ -105,7 +102,6 @@ public struct ReceiverProfile: Codable, Sendable, Equatable, Identifiable {
         self.calibration = calibration
         self.switchableFilters = switchableFilters
         self.frequencyReference = frequencyReference
-        self.iqInterface = iqInterface
         self.notes = notes
     }
 

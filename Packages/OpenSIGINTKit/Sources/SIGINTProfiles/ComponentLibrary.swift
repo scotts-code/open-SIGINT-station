@@ -194,7 +194,7 @@ extension ProfileStore {
         let reference = profile.effectiveFrequencyReference
         guard reference.source == .shared, let other = reference.sharedWithReceiverID, other != profile.id else { return reference }
         if let owner = try? receiver(id: other), let theirs = owner.frequencyReference, theirs.source != .shared { return theirs }
-        if let builtIn = ReceiverLibrary.profile(id: other), let theirs = builtIn.frequencyReference { return theirs }
+        if other == ReceiverProfile.rspduo.id, let theirs = ReceiverProfile.rspduo.frequencyReference { return theirs }
         return .internalOscillator(ppm: profile.referenceAccuracyPPM, label: "Internal oscillator (shared reference not found)")
     }
 

@@ -238,7 +238,6 @@ final class FrequencyReferenceTests: XCTestCase {
         if case .object(var object) = json {
             object["switchableFilters"] = nil
             object["frequencyReference"] = nil
-            object["iqInterface"] = nil
             json = .object(object)
         }
         let decoded = try json.decode(as: ReceiverProfile.self)
@@ -352,21 +351,7 @@ final class LevelCalibrationTests: XCTestCase {
     }
 }
 
-final class LibraryAndMetadataTests: XCTestCase {
-    func testLibraryProfilesAreValid() {
-        let ids = ReceiverLibrary.all.map(\.id)
-        XCTAssertEqual(Set(ids).count, ids.count)
-        for profile in ReceiverLibrary.all {
-            XCTAssertTrue(ProfileStore.isValidID(profile.id), profile.id)
-            XCTAssertNil(profile.serialNumber)
-            XCTAssertNotNil(profile.frequencyReference ?? profile.iqInterface.map { _ in FrequencyReference.rspduoInternal }, profile.id)
-        }
-        XCTAssertEqual(ReceiverLibrary.icomIC7610.iqInterface?.sampleRates, [1.92e6])
-        XCTAssertEqual(ReceiverLibrary.elecraftK4.iqInterface?.status, .pending)
-        XCTAssertEqual(ReceiverLibrary.kenwoodTS890S.iqInterface?.kind, IQInterface.Kind.none)
-        XCTAssertEqual(ReceiverLibrary.flex6000.iqInterface?.sampleRates?.max(), 192e3)
-    }
-
+final class CalibrationMetadataTests: XCTestCase {
     func testChainReferenceAndCalibrationInSigMF() throws {
         var preamp = ComponentLibrary.hfPreamp
         preamp.serialNumber = "SN-PRIVATE"
