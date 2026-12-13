@@ -12,8 +12,8 @@ overnight run. Each step says where to click, what you should see, and what
 to report. Tick the boxes as you go and send back the **Report** lines (a
 copy of this file with notes is fine).
 
-Covers main up to PR 33 (commit `5328a9b`). Open PRs that will need their own
-checks once merged are listed at the end.
+Covers main up to PR 33 (commit `5328a9b`). Steps for open PRs 41 and 43 are
+at the end, ready for when they merge.
 
 **Before you start**
 
@@ -200,9 +200,8 @@ relaunch; the dropped-samples count after 30 minutes; the event log.
 - [ ] Expect an outline over the spectrum across 88 to 108 MHz. The waterfall
   colors should not change. Bypass the stage and the outline should go.
 
-The app has no switch for the RSPduo's own notches yet (the driver supports
-them, but no control was added to the Receiver settings), so the planned
-check with the RSPduo FM notch at 77 to 115 MHz has to wait for that.
+The RSPduo's own notches get switches in PR 41; that check is under
+"Waiting on open PRs" below.
 
 **Report:** a screenshot of the outline.
 
@@ -331,9 +330,9 @@ doesn't exist yet, so these are tracked by hand.
 
 ### C9. Captures for the decoders (Phase 4 gate, part 1)
 
-The FT8 and WSPR decoders, identification and the Meshtastic decoder are in
-the package but aren't in the app yet. A few real recordings now will let
-them be checked against the air as soon as they are. Keep these recordings
+The FT8, WSPR and Meshtastic decoders aren't in the app on main yet. Once
+PR 43 merges, decode these recordings with Decode > Decode Recording (see
+"Waiting on open PRs" below); until then they are the test material. Keep these recordings
 off GitHub: real recordings can show where you are.
 
 - [ ] FT8: tune 14.074 MHz (USB dial), 2 MS/s is fine. Run WSJT-X on another
@@ -371,15 +370,66 @@ and whether any were plainly wrong, and whether the Mac slept anyway.
 
 | Item | Why |
 |------|-----|
-| FT8, WSPR and Meshtastic decode in the app | Decoders and identification are in the package only; C9 collects recordings for them |
-| Flipper Zero Wi-Fi import (Phase 3 gate) | Import is in the package only; no menu item yet |
+| FT8, WSPR and Meshtastic decode, Flipper import | Waiting on PR 43 (steps below) |
+| Identification in the app | In the package only |
 | HackRF One, tinySA Ultra+, LBE-1421 | Profiles only, no drivers. Before connecting the LBE-1421 to a HackRF, check on a scope that its output never goes below 0 V |
 | Ham radio I/Q profiles | Profiles only, no drivers |
 | v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and identification in the app |
 
 ## Waiting on open PRs
 
-These will get their own steps here once merged:
+These steps are ready to run once their PRs merge. They will move into the
+parts above at that point.
+
+### PR 41: RSPduo notch switches
+
+Sidebar > Receiver shows a toggle per filter under the gain controls, only
+for the inputs it works on. The same toggles are in Calibration > Signal
+Chain > Receiver filters.
+
+- [ ] Tuner 1 50 ohm, about 98 MHz. Expect "MW and FM broadcast notch" and
+  "DAB notch". Turn on the MW and FM notch: FM stations should drop 30 to
+  50 dB, a dashed stopband outline should appear on the spectrum (with Show
+  Filter Stopbands on, it should cover 77 to 115 MHz), and the event log
+  should say "MW and FM broadcast notch: on".
+- [ ] Switch to the Hi-Z input: only "MW notch (Hi-Z)" should be offered.
+- [ ] Record a few seconds of IQ with a notch on. The recording's
+  `.sigmf-meta` should list the filter under `oss:signal_chain`.
+
+This replaces the FM band-stop template in B3 as the stopband check.
+
+**Report:** how far FM stations dropped; a screenshot of the outline.
+
+### PR 43: Decode menu and Decoders window
+
+Open the Decoders window from the Decode menu. (PR 43 gives it ⇧⌘D, which main already uses to toggle detection; one of them will get another key.)
+
+- [ ] **Live FT8 (Phase 4 gate):** Hi-Z, 14.074 MHz, 2 MS/s. The window should
+  list "FT8 14.074 MHz", and decodes should appear at the end of each 15 s
+  slot with UTC times. Compare with WSJT-X if you can run it at the same time.
+- [ ] **Live WSPR (Phase 4 gate):** tune 14.0956 MHz. Decodes should appear
+  at the end of each even-minute slot.
+- [ ] **Live Meshtastic (Phase 3 gate):** tuner 2 at 906.5 MHz, 2 MS/s, with
+  your own node sending. With no channels added, packets show header only
+  ("on a channel you have not added"). After **Add Default LongFast
+  Channel**, node names and texts should show. At 2.048 MS/s the window
+  should note that the rate must be a whole multiple of 250 kHz.
+- [ ] **Decode Selection:** ⇧-drag a box over an FT8 signal and decode it.
+- [ ] **Decode Recording:** decode the C9 captures, and a synthetic file from
+  `Tools/sigint-synth --preset mesh --out ~/Desktop/synthetic_mesh`.
+- [ ] **Import Flipper Marauder Scan (Phase 3 gate):** pick a Marauder pcap or
+  serial log. The Wi-Fi tab should list access points; probing devices are
+  only counted.
+- [ ] **Privacy gate:** tune into a blocked band (for example 850 MHz on
+  tuner 1). Nothing should decode, and the window should give the reason.
+- [ ] **Export CSV** writes the decodes; **Clear** empties the list.
+
+**Report:** decodes per slot next to WSJT-X's for the same minutes; whether
+your own Meshtastic node appeared with its ID, preset and RSSI; how many
+access points the Flipper import listed; anything that decoded in a
+blocked band (it never should).
+
+### Others
 
 - **PR 29, Wi-Fi export for Wireshark:** File > Export Wi-Fi Capture for
   Wireshark from a Flipper Marauder capture; open the file in Wireshark.
