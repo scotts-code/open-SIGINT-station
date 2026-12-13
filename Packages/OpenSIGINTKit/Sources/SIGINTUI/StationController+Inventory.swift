@@ -48,14 +48,25 @@ public struct CarrierSaveRule: Codable, Sendable, Equatable, Identifiable {
 
     public init() {}
 
+    /// The rule's carriers in the criteria model the alert rules share.
+    public var criteria: CarrierCriteria {
+        get {
+            CarrierCriteria(lowerFrequencyHz: lowerFrequencyHz, upperFrequencyHz: upperFrequencyHz, modulations: modulations,
+                            statuses: statuses, maximumBandwidthHz: maximumBandwidthHz)
+        }
+        set {
+            lowerFrequencyHz = newValue.lowerFrequencyHz
+            upperFrequencyHz = newValue.upperFrequencyHz
+            modulations = newValue.modulations
+            statuses = newValue.statuses
+            maximumBandwidthHz = newValue.maximumBandwidthHz
+        }
+    }
+
     public func matches(_ carrier: TrackedCarrier, modulation: ModulationClass) -> Bool {
         guard enabled else { return false }
-        if !modulations.isEmpty && !modulations.contains(modulation) { return false }
-        if !statuses.isEmpty && !statuses.contains(carrier.status) { return false }
-        if let lowerFrequencyHz, carrier.centerFrequency < lowerFrequencyHz { return false }
-        if let upperFrequencyHz, carrier.centerFrequency > upperFrequencyHz { return false }
-        if let maximumBandwidthHz, carrier.bandwidth > maximumBandwidthHz { return false }
-        return true
+        return criteria.matches(frequency: carrier.centerFrequency, bandwidth: carrier.bandwidth, status: carrier.status,
+                                modulation: modulation, snrDB: Double(carrier.snrDB))
     }
 }
 
@@ -114,6 +125,7 @@ extension StationController {
                 carrierInfo[carrier.id] = info
                 records.append(record(.on, carrier, info: info, time: carrier.firstSeen))
                 measure(carrier)
+                monitorCarrier(carrier, measured: false)
             case .ended(let carrier):
                 let info = carrierInfo[carrier.id] ?? CarrierInfo()
                 records.append(record(.off, carrier, info: info, time: carrier.lastSeen))
@@ -203,6 +215,7 @@ extension StationController {
         info.confidence = match.confidence
         info.alternatives = match.alternatives.compactMap { id in users.first { $0.id == id }?.name }
         carrierInfo[carrier.id] = info
+        monitorCarrier(carrier, measured: true)
         if let rule = historySettings.carrierSaveRules.first(where: { $0.matches(carrier, modulation: estimate.modulation) }) {
             requestCarrierSave(carrier, iq: rule.saveIQ, image: rule.saveImage, label: rule.name)
         }
