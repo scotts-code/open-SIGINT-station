@@ -6,7 +6,9 @@ import Foundation
 import Observation
 import SIGINTCore
 import SIGINTDetect
+import SIGINTDecode
 import SIGINTDisplay
+import SIGINTFrames
 import SIGINTSources
 
 /// One inspector window: a zoomed look at a slice of the spectrum, either
@@ -43,7 +45,7 @@ public final class InspectorController: Identifiable {
     public private(set) var envelopeInterval: Double = 0
     public private(set) var measurements: [MeasurementRow] = []
     public private(set) var notes: [String] = []
-    public private(set) var isWorking = false
+    public internal(set) var isWorking = false
     public private(set) var lastSaved: URL?
     public private(set) var channelRate: Double = 0
     // Modulation spectrum.
@@ -61,6 +63,15 @@ public final class InspectorController: Identifiable {
     public private(set) var amplitude: AmplitudeStatistics?
     public private(set) var amplitudeRate: Double = 0
     public var compareSurveyID: UUID?
+    // Traces, symbol cursors and bits (see InspectorController+Bits).
+    public var tab: InspectorTab = .signal
+    public var bitsSettings = BitsSettings()
+    /// The line code picked in the Bits tab; turned into the first steps.
+    public var lineCode: LineCodeChoice = .none
+    public var lsbFirst = false
+    public internal(set) var frameAnalysis: FrameAnalysis?
+    public internal(set) var constellation: [ConstellationPoint] = []
+    public var cursors: SymbolCursors?
 
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored var liveEnd: Int?
@@ -167,10 +178,22 @@ public final class InspectorController: Identifiable {
         }
         extract = extracted
         channelRate = extracted.sampleRate
+        frameAnalysis = nil
+        constellation = []
+        cursors = nil
         notes = extracted.notes
         measurements = []
         modulation = nil
         await computePictures()
+    }
+
+    /// Uses an already extracted region (tests).
+    func use(_ extracted: ExtractedRegion) {
+        extract = extracted
+        channelRate = extracted.sampleRate
+        frameAnalysis = nil
+        constellation = []
+        cursors = nil
     }
 
     private func computePictures() async {

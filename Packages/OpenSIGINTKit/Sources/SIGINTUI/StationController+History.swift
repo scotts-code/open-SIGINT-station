@@ -43,6 +43,9 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     public var showHistoryTicks = true
     /// Draw an open recording's SigMF annotations as boxes on the waterfall.
     public var showRecordingAnnotations = true
+    /// Allow decoded bits to be written to disk (CSV, pcap). Off by default;
+    /// the app shows `BitsSaving.warning` before turning it on.
+    public var saveDecodedBits = false
     /// Order of the Events list in the sidebar.
     public var eventSort: EventSort = .newest
     /// Carrier inventory: on, how carriers are found and remembered, and
@@ -78,7 +81,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case depth, iqSeconds, autoSave, autoSaveBefore, autoSaveAfter, autoSaveKinds, shownKinds, traceSide, traceMetric
         case occupancyThresholdDB, backgroundZones, useBackgroundZones, traceSmoothing, tintOverlays, showEventMarks
-        case showHistoryTicks, showRecordingAnnotations, detectionEnabled, detectImpulses, detectCarriers, impulseThresholdDB, carrierThresholdDB
+        case showHistoryTicks, showRecordingAnnotations, saveDecodedBits, detectionEnabled, detectImpulses, detectCarriers, impulseThresholdDB, carrierThresholdDB
         case carrierSeconds, carrierMinimumBandwidthHz, eventSort
         case inventoryEnabled, carrierSettings, carrierSaveRules, carrierStorageLimitMB, eventListMode
     }
@@ -105,6 +108,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         showEventMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showEventMarks)) ?? d.showEventMarks
         showHistoryTicks = (try? c.decodeIfPresent(Bool.self, forKey: .showHistoryTicks)) ?? d.showHistoryTicks
         showRecordingAnnotations = (try? c.decodeIfPresent(Bool.self, forKey: .showRecordingAnnotations)) ?? d.showRecordingAnnotations
+        saveDecodedBits = (try? c.decodeIfPresent(Bool.self, forKey: .saveDecodedBits)) ?? d.saveDecodedBits
         eventSort = (try? c.decodeIfPresent(EventSort.self, forKey: .eventSort)) ?? d.eventSort
         inventoryEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .inventoryEnabled)) ?? d.inventoryEnabled
         carrierSettings = (try? c.decodeIfPresent(CarrierSettings.self, forKey: .carrierSettings)) ?? d.carrierSettings
@@ -664,11 +668,15 @@ extension StationController {
 
     /// Opens an inspector on a region (from the buffer) and returns its id.
     @discardableResult
-    public func openInspector(for region: WaterfallRegion) -> Int {
+    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal) -> Int {
         let inspector = InspectorController(id: nextInspectorID, station: self, region: region)
+        inspector.tab = tab
         nextInspectorID += 1
         inspectors.append(inspector)
-        Task { await inspector.loadRegion() }
+        Task {
+            await inspector.loadRegion()
+            if tab == .bits || tab == .traces { await inspector.analyzeFrames() }
+        }
         return inspector.id
     }
 
