@@ -100,12 +100,6 @@ private struct InspectorContent: View {
     let station: StationController
     @Bindable var inspector: InspectorController
     @State private var referenceText = ""
-    @State private var tab = Tab.signal
-
-    private enum Tab: String, CaseIterable, Identifiable {
-        case signal = "Signal", background = "Background"
-        var id: String { rawValue }
-    }
 
     private static let fftSizes = [256, 512, 1_024, 2_048, 4_096, 8_192, 16_384]
 
@@ -116,16 +110,17 @@ private struct InspectorContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
-                    Picker("View", selection: $tab) {
-                        ForEach(Tab.allCases) { tab in Text(tab.rawValue).tag(tab) }
+                    Picker("View", selection: $inspector.tab) {
+                        ForEach(InspectorTab.allCases) { tab in Text(tab.rawValue).tag(tab) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 260)
-                    if tab == .background {
-                        BackgroundPanel(station: station, inspector: inspector)
-                    } else {
-                        signalContent
+                    .frame(width: 420)
+                    switch inspector.tab {
+                    case .signal: signalContent
+                    case .traces: TracesPanel(inspector: inspector)
+                    case .bits: BitsPanel(station: station, inspector: inspector)
+                    case .background: BackgroundPanel(station: station, inspector: inspector)
                     }
                     if !inspector.notes.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {

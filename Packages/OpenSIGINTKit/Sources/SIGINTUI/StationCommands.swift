@@ -194,6 +194,12 @@ public struct StationCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: .command)
             .disabled(controller.selection == nil)
+            Button("Open Selection as Bits") {
+                if let region = controller.selection {
+                    openWindow(id: InspectorScene.windowID, value: controller.openBits(for: region))
+                }
+            }
+            .disabled(controller.selection == nil)
             Button("Inspect Live Signal") {
                 openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
             }

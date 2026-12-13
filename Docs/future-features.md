@@ -67,7 +67,7 @@ planned, not yet scheduled.
 |---------|--------|-------|
 | HackRF One, tinySA Ultra+ and LBE-1421 profiles | In progress | 8 bits, 2 to 20 MS/s, the crystal's ppm as a cautious bound until measured, a 10 MHz external reference from the LBE-1421. The tinySA gets a spectrum-only profile. |
 | Input-limit warning | Partly built | The HackRF controls always show the -5 dBm limit (orange with the RF amp on). Still planned: warn when measured levels near it, and tell the user to add an attenuator or limiter near strong radars. |
-| Clipping detector | Built | Per-emitter clipping flags are part of radar step 1 ([radar analysis](radar-analysis.md#clipping)) and work on any receiver's raw samples; the HackRF driver also reports Overload when more than 0.1% of samples sit at full scale. |
+| Clipping detector | Built | The HackRF driver reports Overload when more than 0.1% of samples sit at full scale. Radar step 1 marks each clipped pulse ([radar analysis](radar-analysis.md#clipping)), on any receiver's raw samples. |
 | ADC model in the renderer | Done, except clock error | `SynthScene.receiver`: ADC bits with clipping at full scale, analog passband, DC offset; `ReceiverModel.hackRFOne`. A clock error in ppm is still to do. See [radar test scenes](radar-test-scenes.md). |
 | `sband` and `cband` scenes | Done | `sband`, `sband-clipped`, `cband` and `altimeter` presets at 20 MS/s from published parameters, with volume scans (elevation cuts), a sweep wider than the band and scoring tests. See [radar test scenes](radar-test-scenes.md) for sources and the gaps they found. |
 | Allocations from 2.7 to 5.925 GHz | Planned | `allocations-us.json` stops at 1.7 GHz today. |

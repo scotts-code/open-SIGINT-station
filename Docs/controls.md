@@ -41,6 +41,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Audio |
 | ⌥⌘B | Zoom to the analysis band | Analysis |
 | ⌘I | Inspect the selection | Analysis |
+| (none) | Open the selection as bits ([bits workspace](bits-workspace.md)) | Analysis |
 | ⇧⌘I | Inspect the live signal | Analysis |
 | ⌥⌘L | Show the event log | Analysis |
 | ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
