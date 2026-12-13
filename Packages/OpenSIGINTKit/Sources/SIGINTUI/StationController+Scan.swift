@@ -415,9 +415,13 @@ extension StationController {
         if s != scanStatus { scanStatus = s }
     }
 
-    /// dBFS to dBm offset at a frequency, when the receiver is calibrated and the gain fixed.
+    /// dBFS to dBm offset at a frequency, when a level calibration applies
+    /// and the gain is fixed: referred to the antenna terminals through the
+    /// signal chain when there is a Calibration-menu level calibration,
+    /// otherwise the receiver profile's amplitude calibration.
     func scanCalibrationOffset(at frequency: Double) -> Double? {
         guard let profile = receiver?.profile else { return nil }
+        if let offset = antennaLevelOffset(atHz: frequency) { return offset }
         return BackgroundSurvey.calibrationOffset(receiver: profile, settings: displayedSettings, at: frequency)
     }
 
