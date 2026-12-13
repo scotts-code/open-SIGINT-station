@@ -50,7 +50,7 @@ phase have to be known.
 
 ## Receiver drivers
 
-The [amateur radio profiles](ham-radio-profiles.md) describe these radios
+The [amateur radio profiles](ham-radio-profiles.md) and the [SDR and analyzer profiles](sdr-and-analyzer-profiles.md) describe these radios
 already. None of them has a driver yet.
 
 | Feature | Status | Notes |
@@ -60,6 +60,9 @@ already. None of them has a driver yet.
 | Sound card I/Q source | Not built | Core Audio stereo capture with I/Q balance correction, plus serial CAT for the center frequency. Covers the Elecraft KX3 RX I/Q jack (with its roll-off correction) and K3/K3S IF output boards such as the LP-PAN. |
 | FlexRadio DAX IQ | Not built | SmartSDR discovery, the TCP command API (port 4992), a VITA-49 parser for UDP port 4991, and DAX IQ channels tied to a panadapter. One driver covers the FLEX-6000, FLEX-8000 and Aurora radios. |
 | Elecraft K4 Ethernet I/Q | Waiting for documentation | Elecraft's programmer's reference still marks raw I/Q as pending. The protocol is available on request. |
+| HackRF One receive driver | Not built | libhackrf (BSD-3-Clause) for receive streaming, tuning, gains, the baseband filter and CLKIN status. Receive only: never start transmit. See [HackRF, tinySA and LBE-1421](sdr-and-analyzer-profiles.md). |
+| Power-sweep source (tinySA, hackrf_sweep) | Not built | A source type that delivers sweeps instead of I/Q, shown as a spectrum and waterfall with `SweepAccuracy` limits. tinySA: USB serial `scanraw`. HackRF: firmware sweep mode. |
+| tinySA zero-span pulse timing | Not built | Power against time at one frequency (50 µs bursts at 850 kHz RBW) for coarse pulse width and PRI on strong radars. |
 | Radio front end plus SDR on its IF or RX OUT | Not built | A profile that combines a transceiver's reference error with the SDR that digitizes its IF output or RX OUT tap (K3/K3S, FTDX5000, Kenwood RX OUT). Until then, use the SDR's own profile. |
 
 ## Station tools

@@ -16,10 +16,13 @@ import Foundation
 
 extension ReceiverProfile {
     /// Every built-in profile: the RSPduo reference receiver first, then the
-    /// amateur radio library.
+    /// other SDRs, the amateur radio library and the spectrum analyzers
+    /// (sweeps only: check `providesIQ`).
     public static var builtInLibrary: [ReceiverProfile] {
         var all: [ReceiverProfile] = [.rspduo]
+        all += sdrLibrary
         all += hamRadioLibrary
+        all += spectrumAnalyzerLibrary
         return all
     }
 

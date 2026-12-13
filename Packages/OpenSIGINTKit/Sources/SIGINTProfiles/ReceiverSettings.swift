@@ -74,6 +74,9 @@ public enum SettingsIssue: Equatable, Sendable, CustomStringConvertible {
     case frequencyOutsideReceiver(frequencyHz: Double)
     case agcInMeasurementMode
     case invalidFFTSize(Int)
+    /// The source gives power sweeps only (a spectrum analyzer), so I/Q
+    /// settings and I/Q measurements do not apply.
+    case noIQStream
 
     /// Errors stop a capture; warnings (AGC on) are shown and allowed.
     public var isError: Bool {
@@ -91,6 +94,7 @@ public enum SettingsIssue: Equatable, Sendable, CustomStringConvertible {
         case .frequencyOutsideReceiver(let f): return String(format: "%.0f Hz is outside the receiver's tuning range.", f)
         case .agcInMeasurementMode: return "AGC is on: amplitudes and scan measurements are unreliable. Fix the gain for measurement (A-05)."
         case .invalidFFTSize(let size): return "FFT size \(size) must be a power of two of at least 16."
+        case .noIQStream: return "This source gives power sweeps only, not I/Q samples. Use its sweep settings instead."
         }
     }
 }
@@ -99,6 +103,7 @@ extension ReceiverProfile {
     /// Checks settings against this profile.
     public func issues(with settings: ReceiverSettings) -> [SettingsIssue] {
         var issues: [SettingsIssue] = []
+        guard providesIQ else { return [.noIQStream] }
         if let modeName = settings.modeName, mode(named: modeName) == nil {
             issues.append(.unknownMode(modeName))
         } else if let mode = mode(named: settings.modeName), !mode.sampleRates.supports(settings.sampleRate) {
