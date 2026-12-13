@@ -13,6 +13,7 @@ import SIGINTDetect
 import SIGINTDisplay
 import SIGINTMeasure
 import SIGINTProfiles
+import SIGINTScan
 import SIGINTSDRplay
 import SIGINTSources
 
@@ -334,6 +335,19 @@ public final class StationController {
     @ObservationIgnored var traceTask: Task<Void, Never>?
     @ObservationIgnored var nextInspectorID = 1
 
+    // MARK: Automatic scanning
+
+    /// What the scan is doing (idle when none is running).
+    public internal(set) var scanStatus = ScanStatus()
+    /// The running (or last) scan's stitched results, for the scan window.
+    public internal(set) var scanDisplay: ScanDisplay?
+    @ObservationIgnored var scanScheduler: ScanScheduler?
+    @ObservationIgnored var scanSurvey: ScanSurvey?
+    @ObservationIgnored var scannerIsTuning = false
+    @ObservationIgnored var scanRecordTag: CarrierScanContext?
+    @ObservationIgnored var scanReturnFrequency: Double?
+    @ObservationIgnored var scanLineTick = 0
+
     // MARK: Audio
 
     public var audio = AudioSettings() {
@@ -381,6 +395,8 @@ public final class StationController {
     /// (Application Support, never the repository).
     @ObservationIgnored public let modulationReferences: ModulationReferenceStore
     @ObservationIgnored public let backgroundSurveys: BackgroundSurveyStore
+    /// The scan plan and saved scan results.
+    @ObservationIgnored public let scans: ScanStore
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -422,6 +438,7 @@ public final class StationController {
                                                                                                           isDirectory: true))
         backgroundSurveys = BackgroundSurveyStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
+        scans = ScanStore(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
@@ -525,6 +542,9 @@ public final class StationController {
     /// effect at once; the display and any recording follow.
     public func applyReceiverSettings() {
         guard let receiver else { return }
+        if scanStatus.isRunning && !scannerIsTuning {
+            stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
+        }
         do {
             try receiver.apply(channelSettings)
             errorMessage = nil
@@ -632,6 +652,7 @@ public final class StationController {
     /// Stops the source and releases the receiver.
     public func close() {
         if let name = sourceName { log("Stopped \(name)") }
+        if scanStatus.isRunning { stopScan(reason: "Stopped: the source closed.", returnToStart: false) }
         if isRecording { stopRecording() }
         stopProcessing()
         endCarriers()
@@ -1318,6 +1339,7 @@ public final class StationController {
         }
         history.append(row)
         appendHistoryLine(row)
+        scanReceive(row)
         spectrum = row.powerDB
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
         if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {

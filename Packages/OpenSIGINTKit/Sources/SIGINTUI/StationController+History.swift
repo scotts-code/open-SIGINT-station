@@ -242,6 +242,9 @@ extension StationController {
         if let profile = receiver?.profile, row.sampleRate > 0 {
             eventDetector.usableFraction = min(profile.usableBandwidth(sampleRate: row.sampleRate) / row.sampleRate, 0.98)
         }
+        // While a scan waits for the tuner to settle, the lines are not
+        // worth detecting in.
+        if scanIsSettling { return }
         updateCarriers(row.powerDB, time: time, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate)
         guard historySettings.detectionEnabled else { return }
         let changes = eventDetector.process(row.powerDB, line: number, time: time, sampleIndex: row.sampleIndex,
