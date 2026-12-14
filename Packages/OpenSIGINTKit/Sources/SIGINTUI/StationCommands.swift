@@ -128,20 +128,7 @@ public struct StationCommands: Commands {
             }
             Divider()
             Menu("Band") {
-                ForEach(BandPlan.groups, id: \.self) { group in
-                    Section(group) {
-                        ForEach(BandPlan.presets.filter { $0.group == group }) { band in
-                            Button(band.name) { controller.tune(toBand: band) }
-                        }
-                    }
-                }
-                if !controller.userBands.isEmpty {
-                    Section("Mine") {
-                        ForEach(controller.userBands) { band in
-                            Button(band.name) { controller.tune(toBand: band) }
-                        }
-                    }
-                }
+                BandMenuItems(controller: controller) { controller.tune(toBand: $0) }
             }
             .disabled(controller.receiver == nil)
             Button("Step Down One Bandwidth") { controller.stepBand(-1) }

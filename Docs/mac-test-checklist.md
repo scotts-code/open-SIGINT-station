@@ -359,8 +359,18 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 ### C3. Band navigation, timers and the event log (PR 13)
 
-- [ ] Receiver > Band: pick a few amateur and broadcast bands. Save one of
-  your own with Save Current as Band….
+- [ ] Receiver > Band (and the Band menu in the sidebar's Receiver section):
+  bands sit in submenus by service (Broadcast, Shortwave broadcast, Amateur
+  HF, Amateur VHF/UHF, Aviation & marine, Personal radio, ISM & data, Time
+  signals), and each shows its centre frequency, for example
+  "SW 31 m (9.65 MHz)". Pick a few amateur and broadcast bands, then check
+  your last five picks appear under Recent at the top, newest first, and are
+  still there after quitting and reopening. Save one of your own with Save
+  Current as Band….
+- [ ] With an HF-only receiver profile (one of the ham radios), VHF/UHF
+  bands are greyed out and can't be picked; a whole submenu greys out when
+  none of its bands can be tuned. With the RSPduo (1 kHz to 2 GHz) every
+  band is enabled.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
   sideways.
 - [ ] Check the Stream and Since change timers reset when they should.
