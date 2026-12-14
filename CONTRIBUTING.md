@@ -37,7 +37,9 @@ In every text file, source code included, it blocks:
   (`usbmodem<digits>`), and Wi-Fi network names written as literals
   (`ssid: "<name>"`)
 - any term in your private blocklist; a MAC address in the list is matched in
-  every notation
+  every notation. The project's own public GitHub account name, its noreply
+  email and repository links are not matched, because they are public anyway;
+  the same word anywhere else (a home folder, a hostname) still is
 
 In data and documentation files (JSON, SigMF metadata, YAML, Markdown and so
 on) it also blocks:

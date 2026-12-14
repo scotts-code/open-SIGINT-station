@@ -29,6 +29,9 @@ PORT = "/dev/cu.usbmodem" + "14101"
 V6 = ":".join(["2600", "4040", "2db0", "cc00"]) + "::1"
 NODE = "!" + "a1b2" + "c3d4"
 EMAIL = "me@" + "gmail.com"
+FIRST = "sco" + "tts"  # a blocklisted word that is also part of the account name
+ACCOUNT = FIRST + "-code"
+ACCOUNT_EMAIL = "283060031+" + ACCOUNT + "@users.noreply.github.com"
 
 
 def meta(recorder, extra=None):
@@ -56,6 +59,17 @@ def blocklist_run(path, text, terms):
         del os.environ["PRIVACY_BLOCKLIST"]
     report = pc.Report()
     pc.check_file(path, text.encode(), {path}, lambda p: text.encode(), patterns, report)
+    return report.problems
+
+
+def identity(name, email, terms):
+    os.environ["PRIVACY_BLOCKLIST"] = "\n".join(terms)
+    try:
+        patterns = pc.load_blocklist("/nonexistent")
+    finally:
+        del os.environ["PRIVACY_BLOCKLIST"]
+    report = pc.Report()
+    pc.check_identity("id", name, email, patterns, report)
     return report.problems
 
 
@@ -121,6 +135,16 @@ results = [
     expect("blocklist term", blocklist_run("a.md", "made by Jane Q", ["jane q"]), True),
     expect("blocklist mac other notation", blocklist_run("a.md", MAC_DOT, [MAC_COLON]), True),
     expect("blocklist mac bare", blocklist_run("Sources/X.swift", HEX.upper(), [MAC_DASH]), True),
+    # The public account name, its noreply email and repo links pass the
+    # blocklist; the same word anywhere else is still caught.
+    expect("public account email ok", identity(ACCOUNT, ACCOUNT_EMAIL, [FIRST]), False),
+    expect("public repo link ok", blocklist_run("Sources/S.swift", f'URL(string: "https://github.com/{ACCOUNT}/open-SIGINT-station")', [FIRST]), False),
+    expect("signed-off-by account ok", blocklist_run("a.md", f"Signed-off-by: {ACCOUNT} <{ACCOUNT_EMAIL}>", [FIRST]), False),
+    expect("blocklisted word in home path", blocklist_run("a.md", f"/Users/{FIRST}/Desktop", [FIRST]), True),
+    expect("blocklisted word in hostname", blocklist_run("a.md", f"{FIRST}-Mac", [FIRST]), True),
+    expect("blocklisted word beside account", blocklist_run("a.md", f"{ACCOUNT} by {FIRST}", [FIRST]), True),
+    expect("other account name caught", blocklist_run("a.md", f"github.com/{FIRST}-x", [FIRST]), True),
+    expect("other name with account email caught", identity(FIRST + " Q", ACCOUNT_EMAIL, [FIRST]), True),
     # Locations, kept from the SIGINT rules: data files only.
     expect("latitude field", run("a.json", '{"latitude": 51.5}'), True),
     expect("sigmf geolocation", run("x.sigmf-meta", meta(SYNTH, {"core:geolocation": {"type": "Point", "coordinates": [1.5, 2.5]}})), True),
