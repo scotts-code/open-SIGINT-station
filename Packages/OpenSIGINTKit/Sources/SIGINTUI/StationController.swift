@@ -185,7 +185,7 @@ public final class StationController {
     public let sessionStart = Date()
     /// When samples started flowing from the current stream.
     public private(set) var streamStart: Date?
-    public private(set) var lastChange = Date()
+    public internal(set) var lastChange = Date()
     public private(set) var analysisBandSetAt = Date()
     /// Timers shown in the status bar; all are tracked all the time.
     public var visibleTimers: Set<StationTimer> = StationTimer.defaultVisible {
@@ -298,8 +298,6 @@ public final class StationController {
     }
     /// The Open Recording file panel (the sidebar button and File menu).
     public var showingImporter = false
-    /// The event log sheet (the timer menu and Analysis menu).
-    public var showingEventLog = false
 
     /// Modifier keys held over the display (drives the status-bar legend).
     public var heldModifiers: PointerModifiers = []
@@ -372,6 +370,12 @@ public final class StationController {
     /// The event tick under the pointer on the history bar, with its height
     /// (0 top, 1 bottom of the waterfall area), for a popup over the waterfall.
     public var barHoverEvent: (id: Int, fraction: Double)?
+    /// The settings-change line (white) under the pointer on the history
+    /// bar, with its height, for a popup saying when and what changed.
+    public var barHoverChange: (line: Int, fraction: Double)?
+    /// The pointer is over, or dragging, the divider between the spectrum
+    /// and the waterfall: the waterfall's cursor and readout stand aside.
+    public var dividerActive = false
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
@@ -446,6 +450,14 @@ public final class StationController {
     @ObservationIgnored private let channelBox = LockedBox(0)
     @ObservationIgnored let capture: CaptureSink
     @ObservationIgnored private var processingTask: Task<Void, Never>?
+    /// Lines on their way from the current stream's processing task.
+    @ObservationIgnored private var rowMailbox = RowMailbox()
+    /// Most waterfall lines taken in one go by the main actor.
+    static let drainLimit = 8
+    /// Display lines skipped because the main thread fell behind (the raw
+    /// IQ and audio carry on regardless).
+    @ObservationIgnored public private(set) var skippedDisplayLines = 0
+    @ObservationIgnored private var retuneSettleTask: Task<Void, Never>?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
@@ -643,6 +655,7 @@ public final class StationController {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
         do {
+            let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
             try receiver.apply(channelSettings)
             errorMessage = nil
             capture.settingsChanged(channelSettings, antenna: activeAntenna)
@@ -650,11 +663,47 @@ public final class StationController {
             // a loss worth reporting.
             capture.resetDropCount()
             droppedSamples = 0
-            noteChange("Receiver: \(Self.describe(channelSettings))")
-            refreshAntennas()
+            if retuneOnly {
+                // Dragging the tuner retunes up to 20 times a second: the log
+                // line and the profile reload (which reads several files
+                // from disk) wait until the tuning settles, so the main
+                // thread stays free.
+                lastChange = Date()
+                settleRetune()
+            } else {
+                retuneSettleTask?.cancel()
+                retuneSettleTask = nil
+                noteChange("Receiver: \(Self.describe(channelSettings))")
+                refreshAntennas()
+            }
         } catch {
             errorMessage = error.localizedDescription
             channelSettings = receiver.channelSettings
+        }
+    }
+
+    /// Whether two sets of channel settings differ only in their center
+    /// frequencies (a plain retune).
+    static func differOnlyInFrequency(_ a: [ReceiverSettings]?, _ b: [ReceiverSettings]) -> Bool {
+        guard let a, a.count == b.count, a != b else { return false }
+        for (x, y) in zip(a, b) {
+            var x = x
+            x.centerFrequencyHz = y.centerFrequencyHz
+            if x != y { return false }
+        }
+        return true
+    }
+
+    /// Logs a retune and reloads what depends on it once the tuning has
+    /// rested for a moment.
+    private func settleRetune() {
+        retuneSettleTask?.cancel()
+        retuneSettleTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self else { return }
+            self.retuneSettleTask = nil
+            self.log("Receiver: \(Self.describe(self.channelSettings))")
+            self.refreshAntennas()
         }
     }
 
@@ -785,6 +834,12 @@ public final class StationController {
 
     /// Stops the source and releases the receiver.
     public func close() {
+        // A retune still waiting to be logged goes in before the stop.
+        if retuneSettleTask != nil {
+            retuneSettleTask?.cancel()
+            retuneSettleTask = nil
+            log("Receiver: \(Self.describe(channelSettings))")
+        }
         if let name = sourceName { log("Stopped \(name)") }
         if scanStatus.isRunning { stopScan(reason: "Stopped: the source closed.", returnToStart: false) }
         if isRecording { stopRecording() }
@@ -1340,6 +1395,8 @@ public final class StationController {
     /// again once without waiting for Restart.
     public func screensDidWake() {
         log("Screens woke")
+        // Redraw every waterfall row: the GPU may have dropped what it held.
+        displayGeneration += 1
         if needsManualRestart { restartAfterStall() }
     }
 
@@ -1378,6 +1435,10 @@ public final class StationController {
     // MARK: Processing
 
     private func start(_ source: any SignalSource, stream existing: AsyncStream<IQBlock>? = nil) {
+        // A stream started (by hand, after a stall, or again after the Mac
+        // woke) shows live lines: a view left scrolled back looked like a
+        // waterfall that had stopped.
+        goLive()
         resetDisplay()
         beginHistorySession()
         let stream = existing ?? source.makeBlockStream()
@@ -1392,6 +1453,8 @@ public final class StationController {
         streamStart = Date()
         updateSleepBlocker()
         statusTask?.cancel()
+        let mailbox = RowMailbox()
+        rowMailbox = mailbox
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
             var current = settingsBox.value
@@ -1441,7 +1504,11 @@ public final class StationController {
                 lastRow = now
                 let row = WaterfallRow(powerDB: result, centerFrequency: block.centerFrequency, sampleRate: block.sampleRate,
                                        sampleIndex: block.startIndex + block.count)
-                await self?.receive(row)
+                // Never wait for the main actor here: while it is busy the
+                // stream would back up and the receiver drop samples.
+                if mailbox.post(row) {
+                    Task { @MainActor [weak self] in self?.drainRows(from: mailbox) }
+                }
             }
             await self?.streamEnded()
         }
@@ -1459,13 +1526,29 @@ public final class StationController {
         isRecovering = false
         processingTask?.cancel()
         processingTask = nil
+        rowMailbox = RowMailbox()
         statusTask?.cancel()
         statusTask = nil
         receiver?.stop()
         fileSource?.stop()
     }
 
-    /// Takes a new waterfall line (called from the processing task).
+    /// Takes the lines the processing task has left since the last drain.
+    private func drainRows(from mailbox: RowMailbox) {
+        var rows = mailbox.take()
+        // Lines from a stream that has since been stopped are not wanted.
+        guard mailbox === rowMailbox else { return }
+        // Fallen behind (a large FFT on a busy main thread): show the newest
+        // lines and skip older display lines, rather than spend longer
+        // catching up and fall further behind. The raw IQ is all kept.
+        if rows.count > Self.drainLimit {
+            skippedDisplayLines += rows.count - Self.drainLimit
+            rows.removeFirst(rows.count - Self.drainLimit)
+        }
+        for row in rows { receive(row) }
+    }
+
+    /// Takes a new waterfall line (from the processing task, via the mailbox).
     func receive(_ row: WaterfallRow) {
         if row.centerFrequency != captureCenter || row.sampleRate != captureRate {
             // A retune or rate change: the old lines are on another axis.
