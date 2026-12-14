@@ -34,10 +34,16 @@ public struct StationView: View {
     public var body: some View {
         HStack(spacing: 0) {
             ScrollView {
+                // A fixed width, leading-aligned: content a little too wide
+                // for the column then runs off the right edge instead of
+                // being centered and clipped on the left.
                 StationControls(controller: controller)
+                    .frame(width: Self.sidebarWidth - 24, alignment: .leading)
                     .padding(12)
             }
-            .frame(width: 290)
+            .frame(width: Self.sidebarWidth)
+            // Nothing in the sidebar draws over the spectrum next to it.
+            .clipped()
             Divider()
             VStack(spacing: 0) {
                 StatusBar(controller: controller)
@@ -46,6 +52,9 @@ public struct StationView: View {
                     emptyState
                 } else {
                     WaterfallView(controller: controller)
+                    if controller.audio.enabled && !controller.listenZoom.poppedOut {
+                        ListenZoomStrip(controller: controller)
+                    }
                 }
                 if controller.fileSource != nil {
                     Divider()
@@ -93,6 +102,8 @@ public struct StationView: View {
         }
     }
 
+    static let sidebarWidth: CGFloat = 300
+
     private var emptyState: some View {
         VStack(spacing: 12) {
             Image(systemName: "dot.radiowaves.left.and.right")
@@ -117,16 +128,16 @@ private struct StatusBar: View {
         HStack(spacing: 16) {
             Text(controller.sourceName ?? "No source").font(.headline).lineLimit(1)
             if let center = controller.captureCenter {
-                Text(FrequencyFormatting.string(hertz: center)).monospacedDigit()
+                Text(FrequencyFormatting.string(hertz: center)).monospacedDigit().fixedSize()
             }
             if controller.captureRate > 0 {
-                Text(FrequencyFormatting.sampleRate(controller.captureRate)).monospacedDigit().foregroundStyle(.secondary)
+                Text(FrequencyFormatting.sampleRate(controller.captureRate)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
             if controller.overloaded {
                 Label("Overload", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
             }
             if controller.droppedSamples > 0 {
-                Text("\(controller.droppedSamples) samples dropped").foregroundStyle(.orange)
+                Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange)
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
             if controller.isRecording {
@@ -144,13 +155,15 @@ private struct StatusBar: View {
                 Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
                 if controller.isRecordingAudio {
                     Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
                         .foregroundStyle(.red)
                 }
             }
             if let message = controller.errorMessage {
-                Text(message).foregroundStyle(.red).lineLimit(2)
+                Text(message).foregroundStyle(.red).truncationMode(.tail).help(message)
             }
             TimerStrip(controller: controller)
             if controller.sourceName != nil {
@@ -164,6 +177,10 @@ private struct StatusBar: View {
             }
         }
         .font(.callout)
+        // One line, always the same height: items truncate rather than
+        // wrap, so the display below never jumps as numbers change.
+        .lineLimit(1)
+        .frame(height: 22)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
     }
@@ -184,6 +201,7 @@ private struct TimerStrip: View {
                             Text(timer.name + " " + StationTimer.format(seconds))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
+                                .fixedSize()
                                 .help(timer.help)
                         }
                     }
@@ -191,6 +209,7 @@ private struct TimerStrip: View {
                     Text(context.date, format: .dateTime.hour().minute().second())
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
+                        .fixedSize()
                         .help("Time of the last screen update. If it stops moving, the screen has frozen.")
                 }
             }
@@ -255,7 +274,7 @@ private struct StationControls: View {
                 Collapsible(controller: controller, section: .receiver) { TuningSection(controller: controller) }
             }
             if controller.sourceName != nil {
-                Collapsible(controller: controller, section: .audio) { AudioSection(controller: controller) }
+                Collapsible(controller: controller, section: .audio) { ListenSection(controller: controller) }
             }
             if controller.receiver != nil {
                 Collapsible(controller: controller, section: .antenna) { AntennaSection(controller: controller) }
@@ -263,7 +282,10 @@ private struct StationControls: View {
             Collapsible(controller: controller, section: .display) { DisplaySection(controller: controller) }
             Collapsible(controller: controller, section: .analysisBand) { AnalysisBandSection(controller: controller) }
             Collapsible(controller: controller, section: .history) { HistorySection(controller: controller) }
-            Collapsible(controller: controller, section: .events) { EventsSection(controller: controller) }
+            Collapsible(controller: controller, section: .events) {
+                // Small controls, so the list picker, buttons and sort menu fit the column.
+                EventsSection(controller: controller).controlSize(.small)
+            }
             Collapsible(controller: controller, section: .propagation) { PropagationSection(controller: controller) }
             if controller.receiver != nil {
                 Collapsible(controller: controller, section: .recording) { RecordingSection(controller: controller) }
@@ -679,9 +701,36 @@ private struct BandControls: View {
     }
 }
 
-/// Listening (layout A): VFO, mode, filter, volume, squelch, AGC, output
-/// and WAV recording.
-private struct AudioSection: View {
+/// The sidebar's Listen section: the Listen controls, or, while the Listen
+/// window is open, a note saying they are there.
+private struct ListenSection: View {
+    @Bindable var controller: StationController
+    #if os(macOS)
+    @Environment(\.dismissWindow) private var dismissWindow
+    #endif
+
+    var body: some View {
+        if controller.listenZoom.poppedOut {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionTitle("Listen")
+                Text("The Listen controls and zoom are in the Listen window.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                #if os(macOS)
+                Button("Bring Back Here") { dismissWindow(id: ListenScene.windowID) }
+                    .help("Close the Listen window and put its controls and zoom back in this window.")
+                #endif
+            }
+        } else {
+            ListenControls(controller: controller)
+        }
+    }
+}
+
+/// Listening (layout A): demodulating the signal under the VFO to audio.
+/// VFO, mode, filter, volume, squelch, AGC, output and WAV recording. Shown
+/// in the sidebar, or in the Listen window when that is open.
+struct ListenControls: View {
     @Bindable var controller: StationController
     @State private var vfoText = ""
 
@@ -690,12 +739,12 @@ private struct AudioSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionTitle("Audio")
+                SectionTitle("Listen")
                 Spacer()
                 Toggle("On", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
                     .toggleStyle(.switch)
                     .labelsHidden()
-                    .help("Turn the demodulator and audio on or off.")
+                    .help("Listen to the signal under the VFO: demodulate it and play it on the speakers (⌘L). Same as Listen Here on the display's menu.")
             }
             if controller.audio.enabled {
                 vfoRow
@@ -704,6 +753,7 @@ private struct AudioSection: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .controlSize(.small)
                 .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
                 filterRow
                 volumeRow
@@ -720,7 +770,7 @@ private struct AudioSection: View {
                 }
                 .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
                 recordRow
-                Text("Click the waterfall to move the VFO. Drag the filter's edge to change its width.")
+                Text("Click the display to move the VFO; drag the cyan passband to move it, or its edge to change the width. The Listen Zoom under the waterfall shows the signal close up.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

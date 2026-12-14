@@ -805,16 +805,18 @@ struct VerticalScrollCatcher: NSViewRepresentable {
             monitor = nil
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                MainActor.assumeIsolated { () -> NSEvent? in
-                    guard let self, let window = self.window, event.window === window else { return event }
+                // Return a Bool out of the isolated part, not the event (not Sendable).
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, let window = self.window, event.window === window else { return false }
                     // ⌘-scroll zooms and ⌥ is for measurement; leave those to their handlers.
-                    guard event.modifierFlags.intersection([.command, .option]).isEmpty else { return event }
+                    guard event.modifierFlags.intersection([.command, .option]).isEmpty else { return false }
                     let point = self.convert(event.locationInWindow, from: nil)
-                    guard self.bounds.contains(point), abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
+                    guard self.bounds.contains(point), abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return false }
                     // Swiping up (content moving up) shows older lines.
                     self.add(-event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas)
-                    return nil
+                    return true
                 }
+                return consumed ? nil : event
             }
         }
 

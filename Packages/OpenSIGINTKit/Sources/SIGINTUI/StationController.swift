@@ -47,7 +47,7 @@ public enum AudioOutput: String, CaseIterable, Identifiable, Sendable, Codable {
     public var name: String { self == .speakers ? "Speakers" : "File only" }
 }
 
-/// The listening controls (the sidebar's Audio section).
+/// The listening controls (the sidebar's Listen section).
 public struct AudioSettings: Equatable, Sendable, Codable {
     public var enabled = false
     public var demod = DemodSettings(mode: .am)
@@ -429,6 +429,10 @@ public final class StationController {
     @ObservationIgnored var scanLineTick = 0
 
     // MARK: Audio
+
+    /// The zoom on the listening frequency: its span, where it is shown,
+    /// and the lines for it from the processing task.
+    @ObservationIgnored public let listenZoom = ListenZoomState()
 
     public var audio = AudioSettings() {
         didSet {
@@ -1482,6 +1486,7 @@ public final class StationController {
         let channelBox = self.channelBox
         let audioBox = self.audioBox
         let audioSink = self.audioSink
+        let zoomFeed = listenZoom.feed
         settingsBox.value = waterfall
         audioBox.value = audio
         capture.markAlive()
@@ -1499,6 +1504,7 @@ public final class StationController {
             var lastAxis: (Double?, Double) = (nil, 0)
             var lastChannel = channelBox.value
             var demodulator: AudioDemodulator?
+            var zoomAnalyzer: VFOZoomAnalyzer?
 
             for await block in stream {
                 capture.receive(block)
@@ -1517,8 +1523,17 @@ public final class StationController {
                     let audio = demod.process(block)
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
+                    if zoomFeed.wanted {
+                        let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
+                        zoomAnalyzer = zoom
+                        let span = zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate)
+                        for row in zoom.process(block, vfo: listening.demod.vfoFrequency, span: span) { zoomFeed.append(row) }
+                    } else {
+                        zoomAnalyzer = nil
+                    }
                 } else if demodulator != nil {
                     demodulator = nil
+                    zoomAnalyzer = nil
                 }
 
                 let latest = settingsBox.value

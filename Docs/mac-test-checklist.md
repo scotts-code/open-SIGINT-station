@@ -38,11 +38,12 @@ whole interface before any hardware is involved.
 - [ ] Open **open-SIGINT-station > About open-SIGINT-station**.
   Expect "build N · commit" with a short commit hash that matches
   `git rev-parse --short HEAD`.
-- [ ] Check the menu bar has File, Edit, View, Receiver, Audio, Analysis,
+- [ ] Check the menu bar has File, Edit, View, Receiver, Listen, Analysis,
   Radar, Calibration, Monitor, Decode, Window and Help. Analysis should
   contain the Detection, Propagation and Scan submenus. File should have
   Export Wi-Fi Capture for Wireshark….
-- [ ] **Help > Mouse and Keyboard Controls** opens the controls page.
+- [ ] **Help > Mouse and Keyboard Controls** opens the controls page in its
+  own window inside the app (no browser), and still works with Wi-Fi off.
 
 **Report:** the About text; any menu missing, misnamed or doing nothing.
 
@@ -361,6 +362,30 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Record Audio and play the WAV from `Recordings/Audio`.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
+
+### C2b. Tuning while listening: Listen Zoom and fine tuning
+
+- [ ] With listening on, check the sidebar section is called Listen and no
+  sidebar text is cut off on the left.
+- [ ] The Listen Zoom shows under the waterfall. At full span on the main
+  display, tune to a carrier: the zoom shows it sharp, with the cyan
+  passband, the orange VFO line and mode label, and (if set) the yellow
+  analysis band edges.
+- [ ] On the zoom: click a signal, drag across a signal to set a new
+  passband, drag inside the passband to move it, drag an edge. Scroll and
+  ⌥-scroll; click the zoom and use the arrow keys (⇧ for ten steps).
+- [ ] On the main display at full span: drag the narrow cyan passband to move
+  it, and grab just outside it to change the width. ⌥-scroll fine-tunes.
+- [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
+  nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
+- [ ] Click the window button on the zoom's header: the zoom and the Listen
+  controls move to a Listen window and leave the main window. Dock (or
+  closing the window) brings them back.
+- [ ] Change the zoom's span, fold it, change its height; relaunch and check
+  they are remembered.
+
+**Report:** whether tuning a narrow signal is now easy at full span; the
+zoom's frame rate and CPU use (Activity Monitor) while listening.
 
 ### C3. Band navigation, timers and the event log (PR 13)
 

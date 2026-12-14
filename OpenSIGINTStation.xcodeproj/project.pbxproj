@@ -8,10 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		05A1C0DE0000000000000010 /* OpenSIGINTKit in Frameworks */ = {isa = PBXBuildFile; productRef = 05A1C0DE0000000000000011 /* OpenSIGINTKit */; };
+		05A1C0DE0000000000000018 /* controls.md in Resources */ = {isa = PBXBuildFile; fileRef = 05A1C0DE0000000000000017 /* controls.md */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		05A1C0DE0000000000000001 /* OpenSIGINTStation.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenSIGINTStation.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		05A1C0DE0000000000000017 /* controls.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = controls.md; path = Docs/controls.md; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -38,6 +40,7 @@
 			isa = PBXGroup;
 			children = (
 				05A1C0DE0000000000000002 /* App */,
+				05A1C0DE0000000000000017 /* controls.md */,
 				05A1C0DE0000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -119,6 +122,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				05A1C0DE0000000000000018 /* controls.md in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
