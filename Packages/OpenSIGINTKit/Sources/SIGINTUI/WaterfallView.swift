@@ -165,55 +165,58 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
             monitors = []
             guard window != nil else { return }
             let flags = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-                MainActor.assumeIsolated { () -> NSEvent? in
-                    guard let self, event.window === self.window else { return event }
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, event.window === self.window else { return false }
                     var modifiers: PointerModifiers = []
                     if event.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
                     if event.modifierFlags.contains(.option) { modifiers.insert(.option) }
                     if event.modifierFlags.contains(.command) { modifiers.insert(.command) }
                     self.onModifiers?(modifiers)
-                    return event
+                    return false
                 }
+                return consumed ? nil : event
             }
             let clicks = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
-                MainActor.assumeIsolated { () -> NSEvent? in
-                    guard let self, event.window === self.window else { return event }
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, event.window === self.window else { return false }
                     let isMenuClick = event.type == .rightMouseDown || event.modifierFlags.contains(.control)
-                    guard isMenuClick else { return event }
+                    guard isMenuClick else { return false }
                     let point = self.convert(event.locationInWindow, from: nil)
-                    guard self.bounds.contains(point), self.bounds.width > 0, self.bounds.height > 0 else { return event }
+                    guard self.bounds.contains(point), self.bounds.width > 0, self.bounds.height > 0 else { return false }
                     let x = point.x / self.bounds.width
                     let y = self.isFlipped ? point.y / self.bounds.height : 1 - point.y / self.bounds.height
                     self.onRightClick?(CGPoint(x: x, y: y))
-                    return event
+                    return false
                 }
+                return consumed ? nil : event
             }
             if let flags { monitors.append(flags) }
             if let clicks { monitors.append(clicks) }
             let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 // Local monitors run on the main thread.
-                MainActor.assumeIsolated { () -> NSEvent? in
-                    guard let self, event.window === self.window else { return event }
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, event.window === self.window else { return false }
                     let point = self.convert(event.locationInWindow, from: nil)
-                    guard self.bounds.contains(point) else { return event }
+                    guard self.bounds.contains(point) else { return false }
                     // ⌘ with vertical scrolling zooms at the pointer.
                     if event.modifierFlags.contains(.command), let onZoom = self.onZoom,
                        abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
                         let step: Double = event.hasPreciseScrollingDeltas
                             ? Double(event.scrollingDeltaY) * 0.01
                             : (event.scrollingDeltaY > 0 ? 0.2 : -0.2)
-                        guard step != 0 else { return nil }
+                        guard step != 0 else { return true }
                         let fraction = Double(point.x / max(self.bounds.width, 1))
                         onZoom(exp(step), min(max(fraction, 0), 1))
-                        return nil
+                        return true
                     }
                     // Horizontal only (a trackpad swipe, or Shift with a mouse wheel):
                     // vertical scrolling is left for the waterfall's history.
-                    guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
+                    guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return false }
                     var delta = event.scrollingDeltaX
                     if !event.hasPreciseScrollingDeltas { delta *= 12 }
-                    return self.add(delta) ? nil : event
+                    return self.add(delta)
                 }
+                return consumed ? nil : event
             }
             if let scroll { monitors.append(scroll) }
         }
