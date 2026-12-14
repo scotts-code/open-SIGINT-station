@@ -42,6 +42,8 @@ public struct StationView: View {
                     .padding(12)
             }
             .frame(width: Self.sidebarWidth)
+            // Nothing in the sidebar draws over the spectrum next to it.
+            .clipped()
             Divider()
             VStack(spacing: 0) {
                 StatusBar(controller: controller)
@@ -318,7 +320,10 @@ private struct StationControls: View {
             Collapsible(controller: controller, section: .display) { DisplaySection(controller: controller) }
             Collapsible(controller: controller, section: .analysisBand) { AnalysisBandSection(controller: controller) }
             Collapsible(controller: controller, section: .history) { HistorySection(controller: controller) }
-            Collapsible(controller: controller, section: .events) { EventsSection(controller: controller) }
+            Collapsible(controller: controller, section: .events) {
+                // Small controls, so the list picker, buttons and sort menu fit the column.
+                EventsSection(controller: controller).controlSize(.small)
+            }
             Collapsible(controller: controller, section: .propagation) { PropagationSection(controller: controller) }
             if controller.receiver != nil {
                 Collapsible(controller: controller, section: .recording) { RecordingSection(controller: controller) }
