@@ -1,18 +1,25 @@
-# open-SIGINT-station: build and test on macOS for every push and pull request.
+# open-SIGINT-station: privacy check on every push; build and test on macOS
+# and Linux for pull requests and the main branch.
 name: Build
 
 on:
-  # Branches with a pull request are built by the pull_request event. Building
-  # them on push as well doubled the macOS jobs; a push job that waited too long
-  # for a macOS runner was cancelled and blocked merging as a required check.
+  # Every branch push runs the privacy check, so a commit can pass it on its
+  # own branch before the same commit is pushed to main.
+  #
+  # The macOS and Linux jobs run only for pull requests and for main (see the
+  # "if" on each job). Building every branch push as well doubled the macOS
+  # jobs; a push job that waited too long for a macOS runner was cancelled and
+  # blocked merging as a required check.
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   # Runs first on every push and pull request. Nothing else runs if it fails.
@@ -26,6 +33,9 @@ jobs:
         with:
           fetch-depth: 0  # every commit, so leaks in history are caught too
 
+      - name: Self-test the privacy check
+        run: python3 Tools/test_privacy_check.py
+
       - name: Check files and every commit for personal information
         env:
           PRIVACY_BLOCKLIST: ${{ secrets.PRIVACY_BLOCKLIST }}
@@ -33,6 +43,8 @@ jobs:
 
   build:
     needs: privacy
+    # Pull requests, main and manual runs only; plain branch pushes skip it.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -65,6 +77,8 @@ jobs:
 
   linux:
     needs: privacy
+    # Pull requests, main and manual runs only; plain branch pushes skip it.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     # The DSP core, SigMF, playback and analysis code is portable; testing it
     # on Linux keeps it that way. The SwiftUI views are compiled out there.
     runs-on: ubuntu-24.04

@@ -18,21 +18,71 @@ clear code and clear explanations matter as much as features.
 ## Privacy
 
 This project is built in public, so nothing personal may be committed. A
-privacy check (`Tools/privacy_check.py`) runs on every commit through git
-hooks, and again in CI on every push and pull request, where it cannot be
-skipped. It blocks:
+privacy check (`Tools/privacy_check.py`) runs on every commit and push through
+git hooks, and again in CI on every push and pull request, where it cannot be
+skipped. Its self-test, `Tools/test_privacy_check.py`, runs first in CI.
+
+In every text file, source code included, it blocks:
 
 - commit emails that are not GitHub noreply addresses, including in
   `Co-authored-by` trailers
-- locations: latitude, longitude, altitude, grid locators and similar fields
-  in data files, SigMF `core:geolocation`, coordinate pairs, and GPS tracks
 - home-directory paths, Xcode development team IDs and email addresses
-- MAC addresses, such as Wi-Fi BSSIDs, and Meshtastic node IDs in data and
-  documentation files (synthetic test nodes use `!0000xxxx`; Meshtastic
+- MAC addresses, such as Wi-Fi BSSIDs, in any notation: `aa:bb:cc:dd:ee:ff`,
+  `aa-bb-cc-dd-ee-ff`, `aabb.ccdd.eeff` and bare `aabbccddeeff`
+- private network addresses (`10.x`, `172.16-31.x`, `192.168.x`,
+  `169.254.x`, `100.64-127.x`, IPv6 `fe80::`, `fc00::`, `fd00::`) and
+  public IPv6 addresses such as an ISP hands out
+- Bonjour hostnames ending in `.local`, Flipper serial ports that carry the
+  device's name (`usbmodemflip_<name>`), USB port location ids
+  (`usbmodem<digits>`), and Wi-Fi network names written as literals
+  (`ssid: "<name>"`)
+- any term in your private blocklist; a MAC address in the list is matched in
+  every notation
+
+In data and documentation files (JSON, SigMF metadata, YAML, Markdown and so
+on) it also blocks:
+
+- locations: latitude, longitude, altitude, grid locators and similar fields,
+  SigMF `core:geolocation`, and coordinate pairs
+- Meshtastic node IDs (synthetic test nodes use `!0000xxxx`; Meshtastic
   positions count as locations)
+
+These files are never allowed:
+
 - real recordings and captures: only synthetic samples made by
   `Tools/make_test_signal.py` or `Tools/sigint-synth` may be committed
-- any term in your private blocklist
+- packet captures, HAR files and GPS tracks
+- logs, crash reports, keys, certificates, provisioning profiles, databases
+  and `.env` files
+- images outside `App/Assets.xcassets`, because a screenshot can show a
+  network name, an address or a location. Review one by hand first, then
+  allow its folder in `IMAGE_ALLOWED_PREFIXES` in the script.
+
+### Test values
+
+Use these in docs, tests and fixtures; the check allows them:
+
+| Kind | Use |
+|------|-----|
+| MAC address | `00:00:5e:00:53:xx` (RFC 7042) or `02:00:00:00:00:xx` |
+| IPv4 address | `192.0.2.x`, `198.51.100.x`, `203.0.113.x` |
+| IPv6 address | `2001:db8::` |
+| Wi-Fi network name | names starting with `Example` or `Test` |
+| Meshtastic node | `!0000xxxx` |
+| Flipper port | `usbmodemflip_*` |
+
+A short list of made-up network names already in the Flipper tests (such as
+`Lab WPA2` and `Cafe`) is allowed by name, because they stay in history. A
+12-character hex string labelled `hex:`, `payload:` or `bytes:` is treated as
+test data, not a MAC address.
+
+When you change a rule, add a case to `Tools/test_privacy_check.py`, run it,
+then run the full check:
+
+```
+python3 Tools/test_privacy_check.py
+python3 Tools/privacy_check.py --all --history
+```
 
 Set up once after cloning:
 
@@ -41,9 +91,19 @@ git config user.email 12345678+your-username@users.noreply.github.com
 Tools/install-git-hooks.sh
 ```
 
-Then list your name, callsign, usernames, street, town and network names in
-`.privacy-blocklist` at the repository root. That file is git-ignored. In CI
-the same list comes from the `PRIVACY_BLOCKLIST` repository secret.
+Then list your name, callsign, usernames, street, town, network names and the
+MAC addresses of your devices in `.privacy-blocklist` at the repository root.
+That file is git-ignored. In CI the same list comes from the
+`PRIVACY_BLOCKLIST` repository secret.
+
+Hooks are local. CI is the backstop, and on a public repository it runs after
+the push, so install the hooks before your first commit.
+
+CI runs the privacy check on every push to any branch, so a commit can pass it
+before the same commit goes to `main`. The macOS build and the Linux tests run
+for pull requests and for `main` only, to keep the slow macOS runners free.
+Open a pull request (a draft is fine) when a change touches Swift code, so the
+build runs on it before it reaches `main`.
 
 Your receiver and antenna profiles, workspaces, signal logs and recordings
 are git-ignored, because they hold locations and serial numbers. Keep them

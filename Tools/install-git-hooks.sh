@@ -8,6 +8,7 @@ git config core.hooksPath .githooks
 # Private terms that must never appear in the repository: one per line.
 # This file is git-ignored and never committed. Examples of what to list:
 # your full name, callsign, usernames, street, town, Wi-Fi network names,
-# and your personal email addresses.
+# your personal email addresses, and the MAC addresses of your devices (any
+# notation; the check matches all of them).
 LIST
 echo "Privacy hooks are on. Add your private terms to .privacy-blocklist."

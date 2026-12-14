@@ -63,6 +63,30 @@ Recordings/
 *.kml
 *.kmz
 *.nmea
+*.har
+
+# Logs, crash reports, keys, certificates and local secrets
+*.log
+*.crash
+*.ips
+*.diag
+*.mobileconfig
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.crt
+*.provisionprofile
+.env
+.env.*
+
+# Screenshots and screen recordings often show network names, addresses or
+# locations. App icons in App/Assets.xcassets are the only images committed.
+Screen Shot*.png
+Screenshot*.png
+*.mov
+*.mp4
 
 # Python
 __pycache__/
