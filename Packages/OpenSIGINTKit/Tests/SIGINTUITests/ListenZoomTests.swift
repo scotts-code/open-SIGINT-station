@@ -137,7 +137,7 @@ final class ListenZoomTests: XCTestCase {
         feed.displayDisappeared()
         XCTAssertTrue(feed.wanted, "one display still open")
         let deadline = Date().addingTimeInterval(10)
-        while feed.snapshot().rows.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        while feed.snapshot().rows.isEmpty || controller.captureRate == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
         let row = try XCTUnwrap(feed.snapshot().rows.last)
         XCTAssertEqual(row.centerFrequency, controller.audio.demod.vfoFrequency)
         let expected = VFOZoomFeedSpan.auto(controller)

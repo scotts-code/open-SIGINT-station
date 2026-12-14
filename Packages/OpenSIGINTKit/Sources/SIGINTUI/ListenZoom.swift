@@ -47,7 +47,8 @@ public final class VFOZoomFeed: @unchecked Sendable {
     /// The span to compute for these listening settings.
     public func span(for demod: DemodSettings, sampleRate: Double) -> Double {
         let chosen = span ?? VFOZoomAnalyzer.autoSpan(bandwidth: demod.bandwidth, sampleRate: sampleRate)
-        return min(chosen, sampleRate)
+        // Before the first line the rate is not known yet (0).
+        return sampleRate > 0 ? min(chosen, sampleRate) : chosen
     }
 
     public func append(_ row: VFOZoomRow) {
