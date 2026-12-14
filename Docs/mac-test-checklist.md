@@ -42,7 +42,8 @@ whole interface before any hardware is involved.
   Radar, Calibration, Monitor, Decode, Window and Help. Analysis should
   contain the Detection, Propagation and Scan submenus. File should have
   Export Wi-Fi Capture for Wireshark….
-- [ ] **Help > Mouse and Keyboard Controls** opens the controls page.
+- [ ] **Help > Mouse and Keyboard Controls** opens the controls page in its
+  own window inside the app (no browser), and still works with Wi-Fi off.
 
 **Report:** the About text; any menu missing, misnamed or doing nothing.
 
