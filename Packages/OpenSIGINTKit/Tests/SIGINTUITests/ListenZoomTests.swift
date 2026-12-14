@@ -1,0 +1,157 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import SIGINTAudio
+import SIGINTDisplay
+import SIGINTSources
+@testable import SIGINTUI
+import XCTest
+
+/// Fine tuning, the passband drag, snapping and the listening zoom's feed.
+@MainActor
+final class ListenZoomTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func makeController() -> StationController {
+        let controller = StationController(drivers: [SimulatedReceiverDriver()],
+                                           profileDirectory: directory.appendingPathComponent("Profiles"),
+                                           recordingsDirectory: directory.appendingPathComponent("Recordings"),
+                                           historyRows: 64,
+                                           sessionURL: directory.appendingPathComponent("session.json"))
+        controller.listenZoom.snapClicks = true
+        controller.listenZoom.span = nil
+        return controller
+    }
+
+    /// A 2 MS/s capture at 7 MHz: 2000 bins of 1 kHz, noise at -100 dB and
+    /// a carrier at 7.0503 MHz.
+    private func listening(_ controller: StationController) {
+        var power = [Float](repeating: -100, count: 2_000)
+        power[1_050] = -50
+        controller.receive(WaterfallRow(powerDB: power, centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 0))
+        controller.listen(at: 7.05e6)
+    }
+
+    func testStepsLandOnTheModeGrid() {
+        let controller = makeController()
+        listening(controller)
+        controller.setDemodMode(.usb)
+        controller.setVFO(7_074_330)
+        controller.stepVFO(by: 1)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_074_400, accuracy: 0.01)
+        controller.stepVFO(by: -3)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_074_100, accuracy: 0.01)
+        controller.setDemodMode(.nfm)
+        XCTAssertEqual(controller.vfoStep, 2_500)
+        controller.stepVFO(by: 10)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_097_500, accuracy: 0.01)
+        // Never past the capture's edge.
+        controller.stepVFO(by: 10_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 8e6, accuracy: 0.01)
+    }
+
+    func testFilterStepsAreRoundAndMove() {
+        let controller = makeController()
+        listening(controller)
+        controller.setDemodMode(.cw)
+        controller.setFilterWidth(500)
+        controller.stepFilter(by: 1)
+        XCTAssertEqual(controller.audio.demod.bandwidth, 560)
+        controller.stepFilter(by: -2)
+        XCTAssertLessThan(controller.audio.demod.bandwidth, 500)
+        for _ in 0 ..< 100 { controller.stepFilter(by: -1) }
+        XCTAssertEqual(controller.audio.demod.bandwidth, DemodMode.cw.bandwidthRange.lowerBound)
+    }
+
+    func testDraggedPassband() {
+        let controller = makeController()
+        listening(controller)
+        controller.setDemodMode(.am)
+        controller.setPassband(from: 7_106_000, to: 7_100_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_103_000)
+        XCTAssertEqual(controller.audio.demod.bandwidth, 6_000)
+        controller.setDemodMode(.usb)
+        controller.setPassband(from: 14_000, to: 14_000) // out of the capture: clamped, width at its minimum
+        controller.setPassband(from: 7_200_200, to: 7_202_700)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_200_000)
+        XCTAssertEqual(controller.audio.demod.bandwidth, 2_500)
+        controller.setDemodMode(.lsb)
+        controller.setPassband(from: 7_197_300, to: 7_199_800)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_200_000)
+    }
+
+    func testClicksSnapToCarriersExceptInSSB() {
+        let controller = makeController()
+        listening(controller)
+        controller.setDemodMode(.am)
+        controller.clickVFO(at: 7_046_000, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_500, accuracy: 1, "on the carrier's bin")
+        controller.listenZoom.snapClicks = false
+        controller.clickVFO(at: 7_046_000, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_046_000)
+        controller.listenZoom.snapClicks = true
+        controller.setDemodMode(.usb)
+        controller.clickVFO(at: 7_046_000, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_046_000)
+        controller.setDemodMode(.am)
+        controller.setVFO(7_049_000)
+        controller.snapVFOToSignal()
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_500, accuracy: 1)
+    }
+
+    func testZoomToVFOAndBack() {
+        let controller = makeController()
+        listening(controller)
+        controller.setDemodMode(.nfm)
+        XCTAssertFalse(controller.isZoomedOnVFO)
+        controller.toggleZoomToVFO()
+        XCTAssertTrue(controller.isZoomedOnVFO)
+        XCTAssertEqual(controller.viewport.visibleWidth, 100_000, accuracy: 1)
+        XCTAssertTrue(controller.viewport.visible.contains(7.05e6))
+        controller.toggleZoomToVFO()
+        XCTAssertFalse(controller.isZoomed)
+    }
+
+    func testFeedRunsWhileADisplayIsShown() async throws {
+        let controller = makeController()
+        defer { controller.close() }
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        let feed = controller.listenZoom.feed
+        feed.displayAppeared()
+        feed.displayAppeared()
+        feed.displayDisappeared()
+        XCTAssertTrue(feed.wanted, "one display still open")
+        let deadline = Date().addingTimeInterval(10)
+        while feed.snapshot().rows.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let row = try XCTUnwrap(feed.snapshot().rows.last)
+        XCTAssertEqual(row.centerFrequency, controller.audio.demod.vfoFrequency)
+        let expected = VFOZoomFeedSpan.auto(controller)
+        XCTAssertEqual(row.span, expected, accuracy: expected * 0.01)
+        feed.displayDisappeared()
+        XCTAssertFalse(feed.wanted)
+    }
+}
+
+/// The span the feed should compute for the controller's settings.
+@MainActor
+private enum VFOZoomFeedSpan {
+    static func auto(_ controller: StationController) -> Double {
+        controller.listenZoom.feed.span(for: controller.audio.demod, sampleRate: controller.captureRate)
+    }
+}
+#endif

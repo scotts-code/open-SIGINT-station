@@ -34,10 +34,14 @@ public struct StationView: View {
     public var body: some View {
         HStack(spacing: 0) {
             ScrollView {
+                // A fixed width, leading-aligned: content a little too wide
+                // for the column then runs off the right edge instead of
+                // being centered and clipped on the left.
                 StationControls(controller: controller)
+                    .frame(width: Self.sidebarWidth - 24, alignment: .leading)
                     .padding(12)
             }
-            .frame(width: 290)
+            .frame(width: Self.sidebarWidth)
             Divider()
             VStack(spacing: 0) {
                 StatusBar(controller: controller)
@@ -46,6 +50,9 @@ public struct StationView: View {
                     emptyState
                 } else {
                     WaterfallView(controller: controller)
+                    if controller.audio.enabled && !controller.listenZoom.poppedOut {
+                        ListenZoomStrip(controller: controller)
+                    }
                 }
                 if controller.fileSource != nil {
                     Divider()
@@ -94,6 +101,8 @@ public struct StationView: View {
             return true
         }
     }
+
+    static let sidebarWidth: CGFloat = 300
 
     private var emptyState: some View {
         VStack(spacing: 12) {
@@ -301,7 +310,7 @@ private struct StationControls: View {
                 Collapsible(controller: controller, section: .receiver) { TuningSection(controller: controller) }
             }
             if controller.sourceName != nil {
-                Collapsible(controller: controller, section: .audio) { AudioSection(controller: controller) }
+                Collapsible(controller: controller, section: .audio) { ListenSection(controller: controller) }
             }
             if controller.receiver != nil {
                 Collapsible(controller: controller, section: .antenna) { AntennaSection(controller: controller) }
@@ -732,9 +741,36 @@ private struct BandControls: View {
     }
 }
 
-/// Listening (layout A): VFO, mode, filter, volume, squelch, AGC, output
-/// and WAV recording.
-private struct AudioSection: View {
+/// The sidebar's Listen section: the Listen controls, or, while the Listen
+/// window is open, a note saying they are there.
+private struct ListenSection: View {
+    @Bindable var controller: StationController
+    #if os(macOS)
+    @Environment(\.dismissWindow) private var dismissWindow
+    #endif
+
+    var body: some View {
+        if controller.listenZoom.poppedOut {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionTitle("Listen")
+                Text("The Listen controls and zoom are in the Listen window.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                #if os(macOS)
+                Button("Bring Back Here") { dismissWindow(id: ListenScene.windowID) }
+                    .help("Close the Listen window and put its controls and zoom back in this window.")
+                #endif
+            }
+        } else {
+            ListenControls(controller: controller)
+        }
+    }
+}
+
+/// Listening (layout A): demodulating the signal under the VFO to audio.
+/// VFO, mode, filter, volume, squelch, AGC, output and WAV recording. Shown
+/// in the sidebar, or in the Listen window when that is open.
+struct ListenControls: View {
     @Bindable var controller: StationController
     @State private var vfoText = ""
 
@@ -743,12 +779,12 @@ private struct AudioSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionTitle("Audio")
+                SectionTitle("Listen")
                 Spacer()
                 Toggle("On", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
                     .toggleStyle(.switch)
                     .labelsHidden()
-                    .help("Turn the demodulator and audio on or off.")
+                    .help("Listen to the signal under the VFO: demodulate it and play it on the speakers (⌘L). Same as Listen Here on the display's menu.")
             }
             if controller.audio.enabled {
                 vfoRow
@@ -757,6 +793,7 @@ private struct AudioSection: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .controlSize(.small)
                 .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
                 filterRow
                 volumeRow
@@ -773,7 +810,7 @@ private struct AudioSection: View {
                 }
                 .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
                 recordRow
-                Text("Click the waterfall to move the VFO. Drag the filter's edge to change its width.")
+                Text("Click the display to move the VFO; drag the cyan passband to move it, or its edge to change the width. The Listen Zoom under the waterfall shows the signal close up.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

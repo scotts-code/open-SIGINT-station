@@ -130,6 +130,10 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
     /// Called on a right-click (or Control-click) over the display, with the
     /// point as fractions of its size, (0, 0) at the top left.
     let onRightClick: @MainActor (CGPoint) -> Void
+    /// Called for vertical scrolling with ⌥ held: whole tuning steps for the
+    /// listening VFO (one per wheel notch or 12 points of trackpad travel).
+    /// Returns true if it was used.
+    var onFineTune: (@MainActor (Int) -> Bool)? = nil
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
@@ -146,6 +150,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
         view.onZoom = onZoom
         view.onModifiers = onModifiers
         view.onRightClick = onRightClick
+        view.onFineTune = onFineTune
     }
 
     final class CatcherView: NSView {
@@ -153,6 +158,8 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
         var onZoom: (@MainActor (Double, Double) -> Void)?
         var onModifiers: (@MainActor (PointerModifiers) -> Void)?
         var onRightClick: (@MainActor (CGPoint) -> Void)?
+        var onFineTune: (@MainActor (Int) -> Bool)?
+        private var fineTunePending: CGFloat = 0
         private var monitors: [Any] = []
         private var pending: CGFloat = 0
         private var scheduled = false
@@ -196,6 +203,20 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
                     guard let self, event.window === self.window else { return event }
                     let point = self.convert(event.locationInWindow, from: nil)
                     guard self.bounds.contains(point) else { return event }
+                    // ⌥ with vertical scrolling fine-tunes the listening VFO.
+                    if event.modifierFlags.contains(.option), let onFineTune = self.onFineTune,
+                       abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
+                        var steps = 0
+                        if event.hasPreciseScrollingDeltas {
+                            self.fineTunePending += event.scrollingDeltaY
+                            steps = Int((self.fineTunePending / 12).rounded(.towardZero))
+                            self.fineTunePending -= CGFloat(steps) * 12
+                        } else if event.scrollingDeltaY != 0 {
+                            steps = event.scrollingDeltaY > 0 ? 1 : -1
+                        }
+                        if steps == 0 { return nil }
+                        return onFineTune(steps) ? nil : event
+                    }
                     // ⌘ with vertical scrolling zooms at the pointer.
                     if event.modifierFlags.contains(.command), let onZoom = self.onZoom,
                        abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
@@ -282,6 +303,10 @@ private struct WaterfallOverlay: View {
     @State private var tuneDrag: (center: Double, span: Double)?
     @State private var lastTuneSent = Date.distantPast
     @State private var dragAction: DragAction?
+    /// When the passband or a filter edge was grabbed: the VFO, the filter
+    /// width and the frequency under the pointer, and which side of the VFO
+    /// the grab was.
+    @State private var filterGrab: (vfo: Double, width: Double, frequency: Double, side: Double)?
     /// Where the last right-click landed, as fractions of the display (0, 0
     /// top left), for the context menu's commands.
     @State private var menuPoint = CGPoint(x: 0.5, y: 0.5)
@@ -291,7 +316,7 @@ private struct WaterfallOverlay: View {
 
     private enum Edge { case lower, upper }
     private static let space = "waterfallOverlay"
-    private enum DragAction { case filter, band, box, pan, tune, ignore }
+    private enum DragAction { case filter, passband, band, box, pan, tune, ignore }
 
     var body: some View {
         GeometryReader { geometry in
@@ -369,6 +394,10 @@ private struct WaterfallOverlay: View {
                 if controller.heldModifiers != modifiers { controller.heldModifiers = modifiers }
             }, onRightClick: { point in
                 menuPoint = point
+            }, onFineTune: { steps in
+                guard controller.audio.enabled else { return false }
+                controller.stepVFO(by: steps)
+                return true
             }))
             #endif
         }
@@ -399,7 +428,9 @@ private struct WaterfallOverlay: View {
         let here = frequency(atX: point.x, width: size.width)
         switch PointerSet(currentModifiers()) {
         case .navigate:
-            if controller.audio.enabled { controller.setVFO(here) }
+            // Snaps to a signal within 8 points when Snap is on.
+            let hertzPerPoint = controller.viewport.visibleWidth / Double(max(size.width, 1))
+            controller.clickVFO(at: here, tolerance: 8 * hertzPerPoint)
         case .measure:
             if inWaterfall {
                 let fraction = Double((point.y - split) / max(size.height - split, 1))
@@ -427,7 +458,9 @@ private struct WaterfallOverlay: View {
                 let here = frequency(atX: value.location.x, width: width)
                 switch dragAction {
                 case .filter:
-                    setFilterWidth(edgeAt: here)
+                    dragFilterEdge(to: here)
+                case .passband:
+                    if let grab = filterGrab { controller.setVFOInsideCapture(grab.vfo + here - grab.frequency) }
                 case .band:
                     if let edge = draggedEdge, case .manual(let lower, let upper) = controller.analysisBand.mode {
                         switch edge {
@@ -465,13 +498,19 @@ private struct WaterfallOverlay: View {
                 draggedEdge = nil
                 panStart = nil
                 tuneDrag = nil
+                filterGrab = nil
             }
     }
 
     private func startDrag(at x: CGFloat, width: CGFloat, inWaterfall: Bool) -> DragAction {
         switch PointerSet(currentModifiers()) {
         case .navigate:
-            if nearFilterEdge(x, width: width) { return .filter }
+            if let hit = filterHit(x, width: width) {
+                let demod = controller.audio.demod
+                let here = frequency(atX: x, width: width)
+                filterGrab = (demod.vfoFrequency, demod.bandwidth, here, here >= demod.vfoFrequency ? 1 : -1)
+                return hit == .edge ? .filter : .passband
+            }
             // With nothing to retune (a recording), a plain drag pans.
             return controller.receiver != nil ? .tune : .pan
         case .analyze:
@@ -597,19 +636,38 @@ private struct WaterfallOverlay: View {
         return (demod.vfoFrequency + passband.low, demod.vfoFrequency + passband.high)
     }
 
-    private func nearFilterEdge(_ x: CGFloat, width: CGFloat) -> Bool {
-        guard let edges = filterEdges else { return false }
+    private enum FilterHit { case edge, inside }
+
+    /// What a plain drag starting at `x` grabs: a filter edge, the passband
+    /// (to move it), or neither. However far out the display is zoomed, the
+    /// passband gets a grab zone at least 12 points wide and each edge 8
+    /// points beyond it, so a 12.5 kHz filter on a 2 MHz span (9 points)
+    /// can still be moved and widened.
+    private func filterHit(_ x: CGFloat, width: CGFloat) -> FilterHit? {
+        guard let edges = filterEdges else { return nil }
         let lowX = CGFloat(controller.viewport.fraction(of: edges.low)) * width
         let highX = CGFloat(controller.viewport.fraction(of: edges.high)) * width
-        return abs(x - lowX) < 6 || abs(x - highX) < 6
+        let low = min(lowX, highX), high = max(lowX, highX)
+        if high - low >= 24 {
+            if abs(x - low) < 6 || abs(x - high) < 6 { return .edge }
+            return x > low && x < high ? .inside : nil
+        }
+        let middle = (low + high) / 2
+        let inner = max((high - low) / 2, 6)
+        if abs(x - middle) <= inner { return .inside }
+        if abs(x - middle) <= inner + 8 { return .edge }
+        return nil
     }
 
-    private func setFilterWidth(edgeAt frequency: Double) {
-        let demod = controller.audio.demod
-        let distance = abs(frequency - demod.vfoFrequency)
-        switch demod.mode {
-        case .usb, .lsb: controller.setFilterWidth(distance - AudioDemodulator.ssbLowCut)
-        default: controller.setFilterWidth(2 * distance)
+    /// Widens or narrows the filter by how far the grabbed edge has been
+    /// dragged, so grabbing a few points off a narrow filter does not make
+    /// it jump to the pointer.
+    private func dragFilterEdge(to frequency: Double) {
+        guard let grab = filterGrab else { return }
+        let moved = (frequency - grab.frequency) * grab.side
+        switch controller.audio.demod.mode {
+        case .usb, .lsb: controller.setFilterWidth(grab.width + moved)
+        default: controller.setFilterWidth(grab.width + 2 * moved)
         }
     }
 
@@ -620,8 +678,17 @@ private struct WaterfallOverlay: View {
         let x0 = CGFloat(view.fraction(of: edges.low)) * size.width
         let x1 = CGFloat(view.fraction(of: edges.high)) * size.width
         let xv = CGFloat(view.fraction(of: demod.vfoFrequency)) * size.width
-        let fill = CGRect(x: min(x0, x1), y: 0, width: max(abs(x1 - x0), 1), height: size.height)
+        // Never thinner than 3 points, so a narrow filter at full span still shows.
+        let fillWidth = max(abs(x1 - x0), 3)
+        let fill = CGRect(x: (x0 + x1) / 2 - fillWidth / 2, y: 0, width: fillWidth, height: size.height)
         context.fill(Path(fill), with: .color(Color.cyan.opacity(0.18)))
+        // Grips at the top of the edges, pushed apart when the filter is
+        // narrow, showing where to grab.
+        let spread = max(abs(x1 - x0), 10) / 2
+        for gx in [(x0 + x1) / 2 - spread, (x0 + x1) / 2 + spread] {
+            context.fill(Path(roundedRect: CGRect(x: gx - 3, y: 0, width: 6, height: 12), cornerRadius: 2),
+                         with: .color(Color.cyan))
+        }
         for x in [x0, x1] {
             var edge = Path()
             edge.move(to: CGPoint(x: x, y: 0))
