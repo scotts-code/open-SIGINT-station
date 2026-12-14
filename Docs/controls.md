@@ -34,7 +34,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
 | ⌥⌘P | Peak hold | View |
-| ⌘R | Rescan for receivers | Receiver |
+| ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
 | ⌘L | Listening on/off | Listen |

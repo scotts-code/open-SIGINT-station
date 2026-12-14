@@ -423,17 +423,17 @@ private struct SourceSection: View {
                     Divider()
                     Button("Open Recording… (⌘O)") { controller.showingImporter = true }
                     Divider()
-                    Button("Rescan for Receivers (⌘R)") { controller.scanReceivers() }
+                    Button("Look for Receivers (⌘R)") { controller.scanReceivers() }
                 } label: {
                     Text(controller.sourceName ?? "Choose a source").lineLimit(1)
                 }
-                .help("Choose a receiver or open a SigMF recording. Rescan for Receivers looks again for radios plugged in after the app started (⌘R).")
+                .help("Choose a receiver or open a SigMF recording. Look for Receivers looks again for radios plugged in after the app started (⌘R).")
                 if controller.sourceName != nil {
                     Button("Stop", role: .destructive) { controller.stop() }
                         .help("Stop and release the receiver. It will not reopen at the next launch until you choose it again.")
                 }
             }
-            Text("Plugged a receiver in after starting? Use Rescan for Receivers.")
+            Text("Plugged a receiver in after starting? Use Look for Receivers.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .opacity(controller.sourceName == nil ? 1 : 0)

@@ -596,10 +596,11 @@ private struct ZoomScrollCatcher: NSViewRepresentable {
             monitor = nil
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                MainActor.assumeIsolated { () -> NSEvent? in
-                    guard let self, event.window === self.window else { return event }
+                // Local monitors run on the main thread.
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, event.window === self.window else { return false }
                     let point = self.convert(event.locationInWindow, from: nil)
-                    guard self.bounds.contains(point) else { return event }
+                    guard self.bounds.contains(point) else { return false }
                     // Shift turns a mouse wheel's scroll sideways: take either axis.
                     let raw = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
                     let coarse = event.modifierFlags.contains(.shift) ? 10 : 1
@@ -614,8 +615,9 @@ private struct ZoomScrollCatcher: NSViewRepresentable {
                     }
                     // Scrolling up (or right) tunes up.
                     if steps != 0 { self.onSteps?(steps * coarse, option) }
-                    return nil
+                    return true
                 }
+                return consumed ? nil : event
             }
         }
 
