@@ -49,6 +49,7 @@ ALLOWED_EMAIL = re.compile(
       | noreply@github\.com
       | noreply@anthropic\.com
       | [^@\s]+@(example\.(com|org|net)|[^@\s]+\.(invalid|test|example))
+      | [^@\s]+@[^@\s]+\.(png|jpe?g|gif|pdf|svg|webp|heic|tiff?)   # image asset names with a scale suffix, such as Retina "2x" files
     )$""",
     re.X | re.I,
 )
