@@ -9,15 +9,16 @@ outline and a badge, and the status bar lists what the mouse does.
 
 | Input | Plain (navigate, listen) | ⇧ Shift (analyze) | ⌥ Option (measure) | ⌘ Command (view) |
 |---|---|---|---|---|
-| Click | Set the listening frequency (while listening) | | Add a marker (A, B, C…) | |
+| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, except in USB/LSB) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
 | Drag on waterfall | Slide the tuner (pans a recording) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
 | Drag on spectrum | Slide the tuner | Analysis band (no time limits) | | Pan the view |
 | Drag a band edge | | Move it | | |
-| Drag the filter edge | Change the listening filter width | | | |
+| Drag the cyan passband | Move the listening frequency with it | | | |
+| Drag the filter edge | Change the listening filter width (the grips at the top of the display show where; a narrow filter gets an 8-point grab zone each side whatever the zoom) | | | |
 | Drag a marker line | Move the marker | | Move the marker | |
 | Scroll sideways | Slide the tuner | | | |
-| Scroll up/down | Scroll back through the waterfall history | | | Zoom at the pointer |
+| Scroll up/down | Scroll back through the waterfall history | | Fine-tune the listening frequency one step a notch | Zoom at the pointer |
 | Pinch | Zoom at the pointer | | | |
 | Right-click (or Control-click) | Menu: Listen Here, Tune Here, Zoom In Here, Full Span, markers, Copy Frequency | | | |
 
@@ -65,9 +66,13 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
-| ⌘L | Listen on/off | Audio |
-| ⌥⌘M | Mute | Audio |
-| ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Audio |
+| ⌘L | Listening on/off | Listen |
+| ⌥⌘M | Mute | Listen |
+| ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Listen |
+| ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
+| ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
+| ⌥⌘J | Snap the listening frequency to the nearest signal | Listen |
+| ⌥⌘Z | Zoom the display to the listening frequency, and back out | Listen |
 | ⌥⌘B | Zoom to the analysis band | Analysis |
 | ⌘I | Inspect the selection | Analysis |
 | (none) | Open the selection as bits ([bits workspace](bits-workspace.md)) | Analysis |
@@ -82,6 +87,33 @@ A recording's SigMF annotations are drawn as thin orange boxes on the
 waterfall, with their label; hold the pointer over one for its comment and
 frequency edges. Turn them off with Analysis → Detection → Show Recording Annotations on
 Waterfall.
+
+## Listen Zoom
+
+While listening, the Listen Zoom sits under the waterfall: a close-up
+spectrum and waterfall centered on the listening frequency, computed from
+its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
+display has 490 Hz bins). It uses the same colors as the main display: cyan
+passband, orange listening frequency and mode, yellow analysis band. Its
+span is Auto (four filter widths) or a fixed 5 kHz to 1 MHz. Fold it to its
+header line, or drag its top edge to change its height. The window button
+on its header moves it, with the Listen controls, into a Listen window of
+its own (for a second screen); Dock, or closing that window, brings them
+back.
+
+| Input on the zoom | Does |
+|---|---|
+| Click | Move the listening frequency there (snaps onto a signal when Snap is on) |
+| Drag across the spectrum | Set a new passband over what you dragged across |
+| Drag inside the passband | Move it |
+| Drag an edge | Change the filter width |
+| Scroll | Tune one step a notch (⇧: ten steps) |
+| ⌥ Scroll | Filter width (⇧: ten steps) |
+| ← / → (click the zoom first) | Tune one step (⇧: ten) |
+| ↑ / ↓ (click the zoom first) | Wider / narrower filter |
+
+Tuning steps: 10 Hz in CW, 100 Hz in USB and LSB, 1 kHz in AM, 2.5 kHz in
+NFM, 50 kHz in WFM. Steps land on the step grid.
 
 ## Sidebar
 

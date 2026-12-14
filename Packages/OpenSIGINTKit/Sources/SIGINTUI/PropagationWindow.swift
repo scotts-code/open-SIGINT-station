@@ -44,15 +44,18 @@ struct PropagationWindow: View {
                     VStack(spacing: 0) {
                         TimelineRow(title: "Kp", subtitle: "planetary K index", height: 70, axis: axis, cursor: cursor) { context, size in
                             data.drawKp(context, size: size, axis: axis)
+                            data.drawHistoryStart(context, size: size, axis: axis, first: data.kpStart)
                         }
                         TimelineRow(title: "X-rays", subtitle: "GOES 0.1-0.8 nm, flares", height: 90, axis: axis, cursor: cursor) { context, size in
                             data.drawXrays(context, size: size, axis: axis)
+                            data.drawHistoryStart(context, size: size, axis: axis, first: data.xrayStart)
                         }
                         TimelineRow(title: "Ionosonde", subtitle: data.stationLabel, height: 100, axis: axis, cursor: cursor) { context, size in
                             data.drawIonosonde(context, size: size, axis: axis, tuned: controller.captureCenter)
+                            data.drawHistoryStart(context, size: size, axis: axis, first: data.ionosondeStart)
                         }
                         TimelineRow(title: "F10.7", subtitle: "solar flux, sfu", height: 50, axis: axis, cursor: cursor) { context, size in
-                            data.drawFlux(context, size: size, axis: axis)
+                            data.drawFlux(context, size: size, axis: axis, cursor: cursor)
                         }
                         TimelineRow(title: "Carrier log", subtitle: "records per \(Int(span.bin / 60)) min", height: 70, axis: axis, cursor: cursor) { context, size in
                             data.drawCarriers(context, size: size, axis: axis)
@@ -129,11 +132,44 @@ struct PropagationWindow: View {
                     Text(note.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if let line = fluxReadings(at: time) {
+                Text(line).font(.caption).foregroundStyle(.secondary)
+            }
         }
         .font(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
     }
+}
+
+extension PropagationWindow {
+    /// Every F10.7 reading of the day under the cursor, with the official
+    /// one marked.
+    func fluxReadings(at time: Date) -> String? {
+        guard let day = controller.propagation.archive.solarFluxDay(containing: time) else { return nil }
+        let daily = day.daily
+        let parts = day.readings.map { reading in
+            String(format: "%.1f", reading.flux) + " at " + Self.hourFormatter.string(from: reading.time)
+                + (reading == daily ? " (daily value)" : "")
+        }
+        return "F10.7 on " + Self.dayFormatter.string(from: day.day) + ": " + parts.joined(separator: ", ") + " UTC"
+    }
+
+    static let hourFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "MMM d"
+        return f
+    }()
 }
 
 // MARK: Axis
@@ -247,6 +283,13 @@ struct TimelineData {
     /// Carrier log records per bin, keyed by bin start.
     let carrierBins: [Date: Int]
     let surveys: [(date: Date, floor: Double, name: String)]
+    /// Oldest value kept for each propagation row, for the note where the
+    /// span reaches back further than the data.
+    let kpStart: Date?
+    let xrayStart: Date?
+    let ionosondeStart: Date?
+    /// Why the ionosonde row is empty when the station has gone silent.
+    let silentStationNote: String?
 
     @MainActor
     init(controller: StationController, range: ClosedRange<Date>, bin: TimeInterval) {
@@ -264,6 +307,11 @@ struct TimelineData {
             bins[Date(timeIntervalSinceReferenceDate: start), default: 0] += 1
         }
         carrierBins = bins
+        let kept = propagation.archive
+        kpStart = [kept.kp.first?.time, kept.kpEstimate.first?.time].compactMap { $0 }.min()
+        xrayStart = [kept.xrays.first?.time, kept.flares.first?.begin].compactMap { $0 }.min()
+        ionosondeStart = propagation.settings.station.flatMap { code in kept.ionosonde.first { $0.station == code }?.time }
+        silentStationNote = propagation.silentStationNote
         surveys = controller.backgroundSurveys.surveys
             .filter { range.contains($0.date) }
             .map { (date: $0.date, floor: Double($0.noiseFloorDB), name: $0.name) }
@@ -279,8 +327,38 @@ struct TimelineData {
     }
 
     private func empty(_ context: GraphicsContext, size: CGSize, _ message: String) {
-        context.draw(Text(message).font(.caption).foregroundStyle(Color.secondary),
-                     at: CGPoint(x: size.width / 2, y: size.height / 2))
+        let text = context.resolve(Text(message).font(.caption).foregroundStyle(Color.secondary))
+        let box = CGSize(width: max(size.width - 40, 40), height: size.height)
+        let fit = text.measure(in: box)
+        context.draw(text, in: CGRect(x: (size.width - fit.width) / 2, y: (size.height - fit.height) / 2,
+                                      width: fit.width, height: fit.height))
+    }
+
+    /// Shades the part of a row before the oldest value kept, with a note
+    /// that the feeds only reach back a few days, when the span starts
+    /// earlier than the data (the 30-day view after a few days of fetching).
+    func drawHistoryStart(_ context: GraphicsContext, size: CGSize, axis: TimeAxis, first: Date?) {
+        guard let first, first > range.lowerBound else { return }
+        let edge = min(axis.x(first), size.width)
+        guard edge > 24 else { return }
+        context.fill(Path(CGRect(x: 0, y: 0, width: edge, height: size.height)), with: .color(Color.gray.opacity(0.08)))
+        var line = Path()
+        line.move(to: CGPoint(x: edge, y: 0))
+        line.addLine(to: CGPoint(x: edge, y: size.height))
+        context.stroke(line, with: .color(Color.gray.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+        let day = PropagationWindow.dayFormatter.string(from: first)
+        let candidates = ["No data before \(day): the feed only covers recent days, and older values build up while fetching is on",
+                          "No data before \(day)", "Before \(day)"]
+        let box = CGSize(width: edge - 12, height: size.height - 8)
+        for candidate in candidates {
+            let text = context.resolve(Text(candidate).font(.caption2).foregroundStyle(Color.secondary))
+            let fit = text.measure(in: box)
+            if fit.width <= box.width, fit.height <= box.height, fit.height <= 40 {
+                context.draw(text, in: CGRect(x: (edge - fit.width) / 2, y: (size.height - fit.height) / 2,
+                                              width: fit.width, height: fit.height))
+                return
+            }
+        }
     }
 
     func drawKp(_ context: GraphicsContext, size: CGSize, axis: TimeAxis) {
@@ -350,7 +428,9 @@ struct TimelineData {
     func drawIonosonde(_ context: GraphicsContext, size: CGSize, axis: TimeAxis, tuned: Double?) {
         guard let station else { return empty(context, size: size, "Pick an ionosonde in Propagation settings") }
         let readings = archive.ionosonde(station, in: range)
-        if readings.isEmpty { return empty(context, size: size, "No values from this station in this span yet") }
+        if readings.isEmpty {
+            return empty(context, size: size, silentStationNote ?? "No values from this station in this span yet")
+        }
         let highest = readings.compactMap { $0.mufD ?? $0.foF2 }.max() ?? 10
         let top = max(highest * 1.15, 10)
         func y(_ mhz: Double) -> CGFloat { size.height - CGFloat(mhz / top) * size.height }
@@ -381,9 +461,12 @@ struct TimelineData {
         }
     }
 
-    func drawFlux(_ context: GraphicsContext, size: CGSize, axis: TimeAxis) {
-        let readings = archive.solarFlux.filter { range.contains($0.time) }
-        guard !readings.isEmpty else {
+    /// One point per UTC day at the official 20:00 UTC reading, so the
+    /// three daily readings don't pile up. Hovering a day shows all its
+    /// readings as small rings and lists them below the timeline.
+    func drawFlux(_ context: GraphicsContext, size: CGSize, axis: TimeAxis, cursor: Date?) {
+        let days = archive.solarFluxDays(in: range)
+        guard !days.isEmpty else {
             if let last = archive.solarFlux.last {
                 label(context, String(format: "%.0f sfu on ", last.flux) + PropagationStyle.utcClock.string(from: last.time),
                       at: CGPoint(x: 4, y: size.height / 2 - 6))
@@ -391,13 +474,35 @@ struct TimelineData {
             }
             return empty(context, size: size, "No solar flux data")
         }
-        let low = (readings.map(\.flux).min() ?? 60) - 10
-        let high = (readings.map(\.flux).max() ?? 200) + 10
-        for reading in readings {
-            let f = (reading.flux - low) / max(high - low, 1)
-            let point = CGPoint(x: axis.x(reading.time), y: size.height - CGFloat(f) * size.height)
+        let hovered = cursor.flatMap { archive.solarFluxDay(containing: $0) }
+        let values: [Double] = days.flatMap { day -> [Double] in day.readings.map(\.flux) }
+        let low = (values.min() ?? 60) - 10
+        let high = (values.max() ?? 200) + 10
+        func y(_ flux: Double) -> CGFloat { size.height - CGFloat((flux - low) / max(high - low, 1)) * size.height }
+        // Thin line through the daily values.
+        var path = Path()
+        for (index, day) in days.enumerated() {
+            let point = CGPoint(x: axis.x(day.daily.time), y: y(day.daily.flux))
+            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        context.stroke(path, with: .color(Color.orange.opacity(0.35)), lineWidth: 1)
+        var lastLabelEnd = -CGFloat.infinity
+        for day in days {
+            let point = CGPoint(x: axis.x(day.daily.time), y: y(day.daily.flux))
             context.fill(Path(ellipseIn: CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5)), with: .color(Color.orange))
-            label(context, String(format: "%.0f", reading.flux), at: CGPoint(x: point.x + 3, y: max(point.y - 12, 0)))
+            // Skip a label that would run into the previous one.
+            let text = String(format: "%.0f", day.daily.flux)
+            if point.x - 8 > lastLabelEnd {
+                label(context, text, at: CGPoint(x: point.x - 8, y: max(point.y - 13, 0)))
+                lastLabelEnd = point.x - 8 + CGFloat(text.count) * 6 + 4
+            }
+        }
+        if let hovered {
+            for reading in hovered.readings {
+                let point = CGPoint(x: axis.x(reading.time), y: y(reading.flux))
+                context.stroke(Path(ellipseIn: CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)),
+                               with: .color(Color.primary), lineWidth: 1)
+            }
         }
     }
 

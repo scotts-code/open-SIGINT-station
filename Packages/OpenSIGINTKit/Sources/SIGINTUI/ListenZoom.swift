@@ -1,0 +1,272 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import Observation
+import SIGINTAnalysis
+import SIGINTAudio
+import SIGINTDisplay
+
+/// Lines of the listening zoom on their way from the processing task to the
+/// zoom display. The processing task appends; the display reads a snapshot
+/// at its own frame rate, so neither waits for the other or for the main
+/// actor.
+public final class VFOZoomFeed: @unchecked Sendable {
+    /// Lines kept for the zoom waterfall.
+    public static let depth = 360
+
+    private let lock = NSLock()
+    private var rows: [VFOZoomRow] = []
+    private var displays = 0
+    private var spanChoice: Double?
+    private var counter = 0
+
+    public init() {}
+
+    /// Whether a zoom display is on screen; the processing task skips the
+    /// work otherwise.
+    public var wanted: Bool { lock.withLock { displays > 0 } }
+
+    /// A zoom display came on screen. Counted, so a display closing while
+    /// another opens (docking and undocking) leaves the feed running.
+    public func displayAppeared() {
+        lock.withLock { displays += 1 }
+    }
+
+    public func displayDisappeared() {
+        lock.withLock { displays = max(displays - 1, 0) }
+    }
+
+    /// The span picked by the user, nil for Auto.
+    public var span: Double? {
+        get { lock.withLock { spanChoice } }
+        set { lock.withLock { spanChoice = newValue } }
+    }
+
+    /// The span to compute for these listening settings.
+    public func span(for demod: DemodSettings, sampleRate: Double) -> Double {
+        let chosen = span ?? VFOZoomAnalyzer.autoSpan(bandwidth: demod.bandwidth, sampleRate: sampleRate)
+        // Before the first line the rate is not known yet (0).
+        return sampleRate > 0 ? min(chosen, sampleRate) : chosen
+    }
+
+    public func append(_ row: VFOZoomRow) {
+        lock.withLock {
+            // A new span or bin count: the old lines no longer line up.
+            if let last = rows.last, last.powerDB.count != row.powerDB.count || abs(last.span - row.span) > 1 {
+                rows.removeAll(keepingCapacity: true)
+            }
+            rows.append(row)
+            if rows.count > Self.depth { rows.removeFirst(rows.count - Self.depth) }
+            counter += 1
+        }
+    }
+
+    public func clear() {
+        lock.withLock {
+            rows.removeAll()
+            counter += 1
+        }
+    }
+
+    /// The lines, oldest first, and a count that changes with every append.
+    public func snapshot() -> (rows: [VFOZoomRow], generation: Int) {
+        lock.withLock { (rows, counter) }
+    }
+}
+
+/// The listening zoom's settings: where it is shown and what it spans.
+@MainActor
+@Observable
+public final class ListenZoomState {
+    @ObservationIgnored public let feed = VFOZoomFeed()
+    @ObservationIgnored private let defaults: UserDefaults
+
+    /// The span picked by the user, nil for Auto.
+    public var span: Double? {
+        didSet {
+            feed.span = span
+            defaults.set(span ?? 0, forKey: Keys.span)
+            feed.clear()
+        }
+    }
+    /// The docked strip is folded to its header.
+    public var folded: Bool {
+        didSet { defaults.set(folded, forKey: Keys.folded) }
+    }
+    /// Plain clicks on a display put the VFO on the nearest strong signal
+    /// within a few points (AM, CW, NFM and WFM; SSB carriers are suppressed,
+    /// so SSB clicks land where they fall).
+    public var snapClicks: Bool {
+        didSet { defaults.set(snapClicks, forKey: Keys.snap) }
+    }
+    /// Height of the docked strip, points.
+    public var dockedHeight: Double {
+        didSet { defaults.set(dockedHeight, forKey: Keys.height) }
+    }
+    /// The Listen window is open: the zoom and the Listen controls are in
+    /// it, and the main window shows neither.
+    public var poppedOut = false
+
+    private enum Keys {
+        static let span = "listenZoom.span"
+        static let folded = "listenZoom.folded"
+        static let snap = "listenZoom.snapClicks"
+        static let height = "listenZoom.height"
+    }
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = defaults.double(forKey: Keys.span)
+        span = saved > 0 ? saved : nil
+        folded = defaults.bool(forKey: Keys.folded)
+        snapClicks = defaults.object(forKey: Keys.snap) as? Bool ?? true
+        let height = defaults.double(forKey: Keys.height)
+        dockedHeight = height > 0 ? height : 190
+        feed.span = span
+    }
+
+    public static let minimumHeight = 110.0
+    public static let maximumHeight = 520.0
+}
+
+// MARK: Fine tuning
+
+extension StationController {
+    /// One fine-tuning step for the current mode, Hz: what the arrow keys,
+    /// the scroll wheel over the zoom and the zoom's buttons move the VFO.
+    public static func tuningStep(for mode: DemodMode) -> Double {
+        switch mode {
+        case .am: return 1_000
+        case .usb, .lsb: return 100
+        case .cw: return 10
+        case .nfm: return 2_500
+        case .wfm: return 50_000
+        }
+    }
+
+    public var vfoStep: Double { Self.tuningStep(for: audio.demod.mode) }
+
+    /// Moves the VFO by whole steps, landing on the step grid (so 7.0743 MHz
+    /// stepped up in USB goes to 7.0744, not 7.0744 and a bit). Stays inside
+    /// the capture.
+    public func stepVFO(by steps: Int) {
+        guard audio.enabled, steps != 0 else { return }
+        let step = vfoStep
+        var target = audio.demod.vfoFrequency
+        for _ in 0 ..< abs(steps) {
+            target = TuningStep.stepped(target, by: steps > 0 ? step : -step)
+        }
+        setVFOInsideCapture(target)
+    }
+
+    /// Makes the filter wider (positive) or narrower by about 12% a step,
+    /// rounded to two significant figures.
+    public func stepFilter(by steps: Int) {
+        guard audio.enabled, steps != 0 else { return }
+        let factor = pow(1.12, Double(steps))
+        let current = audio.demod.bandwidth
+        var next = Self.roundedWidth(current * factor)
+        // Rounding must not undo a small step.
+        if steps > 0 && next <= current { next = Self.roundedWidth(current * 1.25) }
+        if steps < 0 && next >= current { next = Self.roundedWidth(current / 1.25) }
+        setFilterWidth(next)
+    }
+
+    /// Two significant figures.
+    static func roundedWidth(_ hertz: Double) -> Double {
+        let magnitude = pow(10, floor(log10(max(hertz, 1))) - 1)
+        return (hertz / magnitude).rounded() * magnitude
+    }
+
+    /// Sets the listening passband to cover `a` to `b` (absolute Hz, either
+    /// order), as dragged across a display: the VFO goes to the middle (for
+    /// SSB, to the carrier side) and the filter to the width.
+    public func setPassband(from a: Double, to b: Double) {
+        guard audio.enabled else { return }
+        let low = min(a, b)
+        let high = max(a, b)
+        let mode = audio.demod.mode
+        switch mode {
+        case .usb:
+            setFilterWidth(high - low)
+            setVFOInsideCapture(low - AudioDemodulator.ssbLowCut)
+        case .lsb:
+            setFilterWidth(high - low)
+            setVFOInsideCapture(high + AudioDemodulator.ssbLowCut)
+        default:
+            setFilterWidth(high - low)
+            setVFOInsideCapture((low + high) / 2)
+        }
+    }
+
+    /// A plain click on a display: moves the VFO there, or onto the nearest
+    /// strong signal within `tolerance` Hz when snapping is on. `spectrum`
+    /// and `span` are what the click was aimed at (the main spectrum or the
+    /// zoom's line).
+    public func clickVFO(at frequency: Double, tolerance: Double, spectrum: [Float]? = nil, span: ClosedRange<Double>? = nil) {
+        guard audio.enabled else { return }
+        if listenZoom.snapClicks, Self.snaps(audio.demod.mode),
+           let snapped = PeakSnap.nearest(in: spectrum ?? self.spectrum, span: span ?? viewport.span,
+                                          near: frequency, tolerance: tolerance) {
+            setVFOInsideCapture(snapped)
+        } else {
+            setVFOInsideCapture(frequency)
+        }
+    }
+
+    /// Puts the VFO on the strongest signal within one filter width, from
+    /// the zoom's latest line if there is one, else the main spectrum.
+    public func snapVFOToSignal() {
+        guard audio.enabled else { return }
+        let vfo = audio.demod.vfoFrequency
+        let reach = max(audio.demod.bandwidth, 500)
+        if let row = listenZoom.feed.snapshot().rows.last {
+            let span = (row.centerFrequency - row.span / 2) ... (row.centerFrequency + row.span / 2)
+            if let snapped = PeakSnap.nearest(in: row.powerDB, span: span, near: vfo, tolerance: reach) {
+                setVFOInsideCapture(snapped)
+                return
+            }
+        }
+        if let snapped = PeakSnap.nearest(in: spectrum, span: viewport.span, near: vfo, tolerance: reach) {
+            setVFOInsideCapture(snapped)
+        }
+    }
+
+    /// SSB's carrier is suppressed: the strongest point is speech, not where
+    /// the VFO belongs.
+    static func snaps(_ mode: DemodMode) -> Bool { mode != .usb && mode != .lsb }
+
+    /// Zooms the main display in around the VFO so the filter is easy to
+    /// see and grab; pressed again (still zoomed there), zooms back out.
+    public func toggleZoomToVFO() {
+        guard audio.enabled else { return }
+        let vfo = audio.demod.vfoFrequency
+        let width = max(8 * audio.demod.bandwidth, 10_000)
+        if isZoomedOnVFO {
+            if canZoomBack { zoomBack() } else { zoomToFullSpan() }
+        } else {
+            zoom(to: (vfo - width / 2) ... (vfo + width / 2))
+        }
+    }
+
+    /// The display is zoomed in with the VFO in view and the filter at least
+    /// a twentieth of the width.
+    public var isZoomedOnVFO: Bool {
+        guard audio.enabled, isZoomed else { return false }
+        return viewport.visible.contains(audio.demod.vfoFrequency)
+            && viewport.visibleWidth <= 20 * max(audio.demod.bandwidth, 500)
+    }
+
+    /// Moves the VFO, kept inside the capture.
+    func setVFOInsideCapture(_ frequency: Double) {
+        var target = frequency
+        if let center = captureCenter, captureRate > 0 {
+            let half = captureRate / 2
+            target = min(max(target, center - half), center + half)
+        }
+        setVFO(target)
+    }
+}
+#endif

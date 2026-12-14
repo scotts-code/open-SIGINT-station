@@ -13,7 +13,7 @@ public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .source: return "Source"
         case .receiver: return "Receiver"
-        case .audio: return "Audio"
+        case .audio: return "Listen"
         case .antenna: return "Antenna"
         case .display: return "Display"
         case .analysisBand: return "Analysis band"
