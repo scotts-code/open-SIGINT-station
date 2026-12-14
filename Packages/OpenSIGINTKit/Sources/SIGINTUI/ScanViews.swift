@@ -209,20 +209,7 @@ private struct ScanPlanView: View {
                             Button(preset.name) { scans.plan.ranges = preset.ranges }
                         }
                     }
-                    ForEach(BandPlan.groups, id: \.self) { group in
-                        Menu(group) {
-                            ForEach(BandPlan.presets.filter { $0.group == group }) { band in
-                                Button(band.name) { add(band) }
-                            }
-                        }
-                    }
-                    if !controller.userBands.isEmpty {
-                        Menu("Mine") {
-                            ForEach(controller.userBands) { band in
-                                Button(band.name) { add(band) }
-                            }
-                        }
-                    }
+                    BandMenuItems(controller: controller, showsRecent: false) { add($0) }
                     Divider()
                     Button("Current Span") { controller.addCurrentSpanToScanPlan() }
                         .disabled(controller.displayedSettings == nil)

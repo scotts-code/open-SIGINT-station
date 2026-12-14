@@ -80,9 +80,6 @@ public struct StationView: View {
             controller.screensDidWake()
         }
         #endif
-        .sheet(isPresented: $controller.showingEventLog) {
-            EventLogView(controller: controller)
-        }
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
@@ -176,6 +173,7 @@ private struct StatusBar: View {
 /// menu to choose them and open the event log.
 private struct TimerStrip: View {
     let controller: StationController
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 10) {
@@ -206,7 +204,7 @@ private struct TimerStrip: View {
                     ))
                 }
                 Divider()
-                Button("Show Event Log…") { controller.showingEventLog = true }
+                Button("Show Event Log") { openWindow(id: EventLogWindow.windowID) }
             } label: {
                 Image(systemName: "timer")
             }
@@ -214,51 +212,6 @@ private struct TimerStrip: View {
             .fixedSize()
             .help("Choose which timers show here, or open the event log. All timers are tracked all the time.")
         }
-    }
-}
-
-/// The event log: stalls, restarts, setting changes, with timestamps (UTC).
-private struct EventLogView: View {
-    let controller: StationController
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Event log").font(.headline)
-            if let url = controller.events.fileURL {
-                Text("Also written as it happens to " + url.lastPathComponent + " in the app's Logs folder.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            ScrollView {
-                Text(controller.events.text())
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(controller.eventCount)
-            }
-            .frame(minWidth: 640, minHeight: 360)
-            HStack {
-                Button("Copy All") { copy(controller.events.text()) }
-                #if os(macOS)
-                if let url = controller.events.fileURL {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                }
-                #endif
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding()
-    }
-
-    private func copy(_ text: String) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #else
-        UIPasteboard.general.string = text
-        #endif
     }
 }
 
@@ -402,17 +355,17 @@ private struct SourceSection: View {
                     Divider()
                     Button("Open Recording… (⌘O)") { controller.showingImporter = true }
                     Divider()
-                    Button("Rescan for Receivers (⌘R)") { controller.scanReceivers() }
+                    Button("Look for Receivers (⌘R)") { controller.scanReceivers() }
                 } label: {
                     Text(controller.sourceName ?? "Choose a source").lineLimit(1)
                 }
-                .help("Choose a receiver or open a SigMF recording. Rescan for Receivers looks again for radios plugged in after the app started (⌘R).")
+                .help("Choose a receiver or open a SigMF recording. Look for Receivers looks again for radios plugged in after the app started (⌘R).")
                 if controller.sourceName != nil {
                     Button("Stop", role: .destructive) { controller.stop() }
                         .help("Stop and release the receiver. It will not reopen at the next launch until you choose it again.")
                 }
             }
-            Text("Plugged a receiver in after starting? Use Rescan for Receivers.")
+            Text("Plugged a receiver in after starting? Use Look for Receivers.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .opacity(controller.sourceName == nil ? 1 : 0)
@@ -678,17 +631,9 @@ private struct BandControls: View {
             HStack {
                 Text("Band")
                 Menu {
-                    ForEach(BandPlan.groups, id: \.self) { group in
-                        Section(group) {
-                            ForEach(BandPlan.presets.filter { $0.group == group }) { band in
-                                Button(band.name) { controller.tune(toBand: band) }
-                            }
-                        }
-                    }
-                    Section("Mine") {
-                        ForEach(controller.userBands) { band in
-                            Button(band.name) { controller.tune(toBand: band) }
-                        }
+                    BandMenuItems(controller: controller) { controller.tune(toBand: $0) }
+                    Divider()
+                    Section {
                         Button("Save Current as Band…") {
                             newName = ""
                             naming = true
@@ -704,7 +649,7 @@ private struct BandControls: View {
                 } label: {
                     Text(controller.currentBand?.name ?? "Choose a band").lineLimit(1)
                 }
-                .help("Jump to a common band: amateur (US), broadcast, utility, time signals, or your own. When listening, the band's usual mode is picked too.")
+                .help("Jump to a common band, grouped by service, or one of your own; your last few picks are at the top. Each shows its centre frequency, and bands this receiver can't tune are greyed out. When listening, the band's usual mode is picked too.")
             }
             HStack {
                 Button {

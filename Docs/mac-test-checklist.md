@@ -19,8 +19,9 @@ Covers main up to PR 43 (commit `d55db1a`): PRs 10 to 43.
 - Pull main and build the `OpenSIGINTStation` scheme in Xcode (Product >
   Run). If the SDRplay API is already installed, do Product > Clean Build
   Folder first so the driver is built against it.
-- Keep the event log open in a corner (Analysis > Show Event Log…, ⌥⌘L).
-  Its first line names the build, and most of the steps below write to it.
+- Keep the event log open in a corner (Analysis > Show Event Log, ⌥⌘L).
+  It opens in its own window, so move it aside and keep using the main
+  window. Its first line names the build, and most of the steps below write to it.
   **Copy All** in that window is the easiest way to send a log back.
 - If anything crashes, the crash report from the macOS dialog (or
   Console.app > Crash Reports) is the most useful thing to send.
@@ -63,14 +64,43 @@ whole interface before any hardware is involved.
   range; right-click > Use Markers > Select on Screen makes a selection.
 - [ ] Right-click the spectrum: Listen Here, Tune Here, Zoom In Here, Full
   Span, markers and Copy Frequency should all work.
-- [ ] Drag the divider between spectrum and waterfall; double-click it to
-  reset. Resize the window: the waterfall should redraw after you stop, with
+- [ ] Scroll up and down over the waterfall (mouse wheel and trackpad), then
+  drag the history bar's handle on the right edge. The waterfall should move
+  smoothly with no pause in the live spectrum, no torn or garbled rows at the
+  top, and the "samples dropped" count in the status bar should stay at zero.
+  The time labels on the left sit on round times (every few seconds) and
+  scroll down with the waterfall, live or scrolled back; they don't stay put
+  and change their text.
+- [ ] Drag the tuner left and right for a few seconds and step bands up and
+  down: the display should follow without lag and no samples should drop.
+  Each retune leaves a white dotted line; a burst of retunes shares one label
+  ("retuned to … (+N more)"). Hover a white line on the history bar: a popup
+  gives its time and what changed. Old lines show black where they were
+  tuned outside the current span.
+- [ ] Scroll back, then watch the Live button: its dot should be green while
+  lines arrive, with how much new data has come in since the top line. Drag
+  the history bar's handle to the bottom (oldest end) and wait: the view
+  stays on the oldest lines and moves along as they age out, never blank.
+  Press Stop and start the source again: the waterfall returns to live.
+  On the history bar, the part with raw IQ is green and the part with only
+  display data (older than Keep in memory) is near black.
+- [ ] Drag the divider between spectrum and waterfall (the grip in the
+  middle of the line): the bar should stay under the pointer going up and
+  down, the cursor should stay the up-down resize arrow, and no crosshair
+  or readout should appear on the waterfall while dragging. The time labels,
+  history bar and trace strip should line up with the new split.
+  Double-click the divider to reset it. Resize the window: the waterfall should redraw after you stop, with
   no lag while dragging.
+- [ ] Set FFT 16384, turn Audio on (AM on the 10 MHz carrier) and leave it
+  running for 10 minutes: no samples dropped and no clicks in the audio.
+  (The scheme's Run now builds Release; an unoptimized Debug build is
+  several times slower and can fall behind at large FFT sizes.)
 - [ ] Turn on the Metal Performance HUD (Product > Scheme > Edit Scheme > Run
   > Diagnostics), set FFT 65536 and 60 lines per second.
 
 **Report:** the frame rate with those settings (the gate needs 30 fps or
-more); any control that doesn't do what Docs/controls.md says.
+more); any samples dropped while scrolling, dragging or tuning; any control
+that doesn't do what Docs/controls.md says.
 
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 
@@ -334,11 +364,25 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 ### C3. Band navigation, timers and the event log (PR 13)
 
-- [ ] Receiver > Band: pick a few amateur and broadcast bands. Save one of
-  your own with Save Current as Band….
+- [ ] Receiver > Band (and the Band menu in the sidebar's Receiver section):
+  bands sit in submenus by service (Broadcast, Shortwave broadcast, Amateur
+  HF, Amateur VHF/UHF, Aviation & marine, Personal radio, ISM & data, Time
+  signals), and each shows its centre frequency, for example
+  "SW 31 m (9.65 MHz)". Pick a few amateur and broadcast bands, then check
+  your last five picks appear under Recent at the top, newest first, and are
+  still there after quitting and reopening. Save one of your own with Save
+  Current as Band….
+- [ ] With an HF-only receiver profile (one of the ham radios), VHF/UHF
+  bands are greyed out and can't be picked; a whole submenu greys out when
+  none of its bands can be tuned. With the RSPduo (1 kHz to 2 GHz) every
+  band is enabled.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
   sideways.
 - [ ] Check the Stream and Since change timers reset when they should.
+- [ ] Open the event log from the timer menu and with ⌥⌘L. It should open
+  as a separate window you can move and resize, and the main window should
+  keep working while it is open. New lines appear at the bottom as they
+  happen.
 
 **Report:** any band preset in the wrong place.
 
