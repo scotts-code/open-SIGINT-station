@@ -17,7 +17,7 @@ struct HistoryOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let split = size.height * WaterfallRenderer.spectrumFraction
+            let split = size.height * CGFloat(controller.spectrumFraction)
             ZStack(alignment: .topLeading) {
                 // Redrawn every frame so marks and times move with the
                 // waterfall line by line.
@@ -37,7 +37,7 @@ struct HistoryOverlay: View {
 
                 if let anchor = controller.historyAnchor {
                     liveButton(anchor: anchor)
-                        .position(x: size.width - 120, y: split + 22)
+                        .position(x: size.width - 170, y: split + 22)
                 }
                 if let region = controller.selection, let box = rect(of: region, size: size, split: split) {
                     SelectionBar(controller: controller, region: region) { id in
@@ -124,14 +124,16 @@ struct HistoryOverlay: View {
         context.fill(Path(CGRect(x: 0, y: split, width: 4, height: iqBottom - split)), with: .color(Color.green.opacity(0.85)))
         context.fill(Path(CGRect(x: 0, y: iqBottom, width: 4, height: size.height - iqBottom)), with: .color(Color.gray.opacity(0.6)))
         drawIQLimit(context, size: size, split: split, iqBottom: iqBottom, limited: cutoff != nil)
-        // Times every 100 points or so.
-        let steps = max(Int(height / 100), 1)
-        for i in 0 ... steps {
-            let fraction = Double(i) / Double(steps)
-            guard let number = controller.lineNumber(atFraction: fraction), let time = controller.time(ofLine: number) else { continue }
-            let yy = split + CGFloat(fraction) * height
-            let anchor: UnitPoint = i == 0 ? .topLeading : (i == steps ? .bottomLeading : .leading)
-            label(context, HistoryFormat.clock(time), at: CGPoint(x: 8, y: yy), anchor: anchor)
+        // Times fixed to their lines, at round clock times: they scroll
+        // down with the waterfall, and with it when scrolling the history.
+        for tick in controller.timeTicks(height: Double(height)) {
+            guard let yy = y(ofLine: tick.line, size: size, split: split), yy >= split, yy <= size.height else { continue }
+            var mark = Path()
+            mark.move(to: CGPoint(x: 4, y: yy))
+            mark.addLine(to: CGPoint(x: 12, y: yy))
+            context.stroke(mark, with: .color(Color.white.opacity(0.8)), lineWidth: 1)
+            let anchor: UnitPoint = yy < split + 8 ? .topLeading : (yy > size.height - 8 ? .bottomLeading : .leading)
+            label(context, HistoryFormat.clock(tick.time), at: CGPoint(x: 14, y: yy), anchor: anchor)
         }
         if controller.historyAnchor != nil, let newest = controller.displayHistory.newest, let time = controller.time(ofLine: top) {
             label(context, "Paused, " + HistoryFormat.ago(newest.time - time), at: CGPoint(x: 90, y: split + 2),
@@ -170,14 +172,33 @@ struct HistoryOverlay: View {
     }
 
     private func drawSettingsChanges(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
-        for number in controller.settingsChanges {
+        // Newest first. Changes closer together than a label's height (a
+        // tuning drag makes one per retune) share one label, the newest's,
+        // with a count, instead of printing over each other.
+        var labelY: CGFloat?
+        var labelText = ""
+        var hidden = 0
+        func flush() {
+            guard let at = labelY else { return }
+            let text = hidden > 0 ? labelText + " (+\(hidden) more)" : labelText
+            label(context, text, at: CGPoint(x: size.width - 8, y: at - 2), anchor: .bottomTrailing, color: .white)
+        }
+        for number in controller.settingsChanges.sorted(by: >) {
             guard let yy = y(ofLine: number, size: size, split: split), yy > split, yy < size.height else { continue }
             var line = Path()
             line.move(to: CGPoint(x: 0, y: yy))
             line.addLine(to: CGPoint(x: size.width, y: yy))
             context.stroke(line, with: .color(Color.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-            label(context, controller.settingsChangeNotes[number] ?? "settings changed", at: CGPoint(x: size.width - 8, y: yy - 2), anchor: .bottomTrailing, color: .white)
+            if let at = labelY, yy - at < 16 {
+                hidden += 1
+                continue
+            }
+            flush()
+            labelY = yy
+            labelText = controller.settingsChangeNotes[number] ?? "settings changed"
+            hidden = 0
         }
+        flush()
     }
 
     /// Event marks: a bright dashed line or box over a dark halo, so it
@@ -276,10 +297,31 @@ struct HistoryOverlay: View {
     /// The popup for an event tick under the pointer on the history bar,
     /// at the right edge of the waterfall.
     private func drawBarHover(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        if let change = controller.barHoverChange {
+            let y = split + CGFloat(change.fraction) * (size.height - split)
+            let text = context.resolve(Text(changeDescription(line: change.line))
+                .font(.caption.monospacedDigit()).foregroundColor(.white))
+            let measured = text.measure(in: CGSize(width: 320, height: 200))
+            let x = size.width - measured.width - 24
+            let top = min(max(y - measured.height / 2, split + 4), size.height - measured.height - 12)
+            let rect = CGRect(x: x, y: top, width: measured.width + 12, height: measured.height + 8)
+            context.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(Color.black.opacity(0.85)))
+            context.stroke(Path(roundedRect: rect, cornerRadius: 5), with: .color(.white), lineWidth: 1)
+            context.draw(text, in: CGRect(x: x + 6, y: top + 4, width: measured.width, height: measured.height))
+        }
         guard let hovered = controller.barHoverEvent,
               let event = controller.shownEvents.first(where: { $0.id == hovered.id }) else { return }
         let y = split + CGFloat(hovered.fraction) * (size.height - split)
         popup(context, for: event, at: CGPoint(x: size.width - 4, y: y), size: size)
+    }
+
+    /// When a settings-change line is and what changed.
+    private func changeDescription(line number: Int) -> String {
+        var parts: [String] = []
+        if let time = controller.time(ofLine: number) { parts.append(HistoryFormat.clock(time)) }
+        parts.append(controller.settingsChangeNotes[number] ?? "settings changed")
+        parts.append("Levels above and below this line do not compare.")
+        return parts.joined(separator: "\n")
     }
 
     /// What an event is, beside the pointer.
@@ -357,7 +399,25 @@ struct HistoryOverlay: View {
         Button {
             controller.goLive()
         } label: {
-            Label("Live", systemImage: "arrow.up.to.line")
+            // Says how far behind live the view is, and with a green dot
+            // whether new lines are still arriving, so a scrolled-back view
+            // is never mistaken for a stopped waterfall.
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                let now = Date().timeIntervalSinceReferenceDate
+                let newest = controller.displayHistory.newest?.time
+                let arriving = newest.map { now - $0 < 2 } ?? false
+                let behind = newest.flatMap { n in controller.time(ofLine: anchor).map { n - $0 } } ?? 0
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(arriving ? Color.green : Color.gray)
+                        .frame(width: 8, height: 8)
+                    Label("Live", systemImage: "arrow.up.to.line")
+                    if behind >= 1 {
+                        Text(HistoryFormat.ago(behind).replacingOccurrences(of: " ago", with: " of new lines"))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+            }
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 12)
@@ -367,7 +427,7 @@ struct HistoryOverlay: View {
                 .shadow(color: .black.opacity(0.6), radius: 3)
         }
         .buttonStyle(.plain)
-        .help("Back to the newest line (End)")
+        .help("Back to the newest line (End). The dot is green while new lines are arriving; the time is how much has arrived since the line at the top.")
     }
 }
 

@@ -516,7 +516,7 @@ struct IntensityTraceStrip: View {
     }
 
     private func draw(_ context: GraphicsContext, size: CGSize) {
-        let split = size.height * WaterfallRenderer.spectrumFraction
+        let split = size.height * CGFloat(controller.spectrumFraction)
         let metric = controller.historySettings.traceMetric
         guard let top = controller.topLineNumber else { return }
         let rows = max(controller.linesOnScreen, 1)
@@ -618,9 +618,26 @@ struct HistoryBar: View {
         return best
     }
 
+    /// The settings-change line within 4 points of a height on the bar.
+    private func changeLine(at y: CGFloat, split: CGFloat, height: CGFloat) -> Int? {
+        let history = controller.displayHistory
+        guard let oldest = history.oldestNumber, let newest = history.newestNumber, newest > oldest else { return nil }
+        let span = CGFloat(newest - oldest)
+        var best: Int?
+        var bestDistance: CGFloat = 4
+        for line in controller.settingsChanges where line >= oldest {
+            let distance = abs(split + CGFloat(newest - line) / span * height - y)
+            if distance <= bestDistance {
+                bestDistance = distance
+                best = line
+            }
+        }
+        return best
+    }
+
     var body: some View {
         GeometryReader { geometry in
-            let split = geometry.size.height * WaterfallRenderer.spectrumFraction
+            let split = geometry.size.height * CGFloat(controller.spectrumFraction)
             let height = max(geometry.size.height - split, 1)
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in draw(context, size: size, split: split) }
@@ -651,14 +668,21 @@ struct HistoryBar: View {
                         switch phase {
                         case .active(let point):
                             hovering = true
+                            let fraction = Double((point.y - split) / height)
                             if let event = tick(at: point.y, split: split, height: height) {
-                                controller.barHoverEvent = (event.id, Double((point.y - split) / height))
+                                controller.barHoverEvent = (event.id, fraction)
+                                controller.barHoverChange = nil
                             } else {
                                 controller.barHoverEvent = nil
+                                let change = changeLine(at: point.y, split: split, height: height)
+                                if controller.barHoverChange?.line != change {
+                                    controller.barHoverChange = change.map { ($0, fraction) }
+                                }
                             }
                         case .ended:
                             hovering = false
                             controller.barHoverEvent = nil
+                            controller.barHoverChange = nil
                         }
                     }
                 if !controller.isFollowingLive {
@@ -679,7 +703,7 @@ struct HistoryBar: View {
         }
         .frame(width: Self.width)
         .background(Color(white: 0.16))
-        .help("Whole history: green where raw IQ is still held, gray for display data only. Orange ticks are impulses, magenta ticks new carriers, white lines settings changes. Click a tick to jump to it. Drag the handle to move back in time; drag it to the top to go live.")
+        .help("Whole history: green where raw IQ is still held, near black for display data only (no raw IQ). Orange ticks are impulses, magenta ticks new carriers, white lines settings changes (a retune, or a new FFT size, rate or gain): hover one to see when and what. Click a tick to jump to it. Drag the handle to move back in time; drag it to the top to go live.")
     }
 
     private func move(toY y: CGFloat, height: CGFloat) {
@@ -706,8 +730,14 @@ struct HistoryBar: View {
               let top = controller.topLineNumber else { return }
         let span = CGFloat(newest - oldest)
         func y(_ line: Int) -> CGFloat { split + CGFloat(newest - line) / span * height }
-        // Two zones: green where the raw IQ still reaches, gray below (display data only).
-        let iqEnd = controller.firstLineWithoutIQ().map { min(max(y($0), split), size.height) } ?? size.height
+        // Two zones over the whole history: green where the raw IQ still
+        // reaches, near black below (display data only), so the difference
+        // is plain at a glance.
+        let iqEnd = controller.oldestLineWithIQ().map { min(max(y($0), split), size.height) } ?? split
+        if iqEnd < size.height {
+            context.fill(Path(roundedRect: CGRect(x: 2, y: iqEnd, width: size.width - 4, height: size.height - iqEnd), cornerRadius: 3),
+                         with: .color(Color(white: 0.07)))
+        }
         context.fill(Path(roundedRect: CGRect(x: 2, y: split, width: size.width - 4, height: iqEnd - split), cornerRadius: 3),
                      with: .color(Color.green.opacity(0.35)))
         if iqEnd < size.height - 1 {
@@ -772,15 +802,43 @@ struct VerticalScrollCatcher: NSViewRepresentable {
             monitor = nil
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, let window = self.window, event.window === window else { return event }
-                // ⌘-scroll zooms and ⌥ is for measurement; leave those to their handlers.
-                guard event.modifierFlags.intersection([.command, .option]).isEmpty else { return event }
-                let point = self.convert(event.locationInWindow, from: nil)
-                guard self.bounds.contains(point), abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
-                // Swiping up (content moving up) shows older lines.
-                self.onScroll?(-event.scrollingDeltaY, event.hasPreciseScrollingDeltas)
-                return nil
+                MainActor.assumeIsolated { () -> NSEvent? in
+                    guard let self, let window = self.window, event.window === window else { return event }
+                    // ⌘-scroll zooms and ⌥ is for measurement; leave those to their handlers.
+                    guard event.modifierFlags.intersection([.command, .option]).isEmpty else { return event }
+                    let point = self.convert(event.locationInWindow, from: nil)
+                    guard self.bounds.contains(point), abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
+                    // Swiping up (content moving up) shows older lines.
+                    self.add(-event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas)
+                    return nil
+                }
             }
+        }
+
+        private var pending: CGFloat = 0
+        private var pendingPrecise = true
+        private var scheduled = false
+
+        /// Sums scroll events (a trackpad sends over a hundred a second) and
+        /// reports them once a frame, so the view moves once per frame
+        /// instead of the whole display being invalidated per event.
+        private func add(_ points: CGFloat, precise: Bool) {
+            if precise != pendingPrecise && pending != 0 { flush() }
+            pending += points
+            pendingPrecise = precise
+            guard !scheduled else { return }
+            scheduled = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(16))
+                self?.flush()
+            }
+        }
+
+        private func flush() {
+            scheduled = false
+            let amount = pending
+            pending = 0
+            if amount != 0 { onScroll?(amount, pendingPrecise) }
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }

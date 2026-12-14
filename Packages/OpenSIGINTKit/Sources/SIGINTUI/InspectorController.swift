@@ -71,6 +71,8 @@ public final class InspectorController: Identifiable {
     public var lsbFirst = false
     public internal(set) var frameAnalysis: FrameAnalysis?
     public internal(set) var constellation: [ConstellationPoint] = []
+    /// Amplitude, frequency and phase reduced for drawing (see TraceOverview).
+    public internal(set) var traceOverviews: [TraceOverview] = []
     public var cursors: SymbolCursors?
 
     @ObservationIgnored weak var station: StationController?
@@ -180,6 +182,7 @@ public final class InspectorController: Identifiable {
         channelRate = extracted.sampleRate
         frameAnalysis = nil
         constellation = []
+        traceOverviews = []
         cursors = nil
         notes = extracted.notes
         measurements = []
@@ -193,6 +196,7 @@ public final class InspectorController: Identifiable {
         channelRate = extracted.sampleRate
         frameAnalysis = nil
         constellation = []
+        traceOverviews = []
         cursors = nil
     }
 

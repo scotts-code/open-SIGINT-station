@@ -244,6 +244,7 @@ extension StationController {
             settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
         }
         displayHistory.append(line)
+        keepAnchorInHistory()
         if historySettings.traceSide != .off {
             if traceRing.key == currentTraceKey { traceRing.append(line, number: number) } else { rebuildTraceRing() }
         }
@@ -362,6 +363,28 @@ extension StationController {
 
     public var isFollowingLive: Bool { historyAnchor == nil }
 
+    /// Time labels for a waterfall `height` points tall: each sits on the
+    /// line where the clock passes a round time, so labels scroll with the
+    /// lines (live or scrolled back) instead of staying put and changing.
+    /// Spaced at least `minimumSpacing` points apart.
+    public func timeTicks(height: Double, minimumSpacing: Double = 70) -> [TimeTicks.Tick] {
+        guard height > 0, let top = topLineNumber else { return [] }
+        var lines: [(number: Int, time: Double)] = []
+        lines.reserveCapacity(linesOnScreen + 1)
+        // One line past the bottom, so a tick on the bottom line counts.
+        for number in stride(from: top, through: top - linesOnScreen, by: -1) {
+            guard let line = displayHistory.line(number: number) else { break }
+            lines.append((number, line.time))
+        }
+        guard lines.count > 1, let first = lines.first, let last = lines.last else { return [] }
+        // Lines per second as received (the setting is a ceiling).
+        let elapsed = first.time - last.time
+        let rate = elapsed > 0 ? Double(lines.count - 1) / elapsed : waterfall.rowsPerSecond
+        let pointsPerLine = height / Double(max(linesOnScreen, 1))
+        let interval = TimeTicks.interval(pointsPerSecond: rate * pointsPerLine, minimumSpacing: minimumSpacing)
+        return TimeTicks.ticks(lines: lines, interval: interval).filter { $0.line <= top && $0.line > top - linesOnScreen }
+    }
+
     // MARK: Recording annotations
 
     /// The open recording's annotations on the lines in view, one box per
@@ -391,6 +414,24 @@ extension StationController {
     /// Sample indices of the displayed channel held in the raw IQ buffer.
     public var bufferedSamples: Range<Int>? { capture.sampleRange(channel: displayedChannel) }
 
+    /// Oldest line in the whole history whose raw signal is still in the
+    /// IQ buffer (lines with IQ are always the newest run), or nil if none.
+    public func oldestLineWithIQ() -> Int? {
+        guard let oldest = displayHistory.oldestNumber, let newest = displayHistory.newestNumber,
+              let range = bufferedSamples else { return nil }
+        func hasIQ(_ number: Int) -> Bool {
+            guard let line = displayHistory.line(number: number) else { return false }
+            return line.session == streamSession && line.sampleIndex - line.samplesPerLine >= range.lowerBound
+        }
+        guard hasIQ(newest) else { return nil }
+        var low = oldest, high = newest
+        while low < high {
+            let mid = (low + high) / 2
+            if hasIQ(mid) { high = mid } else { low = mid + 1 }
+        }
+        return low
+    }
+
     /// Newest line on screen whose raw signal is gone; lines above it still
     /// have IQ. Nil when every line on screen has it.
     public func firstLineWithoutIQ() -> Int? {
@@ -418,6 +459,17 @@ extension StationController {
             historyAnchor = max(target, lowest)
         }
         traceTick = 0
+    }
+
+    /// A scrolled-back view whose lines have aged out of the history moves
+    /// forward with the oldest lines, instead of showing nothing.
+    func keepAnchorInHistory() {
+        guard let anchor = historyAnchor, let oldest = displayHistory.oldestNumber,
+              let newest = displayHistory.newestNumber else { return }
+        // Only once lines are being dropped from the full history; a short
+        // history simply shows what there is.
+        guard displayHistory.count >= displayHistory.capacity, anchor - linesOnScreen + 1 < oldest else { return }
+        historyAnchor = min(oldest + linesOnScreen - 1, newest)
     }
 
     /// Puts line `number` at the top of the view (or the newest, live).
