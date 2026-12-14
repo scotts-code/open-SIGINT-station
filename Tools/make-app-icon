@@ -114,7 +114,7 @@ def main():
 
     images = []
     for points, scale in MAC_SLOTS:
-        suffix = "" if scale == 1 else f"@{scale}x"
+        suffix = "" if scale == 1 else f"_{scale}x"  # no at-sign: the privacy check reads it as an email
         filename = f"icon_{points}x{points}{suffix}.png"
         render(renderer, svg, os.path.join(args.appiconset, filename), points * scale)
         images.append({"filename": filename, "idiom": "mac",

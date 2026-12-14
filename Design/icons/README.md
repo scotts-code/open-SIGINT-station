@@ -5,7 +5,7 @@ canvas with the macOS grid: an 824 x 824 tile at 100,100 with corner radius
 185 (`rx="185"`) and a soft shadow. All artwork is original and uses only
 paths, gradients and one blur, so any SVG renderer draws it the same way.
 
-To make one of them the app icon, run from the repository root:
+The current icon is named in `CURRENT`. To make one of them the app icon, run from the repository root:
 
     Tools/make-app-icon Design/icons/option-05-scope.svg
 
