@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>open-SIGINT-station icon: Dish antenna</title>
+  <!-- Source artwork. Tile is the 824x824 square at 100,100 with rx="185" (macOS grid).
+       Tools/make-app-icon renders this file into every AppIcon size. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14b8a6"/>
+      <stop offset="1" stop-color="#0b3b4a"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" transform="translate(0 12)" fill="#000" opacity="0.30" filter="url(#shadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <g clip-path="url(#tile)">
+    <path d="M575.8 340.1 A120 120 0 0 1 686 403.7" fill="none" stroke="#ffffff" stroke-opacity="0.95" stroke-width="26" stroke-linecap="round"/>
+    <path d="M573.2 265.1 A195 195 0 0 1 752.2 368.5" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="26" stroke-linecap="round"/>
+    <path d="M570.6 190.2 A270 270 0 0 1 818.4 333.2" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="26" stroke-linecap="round"/>
+    <path d="M470 650 L470 800" stroke="#e6fffb" stroke-width="40" stroke-linecap="round"/>
+    <path d="M380 830 L560 830 L530 790 L410 790 Z" fill="#e6fffb"/>
+    <g transform="translate(470 560) rotate(30 0 90)">
+      <path d="M-260 0 Q0 215 260 0 Q0 95 -260 0 Z" fill="#ffffff"/>
+      <path d="M-200 30 L0 -130 L200 30" fill="none" stroke="#ffffff" stroke-width="20" stroke-linejoin="round"/>
+      <circle cx="0" cy="-130" r="30" fill="#ffffff"/>
+    </g>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheen)"/>
+  </g>
+</svg>
