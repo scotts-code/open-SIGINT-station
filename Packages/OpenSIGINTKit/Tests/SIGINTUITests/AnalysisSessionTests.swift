@@ -72,7 +72,7 @@ final class AnalysisSessionTests: XCTestCase {
         XCTAssertNil(second.continueAnalysisOffer)
     }
 
-    func testOnlyChosenElementsAreSavedAndRestored() throws {
+    func testOnlyChosenElementsAreSavedAndRestored() async throws {
         let controller = makeController()
         setUpAnalysis(controller)
         let url = try controller.saveAnalysis(name: "Markers only", elements: [.markers])
@@ -88,7 +88,7 @@ final class AnalysisSessionTests: XCTestCase {
         XCTAssertEqual(other.analysisBand.mode, .auto)
     }
 
-    func testQuitSnapshotIsKeptUnlessSavedFromThePanel() throws {
+    func testQuitSnapshotIsKeptUnlessSavedFromThePanel() async throws {
         let controller = makeController()
         setUpAnalysis(controller)
         controller.saveQuitSnapshot()
@@ -111,7 +111,7 @@ final class AnalysisSessionTests: XCTestCase {
         XCTAssertEqual(before, after)
     }
 
-    func testDeleteRemovesTheFileAndTheOffer() throws {
+    func testDeleteRemovesTheFileAndTheOffer() async throws {
         let controller = makeController()
         setUpAnalysis(controller)
         try controller.saveAnalysis(name: "Gone", elements: [.markers])
@@ -124,7 +124,7 @@ final class AnalysisSessionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: summary.url.path))
     }
 
-    func testFormatIsVersionedAndToleratesUnknownOrBrokenParts() throws {
+    func testFormatIsVersionedAndToleratesUnknownOrBrokenParts() async throws {
         var session = AnalysisSession(name: "Test", created: Date(timeIntervalSince1970: 1_800_000_000))
         session.markers = [.init(name: "A", frequencyHz: 10e6, pinned: false)]
         let data = try AnalysisSession.encoder().encode(session)
@@ -148,7 +148,7 @@ final class AnalysisSessionTests: XCTestCase {
         XCTAssertThrowsError(try AnalysisSession.decoder().decode(AnalysisSession.self, from: Data(foreign.utf8)))
     }
 
-    func testRecordingPathHidesTheHomeFolder() {
+    func testRecordingPathHidesTheHomeFolder() async {
         let home = URL(fileURLWithPath: "/Users/example")
         let inside = AnalysisSession.Recording(url: URL(fileURLWithPath: "/Users/example/Recordings/wwv.sigmf-meta"), home: home)
         XCTAssertEqual(inside.path, "~/Recordings/wwv.sigmf-meta")
@@ -160,7 +160,7 @@ final class AnalysisSessionTests: XCTestCase {
         XCTAssertEqual(lookalike.path, "/Users/username/x.sigmf-meta")
     }
 
-    func testFileNamesStayInTheFolder() {
+    func testFileNamesStayInTheFolder() async {
         XCTAssertEqual(AnalysisLibrary.fileName(for: "../../etc/passwd"), "______etc_passwd.analysis.json")
         XCTAssertEqual(AnalysisLibrary.fileName(for: "  "), "Untitled.analysis.json")
         XCTAssertEqual(AnalysisLibrary.fileName(for: "last-session"), "Untitled.analysis.json")
