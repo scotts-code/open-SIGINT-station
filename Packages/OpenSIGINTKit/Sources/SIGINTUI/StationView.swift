@@ -130,16 +130,16 @@ private struct StatusBar: View {
         HStack(spacing: 16) {
             Text(controller.sourceName ?? "No source").font(.headline).lineLimit(1)
             if let center = controller.captureCenter {
-                Text(FrequencyFormatting.string(hertz: center)).monospacedDigit()
+                Text(FrequencyFormatting.string(hertz: center)).monospacedDigit().fixedSize()
             }
             if controller.captureRate > 0 {
-                Text(FrequencyFormatting.sampleRate(controller.captureRate)).monospacedDigit().foregroundStyle(.secondary)
+                Text(FrequencyFormatting.sampleRate(controller.captureRate)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
             if controller.overloaded {
                 Label("Overload", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
             }
             if controller.droppedSamples > 0 {
-                Text("\(controller.droppedSamples) samples dropped").foregroundStyle(.orange)
+                Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange)
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
             if controller.isRecording {
@@ -157,13 +157,15 @@ private struct StatusBar: View {
                 Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
                 if controller.isRecordingAudio {
                     Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
                         .foregroundStyle(.red)
                 }
             }
             if let message = controller.errorMessage {
-                Text(message).foregroundStyle(.red).lineLimit(2)
+                Text(message).foregroundStyle(.red).truncationMode(.tail).help(message)
             }
             TimerStrip(controller: controller)
             if controller.sourceName != nil {
@@ -177,6 +179,10 @@ private struct StatusBar: View {
             }
         }
         .font(.callout)
+        // One line, always the same height: items truncate rather than
+        // wrap, so the display below never jumps as numbers change.
+        .lineLimit(1)
+        .frame(height: 22)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
     }
@@ -196,6 +202,7 @@ private struct TimerStrip: View {
                             Text(timer.name + " " + StationTimer.format(seconds))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
+                                .fixedSize()
                                 .help(timer.help)
                         }
                     }
@@ -203,6 +210,7 @@ private struct TimerStrip: View {
                     Text(context.date, format: .dateTime.hour().minute().second())
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
+                        .fixedSize()
                         .help("Time of the last screen update. If it stops moving, the screen has frozen.")
                 }
             }
