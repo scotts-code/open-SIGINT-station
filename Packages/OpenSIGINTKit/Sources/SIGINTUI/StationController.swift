@@ -305,6 +305,10 @@ public final class StationController {
     public internal(set) var markers: [MeasureMarker] = []
     /// Bands the user saved, shown in the Band menu.
     public private(set) var userBands: [BandPreset] = []
+    /// Ids of the bands last picked from the Band menu, newest first.
+    public private(set) var recentBandIDs: [String] = []
+    /// How many bands the Band menu's Recent list keeps.
+    public static let recentBandLimit = 5
 
     // MARK: History, events and regions
 
@@ -1043,12 +1047,32 @@ public final class StationController {
     /// Tunes to a band; when listening, moves the VFO there too and picks the
     /// band's usual mode.
     public func tune(toBand band: BandPreset) {
+        noteRecentBand(band)
         let center = BandPlan.tuningCenter(for: band, usableWidth: usableWidth)
         tune(to: center)
         if audio.enabled {
             if let mode = band.mode { setDemodMode(mode) }
             setVFO(band.widthHz <= usableWidth ? band.centerHz : center)
         }
+    }
+
+    /// The bands last picked, newest first, that still exist (a removed
+    /// user band drops out).
+    public var recentBands: [BandPreset] {
+        recentBandIDs.compactMap { BandPlan.band(withID: $0, userBands: userBands) }
+    }
+
+    /// Whether the open receiver can tune any part of `band`. True when no
+    /// receiver is open, so the menu is not all grey before one starts.
+    public func canTune(_ band: BandPreset) -> Bool {
+        BandPlan.isTunable(band, ranges: activeProfile?.frequencyRanges ?? [])
+    }
+
+    func noteRecentBand(_ band: BandPreset) {
+        recentBandIDs.removeAll { $0 == band.id }
+        recentBandIDs.insert(band.id, at: 0)
+        if recentBandIDs.count > Self.recentBandLimit { recentBandIDs.removeLast(recentBandIDs.count - Self.recentBandLimit) }
+        scheduleSave()
     }
 
     /// Steps the receiver up (+1) or down (-1) by one usable bandwidth, so
@@ -1117,6 +1141,7 @@ public final class StationController {
                                  spectrumFraction: spectrumFraction, keepAwake: keepAwakeWhileStreaming,
                                  collapsedSections: collapsedSections.map(\.rawValue).sorted())
         state.history = historySettings
+        state.recentBands = recentBandIDs
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -1142,6 +1167,7 @@ public final class StationController {
         }
         savedSource = state.source
         if let saved = state.userBands { userBands = saved }
+        if let saved = state.recentBands { recentBandIDs = Array(saved.prefix(Self.recentBandLimit)) }
         if let saved = state.visibleTimers { visibleTimers = Set(saved) }
         if let saved = state.spectrumFraction { spectrumFraction = saved }
         if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
@@ -1805,6 +1831,8 @@ struct SessionState: Codable {
     var keepAwake: Bool?
     var history: HistorySettings?
     var collapsedSections: [String]?
+    /// Band ids for the Band menu's Recent list, newest first.
+    var recentBands: [String]?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
          userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
@@ -1834,6 +1862,7 @@ struct SessionState: Codable {
         keepAwake = try? c.decodeIfPresent(Bool.self, forKey: .keepAwake)
         history = try? c.decodeIfPresent(HistorySettings.self, forKey: .history)
         collapsedSections = try? c.decodeIfPresent([String].self, forKey: .collapsedSections)
+        recentBands = try? c.decodeIfPresent([String].self, forKey: .recentBands)
     }
 }
 
