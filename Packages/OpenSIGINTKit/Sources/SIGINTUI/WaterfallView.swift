@@ -369,7 +369,7 @@ private struct WaterfallOverlay: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if controller.isZoomed {
+                if controller.captureRate > 0 {
                     ZoomChip(controller: controller)
                         .padding(.top, 6)
                         .padding(.trailing, 8)
@@ -931,17 +931,22 @@ private struct ZoomChip: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-            Text("Zoomed: " + controller.describeVisible())
+            // Always shown, so Full Span is where you look for it; at full
+            // span it only states the range.
+            Text((controller.isZoomed ? "Zoomed: " : "Full span: ") + controller.describeVisible())
                 .monospacedDigit()
+                .foregroundStyle(controller.isZoomed ? .primary : .secondary)
             if controller.canZoomBack {
                 Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
                     .buttonStyle(.borderless)
                     .help("Back to the previous zoom (⌘[).")
             }
-            Button("Full span") { controller.zoomToFullSpan() }
-                .buttonStyle(.borderless)
-                .keyboardShortcut(.cancelAction)
-                .help("Show the whole capture (Esc or ⌘0).")
+            if controller.isZoomed {
+                Button("Full span") { controller.zoomToFullSpan() }
+                    .buttonStyle(.borderless)
+                    .keyboardShortcut(.cancelAction)
+                    .help("Show the whole capture (Esc or ⌘0).")
+            }
         }
         .font(.caption)
         .padding(.horizontal, 8)
