@@ -142,11 +142,14 @@ public struct StationCommands: Commands {
         }
     }
 
-    // MARK: Audio
+    // MARK: Listen
 
+    /// The Listen menu: demodulating the signal under the VFO to audio
+    /// (the sidebar's Listen section and Listen Here), not the Mac's sound
+    /// settings.
     private var audioMenu: some Commands {
-        CommandMenu("Audio") {
-            Toggle("Listen", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
+        CommandMenu("Listen") {
+            Toggle("Listening", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(controller.sourceName == nil)
             Toggle("Mute", isOn: $controller.audio.muted)
@@ -159,6 +162,37 @@ public struct StationCommands: Commands {
                 ))
                 .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
             }
+            Divider()
+            Group {
+                Button("Tune Down One Step") { controller.stepVFO(by: -1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                Button("Tune Up One Step") { controller.stepVFO(by: 1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                Button("Narrower Filter") { controller.stepFilter(by: -1) }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                Button("Wider Filter") { controller.stepFilter(by: 1) }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Button("Snap to Nearest Signal") { controller.snapVFOToSignal() }
+                    .keyboardShortcut("j", modifiers: [.command, .option])
+                Toggle("Snap Clicks to Signals", isOn: Binding(
+                    get: { controller.listenZoom.snapClicks },
+                    set: { controller.listenZoom.snapClicks = $0 }
+                ))
+            }
+            .disabled(!controller.audio.enabled)
+            Divider()
+            Button(controller.isZoomedOnVFO ? "Zoom Back Out from Listening Frequency" : "Zoom to Listening Frequency") {
+                controller.toggleZoomToVFO()
+            }
+            .keyboardShortcut("z", modifiers: [.command, .option])
+            .disabled(!controller.audio.enabled)
+            Toggle("Show Listen Zoom", isOn: Binding(
+                get: { !controller.listenZoom.folded },
+                set: { controller.listenZoom.folded = !$0 }
+            ))
+            .disabled(controller.listenZoom.poppedOut)
+            Button("Open Listen Window") { openWindow(id: ListenScene.windowID) }
+                .disabled(controller.sourceName == nil)
         }
     }
 

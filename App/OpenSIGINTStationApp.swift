@@ -31,5 +31,6 @@ struct OpenSIGINTStationApp: App {
         CalibrationScene(controller: controller)
         MonitorScene(controller: controller)
         DecoderScene(controller: controller)
+        ListenScene(controller: controller)
     }
 }
