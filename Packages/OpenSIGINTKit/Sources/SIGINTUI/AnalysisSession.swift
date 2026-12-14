@@ -171,7 +171,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
 
         public init(path: String) { self.path = path }
 
-        public init(url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        public init(url: URL, home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)) {
             let full = url.standardizedFileURL.path
             let homePath = home.standardizedFileURL.path
             if !homePath.isEmpty, homePath != "/", full.hasPrefix(homePath + "/") {
@@ -181,7 +181,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
             }
         }
 
-        public func url(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        public func url(home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)) -> URL {
             if path.hasPrefix("~/") { return home.appendingPathComponent(String(path.dropFirst(2))) }
             return URL(fileURLWithPath: path)
         }
