@@ -10,12 +10,17 @@ import SwiftUI
 struct OpenSIGINTStationApp: App {
     /// Shared by the station window and the inspector windows.
     @State private var controller = StationController()
+    #if os(macOS)
+    /// Asks whether to save the analysis when quitting.
+    @NSApplicationDelegateAdaptor(StationAppDelegate.self) private var appDelegate
+    #endif
 
     var body: some Scene {
         WindowGroup {
             StationView(controller: controller)
                 #if os(macOS)
                 .frame(minWidth: 1_100, minHeight: 650)
+                .onAppear { appDelegate.controller = controller }
                 #endif
         }
         #if os(macOS)

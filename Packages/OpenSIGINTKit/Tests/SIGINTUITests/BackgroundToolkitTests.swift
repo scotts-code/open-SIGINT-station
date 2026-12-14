@@ -137,8 +137,13 @@ final class BackgroundToolkitTests: XCTestCase {
         XCTAssertEqual(first.eventDetector.zones, [])
         first.historySettings.useBackgroundZones = true
         first.removeBackgroundZone(10.5e6 ... 10.6e6)
+        // Zones belong to analyses: not restored at launch, but by the quit
+        // snapshot (or a saved analysis).
         first.saveSession()
+        first.saveQuitSnapshot()
         let second = makeController()
+        XCTAssertEqual(second.historySettings.backgroundZones, [])
+        second.restoreLastAnalysis()
         XCTAssertEqual(second.historySettings.backgroundZones, [9.2e6 ... 9.4e6])
         XCTAssertEqual(second.eventDetector.zones, [9.2e6 ... 9.4e6])
     }

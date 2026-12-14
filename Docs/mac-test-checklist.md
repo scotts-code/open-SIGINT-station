@@ -242,6 +242,27 @@ empty or unreadable.
 **Report:** how many packets and nodes the mesh recording gave; how many
 access points the import listed; whether Wireshark opened the export.
 
+### A12. Saved analyses (PR 54)
+
+- [ ] Open a recording, ⌥-click three markers, rename one and pin it, set a
+  manual analysis band, add a background zone, zoom in, and open a live
+  inspector.
+- [ ] File > Save Analysis… (⌘S). Each element should have a tile with a
+  short summary; tiles with nothing in them are greyed. Switch off
+  Background zones, type a note, and save.
+- [ ] Quit (⌘Q). A panel should ask whether to save, with the same tiles.
+  Press **Don't Save**.
+- [ ] Relaunch. Markers, band, zones and zoom should **not** be back, but
+  the display settings and folds should. A bar at the top should offer
+  "Continue where you left off?". Press **Continue**: everything, the zones
+  included, should come back, with the inspector window open.
+- [ ] File > Open Analysis… (⇧⌘O): your named analysis should be listed with
+  tiles for what it holds. Open it with only Markers ticked.
+- [ ] File > Ask to Save Analysis When Quitting off, then quit: no panel.
+
+**Report:** anything missing after Continue or Open; whether the quit panel
+fits on screen.
+
 ---
 
 ## Part B: RSPduo on the bench, no antenna (about 20 minutes)

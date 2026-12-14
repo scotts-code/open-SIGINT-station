@@ -56,6 +56,16 @@ public struct StationCommands: Commands {
             Button("Open Recording…") { controller.showingImporter = true }
                 .keyboardShortcut("o", modifiers: .command)
             Divider()
+            Button("Save Analysis…") { controller.showingSaveAnalysis = true }
+                .keyboardShortcut("s", modifiers: .command)
+            Button("Open Analysis…") { controller.showingOpenAnalysis = true }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button(restoreLastTitle) {
+                for id in controller.restoreLastAnalysis() { openWindow(id: InspectorScene.windowID, value: id) }
+            }
+            .disabled(controller.analysisToContinue == nil)
+            Toggle("Ask to Save Analysis When Quitting", isOn: $controller.askToSaveAnalysisOnQuit)
+            Divider()
             if controller.isRecording {
                 Button("Stop IQ Recording") { controller.stopRecording() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -81,6 +91,11 @@ public struct StationCommands: Commands {
                 NSWorkspace.shared.activateFileViewerSelecting([StationController.defaultDirectory("Recordings")])
             }
         }
+    }
+
+    private var restoreLastTitle: String {
+        guard let last = controller.analysisToContinue else { return "Restore Last Analysis" }
+        return last.automatic ? "Restore Last Session" : "Restore Last Analysis (\(last.name))"
     }
 
     // MARK: View
