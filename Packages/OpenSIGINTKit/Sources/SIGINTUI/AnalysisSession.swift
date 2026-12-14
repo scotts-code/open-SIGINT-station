@@ -1,0 +1,372 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import SIGINTScan
+
+/// The parts of the working state an analysis can hold. The save panel shows
+/// one tile for each; any of them can be left out of a save or a restore.
+public enum AnalysisElement: String, CaseIterable, Codable, Identifiable, Sendable {
+    case markers
+    case analysisBand
+    case backgroundZones
+    case view
+    case tuning
+    case listen
+    case inspectors
+    case scanPlan
+    case recording
+    case notes
+
+    public var id: String { rawValue }
+
+    public var name: String {
+        switch self {
+        case .markers: return "Markers"
+        case .analysisBand: return "Analysis band"
+        case .backgroundZones: return "Background zones"
+        case .view: return "Zoom"
+        case .tuning: return "Tuning"
+        case .listen: return "Listen"
+        case .inspectors: return "Inspectors"
+        case .scanPlan: return "Scan plan"
+        case .recording: return "Recording"
+        case .notes: return "Notes"
+        }
+    }
+
+    /// SF Symbol for the tile.
+    public var symbol: String {
+        switch self {
+        case .markers: return "mappin.and.ellipse"
+        case .analysisBand: return "rectangle.split.3x1"
+        case .backgroundZones: return "square.dashed"
+        case .view: return "plus.magnifyingglass"
+        case .tuning: return "dial.medium"
+        case .listen: return "headphones"
+        case .inspectors: return "waveform.badge.magnifyingglass"
+        case .scanPlan: return "list.bullet.rectangle"
+        case .recording: return "doc.richtext"
+        case .notes: return "note.text"
+        }
+    }
+}
+
+/// A named, user-saved bundle of analysis state: markers, bands, zoom,
+/// tuning and so on. Global preferences (display, receiver, folds) are not
+/// part of it; they are in the session file and come back at every launch.
+///
+/// Stored as a versioned JSON file (see Docs/analysis-sessions.md). It
+/// never holds a receiver serial number or a site: tuning is frequencies
+/// and rates only, and a recording's path is written relative to the home
+/// folder ("~/…").
+public struct AnalysisSession: Codable, Equatable, Sendable {
+    public static let formatName = "open-SIGINT-station analysis"
+    /// Raised when a field changes meaning. New optional fields do not need
+    /// a new version: readers skip what they do not know.
+    public static let currentVersion = 1
+
+    public struct Marker: Codable, Equatable, Sendable {
+        public var name: String
+        public var frequencyHz: Double
+        /// Kept through Clear Markers.
+        public var pinned: Bool
+
+        public init(name: String, frequencyHz: Double, pinned: Bool) {
+            self.name = name
+            self.frequencyHz = frequencyHz
+            self.pinned = pinned
+        }
+    }
+
+    /// A frequency range in hertz.
+    public struct Span: Codable, Equatable, Sendable {
+        public var lowerHz: Double
+        public var upperHz: Double
+
+        public init(lowerHz: Double, upperHz: Double) {
+            self.lowerHz = min(lowerHz, upperHz)
+            self.upperHz = max(lowerHz, upperHz)
+        }
+
+        public init(_ range: ClosedRange<Double>) { self.init(lowerHz: range.lowerBound, upperHz: range.upperBound) }
+
+        public var range: ClosedRange<Double> { lowerHz ... upperHz }
+    }
+
+    /// "auto", or "manual" with a span.
+    public struct Band: Codable, Equatable, Sendable {
+        public var mode: String
+        public var span: Span?
+
+        public static let auto = Band(mode: "auto", span: nil)
+        public static func manual(_ span: Span) -> Band { Band(mode: "manual", span: span) }
+    }
+
+    /// One tuner's centre frequency and sample rate. Gain, input and the
+    /// receiver itself are global settings, not part of an analysis.
+    public struct Tuner: Codable, Equatable, Sendable {
+        public var centerFrequencyHz: Double
+        public var sampleRate: Double
+
+        public init(centerFrequencyHz: Double, sampleRate: Double) {
+            self.centerFrequencyHz = centerFrequencyHz
+            self.sampleRate = sampleRate
+        }
+    }
+
+    public struct Tuning: Codable, Equatable, Sendable {
+        public var tuners: [Tuner]
+        /// Which tuner the waterfall showed.
+        public var displayedTuner: Int
+
+        public init(tuners: [Tuner], displayedTuner: Int) {
+            self.tuners = tuners
+            self.displayedTuner = displayedTuner
+        }
+    }
+
+    /// The Listen controls that belong to a signal. Volume and output are
+    /// global.
+    public struct Listen: Codable, Equatable, Sendable {
+        /// `DemodMode` raw value: "am", "nfm", "usb" and so on.
+        public var mode: String
+        public var vfoHz: Double
+        public var filterHz: Double
+        public var squelchDB: Double?
+        /// `AudioAGC` raw value.
+        public var agc: String?
+
+        public init(mode: String, vfoHz: Double, filterHz: Double, squelchDB: Double?, agc: String?) {
+            self.mode = mode
+            self.vfoHz = vfoHz
+            self.filterHz = filterHz
+            self.squelchDB = squelchDB
+            self.agc = agc
+        }
+    }
+
+    public struct Inspector: Codable, Equatable, Sendable {
+        public var span: Span
+        public var followsAnalysisBand: Bool
+        public var fftSize: Int
+        /// `InspectorTab` raw value.
+        public var tab: String
+        /// True when it was cut from a region of the IQ buffer. The buffer
+        /// is not saved, so it comes back as a live inspector on the band.
+        public var wasRegion: Bool
+
+        public init(span: Span, followsAnalysisBand: Bool, fftSize: Int, tab: String, wasRegion: Bool) {
+            self.span = span
+            self.followsAnalysisBand = followsAnalysisBand
+            self.fftSize = fftSize
+            self.tab = tab
+            self.wasRegion = wasRegion
+        }
+    }
+
+    public struct Recording: Codable, Equatable, Sendable {
+        /// "~/…" when inside the home folder, so no user name is written.
+        public var path: String
+
+        public init(path: String) { self.path = path }
+
+        public init(url: URL, home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)) {
+            let full = url.standardizedFileURL.path
+            let homePath = home.standardizedFileURL.path
+            if !homePath.isEmpty, homePath != "/", full.hasPrefix(homePath + "/") {
+                path = "~" + full.dropFirst(homePath.count)
+            } else {
+                path = full
+            }
+        }
+
+        public func url(home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)) -> URL {
+            if path.hasPrefix("~/") { return home.appendingPathComponent(String(path.dropFirst(2))) }
+            return URL(fileURLWithPath: path)
+        }
+
+        public var fileName: String { (path as NSString).lastPathComponent }
+    }
+
+    public var format = AnalysisSession.formatName
+    public var version = AnalysisSession.currentVersion
+    public var name: String
+    public var created: Date
+    public var modified: Date
+    /// The app version that wrote it, for troubleshooting.
+    public var appVersion: String?
+    /// True for the snapshot kept automatically at quit (not named by the user).
+    public var automatic: Bool?
+
+    public var notes: String?
+    public var markers: [Marker]?
+    public var analysisBand: Band?
+    public var backgroundZones: [Span]?
+    public var view: Span?
+    public var tuning: Tuning?
+    public var listen: Listen?
+    public var inspectors: [Inspector]?
+    public var scanPlan: ScanPlan?
+    public var recording: Recording?
+
+    public init(name: String, created: Date = Date(), modified: Date? = nil) {
+        self.name = name
+        self.created = created
+        self.modified = modified ?? created
+    }
+
+    /// The elements this file holds.
+    public var elements: Set<AnalysisElement> {
+        var set: Set<AnalysisElement> = []
+        if markers != nil { set.insert(.markers) }
+        if analysisBand != nil { set.insert(.analysisBand) }
+        if backgroundZones != nil { set.insert(.backgroundZones) }
+        if view != nil { set.insert(.view) }
+        if tuning != nil { set.insert(.tuning) }
+        if listen != nil { set.insert(.listen) }
+        if inspectors != nil { set.insert(.inspectors) }
+        if scanPlan != nil { set.insert(.scanPlan) }
+        if recording != nil { set.insert(.recording) }
+        if let notes, !notes.isEmpty { set.insert(.notes) }
+        return set
+    }
+
+    /// Keeps only `elements`.
+    public func keeping(_ elements: Set<AnalysisElement>) -> AnalysisSession {
+        var copy = self
+        if !elements.contains(.markers) { copy.markers = nil }
+        if !elements.contains(.analysisBand) { copy.analysisBand = nil }
+        if !elements.contains(.backgroundZones) { copy.backgroundZones = nil }
+        if !elements.contains(.view) { copy.view = nil }
+        if !elements.contains(.tuning) { copy.tuning = nil }
+        if !elements.contains(.listen) { copy.listen = nil }
+        if !elements.contains(.inspectors) { copy.inspectors = nil }
+        if !elements.contains(.scanPlan) { copy.scanPlan = nil }
+        if !elements.contains(.recording) { copy.recording = nil }
+        if !elements.contains(.notes) { copy.notes = nil }
+        return copy
+    }
+
+    /// True when a newer app wrote it; the parts this version knows are still read.
+    public var isNewerFormat: Bool { version > Self.currentVersion }
+
+    enum CodingKeys: String, CodingKey {
+        case format, version, name, created, modified, appVersion, automatic, notes, markers, analysisBand,
+             backgroundZones, view, tuning, listen, inspectors, scanPlan, recording
+    }
+
+    /// Each part is read on its own, so a part another version wrote
+    /// differently is skipped instead of losing the whole analysis.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = (try? c.decodeIfPresent(String.self, forKey: .format)) ?? Self.formatName
+        guard format == Self.formatName else {
+            throw DecodingError.dataCorruptedError(forKey: .format, in: c, debugDescription: "Not an open-SIGINT-station analysis")
+        }
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Untitled"
+        created = (try? c.decodeIfPresent(Date.self, forKey: .created)) ?? Date(timeIntervalSince1970: 0)
+        modified = (try? c.decodeIfPresent(Date.self, forKey: .modified)) ?? created
+        appVersion = try? c.decodeIfPresent(String.self, forKey: .appVersion)
+        automatic = try? c.decodeIfPresent(Bool.self, forKey: .automatic)
+        notes = try? c.decodeIfPresent(String.self, forKey: .notes)
+        markers = try? c.decodeIfPresent([Marker].self, forKey: .markers)
+        analysisBand = try? c.decodeIfPresent(Band.self, forKey: .analysisBand)
+        backgroundZones = try? c.decodeIfPresent([Span].self, forKey: .backgroundZones)
+        view = try? c.decodeIfPresent(Span.self, forKey: .view)
+        tuning = try? c.decodeIfPresent(Tuning.self, forKey: .tuning)
+        listen = try? c.decodeIfPresent(Listen.self, forKey: .listen)
+        inspectors = try? c.decodeIfPresent([Inspector].self, forKey: .inspectors)
+        scanPlan = try? c.decodeIfPresent(ScanPlan.self, forKey: .scanPlan)
+        recording = try? c.decodeIfPresent(Recording.self, forKey: .recording)
+    }
+
+    public static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return encoder
+    }
+
+    public static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return decoder
+    }
+}
+
+/// One saved analysis, as listed in Open Analysis.
+public struct AnalysisSummary: Identifiable, Equatable, Sendable {
+    public var url: URL
+    public var name: String
+    public var modified: Date
+    public var elements: Set<AnalysisElement>
+    public var automatic: Bool
+
+    public var id: URL { url }
+}
+
+/// The folder of saved analyses: one `<name>.analysis.json` per analysis,
+/// plus `last-session.analysis.json`, kept automatically at quit.
+public struct AnalysisLibrary: Sendable {
+    public static let suffix = ".analysis.json"
+    public static let automaticFileName = "last-session" + suffix
+    public static let automaticName = "Last session (not saved)"
+
+    public let directory: URL
+
+    public init(directory: URL) {
+        self.directory = directory
+    }
+
+    /// A file name for `name`: letters, digits, spaces, dashes and
+    /// underscores kept, anything else replaced, so a name cannot leave the folder.
+    public static func fileName(for name: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " -_"))
+        var cleaned = String(name.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+        cleaned = cleaned.trimmingCharacters(in: .whitespaces)
+        if cleaned.isEmpty || cleaned == "last-session" { cleaned = "Untitled" }
+        return String(cleaned.prefix(100)) + suffix
+    }
+
+    public func url(for name: String) -> URL {
+        directory.appendingPathComponent(Self.fileName(for: name))
+    }
+
+    public var automaticURL: URL { directory.appendingPathComponent(Self.automaticFileName) }
+
+    /// Writes `session` to its name's file (or the automatic file), replacing it.
+    @discardableResult
+    public func save(_ session: AnalysisSession) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = session.automatic == true ? automaticURL : url(for: session.name)
+        try AnalysisSession.encoder().encode(session).write(to: url, options: .atomic)
+        return url
+    }
+
+    public func load(_ url: URL) throws -> AnalysisSession {
+        try AnalysisSession.decoder().decode(AnalysisSession.self, from: Data(contentsOf: url))
+    }
+
+    public func delete(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Every readable analysis, newest first.
+    public func list() -> [AnalysisSummary] {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        return files.filter { $0.lastPathComponent.hasSuffix(Self.suffix) }
+            .compactMap { url -> AnalysisSummary? in
+                guard let session = try? load(url) else { return nil }
+                return AnalysisSummary(url: url, name: session.automatic == true ? Self.automaticName : session.name,
+                                       modified: session.modified, elements: session.elements,
+                                       automatic: session.automatic == true)
+            }
+            .sorted { $0.modified > $1.modified }
+    }
+}

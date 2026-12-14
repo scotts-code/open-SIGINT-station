@@ -312,6 +312,30 @@ public final class StationController {
     public internal(set) var activeMarkerID: UUID?
     /// The marker list popover (the marker chip and the Analysis menu).
     public var showingMarkerList = false
+    // Saved analyses (StationController+Analysis).
+    /// The Analyses folder; nil when nothing is saved to disk (tests without a session file).
+    @ObservationIgnored let analysisLibrary: AnalysisLibrary?
+    /// Saved analyses, newest first.
+    public internal(set) var analyses: [AnalysisSummary] = []
+    /// Show the save panel when quitting with something worth saving.
+    public var askToSaveAnalysisOnQuit = true {
+        didSet { if askToSaveAnalysisOnQuit != oldValue { scheduleSave() } }
+    }
+    /// File name of the analysis saved or opened last.
+    public internal(set) var lastAnalysisFile: String?
+    /// The analysis offered by the "Continue" bar at launch; nil once used or dismissed.
+    public var continueAnalysisOffer: AnalysisSummary?
+    /// Name of the analysis in use (saved or opened), the save panel's default.
+    public internal(set) var currentAnalysisName: String?
+    /// Notes of the analysis in use.
+    public internal(set) var currentAnalysisNotes: String?
+    /// False after a save from the quit panel: the quit snapshot is not needed.
+    @ObservationIgnored public var quitSnapshotNeeded = true
+    public var showingSaveAnalysis = false
+    public var showingOpenAnalysis = false
+    /// Zoom and tuning from an analysis, waiting for a capture they fit.
+    @ObservationIgnored var pendingAnalysisView: ClosedRange<Double>?
+    @ObservationIgnored var pendingAnalysisTuning: AnalysisSession.Tuning?
     /// Bands the user saved, shown in the Band menu.
     public private(set) var userBands: [BandPreset] = []
     /// Ids of the bands last picked from the Band menu, newest first.
@@ -528,6 +552,9 @@ public final class StationController {
                 historyRows: Int = 1_024,
                 sessionURL: URL? = StationController.defaultDirectory("Session").appendingPathComponent("session.json")) {
         self.sessionURL = sessionURL
+        analysisLibrary = sessionURL.map {
+            AnalysisLibrary(directory: $0.deletingLastPathComponent().appendingPathComponent("Analyses", isDirectory: true))
+        }
         let stamp = EventLog.fileStamp(Date())
         events = EventLog(fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("Logs", isDirectory: true)
             .appendingPathComponent("events_\(stamp).log"))
@@ -551,6 +578,8 @@ public final class StationController {
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
+        refreshAnalyses()
+        continueAnalysisOffer = analysisToContinue
         restoreMonitoring()
         log("Session started: open-SIGINT-station " + AppVersion.current.text)
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
@@ -659,6 +688,7 @@ public final class StationController {
             refreshAntennas()
             start(receiver)
             updateSpeaker()
+            applyPendingAnalysisTuning()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1149,11 +1179,17 @@ public final class StationController {
             savedSource?.channelSettings = channelSettings
             savedSource?.displayedChannel = displayedChannel
         }
-        var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: analysisBand, audio: audio,
+        // The analysis band, background zones and markers belong to analyses
+        // (File > Save Analysis), not to every launch.
+        var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: nil, audio: audio,
                                  userBands: userBands, visibleTimers: Array(visibleTimers),
                                  spectrumFraction: spectrumFraction, keepAwake: keepAwakeWhileStreaming,
                                  collapsedSections: collapsedSections.map(\.rawValue).sorted())
-        state.history = historySettings
+        var history = historySettings
+        history.backgroundZones = []
+        state.history = history
+        state.askToSaveAnalysisOnQuit = askToSaveAnalysisOnQuit
+        state.lastAnalysis = lastAnalysisFile
         state.recentBands = recentBandIDs
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1171,6 +1207,9 @@ public final class StationController {
         restoring = true
         defer { restoring = false }
         if let saved = state.waterfall { waterfall = saved }
+        // Session files written before analyses existed held the analysis
+        // band and background zones: they are read once (and land in the
+        // quit snapshot), and not written to the session file again.
         if let saved = state.analysisBand { analysisBand = saved }
         if let saved = state.history { historySettings = saved }
         if var saved = state.audio {
@@ -1185,6 +1224,8 @@ public final class StationController {
         if let saved = state.spectrumFraction { spectrumFraction = saved }
         if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
         if let saved = state.collapsedSections { collapsedSections = Set(saved.compactMap(SidebarSection.init(rawValue:))) }
+        if let saved = state.askToSaveAnalysisOnQuit { askToSaveAnalysisOnQuit = saved }
+        lastAnalysisFile = state.lastAnalysis
     }
 
     // MARK: Audio
@@ -1611,6 +1652,7 @@ public final class StationController {
             } else {
                 followRetune(centerFrequency: row.centerFrequency ?? 0, sampleRate: row.sampleRate)
             }
+            applyPendingAnalysisView()
             resetDisplay()
         }
         history.append(row)
@@ -1855,6 +1897,10 @@ struct SessionState: Codable {
     var keepAwake: Bool?
     var history: HistorySettings?
     var collapsedSections: [String]?
+    /// Show the save panel at quit.
+    var askToSaveAnalysisOnQuit: Bool?
+    /// File name of the analysis saved or opened last, in the Analyses folder.
+    var lastAnalysis: String?
     /// Band ids for the Band menu's Recent list, newest first.
     var recentBands: [String]?
 
@@ -1886,6 +1932,8 @@ struct SessionState: Codable {
         keepAwake = try? c.decodeIfPresent(Bool.self, forKey: .keepAwake)
         history = try? c.decodeIfPresent(HistorySettings.self, forKey: .history)
         collapsedSections = try? c.decodeIfPresent([String].self, forKey: .collapsedSections)
+        askToSaveAnalysisOnQuit = try? c.decodeIfPresent(Bool.self, forKey: .askToSaveAnalysisOnQuit)
+        lastAnalysis = try? c.decodeIfPresent(String.self, forKey: .lastAnalysis)
         recentBands = try? c.decodeIfPresent([String].self, forKey: .recentBands)
     }
 }

@@ -46,6 +46,10 @@ public struct StationView: View {
             .clipped()
             Divider()
             VStack(spacing: 0) {
+                if let offer = controller.continueAnalysisOffer {
+                    ContinueAnalysisBar(controller: controller, offer: offer)
+                    Divider()
+                }
                 StatusBar(controller: controller)
                 Divider()
                 if controller.sourceName == nil {
@@ -71,6 +75,7 @@ public struct StationView: View {
         // Release the receiver on quit, so the SDRplay service does not keep
         // it reserved for a process that is gone.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            controller.saveQuitSnapshot()
             controller.saveSession()
             controller.close()
         }
@@ -89,6 +94,12 @@ public struct StationView: View {
             controller.screensDidWake()
         }
         #endif
+        .sheet(isPresented: $controller.showingSaveAnalysis) {
+            SaveAnalysisPanel(controller: controller, mode: .menu) { _ in controller.showingSaveAnalysis = false }
+        }
+        .sheet(isPresented: $controller.showingOpenAnalysis) {
+            OpenAnalysisPanel(controller: controller) { controller.showingOpenAnalysis = false }
+        }
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
