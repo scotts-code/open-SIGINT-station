@@ -651,7 +651,7 @@ private struct WaterfallOverlay: View {
                      at: CGPoint(x: xv + 6, y: 4), anchor: .topLeading)
     }
 
-    /// Marker lines: dashed, solid when saved; the two the readout
+    /// Marker lines: dashed, solid when pinned; the two the readout
     /// compares are brighter, the one it measures to thicker.
     private func drawMarkers(_ context: GraphicsContext, size: CGSize) {
         let pair = controller.markerPair
@@ -665,7 +665,7 @@ private struct WaterfallOverlay: View {
             line.addLine(to: CGPoint(x: x, y: size.height))
             let width: CGFloat = marker.id == pair?.other.id ? 1.75 : 1
             context.stroke(line, with: .color(color),
-                           style: StrokeStyle(lineWidth: width, dash: marker.saved ? [] : [4, 3]))
+                           style: StrokeStyle(lineWidth: width, dash: marker.pinned ? [] : [4, 3]))
             context.draw(Text(marker.name).font(.caption.bold()).foregroundColor(color),
                          at: CGPoint(x: x + 4, y: 18), anchor: .topLeading)
         }

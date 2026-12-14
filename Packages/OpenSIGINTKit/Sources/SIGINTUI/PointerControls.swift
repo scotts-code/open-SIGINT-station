@@ -76,8 +76,8 @@ public enum PointerSet: String, CaseIterable, Sendable {
 /// A measurement marker: a vertical line at a frequency, with a name ("A",
 /// "B", or one the user gives it). When placed on the waterfall it also
 /// carries the time of that line; on the spectrum, the level there.
-/// Saved markers are kept between launches (frequency and name only) and
-/// can be used in any frequency field in the app.
+/// Pinned markers stay when the others are cleared. Any marker can be
+/// used in a frequency field in the app.
 public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
     public var id: UUID
     public var name: String
@@ -86,17 +86,17 @@ public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
     public var time: Double?
     /// Spectrum level in dBFS, for markers on the spectrum.
     public var levelDB: Float?
-    /// Kept between launches.
-    public var saved: Bool
+    /// Kept when the markers are cleared.
+    public var pinned: Bool
 
     public init(id: UUID = UUID(), name: String = "", frequency: Double, time: Double? = nil,
-                levelDB: Float? = nil, saved: Bool = false) {
+                levelDB: Float? = nil, pinned: Bool = false) {
         self.id = id
         self.name = name
         self.frequency = frequency
         self.time = time
         self.levelDB = levelDB
-        self.saved = saved
+        self.pinned = pinned
     }
 
     /// "A 7.074 000 MHz", for menus.
@@ -122,7 +122,6 @@ extension StationController {
         if markers.count >= 2, let readout = markerReadout {
             log("Markers: " + readout)
         }
-        if marker.saved { scheduleSave() }
         return marker
     }
 
@@ -167,7 +166,6 @@ extension StationController {
         }
         markers[index] = marker
         activeMarkerID = id
-        if marker.saved { scheduleSave() }
     }
 
     /// Gives a marker a new name; an empty name is ignored.
@@ -175,7 +173,6 @@ extension StationController {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, let index = markers.firstIndex(where: { $0.id == id }) else { return }
         markers[index].name = trimmed
-        if markers[index].saved { scheduleSave() }
     }
 
     /// Sets a marker's frequency exactly (typed in the marker list).
@@ -184,28 +181,24 @@ extension StationController {
         markers[index].frequency = frequency
         markers[index].levelDB = nil
         markers[index].time = nil
-        if markers[index].saved { scheduleSave() }
     }
 
-    /// Keeps a marker between launches, or stops keeping it.
-    public func setMarkerSaved(id: UUID, _ saved: Bool) {
-        guard let index = markers.firstIndex(where: { $0.id == id }), markers[index].saved != saved else { return }
-        markers[index].saved = saved
-        scheduleSave()
+    /// Pins a marker so Clear Markers leaves it, or unpins it.
+    public func setMarkerPinned(id: UUID, _ pinned: Bool) {
+        guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        markers[index].pinned = pinned
     }
 
     public func removeMarker(id: UUID) {
-        let wasSaved = marker(id: id)?.saved ?? false
         markers.removeAll { $0.id == id }
         if referenceMarkerID == id { referenceMarkerID = nil }
         if activeMarkerID == id { activeMarkerID = nil }
-        if wasSaved { scheduleSave() }
     }
 
-    /// Clears the markers that are not saved. Saved markers stay until
+    /// Clears the markers that are not pinned. Pinned markers stay until
     /// removed in the marker list.
     public func clearMarkers() {
-        markers.removeAll { !$0.saved }
+        markers.removeAll { !$0.pinned }
         if let id = referenceMarkerID, marker(id: id) == nil { referenceMarkerID = nil }
         if let id = activeMarkerID, marker(id: id) == nil { activeMarkerID = nil }
     }

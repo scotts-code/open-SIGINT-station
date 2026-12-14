@@ -33,8 +33,9 @@ next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
 - **Marker list.** The chip's list button, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it.
-- **Saved markers.** The pin keeps a marker between launches (name and
-  frequency). Clear Markers and the chip's ⓧ leave saved markers alone.
+- **Pinned markers.** The pin protects a marker from Clear Markers and the
+  chip's ⓧ. Markers are not kept between launches on their own; a saved
+  analysis carries them.
 - **Use a marker anywhere.** Frequency fields and band edges have a
   marker button (map pin) that fills them from a marker: the tuning and
   VFO fields, the analysis band, antenna ranges, the Scan window's ranges

@@ -57,8 +57,7 @@ whole interface before any hardware is involved.
   Δt); dragging a marker line moves it and updates the readout; ⌘-scroll and
   pinch zoom at the pointer; ⌘0 or Esc returns to full span; ⌘[ zooms back.
 - [ ] Open the marker list from the chip: rename a marker, pin it, pick it
-  as the reference (Ⓡ), then Clear Markers. The pinned one should stay, and
-  still be there after quitting and reopening.
+  as the reference (Ⓡ), then Clear Markers. The pinned one should stay.
 - [ ] With two markers placed, the map-pin button beside the analysis band
   fields sets the band; in the Scan window, Add > Between Markers adds a
   range; right-click > Use Markers > Select on Screen makes a selection.

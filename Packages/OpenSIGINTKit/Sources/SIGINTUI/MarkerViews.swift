@@ -23,13 +23,13 @@ struct MarkerChip: View {
                 Label("\(controller.markers.count)", systemImage: "list.bullet")
             }
             .buttonStyle(.borderless)
-            .help("The marker list: rename, save, delete, pick the reference.")
+            .help("The marker list: rename, pin, delete, pick the reference.")
             .popover(isPresented: $controller.showingMarkerList, arrowEdge: .top) {
                 MarkerList(controller: controller)
             }
             Button { controller.clearMarkers() } label: { Image(systemName: "xmark.circle.fill") }
                 .buttonStyle(.borderless)
-                .help("Clear the markers that are not saved.")
+                .help("Clear the markers that are not pinned.")
         }
         .font(.caption.monospacedDigit())
         .foregroundStyle(.pink)
@@ -49,7 +49,7 @@ struct MarkerList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Markers").font(.headline)
-            Text("⌥-click to add, drag a line to move it. Saved markers are kept between launches. Use any marker in a frequency field with its \(Image(systemName: "mappin.and.ellipse")) button.")
+            Text("⌥-click to add, drag a line to move it. Pinned markers stay when you clear the rest. Use any marker in a frequency field with its \(Image(systemName: "mappin.and.ellipse")) button.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -64,8 +64,8 @@ struct MarkerList: View {
                 Text(readout).font(.callout.monospacedDigit()).bold().foregroundStyle(.pink)
             }
             HStack {
-                Button("Clear Unsaved") { controller.clearMarkers() }
-                    .disabled(!controller.markers.contains { !$0.saved })
+                Button("Clear Unpinned") { controller.clearMarkers() }
+                    .disabled(!controller.markers.contains { !$0.pinned })
                 Spacer()
                 if controller.markerRange != nil {
                     Menu("Use Pair") { MarkerPairActions(controller: controller) }
@@ -106,11 +106,11 @@ private struct MarkerRow: View {
                 .frame(width: 110)
                 .onSubmit { controller.setMarkerFrequency(id: marker.id, to: megahertz * 1e6) }
             Text("MHz").foregroundStyle(.secondary)
-            Toggle(isOn: Binding(get: { marker.saved }, set: { controller.setMarkerSaved(id: marker.id, $0) })) {
-                Image(systemName: marker.saved ? "pin.fill" : "pin")
+            Toggle(isOn: Binding(get: { marker.pinned }, set: { controller.setMarkerPinned(id: marker.id, $0) })) {
+                Image(systemName: marker.pinned ? "pin.fill" : "pin")
             }
             .toggleStyle(.button)
-            .help(marker.saved ? "Saved: kept between launches. Click to stop keeping it." : "Save this marker so it is kept between launches.")
+            .help(marker.pinned ? "Pinned: Clear Markers leaves it. Click to unpin." : "Pin this marker so Clear Markers leaves it.")
             Menu {
                 Button("Tune Here") { controller.tune(to: marker.frequency) }
                     .disabled(controller.receiver == nil)
@@ -149,7 +149,7 @@ struct MarkerMenuItems: View {
         }
         Button("Marker List…") { controller.showingMarkerList = true }
         Button("Clear Markers") { controller.clearMarkers() }
-            .disabled(!controller.markers.contains { !$0.saved })
+            .disabled(!controller.markers.contains { !$0.pinned })
     }
 
     private var pairName: String {

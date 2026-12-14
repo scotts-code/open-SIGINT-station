@@ -389,24 +389,19 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(controller.historySettings.backgroundZones.last, 7.030e6 ... 7.040e6)
     }
 
-    func testSavedMarkersAreKeptBetweenLaunches() async throws {
+    func testPinnedMarkersSurviveClearButNotRelaunch() async throws {
         do {
             let controller = makeController()
-            let kept = controller.placeMarker(MeasureMarker(frequency: 14.074e6, levelDB: -80))
+            let kept = controller.placeMarker(MeasureMarker(frequency: 14.074e6))
             controller.placeMarker(MeasureMarker(frequency: 14.080e6))
             controller.renameMarker(id: kept.id, to: "FT8")
-            controller.setMarkerSaved(id: kept.id, true)
+            controller.setMarkerPinned(id: kept.id, true)
             controller.clearMarkers()
-            XCTAssertEqual(controller.markers.map(\.name), ["FT8"], "clearing keeps saved markers")
+            XCTAssertEqual(controller.markers.map(\.name), ["FT8"], "clearing keeps pinned markers")
             controller.saveSession()
         }
-        let reopened = makeController()
-        XCTAssertEqual(reopened.markers.count, 1)
-        XCTAssertEqual(reopened.markers.first?.name, "FT8")
-        XCTAssertEqual(reopened.markers.first?.frequency, 14.074e6)
-        XCTAssertEqual(reopened.markers.first?.saved, true)
-        XCTAssertNil(reopened.markers.first?.levelDB, "the level belonged to that moment")
-        XCTAssertEqual(reopened.placeMarker(MeasureMarker(frequency: 14.075e6)).name, "A")
+        // Markers come back only through saved analyses, not every launch.
+        XCTAssertTrue(makeController().markers.isEmpty)
     }
 
     func testMarkersMeasureDifferences() async throws {
