@@ -32,7 +32,7 @@ final class MonitorNotifier {
             return
         }
         asked = true
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
             if granted { MonitorNotifier.deliver(title: title, body: body, sound: sound, id: id) }
             Task { @MainActor [weak self] in self?.allowed = granted }
         }
