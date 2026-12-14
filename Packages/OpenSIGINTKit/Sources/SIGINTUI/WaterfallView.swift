@@ -38,7 +38,8 @@ public struct WaterfallView: View {
             ZStack {
                 MetalWaterfall(controller: controller)
                 WaterfallOverlay(controller: controller)
-                HistoryOverlay(controller: controller, hover: hover)
+                // The divider's drag owns the pointer: no crosshair readout meanwhile.
+                HistoryOverlay(controller: controller, hover: controller.dividerActive ? nil : hover)
             }
             .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
             .onContinuousHover { phase in
@@ -46,7 +47,7 @@ public struct WaterfallView: View {
                 case .active(let location): hover = location
                 case .ended: hover = nil
                 }
-                PointerCursor.update(controller.pointerSet, inside: hover != nil)
+                if !controller.dividerActive { PointerCursor.update(controller.pointerSet, inside: hover != nil) }
             }
             .onChange(of: controller.pointerSet) {
                 PointerCursor.update(controller.pointerSet, inside: hover != nil)
@@ -98,6 +99,36 @@ private struct MetalWaterfall: UIViewRepresentable {
 /// Keeps the renderer alive for as long as the view.
 private final class Coordinator {
     var renderer: WaterfallRenderer?
+    private var observers: [NSObjectProtocol] = []
+
+    #if os(macOS)
+    /// After sleep, a screen waking or the displays changing, the view's
+    /// display link can stop: restart it.
+    @MainActor
+    func watchWake(of view: MTKView) {
+        let kick: @Sendable (Notification) -> Void = { [weak view] _ in
+            Task { @MainActor in
+                guard let view else { return }
+                view.isPaused = true
+                view.isPaused = false
+            }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: kick))
+        observers.append(workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main, using: kick))
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                                object: nil, queue: .main, using: kick))
+    }
+    #endif
+
+    deinit {
+        #if os(macOS)
+        for observer in observers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            NotificationCenter.default.removeObserver(observer)
+        }
+        #endif
+    }
 }
 
 @MainActor
@@ -109,6 +140,9 @@ private func configure(_ view: MTKView, coordinator: Coordinator, controller: St
     view.isPaused = false
     coordinator.renderer = WaterfallRenderer(view: view, controller: controller)
     view.delegate = coordinator.renderer
+    #if os(macOS)
+    coordinator.watchWake(of: view)
+    #endif
 }
 
 // MARK: Scroll wheel
@@ -165,55 +199,58 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
             monitors = []
             guard window != nil else { return }
             let flags = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-                MainActor.assumeIsolated { () -> NSEvent? in
-                    guard let self, event.window === self.window else { return event }
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, event.window === self.window else { return false }
                     var modifiers: PointerModifiers = []
                     if event.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
                     if event.modifierFlags.contains(.option) { modifiers.insert(.option) }
                     if event.modifierFlags.contains(.command) { modifiers.insert(.command) }
                     self.onModifiers?(modifiers)
-                    return event
+                    return false
                 }
+                return consumed ? nil : event
             }
             let clicks = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
-                MainActor.assumeIsolated { () -> NSEvent? in
-                    guard let self, event.window === self.window else { return event }
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, event.window === self.window else { return false }
                     let isMenuClick = event.type == .rightMouseDown || event.modifierFlags.contains(.control)
-                    guard isMenuClick else { return event }
+                    guard isMenuClick else { return false }
                     let point = self.convert(event.locationInWindow, from: nil)
-                    guard self.bounds.contains(point), self.bounds.width > 0, self.bounds.height > 0 else { return event }
+                    guard self.bounds.contains(point), self.bounds.width > 0, self.bounds.height > 0 else { return false }
                     let x = point.x / self.bounds.width
                     let y = self.isFlipped ? point.y / self.bounds.height : 1 - point.y / self.bounds.height
                     self.onRightClick?(CGPoint(x: x, y: y))
-                    return event
+                    return false
                 }
+                return consumed ? nil : event
             }
             if let flags { monitors.append(flags) }
             if let clicks { monitors.append(clicks) }
             let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 // Local monitors run on the main thread.
-                MainActor.assumeIsolated { () -> NSEvent? in
-                    guard let self, event.window === self.window else { return event }
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, event.window === self.window else { return false }
                     let point = self.convert(event.locationInWindow, from: nil)
-                    guard self.bounds.contains(point) else { return event }
+                    guard self.bounds.contains(point) else { return false }
                     // ⌘ with vertical scrolling zooms at the pointer.
                     if event.modifierFlags.contains(.command), let onZoom = self.onZoom,
                        abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
                         let step: Double = event.hasPreciseScrollingDeltas
                             ? Double(event.scrollingDeltaY) * 0.01
                             : (event.scrollingDeltaY > 0 ? 0.2 : -0.2)
-                        guard step != 0 else { return nil }
+                        guard step != 0 else { return true }
                         let fraction = Double(point.x / max(self.bounds.width, 1))
                         onZoom(exp(step), min(max(fraction, 0), 1))
-                        return nil
+                        return true
                     }
                     // Horizontal only (a trackpad swipe, or Shift with a mouse wheel):
                     // vertical scrolling is left for the waterfall's history.
-                    guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
+                    guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return false }
                     var delta = event.scrollingDeltaX
                     if !event.hasPreciseScrollingDeltas { delta *= 12 }
-                    return self.add(delta) ? nil : event
+                    return self.add(delta)
                 }
+                return consumed ? nil : event
             }
             if let scroll { monitors.append(scroll) }
         }
@@ -241,32 +278,72 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
 
 // MARK: Divider
 
-/// The draggable line between the spectrum and the waterfall. Double-click
+/// The draggable bar between the spectrum and the waterfall. Double-click
 /// puts it back.
+///
+/// The grab zone is 14 points tall with a visible grip. The drag follows
+/// the pointer's position in the whole display (not the handle's own
+/// moving frame, which made the bar slip away from the pointer), and while
+/// the pointer is over it or dragging it the resize cursor stays and the
+/// waterfall's crosshair and readout stand aside.
 private struct SplitHandle: View {
     let controller: StationController
     let height: CGFloat
-    @State private var start: Double?
+    let space: String
+    static let grabHeight: CGFloat = 14
+    @State private var hovering = false
+    @State private var dragging = false
 
     var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        if start == nil { start = controller.spectrumFraction }
-                        let base = start ?? controller.spectrumFraction
-                        controller.spectrumFraction = base + Double(value.translation.height / max(height, 1))
-                    }
-                    .onEnded { _ in start = nil }
-            )
-            .onTapGesture(count: 2) { controller.spectrumFraction = Double(WaterfallRenderer.spectrumFraction) }
-            #if os(macOS)
-            .onHover { inside in
-                if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+        let active = hovering || dragging
+        ZStack {
+            Rectangle()
+                .fill(Color.white.opacity(active ? 0.55 : 0.18))
+                .frame(height: active ? 2 : 1)
+            Capsule()
+                .fill(Color(white: active ? 0.85 : 0.55))
+                .frame(width: 44, height: 5)
+                .overlay(Capsule().stroke(Color.black.opacity(0.6), lineWidth: 0.5))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .named(space))
+                .onChanged { value in
+                    if !dragging { setDragging(true) }
+                    controller.spectrumFraction = Double(value.location.y / max(height, 1))
+                    showResizeCursor()
+                }
+                .onEnded { _ in setDragging(false) }
+        )
+        .onTapGesture(count: 2) { controller.spectrumFraction = Double(WaterfallRenderer.spectrumFraction) }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active:
+                if !hovering { hovering = true; updateActive() }
+                showResizeCursor()
+            case .ended:
+                hovering = false
+                updateActive()
             }
-            #endif
-            .help("Drag to change how much height the spectrum gets. Double-click to reset.")
+        }
+        .help("Drag to change how much height the spectrum gets. Double-click to reset.")
+    }
+
+    private func setDragging(_ value: Bool) {
+        dragging = value
+        updateActive()
+    }
+
+    private func updateActive() {
+        let active = hovering || dragging
+        if controller.dividerActive != active { controller.dividerActive = active }
+    }
+
+    private func showResizeCursor() {
+        #if os(macOS)
+        NSCursor.resizeUpDown.set()
+        #endif
     }
 }
 
@@ -288,6 +365,8 @@ private struct WaterfallOverlay: View {
     /// The box being drawn with ⇧ on the waterfall, in the waterfall area's points.
     @State private var boxStart: CGPoint?
     @State private var boxEnd: CGPoint?
+    /// Scrolling not yet worth a whole waterfall line.
+    @State private var scrollRemainder = ScrollAccumulator()
 
     private enum Edge { case lower, upper }
     private static let space = "waterfallOverlay"
@@ -351,9 +430,9 @@ private struct WaterfallOverlay: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                SplitHandle(controller: controller, height: size.height)
-                    .frame(width: size.width, height: 9)
-                    .offset(y: split - 4.5)
+                SplitHandle(controller: controller, height: size.height, space: Self.space)
+                    .frame(width: size.width, height: SplitHandle.grabHeight)
+                    .offset(y: split - SplitHandle.grabHeight / 2)
             }
             .gesture(zoomGesture(width: size.width))
             .coordinateSpace(name: Self.space)
@@ -572,9 +651,12 @@ private struct WaterfallOverlay: View {
     @ViewBuilder
     private func scrollCatcher(height: CGFloat) -> some View {
         #if os(macOS)
+        // The catcher sums the scroll and reports it once a frame; whole
+        // lines move, the remainder carries over, so a slow trackpad scroll
+        // moves steadily instead of rounding to nothing.
         VerticalScrollCatcher { points, precise in
             let linesPerPoint = precise ? Double(controller.linesOnScreen) / Double(height) : 30
-            let lines = Int((Double(points) * linesPerPoint).rounded())
+            let lines = scrollRemainder.add(points: Double(points), linesPerPoint: linesPerPoint)
             if lines != 0 { controller.scrollHistory(byLines: lines) }
         }
         #else
