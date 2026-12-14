@@ -12,8 +12,13 @@ import SIGINTDisplay
 /// (`WaterfallHistory.decimate`, which keeps peaks) and written into one
 /// texture row, so a frame uploads a few kilobytes however large the FFT.
 /// The fragment shader maps dB to color through a lookup texture, so
-/// changing the color map or the dB range costs nothing. Zooming or
-/// resizing rebuilds the texture from the full-resolution history.
+/// changing the color map or the dB range costs nothing.
+///
+/// Texture rows are indexed by line number (`WaterfallSlots`), for the live
+/// view and the scrolled-back history alike, so scrolling writes only the
+/// lines that came into view. Zooming, panning or retuning redraws the rows
+/// from the display history newest first, within a time budget per frame,
+/// so the main thread never stalls on it.
 final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// Share of the height given to the spectrum; the overlay uses the same.
     /// Default share of the height for the spectrum plot; the user can drag
@@ -27,29 +32,33 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     private let tracePipeline: MTLRenderPipelineState
 
     private var rowTexture: MTLTexture?
-    /// The dB scale each texture row was drawn with (floor, ceiling), so in
-    /// auto range a line keeps its colors as the scale moves on.
-    private var rowScales: MTLBuffer?
+    /// Per texture row: the dB scale it was drawn with (floor, ceiling), so
+    /// in auto range a line keeps its colors as the scale moves on, and
+    /// whether the shader may show it (1) or must draw background (0).
+    private var rowInfo: MTLBuffer?
     private var lutTexture: MTLTexture?
     private var lutMap: ColorMap?
     private var columns = 0
     private var pendingColumns: Int?
     private var pendingSince = Date()
-    /// Texture row that holds the newest line.
-    private var newestRow = 0
-    private var filledRows = 0
-    private var uploadedCount = 0
+    /// Which line each texture row holds.
+    private var slots = WaterfallSlots(rows: 1)
+    /// Texture row of the line at the top of the view.
+    private var topRow = 0
     private var uploadedViewport: FrequencyViewport?
     private var uploadedGeneration = -1
-    /// What the texture was last built from while scrolled back (nil: live).
-    private var uploadedPaused: PausedKey?
-
-    private struct PausedKey: Equatable {
-        var anchor: Int
-        var viewport: FrequencyViewport
-        var columns: Int
-        var rows: Int
-    }
+    /// Newest line written since the texture was made: newer lines are
+    /// fresh live lines, drawn from the full-resolution rows.
+    private var newestWritten = Int.min
+    /// Column edges for the stored lines' spans, for the current view.
+    private var columnMaps: [ColumnMap] = []
+    private var scratch: [Float] = []
+    /// The frame in flight: the GPU must be done reading the texture
+    /// before rows are rewritten.
+    private var lastCommandBuffer: MTLCommandBuffer?
+    /// Time allowed per frame for redrawing rows, so a zoom or a jump
+    /// through the history never holds up the main thread.
+    private static let rowBudget: Duration = .milliseconds(6)
 
     init?(view: MTKView, controller: StationController) {
         guard let device = view.device ?? MTLCreateSystemDefaultDevice(),
@@ -105,11 +114,16 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
+        lastCommandBuffer = buffer
     }
 
     // MARK: Textures
 
     private func updateTextures(_ snapshot: Snapshot, width: Int) {
+        // Rows and the row info are rewritten below: the previous frame
+        // must have finished reading them (writing under it tore the top of
+        // the waterfall).
+        lastCommandBuffer?.waitUntilCompleted()
         if lutMap != snapshot.colorMap || lutTexture == nil {
             lutTexture = makeLUT(snapshot.colorMap)
             lutMap = snapshot.colorMap
@@ -132,96 +146,93 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             pendingColumns = nil
         }
         let rows = snapshot.history.capacity
-        if let anchor = snapshot.anchor {
-            updatePausedTexture(snapshot, anchor: anchor, columns: wantedColumns, rows: rows)
-            return
-        }
-        let wasPaused = uploadedPaused != nil
-        uploadedPaused = nil
-        let rebuild = rowTexture == nil || columns != wantedColumns || rowTexture?.height != rows
-            || uploadedViewport != snapshot.viewport || uploadedGeneration != snapshot.generation
-            || snapshot.history.appendedCount - uploadedCount > rows || wasPaused
-        if rebuild {
+        if rowTexture == nil || columns != wantedColumns || rowTexture?.height != rows {
             columns = wantedColumns
             rowTexture = makeRowTexture(columns: columns, rows: rows)
-            rowScales = device.makeBuffer(length: rows * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared)
-            filledRows = 0
-            newestRow = rows - 1
-            if let newest = snapshot.displayHistory.newestNumber {
-                // From the long history, each line placed by its own absolute
-                // frequencies: after a retune or zoom the overlapping part of
-                // older lines stays, the rest is blank.
-                let empty = [Float](repeating: -300, count: columns)
-                for age in stride(from: rows - 1, through: 0, by: -1) {
-                    if let line = snapshot.displayHistory.line(number: newest - age) {
-                        let values = DisplayHistory.resample(line, visible: snapshot.viewport.visible, columns: columns)
-                        write(values, floorDB: line.floorDB, ceilingDB: line.ceilingDB)
-                    } else if age < snapshot.displayHistory.count {
-                        write(empty, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
-                    }
-                }
-            } else {
-                // Oldest first, so the newest ends up in `newestRow`.
-                let count = snapshot.history.count
-                for age in stride(from: count - 1, through: 0, by: -1) {
-                    if let row = snapshot.history.row(age: age) { upload(row, snapshot) }
-                }
-            }
-        } else {
-            let fresh = snapshot.history.appendedCount - uploadedCount
-            for age in stride(from: fresh - 1, through: 0, by: -1) {
-                if let row = snapshot.history.row(age: age) { upload(row, snapshot) }
-            }
+            rowInfo = device.makeBuffer(length: rows * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared)
+            slots = WaterfallSlots(rows: rows)
+            newestWritten = .min
+            columnMaps = []
         }
-        uploadedCount = snapshot.history.appendedCount
-        uploadedViewport = snapshot.viewport
-        uploadedGeneration = snapshot.generation
+        if uploadedViewport != snapshot.viewport || uploadedGeneration != snapshot.generation {
+            // Same lines, new placement: redraw them, showing the old rows meanwhile.
+            slots.markAllStale()
+            columnMaps = []
+            uploadedViewport = snapshot.viewport
+            uploadedGeneration = snapshot.generation
+        }
+        guard let newest = snapshot.displayHistory.newestNumber else {
+            updateShown(top: nil)
+            return
+        }
+        let top = snapshot.anchor ?? newest
+        let deadline = ContinuousClock.now + Self.rowBudget
+        for (index, number) in slots.work(top: top).enumerated() {
+            if index >= 32 && index % 16 == 0 && ContinuousClock.now > deadline { break }
+            writeLine(number, newest: newest, snapshot)
+        }
+        topRow = slots.row(ofLine: top)
+        updateShown(top: top)
     }
 
-    /// Scrolled back: draws the stored display lines ending at `anchor`
-    /// (at the top), rebuilt only when the anchor, zoom or size changes.
-    private func updatePausedTexture(_ snapshot: Snapshot, anchor: Int, columns wanted: Int, rows: Int) {
-        let key = PausedKey(anchor: anchor, viewport: snapshot.viewport, columns: wanted, rows: rows)
-        guard key != uploadedPaused else { return }
-        uploadedPaused = key
-        if rowTexture == nil || columns != wanted || rowTexture?.height != rows {
-            columns = wanted
-            rowTexture = makeRowTexture(columns: columns, rows: rows)
-            rowScales = device.makeBuffer(length: rows * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared)
+    /// Draws line `number` into its texture row.
+    private func writeLine(_ number: Int, newest: Int, _ snapshot: Snapshot) {
+        let row = slots.row(ofLine: number)
+        let age = newest - number
+        defer {
+            slots.markWritten(number)
+            newestWritten = max(newestWritten, number)
         }
-        filledRows = 0
-        newestRow = rows - 1
-        let empty = [Float](repeating: -300, count: columns)
-        for age in stride(from: rows - 1, through: 0, by: -1) {
-            if let line = snapshot.displayHistory.line(number: anchor - age) {
-                let values = DisplayHistory.resample(line, visible: snapshot.viewport.visible, columns: columns)
-                write(values, floorDB: line.floorDB, ceilingDB: line.ceilingDB)
-            } else {
-                write(empty, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
-            }
+        // A new live line: from the full-resolution row, so zooming in on
+        // what is arriving shows real detail. (The full-resolution rows and
+        // the display history get each line together.)
+        if number > newestWritten, age >= 0, age < snapshot.history.count, let full = snapshot.history.row(age: age) {
+            let bins = snapshot.viewport.binRange(fftSize: full.powerDB.count)
+            let values = WaterfallHistory.decimate(full.powerDB, binRange: bins, columns: columns)
+            write(values, row: row, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
+            return
         }
-        // Force a full live rebuild when the view goes back to live.
-        uploadedViewport = nil
+        // Anything else from the display history, each line placed by its
+        // own frequencies: after a retune or zoom the overlapping part of
+        // older lines stays, the rest is blank.
+        if let line = snapshot.displayHistory.line(number: number) {
+            let map = columnMap(for: line, visible: snapshot.viewport.visible)
+            map.resample(line, into: &scratch)
+            write(scratch, row: row, floorDB: line.floorDB, ceilingDB: line.ceilingDB)
+            return
+        }
+        if scratch.count != columns { scratch = [Float](repeating: -300, count: columns) }
+        for i in scratch.indices { scratch[i] = -300 }
+        write(scratch, row: row, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
     }
 
-    private func upload(_ row: WaterfallRow, _ snapshot: Snapshot) {
-        let bins = snapshot.viewport.binRange(fftSize: row.powerDB.count)
-        let values = WaterfallHistory.decimate(row.powerDB, binRange: bins, columns: columns)
-        write(values, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
+    private func columnMap(for line: HistoryLine, visible: ClosedRange<Double>) -> ColumnMap {
+        if let map = columnMaps.first(where: { $0.fits(line) && $0.visible == visible && $0.columns == columns }) { return map }
+        let map = ColumnMap(span: line.span, stored: line.levels.count, visible: visible, columns: columns)
+        // Lines between retunes share one; a tuning drag makes a few more.
+        if columnMaps.count >= 8 { columnMaps.removeFirst() }
+        columnMaps.append(map)
+        return map
     }
 
-    /// Writes one line into the next texture row.
-    private func write(_ values: [Float], floorDB: Float, ceilingDB: Float) {
-        guard let texture = rowTexture else { return }
-        newestRow = (newestRow + 1) % texture.height
-        filledRows = min(filledRows + 1, texture.height)
-        if let rowScales {
-            let scales = rowScales.contents().bindMemory(to: SIMD2<Float>.self, capacity: texture.height)
-            scales[newestRow] = SIMD2<Float>(floorDB, ceilingDB)
+    /// Tells the shader which rows hold the lines the view wants.
+    private func updateShown(top: Int?) {
+        guard let rowInfo else { return }
+        let info = rowInfo.contents().bindMemory(to: SIMD4<Float>.self, capacity: slots.rows)
+        let shown = top.map { slots.shown(top: $0) } ?? [Bool](repeating: false, count: slots.rows)
+        for row in 0 ..< slots.rows { info[row].z = shown[row] ? 1 : 0 }
+    }
+
+    /// Writes one line into a texture row.
+    private func write(_ values: [Float], row: Int, floorDB: Float, ceilingDB: Float) {
+        guard let texture = rowTexture, row < texture.height, values.count >= columns else { return }
+        if let rowInfo {
+            let info = rowInfo.contents().bindMemory(to: SIMD4<Float>.self, capacity: texture.height)
+            info[row] = SIMD4<Float>(floorDB, ceilingDB, info[row].z, 0)
         }
         values.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
-            texture.replace(region: MTLRegionMake2D(0, newestRow, columns, 1), mipmapLevel: 0,
+            texture.replace(region: MTLRegionMake2D(0, row, columns, 1), mipmapLevel: 0,
                             withBytes: base, bytesPerRow: columns * MemoryLayout<Float>.stride)
         }
     }
@@ -266,9 +277,9 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     private struct WaterfallUniforms {
         var floorDB: Float
         var ceilingDB: Float
+        /// Texture row of the line at the top of the view.
         var newestRow: Float
         var rows: Float
-        var filledRows: Float
         /// 1: use each row's own scale (auto range); 0: the current scale.
         var perRowScale: Float
     }
@@ -283,16 +294,16 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     }
 
     private func drawWaterfall(_ encoder: MTLRenderCommandEncoder, _ snapshot: Snapshot, viewport: MTLViewport) {
-        guard let rowTexture, let lutTexture, let rowScales else { return }
+        guard let rowTexture, let lutTexture, let rowInfo else { return }
         encoder.setViewport(viewport)
         encoder.setRenderPipelineState(waterfallPipeline)
         var uniforms = WaterfallUniforms(floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB,
-                                         newestRow: Float(newestRow), rows: Float(rowTexture.height), filledRows: Float(filledRows),
+                                         newestRow: Float(topRow), rows: Float(rowTexture.height),
                                          perRowScale: snapshot.autoScale ? 1 : 0)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<WaterfallUniforms>.stride, index: 0)
         encoder.setFragmentTexture(rowTexture, index: 0)
         encoder.setFragmentTexture(lutTexture, index: 1)
-        encoder.setFragmentBuffer(rowScales, offset: 0, index: 1)
+        encoder.setFragmentBuffer(rowInfo, offset: 0, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
@@ -372,26 +383,27 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         float ceilingDB;
         float newestRow;
         float rows;
-        float filledRows;
         float perRowScale;
     };
 
-    // Newest line at the top; older lines below, read round the ring.
+    // The top line of the view at the top; older lines below, read round the
+    // ring. Rows not holding the line wanted there draw as background.
     fragment float4 waterfall_fragment(QuadOut in [[stage_in]],
                                        texture2d<float, access::read> rows [[texture(0)]],
                                        texture2d<float> lut [[texture(1)]],
                                        constant WaterfallUniforms &u [[buffer(0)]],
-                                       const device float2 *rowScales [[buffer(1)]]) {
-        float age = floor(in.uv.y * u.rows);
+                                       const device float4 *rowInfo [[buffer(1)]]) {
+        float age = min(floor(in.uv.y * u.rows), u.rows - 1);
         constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
-        if (age >= u.filledRows) {
+        uint row = uint(fmod(u.newestRow - age + u.rows, u.rows));
+        float4 info = rowInfo[row];
+        if (info.z < 0.5) {
             return lut.sample(nearest, float2(0, 0.5));
         }
-        uint row = uint(fmod(u.newestRow - age + u.rows, u.rows));
         uint width = rows.get_width();
         uint column = min(uint(in.uv.x * float(width)), width - 1);
         float db = rows.read(uint2(column, row)).r;
-        float2 scale = u.perRowScale > 0.5 ? rowScales[row] : float2(u.floorDB, u.ceilingDB);
+        float2 scale = u.perRowScale > 0.5 ? info.xy : float2(u.floorDB, u.ceilingDB);
         float level = clamp((db - scale.x) / max(scale.y - scale.x, 1.0), 0.0, 1.0);
         constexpr sampler linear(filter::linear, address::clamp_to_edge);
         return lut.sample(linear, float2(level, 0.5));

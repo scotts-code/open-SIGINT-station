@@ -112,4 +112,21 @@ final class FrameUnitTests: XCTestCase {
         XCTAssertEqual(Double(band.maximum[3]), 0.5, accuracy: 1e-2)
         XCTAssertLessThan(band.maximum[0], 0.01)
     }
+
+    func testTraceOverviewKeepsSpikesWhenReduced() {
+        var values = [Float](repeating: 0, count: 1_000_000)
+        values[123_457] = 5
+        values[876_543] = -3
+        let overview = TraceOverview(values)
+        XCTAssertEqual(overview.maximum.count, TraceOverview.columns)
+        XCTAssertEqual(overview.sampleCount, 1_000_000)
+        let band = overview.reduced(to: 300)
+        XCTAssertEqual(band.maximum.count, 300)
+        XCTAssertEqual(band.maximum.max(), 5)
+        XCTAssertEqual(band.minimum.min(), -3)
+        // Wider than the overview: returned as is.
+        XCTAssertEqual(overview.reduced(to: 10_000).maximum.count, TraceOverview.columns)
+        // Short traces keep every sample.
+        XCTAssertEqual(TraceOverview([1, 2, 3]).maximum, [1, 2, 3])
+    }
 }

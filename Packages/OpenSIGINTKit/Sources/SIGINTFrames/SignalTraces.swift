@@ -94,6 +94,45 @@ public struct SignalTraces: Sendable, Equatable {
     }
 }
 
+/// A long trace reduced once to a fixed number of min/max columns, so a
+/// plot can redraw (on resize or a cursor drag) from a few thousand values
+/// instead of every sample.
+public struct TraceOverview: Sendable, Equatable {
+    public var minimum: [Float]
+    public var maximum: [Float]
+    /// Samples in the trace it was made from.
+    public var sampleCount: Int
+
+    public static let columns = 4_096
+
+    public init(_ values: [Float], columns: Int = TraceOverview.columns) {
+        let band = SignalTraces.envelope(values, points: columns)
+        minimum = band.minimum
+        maximum = band.maximum
+        sampleCount = values.count
+    }
+
+    /// The same band at `points` columns (never more than it holds).
+    public func reduced(to points: Int) -> (minimum: [Float], maximum: [Float]) {
+        let count = min(minimum.count, maximum.count)
+        guard points > 0, count > 0 else { return ([], []) }
+        guard points < count else { return (minimum, maximum) }
+        var lows = [Float](repeating: 0, count: points), highs = [Float](repeating: 0, count: points)
+        for p in 0..<points {
+            let a = p * count / points
+            let b = max(a + 1, (p + 1) * count / points)
+            var lo = Float.greatestFiniteMagnitude, hi = -Float.greatestFiniteMagnitude
+            for i in a..<b {
+                lo = min(lo, minimum[i])
+                hi = max(hi, maximum[i])
+            }
+            lows[p] = lo
+            highs[p] = hi
+        }
+        return (lows, highs)
+    }
+}
+
 /// Small statistics helpers on Float arrays.
 enum FloatStats {
     static func percentile(_ values: [Float], _ fraction: Double) -> Float {

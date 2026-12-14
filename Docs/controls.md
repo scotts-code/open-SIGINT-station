@@ -62,7 +62,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
 | ⌥⌘P | Peak hold | View |
-| ⌘R | Rescan for receivers | Receiver |
+| ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
 | ⌘L | Listen on/off | Audio |
@@ -72,7 +72,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘I | Inspect the selection | Analysis |
 | (none) | Open the selection as bits ([bits workspace](bits-workspace.md)) | Analysis |
 | ⇧⌘I | Inspect the live signal | Analysis |
-| ⌥⌘L | Show the event log | Analysis |
+| ⌥⌘L | Show the event log (in its own window) | Analysis |
 | ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
 | ⇧⌘K | Decoders window | Decode |
