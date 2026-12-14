@@ -94,7 +94,7 @@ struct ListenZoomHeader: View {
             Spacer(minLength: 8)
             fineTuning
             spanMenu
-            Toggle("Snap", isOn: $controller.listenZoom.snapClicks)
+            Toggle("Snap", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
                 #if os(macOS)
                 .toggleStyle(.checkbox)
                 #endif
