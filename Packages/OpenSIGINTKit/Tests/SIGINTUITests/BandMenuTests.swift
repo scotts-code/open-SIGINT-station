@@ -12,7 +12,7 @@ import XCTest
 /// the Recent list and greying out bands the receiver cannot tune.
 @MainActor
 final class BandMenuTests: XCTestCase {
-    func testLabelsShowTheCentreFrequency() throws {
+    func testLabelsShowTheCentreFrequency() async throws {
         func label(_ name: String) throws -> String {
             BandPlan.menuLabel(for: try XCTUnwrap(BandPlan.presets.first { $0.name == name }, name))
         }
@@ -26,7 +26,7 @@ final class BandMenuTests: XCTestCase {
         XCTAssertEqual(try label("WWV 2.5 MHz"), "WWV 2.5 MHz")
     }
 
-    func testEveryBandIsInAListedGroupOnce() {
+    func testEveryBandIsInAListedGroupOnce() async {
         XCTAssertEqual(Set(BandPlan.presets.map(\.group)), Set(BandPlan.groups))
         XCTAssertEqual(Set(BandPlan.presets.map(\.id)).count, BandPlan.presets.count)
         // No submenu is as long as the old flat list.
@@ -35,7 +35,7 @@ final class BandMenuTests: XCTestCase {
         }
     }
 
-    func testTunableRanges() throws {
+    func testTunableRanges() async throws {
         let hf = [FrequencyRange(lowerHz: 1.8e6, upperHz: 30e6)]
         let band = { (name: String) in try XCTUnwrap(BandPlan.presets.first { $0.name == name }) }
         XCTAssertTrue(BandPlan.isTunable(try band("40 m"), ranges: hf))
@@ -47,7 +47,7 @@ final class BandMenuTests: XCTestCase {
         XCTAssertTrue(BandPlan.isTunable(try band("2 m"), ranges: []))
     }
 
-    func testRecentBandsKeepTheLastFiveAndPersist() throws {
+    func testRecentBandsKeepTheLastFiveAndPersist() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
