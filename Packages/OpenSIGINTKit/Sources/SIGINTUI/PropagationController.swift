@@ -144,6 +144,40 @@ public final class PropagationController {
         return archive.stations.first { $0.code == code }?.name ?? code
     }
 
+    /// The followed station's last report, when it has gone silent.
+    public var stationSilentSince: Date? { settings.station.flatMap { archive.silentSince($0) } }
+
+    /// A reporting station near the followed one, when that one is silent.
+    public var suggestedStation: (station: IonosondeStation, kilometers: Double)? {
+        guard stationSilentSince != nil, let code = settings.station else { return nil }
+        return archive.nearestReporting(to: code)
+    }
+
+    /// One line on a silent followed station and what to use instead.
+    public var silentStationNote: String? {
+        guard let since = stationSilentSince else { return nil }
+        let name = stationName ?? settings.station ?? "This ionosonde"
+        var text = "\(name) has not reported since \(Self.dayFormatter.string(from: since))."
+        if let suggestion = suggestedStation {
+            text += " The nearest station reporting now is \(suggestion.station.name) (\(suggestion.station.code)), "
+                + "\(Int((suggestion.kilometers / 10).rounded()) * 10) km away."
+        }
+        return text
+    }
+
+    /// Switches to the suggested station.
+    public func useSuggestedStation() {
+        if let code = suggestedStation?.station.code { settings.station = code }
+    }
+
+    static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "MMM d, yyyy"
+        return f
+    }()
+
     /// The newest problem across the feeds, for the sidebar.
     public var lastError: String? {
         let failing = PropagationFeed.allCases.filter { status[$0]?.error != nil && settings.wants($0) }

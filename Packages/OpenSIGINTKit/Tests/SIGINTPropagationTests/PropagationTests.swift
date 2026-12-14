@@ -280,3 +280,63 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(snapshot.status[.ionosondes]?.error, "The feed address must be an https:// URL.")
     }
 }
+
+final class TimelinePolishTests: XCTestCase {
+    // Three readings a day, as the F10.7 feed sends them.
+    func testSolarFluxIsOnePointPerDayAtTheOfficialReading() {
+        var archive = PropagationArchive()
+        archive.merge(solarFlux: [
+            SolarFluxReading(time: date("2026-12-12T18:00Z"), flux: 110),
+            SolarFluxReading(time: date("2026-12-12T20:00Z"), flux: 111),
+            SolarFluxReading(time: date("2026-12-12T22:00Z"), flux: 112),
+            SolarFluxReading(time: date("2026-12-13T18:00Z"), flux: 104),
+            SolarFluxReading(time: date("2026-12-13T20:00Z"), flux: 105),
+        ])
+        let days = archive.solarFluxDays(in: date("2026-12-12T00:00Z") ... date("2026-12-14T00:00Z"))
+        XCTAssertEqual(days.map(\.daily.flux), [111, 105])
+        XCTAssertEqual(days.map(\.readings.count), [3, 2])
+        let hovered = archive.solarFluxDay(containing: date("2026-12-12T03:00Z"))
+        XCTAssertEqual(hovered?.readings.map(\.flux), [110, 111, 112])
+        XCTAssertNil(archive.solarFluxDay(containing: date("2026-12-10T12:00Z")))
+        // A day with only a morning reading still gets its point.
+        let lone = SolarFluxDay.days([SolarFluxReading(time: date("2026-12-14T17:00Z"), flux: 99)])
+        XCTAssertEqual(lone.first?.daily.flux, 99)
+    }
+
+    static let stationList = """
+    [{"station":{"name":"Wallops Island, VA, USA","code":"WP937","latitude":"37.9","longitude":"284.5"},"time":"2024-06-24T18:45:08","fof2":10.9,"mufd":25.8},
+     {"station":{"name":"Millstone Hill, MA, USA","code":"MHJ45","latitude":"42.6","longitude":"288.5"},"time":"2026-12-14T00:37:30","fof2":3.45,"mufd":11.3},
+     {"station":{"name":"Austin, TX, USA","code":"AU930","latitude":"30.4","longitude":"262.3"},"time":"2026-12-13T23:10:05","fof2":8.6,"mufd":28.8},
+     {"station":{"name":"Idaho Natl Lab, ID, USA","code":"IF843","latitude":"43.8","longitude":"247.3"},"time":"2026-12-11T01:15:00","fof2":4.7,"mufd":16.2},
+     {"station":{"name":"Tromso, Norway","code":"TR169","latitude":"69.6","longitude":"19.2"},"time":"2026-12-14T00:42:00","fof2":null,"mufd":null}]
+    """
+
+    func testSilentStationsAndNearestReporting() throws {
+        let data = Data(Self.stationList.utf8)
+        var archive = PropagationArchive()
+        archive.merge(ionosondes: try FeedParsers.ionosondes(data), following: "WP937")
+        archive.merge(stationReports: try FeedParsers.ionosondeReports(data))
+        XCTAssertEqual(archive.stationReports.count, 5, "stations without values still count as reporting")
+        XCTAssertEqual(archive.silentSince("WP937"), date("2024-06-24T18:45:08Z"))
+        XCTAssertNotNil(archive.silentSince("IF843"), "three days without a report")
+        XCTAssertNil(archive.silentSince("AU930"), "an hour and a half behind the newest is fine")
+        XCTAssertNil(archive.silentSince("MHJ45"))
+        let nearest = try XCTUnwrap(archive.nearestReporting(to: "WP937"))
+        XCTAssertEqual(nearest.station.code, "MHJ45")
+        XCTAssertEqual(nearest.kilometers, 620, accuracy: 30)
+        XCTAssertEqual(archive.nearestReporting(to: "IF843")?.station.code, "AU930", "silent stations are never suggested")
+    }
+
+    func testStationReportsStayOffDisk() throws {
+        var archive = PropagationArchive()
+        let data = Data(Self.stationList.utf8)
+        archive.merge(ionosondes: try FeedParsers.ionosondes(data), following: nil)
+        archive.merge(stationReports: try FeedParsers.ionosondeReports(data))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("oss-prop-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try archive.save(to: url)
+        let text = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(text.contains("latitude"), "observatory positions are used in memory only")
+        XCTAssertNil(PropagationArchive.load(from: url)?.silentSince("WP937"), "unknown until the next download")
+    }
+}

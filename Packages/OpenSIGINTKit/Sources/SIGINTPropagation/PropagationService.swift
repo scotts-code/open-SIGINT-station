@@ -213,6 +213,7 @@ public actor PropagationService {
         case .ionosondes:
             let readings = try FeedParsers.ionosondes(data)
             archive.merge(ionosondes: readings, following: station)
+            archive.merge(stationReports: try FeedParsers.ionosondeReports(data))
             return readings.count
         }
     }
