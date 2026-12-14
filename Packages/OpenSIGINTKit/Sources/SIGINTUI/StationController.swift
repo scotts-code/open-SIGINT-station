@@ -303,8 +303,17 @@ public final class StationController {
 
     /// Modifier keys held over the display (drives the status-bar legend).
     public var heldModifiers: PointerModifiers = []
-    /// Up to two measurement markers (⌥-click), oldest first.
+    /// Measurement markers (⌥-click), in the order placed. Saved ones are
+    /// restored at launch.
     public internal(set) var markers: [MeasureMarker] = []
+    /// The marker the readout measures from; nil: the one placed before
+    /// the newest.
+    public internal(set) var referenceMarkerID: UUID?
+    /// The marker the readout measures to: the newest, last moved or
+    /// picked one.
+    public internal(set) var activeMarkerID: UUID?
+    /// The marker list popover (the marker chip and the Analysis menu).
+    public var showingMarkerList = false
     /// Bands the user saved, shown in the Band menu.
     public private(set) var userBands: [BandPreset] = []
 
@@ -1062,6 +1071,7 @@ public final class StationController {
                                  spectrumFraction: spectrumFraction, keepAwake: keepAwakeWhileStreaming,
                                  collapsedSections: collapsedSections.map(\.rawValue).sorted())
         state.history = historySettings
+        state.markers = markers.filter(\.saved).map { MeasureMarker(id: $0.id, name: $0.name, frequency: $0.frequency, saved: true) }
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -1091,6 +1101,7 @@ public final class StationController {
         if let saved = state.spectrumFraction { spectrumFraction = saved }
         if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
         if let saved = state.collapsedSections { collapsedSections = Set(saved.compactMap(SidebarSection.init(rawValue:))) }
+        if let saved = state.markers { markers = saved }
     }
 
     // MARK: Audio
@@ -1722,6 +1733,8 @@ struct SessionState: Codable {
     var keepAwake: Bool?
     var history: HistorySettings?
     var collapsedSections: [String]?
+    /// Saved markers: name and frequency.
+    var markers: [MeasureMarker]?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
          userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
@@ -1751,6 +1764,7 @@ struct SessionState: Codable {
         keepAwake = try? c.decodeIfPresent(Bool.self, forKey: .keepAwake)
         history = try? c.decodeIfPresent(HistorySettings.self, forKey: .history)
         collapsedSections = try? c.decodeIfPresent([String].self, forKey: .collapsedSections)
+        markers = try? c.decodeIfPresent([MeasureMarker].self, forKey: .markers)
     }
 }
 

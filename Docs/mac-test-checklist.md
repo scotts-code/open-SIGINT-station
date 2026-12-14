@@ -53,8 +53,15 @@ whole interface before any hardware is involved.
   (view). Each should give a colored outline, a badge, and a status-bar
   line saying what the mouse does.
 - [ ] Plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
-  ⌥-click twice places markers A and B and shows Δf and Δt; ⌘-scroll and
+  ⌥-click three times places markers A, B and C (the chip shows C−B Δf and
+  Δt); dragging a marker line moves it and updates the readout; ⌘-scroll and
   pinch zoom at the pointer; ⌘0 or Esc returns to full span; ⌘[ zooms back.
+- [ ] Open the marker list from the chip: rename a marker, pin it, pick it
+  as the reference (Ⓡ), then Clear Markers. The pinned one should stay, and
+  still be there after quitting and reopening.
+- [ ] With two markers placed, the map-pin button beside the analysis band
+  fields sets the band; in the Scan window, Add > Between Markers adds a
+  range; right-click > Use Markers > Select on Screen makes a selection.
 - [ ] Right-click the spectrum: Listen Here, Tune Here, Zoom In Here, Full
   Span, markers and Copy Frequency should all work.
 - [ ] Drag the divider between spectrum and waterfall; double-click it to

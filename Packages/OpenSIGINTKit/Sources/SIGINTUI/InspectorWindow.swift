@@ -23,6 +23,7 @@ public struct InspectorScene: Scene {
     public var body: some Scene {
         WindowGroup("Inspector", id: Self.windowID, for: Int.self) { $id in
             InspectorView(station: controller, id: id ?? 0)
+                .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 520)
                 #endif
@@ -35,6 +36,7 @@ public struct InspectorScene: Scene {
         // extra scene of its own.
         WindowGroup("Events", id: EventsWindow.windowID) {
             EventsWindow(controller: controller)
+                .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 560, minHeight: 300)
                 #endif
@@ -46,6 +48,7 @@ public struct InspectorScene: Scene {
         // The scan window: plan, progress and results.
         WindowGroup("Scan", id: ScanWindow.windowID) {
             ScanWindow(controller: controller)
+                .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 760, minHeight: 480)
                 #endif
@@ -57,6 +60,7 @@ public struct InspectorScene: Scene {
         // The Radar Analysis window, here for the same reason.
         WindowGroup("Radar Analysis", id: RadarWindow.windowID) {
             RadarWindow(controller: controller)
+                .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 900, minHeight: 520)
                 #endif
@@ -68,6 +72,7 @@ public struct InspectorScene: Scene {
         // The propagation timeline, here for the same reason.
         WindowGroup("Propagation Timeline", id: PropagationWindow.windowID) {
             PropagationWindow(controller: controller)
+                .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 480)
                 #endif

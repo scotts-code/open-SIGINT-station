@@ -9,18 +9,44 @@ outline and a badge, and the status bar lists what the mouse does.
 
 | Input | Plain (navigate, listen) | ⇧ Shift (analyze) | ⌥ Option (measure) | ⌘ Command (view) |
 |---|---|---|---|---|
-| Click | Set the listening frequency (while listening) | | Place marker A, then B | |
+| Click | Set the listening frequency (while listening) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
 | Drag on waterfall | Slide the tuner (pans a recording) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
 | Drag on spectrum | Slide the tuner | Analysis band (no time limits) | | Pan the view |
 | Drag a band edge | | Move it | | |
 | Drag the filter edge | Change the listening filter width | | | |
+| Drag a marker line | Move the marker | | Move the marker | |
 | Scroll sideways | Slide the tuner | | | |
 | Scroll up/down | Scroll back through the waterfall history | | | Zoom at the pointer |
 | Pinch | Zoom at the pointer | | | |
 | Right-click (or Control-click) | Menu: Listen Here, Tune Here, Zoom In Here, Full Span, markers, Copy Frequency | | | |
 
-Markers show Δf, plus Δt (both on the waterfall) or ΔdB (both on the spectrum).
+## Markers
+
+Markers are vertical lines at a frequency. ⌥-click adds one, named with the
+next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
+
+- **Readout.** The pink chip at the bottom left compares two markers: the
+  newest (or last moved) against the one placed before it, unless you pick a
+  reference marker (Ⓡ in the marker list). It shows Δf, plus Δt (both on the
+  waterfall) or ΔdB (both on the spectrum).
+- **Marker list.** The chip's list button, Analysis > Marker List…, or the
+  right-click menu. Rename a marker, type an exact frequency, pick the
+  reference, tune, listen or zoom there, delete it.
+- **Saved markers.** The pin keeps a marker between launches (name and
+  frequency). Clear Markers and the chip's ⓧ leave saved markers alone.
+- **Use a marker anywhere.** Frequency fields and band edges have a
+  marker button (map pin) that fills them from a marker: the tuning and
+  VFO fields, the analysis band, antenna ranges, the Scan window's ranges
+  (and Add > Between Markers), schedule tune-to and scan ranges, alert rule
+  and carrier-filter bands, carrier save rules, calibration's frequency,
+  component ranges, stopbands and measured carrier, and the raw IQ import's
+  center frequency. A band menu offers the readout's pair, lowest to
+  highest marker, or either edge alone.
+- **Use Markers** (right-click menu and Analysis menu) sets the analysis
+  band, adds a background zone, selects the lines on screen between the
+  two markers (ready to save, inspect or decode), or zooms to them.
+
 Control is never used as a modifier, because Control-click is a right-click on a Mac.
 
 ## Keyboard (menu bar)

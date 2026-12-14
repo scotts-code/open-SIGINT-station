@@ -351,6 +351,10 @@ struct CarrierHistoryView: View {
                 TextField("To MHz", value: $upperMHz, format: .number.precision(.fractionLength(0 ... 6)))
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 90)
+                MarkerRangeMenu { lower, upper in
+                    if let lower { lowerMHz = lower / 1e6 }
+                    if let upper { upperMHz = upper / 1e6 }
+                }
             }
             HStack {
                 Picker("Span", selection: $span) {

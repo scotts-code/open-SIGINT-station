@@ -47,6 +47,7 @@ public struct CalibrationScene: Scene {
     public var body: some Scene {
         WindowGroup("Calibration", id: Self.windowID, for: String.self) { _ in
             CalibrationWindow(controller: controller)
+                .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 520)
                 #endif
@@ -112,6 +113,9 @@ struct NumberField: View {
     @Binding var value: Double
     var unit: String = ""
     var help: String = ""
+    /// For a frequency field: Hz per unit (1e6 for MHz). Adds a menu that
+    /// fills the field from a marker.
+    var markerScale: Double?
 
     var body: some View {
         HStack {
@@ -120,6 +124,9 @@ struct NumberField: View {
             TextField(title, value: $value, format: .number)
                 .multilineTextAlignment(.trailing)
                 .frame(width: 110)
+            if let markerScale {
+                MarkerFrequencyMenu { value = $0 / markerScale }
+            }
             Text(unit)
                 .foregroundStyle(.secondary)
                 .frame(width: 60, alignment: .leading)
@@ -334,7 +341,7 @@ struct ChainSummarySection: View {
 
     var body: some View {
         Section("At a frequency") {
-            NumberField(title: "Frequency", value: $probeMHz, unit: "MHz")
+            NumberField(title: "Frequency", value: $probeMHz, unit: "MHz", markerScale: 1e6)
             if let path = controller.chainAnalysis {
                 let f = probeMHz * 1e6
                 LabeledContent("Gain to the receiver", value: CalibrationFormat.db(path.gainDB(atHz: f)))
@@ -511,6 +518,10 @@ struct RangeListEditor: View {
                     Text("to")
                     TextField("To", value: CalibrationFormat.megahertz($ranges[index].upperHz), format: .number)
                     Text("MHz")
+                    MarkerRangeMenu { lower, upper in
+                        if let lower { ranges[index].lowerHz = lower }
+                        if let upper { ranges[index].upperHz = upper }
+                    }
                     Button { ranges.remove(at: index) } label: { Image(systemName: "minus.circle") }
                 }
             }
@@ -535,6 +546,10 @@ struct StopbandListEditor: View {
                     TextField("From", value: CalibrationFormat.megahertz($stopbands[index].range.lowerHz), format: .number)
                     Text("to")
                     TextField("To", value: CalibrationFormat.megahertz($stopbands[index].range.upperHz), format: .number)
+                    MarkerRangeMenu { lower, upper in
+                        if let lower { stopbands[index].range.lowerHz = lower }
+                        if let upper { stopbands[index].range.upperHz = upper }
+                    }
                     Text("MHz, at least")
                     TextField("Rejection", value: $stopbands[index].rejectionDB, format: .number)
                         .frame(width: 50)
@@ -690,10 +705,8 @@ struct PPMCorrectionSection: View {
                 }
             }
             NumberField(title: "Measured carrier", value: $measuredHz, unit: "Hz",
-                        help: "Measure with no correction applied: zoom in, put an ⌥-click marker on the carrier, and read it here.")
-            if let marker = controller.markers.first {
-                Button(String(format: "Use Marker (%.1f Hz)", marker.frequency)) { measuredHz = marker.frequency }
-            }
+                        help: "Measure with no correction applied: zoom in, put an ⌥-click marker on the carrier, drag it onto the peak, and pick it with the marker button.",
+                        markerScale: 1)
             NumberField(title: "Measurement uncertainty", value: $estimatorHz, unit: "Hz",
                         help: "Your estimate of the measurement's own error. Ionospheric Doppler (0.3 Hz) is added for sky-wave stations.")
             if let signal = selectedSignal {
@@ -940,7 +953,7 @@ struct NoiseCheckSection: View {
             Text("With the antenna connected, read the noise floor in a quiet stretch. A good calibration lands among the P.372 noise environments.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            NumberField(title: "Frequency", value: $frequencyMHz, unit: "MHz")
+            NumberField(title: "Frequency", value: $frequencyMHz, unit: "MHz", markerScale: 1e6)
             NumberField(title: "Floor", value: $floor, unit: "dBFS/Hz")
             if let check = controller.radioNoiseCheck(floorDBFSPerHz: floor, atHz: frequencyMHz * 1e6) {
                 LabeledContent("At the antenna", value: String(format: "%.1f dBm/Hz", check.measuredDBmPerHz))

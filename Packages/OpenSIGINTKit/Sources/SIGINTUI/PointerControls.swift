@@ -53,7 +53,7 @@ public enum PointerSet: String, CaseIterable, Sendable {
         switch self {
         case .navigate: return nil
         case .analyze: return ("⇧ ANALYZE", "drag on the waterfall for a time × frequency box, on the spectrum for a band")
-        case .measure: return ("⌥ MEASURE", "click to place marker A, then B")
+        case .measure: return ("⌥ MEASURE", "click to add a marker, drag a marker line to move it")
         case .view: return ("⌘ VIEW", "scroll or pinch to zoom, drag to pan")
         }
     }
@@ -66,26 +66,42 @@ public enum PointerSet: String, CaseIterable, Sendable {
         case .analyze:
             return "⇧ Drag on waterfall: time × frequency box (sets the band) · on spectrum: band only · at a band edge: move it"
         case .measure:
-            return "⌥ Click: place marker A, then B (Δf, Δt) · a third click starts again"
+            return "⌥ Click: add a marker (A, B, C…) · drag a marker line to move it · readout compares the last two"
         case .view:
             return "⌘ Scroll or pinch: zoom at pointer · ⌘ Drag: pan · ⌘[ back · ⌘0 full span"
         }
     }
 }
 
-/// A measurement marker: a frequency and, when placed on the waterfall, the
-/// time of that line; when placed on the spectrum, the level there.
-public struct MeasureMarker: Equatable, Sendable {
+/// A measurement marker: a vertical line at a frequency, with a name ("A",
+/// "B", or one the user gives it). When placed on the waterfall it also
+/// carries the time of that line; on the spectrum, the level there.
+/// Saved markers are kept between launches (frequency and name only) and
+/// can be used in any frequency field in the app.
+public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
+    public var id: UUID
+    public var name: String
     public var frequency: Double
     /// Seconds from the start of the stream, for markers on the waterfall.
     public var time: Double?
     /// Spectrum level in dBFS, for markers on the spectrum.
     public var levelDB: Float?
+    /// Kept between launches.
+    public var saved: Bool
 
-    public init(frequency: Double, time: Double? = nil, levelDB: Float? = nil) {
+    public init(id: UUID = UUID(), name: String = "", frequency: Double, time: Double? = nil,
+                levelDB: Float? = nil, saved: Bool = false) {
+        self.id = id
+        self.name = name
         self.frequency = frequency
         self.time = time
         self.levelDB = levelDB
+        self.saved = saved
+    }
+
+    /// "A 7.074 000 MHz", for menus.
+    public var title: String {
+        name + "  " + FrequencyFormatting.string(hertz: frequency, decimals: 3)
     }
 }
 
@@ -94,33 +110,152 @@ extension StationController {
 
     // MARK: Markers
 
-    /// Places a marker: the first is A, the second B; a third starts again.
-    public func placeMarker(_ marker: MeasureMarker) {
-        if markers.count >= 2 { markers = [] }
+    /// Places a new marker, named with the next free letter. Markers are
+    /// kept until cleared; the readout compares the newest with the one
+    /// before it (or with the reference marker, when one is chosen).
+    @discardableResult
+    public func placeMarker(_ marker: MeasureMarker) -> MeasureMarker {
+        var marker = marker
+        if marker.name.trimmingCharacters(in: .whitespaces).isEmpty { marker.name = nextMarkerName() }
         markers.append(marker)
-        if markers.count == 2, let readout = markerReadout {
+        activeMarkerID = marker.id
+        if markers.count >= 2, let readout = markerReadout {
             log("Markers: " + readout)
         }
+        if marker.saved { scheduleSave() }
+        return marker
     }
 
     /// A marker on the waterfall at `frequency`, `fraction` of the way down
     /// from the newest line.
-    public func placeWaterfallMarker(frequency: Double, fraction: Double) {
+    @discardableResult
+    public func placeWaterfallMarker(frequency: Double, fraction: Double) -> MeasureMarker {
         placeMarker(MeasureMarker(frequency: frequency, time: lineTime(atFraction: fraction)))
     }
 
     /// A marker on the spectrum at `frequency`, with the level there.
-    public func placeSpectrumMarker(frequency: Double) {
+    @discardableResult
+    public func placeSpectrumMarker(frequency: Double) -> MeasureMarker {
         placeMarker(MeasureMarker(frequency: frequency, levelDB: spectrumLevel(at: frequency)))
     }
 
-    public func clearMarkers() { markers = [] }
+    /// The first letter A to Z no marker uses, then M27, M28 and so on.
+    func nextMarkerName() -> String {
+        let used = Set(markers.map(\.name))
+        for scalar in UnicodeScalar("A").value ... UnicodeScalar("Z").value {
+            let name = String(Character(UnicodeScalar(scalar)!))
+            if !used.contains(name) { return name }
+        }
+        var number = 27
+        while used.contains("M\(number)") { number += 1 }
+        return "M\(number)"
+    }
 
-    /// "Δf 1.600 kHz · Δt 0.832 s · ΔdB 12.3", for the two markers.
+    public func marker(id: UUID) -> MeasureMarker? { markers.first { $0.id == id } }
+
+    /// Moves a marker (dragging its line). On the waterfall the time
+    /// follows the pointer's line; on the spectrum the level does.
+    public func moveMarker(id: UUID, to frequency: Double, waterfallFraction: Double? = nil) {
+        guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        var marker = markers[index]
+        marker.frequency = frequency
+        if let fraction = waterfallFraction {
+            marker.time = lineTime(atFraction: fraction)
+            marker.levelDB = nil
+        } else if marker.levelDB != nil || marker.time == nil {
+            marker.levelDB = spectrumLevel(at: frequency)
+        }
+        markers[index] = marker
+        activeMarkerID = id
+        if marker.saved { scheduleSave() }
+    }
+
+    /// Gives a marker a new name; an empty name is ignored.
+    public func renameMarker(id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        markers[index].name = trimmed
+        if markers[index].saved { scheduleSave() }
+    }
+
+    /// Sets a marker's frequency exactly (typed in the marker list).
+    public func setMarkerFrequency(id: UUID, to frequency: Double) {
+        guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        markers[index].frequency = frequency
+        markers[index].levelDB = nil
+        markers[index].time = nil
+        if markers[index].saved { scheduleSave() }
+    }
+
+    /// Keeps a marker between launches, or stops keeping it.
+    public func setMarkerSaved(id: UUID, _ saved: Bool) {
+        guard let index = markers.firstIndex(where: { $0.id == id }), markers[index].saved != saved else { return }
+        markers[index].saved = saved
+        scheduleSave()
+    }
+
+    public func removeMarker(id: UUID) {
+        let wasSaved = marker(id: id)?.saved ?? false
+        markers.removeAll { $0.id == id }
+        if referenceMarkerID == id { referenceMarkerID = nil }
+        if activeMarkerID == id { activeMarkerID = nil }
+        if wasSaved { scheduleSave() }
+    }
+
+    /// Clears the markers that are not saved. Saved markers stay until
+    /// removed in the marker list.
+    public func clearMarkers() {
+        markers.removeAll { !$0.saved }
+        if let id = referenceMarkerID, marker(id: id) == nil { referenceMarkerID = nil }
+        if let id = activeMarkerID, marker(id: id) == nil { activeMarkerID = nil }
+    }
+
+    /// Measures the readout from this marker (nil: the one placed before
+    /// the newest).
+    public func setReferenceMarker(_ id: UUID?) {
+        referenceMarkerID = id
+    }
+
+    /// Makes a marker the one the readout measures to.
+    public func selectMarker(_ id: UUID) {
+        guard marker(id: id) != nil else { return }
+        activeMarkerID = id
+    }
+
+    /// The two markers the readout compares: the reference (chosen, or the
+    /// one before the newest) and the newest or last moved.
+    public var markerPair: (reference: MeasureMarker, other: MeasureMarker)? {
+        guard markers.count >= 2 else { return nil }
+        let active = activeMarkerID.flatMap(marker(id:)) ?? markers[markers.count - 1]
+        if let chosen = referenceMarkerID.flatMap(marker(id:)), chosen.id != active.id {
+            return (chosen, active)
+        }
+        // The marker placed just before the active one, or after it when it
+        // is the first.
+        guard let index = markers.firstIndex(where: { $0.id == active.id }) else { return nil }
+        let reference = index > 0 ? markers[index - 1] : markers[index + 1]
+        return (reference, active)
+    }
+
+    /// The band between the readout's two markers, lower edge first.
+    public var markerRange: ClosedRange<Double>? {
+        guard let pair = markerPair else { return nil }
+        let low = min(pair.reference.frequency, pair.other.frequency)
+        let high = max(pair.reference.frequency, pair.other.frequency)
+        return high > low ? low ... high : nil
+    }
+
+    /// From the lowest marker to the highest.
+    public var markerSpan: ClosedRange<Double>? {
+        guard let low = markers.map(\.frequency).min(), let high = markers.map(\.frequency).max(), high > low
+        else { return nil }
+        return low ... high
+    }
+
+    /// "B−A Δf 1.600 kHz · Δt 0.832 s · ΔdB 12.3", for the readout's two
+    /// markers.
     public var markerReadout: String? {
-        guard markers.count == 2 else { return nil }
-        let a = markers[0]
-        let b = markers[1]
+        guard let (a, b) = markerPair else { return nil }
         var parts = ["Δf " + FrequencyFormatting.string(hertz: abs(b.frequency - a.frequency), decimals: 3)]
         if let t0 = a.time, let t1 = b.time {
             let dt = abs(t1 - t0)
@@ -129,7 +264,42 @@ extension StationController {
         if let l0 = a.levelDB, let l1 = b.levelDB {
             parts.append(String(format: "ΔdB %.1f", Double(l1 - l0)))
         }
-        return parts.joined(separator: " · ")
+        return b.name + "−" + a.name + " " + parts.joined(separator: " · ")
+    }
+
+    // MARK: Using markers elsewhere
+
+    /// Sets the analysis band to the readout's two markers.
+    public func setAnalysisBandFromMarkers() {
+        guard let range = markerRange else { return }
+        analysisBand.mode = .manual(lower: range.lowerBound, upper: range.upperBound)
+    }
+
+    /// Adds the band between the readout's two markers as a background zone.
+    public func addMarkersAsBackgroundZone() {
+        guard let range = markerRange else { return }
+        addBackgroundZone(range)
+    }
+
+    /// Zooms the display to the band between the readout's two markers,
+    /// with a little margin.
+    public func zoomToMarkers() {
+        guard let range = markerRange else { return }
+        let margin = (range.upperBound - range.lowerBound) * 0.1
+        zoom(to: (range.lowerBound - margin) ... (range.upperBound + margin))
+    }
+
+    /// Selects the lines on screen between the readout's two markers, as if
+    /// ⇧-dragged, ready to save, inspect or decode. Keeps the time span of
+    /// a selection already made.
+    public func selectBetweenMarkers() {
+        guard let range = markerRange else { return }
+        if let current = selection {
+            selectRegion(fromLine: current.lines.lowerBound, toLine: current.lines.upperBound,
+                         frequencies: range.lowerBound, range.upperBound)
+        } else if let newest = lineNumber(atFraction: 0), let oldest = lineNumber(atFraction: 1) {
+            selectRegion(fromLine: oldest, toLine: newest, frequencies: range.lowerBound, range.upperBound)
+        }
     }
 
     /// Time of the waterfall line `fraction` of the way down (0 is the

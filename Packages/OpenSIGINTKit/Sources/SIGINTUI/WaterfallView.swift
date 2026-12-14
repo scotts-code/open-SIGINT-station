@@ -291,7 +291,7 @@ private struct WaterfallOverlay: View {
 
     private enum Edge { case lower, upper }
     private static let space = "waterfallOverlay"
-    private enum DragAction { case filter, band, box, pan, tune, ignore }
+    private enum DragAction: Equatable { case filter, band, box, pan, tune, marker(UUID), ignore }
 
     var body: some View {
         GeometryReader { geometry in
@@ -447,6 +447,9 @@ private struct WaterfallOverlay: View {
                     controller.viewport = view
                 case .tune:
                     slideTuner(translation: value.translation.width, width: width, final: false)
+                case .marker(let id):
+                    let fraction = inWaterfall ? Double((value.location.y - split) / max(height, 1)) : nil
+                    controller.moveMarker(id: id, to: here, waterfallFraction: fraction)
                 case .ignore, nil:
                     break
                 }
@@ -472,6 +475,7 @@ private struct WaterfallOverlay: View {
         switch PointerSet(currentModifiers()) {
         case .navigate:
             if nearFilterEdge(x, width: width) { return .filter }
+            if let id = marker(near: x, width: width) { return .marker(id) }
             // With nothing to retune (a recording), a plain drag pans.
             return controller.receiver != nil ? .tune : .pan
         case .analyze:
@@ -486,8 +490,18 @@ private struct WaterfallOverlay: View {
         case .view:
             return .pan
         case .measure:
+            if let id = marker(near: x, width: width) { return .marker(id) }
             return .ignore
         }
+    }
+
+    /// The marker whose line is within a few points of `x`, nearest first.
+    private func marker(near x: CGFloat, width: CGFloat) -> UUID? {
+        let near = controller.markers.map { marker in
+            (marker.id, abs(CGFloat(controller.viewport.fraction(of: marker.frequency)) * width - x))
+        }
+        .filter { $0.1 < 6 }
+        return near.min { $0.1 < $1.1 }?.0
     }
 
     // MARK: Context menu
@@ -515,7 +529,7 @@ private struct WaterfallOverlay: View {
             }
         }
         if !controller.markers.isEmpty {
-            Button("Clear Markers") { controller.clearMarkers() }
+            MarkerMenuItems(controller: controller)
         }
         if controller.selection != nil {
             Button("Add Selection as Background Zone") { controller.addSelectionAsBackgroundZone() }
@@ -637,16 +651,22 @@ private struct WaterfallOverlay: View {
                      at: CGPoint(x: xv + 6, y: 4), anchor: .topLeading)
     }
 
+    /// Marker lines: dashed, solid when saved; the two the readout
+    /// compares are brighter, the one it measures to thicker.
     private func drawMarkers(_ context: GraphicsContext, size: CGSize) {
-        let names = ["A", "B"]
-        for (index, marker) in controller.markers.enumerated() {
+        let pair = controller.markerPair
+        for marker in controller.markers {
             let x = CGFloat(controller.viewport.fraction(of: marker.frequency)) * size.width
             guard x >= 0, x <= size.width else { continue }
+            let inPair = pair.map { marker.id == $0.reference.id || marker.id == $0.other.id } ?? true
+            let color = Color.pink.opacity(inPair ? 1 : 0.55)
             var line = Path()
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: size.height))
-            context.stroke(line, with: .color(Color.pink), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            context.draw(Text(names[index]).font(.caption.bold()).foregroundColor(.pink),
+            let width: CGFloat = marker.id == pair?.other.id ? 1.75 : 1
+            context.stroke(line, with: .color(color),
+                           style: StrokeStyle(lineWidth: width, dash: marker.saved ? [] : [4, 3]))
+            context.draw(Text(marker.name).font(.caption.bold()).foregroundColor(color),
                          at: CGPoint(x: x + 4, y: 18), anchor: .topLeading)
         }
     }
@@ -768,38 +788,6 @@ private struct WaterfallOverlay: View {
         }
     }
 }
-// MARK: Marker chip
-
-/// The measurement markers and the difference between them.
-private struct MarkerChip: View {
-    @Bindable var controller: StationController
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(Array(controller.markers.enumerated()), id: \.offset) { index, marker in
-                Text((index == 0 ? "A " : "B ") + describe(marker))
-            }
-            if let readout = controller.markerReadout {
-                Text(readout).bold()
-            }
-            Button { controller.clearMarkers() } label: { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.borderless)
-                .help("Clear the markers.")
-        }
-        .font(.caption.monospacedDigit())
-        .foregroundStyle(.pink)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(.regularMaterial, in: Capsule())
-    }
-
-    private func describe(_ marker: MeasureMarker) -> String {
-        var text: String = FrequencyFormatting.string(hertz: marker.frequency, decimals: 3)
-        if let level = marker.levelDB { text += String(format: " %.1f dB", Double(level)) }
-        return text
-    }
-}
-
 // MARK: Pointer mode
 
 /// While ⇧, ⌥ or ⌘ is held: a colored outline around the display and a
