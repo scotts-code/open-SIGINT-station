@@ -233,6 +233,9 @@ struct HistorySection: View {
                 Button("Add Selection") { controller.addSelectionAsBackgroundZone() }
                     .disabled(controller.selection == nil)
                     .help("Shift-drag a box over a quiet stretch first.")
+                Button("Add Markers") { controller.addMarkersAsBackgroundZone() }
+                    .disabled(controller.markerRange == nil)
+                    .help("Adds the band between the two markers in the readout.")
                 if !controller.historySettings.backgroundZones.isEmpty {
                     Button("Clear") { controller.clearBackgroundZones() }
                 }

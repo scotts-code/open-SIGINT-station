@@ -66,7 +66,10 @@ struct RawImportSheet: View {
                 }
                 .disabled(draft.description.isWAV)
                 TextField("Sample rate (samples/s)", text: $rateText)
-                TextField("Center frequency (MHz)", text: $frequencyText, prompt: Text("unknown"))
+                HStack {
+                    TextField("Center frequency (MHz)", text: $frequencyText, prompt: Text("unknown"))
+                    MarkerFrequencyMenu { frequencyText = String(format: "%.6f", $0 / 1e6) }
+                }
                 LabeledContent("Length", value: durationText)
             }
 

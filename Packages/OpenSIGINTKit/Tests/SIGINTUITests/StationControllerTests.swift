@@ -342,6 +342,68 @@ final class StationControllerTests: XCTestCase {
         XCTAssertNotNil(PointerSet.view.badge)
     }
 
+    func testMarkersMoveRenameAndPickReference() async throws {
+        let controller = makeController()
+        let a = controller.placeMarker(MeasureMarker(frequency: 10e6))
+        let b = controller.placeMarker(MeasureMarker(frequency: 10.002e6))
+        let c = controller.placeMarker(MeasureMarker(frequency: 10.005e6))
+        XCTAssertEqual(controller.markerRange, 10.002e6 ... 10.005e6)
+        XCTAssertEqual(controller.markerSpan, 10e6 ... 10.005e6)
+
+        // Dragging a marker makes it the one measured to.
+        controller.moveMarker(id: a.id, to: 9.999e6)
+        XCTAssertEqual(controller.marker(id: a.id)?.frequency, 9.999e6)
+        XCTAssertEqual(controller.markerPair?.other.id, a.id)
+        XCTAssertEqual(controller.markerPair?.reference.id, b.id)
+
+        // A chosen reference is kept whichever marker moves.
+        controller.setReferenceMarker(c.id)
+        controller.moveMarker(id: b.id, to: 10.001e6)
+        XCTAssertEqual(controller.markerPair?.reference.id, c.id)
+        XCTAssertEqual(controller.markerPair?.other.id, b.id)
+        XCTAssertEqual(controller.markerRange, 10.001e6 ... 10.005e6)
+
+        controller.renameMarker(id: c.id, to: "  WWV  ")
+        XCTAssertEqual(controller.marker(id: c.id)?.name, "WWV")
+        controller.renameMarker(id: c.id, to: " ")
+        XCTAssertEqual(controller.marker(id: c.id)?.name, "WWV")
+        XCTAssertTrue(controller.markerReadout?.hasPrefix("B−WWV ") ?? false)
+
+        // Freed letters are reused; removing the reference falls back.
+        controller.removeMarker(id: a.id)
+        XCTAssertEqual(controller.placeMarker(MeasureMarker(frequency: 10.01e6)).name, "A")
+        controller.removeMarker(id: c.id)
+        XCTAssertNil(controller.referenceMarkerID)
+        XCTAssertNotNil(controller.markerPair)
+    }
+
+    func testMarkersSetBandsAndZones() async throws {
+        let controller = makeController()
+        controller.placeMarker(MeasureMarker(frequency: 7.040e6))
+        controller.setAnalysisBandFromMarkers()
+        XCTAssertEqual(controller.analysisBand.mode, .auto, "one marker is not a band")
+        controller.placeMarker(MeasureMarker(frequency: 7.030e6))
+        controller.setAnalysisBandFromMarkers()
+        XCTAssertEqual(controller.analysisBand.mode, .manual(lower: 7.030e6, upper: 7.040e6))
+        controller.addMarkersAsBackgroundZone()
+        XCTAssertEqual(controller.historySettings.backgroundZones.last, 7.030e6 ... 7.040e6)
+    }
+
+    func testPinnedMarkersSurviveClearButNotRelaunch() async throws {
+        do {
+            let controller = makeController()
+            let kept = controller.placeMarker(MeasureMarker(frequency: 14.074e6))
+            controller.placeMarker(MeasureMarker(frequency: 14.080e6))
+            controller.renameMarker(id: kept.id, to: "FT8")
+            controller.setMarkerPinned(id: kept.id, true)
+            controller.clearMarkers()
+            XCTAssertEqual(controller.markers.map(\.name), ["FT8"], "clearing keeps pinned markers")
+            controller.saveSession()
+        }
+        // Markers come back only through saved analyses, not every launch.
+        XCTAssertTrue(makeController().markers.isEmpty)
+    }
+
     func testMarkersMeasureDifferences() async throws {
         let controller = makeController()
         controller.receive(WaterfallRow(powerDB: [Float](repeating: -100, count: 64), centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 2_000_000))
@@ -349,10 +411,12 @@ final class StationControllerTests: XCTestCase {
         // 64 history rows: the top line is the newest (1.5 s), the next the older (1.0 s).
         controller.placeWaterfallMarker(frequency: 7.0e6, fraction: 0)
         controller.placeWaterfallMarker(frequency: 7.0016e6, fraction: 1.5 / 64)
-        XCTAssertEqual(controller.markers.count, 2)
-        XCTAssertEqual(controller.markerReadout, "Δf 1.600 kHz · Δt 500.0 ms")
+        XCTAssertEqual(controller.markers.map(\.name), ["A", "B"])
+        XCTAssertEqual(controller.markerReadout, "B−A Δf 1.600 kHz · Δt 500.0 ms")
+        // A third marker is added, not a new pair; the readout compares the newest two.
         controller.placeSpectrumMarker(frequency: 7.1e6)
-        XCTAssertEqual(controller.markers.count, 1)
+        XCTAssertEqual(controller.markers.map(\.name), ["A", "B", "C"])
+        XCTAssertEqual(controller.markerReadout, "C−B Δf 98.400 kHz")
         controller.clearMarkers()
         XCTAssertTrue(controller.markers.isEmpty)
         XCTAssertEqual(StationController.copyText(frequency: 7_074_500), "7.074500 MHz")

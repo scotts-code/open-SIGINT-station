@@ -301,8 +301,17 @@ public final class StationController {
 
     /// Modifier keys held over the display (drives the status-bar legend).
     public var heldModifiers: PointerModifiers = []
-    /// Up to two measurement markers (⌥-click), oldest first.
+    /// Measurement markers (⌥-click), in the order placed. Not kept between
+    /// launches: saved analyses carry them.
     public internal(set) var markers: [MeasureMarker] = []
+    /// The marker the readout measures from; nil: the one placed before
+    /// the newest.
+    public internal(set) var referenceMarkerID: UUID?
+    /// The marker the readout measures to: the newest, last moved or
+    /// picked one.
+    public internal(set) var activeMarkerID: UUID?
+    /// The marker list popover (the marker chip and the Analysis menu).
+    public var showingMarkerList = false
     /// Bands the user saved, shown in the Band menu.
     public private(set) var userBands: [BandPreset] = []
     /// Ids of the bands last picked from the Band menu, newest first.

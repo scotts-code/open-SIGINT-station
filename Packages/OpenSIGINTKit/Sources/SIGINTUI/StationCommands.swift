@@ -230,8 +230,12 @@ public struct StationCommands: Commands {
             Button("Clear Selection") { controller.clearSelection() }
                 .disabled(controller.selection == nil)
             Divider()
-            Button("Clear Markers") { controller.clearMarkers() }
+            Button("Marker List…") { controller.showingMarkerList = true }
                 .disabled(controller.markers.isEmpty)
+            Menu("Use Markers") { MarkerPairActions(controller: controller) }
+                .disabled(controller.markerRange == nil)
+            Button("Clear Markers") { controller.clearMarkers() }
+                .disabled(!controller.markers.contains { !$0.pinned })
             Menu("Detection") { DetectionMenuItems(controller: controller) }
             Menu("Propagation") { PropagationMenuItems(controller: controller) }
             Menu("Scan") { ScanMenuItems(controller: controller) }

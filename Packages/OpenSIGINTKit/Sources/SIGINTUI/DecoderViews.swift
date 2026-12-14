@@ -85,6 +85,7 @@ public struct DecoderScene: Scene {
     public var body: some Scene {
         WindowGroup("Decoders", id: DecoderWindow.windowID) {
             DecoderWindow(controller: controller)
+                .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 420)
                 #endif

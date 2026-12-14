@@ -1,0 +1,258 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(SwiftUI)
+import SIGINTCore
+import SwiftUI
+
+// MARK: Marker chip
+
+/// The readout of the two markers being compared, at the bottom left of the
+/// display, with the marker list behind its list button.
+struct MarkerChip: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let readout = controller.markerReadout {
+                Text(readout).bold()
+            } else if let only = controller.markers.first {
+                Text(only.title)
+            }
+            Button { controller.showingMarkerList.toggle() } label: {
+                Label("\(controller.markers.count)", systemImage: "list.bullet")
+            }
+            .buttonStyle(.borderless)
+            .help("The marker list: rename, pin, delete, pick the reference.")
+            .popover(isPresented: $controller.showingMarkerList, arrowEdge: .top) {
+                MarkerList(controller: controller)
+            }
+            Button { controller.clearMarkers() } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.borderless)
+                .help("Clear the markers that are not pinned.")
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.pink)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(.regularMaterial, in: Capsule())
+    }
+}
+
+// MARK: Marker list
+
+/// Every marker: name (editable), frequency (editable), whether it is kept
+/// between launches, and which one the readout measures from.
+struct MarkerList: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Markers").font(.headline)
+            Text("⌥-click to add, drag a line to move it. Pinned markers stay when you clear the rest. Use any marker in a frequency field with its \(Image(systemName: "mappin.and.ellipse")) button.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if controller.markers.isEmpty {
+                Text("No markers.").foregroundStyle(.secondary)
+            }
+            ForEach(controller.markers) { marker in
+                MarkerRow(controller: controller, marker: marker)
+            }
+            if let readout = controller.markerReadout {
+                Divider()
+                Text(readout).font(.callout.monospacedDigit()).bold().foregroundStyle(.pink)
+            }
+            HStack {
+                Button("Clear Unpinned") { controller.clearMarkers() }
+                    .disabled(!controller.markers.contains { !$0.pinned })
+                Spacer()
+                if controller.markerRange != nil {
+                    Menu("Use Pair") { MarkerPairActions(controller: controller) }
+                        .fixedSize()
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 440)
+    }
+}
+
+private struct MarkerRow: View {
+    let controller: StationController
+    let marker: MeasureMarker
+    @State private var name = ""
+    @State private var megahertz: Double = 0
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { controller.setReferenceMarker(isReference ? nil : marker.id) } label: {
+                Image(systemName: isReference ? "r.circle.fill" : "r.circle")
+            }
+            .buttonStyle(.borderless)
+            .help(isReference ? "The readout measures from this marker. Click to go back to the one placed before."
+                              : "Measure the readout from this marker.")
+            Button { controller.selectMarker(marker.id) } label: {
+                Image(systemName: isActive ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle")
+            }
+            .buttonStyle(.borderless)
+            .help("Measure the readout to this marker.")
+            TextField("Name", text: $name)
+                .frame(width: 90)
+                .onSubmit { controller.renameMarker(id: marker.id, to: name) }
+            TextField("MHz", value: $megahertz, format: .number.precision(.fractionLength(0 ... 6)))
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 110)
+                .onSubmit { controller.setMarkerFrequency(id: marker.id, to: megahertz * 1e6) }
+            Text("MHz").foregroundStyle(.secondary)
+            Toggle(isOn: Binding(get: { marker.pinned }, set: { controller.setMarkerPinned(id: marker.id, $0) })) {
+                Image(systemName: marker.pinned ? "pin.fill" : "pin")
+            }
+            .toggleStyle(.button)
+            .help(marker.pinned ? "Pinned: Clear Markers leaves it. Click to unpin." : "Pin this marker so Clear Markers leaves it.")
+            Menu {
+                Button("Tune Here") { controller.tune(to: marker.frequency) }
+                    .disabled(controller.receiver == nil)
+                Button("Listen Here") { controller.listen(at: marker.frequency) }
+                Button("Zoom In Here") { controller.zoomIn(at: marker.frequency) }
+                Divider()
+                Button("Delete", role: .destructive) { controller.removeMarker(id: marker.id) }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        }
+        .onAppear(perform: sync)
+        .onChange(of: marker) { sync() }
+    }
+
+    private var isReference: Bool { controller.markerPair?.reference.id == marker.id }
+    private var isActive: Bool { controller.markerPair?.other.id == marker.id }
+
+    private func sync() {
+        name = marker.name
+        megahertz = marker.frequency / 1e6
+    }
+}
+
+// MARK: Menus
+
+/// Marker commands for the display's context menu.
+struct MarkerMenuItems: View {
+    let controller: StationController
+
+    var body: some View {
+        if controller.markerRange != nil {
+            Menu("Use Markers " + pairName) { MarkerPairActions(controller: controller) }
+        }
+        Button("Marker List…") { controller.showingMarkerList = true }
+        Button("Clear Markers") { controller.clearMarkers() }
+            .disabled(!controller.markers.contains { !$0.pinned })
+    }
+
+    private var pairName: String {
+        guard let pair = controller.markerPair else { return "" }
+        return pair.reference.name + "–" + pair.other.name
+    }
+}
+
+/// What can be done with the band between the readout's two markers.
+struct MarkerPairActions: View {
+    let controller: StationController
+
+    var body: some View {
+        Button("Set Analysis Band") { controller.setAnalysisBandFromMarkers() }
+        Button("Add as Background Zone") { controller.addMarkersAsBackgroundZone() }
+        Button("Select on Screen") { controller.selectBetweenMarkers() }
+            .help("Selects the lines on screen between the markers, ready to save, inspect or decode.")
+        Button("Zoom to Markers") { controller.zoomToMarkers() }
+    }
+}
+
+// MARK: Frequency fields
+
+/// A small menu beside a frequency field that fills it from a marker. It
+/// shows only when there are markers. `apply` gets the frequency in Hz.
+///
+/// It reads the station from the environment, so it works in every window
+/// that has it (`.environment(controller)`), and is left out where there is
+/// none.
+public struct MarkerFrequencyMenu: View {
+    @Environment(StationController.self) private var station: StationController?
+    let apply: (Double) -> Void
+
+    public init(apply: @escaping (Double) -> Void) {
+        self.apply = apply
+    }
+
+    public var body: some View {
+        if let station, !station.markers.isEmpty {
+            Menu {
+                Section("Use marker") {
+                    ForEach(station.markers) { marker in
+                        Button(marker.title) { apply(marker.frequency) }
+                    }
+                }
+            } label: {
+                Image(systemName: "mappin.and.ellipse")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Use a marker's frequency.")
+        }
+    }
+}
+
+/// A small menu beside a pair of band-edge fields that fills both edges
+/// from markers, or one edge at a time. `apply` gets lower and upper edges
+/// in Hz (nil leaves that edge as it is).
+public struct MarkerRangeMenu: View {
+    @Environment(StationController.self) private var station: StationController?
+    let apply: (Double?, Double?) -> Void
+
+    public init(apply: @escaping (Double?, Double?) -> Void) {
+        self.apply = apply
+    }
+
+    public var body: some View {
+        if let station, !station.markers.isEmpty {
+            Menu {
+                if let pair = station.markerPair, let range = station.markerRange {
+                    Button("Between \(pair.reference.name) and \(pair.other.name)  " + Self.describe(range)) {
+                        apply(range.lowerBound, range.upperBound)
+                    }
+                }
+                if station.markers.count > 2, let span = station.markerSpan {
+                    Button("Lowest to highest marker  " + Self.describe(span)) {
+                        apply(span.lowerBound, span.upperBound)
+                    }
+                }
+                Menu("Lower Edge") {
+                    ForEach(station.markers) { marker in
+                        Button(marker.title) { apply(marker.frequency, nil) }
+                    }
+                }
+                Menu("Upper Edge") {
+                    ForEach(station.markers) { marker in
+                        Button(marker.title) { apply(nil, marker.frequency) }
+                    }
+                }
+            } label: {
+                Image(systemName: "mappin.and.ellipse")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Set the band edges from markers.")
+        }
+    }
+
+    static func describe(_ range: ClosedRange<Double>) -> String {
+        FrequencyFormatting.string(hertz: range.lowerBound, decimals: 3) + " – "
+            + FrequencyFormatting.string(hertz: range.upperBound, decimals: 3)
+    }
+}
+#endif

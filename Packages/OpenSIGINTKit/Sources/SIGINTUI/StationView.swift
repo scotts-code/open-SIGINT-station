@@ -62,6 +62,7 @@ public struct StationView: View {
                 }
             }
         }
+        .environment(controller)
         .onAppear {
             controller.scanReceivers()
             controller.reopenLastReceiver()
@@ -470,6 +471,7 @@ private struct TuningSection: View {
                     if let mhz = Double(frequencyText) { controller.tune(to: mhz * 1e6) }
                     syncFrequencyText()
                 }
+            MarkerFrequencyMenu { controller.tune(to: $0) }
             Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
                 .labelsHidden()
                 .help("Retunes up or down by \(FrequencyFormatting.string(hertz: step)), about a tenth of the sample rate, onto round frequencies.")
@@ -792,6 +794,7 @@ struct ListenControls: View {
                     if let mhz = Double(vfoText) { controller.setVFO(mhz * 1e6) }
                     syncVFO()
                 }
+            MarkerFrequencyMenu { controller.listen(at: $0) }
         }
     }
 
@@ -940,7 +943,13 @@ private struct AntennaEditor: View {
                 ForEach(AntennaType.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             TextField("Lowest MHz", value: $lowerMHz, format: .number)
-            TextField("Highest MHz", value: $upperMHz, format: .number)
+            HStack {
+                TextField("Highest MHz", value: $upperMHz, format: .number)
+                MarkerRangeMenu { lower, upper in
+                    if let lower { lowerMHz = lower / 1e6 }
+                    if let upper { upperMHz = upper / 1e6 }
+                }
+            }
             TextField("Length (m)", text: $lengthMeters)
             TextField("Notes", text: $notes)
             HStack {
@@ -1082,6 +1091,7 @@ private struct AnalysisBandSection: View {
                     TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
                     Text("to")
                     TextField("Upper MHz", text: $upperText).textFieldStyle(.roundedBorder).onSubmit(commit)
+                    MarkerRangeMenu(apply: setEdges)
                 }
                 .monospacedDigit()
                 Button("Zoom to band") {
@@ -1091,7 +1101,10 @@ private struct AnalysisBandSection: View {
                     }
                 }
             } else {
-                Text("⇧-drag across the display to choose a band.").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("⇧-drag across the display to choose a band.").font(.caption).foregroundStyle(.secondary)
+                    MarkerRangeMenu(apply: setEdges)
+                }
             }
             ForEach(controller.analysisBandNotes, id: \.self) { note in
                 Text(note).font(.caption).foregroundStyle(.orange)
@@ -1105,6 +1118,21 @@ private struct AnalysisBandSection: View {
         guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
         lowerText = String(format: "%.6f", lower / 1e6)
         upperText = String(format: "%.6f", upper / 1e6)
+    }
+
+    /// Sets one or both edges (from markers); turns Auto off.
+    private func setEdges(_ lower: Double?, _ upper: Double?) {
+        var low = lower, high = upper
+        if case .manual(let l, let u) = controller.analysisBand.mode {
+            low = low ?? l
+            high = high ?? u
+        } else {
+            let view = controller.viewport
+            low = low ?? view.frequency(atFraction: 0)
+            high = high ?? view.frequency(atFraction: 1)
+        }
+        guard let a = low, let b = high, a != b else { return }
+        controller.analysisBand.mode = .manual(lower: min(a, b), upper: max(a, b))
     }
 
     private func commit() {

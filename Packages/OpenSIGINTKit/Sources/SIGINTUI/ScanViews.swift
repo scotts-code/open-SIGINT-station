@@ -193,6 +193,10 @@ private struct ScanPlanView: View {
                             .multilineTextAlignment(.trailing)
                             .frame(width: 80)
                         Text("MHz").foregroundStyle(.secondary)
+                        MarkerRangeMenu { lower, upper in
+                            if let lower { range.lowerHz = lower }
+                            if let upper { range.upperHz = upper }
+                        }
                     }
                     .tag(range.id)
                 }
@@ -209,6 +213,12 @@ private struct ScanPlanView: View {
                     Divider()
                     Button("Current Span") { controller.addCurrentSpanToScanPlan() }
                         .disabled(controller.displayedSettings == nil)
+                    if let pair = controller.markerPair, let span = controller.markerRange {
+                        Button("Between Markers \(pair.reference.name)–\(pair.other.name)") {
+                            scans.plan.ranges.append(ScanRange(name: "Markers \(pair.reference.name)–\(pair.other.name)",
+                                                               lowerHz: span.lowerBound, upperHz: span.upperBound))
+                        }
+                    }
                     Button("Empty Range") {
                         scans.plan.ranges.append(ScanRange("New range", lowerMHz: 14, upperMHz: 14.35))
                     }
