@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Render one SVG into every AppIcon size and rewrite the asset catalog.
+
+Usage:
+    Tools/make-app-icon Design/icons/option-03-yagi.svg
+    Tools/make-app-icon --list
+
+The SVG is the source of truth. It is drawn on a 1024 x 1024 canvas with the
+macOS tile (824 x 824 at 100,100, corner radius 185) and its shadow, so the
+Mac sizes are rendered straight from it. The iOS 1024 icon is rendered full
+bleed from the same file: the view box is cropped to the tile and the tile's
+corners are squared, because iOS rounds the corners itself.
+
+It needs one SVG renderer, tried in this order:
+    rsvg-convert   (Mac: brew install librsvg)
+    cairosvg       (pip3 install cairosvg; needs cairo, e.g. brew install cairo)
+    inkscape       (Mac: brew install --cask inkscape)
+
+The script replaces every PNG in the appiconset, writes Contents.json and
+records the chosen file in Design/icons/CURRENT.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ICON_DIR = os.path.join(ROOT, "Design", "icons")
+APPICONSET = os.path.join(ROOT, "App", "Assets.xcassets", "AppIcon.appiconset")
+
+# (points, scale) for every macOS slot.
+MAC_SLOTS = [(16, 1), (16, 2), (32, 1), (32, 2), (128, 1), (128, 2),
+             (256, 1), (256, 2), (512, 1), (512, 2)]
+
+TILE_RADIUS = 'rx="185"'
+TILE_VIEWBOX = 'viewBox="100 100 824 824"'
+
+
+def find_renderer():
+    if shutil.which("rsvg-convert"):
+        return "rsvg-convert"
+    try:
+        import cairosvg  # noqa: F401
+        return "cairosvg"
+    except Exception:
+        pass
+    if shutil.which("inkscape"):
+        return "inkscape"
+    sys.exit("No SVG renderer found. On a Mac run: brew install librsvg\n"
+             "(or pip3 install cairosvg, or install Inkscape).")
+
+
+def render(renderer, svg_path, png_path, pixels):
+    if renderer == "rsvg-convert":
+        subprocess.run(["rsvg-convert", "-w", str(pixels), "-h", str(pixels),
+                        "-o", png_path, svg_path], check=True)
+    elif renderer == "cairosvg":
+        import cairosvg
+        cairosvg.svg2png(url=svg_path, write_to=png_path,
+                         output_width=pixels, output_height=pixels)
+    else:
+        subprocess.run(["inkscape", svg_path, "--export-type=png",
+                        f"--export-filename={png_path}",
+                        f"--export-width={pixels}", f"--export-height={pixels}"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def full_bleed(svg_text):
+    """The same artwork cropped to the tile with square corners, for iOS."""
+    out = re.sub(r'viewBox="[^"]*"', TILE_VIEWBOX, svg_text, count=1)
+    return out.replace(TILE_RADIUS, 'rx="0"')
+
+
+def list_options():
+    names = sorted(n for n in os.listdir(ICON_DIR) if n.endswith(".svg"))
+    current = ""
+    marker = os.path.join(ICON_DIR, "CURRENT")
+    if os.path.exists(marker):
+        current = open(marker).read().strip()
+    for n in names:
+        print(("* " if n == current else "  ") + os.path.join("Design", "icons", n))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("svg", nargs="?", help="the SVG to use as the app icon")
+    ap.add_argument("--list", action="store_true", help="list the icon options")
+    ap.add_argument("--appiconset", default=APPICONSET, help="output folder")
+    args = ap.parse_args()
+
+    if args.list:
+        list_options()
+        return
+    if not args.svg:
+        ap.error("give an SVG, or --list")
+    svg = os.path.abspath(args.svg)
+    if not os.path.isfile(svg):
+        sys.exit(f"No such file: {args.svg}")
+    text = open(svg, encoding="utf-8").read()
+    if TILE_RADIUS not in text:
+        print(f"warning: no {TILE_RADIUS} tile found; the iOS icon will keep the Mac margins",
+              file=sys.stderr)
+
+    renderer = find_renderer()
+    os.makedirs(args.appiconset, exist_ok=True)
+    for name in os.listdir(args.appiconset):
+        if name.endswith(".png"):
+            os.remove(os.path.join(args.appiconset, name))
+
+    images = []
+    for points, scale in MAC_SLOTS:
+        suffix = "" if scale == 1 else f"_{scale}x"  # no at-sign: the privacy check reads it as an email
+        filename = f"icon_{points}x{points}{suffix}.png"
+        render(renderer, svg, os.path.join(args.appiconset, filename), points * scale)
+        images.append({"filename": filename, "idiom": "mac",
+                       "scale": f"{scale}x", "size": f"{points}x{points}"})
+
+    with tempfile.TemporaryDirectory() as tmp:
+        bleed = os.path.join(tmp, "ios.svg")
+        with open(bleed, "w", encoding="utf-8") as fh:
+            fh.write(full_bleed(text))
+        render(renderer, bleed, os.path.join(args.appiconset, "icon_ios_1024.png"), 1024)
+    images.insert(0, {"filename": "icon_ios_1024.png", "idiom": "universal",
+                      "platform": "ios", "size": "1024x1024"})
+
+    contents = {"images": images, "info": {"author": "xcode", "version": 1}}
+    with open(os.path.join(args.appiconset, "Contents.json"), "w") as fh:
+        json.dump(contents, fh, indent=2)
+        fh.write("\n")
+
+    if os.path.dirname(svg) == ICON_DIR:
+        with open(os.path.join(ICON_DIR, "CURRENT"), "w") as fh:
+            fh.write(os.path.basename(svg) + "\n")
+    print(f"Rendered {len(images)} icons from {os.path.relpath(svg, ROOT)} with {renderer}.")
+
+
+if __name__ == "__main__":
+    main()

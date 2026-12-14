@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>open-SIGINT-station icon: Chirps on a time-frequency grid</title>
+  <!-- Source artwork. Tile is the 824x824 square at 100,100 with rx="185" (macOS grid).
+       Tools/make-app-icon renders this file into every AppIcon size. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f2937"/>
+      <stop offset="1" stop-color="#030712"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <linearGradient id="chirp" gradientUnits="userSpaceOnUse" x1="170" y1="790" x2="860" y2="250">
+      <stop offset="0" stop-color="#e879f9"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" transform="translate(0 12)" fill="#000" opacity="0.30" filter="url(#shadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <g clip-path="url(#tile)">
+    <g stroke="#94a3b8" stroke-opacity="0.14" stroke-width="3"><line x1="170" y1="100" x2="170" y2="924"/><line x1="285" y1="100" x2="285" y2="924"/><line x1="400" y1="100" x2="400" y2="924"/><line x1="515" y1="100" x2="515" y2="924"/><line x1="630" y1="100" x2="630" y2="924"/><line x1="745" y1="100" x2="745" y2="924"/><line x1="860" y1="100" x2="860" y2="924"/><line x1="100" y1="250" x2="924" y2="250"/><line x1="100" y1="385" x2="924" y2="385"/><line x1="100" y1="520" x2="924" y2="520"/><line x1="100" y1="655" x2="924" y2="655"/><line x1="100" y1="790" x2="924" y2="790"/></g>
+    <g stroke="#cbd5e1" stroke-opacity="0.35" stroke-width="10" stroke-dasharray="2 22" stroke-linecap="round"><line x1="400" y1="250" x2="400" y2="790"/><line x1="526.5" y1="250" x2="526.5" y2="790"/><line x1="630" y1="547" x2="630" y2="790"/></g>
+    <g stroke="url(#chirp)" stroke-width="40" stroke-linecap="round"><line x1="170" y1="790" x2="400" y2="250"/><line x1="400" y1="547" x2="526.5" y2="250"/><line x1="526.5" y1="790" x2="630" y2="547"/><line x1="630" y1="790" x2="860" y2="250"/></g>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheen)"/>
+  </g>
+</svg>
