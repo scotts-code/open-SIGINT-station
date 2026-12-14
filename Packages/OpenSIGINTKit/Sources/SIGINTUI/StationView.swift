@@ -676,17 +676,9 @@ private struct BandControls: View {
             HStack {
                 Text("Band")
                 Menu {
-                    ForEach(BandPlan.groups, id: \.self) { group in
-                        Section(group) {
-                            ForEach(BandPlan.presets.filter { $0.group == group }) { band in
-                                Button(band.name) { controller.tune(toBand: band) }
-                            }
-                        }
-                    }
-                    Section("Mine") {
-                        ForEach(controller.userBands) { band in
-                            Button(band.name) { controller.tune(toBand: band) }
-                        }
+                    BandMenuItems(controller: controller) { controller.tune(toBand: $0) }
+                    Divider()
+                    Section {
                         Button("Save Current as Band…") {
                             newName = ""
                             naming = true
@@ -702,7 +694,7 @@ private struct BandControls: View {
                 } label: {
                     Text(controller.currentBand?.name ?? "Choose a band").lineLimit(1)
                 }
-                .help("Jump to a common band: amateur (US), broadcast, utility, time signals, or your own. When listening, the band's usual mode is picked too.")
+                .help("Jump to a common band, grouped by service, or one of your own; your last few picks are at the top. Each shows its centre frequency, and bands this receiver can't tune are greyed out. When listening, the band's usual mode is picked too.")
             }
             HStack {
                 Button {
