@@ -19,8 +19,9 @@ Covers main up to PR 43 (commit `d55db1a`): PRs 10 to 43.
 - Pull main and build the `OpenSIGINTStation` scheme in Xcode (Product >
   Run). If the SDRplay API is already installed, do Product > Clean Build
   Folder first so the driver is built against it.
-- Keep the event log open in a corner (Analysis > Show Event Log…, ⌥⌘L).
-  Its first line names the build, and most of the steps below write to it.
+- Keep the event log open in a corner (Analysis > Show Event Log, ⌥⌘L).
+  It opens in its own window, so move it aside and keep using the main
+  window. Its first line names the build, and most of the steps below write to it.
   **Copy All** in that window is the easiest way to send a log back.
 - If anything crashes, the crash report from the macOS dialog (or
   Console.app > Crash Reports) is the most useful thing to send.
@@ -357,11 +358,25 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 ### C3. Band navigation, timers and the event log (PR 13)
 
-- [ ] Receiver > Band: pick a few amateur and broadcast bands. Save one of
-  your own with Save Current as Band….
+- [ ] Receiver > Band (and the Band menu in the sidebar's Receiver section):
+  bands sit in submenus by service (Broadcast, Shortwave broadcast, Amateur
+  HF, Amateur VHF/UHF, Aviation & marine, Personal radio, ISM & data, Time
+  signals), and each shows its centre frequency, for example
+  "SW 31 m (9.65 MHz)". Pick a few amateur and broadcast bands, then check
+  your last five picks appear under Recent at the top, newest first, and are
+  still there after quitting and reopening. Save one of your own with Save
+  Current as Band….
+- [ ] With an HF-only receiver profile (one of the ham radios), VHF/UHF
+  bands are greyed out and can't be picked; a whole submenu greys out when
+  none of its bands can be tuned. With the RSPduo (1 kHz to 2 GHz) every
+  band is enabled.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
   sideways.
 - [ ] Check the Stream and Since change timers reset when they should.
+- [ ] Open the event log from the timer menu and with ⌥⌘L. It should open
+  as a separate window you can move and resize, and the main window should
+  keep working while it is open. New lines appear at the bottom as they
+  happen.
 
 **Report:** any band preset in the wrong place.
 
