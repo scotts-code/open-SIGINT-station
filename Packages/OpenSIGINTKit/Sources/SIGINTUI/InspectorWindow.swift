@@ -12,7 +12,7 @@ import SwiftUI
 /// The inspector windows: add this scene next to the main window group.
 /// Each window shows one `InspectorController`, by id.
 /// The inspector windows, the Events, Scan, Radar Analysis, Propagation
-/// Timeline and Event Log windows.
+/// Timeline, Event Log and Mouse and Keyboard Controls windows.
 public struct InspectorScene: Scene {
     public static let windowID = "inspector"
     let controller: StationController
@@ -87,6 +87,18 @@ public struct InspectorScene: Scene {
         }
         #if os(macOS)
         .defaultSize(width: 760, height: 460)
+        #endif
+
+        // Help > Mouse and Keyboard Controls, read from the bundled
+        // Docs/controls.md.
+        WindowGroup("Mouse and Keyboard Controls", id: ControlsHelpWindow.windowID) {
+            ControlsHelpWindow()
+                #if os(macOS)
+                .frame(minWidth: 640, minHeight: 400)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 1_000, height: 720)
         #endif
     }
 }
