@@ -11,7 +11,8 @@ import SwiftUI
 
 /// The inspector windows: add this scene next to the main window group.
 /// Each window shows one `InspectorController`, by id.
-/// The inspector windows, the Events window and the Scan window.
+/// The inspector windows, the Events, Scan, Radar Analysis, Propagation
+/// Timeline and Event Log windows.
 public struct InspectorScene: Scene {
     public static let windowID = "inspector"
     let controller: StationController
@@ -74,6 +75,18 @@ public struct InspectorScene: Scene {
         }
         #if os(macOS)
         .defaultSize(width: 980, height: 760)
+        #endif
+
+        // The event log, in its own window so the station stays usable
+        // while it is open.
+        WindowGroup("Event Log", id: EventLogWindow.windowID) {
+            EventLogWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 520, minHeight: 280)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 760, height: 460)
         #endif
     }
 }

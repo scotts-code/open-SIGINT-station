@@ -298,8 +298,6 @@ public final class StationController {
     }
     /// The Open Recording file panel (the sidebar button and File menu).
     public var showingImporter = false
-    /// The event log sheet (the timer menu and Analysis menu).
-    public var showingEventLog = false
 
     /// Modifier keys held over the display (drives the status-bar legend).
     public var heldModifiers: PointerModifiers = []
