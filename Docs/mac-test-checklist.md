@@ -84,6 +84,10 @@ whole interface before any hardware is involved.
   history bar and trace strip should line up with the new split.
   Double-click the divider to reset it. Resize the window: the waterfall should redraw after you stop, with
   no lag while dragging.
+- [ ] Set FFT 16384, turn Audio on (AM on the 10 MHz carrier) and leave it
+  running for 10 minutes: no samples dropped and no clicks in the audio.
+  (The scheme's Run now builds Release; an unoptimized Debug build is
+  several times slower and can fall behind at large FFT sizes.)
 - [ ] Turn on the Metal Performance HUD (Product > Scheme > Edit Scheme > Run
   > Diagnostics), set FFT 65536 and 60 lines per second.
 

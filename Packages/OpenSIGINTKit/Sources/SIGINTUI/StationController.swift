@@ -454,6 +454,11 @@ public final class StationController {
     @ObservationIgnored private var processingTask: Task<Void, Never>?
     /// Lines on their way from the current stream's processing task.
     @ObservationIgnored private var rowMailbox = RowMailbox()
+    /// Most waterfall lines taken in one go by the main actor.
+    static let drainLimit = 8
+    /// Display lines skipped because the main thread fell behind (the raw
+    /// IQ and audio carry on regardless).
+    @ObservationIgnored public private(set) var skippedDisplayLines = 0
     @ObservationIgnored private var retuneSettleTask: Task<Void, Never>?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var securityScopedURL: URL?
@@ -1532,9 +1537,16 @@ public final class StationController {
 
     /// Takes the lines the processing task has left since the last drain.
     private func drainRows(from mailbox: RowMailbox) {
-        let rows = mailbox.take()
+        var rows = mailbox.take()
         // Lines from a stream that has since been stopped are not wanted.
         guard mailbox === rowMailbox else { return }
+        // Fallen behind (a large FFT on a busy main thread): show the newest
+        // lines and skip older display lines, rather than spend longer
+        // catching up and fall further behind. The raw IQ is all kept.
+        if rows.count > Self.drainLimit {
+            skippedDisplayLines += rows.count - Self.drainLimit
+            rows.removeFirst(rows.count - Self.drainLimit)
+        }
         for row in rows { receive(row) }
     }
 
