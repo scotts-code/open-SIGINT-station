@@ -26,27 +26,39 @@ struct TracesPanel: View {
                 Text("Traces show the region's amplitude, frequency and phase over time, measured from the raw signal. Nothing is decoded.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Button("Show Traces") { Task { await inspector.analyzeFrames() } }
-                    .disabled(inspector.isWorking)
+                if inspector.isWorking {
+                    // A long region can take several seconds; say so instead of a blank pane.
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(inspector.extract == nil ? "Cutting the region out of the raw signal…"
+                                                      : "Measuring traces… a long region can take a while.")
+                            .font(.callout)
+                    }
+                } else {
+                    Button("Show Traces") { Task { await inspector.analyzeFrames() } }
+                }
             }
         }
     }
 
     @ViewBuilder
     private func content(analysis: FrameAnalysis, duration: Double) -> some View {
-        let traces = analysis.traces
+        let overviews = inspector.traceOverviews
         Text("Drag across a trace to place the symbol cursors; set the number of cells to the symbols they cover.")
             .font(.caption)
             .foregroundStyle(.secondary)
-        Text("Amplitude").font(.headline)
-        TracePlot(values: traces.amplitude, duration: duration, cursors: $inspector.cursors, width: $plotWidth)
-            .frame(height: 90)
-        Text("Frequency").font(.headline)
-        TracePlot(values: traces.frequency, duration: duration, cursors: $inspector.cursors, width: $plotWidth)
-            .frame(height: 90)
-        Text("Phase").font(.headline)
-        TracePlot(values: traces.phase, duration: duration, cursors: $inspector.cursors, width: $plotWidth)
-            .frame(height: 90)
+        if analysis.measurement.search.bursts.isEmpty {
+            Text("No bursts found. Traces describe one signal: if the box holds several signals, or a wide band of noise, draw a narrower box around one signal and inspect that.")
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        let names = ["Amplitude", "Frequency", "Phase"]
+        ForEach(0 ..< min(names.count, overviews.count), id: \.self) { (index: Int) in
+            Text(names[index]).font(.headline)
+            TracePlot(overview: overviews[index], duration: duration, cursors: $inspector.cursors, width: $plotWidth)
+                .frame(height: 90)
+        }
         CursorReadout(inspector: inspector, analysis: analysis, secondsPerPixel: duration / Double(max(plotWidth, 1)))
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
@@ -61,7 +73,8 @@ struct TracesPanel: View {
 
 /// One trace, drawn as a min/max band per pixel, with the cursors on top.
 private struct TracePlot: View {
-    let values: [Float]
+    /// Already reduced off the main thread: redrawing never walks every sample.
+    let overview: TraceOverview
     let duration: Double
     @Binding var cursors: SymbolCursors?
     @Binding var width: CGFloat
@@ -98,8 +111,8 @@ private struct TracePlot: View {
 
     private func draw(_ context: GraphicsContext, size: CGSize) {
         let points = max(Int(size.width), 1)
-        guard values.count > 1 else { return }
-        let band = SignalTraces.envelope(values, points: points)
+        guard overview.sampleCount > 1 else { return }
+        let band = overview.reduced(to: points)
         var low: Float = .infinity
         var high: Float = -.infinity
         for v in band.minimum where v.isFinite { low = min(low, v) }

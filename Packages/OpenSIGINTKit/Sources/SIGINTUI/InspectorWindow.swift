@@ -11,7 +11,8 @@ import SwiftUI
 
 /// The inspector windows: add this scene next to the main window group.
 /// Each window shows one `InspectorController`, by id.
-/// The inspector windows, the Events window and the Scan window.
+/// The inspector windows, the Events, Scan, Radar Analysis, Propagation
+/// Timeline and Event Log windows.
 public struct InspectorScene: Scene {
     public static let windowID = "inspector"
     let controller: StationController
@@ -74,6 +75,18 @@ public struct InspectorScene: Scene {
         }
         #if os(macOS)
         .defaultSize(width: 980, height: 760)
+        #endif
+
+        // The event log, in its own window so the station stays usable
+        // while it is open.
+        WindowGroup("Event Log", id: EventLogWindow.windowID) {
+            EventLogWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 520, minHeight: 280)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 760, height: 460)
         #endif
     }
 }
@@ -303,13 +316,18 @@ private struct InspectorSpectrum: View {
     let inspector: InspectorController
 
     var body: some View {
+        // Read the inspector here, not inside the Canvas closure: SwiftUI only
+        // tracks what body reads, so a region whose pictures arrive after the
+        // window opens would otherwise stay black until something else
+        // rebuilt the view (such as switching tabs).
+        let values = inspector.spectrum
+        let scale = inspector.scale
+        let band = inspector.band
         Canvas { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
-            let values = inspector.spectrum
             guard values.count > 1 else { return }
             let columns = min(values.count, max(Int(size.width), 2))
             let reduced = WaterfallHistory.decimate(values, binRange: 0 ... Double(values.count), columns: columns)
-            let scale = inspector.scale
             var path = Path()
             for (i, value) in reduced.enumerated() {
                 let x = CGFloat(i) / CGFloat(max(columns - 1, 1)) * size.width
@@ -317,8 +335,8 @@ private struct InspectorSpectrum: View {
                 if i == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
             }
             context.stroke(path, with: .color(Color(red: 0.35, green: 0.85, blue: 1)), lineWidth: 1)
-            let low = FrequencyFormatting.string(hertz: inspector.band.lowerBound, decimals: 4)
-            let high = FrequencyFormatting.string(hertz: inspector.band.upperBound, decimals: 4)
+            let low = FrequencyFormatting.string(hertz: band.lowerBound, decimals: 4)
+            let high = FrequencyFormatting.string(hertz: band.upperBound, decimals: 4)
             context.draw(Text(low).font(.caption2).foregroundColor(.white.opacity(0.7)), at: CGPoint(x: 4, y: size.height - 2),
                          anchor: .bottomLeading)
             context.draw(Text(high).font(.caption2).foregroundColor(.white.opacity(0.7)),
@@ -332,15 +350,28 @@ private struct InspectorWaterfall: View {
     let colorMap: ColorMap
 
     var body: some View {
+        // Read in body so SwiftUI redraws when the lines arrive (see InspectorSpectrum).
+        let lines = inspector.lines
+        let scale = inspector.scale
+        let isRegion = inspector.source == .region
+        // Built once per change of lines or scale, not on every redraw, so
+        // resizing the window only rescales the picture.
+        let image = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colorMap: colorMap)
         Canvas { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
-            let columns = min(max(Int(size.width), 16), 2_048)
-            guard let image = WaterfallImage.make(lines: inspector.lines, columns: columns, scale: inspector.scale,
-                                                  colorMap: colorMap) else { return }
+            guard let image else { return }
             let rows = CGFloat(InspectorController.maximumLines)
-            let drawn = CGFloat(inspector.lines.count) / rows * size.height
-            let picture = Image(decorative: image, scale: 1).interpolation(.none)
-            context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: inspector.source == .region ? size.height : drawn))
+            let drawn = CGFloat(lines.count) / rows * size.height
+            let picture = Image(decorative: image, scale: 1).interpolation(.medium)
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: isRegion ? size.height : drawn))
+        }
+        .overlay {
+            // Say why it is black while a region is still being cut out.
+            if lines.isEmpty && isRegion && inspector.isWorking {
+                Text("Cutting the region out of the raw signal…")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
         }
     }
 }
