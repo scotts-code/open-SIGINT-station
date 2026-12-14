@@ -78,7 +78,7 @@ final class ScrollingPipelineTests: XCTestCase {
                           sessionURL: directory.appendingPathComponent("session.json"))
     }
 
-    func testAScrolledBackViewFollowsTheOldestLinesOutOfTheHistory() throws {
+    func testAScrolledBackViewFollowsTheOldestLinesOutOfTheHistory() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let controller = makeController(directory)
@@ -112,6 +112,8 @@ final class ScrollingPipelineTests: XCTestCase {
             guard Date() < deadline else { return XCTFail("no lines") }
             try await Task.sleep(for: .milliseconds(20))
         }
+        // Every line so far still has its raw IQ.
+        XCTAssertEqual(controller.oldestLineWithIQ(), controller.displayHistory.oldestNumber)
         controller.scrollHistory(byLines: 10)
         XCTAssertFalse(controller.isFollowingLive)
         // As after sleep: released, then opened again.

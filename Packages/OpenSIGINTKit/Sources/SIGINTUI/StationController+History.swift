@@ -414,6 +414,24 @@ extension StationController {
     /// Sample indices of the displayed channel held in the raw IQ buffer.
     public var bufferedSamples: Range<Int>? { capture.sampleRange(channel: displayedChannel) }
 
+    /// Oldest line in the whole history whose raw signal is still in the
+    /// IQ buffer (lines with IQ are always the newest run), or nil if none.
+    public func oldestLineWithIQ() -> Int? {
+        guard let oldest = displayHistory.oldestNumber, let newest = displayHistory.newestNumber,
+              let range = bufferedSamples else { return nil }
+        func hasIQ(_ number: Int) -> Bool {
+            guard let line = displayHistory.line(number: number) else { return false }
+            return line.session == streamSession && line.sampleIndex - line.samplesPerLine >= range.lowerBound
+        }
+        guard hasIQ(newest) else { return nil }
+        var low = oldest, high = newest
+        while low < high {
+            let mid = (low + high) / 2
+            if hasIQ(mid) { high = mid } else { low = mid + 1 }
+        }
+        return low
+    }
+
     /// Newest line on screen whose raw signal is gone; lines above it still
     /// have IQ. Nil when every line on screen has it.
     public func firstLineWithoutIQ() -> Int? {

@@ -75,6 +75,8 @@ whole interface before any hardware is involved.
   the history bar's handle to the bottom (oldest end) and wait: the view
   stays on the oldest lines and moves along as they age out, never blank.
   Press Stop and start the source again: the waterfall returns to live.
+  On the history bar, the part with raw IQ is green and the part with only
+  display data (older than Keep in memory) is near black.
 - [ ] Drag the divider between spectrum and waterfall (the grip in the
   middle of the line): the bar should stay under the pointer going up and
   down, the cursor should stay the up-down resize arrow, and no crosshair

@@ -703,7 +703,7 @@ struct HistoryBar: View {
         }
         .frame(width: Self.width)
         .background(Color(white: 0.16))
-        .help("Whole history: green where raw IQ is still held, gray for display data only. Orange ticks are impulses, magenta ticks new carriers, white lines settings changes (a retune, or a new FFT size, rate or gain): hover one to see when and what. Click a tick to jump to it. Drag the handle to move back in time; drag it to the top to go live.")
+        .help("Whole history: green where raw IQ is still held, near black for display data only (no raw IQ). Orange ticks are impulses, magenta ticks new carriers, white lines settings changes (a retune, or a new FFT size, rate or gain): hover one to see when and what. Click a tick to jump to it. Drag the handle to move back in time; drag it to the top to go live.")
     }
 
     private func move(toY y: CGFloat, height: CGFloat) {
@@ -730,8 +730,14 @@ struct HistoryBar: View {
               let top = controller.topLineNumber else { return }
         let span = CGFloat(newest - oldest)
         func y(_ line: Int) -> CGFloat { split + CGFloat(newest - line) / span * height }
-        // Two zones: green where the raw IQ still reaches, gray below (display data only).
-        let iqEnd = controller.firstLineWithoutIQ().map { min(max(y($0), split), size.height) } ?? size.height
+        // Two zones over the whole history: green where the raw IQ still
+        // reaches, near black below (display data only), so the difference
+        // is plain at a glance.
+        let iqEnd = controller.oldestLineWithIQ().map { min(max(y($0), split), size.height) } ?? split
+        if iqEnd < size.height {
+            context.fill(Path(roundedRect: CGRect(x: 2, y: iqEnd, width: size.width - 4, height: size.height - iqEnd), cornerRadius: 3),
+                         with: .color(Color(white: 0.07)))
+        }
         context.fill(Path(roundedRect: CGRect(x: 2, y: split, width: size.width - 4, height: iqEnd - split), cornerRadius: 3),
                      with: .color(Color.green.opacity(0.35)))
         if iqEnd < size.height - 1 {
