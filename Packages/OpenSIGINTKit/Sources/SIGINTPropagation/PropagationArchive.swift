@@ -23,6 +23,9 @@ public struct PropagationArchive: Codable, Sendable, Equatable {
     /// The latest value of every station in the list, not kept on disk
     /// beyond the newest download.
     public var latestByStation: [String: IonosondeReading] = [:]
+    /// When each station in the latest list last reported, and where it is.
+    /// Not kept on disk; see `IonosondeStationReport`.
+    public var stationReports: [String: IonosondeStationReport] = [:]
 
     public init() {}
 
@@ -54,6 +57,13 @@ public struct PropagationArchive: Codable, Sendable, Equatable {
         if let station, let reading = latestByStation[station] {
             ionosonde = Self.merged(ionosonde, [reading]) { "\($0.station) \($0.time.timeIntervalSinceReferenceDate)" }
         }
+    }
+
+    /// Takes the report times and observatory positions from a station-list
+    /// download, including stations whose latest record has no values.
+    public mutating func merge(stationReports new: [String: IonosondeStationReport]) {
+        guard !new.isEmpty else { return }
+        stationReports = new
     }
 
     /// New values replace old ones with the same key; the result is sorted.

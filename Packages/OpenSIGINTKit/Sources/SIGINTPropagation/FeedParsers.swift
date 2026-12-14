@@ -68,7 +68,7 @@ public enum FeedParsers {
 
     /// A station list with the latest scaled values of each station, in the
     /// format of prop.kc2g.com's `api/stations.json` (GIRO data and
-    /// others). Positions in the feed are ignored.
+    /// others). Positions in the feed are read only by `ionosondeReports`.
     public static func ionosondes(_ data: Data) throws -> [(IonosondeStation, IonosondeReading)] {
         try records(data).compactMap { record in
             guard let station = lowercased(record["station"] as? [String: Any]),
@@ -82,6 +82,21 @@ public enum FeedParsers {
             guard reading.foF2 != nil || reading.mufD != nil else { return nil }
             return (IonosondeStation(code: code, name: name), reading)
         }
+    }
+
+    /// When each station in the list last reported (whether or not the
+    /// record has values) and where the observatory is, by station code.
+    public static func ionosondeReports(_ data: Data) throws -> [String: IonosondeStationReport] {
+        var out: [String: IonosondeStationReport] = [:]
+        for record in try records(data) {
+            guard let station = lowercased(record["station"] as? [String: Any]),
+                  let code = station["code"] as? String, !code.isEmpty,
+                  let time = date(record["time"]) else { continue }
+            if let old = out[code], old.lastReport >= time { continue }
+            out[code] = IonosondeStationReport(lastReport: time, latitude: number(station["latitude"]),
+                                               longitude: number(station["longitude"]))
+        }
+        return out
     }
 
     // MARK: Helpers

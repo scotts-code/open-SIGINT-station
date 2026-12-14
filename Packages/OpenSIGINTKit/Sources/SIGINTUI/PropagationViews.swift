@@ -130,6 +130,12 @@ struct PropagationSection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        if let note = propagation.silentStationNote {
+            Text(note + " Pick another in settings.")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if let error = propagation.lastError {
             Text(error).font(.caption).foregroundStyle(.orange).lineLimit(3)
         }
@@ -193,20 +199,54 @@ struct PropagationSettingsView: View {
     private var stationPicker: some View {
         let stations = propagation.archive.stations
         return VStack(alignment: .leading, spacing: 2) {
+            let archive = propagation.archive
+            let reporting = stations.filter { archive.silentSince($0.code) == nil }
+            let silent = stations.filter { archive.silentSince($0.code) != nil }
             Picker("Station", selection: $propagation.settings.station) {
                 Text("None").tag(String?.none)
-                ForEach(stations) { station in
+                ForEach(reporting) { station in
                     Text("\(station.name) (\(station.code))").tag(String?.some(station.code))
                 }
+                if !silent.isEmpty {
+                    Section("Silent: no report in the last day") {
+                        ForEach(silent) { station in
+                            Text("\(station.name) (\(station.code)), last \(Self.monthYear(archive.silentSince(station.code)))")
+                                .tag(String?.some(station.code))
+                        }
+                    }
+                }
             }
-            .help("Pick the ionosonde nearest the middle of the paths you listen to. Values describe the ionosphere straight above it.")
+            .help("Pick the ionosonde nearest the middle of the paths you listen to. Values describe the ionosphere straight above it. Stations that have not reported for a day are listed last.")
             if stations.isEmpty {
                 Text("The station list appears after the first refresh.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if let note = propagation.silentStationNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let suggestion = propagation.suggestedStation {
+                    Button("Use \(suggestion.station.name)") { propagation.useSuggestedStation() }
+                        .help("Follow \(suggestion.station.name) (\(suggestion.station.code)) instead")
+                }
+            }
         }
     }
+
+    static func monthYear(_ date: Date?) -> String {
+        guard let date else { return "unknown" }
+        return monthYearFormatter.string(from: date)
+    }
+
+    static let monthYearFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "MMM yyyy"
+        return f
+    }()
 
     private var sources: some View {
         VStack(alignment: .leading, spacing: 6) {
