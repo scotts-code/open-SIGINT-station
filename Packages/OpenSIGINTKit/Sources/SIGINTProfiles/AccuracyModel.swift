@@ -42,7 +42,7 @@ public struct AccuracyModel: Sendable {
     }
 
     /// The path from the antenna terminals to the samples.
-    public var chainAnalysis: ChainAnalysis { ChainAnalysis(chain: chain, receiver: receiver, settings: settings) }
+    public var chainAnalysis: ChainAnalysis { ChainAnalysis(chain: chain, receiver: receiver, settings: settings, antenna: antenna) }
 
     // MARK: Derived quantities
 
@@ -277,12 +277,16 @@ public struct AccuracyModel: Sendable {
         var contributions = reading.contributions
         contributions.append(.init(name: "level calibration (\(levelCalibration.tier.label.lowercased()))",
                                    standard: levelCalibration.uncertaintyDB))
+        let path = chainAnalysis
         if levelCalibration.referencePlane == .receiverInput {
-            let path = chainAnalysis
             if !path.components.isEmpty {
                 let tier = chain?.tier(atHz: f)?.label.lowercased() ?? "receiver filters"
                 contributions.append(.init(name: "chain correction (\(tier))", standard: path.levelUncertaintyDB(atHz: f)))
             }
+        }
+        if path.mismatchLossDB(atHz: f) != nil {
+            contributions.append(.init(name: "antenna mismatch loss (.s1p)",
+                                       standard: AntennaMismatch.uncertaintyDB(antenna: antenna?.match, chainInput: chain?.inputMatch)))
         }
         return .measurable(Uncertainty(unit: .decibels, contributions: contributions))
     }
@@ -296,11 +300,21 @@ public struct AccuracyModel: Sendable {
     /// dBm at either plane for a reading in dBFS: the calibration's own
     /// plane as it is, the other one through the signal chain's gain at
     /// that frequency. nil without a level calibration that covers it.
+    ///
+    /// At the antenna this is the power the antenna had available: when the
+    /// antenna has `.s1p` match data the mismatch loss is added too, since
+    /// neither kind of calibration includes it (a generator is a 50-ohm
+    /// source, the antenna rarely is).
     public func dBm(fromDBFS reading: Double, atHz frequency: Double, at plane: ReferencePlane) -> Double? {
         guard let levelCalibration, let atPlane = levelCalibration.dBm(fromDBFS: reading, atHz: frequency) else { return nil }
-        guard levelCalibration.referencePlane != plane else { return atPlane }
-        let correction = chainAnalysis.levelCorrectionDB(atHz: frequency)
-        return plane == .antennaTerminals ? atPlane + correction : atPlane - correction
+        let path = chainAnalysis
+        let mismatch = path.mismatchLossDB(atHz: frequency) ?? 0
+        switch (levelCalibration.referencePlane, plane) {
+        case (.receiverInput, .receiverInput): return atPlane
+        case (.receiverInput, .antennaTerminals): return atPlane + path.levelCorrectionDB(atHz: frequency) + mismatch
+        case (.antennaTerminals, .antennaTerminals): return atPlane + mismatch
+        case (.antennaTerminals, .receiverInput): return atPlane - path.levelCorrectionDB(atHz: frequency)
+        }
     }
 
     // MARK: Frequency separation

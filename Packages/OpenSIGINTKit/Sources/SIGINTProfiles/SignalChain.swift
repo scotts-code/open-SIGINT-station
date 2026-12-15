@@ -259,6 +259,11 @@ public struct MeasuredResponse: Codable, Sendable, Equatable {
     public var gainDB: [FrequencyPoint]
     /// Input match, |S11| in dB, if measured.
     public var inputReturnDB: [FrequencyPoint]?
+    /// Phase of S21 in degrees (as the file gives it, wrapped to ±180),
+    /// from a Touchstone file. Kept for group delay and for later phase
+    /// work (coherent dual-tuner, wideband pulses); level corrections use
+    /// only the magnitude, so it is never applied to the spectrum.
+    public var gainPhaseDegrees: [FrequencyPoint]?
     public var noiseFigureDB: [FrequencyPoint]?
     /// Reference impedance of the data, in ohms.
     public var referenceOhms: Double
@@ -286,6 +291,54 @@ public struct MeasuredResponse: Codable, Sendable, Equatable {
 
     public func gainDB(atHz frequency: Double) -> Double? { gainDB.interpolated(atHz: frequency) }
     public func noiseFigureDB(atHz frequency: Double) -> Double? { noiseFigureDB?.interpolated(atHz: frequency) }
+
+    /// S21 phase unwrapped (no jumps of 360 degrees), in degrees.
+    public var unwrappedPhaseDegrees: [FrequencyPoint]? {
+        guard let phase = gainPhaseDegrees, !phase.isEmpty else { return nil }
+        var result: [FrequencyPoint] = [phase[0]]
+        var offset = 0.0
+        for (previous, point) in zip(phase, phase.dropFirst()) {
+            let step = point.value - previous.value
+            if step > 180 { offset -= 360 } else if step < -180 { offset += 360 }
+            result.append(FrequencyPoint(frequencyHz: point.frequencyHz, value: point.value + offset))
+        }
+        return result
+    }
+
+    /// Group delay, in seconds, at a frequency: minus the slope of the
+    /// unwrapped phase, tau = -(1/360) d(phase in degrees)/df. For a cable
+    /// this is its electrical length over c; dividing the physical length by
+    /// c times the delay gives the velocity factor. nil without phase data
+    /// or outside the sweep. Sweep steps must be small enough that the phase
+    /// turns less than 180 degrees between points, or unwrapping fails.
+    public func groupDelaySeconds(atHz frequency: Double) -> Double? {
+        guard let phase = unwrappedPhaseDegrees, phase.count >= 2,
+              let first = phase.first, let last = phase.last,
+              frequency >= first.frequencyHz, frequency <= last.frequencyHz else { return nil }
+        let upper = phase.firstIndex { $0.frequencyHz >= frequency } ?? phase.count - 1
+        let b = max(upper, 1)
+        let a = b - 1
+        let df = phase[b].frequencyHz - phase[a].frequencyHz
+        guard df > 0 else { return nil }
+        return -(phase[b].value - phase[a].value) / 360 / df
+    }
+
+    /// Mean group delay across the sweep, in seconds (least-squares slope
+    /// of the unwrapped phase): steadier than the point-to-point figure.
+    public var meanGroupDelaySeconds: Double? {
+        guard let phase = unwrappedPhaseDegrees, phase.count >= 2 else { return nil }
+        let n = Double(phase.count)
+        let meanF = phase.reduce(0) { $0 + $1.frequencyHz } / n
+        let meanP = phase.reduce(0) { $0 + $1.value } / n
+        var num = 0.0
+        var den = 0.0
+        for point in phase {
+            num += (point.frequencyHz - meanF) * (point.value - meanP)
+            den += (point.frequencyHz - meanF) * (point.frequencyHz - meanF)
+        }
+        guard den > 0 else { return nil }
+        return -(num / den) / 360
+    }
 }
 
 /// A stage of a chain: a copy of a library component, which may be
@@ -323,6 +376,11 @@ public struct SignalChain: Codable, Sendable, Equatable, Identifiable {
     public var antennaID: String?
     /// In order from the antenna.
     public var stages: [ChainStage]
+    /// What the antenna sees looking into the chain (S11 at the antenna end
+    /// of the feedline, with the receiver connected and on), from a one-port
+    /// `.s1p` sweep. Without it the chain is taken as a perfect 50 ohms
+    /// when working out the antenna's mismatch loss.
+    public var inputMatch: PortMatch?
     public var notes: String?
 
     public init(id: String, name: String, receiverID: String? = nil, inputName: String? = nil, antennaID: String? = nil,

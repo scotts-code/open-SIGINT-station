@@ -95,6 +95,7 @@ public struct ChainAssignments: Codable, Sendable, Equatable {
 ///     <id>.chain.json            one per signal chain
 ///     chain-assignments.json     which chain is on which input
 ///     level-calibrations.json    every level calibration
+///     passband-responses.json    measured band-edge roll-off per sample rate
 ///
 /// All of these are user files, never part of the repository.
 extension ProfileStore {
@@ -102,6 +103,7 @@ extension ProfileStore {
     static let chainSuffix = ".chain.json"
     static let chainAssignmentsFile = "chain-assignments.json"
     static let levelCalibrationsFile = "level-calibrations.json"
+    static let passbandResponsesFile = "passband-responses.json"
 
     // MARK: Components
 
@@ -178,11 +180,36 @@ extension ProfileStore {
     }
 
     /// The best calibration (highest tier, then newest) for some conditions.
+    /// A calibration made at the receiver input with no chain recorded (as
+    /// the guided calibration saves them) holds whatever chain is in front.
     public func bestLevelCalibration(for conditions: CalibrationConditions) throws -> LevelCalibration? {
-        try levelCalibrations().filter { $0.conditions.matches(conditions) }.max { a, b in
+        try levelCalibrations().filter { $0.applies(to: conditions) }.max { a, b in
             if a.tier != b.tier { return a.tier < b.tier }
             return (a.date ?? .distantPast) < (b.date ?? .distantPast)
         }
+    }
+
+    // MARK: Passband responses
+
+    public func passbandResponses() throws -> [PassbandResponse] {
+        try readFile([PassbandResponse].self, name: Self.passbandResponsesFile) ?? []
+    }
+
+    /// Saves a passband response, replacing any for the same settings.
+    public func save(_ response: PassbandResponse) throws {
+        var all = try passbandResponses()
+        all.removeAll {
+            $0.id == response.id || $0.matches(receiverID: response.receiverID, inputName: response.inputName,
+                                               sampleRate: response.sampleRate, bandwidthKHz: response.bandwidthKHz)
+        }
+        all.append(response)
+        try writeFile(all, name: Self.passbandResponsesFile)
+    }
+
+    public func deletePassbandResponse(id: UUID) throws {
+        var all = try passbandResponses()
+        all.removeAll { $0.id == id }
+        try writeFile(all, name: Self.passbandResponsesFile)
     }
 
     // MARK: Frequency references
