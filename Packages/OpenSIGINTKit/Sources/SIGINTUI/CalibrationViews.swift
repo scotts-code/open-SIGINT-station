@@ -167,10 +167,11 @@ struct ChainEditorView: View {
                 }
             }
             if let chain = controller.activeChain {
-                ChainStagesSection(controller: controller, chain: chain)
+                ChainStagesSection(controller: controller, chain: chain, probeHz: probeMHz * 1e6)
             }
             ReceiverFiltersSection(controller: controller)
             ChainSummarySection(controller: controller, probeMHz: $probeMHz)
+            ChainResponseSection(controller: controller, probeMHz: $probeMHz)
         }
         .formStyle(.grouped)
     }
@@ -193,10 +194,12 @@ struct ChainEditorView: View {
 struct ChainStagesSection: View {
     let controller: StationController
     let chain: SignalChain
+    /// The frequency set under "At a frequency", for cable losses.
+    let probeHz: Double
 
     var body: some View {
         Section("Stages, from the antenna") {
-            ChainDiagram(controller: controller, chain: chain) { action, index in
+            ChainDiagram(controller: controller, chain: chain, probeHz: probeHz) { action, index in
                 apply(action, at: index)
             }
             Menu("Add Component") {
@@ -224,8 +227,23 @@ struct ChainStagesSection: View {
             edited.stages[index].bypassed.toggle()
         case .remove:
             edited.stages.remove(at: index)
+        case .setCableLength(let meters):
+            guard var cable = edited.stages[index].component.cable else { return }
+            let old = cable.lengthMeters
+            cable.lengthMeters = max(0, meters)
+            edited.stages[index].component.cable = cable
+            edited.stages[index].component.name = Self.renamed(edited.stages[index].component.name,
+                                                               from: old, to: cable.lengthMeters)
         }
         controller.saveChain(edited)
+    }
+
+    /// Keeps a name such as "LMR-400 coax, 10 m" in step with the length,
+    /// when the name ends with the old length.
+    static func renamed(_ name: String, from old: Double, to new: Double) -> String {
+        let suffix = ", \(StageRow.meters(old)) m"
+        guard name.hasSuffix(suffix) else { return name }
+        return String(name.dropLast(suffix.count)) + ", \(StageRow.meters(new)) m"
     }
 }
 
@@ -235,6 +253,7 @@ struct ChainStagesSection: View {
 struct ChainDiagram: View {
     let controller: StationController
     let chain: SignalChain
+    let probeHz: Double
     let perform: (StageRow.Action, Int) -> Void
 
     var body: some View {
@@ -256,7 +275,8 @@ struct ChainDiagram: View {
             }
             ForEach(Array(chain.stages.enumerated()), id: \.element.id) { index, stage in
                 ChainDiagramRow(symbol: .component(stage.component.kind), dimmed: stage.bypassed) {
-                    StageRow(stage: stage, isFirst: index == 0, isLast: index == chain.stages.count - 1) { action in
+                    StageRow(stage: stage, probeHz: probeHz,
+                             isFirst: index == 0, isLast: index == chain.stages.count - 1) { action in
                         perform(action, index)
                     }
                 }
@@ -293,9 +313,11 @@ struct ChainDiagram: View {
 }
 
 struct StageRow: View {
-    enum Action { case up, down, toggleBypass, remove }
+    enum Action: Equatable { case up, down, toggleBypass, remove, setCableLength(Double) }
 
     let stage: ChainStage
+    /// The frequency set under "At a frequency".
+    let probeHz: Double
     let isFirst: Bool
     let isLast: Bool
     let perform: (Action) -> Void
@@ -308,6 +330,9 @@ struct StageRow: View {
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let cable = stage.component.cable {
+                    cableLength(cable)
+                }
             }
             Spacer()
             Button(stage.bypassed ? "Use" : "Bypass") { perform(.toggleBypass) }
@@ -322,8 +347,41 @@ struct StageRow: View {
 
     private var detail: String {
         let part = stage.component
-        let tier = part.measured == nil ? "datasheet" : "measured"
+        let tier = part.tier(atHz: probeHz) == .measured ? "measured" : "datasheet"
+        if part.cable != nil {
+            let at = String(format: "%g MHz", probeHz / 1e6)
+            return "\(part.kind.label), \(CalibrationFormat.db(part.gainDB(atHz: probeHz))) at \(at), \(tier)"
+        }
         return "\(part.kind.label), \(CalibrationFormat.db(part.datasheet.passbandGainDB)) passband, \(tier)"
+    }
+
+    /// A length field and stepper for a cable, so a longer or shorter run
+    /// can be tried and its loss seen at once. Changes this chain's copy
+    /// of the cable only, not the library component.
+    private func cableLength(_ cable: CableSpec) -> some View {
+        let length = Binding<Double>(
+            get: { cable.lengthMeters },
+            set: { if $0 != cable.lengthMeters { perform(.setCableLength($0)) } }
+        )
+        return HStack(spacing: 6) {
+            Text("Length")
+                .font(.caption)
+            TextField("Length", value: length, format: .number.precision(.fractionLength(0...1)))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 56)
+            Stepper("Length", value: length, in: 0...2000, step: 1)
+                .labelsHidden()
+            Text("m")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .help("Try a different cable length. The loss here and under At a frequency update as you change it. Only this chain's copy of the cable changes.")
+    }
+
+    /// A length in metres without a trailing ".0".
+    static func meters(_ value: Double) -> String {
+        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
     }
 }
 
