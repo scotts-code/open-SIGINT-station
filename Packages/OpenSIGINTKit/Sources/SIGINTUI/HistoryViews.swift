@@ -227,9 +227,13 @@ struct HistorySection: View {
                     .accessibilityLabel("Remove zone")
                 }
             }
+            // Two rows: the sidebar is too narrow for all the buttons on one,
+            // and squeezed buttons cut their titles short.
+            Button("Pick Quiet Zones") { controller.pickQuietZones() }
+                .help("Finds the steadiest, lowest segments in the lines on screen, away from carriers and the band edges.")
+                .controlSize(.small)
+                .fixedSize()
             HStack {
-                Button("Pick Quiet Zones") { controller.pickQuietZones() }
-                    .help("Finds the steadiest, lowest segments in the lines on screen, away from carriers and the band edges.")
                 Button("Add Selection") { controller.addSelectionAsBackgroundZone() }
                     .disabled(controller.selection == nil)
                     .help("Shift-drag a box over a quiet stretch first.")
@@ -241,6 +245,7 @@ struct HistorySection: View {
                 }
             }
             .controlSize(.small)
+            .fixedSize()
         }
     }
 
@@ -365,16 +370,26 @@ struct EventsSection: View {
                     .help("Older event (down the list)")
                     .accessibilityLabel("Older event")
             }
+            // The checkboxes keep their titles on one line (a wrapped title
+            // puts its box out of line with the others), so the sort menu
+            // gets a row of its own.
             HStack {
                 Toggle("Impulses", isOn: shownBinding(.impulse))
+                    .fixedSize()
                 Toggle("New carriers", isOn: shownBinding(.newCarrier))
+                    .fixedSize()
                 Spacer()
+            }
+            .font(.caption)
+            HStack {
+                Text("Sort")
                 Picker("Sort", selection: $controller.historySettings.eventSort) {
                     ForEach(EventSort.allCases) { sort in Text(sort.name).tag(sort) }
                 }
                 .labelsHidden()
                 .fixedSize()
                 .help("Order of the list")
+                Spacer()
             }
             .font(.caption)
             if let summary = controller.repetition(of: .impulse) {
