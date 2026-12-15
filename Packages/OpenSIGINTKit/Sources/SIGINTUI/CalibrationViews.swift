@@ -121,7 +121,10 @@ struct NumberField: View {
         HStack {
             Text(title)
             Spacer()
+            // The title is already shown on the left; hide the field's own
+            // label so a grouped form does not repeat it beside the value.
             TextField(title, value: $value, format: .number)
+                .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .frame(width: 110)
             if let markerScale {
@@ -193,14 +196,8 @@ struct ChainStagesSection: View {
 
     var body: some View {
         Section("Stages, from the antenna") {
-            if chain.stages.isEmpty {
-                Text("Empty. Add components from your library below.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(Array(chain.stages.enumerated()), id: \.element.id) { index, stage in
-                StageRow(stage: stage, isFirst: index == 0, isLast: index == chain.stages.count - 1) { action in
-                    apply(action, at: index)
-                }
+            ChainDiagram(controller: controller, chain: chain) { action, index in
+                apply(action, at: index)
             }
             Menu("Add Component") {
                 if controller.components.isEmpty {
@@ -229,6 +226,69 @@ struct ChainStagesSection: View {
             edited.stages.remove(at: index)
         }
         controller.saveChain(edited)
+    }
+}
+
+/// The chain drawn top to bottom: the antenna, each stage with its
+/// schematic symbol, any receiver filter that is switched on, and the
+/// receiver, joined by one line down the left-hand side.
+struct ChainDiagram: View {
+    let controller: StationController
+    let chain: SignalChain
+    let perform: (StageRow.Action, Int) -> Void
+
+    var body: some View {
+        let filters = activeReceiverFilters
+        VStack(spacing: 0) {
+            ChainDiagramRow(symbol: .antenna, lineAbove: false) {
+                VStack(alignment: .leading) {
+                    Text(controller.activeAntenna?.name ?? "Antenna")
+                    Text(controller.activeAntenna == nil ? "No antenna profile on this input" : "Antenna")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if chain.stages.isEmpty {
+                ChainDiagramRow(symbol: .component(.other), dimmed: true) {
+                    Text("Empty. Add components from your library below.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ForEach(Array(chain.stages.enumerated()), id: \.element.id) { index, stage in
+                ChainDiagramRow(symbol: .component(stage.component.kind), dimmed: stage.bypassed) {
+                    StageRow(stage: stage, isFirst: index == 0, isLast: index == chain.stages.count - 1) { action in
+                        perform(action, index)
+                    }
+                }
+            }
+            ForEach(filters) { filter in
+                ChainDiagramRow(symbol: .receiverFilter) {
+                    VStack(alignment: .leading) {
+                        Text(filter.name)
+                        Text("Built into the receiver, switched on")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            ChainDiagramRow(symbol: .receiver, lineBelow: false) {
+                VStack(alignment: .leading) {
+                    Text(receiverName)
+                    Text(controller.displayedSettings?.inputName ?? "Receiver")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var activeReceiverFilters: [ReceiverFilter] {
+        let channel = controller.displayedChannel
+        return controller.switchableFilters(forChannel: channel).filter { controller.isFilterOn($0, channel: channel) }
+    }
+
+    private var receiverName: String {
+        controller.receiver?.profile.name ?? "Receiver"
     }
 }
 
