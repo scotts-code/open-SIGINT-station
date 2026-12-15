@@ -115,6 +115,8 @@ public final class StationController {
     /// included (N-12).
     public var privacyPolicy: PrivacyPolicy = .usDefault
     public internal(set) var errorMessage: String?
+    /// What macOS allowed at the last notification post (Monitoring window).
+    public internal(set) var notificationPermission: NotificationPermission = .notAsked
 
     /// Settings being edited; `applyReceiverSettings()` sends them to the
     /// receiver. One entry per channel.
