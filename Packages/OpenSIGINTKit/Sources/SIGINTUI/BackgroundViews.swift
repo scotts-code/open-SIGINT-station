@@ -29,6 +29,10 @@ struct BackgroundPanel: View {
             }
             if let amplitude = inspector.amplitude {
                 amplitudeSection(amplitude)
+            } else if inspector.background != nil {
+                Text("No raw signal for this band, so no amplitude statistics: the IQ buffer may not reach back that far.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             surveySection
         }
@@ -237,6 +241,8 @@ private struct PercentilePlot: View {
             }
             let bandRect = CGRect(x: x(band.lowerBound), y: 0, width: max(x(band.upperBound) - x(band.lowerBound), 1), height: plotHeight)
             context.stroke(Path(bandRect), with: .color(Color.white.opacity(0.25)), lineWidth: 1)
+            context.draw(Text("this window's band").font(.caption2).foregroundColor(.white.opacity(0.55)),
+                         at: CGPoint(x: bandRect.midX, y: 3), anchor: .top)
             // 10-90 % band.
             var area = Path()
             for (i, f) in stats.frequencies.enumerated() where p90[i].isFinite {
@@ -295,8 +301,14 @@ private struct FloorPlot: View {
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
             guard let first = times.first, let last = times.last, last > first else { return }
             let finite: [Float] = values.filter { $0.isFinite }
-            let low: Float = (finite.min() ?? 0) - 1
-            let high: Float = (finite.max() ?? 0) + 1
+            let lowest: Float = finite.min() ?? 0
+            let highest: Float = finite.max() ?? 0
+            // At least 10 dB tall, around the middle of the values, so a
+            // fraction of a dB of wobble doesn't look like big jumps.
+            let middle: Float = (lowest + highest) / 2
+            let half: Float = max((highest - lowest) / 2 + 1, 5)
+            let low: Float = middle - half
+            let high: Float = middle + half
             func x(_ t: Double) -> CGFloat { CGFloat((t - first) / (last - first)) * size.width }
             var share = Path()
             var floor = Path()
@@ -314,7 +326,8 @@ private struct FloorPlot: View {
             }
             context.stroke(share, with: .color(Color.gray.opacity(0.6)), lineWidth: 1)
             context.stroke(floor, with: .color(Color.green), lineWidth: 1)
-            let label = Text(String(format: "%.1f to %.1f dB · %@", low + 1, high - 1, HistoryFormat.seconds(last - first)))
+            let label = Text(String(format: "%.1f to %.1f dB · %@ · plot %.0f dB tall", lowest, highest,
+                                    HistoryFormat.seconds(last - first), high - low))
                 .font(.caption2).foregroundColor(.white.opacity(0.7))
             context.draw(label, at: CGPoint(x: 4, y: 2), anchor: .topLeading)
         }

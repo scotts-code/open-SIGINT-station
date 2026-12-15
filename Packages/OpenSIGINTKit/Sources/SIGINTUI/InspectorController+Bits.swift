@@ -73,13 +73,17 @@ extension InspectorController {
             let points = Constellation.points(samples: extracted.samples, sampleRate: extracted.sampleRate,
                                               bursts: analysis.measurement.search.bursts, offsetHz: offset)
             let traces = analysis.traces
-            let overviews = [traces.amplitude, traces.frequency, traces.phase].map { TraceOverview($0) }
+            let overviews = [TraceOverview(traces.amplitude), TraceOverview(traces.frequency),
+                             TraceOverview(phase: traces.phase, amplitude: traces.amplitude)]
             return (analysis, points, overviews)
         }.value
         traceOverviews = result.2
         frameAnalysis = result.0
         constellation = result.1
-        if cursors == nil { cursors = defaultCursors(for: result.0, sampleRate: extracted.sampleRate) }
+        if cursors == nil {
+            cursors = defaultCursors(for: result.0, sampleRate: extracted.sampleRate)
+            if let cursors { zoomTraces(to: cursors) }
+        }
     }
 
     /// Cursors over the first 16 chips of the first burst at the measured
@@ -90,6 +94,15 @@ extension InspectorController {
         let start = Double(burst.start) / sampleRate
         let chips = max(Int((Double(burst.duration) / sampleRate * rate).rounded(.down)), 1)
         return SymbolCursors(start: start, rate: rate, cells: min(16, chips))
+    }
+
+    /// Zooms the traces to the cursors with a margin either side, so their
+    /// edges can be placed to better than a pixel of the whole region.
+    public func zoomTraces(to cursors: SymbolCursors) {
+        guard let duration = extract?.duration, duration > 0 else { return }
+        let margin = max(cursors.span * 0.25, 1e-6)
+        let low = max(0, cursors.start - margin), high = min(duration, cursors.end + margin)
+        traceWindow = high > low ? low ... high : nil
     }
 
     /// Finest step a cursor edge can be placed to: one sample, or one

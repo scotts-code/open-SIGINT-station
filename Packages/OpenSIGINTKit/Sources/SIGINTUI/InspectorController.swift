@@ -43,7 +43,18 @@ public final class InspectorController: Identifiable {
     /// Power over time for a region, dBFS.
     public private(set) var envelope: [Float] = []
     public private(set) var envelopeInterval: Double = 0
-    public private(set) var measurements: [MeasurementRow] = []
+    public internal(set) var measurements: [MeasurementRow] = []
+    /// Where each measured signal sits, for marking it on the plots.
+    public internal(set) var signals: [MeasuredSignal] = []
+    /// The signal picked in the measurement table or on the plots: its rows
+    /// go to the top and the plots highlight it.
+    public var selectedSignalID: Int?
+    /// The signal whose rows the pointer is over.
+    public var hoveredSignalID: Int?
+    /// A cut through the waterfall (see WaterfallSlice).
+    public var slice: WaterfallSlice?
+    /// Seconds the traces show (nil: the whole region).
+    public var traceWindow: ClosedRange<Double>?
     public private(set) var notes: [String] = []
     public internal(set) var isWorking = false
     public private(set) var lastSaved: URL?
@@ -106,6 +117,46 @@ public final class InspectorController: Identifiable {
 
     public var bandwidth: Double { band.upperBound - band.lowerBound }
 
+    /// The frequencies the spectrum and waterfall span: the cut-out's
+    /// (which a box reaching past the capture trims), else the band.
+    public var shownBand: ClosedRange<Double> {
+        guard source == .region, let extract, extract.bandwidth > 0 else { return band }
+        return (extract.centerFrequency - extract.bandwidth / 2) ... (extract.centerFrequency + extract.bandwidth / 2)
+    }
+
+    /// The signal the plots highlight: the one under the pointer in the
+    /// table, else the selected one.
+    public var highlightedSignalID: Int? { hoveredSignalID ?? selectedSignalID }
+
+    /// Picks the signal at a frequency (and, on the waterfall, a time in
+    /// seconds from the region's start): the smallest one that holds the
+    /// point, with a little slack so a narrow signal can still be hit.
+    /// Picking nothing clears the selection. Returns the picked id.
+    @discardableResult
+    public func selectSignal(atFrequency frequency: Double, time: Double?, frequencySlack: Double = 0,
+                             timeSlack: Double = 0) -> Int? {
+        let hits = signals.filter { signal in
+            guard frequency >= signal.frequency.lowerBound - frequencySlack,
+                  frequency <= signal.frequency.upperBound + frequencySlack else { return false }
+            guard let time else { return true }
+            return time >= signal.time.lowerBound - timeSlack && time <= signal.time.upperBound + timeSlack
+        }
+        let picked = hits.min { a, b in
+            let wa = a.frequency.upperBound - a.frequency.lowerBound, wb = b.frequency.upperBound - b.frequency.lowerBound
+            return wa < wb
+        }
+        selectedSignalID = picked?.id
+        return picked?.id
+    }
+
+    /// The measurement rows with the selected signal's first, then the
+    /// others by signal, then rows that belong to no signal.
+    public var orderedMeasurements: [MeasurementRow] {
+        guard let selected = selectedSignalID else { return measurements }
+        let first = measurements.filter { $0.signalID == selected }
+        return first + measurements.filter { $0.signalID != selected }
+    }
+
     func setBand(_ newBand: ClosedRange<Double>) {
         guard newBand != band, newBand.upperBound > newBand.lowerBound else { return }
         band = newBand
@@ -136,7 +187,7 @@ public final class InspectorController: Identifiable {
                 // About 30 lines a second, at least one frame each.
                 let wanted = max(1, min(Int((seconds * 30).rounded()), (last - first) / fftSize))
                 let lines = InspectorMath.spectrogram(samples: kept, sampleRate: channel.sampleRate, fftSize: fftSize,
-                                                      maximumLines: wanted)
+                                                      maximumLines: wanted, bandwidth: band.upperBound - band.lowerBound)
                 return (lines, seconds / Double(max(lines.count, 1)), channel.sampleRate)
             }.value
             guard let self else { return }
@@ -186,6 +237,10 @@ public final class InspectorController: Identifiable {
         cursors = nil
         notes = extracted.notes
         measurements = []
+        signals = []
+        selectedSignalID = nil
+        slice = nil
+        traceWindow = nil
         modulation = nil
         await computePictures()
     }
@@ -205,7 +260,7 @@ public final class InspectorController: Identifiable {
         let fftSize = self.fftSize
         let result = await Task.detached(priority: .userInitiated) { () -> ([[Float]], [Float], Double) in
             let lines = InspectorMath.spectrogram(samples: extracted.samples, sampleRate: extracted.sampleRate, fftSize: fftSize,
-                                                  maximumLines: InspectorController.maximumLines)
+                                                  maximumLines: InspectorController.maximumLines, bandwidth: extracted.bandwidth)
             let envelope = InspectorMath.envelope(samples: extracted.samples, sampleRate: extracted.sampleRate, points: 600)
             return (lines, envelope.values, envelope.interval)
         }.value
@@ -238,9 +293,11 @@ public final class InspectorController: Identifiable {
         let settings = station.displayedSettings
         let antenna = station.activeAntenna
         let result = await Task.detached(priority: .userInitiated) {
-            RegionMeasurement.rows(for: extracted, receiver: receiver, settings: settings, antenna: antenna)
+            RegionMeasurement.measure(extracted, receiver: receiver, settings: settings, antenna: antenna)
         }.value
         measurements = result.rows
+        signals = result.signals
+        if let selected = selectedSignalID, !result.signals.contains(where: { $0.id == selected }) { selectedSignalID = nil }
         notes = result.notes
         // The coarse display-data track too, for comparison with the IQ result.
         if let region {
@@ -364,7 +421,7 @@ public final class InspectorController: Identifiable {
     // MARK: Helpers
 
     private func fitScale() {
-        guard autoScale, let fitted = DisplayScale.fitted(to: spectrum) else { return }
+        guard autoScale, let fitted = InspectorMath.fittedScale(lines) else { return }
         scale = fitted
     }
 

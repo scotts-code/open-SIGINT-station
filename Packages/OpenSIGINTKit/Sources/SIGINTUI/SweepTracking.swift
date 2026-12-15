@@ -149,7 +149,7 @@ public enum DisplaySweepTrack {
         add("Sweep start", sweep.start)
         add("Sweep stop", sweep.stop)
         add("Sweep span", sweep.span)
-        add("Sweep repeat", sweep.repetitionInterval, note: "\(sweep.sweeps) sweeps")
+        add("Sweep repeat", sweep.repetitionInterval, note: counted(sweep.sweeps, "sweep"))
         if let fit = sweepLinearity(points) {
             let within = fit.sweeps > 1 ? "within each of \(fit.sweeps) sweeps; " : ""
             rows.append(MeasurementRow(signal: signal, name: "Linearity (R²)", value: String(format: "%.4f", fit.r2), uncertainty: "",
