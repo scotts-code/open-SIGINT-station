@@ -99,6 +99,20 @@ extension StationController {
         levelPlane == .antennaTerminals ? "dBm at antenna" : "dBm at RX input"
     }
 
+    /// A spectrum or marker level as text: dBm at the chosen plane when a
+    /// calibration applies at that frequency ("-87.3 dBm @ant"), else dBFS.
+    public func levelText(dBFS: Double, atHz frequency: Double) -> String {
+        guard let offset = calibratedLevelOffset(atHz: frequency) else { return String(format: "%.1f dBFS", dBFS) }
+        return String(format: "%.1f %@", dBFS + offset, levelPlane == .antennaTerminals ? "dBm @ant" : "dBm @RX")
+    }
+
+    /// A short tag for the spectrum's corner saying where readouts are
+    /// referred, or nil when levels are plain dBFS.
+    public var levelPlaneTag: String? {
+        guard let center = displayedSettings?.centerFrequencyHz, calibratedLevelOffset(atHz: center) != nil else { return nil }
+        return levelPlane == .antennaTerminals ? "Readouts at antenna" : "Readouts at RX input"
+    }
+
     /// Stopbands to shade across a span, nil-safe.
     public func stopbands(in span: ClosedRange<Double>) -> [ShadedStopband] {
         guard shadeStopbands, let path = chainAnalysis, span.upperBound > span.lowerBound else { return [] }
