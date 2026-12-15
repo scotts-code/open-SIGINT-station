@@ -256,3 +256,19 @@ public enum HistoryBarHandle {
         return (top, height)
     }
 }
+
+/// Retunes in quick succession (each step of a tuning drag, scroll or
+/// held arrow key) make one settings-change mark on the waterfall, not one
+/// per step.
+public enum RetuneRun {
+    /// A retune within this long of the run's latest step joins the run,
+    /// however long the run has lasted.
+    public static let joinSeconds = 1.5
+
+    /// Whether a retune at `line` joins the run whose latest step was at
+    /// `previousStep`.
+    public static func joins(line: Int, previousStep: Int, linesPerSecond: Double) -> Bool {
+        let window = max(Int((joinSeconds * max(linesPerSecond, 1)).rounded()), 1)
+        return line > previousStep && line - previousStep <= window
+    }
+}

@@ -166,6 +166,17 @@ struct LineSettings: Equatable {
     var channel: Int
     var receiver: ReceiverSettings?
 
+    /// Whether only the tuning changed (the centre frequency).
+    func differsOnlyInTuning(from new: LineSettings) -> Bool {
+        guard centerFrequency != new.centerFrequency else { return false }
+        var a = self, b = new
+        a.centerFrequency = nil
+        b.centerFrequency = nil
+        a.receiver?.centerFrequencyHz = 0
+        b.receiver?.centerFrequencyHz = 0
+        return a == b
+    }
+
     /// A short note on what changed, for the marker on the waterfall.
     func change(to new: LineSettings) -> String {
         var parts: [String] = []
@@ -231,8 +242,17 @@ extension StationController {
             // Levels step when these change: start a new segment, and let
             // the detector start over instead of marking the step an impulse.
             historySegment += 1
-            settingsChanges.append(number)
-            settingsChangeNotes[number] = previous.change(to: settings)
+            let retune = previous.differsOnlyInTuning(from: settings)
+            if retune, let step = lastRetuneLine, let last = settingsChanges.last,
+               RetuneRun.joins(line: number, previousStep: step, linesPerSecond: waterfall.rowsPerSecond) {
+                // One step of a tuning drag or scroll: one mark for the
+                // whole move, where it began, naming where it ended.
+                settingsChangeNotes[last] = previous.change(to: settings)
+            } else {
+                settingsChanges.append(number)
+                settingsChangeNotes[number] = previous.change(to: settings)
+            }
+            lastRetuneLine = retune ? number : nil
             spectrumEvents.apply(eventDetector.closeAll(time: time, line: number - 1, sampleIndex: row.sampleIndex))
             eventDetector.reset()
             traceTick = 0
