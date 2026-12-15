@@ -388,6 +388,10 @@ public final class StationController {
     public var selectedEventID: Int?
     /// The box drawn on the waterfall with ⇧-drag.
     public internal(set) var selection: WaterfallRegion?
+    /// The line the view was held at because a selection was being made
+    /// while live; clearing the selection goes back to live if the view is
+    /// still there.
+    @ObservationIgnored var selectionHold: Int?
     /// The intensity trace for the lines on screen, with its periodicity.
     public internal(set) var intensityTrace: IntensityTrace?
     public internal(set) var periodicity: PeriodicityEstimate?

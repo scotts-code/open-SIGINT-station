@@ -501,6 +501,7 @@ extension StationController {
 
     public func goLive() {
         historyAnchor = nil
+        selectionHold = nil
         traceTick = 0
     }
 
@@ -560,11 +561,28 @@ extension StationController {
         let newest = displayHistory.newestNumber ?? high
         guard let region = WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: f0, f1,
                                                    in: displayHistory, linesPerSecond: waterfall.rowsPerSecond) else { return }
+        holdViewForSelection()
         selection = region
         if setBand && f0 != f1 { analysisBand.mode = .manual(lower: min(f0, f1), upper: max(f0, f1)) }
     }
 
-    public func clearSelection() { selection = nil }
+    /// A live view stops scrolling, so a box being drawn or used stays on
+    /// screen; the Live button resumes. A view already scrolled back stays
+    /// where it is.
+    public func holdViewForSelection() {
+        guard isFollowingLive, let newest = displayHistory.newestNumber else { return }
+        historyAnchor = newest
+        selectionHold = newest
+        traceTick = 0
+    }
+
+    public func clearSelection() {
+        selection = nil
+        // Back to live if the view was held only for the selection and has
+        // not been moved since.
+        if let hold = selectionHold, historyAnchor == hold { goLive() }
+        selectionHold = nil
+    }
 
     /// How much of a region the raw IQ buffer holds.
     public func coverage(of region: WaterfallRegion) -> IQCoverage {

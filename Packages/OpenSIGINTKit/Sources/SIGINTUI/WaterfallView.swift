@@ -550,7 +550,12 @@ private struct WaterfallOverlay: View {
                         setBand(start, here)
                     }
                 case .box:
-                    if boxStart == nil { boxStart = WaterfallGeometry.waterfallPoint(value.startLocation, split: split) }
+                    if boxStart == nil {
+                        // Hold the view still while the box is drawn and
+                        // used, so it doesn't scroll away under the pointer.
+                        controller.holdViewForSelection()
+                        boxStart = WaterfallGeometry.waterfallPoint(value.startLocation, split: split)
+                    }
                     boxEnd = WaterfallGeometry.waterfallPoint(value.location, split: split)
                 case .pan:
                     if panStart == nil { panStart = controller.viewport }
