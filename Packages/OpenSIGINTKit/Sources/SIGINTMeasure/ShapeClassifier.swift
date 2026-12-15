@@ -95,8 +95,16 @@ public struct ShapeClassifier: Sendable {
                                     wide ? "short, wideband " : "", p.rawValue, 100 * f.occupancy))
         }
         if f.pulseCount >= 1 {
-            return (.burst, String(format: "%d on/off transmissions without a radar-like PRI, on %.0f%% of the time", f.pulseCount, 100 * f.occupancy))
+            let what = f.pulseCount == 1 ? "1 on/off transmission" : "\(f.pulseCount) on/off transmissions"
+            return (.burst, what + " without a radar-like PRI, on " + Self.percentText(f.occupancy) + " of the time")
         }
         return (.unknown, "no time structure measured")
+    }
+
+    /// "12%", or "under 1%" rather than a misleading "0%".
+    static func percentText(_ fraction: Double) -> String {
+        let percent = 100 * fraction
+        if percent > 0, percent < 1 { return "under 1%" }
+        return String(format: "%.0f%%", percent)
     }
 }

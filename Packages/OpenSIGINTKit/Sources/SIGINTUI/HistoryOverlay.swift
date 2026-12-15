@@ -366,7 +366,9 @@ struct HistoryOverlay: View {
         var lines = [FrequencyFormatting.string(hertz: frequency, decimals: decimals)]
         if point.y > split {
             let fraction = Double((point.y - split) / max(size.height - split, 1))
-            if let number = controller.lineNumber(atFraction: fraction), let line = controller.displayHistory.line(number: number) {
+            if let number = controller.lineNumber(atFraction: fraction), let stored = controller.displayHistory.line(number: number) {
+                let line = stored.placed(followingTuning: controller.waterfall.historyFollowsTuning,
+                                         currentCenter: controller.captureCenter)
                 lines.insert(HistoryFormat.clock(line.time), at: 0)
                 if let level = line.level(at: frequency) { lines.append(String(format: "%.1f dBFS", level)) }
             }

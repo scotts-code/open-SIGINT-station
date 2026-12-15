@@ -439,17 +439,25 @@ extension StationController {
         monitor.alertStore.append([alert])
         log("Alert, \(alert.ruleName): \(alert.message)")
         guard let rule, rule.notify else { return }
-        if monitor.notifier == nil { monitor.notifier = MonitorNotifier() }
+        makeNotifier()
         monitor.notifier?.post(title: alert.ruleName, body: alert.message, sound: rule.playSound, id: alert.id.uuidString)
+    }
+
+    private func makeNotifier() {
+        guard monitor.notifier == nil else { return }
+        let notifier = MonitorNotifier()
+        notifier.onPermission = { [weak self] permission in self?.notificationPermission = permission }
+        monitor.notifier = notifier
     }
 
     public func clearAlertList() { monitorAlerts.removeAll() }
 
     /// Sends a test notification so permission can be granted up front.
     public func sendTestNotification() {
-        if monitor.notifier == nil { monitor.notifier = MonitorNotifier() }
+        makeNotifier()
         guard monitor.notifier?.available == true else {
-            errorMessage = "Notifications need the app itself (not a test or command-line run)."
+            notificationPermission = .unavailable
+            errorMessage = NotificationPermission.unavailable.problem
             return
         }
         monitor.notifier?.post(title: "open-SIGINT-station", body: "Alerts will look like this.", sound: true,
