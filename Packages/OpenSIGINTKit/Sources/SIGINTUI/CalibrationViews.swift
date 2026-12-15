@@ -28,6 +28,10 @@ public struct CalibrationMenuItems: View {
         Button("Level Calibration…") { open("levels") }
         Divider()
         Toggle("Show Filter Stopbands", isOn: $controller.shadeStopbands)
+        Picker("Measured Levels", selection: $controller.levelPlane) {
+            Text("At the Antenna").tag(ReferencePlane.antennaTerminals)
+            Text("At the Receiver Input").tag(ReferencePlane.receiverInput)
+        }
     }
 
     private func open(_ tab: String) {
@@ -170,6 +174,7 @@ struct ChainEditorView: View {
                 ChainStagesSection(controller: controller, chain: chain, probeHz: probeMHz * 1e6)
             }
             ReceiverFiltersSection(controller: controller)
+            LevelPlaneSection(controller: controller)
             ChainSummarySection(controller: controller, probeMHz: $probeMHz)
             ChainResponseSection(controller: controller, probeMHz: $probeMHz)
         }
@@ -450,6 +455,65 @@ struct ReceiverFilterToggles: View {
                 }
             }
         }
+    }
+}
+
+/// The antenna / receiver input choice for windows that show measured
+/// levels, with the input's chain and a button to the Signal Chain tab
+/// (for when no chain was set up yet, or it needs changing).
+struct LevelPlaneControl: View {
+    @Bindable var controller: StationController
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Levels")
+                .font(.caption)
+            Picker("Levels", selection: $controller.levelPlane) {
+                Text("At the antenna").tag(ReferencePlane.antennaTerminals)
+                Text("At the receiver input").tag(ReferencePlane.receiverInput)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .fixedSize()
+            Text(controller.activeChain.map { "Chain: \($0.name)" } ?? "No signal chain for this input")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button("Edit Signal Chain…") {
+                controller.calibrationTab = "chain"
+                openWindow(id: CalibrationScene.windowID, value: CalibrationScene.windowValue)
+            }
+            .controlSize(.small)
+        }
+        .help("At the antenna takes the signal chain's gain or loss out at each frequency. Needs an amplitude calibration for dBm; otherwise levels are dBFS.")
+    }
+}
+
+/// Where measured levels are referred: the antenna (chain taken out) or
+/// the receiver input.
+struct LevelPlaneSection: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        Section("Measured levels") {
+            Picker("Show levels", selection: $controller.levelPlane) {
+                Text("At the antenna").tag(ReferencePlane.antennaTerminals)
+                Text("At the receiver input").tag(ReferencePlane.receiverInput)
+            }
+            .pickerStyle(.segmented)
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var note: String {
+        let plane = controller.levelPlane == .antennaTerminals
+            ? "At the antenna takes the chain's gain or loss out at each frequency, so levels are what arrived at the antenna terminals."
+            : "At the receiver input shows levels as the receiver saw them, with the chain left in."
+        let calibrated = controller.calibratedLevelOffset(atHz: controller.displayedSettings?.centerFrequencyHz ?? 10e6) != nil
+        let needs = calibrated ? "" : " Levels are in dBFS until there is an amplitude calibration (Level Calibration…) at fixed gain."
+        return plane + " Used by the background survey, scans and saved surveys; the readouts are labelled with the plane." + needs
     }
 }
 

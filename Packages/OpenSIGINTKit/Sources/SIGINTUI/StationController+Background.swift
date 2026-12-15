@@ -113,9 +113,8 @@ extension StationController {
     /// is referred to the antenna terminals (through the signal chain);
     /// otherwise the receiver profile's older amplitude calibration is used.
     public var levelCalibrationOffset: Double? {
-        guard let receiver, let center = displayHistory.newest?.centerFrequency else { return nil }
-        if let offset = antennaLevelOffset(atHz: center) { return offset }
-        return BackgroundSurvey.calibrationOffset(receiver: receiver.profile, settings: displayedSettings, at: center)
+        guard receiver != nil, let center = displayHistory.newest?.centerFrequency else { return nil }
+        return calibratedLevelOffset(atHz: center)
     }
 
     /// A survey from statistics (and amplitude statistics of a band, if
@@ -130,7 +129,7 @@ extension StationController {
             case .fixed(let dB): gain = String(format: "fixed %.0f dB", dB)
             }
         }
-        return BackgroundSurvey(name: name, statistics: statistics, unit: offset == nil ? "dBFS" : "dBm",
+        return BackgroundSurvey(name: name, statistics: statistics, unit: offset == nil ? "dBFS" : calibratedLevelUnit,
                                 unitOffsetDB: offset ?? 0, receiverModel: receiver?.profile.model ?? receiver?.profile.name,
                                 antennaName: activeAntenna?.name, gain: gain, amplitude: amplitude)
     }

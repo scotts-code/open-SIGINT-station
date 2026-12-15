@@ -313,6 +313,13 @@ final class LevelCalibrationTests: XCTestCase {
         let model = AccuracyModel(receiver: .rspduo, settings: settings, chain: chain, levelCalibration: cal)
         // -30 dBFS is -40 dBm at the receiver, -30 dBm at the antenna (10 dB pad).
         XCTAssertEqual(model.antennaDBm(fromDBFS: -30, atHz: 10e6) ?? 0, -30, accuracy: 1e-9)
+        XCTAssertEqual(model.dBm(fromDBFS: -30, atHz: 10e6, at: .receiverInput) ?? 0, -40, accuracy: 1e-9)
+        // A calibration made through the chain, at the antenna, gives the receiver input by putting the pad back.
+        var throughChain = cal
+        throughChain.referencePlane = .antennaTerminals
+        let atAntenna = AccuracyModel(receiver: .rspduo, settings: settings, chain: chain, levelCalibration: throughChain)
+        XCTAssertEqual(atAntenna.dBm(fromDBFS: -30, atHz: 10e6, at: .antennaTerminals) ?? 0, -40, accuracy: 1e-9)
+        XCTAssertEqual(atAntenna.dBm(fromDBFS: -30, atHz: 10e6, at: .receiverInput) ?? 0, -50, accuracy: 1e-9)
         guard case .measurable(let u) = model.antennaLevel(snrDB: 30, samples: 10_000) else { return XCTFail() }
         XCTAssertEqual(u.contributions.count, 3)
         XCTAssertGreaterThan(u.standard, 0.7)

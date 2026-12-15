@@ -79,6 +79,26 @@ extension StationController {
         calibratedAccuracy?.antennaDBm(fromDBFS: 0, atHz: frequency)
     }
 
+    /// dBFS to dBm at the plane chosen in `levelPlane`, at a frequency: from
+    /// a Calibration-menu level calibration through the chain, or else the
+    /// receiver profile's older amplitude calibration (made at the receiver
+    /// input) with the chain's correction added for the antenna plane. nil
+    /// without either, or with the gain not fixed.
+    public func calibratedLevelOffset(atHz frequency: Double) -> Double? {
+        if let offset = calibratedAccuracy?.dBm(fromDBFS: 0, atHz: frequency, at: levelPlane) { return offset }
+        guard let profile = receiver?.profile,
+              let legacy = BackgroundSurvey.calibrationOffset(receiver: profile, settings: displayedSettings, at: frequency)
+        else { return nil }
+        guard levelPlane == .antennaTerminals else { return legacy }
+        return legacy + (chainAnalysis?.levelCorrectionDB(atHz: frequency) ?? 0)
+    }
+
+    /// The unit of calibrated levels, naming the plane: "dBm at antenna"
+    /// or "dBm at RX input".
+    public var calibratedLevelUnit: String {
+        levelPlane == .antennaTerminals ? "dBm at antenna" : "dBm at RX input"
+    }
+
     /// Stopbands to shade across a span, nil-safe.
     public func stopbands(in span: ClosedRange<Double>) -> [ShadedStopband] {
         guard shadeStopbands, let path = chainAnalysis, span.upperBound > span.lowerBound else { return [] }

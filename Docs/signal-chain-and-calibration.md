@@ -77,6 +77,23 @@ correction, the dashed stopband outlines on the spectrum and the recording
 metadata (`oss:signal_chain`) all include the filter. The tooltip lists the
 datasheet rejection.
 
+### Measured levels: at the antenna or at the receiver input
+
+Calibration > Measured Levels, the Measured levels section of the Signal
+Chain tab, and a control above the background survey and scan results
+choose where calibrated levels are referred:
+
+- **At the antenna**: the chain's gain or loss is taken out at each
+  frequency, so a level is what arrived at the antenna terminals.
+- **At the receiver input**: levels as the receiver saw them.
+
+A level calibration made at the other plane is moved through the chain.
+The receiver profile's older amplitude calibration counts as made at the
+receiver input. Without a calibration at fixed gain, levels stay in dBFS.
+Units name the plane ("dBm at antenna", "dBm at RX input"), so surveys
+saved at different planes are flagged as different units when compared.
+The choice is also an element of a saved analysis.
+
 ## Frequency reference
 
 Each receiver profile has a **frequency reference** (`FrequencyReference`):
