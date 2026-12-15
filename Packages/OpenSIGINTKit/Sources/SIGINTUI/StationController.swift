@@ -32,8 +32,34 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var autoScale = true
     public var scale = DisplayScale.default
     public var showPeakHold = false
+    /// After a retune, older waterfall lines move sideways to stay under
+    /// their own frequencies (on, the default). Off is the classic
+    /// screen-fixed waterfall of hardware radios: older lines stay where
+    /// they were drawn, so the frequency scale only fits lines since the
+    /// last retune.
+    public var historyFollowsTuning = true
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
+    }
+
+    // Every field is optional in the file, so settings saved by an older
+    // or newer build still load.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = WaterfallSettings()
+        fftSize = (try? c.decodeIfPresent(Int.self, forKey: .fftSize)) ?? d.fftSize
+        window = (try? c.decodeIfPresent(SpectrumWindow.self, forKey: .window)) ?? d.window
+        averaging = (try? c.decodeIfPresent(Float.self, forKey: .averaging)) ?? d.averaging
+        rowsPerSecond = (try? c.decodeIfPresent(Double.self, forKey: .rowsPerSecond)) ?? d.rowsPerSecond
+        colorMap = (try? c.decodeIfPresent(ColorMap.self, forKey: .colorMap)) ?? d.colorMap
+        autoScale = (try? c.decodeIfPresent(Bool.self, forKey: .autoScale)) ?? d.autoScale
+        scale = (try? c.decodeIfPresent(DisplayScale.self, forKey: .scale)) ?? d.scale
+        showPeakHold = (try? c.decodeIfPresent(Bool.self, forKey: .showPeakHold)) ?? d.showPeakHold
+        historyFollowsTuning = (try? c.decodeIfPresent(Bool.self, forKey: .historyFollowsTuning)) ?? d.historyFollowsTuning
+    }
 }
 
 /// Where demodulated audio goes.
@@ -89,6 +115,8 @@ public final class StationController {
     /// included (N-12).
     public var privacyPolicy: PrivacyPolicy = .usDefault
     public internal(set) var errorMessage: String?
+    /// What macOS allowed at the last notification post (Monitoring window).
+    public internal(set) var notificationPermission: NotificationPermission = .notAsked
 
     /// Settings being edited; `applyReceiverSettings()` sends them to the
     /// receiver. One entry per channel.
@@ -116,6 +144,8 @@ public final class StationController {
             var old = oldValue, new = waterfall
             old.scale = .default
             new.scale = .default
+            // Every stored line is placed again.
+            if new.historyFollowsTuning != old.historyFollowsTuning { displayGeneration += 1 }
             if old != new || (!waterfall.autoScale && waterfall.scale != oldValue.scale) {
                 if !restoring { noteChange("Display: \(Self.describe(waterfall))") }
                 scheduleSave()
@@ -377,6 +407,10 @@ public final class StationController {
     public var selectedEventID: Int?
     /// The box drawn on the waterfall with ⇧-drag.
     public internal(set) var selection: WaterfallRegion?
+    /// The line the view was held at because a selection was being made
+    /// while live; clearing the selection goes back to live if the view is
+    /// still there.
+    @ObservationIgnored var selectionHold: Int?
     /// The intensity trace for the lines on screen, with its periodicity.
     public internal(set) var intensityTrace: IntensityTrace?
     public internal(set) var periodicity: PeriodicityEstimate?
@@ -409,6 +443,10 @@ public final class StationController {
     @ObservationIgnored var carrierRefreshTick = 0
     public internal(set) var carrierSaveCount = 0
     @ObservationIgnored var lastLineSettings: LineSettings?
+    /// Line of the latest step when the newest settings change is a run of
+    /// retunes alone (nil otherwise), so the next retune soon after (a
+    /// tuning drag or scroll) can join the run.
+    @ObservationIgnored var lastRetuneLine: Int?
     /// The trace value of every line, kept as lines arrive so the strip
     /// beside the waterfall moves with it line by line.
     @ObservationIgnored public internal(set) var traceRing = TraceRing()

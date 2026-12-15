@@ -105,7 +105,8 @@ let package = Package(
         .target(name: "SIGINTSynthesis", dependencies: ["SIGINTCore", "SIGINTLoRa"], swiftSettings: strictConcurrency),
         // Receiver capability and antenna profiles, their storage, and the
         // accuracy model that turns them into measurement uncertainties.
-        .target(name: "SIGINTProfiles", dependencies: ["SIGINTCore"], swiftSettings: strictConcurrency),
+        .target(name: "SIGINTProfiles", dependencies: ["SIGINTCore"],
+                resources: [.process("Resources")], swiftSettings: strictConcurrency),
         // LoRa physical layer: chirp detection, spreading factor and bandwidth
         // measurement, synchronization and frame decoding.
         .target(name: "SIGINTLoRa", dependencies: ["SIGINTCore", "CDSPCore", "SIGINTProfiles"], swiftSettings: strictConcurrency),

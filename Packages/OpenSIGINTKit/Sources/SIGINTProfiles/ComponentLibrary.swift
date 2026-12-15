@@ -64,6 +64,101 @@ public enum ComponentLibrary {
     }
 }
 
+/// The read-only library of real parts that ships with the app
+/// (`Resources/component-library.json`): common coax, preamps (LNAs),
+/// filters, bias-Ts, splitters and attenuators, with figures read from the
+/// makers' published datasheets. Each entry names its source and revision;
+/// entries whose source is not a datasheet, or that hold a placeholder,
+/// have `source.verified == false`.
+///
+/// Built-in parts are never written to the user's profile folder: the
+/// app copies one into the user's library (`*.component.json`) to edit it.
+/// Add parts by editing the JSON file; `validate()` is run by the tests.
+public struct BuiltInComponentLibrary: Codable, Sendable, Equatable {
+    public static let format = "oss-component-library"
+    public static let resourceName = "component-library"
+
+    public var format: String
+    public var version: Int
+    public var name: String
+    public var summary: String
+    public var components: [ChainComponent]
+
+    public enum LoadError: Error, CustomStringConvertible {
+        case missingResource(String)
+        case wrongFormat(String)
+        case invalid([String])
+
+        public var description: String {
+            switch self {
+            case .missingResource(let name): return "The built-in component library \(name) is missing from the app."
+            case .wrongFormat(let format): return "Not a component library (format \(format))."
+            case .invalid(let problems): return "The built-in component library has problems: " + problems.joined(separator: "; ")
+            }
+        }
+    }
+
+    public static func load(from data: Data) throws -> BuiltInComponentLibrary {
+        let library = try JSONDecoder.profiles.decode(BuiltInComponentLibrary.self, from: data)
+        guard library.format == format else { throw LoadError.wrongFormat(library.format) }
+        let problems = library.validate()
+        guard problems.isEmpty else { throw LoadError.invalid(problems) }
+        return library
+    }
+
+    /// The library bundled with the app.
+    public static func bundled() throws -> BuiltInComponentLibrary {
+        guard let url = Bundle.module.url(forResource: resourceName, withExtension: "json") else {
+            throw LoadError.missingResource(resourceName + ".json")
+        }
+        return try load(from: Data(contentsOf: url))
+    }
+
+    /// The bundled parts, or none if the file cannot be read.
+    public static let parts: [ChainComponent] = (try? bundled().components) ?? []
+
+    /// True for an id that belongs to a built-in part.
+    public static func isBuiltInID(_ id: String) -> Bool { id.hasPrefix("lib-") }
+
+    /// Problems that make an entry unusable or untraceable.
+    public func validate() -> [String] {
+        var problems: [String] = []
+        var seen = Set<String>()
+        for part in components {
+            let id = part.id
+            if !Self.isBuiltInID(id) { problems.append("\(id): built-in ids start with lib-") }
+            if !seen.insert(id).inserted { problems.append("duplicate id \(id)") }
+            if part.name.isEmpty { problems.append("\(id): no name") }
+            if part.manufacturer?.isEmpty ?? true { problems.append("\(id): no manufacturer") }
+            if part.serialNumber != nil { problems.append("\(id): a built-in part has no serial number") }
+            guard let source = part.source else {
+                problems.append("\(id): no source")
+                continue
+            }
+            if !source.url.hasPrefix("https://") { problems.append("\(id): source is not an https link") }
+            if source.title.isEmpty { problems.append("\(id): source has no title") }
+            if source.kind == .datasheet && source.revision == nil { problems.append("\(id): datasheet without a revision") }
+            if part.kind == .cable {
+                guard let cable = part.cable, cable.lossDBPer100m.count >= 2 else {
+                    problems.append("\(id): a cable needs a loss table")
+                    continue
+                }
+                let frequencies = cable.lossDBPer100m.map(\.frequencyHz)
+                if frequencies != frequencies.sorted() { problems.append("\(id): loss table out of order") }
+                if cable.lossDBPer100m.contains(where: { $0.value <= 0 }) { problems.append("\(id): loss must be positive") }
+            } else if part.kind == .preamp {
+                if part.datasheet.passbandGainDB <= 0 { problems.append("\(id): a preamp needs a gain") }
+            } else if part.datasheet.passbandGainDB > 0 {
+                problems.append("\(id): a passive part cannot have gain")
+            }
+            for stop in part.datasheet.stopbands where stop.rejectionDB <= 0 || stop.range.widthHz <= 0 {
+                problems.append("\(id): empty stopband")
+            }
+        }
+        return problems
+    }
+}
+
 /// Which chain is in front of each receiver input.
 public struct ChainAssignments: Codable, Sendable, Equatable {
     /// Chain id by "receiver id/input name".

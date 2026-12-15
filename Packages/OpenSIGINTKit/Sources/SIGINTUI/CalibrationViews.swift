@@ -548,43 +548,230 @@ struct ChainSummarySection: View {
 
 struct ComponentLibraryView: View {
     @Bindable var controller: StationController
+    /// "mine:<id>" for the user's components, "builtin:<id>" for the
+    /// read-only built-in library.
     @State private var selection: String?
+    @State private var filter = ""
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading) {
+                TextField("Filter", text: $filter, prompt: Text("Filter by name or maker"))
+                    .textFieldStyle(.roundedBorder)
                 List(selection: $selection) {
-                    ForEach(controller.components) { component in
-                        Text(component.name).tag(component.id as String?)
+                    Section("My Components") {
+                        if controller.components.isEmpty {
+                            Text("None yet. Copy a part from the built-in library below, or add a template.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(matching(controller.components)) { component in
+                            Text(component.name).tag(Self.mineTag(component.id) as String?)
+                        }
+                    }
+                    ForEach(builtInGroups, id: \.kind) { group in
+                        Section("Built-in: " + group.kind.pluralLabel) {
+                            ForEach(group.parts) { part in
+                                BuiltInComponentRow(part: part).tag(Self.builtInTag(part.id) as String?)
+                            }
+                        }
                     }
                 }
-                .frame(minWidth: 200)
+                .frame(minWidth: 220)
                 HStack {
                     Menu("Add") {
                         ForEach(ComponentLibrary.starters) { template in
-                            Button(template.name) { selection = controller.addComponent(from: template).id }
+                            Button(template.name) { select(controller.addComponent(from: template)) }
                         }
                         Divider()
                         Button("Blank Component") {
                             let blank = ChainComponent(id: "component", name: "New component", kind: .other)
-                            selection = controller.addComponent(from: blank).id
+                            select(controller.addComponent(from: blank))
                         }
                     }
                     Button("Delete") {
-                        if let id = selection { controller.deleteComponent(id: id) }
+                        if let id = selectedMineID { controller.deleteComponent(id: id) }
                         selection = nil
                     }
-                    .disabled(selection == nil)
+                    .disabled(selectedMineID == nil)
                 }
             }
-            .frame(width: 230)
-            if let id = selection, let component = controller.components.first(where: { $0.id == id }) {
+            .frame(width: 280)
+            if let id = selectedMineID, let component = controller.components.first(where: { $0.id == id }) {
                 ComponentEditor(controller: controller, original: component)
                     .id(component.id)
+            } else if let id = selectedBuiltInID, let part = BuiltInComponentLibrary.parts.first(where: { $0.id == id }) {
+                BuiltInComponentDetail(part: part) { select(controller.addComponent(from: part)) }
+                    .id(part.id)
             } else {
-                Text("Choose a component, or add one from a template. Templates carry typical figures: enter your own part's datasheet values, or import a Touchstone .s2p or CSV sweep.")
+                Text("Choose a component. Parts in the built-in library carry figures from the makers' datasheets and can't be edited: copy one to My Components to change it, for example to set a cable's length. Better still, import a Touchstone .s2p or CSV sweep of the part you own.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private static func mineTag(_ id: String) -> String { "mine:" + id }
+    private static func builtInTag(_ id: String) -> String { "builtin:" + id }
+
+    private var selectedMineID: String? {
+        guard let selection, selection.hasPrefix("mine:") else { return nil }
+        return String(selection.dropFirst("mine:".count))
+    }
+
+    private var selectedBuiltInID: String? {
+        guard let selection, selection.hasPrefix("builtin:") else { return nil }
+        return String(selection.dropFirst("builtin:".count))
+    }
+
+    private func select(_ component: ChainComponent) {
+        selection = Self.mineTag(component.id)
+    }
+
+    private func matching(_ parts: [ChainComponent]) -> [ChainComponent] {
+        let query = filter.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return parts }
+        return parts.filter { part in
+            [part.name, part.manufacturer ?? "", part.model ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
+
+    private struct Group {
+        let kind: ChainComponent.Kind
+        let parts: [ChainComponent]
+    }
+
+    private var builtInGroups: [Group] {
+        let parts = matching(BuiltInComponentLibrary.parts)
+        return ChainComponent.Kind.allCases.compactMap { kind in
+            let ofKind = parts.filter { $0.kind == kind }
+            return ofKind.isEmpty ? nil : Group(kind: kind, parts: ofKind)
+        }
+    }
+}
+
+extension ChainComponent.Kind {
+    /// The kind as a heading over a list of parts.
+    var pluralLabel: String {
+        switch self {
+        case .filter: return "Filters"
+        case .preamp: return "Preamps (LNAs)"
+        case .attenuator: return "Attenuators"
+        case .cable: return "Cables"
+        case .splitter: return "Splitters"
+        case .biasTee: return "Bias-Ts"
+        case .balun: return "Baluns and transformers"
+        case .limiter: return "Limiters"
+        case .switchBox: return "Antenna switches"
+        case .other: return "Other"
+        }
+    }
+}
+
+/// A built-in part in the list, flagged when its figures need checking.
+struct BuiltInComponentRow: View {
+    let part: ChainComponent
+
+    var body: some View {
+        HStack {
+            Text(part.name)
+            Spacer()
+            if part.source?.verified == false {
+                Image(systemName: "questionmark.circle")
+                    .foregroundStyle(.secondary)
+                    .help("Not from a datasheet, or a figure is a placeholder: check before relying on it.")
+            }
+        }
+    }
+}
+
+/// A read-only view of a built-in part, with its source and a button that
+/// copies it into the user's components.
+struct BuiltInComponentDetail: View {
+    let part: ChainComponent
+    let copy: () -> Void
+
+    var body: some View {
+        Form {
+            Section("Part") {
+                LabeledContent("Name", value: part.name)
+                LabeledContent("Kind", value: part.kind.label)
+                if let maker = part.manufacturer { LabeledContent("Manufacturer", value: maker) }
+                if let model = part.model { LabeledContent("Model", value: model) }
+            }
+            if let cable = part.cable {
+                Section("Loss per 100 m") {
+                    ForEach(cable.lossDBPer100m, id: \.frequencyHz) { point in
+                        LabeledContent(Self.frequency(point.frequencyHz), value: String(format: "%.2f dB", point.value))
+                    }
+                }
+            } else {
+                Section("Datasheet figures") {
+                    let sheet = part.datasheet
+                    LabeledContent(part.kind == .preamp ? "Gain" : "Passband gain", value: CalibrationFormat.db(sheet.passbandGainDB))
+                    if let table = sheet.gainTableDB {
+                        ForEach(table, id: \.frequencyHz) { point in
+                            LabeledContent("  at " + Self.frequency(point.frequencyHz), value: CalibrationFormat.db(point.value))
+                        }
+                    }
+                    if let nf = sheet.noiseFigureDB { LabeledContent("Noise figure", value: String(format: "%.2f dB", nf)) }
+                    LabeledContent("Passbands", value: sheet.passbands.isEmpty ? "Every frequency" : sheet.passbands.map(Self.range).joined(separator: ", "))
+                    ForEach(sheet.stopbands, id: \.self) { stop in
+                        LabeledContent(stop.label ?? "Stopband", value: Self.range(stop.range) + String(format: ", %.0f dB down", stop.rejectionDB))
+                    }
+                    if let oob = sheet.outOfBandRejectionDB { LabeledContent("Out of band", value: String(format: "%.0f dB down", oob)) }
+                    if let max = sheet.maxInputDBm { LabeledContent("Max input", value: String(format: "%+.0f dBm", max)) }
+                    if let oip3 = sheet.oip3DBm { LabeledContent("Output IP3", value: String(format: "%+.1f dBm", oip3)) }
+                    if let tolerance = sheet.uncertaintyDB { LabeledContent("Tolerance", value: String(format: "±%.1f dB", tolerance)) }
+                }
+            }
+            if let source = part.source {
+                ComponentSourceSection(source: source)
+            }
+            if let notes = part.notes {
+                Section("Notes") {
+                    Text(notes)
+                }
+            }
+            HStack {
+                Text("Built-in parts can't be edited.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy to My Components", action: copy)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    static func frequency(_ hz: Double) -> String {
+        if hz >= 1e9 { return String(format: "%g GHz", hz / 1e9) }
+        if hz >= 1e6 || hz == 0 { return String(format: "%g MHz", hz / 1e6) }
+        return String(format: "%g kHz", hz / 1e3)
+    }
+
+    static func range(_ range: FrequencyRange) -> String {
+        frequency(range.lowerHz) + " to " + frequency(range.upperHz)
+    }
+}
+
+/// Where a part's figures came from, with a link to the document.
+struct ComponentSourceSection: View {
+    let source: ComponentSource
+
+    var body: some View {
+        Section("Source") {
+            LabeledContent(source.kind.label, value: source.title)
+            if let revision = source.revision { LabeledContent("Revision", value: revision) }
+            if let retrieved = source.retrieved { LabeledContent("Read on", value: retrieved) }
+            LabeledContent("Status", value: source.verified ? "Read from the datasheet" : "Check these figures")
+            if let note = source.note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let url = URL(string: source.url) {
+                Link("Open the source document", destination: url)
             }
         }
     }
@@ -626,6 +813,9 @@ struct ComponentEditor: View {
                 Section("Cable") {
                     NumberField(title: "Length", value: cableLength, unit: "m")
                 }
+            }
+            if let source = draft.source {
+                ComponentSourceSection(source: source)
             }
             Section("Measured response") {
                 if let measured = draft.measured {

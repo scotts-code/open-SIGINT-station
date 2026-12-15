@@ -16,6 +16,12 @@ public final class StationAppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        // Before any notification is posted, so ones sent while the app is
+        // in front still show (macOS hides them otherwise).
+        ForegroundNotificationPresenter.install()
+    }
+
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let controller, controller.askToSaveAnalysisOnQuit, controller.hasAnalysisWorthSaving else { return .terminateNow }
         if panel != nil { return .terminateLater }

@@ -52,7 +52,11 @@ second alert within it), and can be limited to scheduled sessions.
 
 Examples in the **Add Rule** menu: "New PSK on 40 m" (PSK, 7.0 to 7.3 MHz,
 new), "Beacon missed", and "Noise floor up 6 dB". **Send Test Notification**
-lets macOS ask for permission before the first real alert.
+lets macOS ask for permission before the first real alert. Notifications
+show as banners with their sound even while the app is in front. If macOS
+has them turned off for the app, or their alert style is None, a line under
+the button says so, with **Open Notification Settings**. Each rule and
+session has an On/Off switch at its left; a card that is off is dimmed.
 
 ## Summary reports
 
