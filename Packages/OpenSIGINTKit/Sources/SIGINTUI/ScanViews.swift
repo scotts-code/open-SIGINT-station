@@ -345,6 +345,8 @@ private struct ScanSpectrumView: View {
                     Spacer()
                     Button("Refresh") { controller.refreshScanDisplay() }
                 }
+                LevelPlaneControl(controller: controller)
+                    .onChange(of: controller.levelPlane) { controller.refreshScanDisplay() }
                 ScanSpectrumPlot(display: display, current: currentRange)
                     .frame(minHeight: 220)
                 Text("Passes, newest at the top").font(.caption).foregroundStyle(.secondary)

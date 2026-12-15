@@ -16,6 +16,7 @@ public enum AnalysisElement: String, CaseIterable, Codable, Identifiable, Sendab
     case inspectors
     case scanPlan
     case recording
+    case levelPlane
     case notes
 
     public var id: String { rawValue }
@@ -31,6 +32,7 @@ public enum AnalysisElement: String, CaseIterable, Codable, Identifiable, Sendab
         case .inspectors: return "Inspectors"
         case .scanPlan: return "Scan plan"
         case .recording: return "Recording"
+        case .levelPlane: return "Measured levels"
         case .notes: return "Notes"
         }
     }
@@ -47,6 +49,7 @@ public enum AnalysisElement: String, CaseIterable, Codable, Identifiable, Sendab
         case .inspectors: return "waveform.badge.magnifyingglass"
         case .scanPlan: return "list.bullet.rectangle"
         case .recording: return "doc.richtext"
+        case .levelPlane: return "antenna.radiowaves.left.and.right"
         case .notes: return "note.text"
         }
     }
@@ -209,6 +212,9 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
     public var inspectors: [Inspector]?
     public var scanPlan: ScanPlan?
     public var recording: Recording?
+    /// Where levels were referred: a `ReferencePlane` raw value,
+    /// "antennaTerminals" or "receiverInput".
+    public var levelPlane: String?
 
     public init(name: String, created: Date = Date(), modified: Date? = nil) {
         self.name = name
@@ -228,6 +234,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
         if inspectors != nil { set.insert(.inspectors) }
         if scanPlan != nil { set.insert(.scanPlan) }
         if recording != nil { set.insert(.recording) }
+        if levelPlane != nil { set.insert(.levelPlane) }
         if let notes, !notes.isEmpty { set.insert(.notes) }
         return set
     }
@@ -244,6 +251,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
         if !elements.contains(.inspectors) { copy.inspectors = nil }
         if !elements.contains(.scanPlan) { copy.scanPlan = nil }
         if !elements.contains(.recording) { copy.recording = nil }
+        if !elements.contains(.levelPlane) { copy.levelPlane = nil }
         if !elements.contains(.notes) { copy.notes = nil }
         return copy
     }
@@ -253,7 +261,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case format, version, name, created, modified, appVersion, automatic, notes, markers, analysisBand,
-             backgroundZones, view, tuning, listen, inspectors, scanPlan, recording
+             backgroundZones, view, tuning, listen, inspectors, scanPlan, recording, levelPlane
     }
 
     /// Each part is read on its own, so a part another version wrote
@@ -280,6 +288,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
         inspectors = try? c.decodeIfPresent([Inspector].self, forKey: .inspectors)
         scanPlan = try? c.decodeIfPresent(ScanPlan.self, forKey: .scanPlan)
         recording = try? c.decodeIfPresent(Recording.self, forKey: .recording)
+        levelPlane = try? c.decodeIfPresent(String.self, forKey: .levelPlane)
     }
 
     public static func encoder() -> JSONEncoder {

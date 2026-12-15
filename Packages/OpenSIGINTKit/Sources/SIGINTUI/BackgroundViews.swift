@@ -19,6 +19,7 @@ struct BackgroundPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             controls
+            LevelPlaneControl(controller: station)
             if let stats = inspector.background {
                 percentileSection(stats)
                 floorSection(stats)
@@ -74,7 +75,7 @@ struct BackgroundPanel: View {
 
     private var unitText: String {
         if let offset = station.levelCalibrationOffset {
-            return String(format: "dBm (calibrated, %+.1f dB from dBFS)", offset)
+            return String(format: "%@ (calibrated, %+.1f dB from dBFS)", station.calibratedLevelUnit, offset)
         }
         return "dBFS (no amplitude calibration, or gain not fixed)"
     }
@@ -93,7 +94,7 @@ struct BackgroundPanel: View {
                 .frame(height: 200)
             Text(String(format: "Noise floor %.1f %@. Occupied: %.1f %% of the span on average.",
                         stats.noiseFloorDB + Float(station.levelCalibrationOffset ?? 0),
-                        station.levelCalibrationOffset == nil ? "dBFS" : "dBm",
+                        station.levelCalibrationOffset == nil ? "dBFS" : station.calibratedLevelUnit,
                         100 * Self.mean(stats.occupancy)))
                 .font(.caption)
                 .monospacedDigit()

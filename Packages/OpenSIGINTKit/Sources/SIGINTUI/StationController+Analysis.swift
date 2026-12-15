@@ -7,6 +7,7 @@ import Observation
 import SIGINTAudio
 import SIGINTCore
 import SIGINTMeasure
+import SIGINTProfiles
 
 /// Saved analyses: capture the working state into an `AnalysisSession`,
 /// save it by name, and put it back. Global preferences stay in the session
@@ -14,7 +15,7 @@ import SIGINTMeasure
 extension StationController {
     /// True when there is analysis state that would be lost at quit.
     public var hasAnalysisWorthSaving: Bool {
-        !availableAnalysisElements.subtracting([.scanPlan, .listen, .tuning]).isEmpty
+        !availableAnalysisElements.subtracting([.scanPlan, .listen, .tuning, .levelPlane]).isEmpty
     }
 
     /// The elements that have something in them now, for the save panel's tiles.
@@ -29,6 +30,7 @@ extension StationController {
         if !inspectors.isEmpty { set.insert(.inspectors) }
         if !scans.plan.ranges.isEmpty { set.insert(.scanPlan) }
         if fileSource != nil { set.insert(.recording) }
+        if receiver != nil || fileSource != nil { set.insert(.levelPlane) }
         return set
     }
 
@@ -60,6 +62,8 @@ extension StationController {
             return count == 1 ? "1 range" : "\(count) ranges"
         case .recording:
             return fileSource.map { $0.recording.metadataURL.lastPathComponent } ?? "None open"
+        case .levelPlane:
+            return levelPlane == .antennaTerminals ? "At the antenna" : "At the receiver input"
         case .notes:
             return "Typed below"
         }
@@ -96,6 +100,7 @@ extension StationController {
                                       fftSize: $0.fftSize, tab: $0.tab.rawValue, wasRegion: $0.source == .region)
         }
         session.scanPlan = scans.plan
+        session.levelPlane = levelPlane.rawValue
         if let fileSource { session.recording = AnalysisSession.Recording(url: fileSource.recording.metadataURL) }
         return session.keeping(elements)
     }
@@ -215,6 +220,9 @@ extension StationController {
         }
         if wanted.contains(.scanPlan), let plan = session.scanPlan {
             scans.plan = plan
+        }
+        if wanted.contains(.levelPlane), let plane = session.levelPlane.flatMap(ReferencePlane.init(rawValue:)) {
+            levelPlane = plane
         }
         if wanted.contains(.inspectors), let saved = session.inspectors {
             for entry in saved {

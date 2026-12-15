@@ -290,9 +290,17 @@ public struct AccuracyModel: Sendable {
     /// dBm at the antenna terminals for a reading in dBFS, nil without a
     /// level calibration that covers the frequency.
     public func antennaDBm(fromDBFS reading: Double, atHz frequency: Double) -> Double? {
+        dBm(fromDBFS: reading, atHz: frequency, at: .antennaTerminals)
+    }
+
+    /// dBm at either plane for a reading in dBFS: the calibration's own
+    /// plane as it is, the other one through the signal chain's gain at
+    /// that frequency. nil without a level calibration that covers it.
+    public func dBm(fromDBFS reading: Double, atHz frequency: Double, at plane: ReferencePlane) -> Double? {
         guard let levelCalibration, let atPlane = levelCalibration.dBm(fromDBFS: reading, atHz: frequency) else { return nil }
-        guard levelCalibration.referencePlane == .receiverInput else { return atPlane }
-        return atPlane + chainAnalysis.levelCorrectionDB(atHz: frequency)
+        guard levelCalibration.referencePlane != plane else { return atPlane }
+        let correction = chainAnalysis.levelCorrectionDB(atHz: frequency)
+        return plane == .antennaTerminals ? atPlane + correction : atPlane - correction
     }
 
     // MARK: Frequency separation

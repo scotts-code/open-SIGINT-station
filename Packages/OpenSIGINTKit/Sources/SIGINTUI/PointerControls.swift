@@ -255,7 +255,11 @@ extension StationController {
             parts.append(dt < 1 ? String(format: "Δt %.1f ms", dt * 1_000) : String(format: "Δt %.3f s", dt))
         }
         if let l0 = a.levelDB, let l1 = b.levelDB {
-            parts.append(String(format: "ΔdB %.1f", Double(l1 - l0)))
+            // Each level referred to the chosen plane at its own frequency,
+            // so the chain's slope between the markers is taken out too.
+            let c0 = calibratedLevelOffset(atHz: a.frequency), c1 = calibratedLevelOffset(atHz: b.frequency)
+            let shift = (c0 != nil && c1 != nil) ? c1! - c0! : 0
+            parts.append(String(format: "ΔdB %.1f", Double(l1 - l0) + shift))
         }
         return b.name + "−" + a.name + " " + parts.joined(separator: " · ")
     }

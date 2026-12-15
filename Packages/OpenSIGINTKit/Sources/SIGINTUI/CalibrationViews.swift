@@ -28,6 +28,10 @@ public struct CalibrationMenuItems: View {
         Button("Level Calibration…") { open("levels") }
         Divider()
         Toggle("Show Filter Stopbands", isOn: $controller.shadeStopbands)
+        Picker("Measured Levels", selection: $controller.levelPlane) {
+            Text("At the Antenna").tag(ReferencePlane.antennaTerminals)
+            Text("At the Receiver Input").tag(ReferencePlane.receiverInput)
+        }
     }
 
     private func open(_ tab: String) {
@@ -121,7 +125,10 @@ struct NumberField: View {
         HStack {
             Text(title)
             Spacer()
+            // The title is already shown on the left; hide the field's own
+            // label so a grouped form does not repeat it beside the value.
             TextField(title, value: $value, format: .number)
+                .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .frame(width: 110)
             if let markerScale {
@@ -164,10 +171,12 @@ struct ChainEditorView: View {
                 }
             }
             if let chain = controller.activeChain {
-                ChainStagesSection(controller: controller, chain: chain)
+                ChainStagesSection(controller: controller, chain: chain, probeHz: probeMHz * 1e6)
             }
             ReceiverFiltersSection(controller: controller)
+            LevelPlaneSection(controller: controller)
             ChainSummarySection(controller: controller, probeMHz: $probeMHz)
+            ChainResponseSection(controller: controller, probeMHz: $probeMHz)
         }
         .formStyle(.grouped)
     }
@@ -190,17 +199,13 @@ struct ChainEditorView: View {
 struct ChainStagesSection: View {
     let controller: StationController
     let chain: SignalChain
+    /// The frequency set under "At a frequency", for cable losses.
+    let probeHz: Double
 
     var body: some View {
         Section("Stages, from the antenna") {
-            if chain.stages.isEmpty {
-                Text("Empty. Add components from your library below.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(Array(chain.stages.enumerated()), id: \.element.id) { index, stage in
-                StageRow(stage: stage, isFirst: index == 0, isLast: index == chain.stages.count - 1) { action in
-                    apply(action, at: index)
-                }
+            ChainDiagram(controller: controller, chain: chain, probeHz: probeHz) { action, index in
+                apply(action, at: index)
             }
             Menu("Add Component") {
                 if controller.components.isEmpty {
@@ -227,15 +232,97 @@ struct ChainStagesSection: View {
             edited.stages[index].bypassed.toggle()
         case .remove:
             edited.stages.remove(at: index)
+        case .setCableLength(let meters):
+            guard var cable = edited.stages[index].component.cable else { return }
+            let old = cable.lengthMeters
+            cable.lengthMeters = max(0, meters)
+            edited.stages[index].component.cable = cable
+            edited.stages[index].component.name = Self.renamed(edited.stages[index].component.name,
+                                                               from: old, to: cable.lengthMeters)
         }
         controller.saveChain(edited)
+    }
+
+    /// Keeps a name such as "LMR-400 coax, 10 m" in step with the length,
+    /// when the name ends with the old length.
+    static func renamed(_ name: String, from old: Double, to new: Double) -> String {
+        let suffix = ", \(StageRow.meters(old)) m"
+        guard name.hasSuffix(suffix) else { return name }
+        return String(name.dropLast(suffix.count)) + ", \(StageRow.meters(new)) m"
+    }
+}
+
+/// The chain drawn top to bottom: the antenna, each stage with its
+/// schematic symbol, any receiver filter that is switched on, and the
+/// receiver, joined by one line down the left-hand side.
+struct ChainDiagram: View {
+    let controller: StationController
+    let chain: SignalChain
+    let probeHz: Double
+    let perform: (StageRow.Action, Int) -> Void
+
+    var body: some View {
+        let filters = activeReceiverFilters
+        VStack(spacing: 0) {
+            ChainDiagramRow(symbol: .antenna, lineAbove: false) {
+                VStack(alignment: .leading) {
+                    Text(controller.activeAntenna?.name ?? "Antenna")
+                    Text(controller.activeAntenna == nil ? "No antenna profile on this input" : "Antenna")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if chain.stages.isEmpty {
+                ChainDiagramRow(symbol: .component(.other), dimmed: true) {
+                    Text("Empty. Add components from your library below.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ForEach(Array(chain.stages.enumerated()), id: \.element.id) { index, stage in
+                ChainDiagramRow(symbol: .component(stage.component.kind), dimmed: stage.bypassed) {
+                    StageRow(stage: stage, probeHz: probeHz,
+                             isFirst: index == 0, isLast: index == chain.stages.count - 1) { action in
+                        perform(action, index)
+                    }
+                }
+            }
+            ForEach(filters) { filter in
+                ChainDiagramRow(symbol: .receiverFilter) {
+                    VStack(alignment: .leading) {
+                        Text(filter.name)
+                        Text("Built into the receiver, switched on")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            ChainDiagramRow(symbol: .receiver, lineBelow: false) {
+                VStack(alignment: .leading) {
+                    Text(receiverName)
+                    Text(controller.displayedSettings?.inputName ?? "Receiver")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var activeReceiverFilters: [ReceiverFilter] {
+        let channel = controller.displayedChannel
+        return controller.switchableFilters(forChannel: channel).filter { controller.isFilterOn($0, channel: channel) }
+    }
+
+    private var receiverName: String {
+        controller.receiver?.profile.name ?? "Receiver"
     }
 }
 
 struct StageRow: View {
-    enum Action { case up, down, toggleBypass, remove }
+    enum Action: Equatable { case up, down, toggleBypass, remove, setCableLength(Double) }
 
     let stage: ChainStage
+    /// The frequency set under "At a frequency".
+    let probeHz: Double
     let isFirst: Bool
     let isLast: Bool
     let perform: (Action) -> Void
@@ -248,6 +335,9 @@ struct StageRow: View {
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let cable = stage.component.cable {
+                    cableLength(cable)
+                }
             }
             Spacer()
             Button(stage.bypassed ? "Use" : "Bypass") { perform(.toggleBypass) }
@@ -262,8 +352,41 @@ struct StageRow: View {
 
     private var detail: String {
         let part = stage.component
-        let tier = part.measured == nil ? "datasheet" : "measured"
+        let tier = part.tier(atHz: probeHz) == .measured ? "measured" : "datasheet"
+        if part.cable != nil {
+            let at = String(format: "%g MHz", probeHz / 1e6)
+            return "\(part.kind.label), \(CalibrationFormat.db(part.gainDB(atHz: probeHz))) at \(at), \(tier)"
+        }
         return "\(part.kind.label), \(CalibrationFormat.db(part.datasheet.passbandGainDB)) passband, \(tier)"
+    }
+
+    /// A length field and stepper for a cable, so a longer or shorter run
+    /// can be tried and its loss seen at once. Changes this chain's copy
+    /// of the cable only, not the library component.
+    private func cableLength(_ cable: CableSpec) -> some View {
+        let length = Binding<Double>(
+            get: { cable.lengthMeters },
+            set: { if $0 != cable.lengthMeters { perform(.setCableLength($0)) } }
+        )
+        return HStack(spacing: 6) {
+            Text("Length")
+                .font(.caption)
+            TextField("Length", value: length, format: .number.precision(.fractionLength(0...1)))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 56)
+            Stepper("Length", value: length, in: 0...2000, step: 1)
+                .labelsHidden()
+            Text("m")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .help("Try a different cable length. The loss here and under At a frequency update as you change it. Only this chain's copy of the cable changes.")
+    }
+
+    /// A length in metres without a trailing ".0".
+    static func meters(_ value: Double) -> String {
+        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
     }
 }
 
@@ -332,6 +455,65 @@ struct ReceiverFilterToggles: View {
                 }
             }
         }
+    }
+}
+
+/// The antenna / receiver input choice for windows that show measured
+/// levels, with the input's chain and a button to the Signal Chain tab
+/// (for when no chain was set up yet, or it needs changing).
+struct LevelPlaneControl: View {
+    @Bindable var controller: StationController
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Levels")
+                .font(.caption)
+            Picker("Levels", selection: $controller.levelPlane) {
+                Text("At the antenna").tag(ReferencePlane.antennaTerminals)
+                Text("At the receiver input").tag(ReferencePlane.receiverInput)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .fixedSize()
+            Text(controller.activeChain.map { "Chain: \($0.name)" } ?? "No signal chain for this input")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button("Edit Signal Chain…") {
+                controller.calibrationTab = "chain"
+                openWindow(id: CalibrationScene.windowID, value: CalibrationScene.windowValue)
+            }
+            .controlSize(.small)
+        }
+        .help("At the antenna takes the signal chain's gain or loss out at each frequency. Needs an amplitude calibration for dBm; otherwise levels are dBFS.")
+    }
+}
+
+/// Where measured levels are referred: the antenna (chain taken out) or
+/// the receiver input.
+struct LevelPlaneSection: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        Section("Measured levels") {
+            Picker("Show levels", selection: $controller.levelPlane) {
+                Text("At the antenna").tag(ReferencePlane.antennaTerminals)
+                Text("At the receiver input").tag(ReferencePlane.receiverInput)
+            }
+            .pickerStyle(.segmented)
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var note: String {
+        let plane = controller.levelPlane == .antennaTerminals
+            ? "At the antenna takes the chain's gain or loss out at each frequency, so levels are what arrived at the antenna terminals."
+            : "At the receiver input shows levels as the receiver saw them, with the chain left in."
+        let calibrated = controller.calibratedLevelOffset(atHz: controller.displayedSettings?.centerFrequencyHz ?? 10e6) != nil
+        let needs = calibrated ? "" : " Levels are in dBFS until there is an amplitude calibration (Level Calibration…) at fixed gain."
+        return plane + " Used by the background survey, scans and saved surveys; the readouts are labelled with the plane." + needs
     }
 }
 

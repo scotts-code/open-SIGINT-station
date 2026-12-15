@@ -31,6 +31,7 @@ struct HistoryOverlay: View {
                         drawSelection(context, size: canvasSize, split: split)
                         drawHover(context, size: canvasSize, split: split)
                         drawBarHover(context, size: canvasSize, split: split)
+                        drawLevelPlaneTag(context, size: canvasSize, split: split)
                     }
                 }
                 .allowsHitTesting(false)
@@ -359,6 +360,14 @@ struct HistoryOverlay: View {
         label(context, text, at: CGPoint(x: box.minX, y: max(box.minY - 2, split + 2)), anchor: .bottomLeading, color: .yellow)
     }
 
+    /// A small tag in the spectrum's lower right corner when readouts are
+    /// calibrated, saying whether they are at the antenna or RX input.
+    private func drawLevelPlaneTag(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        guard split > 30, let tag = controller.levelPlaneTag else { return }
+        label(context, tag, at: CGPoint(x: size.width - 6, y: split - 4), anchor: .bottomTrailing,
+              color: .white.opacity(0.75))
+    }
+
     private func drawHover(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let point = hover, point.x >= 0, point.x <= size.width, point.y >= 0, point.y <= size.height else { return }
         let frequency = controller.viewport.frequency(atFraction: Double(point.x / max(size.width, 1)))
@@ -370,10 +379,10 @@ struct HistoryOverlay: View {
                 let line = stored.placed(followingTuning: controller.waterfall.historyFollowsTuning,
                                          currentCenter: controller.captureCenter)
                 lines.insert(HistoryFormat.clock(line.time), at: 0)
-                if let level = line.level(at: frequency) { lines.append(String(format: "%.1f dBFS", level)) }
+                if let level = line.level(at: frequency) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
             }
         } else if let level = spectrumLevel(at: frequency) {
-            lines.append(String(format: "%.1f dBFS", level))
+            lines.append(controller.levelText(dBFS: Double(level), atHz: frequency))
         }
         var cross = Path()
         cross.move(to: CGPoint(x: point.x, y: 0))

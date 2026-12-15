@@ -79,6 +79,40 @@ extension StationController {
         calibratedAccuracy?.antennaDBm(fromDBFS: 0, atHz: frequency)
     }
 
+    /// dBFS to dBm at the plane chosen in `levelPlane`, at a frequency: from
+    /// a Calibration-menu level calibration through the chain, or else the
+    /// receiver profile's older amplitude calibration (made at the receiver
+    /// input) with the chain's correction added for the antenna plane. nil
+    /// without either, or with the gain not fixed.
+    public func calibratedLevelOffset(atHz frequency: Double) -> Double? {
+        if let offset = calibratedAccuracy?.dBm(fromDBFS: 0, atHz: frequency, at: levelPlane) { return offset }
+        guard let profile = receiver?.profile,
+              let legacy = BackgroundSurvey.calibrationOffset(receiver: profile, settings: displayedSettings, at: frequency)
+        else { return nil }
+        guard levelPlane == .antennaTerminals else { return legacy }
+        return legacy + (chainAnalysis?.levelCorrectionDB(atHz: frequency) ?? 0)
+    }
+
+    /// The unit of calibrated levels, naming the plane: "dBm at antenna"
+    /// or "dBm at RX input".
+    public var calibratedLevelUnit: String {
+        levelPlane == .antennaTerminals ? "dBm at antenna" : "dBm at RX input"
+    }
+
+    /// A spectrum or marker level as text: dBm at the chosen plane when a
+    /// calibration applies at that frequency ("-87.3 dBm @ant"), else dBFS.
+    public func levelText(dBFS: Double, atHz frequency: Double) -> String {
+        guard let offset = calibratedLevelOffset(atHz: frequency) else { return String(format: "%.1f dBFS", dBFS) }
+        return String(format: "%.1f %@", dBFS + offset, levelPlane == .antennaTerminals ? "dBm @ant" : "dBm @RX")
+    }
+
+    /// A short tag for the spectrum's corner saying where readouts are
+    /// referred, or nil when levels are plain dBFS.
+    public var levelPlaneTag: String? {
+        guard let center = displayedSettings?.centerFrequencyHz, calibratedLevelOffset(atHz: center) != nil else { return nil }
+        return levelPlane == .antennaTerminals ? "Readouts at antenna" : "Readouts at RX input"
+    }
+
     /// Stopbands to shade across a span, nil-safe.
     public func stopbands(in span: ClosedRange<Double>) -> [ShadedStopband] {
         guard shadeStopbands, let path = chainAnalysis, span.upperBound > span.lowerBound else { return [] }

@@ -22,6 +22,7 @@ You save them by name, and they come back only when you ask.
 | Receiver and antenna profiles, signal chain, calibration | Inspector windows: band, FFT size, tab |
 | Decoder, propagation and monitoring settings | Scan plan |
 | Saved scan results, background surveys, carrier memory | The open recording |
+|  | Measured levels: at the antenna or at the receiver input |
 | | Notes |
 
 Tuning is in both columns on purpose. The receiver reopens where you left it
@@ -102,6 +103,7 @@ Each file is UTF-8 JSON with sorted keys and ISO 8601 dates:
 | `inspectors` | Band, FFT size, open tab, whether it follows the analysis band, and whether it was a region inspector. |
 | `scanPlan` | The scan plan, as in `Session/scan-plan.json`. |
 | `recording` | The recording's `.sigmf-meta` path. A path inside your home folder is written as `~/…`. |
+| `levelPlane` | Where levels are referred: `antennaTerminals` (signal chain taken out) or `receiverInput`. |
 
 Every element is optional. A file holds only the elements you ticked.
 

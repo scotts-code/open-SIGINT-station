@@ -420,9 +420,8 @@ extension StationController {
     /// signal chain when there is a Calibration-menu level calibration,
     /// otherwise the receiver profile's amplitude calibration.
     func scanCalibrationOffset(at frequency: Double) -> Double? {
-        guard let profile = receiver?.profile else { return nil }
-        if let offset = antennaLevelOffset(atHz: frequency) { return offset }
-        return BackgroundSurvey.calibrationOffset(receiver: profile, settings: displayedSettings, at: frequency)
+        guard receiver != nil else { return nil }
+        return calibratedLevelOffset(atHz: frequency)
     }
 
     /// The receiver's noise figure at a frequency (nearest profile point), if known.
@@ -437,7 +436,7 @@ extension StationController {
                                          receiverNoiseFigure: { self.scanNoiseFigure(at: $0) })
         let center = (survey.grid.span.lowerBound + survey.grid.span.upperBound) / 2
         let offset = scanCalibrationOffset(at: center)
-        scanDisplay = ScanDisplay(survey: survey, bands: bands, unit: offset == nil ? "dBFS" : "dBm", unitOffsetDB: offset ?? 0)
+        scanDisplay = ScanDisplay(survey: survey, bands: bands, unit: offset == nil ? "dBFS" : calibratedLevelUnit, unitOffsetDB: offset ?? 0)
     }
 
     /// Saves the stitched scan as a background survey, so the survey tools

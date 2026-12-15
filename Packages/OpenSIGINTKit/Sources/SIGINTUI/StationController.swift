@@ -196,6 +196,11 @@ public final class StationController {
     public internal(set) var savedFrequencyReference: FrequencyReference?
     /// Draw the stopbands of the chain and the receiver's filters over the spectrum.
     public var shadeStopbands = true
+    /// Where measured levels are referred: the antenna terminals (the
+    /// signal chain's gain or loss taken out at each frequency) or the
+    /// receiver input (as the receiver saw them). Needs an amplitude
+    /// calibration to give dBm; without one levels stay in dBFS.
+    public var levelPlane: ReferencePlane = .antennaTerminals
     /// The Calibration window's open tab: "chain", "components", "reference" or "levels".
     public var calibrationTab = "chain"
 
