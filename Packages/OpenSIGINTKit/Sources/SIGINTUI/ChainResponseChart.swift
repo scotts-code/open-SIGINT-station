@@ -45,7 +45,9 @@ struct ChainResponseSection: View {
                     Toggle("Each stage", isOn: $showStages)
                     Toggle("System noise figure", isOn: $showNoiseFigure)
                 }
+                #if os(macOS)
                 .toggleStyle(.checkbox)
+                #endif
                 chart(analysis, span: span)
                     .frame(height: 240)
                 Text("Drag on the graph to move the frequency used under At a frequency. Order does not change the gain, but it does change the noise figure: a preamp before a long cable keeps the noise figure low, after it the cable's loss adds straight on.")
