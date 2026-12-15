@@ -183,6 +183,10 @@ the notes read sensibly for today's conditions.
 - [ ] Monitor > Monitoring Window… (⇧⌘M). Go to the Alerts tab and press
   **Send Test Notification**. macOS should ask for permission, then show
   the notification.
+- [ ] Press **Send Test Notification** again with the app in front: a
+  banner and sound should appear each time. If a line under the button says
+  notifications are off or have no banners, use **Open Notification
+  Settings** and set the alert style to Banners.
 - [ ] Add Rule > the "Noise floor up 6 dB" example. Leave Unattended
   Monitoring off for now.
 
