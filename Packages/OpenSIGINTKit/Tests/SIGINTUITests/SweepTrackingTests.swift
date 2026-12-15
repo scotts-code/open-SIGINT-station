@@ -53,3 +53,50 @@ final class SweepTrackingTests: XCTestCase {
         XCTAssertTrue(summary.contains("display data"))
     }
 }
+
+final class SawtoothTrackingTests: XCTestCase {
+    /// A sawtooth sweeping 9.4 to 9.9 MHz in 1 s, repeating every 1.5 s
+    /// (nothing in the box for the last 0.5 s), 30 lines a second for 4 s,
+    /// with a noise spike 8 dB up in every line, jumping between four places
+    /// far apart, so the lines between sweeps have something to pick.
+    private func lines() -> [HistoryLine] {
+        var state: UInt64 = 777
+        func random() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(state >> 11) / Double(1 << 53)
+        }
+        let perColumn = 2e6 / 4_096
+        return (0 ..< 120).map { n in
+            let t = Double(n) / 30
+            var levels = [Float](repeating: -100, count: 4_096)
+            for c in levels.indices { levels[c] = -100 + Float(random() * 4 - 2) }
+            let spikes = [9.25e6, 10.05e6, 9.65e6, 10.0e6]
+            levels[Int((spikes[n % 4] - 9e6) / perColumn)] = -92
+            let phase = t.truncatingRemainder(dividingBy: 1.5)
+            if phase < 1 {
+                levels[Int((9.4e6 + 500e3 * phase - 9e6) / perColumn)] = -75
+            }
+            return HistoryLine(time: 1_000 + t, sampleIndex: n, samplesPerLine: 4_096, centerFrequency: 10e6, sampleRate: 2e6,
+                               levels: DisplayHistory.quantize(levels), floorDB: -120, ceilingDB: -40)
+        }
+    }
+
+    func testNoiseBetweenSweepsIsDropped() {
+        let points = DisplaySweepTrack.ridge(lines: lines(), band: 9.2e6 ... 10.1e6)
+        // Every kept point is on the sawtooth.
+        for p in points {
+            let phase = (p.time - 1_000).truncatingRemainder(dividingBy: 1.5)
+            XCTAssertEqual(p.frequency, 9.4e6 + 500e3 * phase, accuracy: 2e3)
+        }
+        XCTAssertGreaterThan(points.count, 70)
+    }
+
+    func testLinearityIsPerSweep() throws {
+        let points = DisplaySweepTrack.ridge(lines: lines(), band: 9.2e6 ... 10.1e6)
+        let fit = try XCTUnwrap(DisplaySweepTrack.sweepLinearity(points))
+        XCTAssertEqual(fit.sweeps, 3)
+        XCTAssertGreaterThan(fit.r2, 0.999)
+        // A single straight line through all of them is poor.
+        XCTAssertLessThan(DisplaySweepTrack.linearity(points) ?? 1, 0.9)
+    }
+}

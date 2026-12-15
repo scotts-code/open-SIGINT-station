@@ -64,6 +64,17 @@ public struct HistoryLine: Sendable, Equatable {
         let column = min(Int(fraction * Double(levels.count)), levels.count - 1)
         return DisplayHistory.level(byte: levels[column])
     }
+
+    /// The line as the classic waterfall shows it: drawn where it was on
+    /// screen, so after a retune it keeps its place instead of following
+    /// its frequencies. Moves the line's span to center on `center`; a line
+    /// with no known center, or no `center` given, is returned as is.
+    public func placed(followingTuning: Bool, currentCenter center: Double?) -> HistoryLine {
+        guard !followingTuning, let center, centerFrequency != nil, centerFrequency != center else { return self }
+        var copy = self
+        copy.centerFrequency = center
+        return copy
+    }
 }
 
 /// The scrollable waterfall's memory: up to `capacity` lines in a ring,

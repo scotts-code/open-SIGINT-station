@@ -50,7 +50,56 @@ public enum DisplaySweepTrack {
             let frequency = span.lowerBound + (Double(best) + 0.5) * perColumn
             points.append(RidgePoint(time: line.time, frequency: frequency, weight: pow(10, Double(bestExcess) / 10)))
         }
-        return points
+        // A line with no sweep in the box (between sweeps) still has some
+        // noise column 6 dB up somewhere, at random. A sweep moves only a
+        // little from line to line, so keep only runs of points that do.
+        let maxStep = max((band.upperBound - band.lowerBound) * continuityFraction, 3 * perColumn)
+        var kept: [RidgePoint] = []
+        var run: [RidgePoint] = []
+        func endRun() {
+            if run.count >= minimumRun { kept += run }
+            run.removeAll()
+        }
+        for point in points {
+            if let last = run.last, abs(point.frequency - last.frequency) > maxStep { endRun() }
+            run.append(point)
+        }
+        endRun()
+        return kept
+    }
+
+    /// Largest move between neighbouring lines' ridge points, as a fraction
+    /// of the box's width, that still counts as the same trace.
+    static let continuityFraction = 0.1
+    /// Fewest neighbouring points that make a trace.
+    static let minimumRun = 3
+
+    /// The points split into single sweeps: a new sweep starts where the
+    /// frequency jumps (a sawtooth's flyback) by more than a quarter of the
+    /// points' range.
+    public static func sweeps(_ points: [RidgePoint]) -> [[RidgePoint]] {
+        guard let low = points.map(\.frequency).min(), let high = points.map(\.frequency).max() else { return [] }
+        let jump = (high - low) / 4
+        var out: [[RidgePoint]] = [[]]
+        for (i, point) in points.enumerated() {
+            if i > 0 && abs(point.frequency - points[i - 1].frequency) > jump { out.append([]) }
+            out[out.count - 1].append(point)
+        }
+        return out.filter { !$0.isEmpty }
+    }
+
+    /// How straight each sweep is: R² within each sweep of three or more
+    /// points, averaged weighted by points, so a sawtooth's repeats do not
+    /// count as curvature. Nil with no such sweep.
+    public static func sweepLinearity(_ points: [RidgePoint]) -> (r2: Double, sweeps: Int)? {
+        var total = 0.0, weight = 0.0, count = 0
+        for sweep in sweeps(points) {
+            guard let r2 = linearity(sweep) else { continue }
+            total += r2 * Double(sweep.count)
+            weight += Double(sweep.count)
+            count += 1
+        }
+        return weight > 0 ? (total / weight, count) : nil
     }
 
     /// R² of a straight line through the points (weighted equally), nil with fewer than three.
@@ -101,9 +150,10 @@ public enum DisplaySweepTrack {
         add("Sweep stop", sweep.stop)
         add("Sweep span", sweep.span)
         add("Sweep repeat", sweep.repetitionInterval, note: "\(sweep.sweeps) sweeps")
-        if let r2 = linearity(points) {
-            rows.append(MeasurementRow(signal: signal, name: "Linearity (R²)", value: String(format: "%.4f", r2), uncertainty: "",
-                                       note: "\(points.count) ridge points; 1 is a straight line"))
+        if let fit = sweepLinearity(points) {
+            let within = fit.sweeps > 1 ? "within each of \(fit.sweeps) sweeps; " : ""
+            rows.append(MeasurementRow(signal: signal, name: "Linearity (R²)", value: String(format: "%.4f", fit.r2), uncertainty: "",
+                                       note: "\(points.count) ridge points, \(within)1 is a straight line"))
         }
         let notes = [String(format: "Sweep tracking used the display data: %.0f Hz columns, %.0f ms lines. Raw IQ gives finer results while the box is still in the buffer.",
                             resolution, interval * 1_000)]

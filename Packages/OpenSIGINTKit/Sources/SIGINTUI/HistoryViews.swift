@@ -227,9 +227,13 @@ struct HistorySection: View {
                     .accessibilityLabel("Remove zone")
                 }
             }
+            // Two rows: the sidebar is too narrow for all the buttons on one,
+            // and squeezed buttons cut their titles short.
+            Button("Pick Quiet Zones") { controller.pickQuietZones() }
+                .help("Finds the steadiest, lowest segments in the lines on screen, away from carriers and the band edges.")
+                .controlSize(.small)
+                .fixedSize()
             HStack {
-                Button("Pick Quiet Zones") { controller.pickQuietZones() }
-                    .help("Finds the steadiest, lowest segments in the lines on screen, away from carriers and the band edges.")
                 Button("Add Selection") { controller.addSelectionAsBackgroundZone() }
                     .disabled(controller.selection == nil)
                     .help("Shift-drag a box over a quiet stretch first.")
@@ -241,6 +245,7 @@ struct HistorySection: View {
                 }
             }
             .controlSize(.small)
+            .fixedSize()
         }
     }
 
@@ -365,16 +370,26 @@ struct EventsSection: View {
                     .help("Older event (down the list)")
                     .accessibilityLabel("Older event")
             }
+            // The checkboxes keep their titles on one line (a wrapped title
+            // puts its box out of line with the others), so the sort menu
+            // gets a row of its own.
             HStack {
                 Toggle("Impulses", isOn: shownBinding(.impulse))
+                    .fixedSize()
                 Toggle("New carriers", isOn: shownBinding(.newCarrier))
+                    .fixedSize()
                 Spacer()
+            }
+            .font(.caption)
+            HStack {
+                Text("Sort")
                 Picker("Sort", selection: $controller.historySettings.eventSort) {
                     ForEach(EventSort.allCases) { sort in Text(sort.name).tag(sort) }
                 }
                 .labelsHidden()
                 .fixedSize()
                 .help("Order of the list")
+                Spacer()
             }
             .font(.caption)
             if let summary = controller.repetition(of: .impulse) {
@@ -759,9 +774,11 @@ struct HistoryBar: View {
         }
         // Handle: what the waterfall shows, at least 14 points tall.
         let bottom = top - controller.linesOnScreen
-        let handleHeight = max(y(bottom) - y(top), 14)
-        let handleTop = min(max(y(top), split), size.height - handleHeight)
-        let handle = CGRect(x: 1, y: handleTop, width: size.width - 2, height: handleHeight)
+        // Kept on the track: before the history fills the screen, the
+        // screen's oldest line lies below the track's end.
+        let place = HistoryBarHandle.frame(topY: Double(y(top)), bottomY: Double(y(bottom)),
+                                           trackTop: Double(split), trackBottom: Double(size.height))
+        let handle = CGRect(x: 1, y: CGFloat(place.top), width: size.width - 2, height: CGFloat(place.height))
         let active = hovering || dragging
         let fill = controller.isFollowingLive ? Color.green : Color.accentColor
         context.fill(Path(roundedRect: handle, cornerRadius: 3), with: .color(fill.opacity(active ? 0.85 : 0.6)))
