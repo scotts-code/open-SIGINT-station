@@ -138,10 +138,12 @@ struct MonitorStatusBar: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Toggle("Unattended monitoring", isOn: $controller.monitorSettings.enabled)
+                    .toggleStyle(.switch)
                     .font(.headline)
                     .help("Off: no schedule runs and no alert fires. The carrier log is kept either way.")
                 Spacer()
                 Toggle("Alerts", isOn: $controller.monitorSettings.alertsEnabled)
+                    .toggleStyle(.switch)
                     .disabled(!controller.monitorSettings.enabled)
                     .help("Pauses every alert rule without turning the schedules off.")
             }
@@ -223,7 +225,7 @@ struct ScheduleEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Toggle("", isOn: $schedule.enabled).labelsHidden().help("Runs this session while monitoring is on.")
+                OnOffSwitch(isOn: $schedule.enabled, help: "Turns this session on or off. It runs only while unattended monitoring is on.")
                 TextField("Name", text: $schedule.name).textFieldStyle(.roundedBorder)
                 Picker("", selection: $schedule.action) {
                     ForEach(MonitorAction.allCases) { a in Text(a.name).tag(a) }
@@ -238,6 +240,7 @@ struct ScheduleEditor: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Remove session")
             }
+            Group {
             HStack(spacing: 8) {
                 Toggle("Once", isOn: oneOff).help("Runs one time at a set date instead of every day.")
                 if schedule.date != nil {
@@ -284,6 +287,8 @@ struct ScheduleEditor: View {
             }
             .font(.caption)
             Text(schedule.summary).font(.caption2).foregroundStyle(.secondary)
+            }
+            .opacity(schedule.enabled ? 1 : 0.45)
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
@@ -354,9 +359,57 @@ struct AlertRuleList: View {
                     Button("Send Test Notification") { controller.sendTestNotification() }
                         .help("Posts a sample notification, so macOS asks for permission now rather than at the first alert.")
                 }
+                if let problem = controller.notificationPermission.problem {
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(problem, systemImage: "bell.slash")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        #if os(macOS)
+                        if controller.notificationPermission != .unavailable {
+                            Button("Open Notification Settings") { openNotificationSettings() }
+                                .controlSize(.small)
+                        }
+                        #endif
+                    }
+                }
             }
             .padding(12)
         }
+    }
+}
+
+#if os(macOS)
+/// Opens System Settings at Notifications, where the app's own entry is.
+@MainActor
+func openNotificationSettings() {
+    let id = Bundle.main.bundleIdentifier ?? ""
+    let urls = ["x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)",
+                "x-apple.systempreferences:com.apple.preference.notifications"]
+    for string in urls {
+        if let url = URL(string: string), NSWorkspace.shared.open(url) { return }
+    }
+}
+#endif
+
+/// A labelled on/off switch for a schedule or rule card, so it reads as
+/// "this is on" rather than an unlabelled checkbox.
+struct OnOffSwitch: View {
+    @Binding var isOn: Bool
+    let help: String
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Text(isOn ? "On" : "Off")
+                .monospacedDigit()
+                .frame(minWidth: 24, alignment: .trailing)
+                .foregroundStyle(isOn ? .primary : .secondary)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .fixedSize()
+        .help(help)
+        .accessibilityLabel(isOn ? "On" : "Off")
     }
 }
 
@@ -367,7 +420,7 @@ struct AlertRuleEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Toggle("", isOn: $rule.enabled).labelsHidden()
+                OnOffSwitch(isOn: $rule.enabled, help: "Turns this alert rule on or off.")
                 TextField("Name", text: $rule.name).textFieldStyle(.roundedBorder)
                 Picker("", selection: $rule.kind) {
                     ForEach(AlertKind.allCases) { k in Text(k.name).tag(k) }
@@ -378,6 +431,7 @@ struct AlertRuleEditor: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Remove rule")
             }
+            Group {
             switch rule.kind {
             case .carrierAppeared:
                 CarrierCriteriaFields(criteria: $rule.criteria, showMinimums: true)
@@ -424,6 +478,8 @@ struct AlertRuleEditor: View {
             NumberSlider(title: "Quiet for", value: $rule.cooldownSeconds, range: 1 ... 86_400, logarithmic: true,
                          unit: "s", decimals: 0, help: "After an alert, this rule stays quiet this long.")
             Text(rule.summary).font(.caption2).foregroundStyle(.secondary)
+            }
+            .opacity(rule.enabled ? 1 : 0.45)
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))

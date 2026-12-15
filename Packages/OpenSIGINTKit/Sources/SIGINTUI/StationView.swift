@@ -1011,6 +1011,8 @@ private struct DisplaySection: View {
             .help("Color map for the waterfall.")
             NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
                          help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
+            Toggle("History follows tuning", isOn: $controller.waterfall.historyFollowsTuning)
+                .help("On: after a retune, older waterfall lines slide sideways to stay under their own frequencies, so a signal stays in one column. Off: the classic screen-fixed waterfall of hardware radios, where older lines stay where they were drawn and only lines since the last retune match the frequency scale.")
             Toggle("Peak hold", isOn: $controller.waterfall.showPeakHold)
                 .help("Keep the highest level seen in each bin, in orange, to catch intermittent signals.")
             Toggle("Auto range", isOn: $controller.waterfall.autoScale)
