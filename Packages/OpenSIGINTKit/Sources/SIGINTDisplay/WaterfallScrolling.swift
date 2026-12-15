@@ -234,3 +234,25 @@ public struct ScrollAccumulator: Sendable {
 
     public mutating func reset() { remainder = 0 }
 }
+
+/// Where the history bar's handle (its scroller thumb) goes on the track.
+///
+/// The handle stands for the lines on screen, mapped onto the track that
+/// spans the whole history. Early on the history is shorter than the
+/// screen, so the screen's oldest line lies past the bottom of the track:
+/// the handle is clipped to the track (it then fills it) instead of
+/// growing past it and spilling up beside the spectrum.
+public enum HistoryBarHandle {
+    /// Top and height of the handle, given the track's top and bottom and
+    /// where the screen's newest and oldest lines map to (either may lie
+    /// off the track).
+    public static func frame(topY: Double, bottomY: Double, trackTop: Double, trackBottom: Double,
+                             minimumHeight: Double = 14) -> (top: Double, height: Double) {
+        let trackHeight = max(trackBottom - trackTop, 0)
+        let upper = min(max(topY, trackTop), trackBottom)
+        let lower = min(max(bottomY, trackTop), trackBottom)
+        let height = min(max(lower - upper, minimumHeight), trackHeight)
+        let top = min(max(upper, trackTop), trackBottom - height)
+        return (top, height)
+    }
+}

@@ -759,9 +759,11 @@ struct HistoryBar: View {
         }
         // Handle: what the waterfall shows, at least 14 points tall.
         let bottom = top - controller.linesOnScreen
-        let handleHeight = max(y(bottom) - y(top), 14)
-        let handleTop = min(max(y(top), split), size.height - handleHeight)
-        let handle = CGRect(x: 1, y: handleTop, width: size.width - 2, height: handleHeight)
+        // Kept on the track: before the history fills the screen, the
+        // screen's oldest line lies below the track's end.
+        let place = HistoryBarHandle.frame(topY: Double(y(top)), bottomY: Double(y(bottom)),
+                                           trackTop: Double(split), trackBottom: Double(size.height))
+        let handle = CGRect(x: 1, y: CGFloat(place.top), width: size.width - 2, height: CGFloat(place.height))
         let active = hovering || dragging
         let fill = controller.isFollowingLive ? Color.green : Color.accentColor
         context.fill(Path(roundedRect: handle, cornerRadius: 3), with: .color(fill.opacity(active ? 0.85 : 0.6)))
