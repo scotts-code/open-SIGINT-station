@@ -195,7 +195,9 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         // Anything else from the display history, each line placed by its
         // own frequencies: after a retune or zoom the overlapping part of
         // older lines stays, the rest is blank.
-        if let line = snapshot.displayHistory.line(number: number) {
+        if let stored = snapshot.displayHistory.line(number: number) {
+            // The classic waterfall keeps each line where it was drawn.
+            let line = stored.placed(followingTuning: snapshot.followTuning, currentCenter: snapshot.captureCenter)
             let map = columnMap(for: line, visible: snapshot.viewport.visible)
             map.resample(line, into: &scratch)
             write(scratch, row: row, floorDB: line.floorDB, ceilingDB: line.ceilingDB)
@@ -339,6 +341,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var spectrumFraction: Double
         var displayHistory: DisplayHistory
         var anchor: Int?
+        var followTuning: Bool
+        var captureCenter: Double?
 
         @MainActor
         init(_ controller: StationController) {
@@ -350,6 +354,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             scale = controller.waterfall.scale
             colorMap = controller.waterfall.colorMap
             generation = controller.displayGeneration
+            followTuning = controller.waterfall.historyFollowsTuning
+            captureCenter = controller.captureCenter
             autoScale = controller.waterfall.autoScale
             spectrumFraction = controller.spectrumFraction
             displayHistory = controller.displayHistory

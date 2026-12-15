@@ -51,6 +51,32 @@ band-stop, an HF preamp, a 10 dB pad, a 2-way splitter and LMR-400 coax).
 Templates use round, typical figures and say so: replace them with your own
 part's datasheet or a sweep.
 
+### Built-in component library
+
+Alongside your own components the Components tab lists a read-only
+**built-in library** of about 50 common parts: coax (RG-58, RG-8X, RG-213,
+RG-6, RG-174, RG-316, the LMR range, 9913F7, Ecoflex 10, Aircell 7),
+preamps (Nooelec LaNA and SAWbird+, RTL-SDR Blog, Uputronics,
+Mini-Circuits ZX60 and ZFL), filters (FM and AM broadcast band-stops,
+Mini-Circuits low-pass, high-pass and band-pass, 1090 MHz band-pass),
+bias-Ts, splitters and attenuators. Each entry's figures were read from the
+maker's published datasheet, and the entry names the document, its
+revision and a link. Where no datasheet exists (a product page or launch
+announcement instead), or a figure is a placeholder, the entry is marked
+"Check these figures" and shows a question mark in the list.
+
+Built-in parts can't be edited. Choose **Copy to My Components** to make
+your own copy (it keeps the source), then change it, for example to set a
+cable's length (built-in cables are 10 m). The full list with sources is in
+[component-library.md](component-library.md).
+
+The library is `Sources/SIGINTProfiles/Resources/component-library.json`.
+To add a part, add an entry with an id starting `lib-`, a manufacturer and
+a `source` (kind `datasheet`, `productPage` or `announcement`; title; https
+link; revision as printed; `verified`). Take only numbers from the
+document, never its text or drawings. The tests run
+`BuiltInComponentLibrary.validate()` on the file.
+
 ### RSPduo notch filters
 
 From the [RSPduo datasheet v0.5](https://www.sdrplay.com/docs/RSPduoDatasheetV0.5.pdf):

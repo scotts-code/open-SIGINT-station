@@ -137,31 +137,58 @@ private struct InspectorContent: View {
         VStack(spacing: 0) {
             toolbar
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    header
-                    Picker("View", selection: $inspector.tab) {
-                        ForEach(InspectorTab.allCases) { tab in Text(tab.rawValue).tag(tab) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 420)
-                    switch inspector.tab {
-                    case .signal: signalContent
-                    case .traces: TracesPanel(inspector: inspector)
-                    case .bits: BitsPanel(station: station, inspector: inspector)
-                    case .background: BackgroundPanel(station: station, inspector: inspector)
-                    }
-                    if !inspector.notes.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(inspector.notes, id: \.self) { note in
-                                Text(note).font(.caption).foregroundStyle(.secondary)
-                            }
+            if inspector.tab == .signal && !inspector.measurements.isEmpty {
+                // The measurements get their own pane, so scrolling a long
+                // table never pushes the plots out of view. The split view
+                // divider sets how much room each gets.
+                #if os(macOS)
+                VSplitView {
+                    mainScroll.frame(minHeight: 220)
+                    MeasurementPane(inspector: inspector)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 140, idealHeight: 280)
+                }
+                #else
+                mainScroll
+                Divider()
+                MeasurementPane(inspector: inspector)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(height: 280)
+                #endif
+            } else {
+                mainScroll
+            }
+        }
+    }
+
+    private var mainScroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                Picker("View", selection: $inspector.tab) {
+                    ForEach(InspectorTab.allCases) { tab in Text(tab.rawValue).tag(tab) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 420)
+                switch inspector.tab {
+                case .signal: signalContent
+                case .traces: TracesPanel(inspector: inspector)
+                case .bits: BitsPanel(station: station, inspector: inspector)
+                case .background: BackgroundPanel(station: station, inspector: inspector)
+                }
+                // Measurement and extraction notes; the Background tab has its own.
+                if !inspector.notes.isEmpty && inspector.tab != .background {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(inspector.notes, id: \.self) { note in
+                            Text(note).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
-                .padding(14)
             }
+            .padding(14)
         }
     }
 
@@ -170,12 +197,26 @@ private struct InspectorContent: View {
             .frame(height: 140)
         InspectorWaterfall(inspector: inspector, colorMap: station.waterfall.colorMap)
             .frame(height: 260)
+        if inspector.source == .region {
+            Text(inspector.signals.isEmpty
+                 ? "Click the waterfall for straight cuts through a point, or drag a line at any angle to profile along it (hold Shift to keep it flat or upright). Measure marks each signal in its own colour."
+                 : "Click a coloured signal to pick it in the table. Click elsewhere for straight cuts through a point, or drag a line at any angle (Shift: flat or upright).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Freeze or Snapshot to measure, mark signals and slice the waterfall.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        if let slice = inspector.slice, inspector.source == .region {
+            SlicePanel(inspector: inspector, slice: slice)
+        }
         if !inspector.envelope.isEmpty {
             Text("Power over time").font(.headline)
             EnvelopePlot(values: inspector.envelope, interval: inspector.envelopeInterval)
                 .frame(height: 120)
         }
-        measurementSection
         modulationSection
     }
 
@@ -231,32 +272,6 @@ private struct InspectorContent: View {
         }
         if let url = inspector.lastSaved { parts.append("saved \(url.lastPathComponent)") }
         return parts.joined(separator: " · ")
-    }
-
-    @ViewBuilder private var measurementSection: some View {
-        if !inspector.measurements.isEmpty {
-            Text("Measurements").font(.headline)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                GridRow {
-                    Text("Signal").foregroundStyle(.secondary)
-                    Text("Parameter").foregroundStyle(.secondary)
-                    Text("Value").foregroundStyle(.secondary)
-                    Text("± (1 σ)").foregroundStyle(.secondary)
-                    Text("Note").foregroundStyle(.secondary)
-                }
-                .font(.caption)
-                ForEach(inspector.measurements) { row in
-                    GridRow {
-                        Text(row.signal)
-                        Text(row.name)
-                        Text(row.value).monospacedDigit()
-                        Text(row.uncertainty).monospacedDigit()
-                        Text(row.note).foregroundStyle(.secondary)
-                    }
-                    .font(.caption)
-                }
-            }
-        }
     }
 
     private var modulationSection: some View {
@@ -339,9 +354,13 @@ private struct InspectorSpectrum: View {
         // rebuilt the view (such as switching tabs).
         let values = inspector.spectrum
         let scale = inspector.scale
-        let band = inspector.band
+        let band = inspector.shownBand
+        let signals = inspector.signals
+        let highlighted = inspector.highlightedSignalID
+        GeometryReader { geometry in
         Canvas { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+            SignalMarks.drawSpectrum(context, size: size, signals: signals, band: band, highlighted: highlighted)
             guard values.count > 1 else { return }
             let columns = min(values.count, max(Int(size.width), 2))
             let reduced = WaterfallHistory.decimate(values, binRange: 0 ... Double(values.count), columns: columns)
@@ -359,28 +378,51 @@ private struct InspectorSpectrum: View {
             context.draw(Text(high).font(.caption2).foregroundColor(.white.opacity(0.7)),
                          at: CGPoint(x: size.width - 4, y: size.height - 2), anchor: .bottomTrailing)
         }
+        .contentShape(Rectangle())
+        .gesture(SpatialTapGesture().onEnded { value in
+            // Pick the signal at the clicked frequency.
+            guard !signals.isEmpty, geometry.size.width > 0 else { return }
+            let span = band.upperBound - band.lowerBound
+            let frequency = band.lowerBound + Double(value.location.x / geometry.size.width) * span
+            inspector.selectSignal(atFrequency: frequency, time: nil, frequencySlack: 3 * span / Double(geometry.size.width))
+        })
+        }
     }
 }
 
 private struct InspectorWaterfall: View {
     let inspector: InspectorController
     let colorMap: ColorMap
+    @State private var dragStart: CGPoint?
 
     var body: some View {
         // Read in body so SwiftUI redraws when the lines arrive (see InspectorSpectrum).
         let lines = inspector.lines
         let scale = inspector.scale
         let isRegion = inspector.source == .region
+        let signals = inspector.signals
+        let highlighted = inspector.highlightedSignalID
+        let band = inspector.shownBand
+        let duration = inspector.extract?.duration ?? 0
+        let slice = inspector.slice
         // Built once per change of lines or scale, not on every redraw, so
         // resizing the window only rescales the picture.
         let image = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colorMap: colorMap)
-        Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
-            guard let image else { return }
-            let rows = CGFloat(InspectorController.maximumLines)
-            let drawn = CGFloat(lines.count) / rows * size.height
-            let picture = Image(decorative: image, scale: 1).interpolation(.medium)
-            context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: isRegion ? size.height : drawn))
+        GeometryReader { geometry in
+            Canvas { context, size in
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+                guard let image else { return }
+                let rows = CGFloat(InspectorController.maximumLines)
+                let drawn = CGFloat(lines.count) / rows * size.height
+                let picture = Image(decorative: image, scale: 1).interpolation(.medium)
+                context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: isRegion ? size.height : drawn))
+                guard isRegion else { return }
+                SignalMarks.drawWaterfall(context, size: size, signals: signals, band: band, duration: duration,
+                                          highlighted: highlighted)
+                if let slice { SignalMarks.drawSlice(context, size: size, slice: slice, rows: lines.count) }
+            }
+            .contentShape(Rectangle())
+            .gesture(isRegion ? slicing(size: geometry.size, band: band, duration: duration, rows: lines.count) : nil)
         }
         .overlay {
             // Say why it is black while a region is still being cut out.
@@ -390,6 +432,40 @@ private struct InspectorWaterfall: View {
                     .foregroundStyle(.white.opacity(0.7))
             }
         }
+    }
+
+    /// A click picks the signal under it and cuts straight through the
+    /// point; a drag draws a slice line (Shift keeps it flat or upright).
+    private func slicing(size: CGSize, band: ClosedRange<Double>, duration: Double, rows: Int) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                guard size.width > 0, size.height > 0 else { return }
+                let start = dragStart ?? value.startLocation
+                dragStart = start
+                let dx = value.location.x - start.x, dy = value.location.y - start.y
+                guard dx * dx + dy * dy >= 16 else { return }
+                var end = value.location
+                if shiftIsDown() {
+                    if abs(dx) >= abs(dy) { end.y = start.y } else { end.x = start.x }
+                }
+                let width = inspector.slice.map { $0.isPoint ? 1 : $0.width } ?? 1
+                var line = WaterfallSlice(x0: start.x / size.width, y0: start.y / size.height,
+                                          x1: end.x / size.width, y1: end.y / size.height)
+                line.width = width
+                inspector.slice = line
+            }
+            .onEnded { value in
+                defer { dragStart = nil }
+                guard size.width > 0, size.height > 0 else { return }
+                let dx = value.location.x - value.startLocation.x, dy = value.location.y - value.startLocation.y
+                guard dx * dx + dy * dy < 16 else { return }
+                let x = value.location.x / size.width, y = value.location.y / size.height
+                let span = band.upperBound - band.lowerBound
+                inspector.selectSignal(atFrequency: band.lowerBound + Double(x) * span, time: (1 - Double(y)) * duration,
+                                       frequencySlack: 3 * span / Double(size.width),
+                                       timeSlack: 3 * duration / Double(size.height))
+                inspector.slice = WaterfallSlice(x: x, y: y)
+            }
     }
 }
 

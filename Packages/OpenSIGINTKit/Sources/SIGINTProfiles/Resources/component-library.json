@@ -1,0 +1,2258 @@
+{
+  "format": "oss-component-library",
+  "version": 1,
+  "name": "open-SIGINT-station built-in components",
+  "summary": "Common SDR and hobbyist signal-chain parts with figures from the makers' published datasheets or product pages. Only numbers are taken, each with its source and revision. Entries whose source is not a datasheet, or whose figures need checking, have verified set to false.",
+  "components": [
+    {
+      "schemaVersion": 1,
+      "id": "lib-belden-8267-rg213",
+      "name": "RG-213/U coax (Belden 8267)",
+      "kind": "cable",
+      "manufacturer": "Belden",
+      "model": "8267",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Belden 8267 Technical Data",
+        "url": "https://catalog.belden.com/techdata/en/8267_techdata.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 0.599, 2026-02-20"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 1000000.0,
+            "value": 0.558
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": 1.804
+          },
+          {
+            "frequencyHz": 50000000.0,
+            "value": 4.265
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 6.234
+          },
+          {
+            "frequencyHz": 200000000.0,
+            "value": 8.858
+          },
+          {
+            "frequencyHz": 400000000.0,
+            "value": 13.451
+          },
+          {
+            "frequencyHz": 700000000.0,
+            "value": 21.325
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 24.934
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 26.246
+          },
+          {
+            "frequencyHz": 4000000000.0,
+            "value": 70.537
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-belden-9258-rg8x",
+      "name": "RG-8X coax (Belden 9258)",
+      "kind": "cable",
+      "manufacturer": "Belden",
+      "model": "9258",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Belden 9258 Technical Data",
+        "url": "https://www.mouser.com/datasheet/3/6/1/9258_techdata.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 0.514, 2026-02-20"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 1000000.0,
+            "value": 0.984
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": 2.953
+          },
+          {
+            "frequencyHz": 50000000.0,
+            "value": 6.89
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 10.17
+          },
+          {
+            "frequencyHz": 200000000.0,
+            "value": 14.764
+          },
+          {
+            "frequencyHz": 400000000.0,
+            "value": 21.653
+          },
+          {
+            "frequencyHz": 700000000.0,
+            "value": 29.855
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 35.105
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 36.745
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-belden-8259-rg58",
+      "name": "RG-58 coax (Belden 8259)",
+      "kind": "cable",
+      "manufacturer": "Belden",
+      "model": "8259",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Belden 8259 Technical Data",
+        "url": "https://www.tme.eu/Document/bb6573b142b7387ea2a6004c64d8ec45/8259.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 0.532, 2025-09-07"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 1000000.0,
+            "value": 1.312
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": 4.921
+          },
+          {
+            "frequencyHz": 50000000.0,
+            "value": 12.139
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 17.716
+          },
+          {
+            "frequencyHz": 200000000.0,
+            "value": 26.574
+          },
+          {
+            "frequencyHz": 400000000.0,
+            "value": 40.682
+          },
+          {
+            "frequencyHz": 700000000.0,
+            "value": 58.07
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 69.225
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 74.802
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-belden-1694a-rg6",
+      "name": "RG-6 75-ohm coax (Belden 1694A)",
+      "kind": "cable",
+      "manufacturer": "Belden",
+      "model": "1694A",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Belden 1694A Technical Data",
+        "url": "https://lv.mouser.com/datasheet/3/6/1/1694A_techdata.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 0.716, 2026-05-27"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure. 75 ohm: on a 50 ohm receiver expect about 0.2 dB mismatch loss on top of the cable loss.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 1000000.0,
+            "value": 0.787
+          },
+          {
+            "frequencyHz": 5000000.0,
+            "value": 1.706
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": 2.329
+          },
+          {
+            "frequencyHz": 25000000.0,
+            "value": 3.543
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 6.398
+          },
+          {
+            "frequencyHz": 180000000.0,
+            "value": 8.432
+          },
+          {
+            "frequencyHz": 360000000.0,
+            "value": 12.106
+          },
+          {
+            "frequencyHz": 540000000.0,
+            "value": 14.764
+          },
+          {
+            "frequencyHz": 750000000.0,
+            "value": 17.716
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 20.669
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 25.59
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 30.183
+          },
+          {
+            "frequencyHz": 3000000000.0,
+            "value": 37.729
+          },
+          {
+            "frequencyHz": 4500000000.0,
+            "value": 47.572
+          },
+          {
+            "frequencyHz": 6000000000.0,
+            "value": 58.07
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-belden-8216-rg174",
+      "name": "RG-174 coax (Belden 8216)",
+      "kind": "cable",
+      "manufacturer": "Belden",
+      "model": "8216",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Belden 8216 Technical Data",
+        "url": "https://www.mouser.lt/datasheet/3/6/1/8216_techdata.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 0.540, 2026-02-20"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 1000000.0,
+            "value": 6.234
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": 10.827
+          },
+          {
+            "frequencyHz": 50000000.0,
+            "value": 19.029
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 27.559
+          },
+          {
+            "frequencyHz": 200000000.0,
+            "value": 41.01
+          },
+          {
+            "frequencyHz": 400000000.0,
+            "value": 62.335
+          },
+          {
+            "frequencyHz": 700000000.0,
+            "value": 88.582
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 101.705
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 111.547
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-times-lmr-400",
+      "name": "LMR-400 coax (Times Microwave)",
+      "kind": "cable",
+      "manufacturer": "Times Microwave Systems",
+      "model": "LMR-400",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "LMR-400 data sheet (distributor copy, Fairview Microwave)",
+        "url": "https://www.fairviewmicrowave.com/images/productPDF/LMR-400.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV 1.3"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 50000000.0,
+            "value": 2.953
+          },
+          {
+            "frequencyHz": 150000000.0,
+            "value": 4.921
+          },
+          {
+            "frequencyHz": 220000000.0,
+            "value": 6.234
+          },
+          {
+            "frequencyHz": 450000000.0,
+            "value": 8.858
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 12.795
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 16.732
+          },
+          {
+            "frequencyHz": 1800000000.0,
+            "value": 18.701
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 19.685
+          },
+          {
+            "frequencyHz": 2500000000.0,
+            "value": 22.309
+          },
+          {
+            "frequencyHz": 5800000000.0,
+            "value": 35.433
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-times-lmr-240",
+      "name": "LMR-240 coax (Times Microwave)",
+      "kind": "cable",
+      "manufacturer": "Times Microwave Systems",
+      "model": "LMR-240",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Times Microwave LMR-240 catalog pages (Mouser copy)",
+        "url": "https://www.mouser.com/datasheet/2/18/1/LMR_240-1826522.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "No revision printed"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 30000000.0,
+            "value": 4.265
+          },
+          {
+            "frequencyHz": 50000000.0,
+            "value": 5.577
+          },
+          {
+            "frequencyHz": 150000000.0,
+            "value": 9.842
+          },
+          {
+            "frequencyHz": 220000000.0,
+            "value": 12.139
+          },
+          {
+            "frequencyHz": 450000000.0,
+            "value": 17.388
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 24.934
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 32.48
+          },
+          {
+            "frequencyHz": 1800000000.0,
+            "value": 35.761
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 37.729
+          },
+          {
+            "frequencyHz": 2500000000.0,
+            "value": 42.322
+          },
+          {
+            "frequencyHz": 5800000000.0,
+            "value": 66.928
+          },
+          {
+            "frequencyHz": 8000000000.0,
+            "value": 79.723
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-times-lmr-195",
+      "name": "LMR-195 coax (Times Microwave)",
+      "kind": "cable",
+      "manufacturer": "Times Microwave Systems",
+      "model": "LMR-195",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "LMR-195 data sheet (distributor copy, Fairview Microwave)",
+        "url": "https://www.fairviewmicrowave.com/images/productPDF/LMR-195.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Drawing rev B, ECO-13410, 2024-05-09"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 50000000.0,
+            "value": 8.202
+          },
+          {
+            "frequencyHz": 150000000.0,
+            "value": 14.436
+          },
+          {
+            "frequencyHz": 220000000.0,
+            "value": 17.716
+          },
+          {
+            "frequencyHz": 450000000.0,
+            "value": 25.59
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 36.417
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 47.572
+          },
+          {
+            "frequencyHz": 1800000000.0,
+            "value": 52.493
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 55.446
+          },
+          {
+            "frequencyHz": 2500000000.0,
+            "value": 62.335
+          },
+          {
+            "frequencyHz": 5800000000.0,
+            "value": 98.096
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-times-lmr-100a",
+      "name": "LMR-100A coax (Times Microwave)",
+      "kind": "cable",
+      "manufacturer": "Times Microwave Systems",
+      "model": "LMR-100A",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "LMR-100A PVC data sheet (distributor copy, Fairview Microwave)",
+        "url": "https://fairviewmicrowave.com/content/dam/infinite-electronics/product-assets/fairview-microwave/product-datasheets/LMR-100A-PVC-BULK.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV 1.1"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure. The sheet's first row reads 3.9 dB/100 ft at 50 MHz, which looks like the 30 MHz figure from Times' own catalog, so it is left out here. Below 150 MHz the loss is held at the 150 MHz figure, which overstates it.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 150000000.0,
+            "value": 29.199
+          },
+          {
+            "frequencyHz": 220000000.0,
+            "value": 35.761
+          },
+          {
+            "frequencyHz": 450000000.0,
+            "value": 51.837
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 74.802
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 98.752
+          },
+          {
+            "frequencyHz": 1800000000.0,
+            "value": 108.923
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 115.484
+          },
+          {
+            "frequencyHz": 2500000000.0,
+            "value": 130.576
+          },
+          {
+            "frequencyHz": 6000000000.0,
+            "value": 210.299
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-times-lmr-600",
+      "name": "LMR-600 coax (Times Microwave)",
+      "kind": "cable",
+      "manufacturer": "Times Microwave Systems",
+      "model": "LMR-600",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "LMR-600 data sheet (distributor copy, Fairview Microwave)",
+        "url": "https://www.fairviewmicrowave.com/images/productPDF/LMR-600.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision not legible (drawing LMR-600B, 2024-05-13)"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 50000000.0,
+            "value": 1.64
+          },
+          {
+            "frequencyHz": 150000000.0,
+            "value": 3.281
+          },
+          {
+            "frequencyHz": 220000000.0,
+            "value": 3.937
+          },
+          {
+            "frequencyHz": 450000000.0,
+            "value": 5.577
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 8.202
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 10.827
+          },
+          {
+            "frequencyHz": 1800000000.0,
+            "value": 12.139
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 12.795
+          },
+          {
+            "frequencyHz": 2500000000.0,
+            "value": 14.436
+          },
+          {
+            "frequencyHz": 5800000000.0,
+            "value": 23.95
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-belden-9913f7",
+      "name": "RG-8 low-loss coax (Belden 9913F7)",
+      "kind": "cable",
+      "manufacturer": "Belden",
+      "model": "9913F7",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Belden 9913F7 Technical Data",
+        "url": "https://catalog.belden.com/techdata/EN/9913f7_techdata.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 0.673, 2026-10-16"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure. Nominal impedance 52 ohm per the sheet. Plain 9913 has a slightly different table.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 10000000.0,
+            "value": 1.968
+          },
+          {
+            "frequencyHz": 50000000.0,
+            "value": 3.609
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 4.921
+          },
+          {
+            "frequencyHz": 200000000.0,
+            "value": 6.562
+          },
+          {
+            "frequencyHz": 400000000.0,
+            "value": 9.842
+          },
+          {
+            "frequencyHz": 700000000.0,
+            "value": 13.123
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 15.42
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 16.404
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 24.606
+          },
+          {
+            "frequencyHz": 3000000000.0,
+            "value": 32.152
+          },
+          {
+            "frequencyHz": 4000000000.0,
+            "value": 39.698
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-ssb-ecoflex-10",
+      "name": "Ecoflex 10 coax (SSB)",
+      "kind": "cable",
+      "manufacturer": "SSB-Electronic",
+      "model": "Ecoflex 10 FRNC",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "SSB Ecoflex 10 FRNC data sheet (6080F)",
+        "url": "https://www.ssb.de/shop/download/Kabel/ENG/6080F%20ENG.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "No revision printed"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure. Figures are for the FRNC jacket; the standard and Plus versions publish near-identical tables.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 5000000.0,
+            "value": 0.76
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": 1.14
+          },
+          {
+            "frequencyHz": 50000000.0,
+            "value": 2.66
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 3.8
+          },
+          {
+            "frequencyHz": 144000000.0,
+            "value": 4.66
+          },
+          {
+            "frequencyHz": 200000000.0,
+            "value": 5.51
+          },
+          {
+            "frequencyHz": 300000000.0,
+            "value": 6.94
+          },
+          {
+            "frequencyHz": 432000000.0,
+            "value": 8.46
+          },
+          {
+            "frequencyHz": 500000000.0,
+            "value": 9.12
+          },
+          {
+            "frequencyHz": 800000000.0,
+            "value": 11.88
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 13.49
+          },
+          {
+            "frequencyHz": 1296000000.0,
+            "value": 15.68
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 17.01
+          },
+          {
+            "frequencyHz": 1800000000.0,
+            "value": 18.91
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 20.14
+          },
+          {
+            "frequencyHz": 2400000000.0,
+            "value": 22.42
+          },
+          {
+            "frequencyHz": 3000000000.0,
+            "value": 25.37
+          },
+          {
+            "frequencyHz": 4000000000.0,
+            "value": 29.55
+          },
+          {
+            "frequencyHz": 5000000000.0,
+            "value": 33.44
+          },
+          {
+            "frequencyHz": 6000000000.0,
+            "value": 37.05
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-ssb-aircell-7",
+      "name": "Aircell 7 coax (SSB)",
+      "kind": "cable",
+      "manufacturer": "SSB-Electronic",
+      "model": "Aircell 7",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "SSB Aircell 7 data sheet (dealer copy)",
+        "url": "https://www.haje.nl/pub/pdf/coax/DB_Aircell7_UK.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "No revision printed"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 5000000.0,
+            "value": 1.6
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": 2.2
+          },
+          {
+            "frequencyHz": 50000000.0,
+            "value": 4.52
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 6.28
+          },
+          {
+            "frequencyHz": 144000000.0,
+            "value": 7.6
+          },
+          {
+            "frequencyHz": 200000000.0,
+            "value": 9.04
+          },
+          {
+            "frequencyHz": 300000000.0,
+            "value": 11.2
+          },
+          {
+            "frequencyHz": 432000000.0,
+            "value": 13.6
+          },
+          {
+            "frequencyHz": 500000000.0,
+            "value": 14.72
+          },
+          {
+            "frequencyHz": 800000000.0,
+            "value": 19.0
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 21.52
+          },
+          {
+            "frequencyHz": 1296000000.0,
+            "value": 24.84
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 27.08
+          },
+          {
+            "frequencyHz": 1800000000.0,
+            "value": 30.0
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 31.88
+          },
+          {
+            "frequencyHz": 2400000000.0,
+            "value": 35.6
+          },
+          {
+            "frequencyHz": 3000000000.0,
+            "value": 40.88
+          },
+          {
+            "frequencyHz": 4000000000.0,
+            "value": 49.12
+          },
+          {
+            "frequencyHz": 5000000000.0,
+            "value": 57.04
+          },
+          {
+            "frequencyHz": 6000000000.0,
+            "value": 64.9
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-rg316",
+      "name": "RG-316 coax (Fairview Microwave)",
+      "kind": "cable",
+      "manufacturer": "Fairview Microwave",
+      "model": "RG316",
+      "datasheet": {
+        "passbandGainDB": 0.0,
+        "passbands": [],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Fairview RG316 data sheet",
+        "url": "https://fairviewmicrowave.com/content/dam/infinite-electronics/product-assets/fairview-microwave/product-datasheets/RG316.pdf",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "revision": "REV 1.5"
+      },
+      "notes": "Loss from the maker's typical table, for a 10 m run: set the length to yours after copying. Outside the table the loss is held at the nearest listed figure. Check: the 1 GHz figure is higher than other makers' RG-316 sheets give. Used for short SMA jumpers, where the loss is small either way.",
+      "cable": {
+        "lengthMeters": 10,
+        "lossDBPer100m": [
+          {
+            "frequencyHz": 50000000.0,
+            "value": 24.606
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": 36.089
+          },
+          {
+            "frequencyHz": 400000000.0,
+            "value": 68.897
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 124.67
+          },
+          {
+            "frequencyHz": 3000000000.0,
+            "value": 190.286
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-sawbird-plus-adsb",
+      "name": "SAWbird+ ADS-B (1090 MHz channel)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "SAWbird+ ADS-B (100847)",
+      "datasheet": {
+        "passbandGainDB": 34,
+        "passbands": [
+          {
+            "lowerHz": 1086000000.0,
+            "upperHz": 1094000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 0.8,
+        "outOfBandRejectionDB": 85,
+        "maxInputDBm": 0
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Nooelec SAWbird+ ADS-B datasheet",
+        "url": "https://www.nooelec.com/store/downloads/dl/file/id/116/product/347/sawbird_ads_b_datasheet_revision_1.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 1, 2023-09-28"
+      },
+      "notes": "Two channels in one box: this is the 1090 MHz ADS-B side (8 MHz 3 dB bandwidth). The 978 MHz UAT side is 35 dB gain, 15 MHz wide. Output P1dB +19 dBm. 85 dB is the maker's headline out-of-band rejection with no frequency given."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-sawbird-plus-uat",
+      "name": "SAWbird+ ADS-B (978 MHz UAT channel)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "SAWbird+ ADS-B (100847)",
+      "datasheet": {
+        "passbandGainDB": 35,
+        "passbands": [
+          {
+            "lowerHz": 970500000.0,
+            "upperHz": 985500000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 0.8,
+        "outOfBandRejectionDB": 85,
+        "maxInputDBm": 0
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Nooelec SAWbird+ ADS-B datasheet",
+        "url": "https://www.nooelec.com/store/downloads/dl/file/id/116/product/347/sawbird_ads_b_datasheet_revision_1.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 1, 2023-09-28"
+      },
+      "notes": "The 978 MHz UAT side of the SAWbird+ ADS-B (15 MHz 3 dB bandwidth). Output P1dB +19 dBm."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-sawbird-plus-noaa",
+      "name": "SAWbird+ NOAA (137 MHz)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "SAWbird+ NOAA (100799/100800)",
+      "datasheet": {
+        "passbandGainDB": 41,
+        "passbands": [
+          {
+            "lowerHz": 136200000.0,
+            "upperHz": 138800000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 1.1,
+        "maxInputDBm": 0
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Nooelec SAWbird+ NOAA datasheet",
+        "url": "https://www.nooelec.com/store/downloads/dl/file/id/112/product/308/sawbird_noaa_datasheet_revision_1.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 1, 2022-06-29"
+      },
+      "notes": "137.5 MHz centre, 2.6 MHz 3 dB bandwidth. The sheet gives no rejection figure, so the default 20 dB out-of-band figure applies; the real filter rejects far more. Output P1dB +20 dBm."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-sawbird-plus-h1",
+      "name": "SAWbird+ H1 (1420 MHz hydrogen line)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "SAWbird+ H1 (100811)",
+      "datasheet": {
+        "passbandGainDB": 40,
+        "passbands": [
+          {
+            "lowerHz": 1376000000.0,
+            "upperHz": 1441000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 0.8,
+        "maxInputDBm": 0
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Nooelec SAWbird+ H1 datasheet",
+        "url": "https://www.nooelec.com/store/downloads/dl/file/id/97/product/322/sawbird_h1_datasheet_revision_1.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 1, 2019-12-10"
+      },
+      "notes": "65 MHz 3 dB bandwidth. The sheet gives no rejection figure, so the default 20 dB out-of-band figure applies. Output P1dB +18 dBm."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-sawbird-plus-goes",
+      "name": "SAWbird+ GOES (1688 MHz)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "SAWbird+ GOES",
+      "datasheet": {
+        "passbandGainDB": 30,
+        "passbands": [
+          {
+            "lowerHz": 1648000000.0,
+            "upperHz": 1728000000.0
+          }
+        ],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "productPage",
+        "title": "Nooelec SAWbird+ GOES product page",
+        "url": "https://nooelec.com/store/sawbird-plus-goes.html",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "note": "No datasheet found; figures are from the product page. Gain is the stated minimum."
+      },
+      "notes": "80 MHz passband around 1688 MHz. No noise figure or rejection is published, so enter them from your own measurement if you can."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-sawbird-plus-io",
+      "name": "SAWbird+ iO (1542 MHz Inmarsat)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "SAWbird+ iO",
+      "datasheet": {
+        "passbandGainDB": 30,
+        "passbands": [
+          {
+            "lowerHz": 1512000000.0,
+            "upperHz": 1572000000.0
+          }
+        ],
+        "stopbands": []
+      },
+      "source": {
+        "kind": "productPage",
+        "title": "Nooelec SAWbird+ iO product page",
+        "url": "https://www.nooelec.com/store/sawbird-plus-io.html",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "note": "No datasheet found; figures are from the product page. Gain is the stated minimum."
+      },
+      "notes": "60 MHz passband around 1542 MHz. No noise figure or rejection is published."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-lana",
+      "name": "LaNA wideband LNA (20-4000 MHz)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "LaNA (100802/100812)",
+      "datasheet": {
+        "passbandGainDB": 20,
+        "passbands": [
+          {
+            "lowerHz": 20000000.0,
+            "upperHz": 4000000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 0.9,
+        "maxInputDBm": 0
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Nooelec LaNA datasheet",
+        "url": "https://www.nooelec.com/datasheets/100812",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 1, 2019-09-30"
+      },
+      "notes": "Gain is the maker's +20 dB at 1 GHz (the table's maximum is 26 dB); noise figure 0.9 dB at 1 GHz. Output P1dB +18 dBm."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-lana-wb",
+      "name": "LaNA WB wideband LNA (300-8000 MHz)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "LaNA WB (100845)",
+      "datasheet": {
+        "passbandGainDB": 19,
+        "passbands": [
+          {
+            "lowerHz": 300000000.0,
+            "upperHz": 8000000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 1.6,
+        "maxInputDBm": 0
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Nooelec LaNA WB datasheet",
+        "url": "https://www.nooelec.com/store/downloads/dl/file/id/118/product/350/lana_wb_datasheet_revision_1.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 1, 2023-09-19"
+      },
+      "notes": "Gain 19 dB at 1 GHz; noise figure 1.6 dB typical (1.5 dB at 1 GHz in the feature list). Output P1dB +12 dBm."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-lana-hf",
+      "name": "HF LaNA (50 kHz-150 MHz)",
+      "kind": "preamp",
+      "manufacturer": "Nooelec",
+      "model": "HF LaNA (100837/100838)",
+      "datasheet": {
+        "passbandGainDB": 20,
+        "passbands": [
+          {
+            "lowerHz": 50000.0,
+            "upperHz": 150000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 2.5,
+        "maxInputDBm": -9
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Nooelec HF LaNA datasheet",
+        "url": "https://www.nooelec.com/datasheets/100838",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 1, 2022-06-27"
+      },
+      "notes": "Output P1dB +10.5 dBm. Maximum input is only -9 dBm, so it overloads easily near strong broadcast stations."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-rtlsdr-blog-wideband-lna",
+      "name": "RTL-SDR Blog wideband LNA",
+      "kind": "preamp",
+      "manufacturer": "RTL-SDR Blog",
+      "model": "Wideband LNA (SPF5189Z)",
+      "datasheet": {
+        "passbandGainDB": 18.7,
+        "passbands": [
+          {
+            "lowerHz": 50000000.0,
+            "upperHz": 4000000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 0.6,
+        "oip3DBm": 39.5
+      },
+      "source": {
+        "kind": "announcement",
+        "title": "RTL-SDR Blog product announcement",
+        "url": "https://www.rtl-sdr.com/new-products-in-our-store-wideband-lna-spare-metal-v3-enclosures/",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "revision": "Posted 2018-09-04",
+        "note": "Figures are the maker's announcement at 900 MHz, taken from the amplifier chip's datasheet rather than a product test."
+      },
+      "notes": "Gain and noise figure at 900 MHz. Bias-T powered, 3 to 5 V."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-rtlsdr-blog-adsb-lna",
+      "name": "RTL-SDR Blog 1090 MHz ADS-B LNA",
+      "kind": "preamp",
+      "manufacturer": "RTL-SDR Blog",
+      "model": "ADS-B LNA",
+      "datasheet": {
+        "passbandGainDB": 27,
+        "passbands": [
+          {
+            "lowerHz": 1080000000.0,
+            "upperHz": 1100000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 1.0,
+        "outOfBandRejectionDB": 60
+      },
+      "source": {
+        "kind": "announcement",
+        "title": "RTL-SDR Blog product announcement",
+        "url": "https://www.rtl-sdr.com/new-product-rtl-sdr-blog-1090-mhz-ads-b-lna/",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "revision": "Posted 2018-02-08",
+        "note": "No bandwidth is published; the 20 MHz passband here is a placeholder. Discontinued (amplifier chip end of life)."
+      },
+      "notes": "Two-stage amplifier with SAW filters. Out-of-band rejection over 60 dB per the maker. Bias-T only, 3.3 to 5 V, 150 mA."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-uputronics-adsb-preamp",
+      "name": "Uputronics ADS-B 1090 MHz filtered preamp",
+      "kind": "preamp",
+      "manufacturer": "Uputronics",
+      "model": "ADS-B 1090 MHz Filtered Preamplifier",
+      "datasheet": {
+        "passbandGainDB": 14,
+        "passbands": [
+          {
+            "lowerHz": 1080000000.0,
+            "upperHz": 1100000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 0.75
+      },
+      "source": {
+        "kind": "productPage",
+        "title": "Distributor product page (Core Electronics)",
+        "url": "https://core-electronics.com.au/ads-b-1090mhz-filtered-preamplifier.html",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "note": "No datasheet found. Gain is the stated net minimum (16 dB amplifier less 2.3 dB SAW filter). No bandwidth is published; the 20 MHz passband is a placeholder."
+      },
+      "notes": "SAW filter then a PSA4-5043+ amplifier. 5 V by bias-T or USB-C, about 56 mA."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zx60-p33uln",
+      "name": "Mini-Circuits ZX60-P33ULN+ LNA (0.4-3 GHz)",
+      "kind": "preamp",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZX60-P33ULN+",
+      "datasheet": {
+        "passbandGainDB": 19,
+        "passbands": [
+          {
+            "lowerHz": 400000000.0,
+            "upperHz": 3000000000.0
+          }
+        ],
+        "stopbands": [],
+        "gainTableDB": [
+          {
+            "frequencyHz": 400000000.0,
+            "value": 24.5
+          },
+          {
+            "frequencyHz": 900000000.0,
+            "value": 19.0
+          },
+          {
+            "frequencyHz": 1500000000.0,
+            "value": 14.8
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 12.4
+          },
+          {
+            "frequencyHz": 3000000000.0,
+            "value": 8.8
+          }
+        ],
+        "noiseFigureDB": 0.38,
+        "maxInputDBm": 14,
+        "oip3DBm": 33.6
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZX60-P33ULN+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/ZX60-P33ULN+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. C, ECO-016369"
+      },
+      "notes": "Gain falls with frequency (table). Noise figure 0.38 dB at 900 MHz, 0.43 to 0.9 dB across the band. Continuous input limit +14 dBm up to 1.5 GHz. 3 V supply."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zx60-33ln",
+      "name": "Mini-Circuits ZX60-33LN+ LNA (50-3000 MHz)",
+      "kind": "preamp",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZX60-33LN+ / -S+",
+      "datasheet": {
+        "passbandGainDB": 18.8,
+        "passbands": [
+          {
+            "lowerHz": 50000000.0,
+            "upperHz": 3000000000.0
+          }
+        ],
+        "stopbands": [],
+        "gainTableDB": [
+          {
+            "frequencyHz": 100000000.0,
+            "value": 21.9
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": 18.8
+          },
+          {
+            "frequencyHz": 2000000000.0,
+            "value": 14.5
+          },
+          {
+            "frequencyHz": 3000000000.0,
+            "value": 11.9
+          }
+        ],
+        "noiseFigureDB": 1.1,
+        "maxInputDBm": 13,
+        "oip3DBm": 32
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZX60-33LN+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/ZX60-33LN+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. C"
+      },
+      "notes": "Noise figure 1.1 dB typical (up to 2.3 dB from 50 to 100 MHz). Output P1dB +16.5 dBm. 5 V, 70 mA."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zfl-500ln",
+      "name": "Mini-Circuits ZFL-500LN+ LNA (0.1-500 MHz)",
+      "kind": "preamp",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZFL-500LN+",
+      "datasheet": {
+        "passbandGainDB": 24,
+        "passbands": [
+          {
+            "lowerHz": 100000.0,
+            "upperHz": 500000000.0
+          }
+        ],
+        "stopbands": [],
+        "noiseFigureDB": 2.9,
+        "maxInputDBm": 5,
+        "oip3DBm": 14,
+        "uncertaintyDB": 0.5
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZFL-500LN+ datasheet (university lab copy)",
+        "url": "https://www.eg.bucknell.edu/~dkelley/eceg497/lab/Datasheet_ZFL-500LNplus.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. E"
+      },
+      "notes": "Gain flat to +/-0.5 dB. Output P1dB +5 dBm. Needs 15 V, 60 mA (not bias-T powered)."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-flamingo-fm",
+      "name": "Nooelec Flamingo FM band-stop",
+      "kind": "filter",
+      "manufacturer": "Nooelec",
+      "model": "Flamingo FM",
+      "datasheet": {
+        "passbandGainDB": -0.5,
+        "passbands": [],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 88000000.0,
+              "upperHz": 108000000.0
+            },
+            "rejectionDB": 10,
+            "label": "FM broadcast (minimum)"
+          }
+        ],
+        "maxInputDBm": 18
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Nooelec Flamingo FM datasheet",
+        "url": "https://www.nooelec.com/datasheets/100780",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Revision 1, 2019-12-02"
+      },
+      "notes": "Stopband gain is -30 dB typical but only -10 dB guaranteed, so the stopband is entered at its 10 dB minimum. Change it to 30 if you want the typical figure. Insertion loss 0.5 dB typical."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-flamingo-plus-fm",
+      "name": "Nooelec Flamingo+ FM band-stop",
+      "kind": "filter",
+      "manufacturer": "Nooelec",
+      "model": "Flamingo+ FM",
+      "datasheet": {
+        "passbandGainDB": -0.25,
+        "passbands": [],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 88000000.0,
+              "upperHz": 108000000.0
+            },
+            "rejectionDB": 60,
+            "label": "FM broadcast"
+          },
+          {
+            "range": {
+              "lowerHz": 80000000.0,
+              "upperHz": 116000000.0
+            },
+            "rejectionDB": 10,
+            "label": "Roll-off"
+          }
+        ],
+        "maxInputDBm": 18
+      },
+      "source": {
+        "kind": "productPage",
+        "title": "Nooelec Flamingo+ FM product page",
+        "url": "https://www.nooelec.com/store/flamingo-plus-fm.html",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "note": "No datasheet found on the page. 60 dB is the stated typical average across the band."
+      },
+      "notes": "-3 dB at 75 and 120 MHz, -10 dB at 80 and 116 MHz. Passes DC up to 250 mA, so a bias-T can sit behind it."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-nooelec-flamingo-plus-am",
+      "name": "Nooelec Flamingo+ AM band-stop",
+      "kind": "filter",
+      "manufacturer": "Nooelec",
+      "model": "Flamingo+ AM",
+      "datasheet": {
+        "passbandGainDB": -0.5,
+        "passbands": [],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 530000.0,
+              "upperHz": 1700000.0
+            },
+            "rejectionDB": 70,
+            "label": "AM broadcast"
+          }
+        ]
+      },
+      "source": {
+        "kind": "productPage",
+        "title": "Nooelec Flamingo+ AM product page",
+        "url": "https://www.nooelec.com/store/flamingo-plus-am.html",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "note": "No datasheet found. 70 dB is the stated typical; the passband insertion loss is not published and 0.5 dB is a placeholder."
+      },
+      "notes": "-3 dB points at 300 kHz and 1900 kHz. Passes DC up to 200 mA."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-rtlsdr-blog-fm-bandstop",
+      "name": "RTL-SDR Blog broadcast FM band-stop",
+      "kind": "filter",
+      "manufacturer": "RTL-SDR Blog",
+      "model": "Broadcast FM Band-Stop Filter",
+      "datasheet": {
+        "passbandGainDB": -0.5,
+        "passbands": [],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 88000000.0,
+              "upperHz": 108000000.0
+            },
+            "rejectionDB": 50,
+            "label": "FM broadcast"
+          }
+        ]
+      },
+      "source": {
+        "kind": "productPage",
+        "title": "RTL-SDR Blog product page",
+        "url": "https://www.rtl-sdr.com/product/rtl-sdr-blog-broadcast-fm-band-stop-filter/",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "note": "Maker's figures, no datasheet."
+      },
+      "notes": "Over 50 dB from 88 to 108 MHz. Insertion loss under 0.5 dB to 1 GHz, mostly under 1.5 dB from 1 to 3 GHz."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-rtlsdr-blog-am-highpass",
+      "name": "RTL-SDR Blog broadcast AM block (high-pass)",
+      "kind": "filter",
+      "manufacturer": "RTL-SDR Blog",
+      "model": "Broadcast AM Block High Pass Filter",
+      "datasheet": {
+        "passbandGainDB": -1.0,
+        "passbands": [
+          {
+            "lowerHz": 2600000.0,
+            "upperHz": 1700000000.0
+          }
+        ],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 0.0,
+              "upperHz": 1700000.0
+            },
+            "rejectionDB": 60,
+            "label": "AM broadcast and below"
+          }
+        ]
+      },
+      "source": {
+        "kind": "announcement",
+        "title": "RTL-SDR Blog product announcement",
+        "url": "https://www.rtl-sdr.com/?p=14900",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "revision": "Posted 2017-02-08",
+        "note": "Maker's figures, no datasheet. Insertion loss is given only as well below 2 dB; 1 dB is a placeholder, and the 1.7 GHz upper passband edge is a guess."
+      },
+      "notes": "3 dB cut-off at 2.5 to 2.6 MHz, about 60 dB of rejection in the AM broadcast band."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zx75lp-30",
+      "name": "Mini-Circuits ZX75LP-30+ low-pass (DC-30 MHz)",
+      "kind": "filter",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZX75LP-30+",
+      "datasheet": {
+        "passbandGainDB": -1.0,
+        "passbands": [
+          {
+            "lowerHz": 0.0,
+            "upperHz": 30000000.0
+          }
+        ],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 48000000.0,
+              "upperHz": 3000000000.0
+            },
+            "rejectionDB": 20,
+            "label": "Stopband (minimum)"
+          }
+        ],
+        "maxInputDBm": 27
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZX75LP-30+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/ZX75LP-30+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. A"
+      },
+      "notes": "3 dB point 38 MHz. Stopband 31 dB typical, 20 dB minimum. Keeps VHF and FM broadcast out of an HF receiver. Max input 0.5 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-shp-50",
+      "name": "Mini-Circuits SHP-50+ high-pass (41-800 MHz)",
+      "kind": "filter",
+      "manufacturer": "Mini-Circuits",
+      "model": "SHP-50+",
+      "datasheet": {
+        "passbandGainDB": -0.5,
+        "passbands": [
+          {
+            "lowerHz": 41000000.0,
+            "upperHz": 800000000.0
+          }
+        ],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 0.0,
+              "upperHz": 20000000.0
+            },
+            "rejectionDB": 45,
+            "label": "HF (typical at 20 MHz)"
+          },
+          {
+            "range": {
+              "lowerHz": 20000000.0,
+              "upperHz": 26000000.0
+            },
+            "rejectionDB": 20,
+            "label": "Transition"
+          }
+        ],
+        "maxInputDBm": 27
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits SHP-50+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/SHP-50+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Rev. D"
+      },
+      "notes": "3 dB point 37 MHz. Rejection is the typical curve: 69 dB at 10 MHz, 45 dB at 20 MHz, 25 dB at 26 MHz. Max input 0.5 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-shp-200",
+      "name": "Mini-Circuits SHP-200+ high-pass (185-3000 MHz)",
+      "kind": "filter",
+      "manufacturer": "Mini-Circuits",
+      "model": "SHP-200+",
+      "datasheet": {
+        "passbandGainDB": -0.5,
+        "passbands": [
+          {
+            "lowerHz": 185000000.0,
+            "upperHz": 3000000000.0
+          }
+        ],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 0.0,
+              "upperHz": 90000000.0
+            },
+            "rejectionDB": 40,
+            "label": "Below 90 MHz"
+          },
+          {
+            "range": {
+              "lowerHz": 90000000.0,
+              "upperHz": 116000000.0
+            },
+            "rejectionDB": 20,
+            "label": "FM broadcast and airband edge"
+          }
+        ],
+        "maxInputDBm": 27
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits SHP-200+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/SHP-200+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Rev. E, ECO-024585"
+      },
+      "notes": "3 dB point 164 MHz. Stopband minimums from the table; typical rejection is 41 dB at 108 MHz. Max input 0.5 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-nlp-1000",
+      "name": "Mini-Circuits NLP-1000+ low-pass (DC-900 MHz)",
+      "kind": "filter",
+      "manufacturer": "Mini-Circuits",
+      "model": "NLP-1000+",
+      "datasheet": {
+        "passbandGainDB": -0.4,
+        "passbands": [
+          {
+            "lowerHz": 0.0,
+            "upperHz": 900000000.0
+          }
+        ],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 1340000000.0,
+              "upperHz": 1750000000.0
+            },
+            "rejectionDB": 20,
+            "label": "Stopband"
+          },
+          {
+            "range": {
+              "lowerHz": 1750000000.0,
+              "upperHz": 2000000000.0
+            },
+            "rejectionDB": 40,
+            "label": "Stopband"
+          }
+        ],
+        "maxInputDBm": 27
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits NLP-1000+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/NLP-1000+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Rev. C"
+      },
+      "notes": "N connectors. 3 dB point 990 MHz. Passband loss 0.4 dB typical at 900 MHz. Max input 0.5 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-sbp-10-7",
+      "name": "Mini-Circuits SBP-10.7+ band-pass (10.7 MHz)",
+      "kind": "filter",
+      "manufacturer": "Mini-Circuits",
+      "model": "SBP-10.7+",
+      "datasheet": {
+        "passbandGainDB": -0.86,
+        "passbands": [
+          {
+            "lowerHz": 9500000.0,
+            "upperHz": 11500000.0
+          }
+        ],
+        "stopbands": [
+          {
+            "range": {
+              "lowerHz": 0.0,
+              "upperHz": 600000.0
+            },
+            "rejectionDB": 35,
+            "label": "Below 0.6 MHz"
+          },
+          {
+            "range": {
+              "lowerHz": 50000000.0,
+              "upperHz": 1000000000.0
+            },
+            "rejectionDB": 35,
+            "label": "50-1000 MHz"
+          }
+        ],
+        "outOfBandRejectionDB": 20,
+        "maxInputDBm": 27
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits SBP-10.7+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/SBP-10.7+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. C, ECO-024585"
+      },
+      "notes": "3 dB bandwidth 8.9 to 12.7 MHz. Over 20 dB at 7.5 and 15 MHz, over 35 dB below 0.6 MHz and from 50 to 1000 MHz. Max input 0.5 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-flightaware-1090-filter",
+      "name": "FlightAware 1090 MHz band-pass filter",
+      "kind": "filter",
+      "manufacturer": "FlightAware",
+      "model": "1090 MHz ADS-B Bandpass SMA Filter",
+      "datasheet": {
+        "passbandGainDB": -1.65,
+        "passbands": [
+          {
+            "lowerHz": 980000000.0,
+            "upperHz": 1150000000.0
+          }
+        ],
+        "stopbands": [],
+        "outOfBandRejectionDB": 40
+      },
+      "source": {
+        "kind": "announcement",
+        "title": "RTL-SDR Blog report of the launch",
+        "url": "https://www.rtl-sdr.com/new-product-from-flightaware-a-1090-mhz-bandpass-filter-for-the-rtl-sdr/",
+        "retrieved": "2026-12-15",
+        "verified": false,
+        "revision": "Posted 2015-09-05",
+        "note": "Figures relayed from the maker's launch; no datasheet found."
+      },
+      "notes": "Passes 980 to 1150 MHz, about 40 dB down outside."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zfbt-4r2gw",
+      "name": "Mini-Circuits ZFBT-4R2GW+ bias-T (0.1-4200 MHz)",
+      "kind": "biasTee",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZFBT-4R2GW+",
+      "datasheet": {
+        "passbandGainDB": -0.6,
+        "passbands": [
+          {
+            "lowerHz": 100000.0,
+            "upperHz": 4200000000.0
+          }
+        ],
+        "stopbands": [],
+        "gainTableDB": [
+          {
+            "frequencyHz": 100000.0,
+            "value": -0.15
+          },
+          {
+            "frequencyHz": 1000000.0,
+            "value": -0.15
+          },
+          {
+            "frequencyHz": 2000000.0,
+            "value": -0.6
+          },
+          {
+            "frequencyHz": 4200000000.0,
+            "value": -0.6
+          }
+        ],
+        "maxInputDBm": 30
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZFBT-4R2GW+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/ZFBT-4R2GW+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. C, ECO-025025"
+      },
+      "notes": "Insertion loss 0.15 dB below 1 MHz, 0.6 dB above. DC port up to 30 V, 500 mA."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zfbt-6g",
+      "name": "Mini-Circuits ZFBT-6G+ bias-T (10-6000 MHz)",
+      "kind": "biasTee",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZFBT-6G+",
+      "datasheet": {
+        "passbandGainDB": -0.6,
+        "passbands": [
+          {
+            "lowerHz": 10000000.0,
+            "upperHz": 6000000000.0
+          }
+        ],
+        "stopbands": [],
+        "gainTableDB": [
+          {
+            "frequencyHz": 10000000.0,
+            "value": -0.15
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": -0.15
+          },
+          {
+            "frequencyHz": 200000000.0,
+            "value": -0.6
+          },
+          {
+            "frequencyHz": 3000000000.0,
+            "value": -0.6
+          },
+          {
+            "frequencyHz": 6000000000.0,
+            "value": -1.0
+          }
+        ],
+        "maxInputDBm": 30
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZFBT-6G+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/ZFBT-6G+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. D, ECO-025025"
+      },
+      "notes": "Insertion loss 0.15 dB to 100 MHz, 0.6 dB to 3 GHz, 1.0 dB to 6 GHz. DC port up to 30 V, 500 mA."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zfsc-2-1w",
+      "name": "Mini-Circuits ZFSC-2-1W+ 2-way splitter (1-750 MHz)",
+      "kind": "splitter",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZFSC-2-1W+",
+      "datasheet": {
+        "passbandGainDB": -3.51,
+        "passbands": [
+          {
+            "lowerHz": 1000000.0,
+            "upperHz": 750000000.0
+          }
+        ],
+        "stopbands": [],
+        "gainTableDB": [
+          {
+            "frequencyHz": 1000000.0,
+            "value": -3.21
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": -3.21
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": -3.51
+          },
+          {
+            "frequencyHz": 375000000.0,
+            "value": -3.51
+          },
+          {
+            "frequencyHz": 750000000.0,
+            "value": -3.4099999999999997
+          }
+        ],
+        "maxInputDBm": 30
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZFSC-2-1W+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/ZFSC-2-1W+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. C"
+      },
+      "notes": "Loss per output: 3 dB split plus 0.2 to 0.5 dB. Isolation 25 to 30 dB between outputs. Max 1 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zfsc-4-1",
+      "name": "Mini-Circuits ZFSC-4-1+ 4-way splitter (1-1000 MHz)",
+      "kind": "splitter",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZFSC-4-1+ / -S+",
+      "datasheet": {
+        "passbandGainDB": -6.619999999999999,
+        "passbands": [
+          {
+            "lowerHz": 1000000.0,
+            "upperHz": 1000000000.0
+          }
+        ],
+        "stopbands": [],
+        "gainTableDB": [
+          {
+            "frequencyHz": 1000000.0,
+            "value": -6.42
+          },
+          {
+            "frequencyHz": 10000000.0,
+            "value": -6.42
+          },
+          {
+            "frequencyHz": 100000000.0,
+            "value": -6.62
+          },
+          {
+            "frequencyHz": 500000000.0,
+            "value": -6.62
+          },
+          {
+            "frequencyHz": 1000000000.0,
+            "value": -7.62
+          }
+        ],
+        "maxInputDBm": 30
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZFSC-4-1+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/ZFSC-4-1+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. D"
+      },
+      "notes": "Loss per output: 6 dB split plus 0.4 to 1.6 dB (worst in the top half of the band). Isolation 20 to 25 dB. Max 1 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-zapd-21",
+      "name": "Mini-Circuits ZAPD-21+ 2-way splitter (0.5-2 GHz)",
+      "kind": "splitter",
+      "manufacturer": "Mini-Circuits",
+      "model": "ZAPD-21+ / -S+",
+      "datasheet": {
+        "passbandGainDB": -3.26,
+        "passbands": [
+          {
+            "lowerHz": 500000000.0,
+            "upperHz": 2000000000.0
+          }
+        ],
+        "stopbands": [],
+        "maxInputDBm": 40
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits ZAPD-21+ datasheet",
+        "url": "https://www.minicircuits.com/pdfs/ZAPD-21+.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "REV. E"
+      },
+      "notes": "Loss per output: 3 dB split plus about 0.25 dB. Isolation 25 dB typical. Passes DC. Max 10 W as a splitter."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-vat-3",
+      "name": "Mini-Circuits VAT-3+ 3 dB attenuator",
+      "kind": "attenuator",
+      "manufacturer": "Mini-Circuits",
+      "model": "VAT-3+",
+      "datasheet": {
+        "passbandGainDB": -3.0,
+        "passbands": [
+          {
+            "lowerHz": 0.0,
+            "upperHz": 6000000000.0
+          }
+        ],
+        "stopbands": [],
+        "maxInputDBm": 30,
+        "uncertaintyDB": 0.3
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits VAT-series datasheet (K1-VAT kit)",
+        "url": "https://www.mouser.com/datasheet/2/1030/K1_VAT_2b-1826374.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Rev. OR, date code 210416"
+      },
+      "notes": "DC to 6 GHz, 3 +/-0.3 dB. Max input 1 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-vat-6",
+      "name": "Mini-Circuits VAT-6+ 6 dB attenuator",
+      "kind": "attenuator",
+      "manufacturer": "Mini-Circuits",
+      "model": "VAT-6+",
+      "datasheet": {
+        "passbandGainDB": -6.0,
+        "passbands": [
+          {
+            "lowerHz": 0.0,
+            "upperHz": 6000000000.0
+          }
+        ],
+        "stopbands": [],
+        "maxInputDBm": 30,
+        "uncertaintyDB": 0.3
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits VAT-series datasheet (K1-VAT kit)",
+        "url": "https://www.mouser.com/datasheet/2/1030/K1_VAT_2b-1826374.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Rev. OR, date code 210416"
+      },
+      "notes": "DC to 6 GHz, 6 +/-0.3 dB. Max input 1 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-vat-10",
+      "name": "Mini-Circuits VAT-10+ 10 dB attenuator",
+      "kind": "attenuator",
+      "manufacturer": "Mini-Circuits",
+      "model": "VAT-10+",
+      "datasheet": {
+        "passbandGainDB": -10.0,
+        "passbands": [
+          {
+            "lowerHz": 0.0,
+            "upperHz": 6000000000.0
+          }
+        ],
+        "stopbands": [],
+        "maxInputDBm": 30,
+        "uncertaintyDB": 0.3
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits VAT-series datasheet (K1-VAT kit)",
+        "url": "https://www.mouser.com/datasheet/2/1030/K1_VAT_2b-1826374.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Rev. OR, date code 210416"
+      },
+      "notes": "DC to 6 GHz, 10 +/-0.3 dB. Max input 1 W."
+    },
+    {
+      "schemaVersion": 1,
+      "id": "lib-minicircuits-vat-20",
+      "name": "Mini-Circuits VAT-20+ 20 dB attenuator",
+      "kind": "attenuator",
+      "manufacturer": "Mini-Circuits",
+      "model": "VAT-20+",
+      "datasheet": {
+        "passbandGainDB": -20.0,
+        "passbands": [
+          {
+            "lowerHz": 0.0,
+            "upperHz": 6000000000.0
+          }
+        ],
+        "stopbands": [],
+        "maxInputDBm": 27,
+        "uncertaintyDB": 0.3
+      },
+      "source": {
+        "kind": "datasheet",
+        "title": "Mini-Circuits VAT-series datasheet (K1-VAT kit)",
+        "url": "https://www.mouser.com/datasheet/2/1030/K1_VAT_2b-1826374.pdf",
+        "retrieved": "2026-12-15",
+        "verified": true,
+        "revision": "Rev. OR, date code 210416"
+      },
+      "notes": "DC to 6 GHz, 20 +/-0.3 dB. Max input 0.5 W."
+    }
+  ]
+}

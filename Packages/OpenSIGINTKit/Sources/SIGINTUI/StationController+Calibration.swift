@@ -158,11 +158,14 @@ extension StationController {
         perform { try profileStore.deleteComponent(id: id) }
     }
 
-    /// Copies a starter template into the library under a fresh id.
+    /// Copies a starter template or a built-in part into the library under
+    /// a fresh id.
     @discardableResult
     public func addComponent(from template: ChainComponent) -> ChainComponent {
         var copy = template
-        copy.id = Self.uniqueID(base: template.id.replacingOccurrences(of: "template-", with: ""),
+        var base = template.id.replacingOccurrences(of: "template-", with: "")
+        if BuiltInComponentLibrary.isBuiltInID(base) { base = String(base.dropFirst("lib-".count)) }
+        copy.id = Self.uniqueID(base: base,
                                 taken: Set(components.map(\.id)))
         copy.name = template.name.replacingOccurrences(of: " (template)", with: "")
         saveComponent(copy)
