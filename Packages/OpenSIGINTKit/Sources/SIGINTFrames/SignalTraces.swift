@@ -112,6 +112,44 @@ public struct TraceOverview: Sendable, Equatable {
         sampleCount = values.count
     }
 
+    /// Phase reduced for drawing: each column holds the circular mean of
+    /// its samples' phase, weighted by amplitude (minimum and maximum both),
+    /// or NaN where the phase turns so much within the column that no mean
+    /// means anything (resultant under `coherence`). A plain min/max band
+    /// of wrapped phase fills the whole plot as soon as a column holds more
+    /// than a few samples, which showed as a solid block.
+    public init(phase: [Float], amplitude: [Float], columns: Int = TraceOverview.columns, coherence: Double = 0.3) {
+        let mean = Self.phaseColumns(phase: phase, amplitude: amplitude, range: 0..<min(phase.count, amplitude.count),
+                                     points: columns, coherence: coherence)
+        minimum = mean
+        maximum = mean
+        sampleCount = phase.count
+    }
+
+    /// Circular mean phase of each of `points` equal slices of `range`
+    /// (NaN where incoherent), radians.
+    public static func phaseColumns(phase: [Float], amplitude: [Float], range: Range<Int>, points: Int,
+                                    coherence: Double = 0.3) -> [Float] {
+        let span = range.clamped(to: 0..<min(phase.count, amplitude.count))
+        guard points > 0, !span.isEmpty else { return [] }
+        let count = min(points, span.count)
+        var out = [Float](repeating: .nan, count: count)
+        for p in 0..<count {
+            let a = span.lowerBound + p * span.count / count
+            let b = max(a + 1, span.lowerBound + (p + 1) * span.count / count)
+            var re = 0.0, im = 0.0, weight = 0.0
+            for i in a..<b {
+                let w = Double(amplitude[i])
+                re += w * cos(Double(phase[i]))
+                im += w * sin(Double(phase[i]))
+                weight += w
+            }
+            guard weight > 0 else { continue }
+            if (re * re + im * im).squareRoot() / weight >= coherence { out[p] = Float(atan2(im, re)) }
+        }
+        return out
+    }
+
     /// The same band at `points` columns (never more than it holds).
     public func reduced(to points: Int) -> (minimum: [Float], maximum: [Float]) {
         let count = min(minimum.count, maximum.count)
@@ -122,12 +160,13 @@ public struct TraceOverview: Sendable, Equatable {
             let a = p * count / points
             let b = max(a + 1, (p + 1) * count / points)
             var lo = Float.greatestFiniteMagnitude, hi = -Float.greatestFiniteMagnitude
-            for i in a..<b {
+            for i in a..<b where minimum[i].isFinite && maximum[i].isFinite {
                 lo = min(lo, minimum[i])
                 hi = max(hi, maximum[i])
             }
-            lows[p] = lo
-            highs[p] = hi
+            // A column with nothing finite stays NaN (left blank).
+            lows[p] = lo <= hi ? lo : .nan
+            highs[p] = lo <= hi ? hi : .nan
         }
         return (lows, highs)
     }

@@ -190,7 +190,11 @@ public enum InspectorMath {
     /// Spectrum lines in dBFS (lowest frequency first), oldest first, at most
     /// `maximumLines`: frames of `fftSize` samples spaced evenly through the
     /// signal.
-    public static func spectrogram(samples: [Float], sampleRate: Double, fftSize: Int, maximumLines: Int) -> [[Float]] {
+    /// With `bandwidth`, each line keeps only the bins inside it: the
+    /// cut-out is sampled faster than the box is wide, and the filter skirts
+    /// beyond the box are not part of what was asked for.
+    public static func spectrogram(samples: [Float], sampleRate: Double, fftSize: Int, maximumLines: Int,
+                                   bandwidth: Double? = nil) -> [[Float]] {
         let count = samples.count / 2
         guard count >= fftSize, maximumLines > 0 else { return [] }
         let frames = max(1, min(maximumLines, count / max(fftSize / 2, 1)))
@@ -206,7 +210,44 @@ public enum InspectorMath {
             }
             lines.append(line)
         }
-        return lines
+        guard let bandwidth else { return lines }
+        return crop(lines, sampleRate: sampleRate, bandwidth: bandwidth)
+    }
+
+    /// The middle bins of each line (DC in the middle) that fall inside
+    /// `bandwidth`.
+    public static func crop(_ lines: [[Float]], sampleRate: Double, bandwidth: Double) -> [[Float]] {
+        guard let n = lines.first?.count, n > 1, sampleRate > 0, bandwidth > 0, bandwidth < sampleRate else { return lines }
+        let keep = min(n, max(2, Int((bandwidth / sampleRate * Double(n)).rounded(.up))))
+        let start = (n - keep) / 2
+        return lines.map { $0.count == n ? Array($0[start ..< (start + keep)]) : $0 }
+    }
+
+    /// A colour range fitted to every line, not just their average: the
+    /// floor a little under the noise (the 20th percentile of all cells,
+    /// so a signal on in most lines of some bins still leaves noise to
+    /// find) and the ceiling at the strongest cells (99.7th percentile, so
+    /// a few spikes do not squash everything else into the bottom colours).
+    public static func fittedScale(_ lines: [[Float]], noiseMarginDB: Float = 3, peakMarginDB: Float = 3,
+                                   minimumSpanDB: Float = 25) -> DisplayScale? {
+        let total = lines.reduce(0) { $0 + $1.count }
+        guard total > 0 else { return nil }
+        let stride = max(1, total / 60_000)
+        var values: [Float] = []
+        values.reserveCapacity(total / stride + 1)
+        var i = 0
+        for line in lines {
+            for v in line {
+                if i % stride == 0, v.isFinite, v > -299 { values.append(v) }
+                i += 1
+            }
+        }
+        guard values.count >= 2 else { return nil }
+        values.sort()
+        let noise = values[Int(Double(values.count - 1) * 0.2)]
+        let peak = values[Int(Double(values.count - 1) * 0.997)]
+        let floor = noise - noiseMarginDB
+        return DisplayScale(floorDB: floor, ceilingDB: max(peak + peakMarginDB, floor + minimumSpanDB))
     }
 
     /// Power over time in dBFS: the mean power of each of `points` equal
@@ -238,6 +279,38 @@ public struct MeasurementRow: Sendable, Equatable, Identifiable {
     public var value: String
     public var uncertainty: String
     public var note: String
+    /// The `MeasuredSignal` the row belongs to (nil for rows such as the
+    /// display-data sweep track, which have no place on the plots).
+    public var signalID: Int? = nil
+}
+
+/// Where one measured signal sits in the inspector's region, so the plots
+/// can mark it in its colour.
+public struct MeasuredSignal: Sendable, Equatable, Identifiable {
+    public var id: Int
+    /// "Signal 3 (burst)", as in the rows.
+    public var label: String
+    /// Hertz, in the same frame as the inspector's band.
+    public var frequency: ClosedRange<Double>
+    /// Seconds from the start of the region.
+    public var time: ClosedRange<Double>
+    /// Each pulse or burst, seconds from the start of the region (empty for
+    /// signals that are not pulsed).
+    public var pulses: [ClosedRange<Double>]
+
+    public init(id: Int, label: String, frequency: ClosedRange<Double>, time: ClosedRange<Double>,
+                pulses: [ClosedRange<Double>] = []) {
+        self.id = id
+        self.label = label
+        self.frequency = frequency
+        self.time = time
+        self.pulses = pulses
+    }
+}
+
+/// "1 pulse", "3 pulses".
+func counted(_ count: Int, _ singular: String, _ plural: String? = nil) -> String {
+    "\(count) " + (count == 1 ? singular : (plural ?? singular + "s"))
 }
 
 /// Runs the Phase 2 measurement pipeline on an extracted region and turns
@@ -245,6 +318,13 @@ public struct MeasurementRow: Sendable, Equatable, Identifiable {
 public enum RegionMeasurement {
     public static func rows(for region: ExtractedRegion, receiver: ReceiverProfile?, settings: ReceiverSettings?,
                             antenna: AntennaProfile?) -> (rows: [MeasurementRow], notes: [String]) {
+        let result = measure(region, receiver: receiver, settings: settings, antenna: antenna)
+        return (result.rows, result.notes)
+    }
+
+    /// The rows, notes and where each signal sits in the region.
+    public static func measure(_ region: ExtractedRegion, receiver: ReceiverProfile?, settings: ReceiverSettings?,
+                               antenna: AntennaProfile?) -> (rows: [MeasurementRow], notes: [String], signals: [MeasuredSignal]) {
         let profile = receiver ?? ReceiverProfile.conservativeDefault(sampleRate: region.sampleRate)
         var used = settings ?? ReceiverSettings(sampleRate: region.sampleRate, centerFrequencyHz: region.centerFrequency)
         used.sampleRate = region.sampleRate
@@ -255,29 +335,60 @@ public enum RegionMeasurement {
         // full scale: clipping can't be checked here (the Radar Analysis
         // window checks it on the raw samples).
         analyzer.clipLevel = nil
+        // The cut-out is sampled faster than the box is wide: measure only
+        // inside the box, not the channel filter's skirts, where the deep
+        // stopband turned faint leakage into "signals" 40 dB over its floor.
         let result = analyzer.analyze(samples: region.samples, sampleRate: region.sampleRate,
-                                      centerFrequency: region.centerKnown ? region.centerFrequency : nil, accuracy: accuracy)
+                                      centerFrequency: region.centerKnown ? region.centerFrequency : nil,
+                                      usableBandwidth: min(region.bandwidth, region.sampleRate), accuracy: accuracy)
         switch result {
         case let .failure(problem):
-            return ([], ["Could not measure: \(problem)"])
+            return ([], ["Could not measure: \(problem)"], [])
         case let .success(output):
             var rows: [MeasurementRow] = []
+            var signals: [MeasuredSignal] = []
+            // Report frequencies are offsets from the cut-out's 0 Hz when the
+            // capture center is unknown; the band is relative to the capture
+            // center then, as the cut-out's center is.
+            let shift = region.centerKnown ? 0 : region.centerFrequency
             for report in output.reports {
                 rows += self.rows(report)
+                let pulses = (output.emitterPulses[report.id] ?? []).map { $0.timeOfArrival ... ($0.timeOfArrival + max($0.pulseWidth, 0)) }
+                if let extent = frequencyExtent(report) {
+                    signals.append(MeasuredSignal(id: report.id, label: label(report),
+                                                  frequency: (extent.lowerBound + shift) ... (extent.upperBound + shift),
+                                                  time: min(report.firstSeen, report.lastSeen) ... max(report.firstSeen, report.lastSeen),
+                                                  pulses: pulses))
+                }
             }
             var notes = region.notes + output.notes
             if output.reports.isEmpty { notes.append("No emission stood out from the noise in this region.") }
-            return (rows, notes)
+            return (rows, notes, signals)
         }
     }
 
+    static func label(_ report: SignalReport) -> String { "Signal \(report.id) (\(report.family.rawValue))" }
+
+    /// The frequencies a report covers: the sweep's start to stop, else the
+    /// occupied (or -3 dB) bandwidth around the center, else a sliver at
+    /// the center so it can still be marked.
+    static func frequencyExtent(_ report: SignalReport) -> ClosedRange<Double>? {
+        if let sweep = report.sweep, let a = sweep.start.value?.value, let b = sweep.stop.value?.value {
+            return min(a, b) ... max(a, b)
+        }
+        guard let center = report.centerFrequency.value?.value else { return nil }
+        let width = report.bandwidth?.occupied99.value?.value ?? report.bandwidth?.minus3dB.value?.value ?? 0
+        let half = max(width / 2, 0)
+        return (center - half) ... (center + half)
+    }
+
     static func rows(_ report: SignalReport) -> [MeasurementRow] {
-        let signal = "Signal \(report.id) (\(report.family.rawValue))"
+        let signal = label(report)
         var rows: [MeasurementRow] = []
         func add(_ name: String, _ parameter: Parameter, note: String = "") {
             let formatted = format(parameter)
             rows.append(MeasurementRow(signal: signal, name: name, value: formatted.value, uncertainty: formatted.uncertainty,
-                                       note: formatted.reason ?? note))
+                                       note: formatted.reason ?? note, signalID: report.id))
         }
         add("Center frequency", report.centerFrequency)
         if let bandwidth = report.bandwidth {
@@ -287,7 +398,7 @@ public enum RegionMeasurement {
         add("Power", report.power)
         add("SNR", report.snr)
         if let pulses = report.pulses {
-            add("Pulse width", pulses.pulseWidth, note: "\(pulses.pulseCount) pulses, 50% points")
+            add("Pulse width", pulses.pulseWidth, note: counted(pulses.pulseCount, "pulse") + ", 50% points")
             add("Rise time", pulses.riseTime, note: "10 to 90%")
             add("Mean PRI", pulses.pri.meanPRI, note: pulses.pri.pattern.rawValue)
             add("Mean PRF", pulses.pri.meanPRF)
@@ -297,10 +408,10 @@ public enum RegionMeasurement {
             add("Sweep start", sweep.start)
             add("Sweep stop", sweep.stop)
             add("Sweep span", sweep.span)
-            add("Sweep repeat", sweep.repetitionInterval, note: "\(sweep.sweeps) sweeps")
+            add("Sweep repeat", sweep.repetitionInterval, note: counted(sweep.sweeps, "sweep"))
         }
         rows.append(MeasurementRow(signal: signal, name: "Shape", value: report.family.rawValue, uncertainty: "",
-                                   note: report.familyReason))
+                                   note: report.familyReason, signalID: report.id))
         return rows
     }
 

@@ -105,9 +105,13 @@ final class StationHistoryTests: XCTestCase {
         let inspector = try XCTUnwrap(controller.inspector(id: id))
         XCTAssertEqual(inspector.band, 9.95e6 ... 10.05e6)
         try await wait { inspector.lines.count >= 3 }
-        XCTAssertEqual(inspector.lines.first?.count, inspector.fftSize)
         XCTAssertGreaterThan(inspector.channelRate, 0)
         XCTAssertLessThan(inspector.channelRate, 2e6)
+        // Lines keep only the bins inside the band, not the filter skirts.
+        let kept = try XCTUnwrap(inspector.lines.first?.count)
+        let expected = 100e3 / inspector.channelRate * Double(inspector.fftSize)
+        XCTAssertLessThan(kept, inspector.fftSize)
+        XCTAssertEqual(Double(kept), expected, accuracy: 2)
 
         await inspector.snapshot(seconds: 0.5)
         XCTAssertEqual(inspector.source, .region)

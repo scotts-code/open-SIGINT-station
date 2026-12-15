@@ -100,7 +100,7 @@ public enum DisplaySweepTrack {
         add("Sweep start", sweep.start)
         add("Sweep stop", sweep.stop)
         add("Sweep span", sweep.span)
-        add("Sweep repeat", sweep.repetitionInterval, note: "\(sweep.sweeps) sweeps")
+        add("Sweep repeat", sweep.repetitionInterval, note: counted(sweep.sweeps, "sweep"))
         if let r2 = linearity(points) {
             rows.append(MeasurementRow(signal: signal, name: "Linearity (R²)", value: String(format: "%.4f", r2), uncertainty: "",
                                        note: "\(points.count) ridge points; 1 is a straight line"))

@@ -53,13 +53,44 @@ struct TracesPanel: View {
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        let window = inspector.traceWindow ?? 0 ... duration
+        HStack(spacing: 8) {
+            Text(Self.windowText(window, duration: duration))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Spacer()
+            if let cursors = inspector.cursors {
+                Button("Zoom to Cursors") { inspector.zoomTraces(to: cursors) }
+            }
+            Button("Zoom Out") {
+                let middle = (window.lowerBound + window.upperBound) / 2
+                let half = window.upperBound - window.lowerBound
+                let low = max(0, middle - half), high = min(duration, middle + half)
+                inspector.traceWindow = high - low >= duration * 0.999 ? nil : low ... high
+            }
+            .disabled(inspector.traceWindow == nil)
+            Button("Show All") { inspector.traceWindow = nil }
+                .disabled(inspector.traceWindow == nil)
+        }
+        .controlSize(.small)
+        let traces = analysis.traces
         let names = ["Amplitude", "Frequency", "Phase"]
+        let raw: [[Float]] = [traces.amplitude, traces.frequency, traces.phase]
         ForEach(0 ..< min(names.count, overviews.count), id: \.self) { (index: Int) in
             Text(names[index]).font(.headline)
-            TracePlot(overview: overviews[index], duration: duration, cursors: $inspector.cursors, width: $plotWidth)
+            TracePlot(overview: overviews[index], values: raw[index], weights: index == 2 ? traces.amplitude : nil,
+                      duration: duration, window: window, cursors: $inspector.cursors, width: $plotWidth)
                 .frame(height: 90)
+            if index == 2 {
+                Text(Self.phaseCaption(offsetHz: traces.offsetHz))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        CursorReadout(inspector: inspector, analysis: analysis, secondsPerPixel: duration / Double(max(plotWidth, 1)))
+        CursorReadout(inspector: inspector, analysis: analysis,
+                      secondsPerPixel: (window.upperBound - window.lowerBound) / Double(max(plotWidth, 1)))
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Constellation").font(.headline)
@@ -71,11 +102,36 @@ struct TracesPanel: View {
     }
 }
 
+extension TracesPanel {
+    static func phaseCaption(offsetHz: Double) -> String {
+        guard offsetHz != 0 else {
+            return "Average phase per column. Blank where the phase turns too fast within a column to average (noise, or a carrier off 0 Hz): zoom in to see it turn."
+        }
+        let offset = FrequencyFormatting.string(hertz: offsetHz)
+        return "Average phase per column, with the \(offset) carrier offset taken out. Blank where the phase turns too fast within a column to average: zoom in."
+    }
+
+    static func windowText(_ window: ClosedRange<Double>, duration: Double) -> String {
+        let from = RegionMeasurement.format(window.lowerBound, .seconds)
+        let to = RegionMeasurement.format(window.upperBound, .seconds)
+        let total = RegionMeasurement.format(duration, .seconds)
+        return "Showing \(from) to \(to) of \(total)"
+    }
+}
+
 /// One trace, drawn as a min/max band per pixel, with the cursors on top.
+/// Zoomed out it draws from the overview; zoomed in it reduces just the
+/// samples in view, so short symbols stay sharp.
 private struct TracePlot: View {
     /// Already reduced off the main thread: redrawing never walks every sample.
     let overview: TraceOverview
+    /// The whole trace, for drawing a zoomed-in window.
+    let values: [Float]
+    /// Amplitudes to weight a phase trace's circular mean (nil: not phase).
+    let weights: [Float]?
     let duration: Double
+    /// Seconds in view.
+    let window: ClosedRange<Double>
     @Binding var cursors: SymbolCursors?
     @Binding var width: CGFloat
     @State private var dragFrom: Double?
@@ -93,9 +149,11 @@ private struct TracePlot: View {
         }
     }
 
+    private var span: Double { max(window.upperBound - window.lowerBound, 1e-12) }
+
     private func time(at x: CGFloat, width: CGFloat) -> Double {
         let fraction = Double(min(max(x / max(width, 1), 0), 1))
-        return fraction * duration
+        return window.lowerBound + fraction * span
     }
 
     private func drag(width: CGFloat) -> some Gesture {
@@ -109,34 +167,62 @@ private struct TracePlot: View {
             .onEnded { _ in dragFrom = nil }
     }
 
+    /// Min/max columns for what is in view.
+    private func columns(points: Int) -> (minimum: [Float], maximum: [Float]) {
+        let count = values.count
+        guard duration > 0, count > 1 else { return overview.reduced(to: points) }
+        let first = max(0, min(count - 1, Int(window.lowerBound / duration * Double(count))))
+        let last = max(first + 1, min(count, Int((window.upperBound / duration * Double(count)).rounded(.up))))
+        // Most of the trace in view: the overview is close enough and cheap.
+        if Double(last - first) > 0.3 * Double(count) { return overview.reduced(to: points) }
+        if let weights {
+            let mean = TraceOverview.phaseColumns(phase: values, amplitude: weights, range: first ..< last, points: points)
+            return (mean, mean)
+        }
+        return SignalTraces.envelope(values, range: first ..< last, points: points)
+    }
+
     private func draw(_ context: GraphicsContext, size: CGSize) {
         let points = max(Int(size.width), 1)
         guard overview.sampleCount > 1 else { return }
-        let band = overview.reduced(to: points)
+        let band = columns(points: points)
         var low: Float = .infinity
         var high: Float = -.infinity
         for v in band.minimum where v.isFinite { low = min(low, v) }
         for v in band.maximum where v.isFinite { high = max(high, v) }
+        if weights != nil {
+            // Phase always spans -π to π, so a flat phase reads as flat.
+            low = -.pi
+            high = .pi
+        }
         guard low.isFinite, high.isFinite else { return }
         let range = max(high - low, 1e-9)
         var path = Path()
-        let columns = min(band.minimum.count, band.maximum.count)
-        for column in 0 ..< columns {
-            let x = CGFloat(column) * size.width / CGFloat(max(columns, 1))
+        let count = min(band.minimum.count, band.maximum.count)
+        for column in 0 ..< count where band.minimum[column].isFinite && band.maximum[column].isFinite {
+            let x = CGFloat(column) * size.width / CGFloat(max(count, 1))
             let y0 = size.height * CGFloat(1 - (band.maximum[column] - low) / range)
             let y1 = size.height * CGFloat(1 - (band.minimum[column] - low) / range)
-            path.move(to: CGPoint(x: x, y: y0))
-            path.addLine(to: CGPoint(x: x, y: max(y1, y0 + 0.5)))
+            if weights != nil {
+                path.addRect(CGRect(x: x - 0.75, y: y0 - 0.75, width: 1.5, height: max(y1 - y0, 0) + 1.5))
+            } else {
+                path.move(to: CGPoint(x: x, y: y0))
+                path.addLine(to: CGPoint(x: x, y: max(y1, y0 + 0.5)))
+            }
         }
-        context.stroke(path, with: .color(.green), lineWidth: 1)
+        if weights != nil {
+            context.fill(path, with: .color(.green))
+        } else {
+            context.stroke(path, with: .color(.green), lineWidth: 1)
+        }
         drawCursors(context, size: size)
     }
 
     private func drawCursors(_ context: GraphicsContext, size: CGSize) {
         guard let cursors, duration > 0 else { return }
         let edges = cursors.edges
-        for (index, edge) in edges.enumerated() {
-            let x = CGFloat(edge / duration) * size.width
+        for (index, edge) in edges.enumerated() where edge >= window.lowerBound && edge <= window.upperBound {
+            let x = CGFloat((edge - window.lowerBound) / span) * size.width
             var line = Path()
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: size.height))
@@ -162,6 +248,13 @@ private struct CursorReadout: View {
                     Stepper("\(cursors.cells) cells", value: cellsBinding, in: 1 ... 4_096)
                     row("Period", cursors.period(edgeResolution: resolution))
                     row("Rate", cursors.rate(edgeResolution: resolution))
+                    if resolution > cursors.span / Double(max(cursors.cells, 1)) {
+                        // An edge placed to a pixel wider than a whole cell
+                        // says nothing about the period.
+                        Text("The cursors span less than a pixel per cell here: zoom in to place them.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                     Text("Edges placed to " + RegionMeasurement.format(resolution, .seconds))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -181,7 +274,9 @@ private struct CursorReadout: View {
                     Button("Set Cursors from Estimate") {
                         let start = inspector.cursors?.start ?? 0
                         let cells = inspector.cursors?.cells ?? 16
-                        inspector.cursors = SymbolCursors(start: start, rate: rate, cells: cells)
+                        let placed = SymbolCursors(start: start, rate: rate, cells: cells)
+                        inspector.cursors = placed
+                        inspector.zoomTraces(to: placed)
                     }
                     .controlSize(.small)
                 }
@@ -252,13 +347,25 @@ private struct EvidenceView: View {
                 Text("Carrier offset removed: " + FrequencyFormatting.string(hertz: offset))
             }
             if let evidence = m.evidence {
-                Text(String(describing: evidence))
+                Text(Self.describe(evidence))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.callout)
+    }
+
+    /// The modulation evidence in words, not as a raw value dump.
+    static func describe(_ e: ModulationEvidence) -> String {
+        var lines: [String] = []
+        lines.append(String(format: "Amplitude inside the bursts varies by %.0f%% of its mean.", 100 * e.amplitudeSpread))
+        lines.append(String(format: "It drops back to the noise for %.0f%% of each burst (on/off keying does this; ASK, FSK and PSK do not).",
+                            100 * e.offFraction))
+        lines.append(String(format: "Frequency: two clusters %.1f spreads apart, the smaller holding %.0f%% of samples (FSK shows two clear tones).",
+                            e.toneSeparation, 100 * e.smallerToneShare))
+        lines.append(String(format: "Squared-signal line %.2f of 1 (BPSK leaves a strong one).", e.squaredLine))
+        return lines.joined(separator: " ")
     }
 }
 
