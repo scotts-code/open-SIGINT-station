@@ -56,10 +56,14 @@ public struct ChainComponent: Codable, Sendable, Equatable, Identifiable {
     /// datasheet passband gain.
     public var cable: CableSpec?
     public var notes: String?
+    /// Where the datasheet figures came from, for parts from the built-in
+    /// library (and copies of them).
+    public var source: ComponentSource?
 
     public init(id: String, name: String, kind: Kind, manufacturer: String? = nil, model: String? = nil,
                 serialNumber: String? = nil, datasheet: DatasheetResponse = DatasheetResponse(),
-                measured: MeasuredResponse? = nil, cable: CableSpec? = nil, notes: String? = nil) {
+                measured: MeasuredResponse? = nil, cable: CableSpec? = nil, notes: String? = nil,
+                source: ComponentSource? = nil) {
         schemaVersion = Self.currentSchemaVersion
         self.id = id
         self.name = name
@@ -71,6 +75,7 @@ public struct ChainComponent: Codable, Sendable, Equatable, Identifiable {
         self.measured = measured
         self.cable = cable
         self.notes = notes
+        self.source = source
     }
 
     /// Which tier of data answers at a frequency.
@@ -120,6 +125,49 @@ public struct ChainComponent: Codable, Sendable, Equatable, Identifiable {
         if cable != nil { return 0 }
         let reference = measured.flatMap { m in m.gainDB.map(\.value).max() } ?? datasheet.passbandGainDB
         return max(0, reference - gainDB(atHz: frequency))
+    }
+}
+
+/// The published document a component's figures were read from.
+public struct ComponentSource: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable {
+        /// The maker's datasheet (or a distributor's copy of it).
+        case datasheet
+        /// A maker's or seller's product page, when no datasheet is published.
+        case productPage
+        /// A launch announcement or blog post by the maker.
+        case announcement
+
+        public var label: String {
+            switch self {
+            case .datasheet: return "Datasheet"
+            case .productPage: return "Product page"
+            case .announcement: return "Announcement"
+            }
+        }
+    }
+
+    public var kind: Kind
+    public var title: String
+    public var url: String
+    /// The document's revision or date as printed on it.
+    public var revision: String?
+    /// When the figures were read, as an ISO date (yyyy-mm-dd).
+    public var retrieved: String?
+    /// False when the figures came from something other than a datasheet,
+    /// or the sheet was ambiguous, or a value is a placeholder: check them.
+    public var verified: Bool
+    public var note: String?
+
+    public init(kind: Kind, title: String, url: String, revision: String? = nil, retrieved: String? = nil,
+                verified: Bool, note: String? = nil) {
+        self.kind = kind
+        self.title = title
+        self.url = url
+        self.revision = revision
+        self.retrieved = retrieved
+        self.verified = verified
+        self.note = note
     }
 }
 
