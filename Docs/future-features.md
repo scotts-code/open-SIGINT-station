@@ -160,8 +160,7 @@ From the [scikit-rf and GNU Radio review](scikit-rf-gnuradio-assessment.md)
 *Microwave Engineering*, checked against scikit-rf run offline as a test
 oracle. No scikit-rf or GNU Radio code comes in. Items 1 to 3 of that
 review's build order (full Touchstone reader, complex cascade, feedline
-de-embedding) are being built now in the next calibration round, so they
-are not listed here.
+de-embedding) were built in PR 66, so they are not listed here.
 
 | Feature | Status | When | Notes |
 |---------|--------|------|-------|

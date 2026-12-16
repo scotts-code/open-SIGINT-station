@@ -392,8 +392,9 @@ across slots, scanner parallel dwell):
   from Pozar's *Microwave Engineering*; scikit-rf runs only offline, to make
   reference results for the tests. No scikit-rf code is ported, so nothing
   is added to the third-party notices.
-* **Items 1 to 3 start now,** as the next calibration-round PR, separate
-  from PR 64.
+* **Items 1 to 3 are built** in PR 66 (full Touchstone reader, complex
+  cascade, feedline de-embedding): see
+  [signal chain and calibration](signal-chain-and-calibration.md#full-s-parameters-and-the-cascade).
 * **The GNU Radio ideas and the later scikit-rf items** are in the work
   plan: [future features](future-features.md#rf-network-math-and-gnu-radio-ideas).
 
