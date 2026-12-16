@@ -27,9 +27,32 @@ public struct ChainAnalysis: Sendable {
         (chain?.activeComponents ?? []) + receiver.activeFilters(for: settings).map(\.asComponent)
     }
 
-    /// Gain from the antenna terminals to the receiver's tuner, in dB.
+    /// Gain from the antenna terminals to the receiver's tuner, in dB, for
+    /// a 50-ohm source: the external chain cascaded as two-ports (so the
+    /// reflections between mismatched parts, and between the last part and
+    /// the receiver when its match is known, are counted), then the
+    /// receiver's own switchable filters. Equal to the stages' gains added
+    /// when every part is matched (datasheet figures only).
+    ///
+    /// The receiver is calibrated with a 50-ohm generator, so it reads the
+    /// wave arriving at its input; its own reflection is already inside that
+    /// calibration. What the chain changes is the wave it sends back:
+    /// |S21|^2 / |1 - S22 GL|^2.
     public func gainDB(atHz frequency: Double) -> Double {
-        components.reduce(0) { $0 + $1.gainDB(atHz: frequency) }
+        let internalGain = receiver.activeFilters(for: settings).reduce(0) { $0 + $1.asComponent.gainDB(atHz: frequency) }
+        guard let chain else { return internalGain }
+        guard chain.hasNetworkData else { return chain.gainDB(atHz: frequency) + internalGain }
+        let net = chain.network(atHz: frequency)
+        let g = net.availableToIncidentGain(source: .zero, load: receiverReflection(atHz: frequency))
+        return 10 * Foundation.log10(max(g, 1e-30)) + internalGain
+    }
+
+    /// The gain the cascade loses or gains over adding the stages' gains, in
+    /// dB: the effect of the reflections between parts (0 when every part is
+    /// matched).
+    public func interstageMismatchDB(atHz frequency: Double) -> Double {
+        let added = components.reduce(0) { $0 + $1.gainDB(atHz: frequency) }
+        return gainDB(atHz: frequency) - added
     }
 
     /// Add this to a level at the receiver input to refer it to the antenna
@@ -44,11 +67,48 @@ public struct ChainAnalysis: Sendable {
         }.squareRoot()
     }
 
-    /// Mismatch loss between the antenna and the chain, in dB (positive),
-    /// from the antenna's `.s1p` match and the chain's input match if there
-    /// is one; nil without antenna match data at that frequency.
+    /// The receiver input's reflection from its `.s1p` match, 0 (a perfect
+    /// 50 ohms) without one.
+    public func receiverReflection(atHz frequency: Double) -> Complex {
+        chain?.receiverMatch?.gamma(atHz: frequency) ?? .zero
+    }
+
+    /// The chain's input match worked out from the cascade (what the
+    /// antenna sees looking into the chain, receiver connected), or nil
+    /// when nothing in the chain has phase data to work it out from.
+    public func computedInputReflection(atHz frequency: Double) -> Complex? {
+        guard let chain, chain.hasNetworkData else { return nil }
+        return chain.network(atHz: frequency).inputReflection(load: receiverReflection(atHz: frequency))
+    }
+
+    /// What the antenna sees looking into the chain: the measured input
+    /// match if there is one, otherwise the computed one, otherwise nil (a
+    /// perfect 50 ohms).
+    public func chainInputReflection(atHz frequency: Double) -> Complex? {
+        chain?.inputMatch?.gamma(atHz: frequency) ?? computedInputReflection(atHz: frequency)
+    }
+
+    /// Mismatch loss between the antenna and the chain, in dB: how much
+    /// less reaches the receiver from this antenna than from a 50-ohm
+    /// source with the same available power. From the antenna's `.s1p`
+    /// match and the chain's input match (measured, else computed):
+    ///
+    ///     -10 log10[(1 - |Ga|^2) / |1 - Ga Gin|^2]
+    ///
+    /// The chain's gain already holds its own 50-ohm input reflection, so
+    /// only this ratio is added. It can be negative: an antenna whose
+    /// mismatch partly cancels the chain's delivers more than a 50-ohm
+    /// source would. nil without antenna match data at that frequency.
     public func mismatchLossDB(atHz frequency: Double) -> Double? {
-        AntennaMismatch.lossDB(antenna: antenna?.match, chainInput: chain?.inputMatch, atHz: frequency)
+        guard let source = antenna?.match?.gamma(atHz: frequency) else { return nil }
+        return AntennaMismatch.lossDB(antenna: source, chainInput: chainInputReflection(atHz: frequency))
+    }
+
+    /// Standard uncertainty of `mismatchLossDB`, in dB.
+    public func mismatchUncertaintyDB(atHz frequency: Double) -> Double {
+        let input: PortMatch? = chain?.inputMatch ?? (computedInputReflection(atHz: frequency) != nil
+            ? PortMatch(points: [], uncertaintyDB: PortMatch.planningUncertaintyDB) : nil)
+        return AntennaMismatch.uncertaintyDB(antenna: antenna?.match, chainInput: input)
     }
 
     /// Add this to a level at the receiver input to get the power the
@@ -62,7 +122,7 @@ public struct ChainAnalysis: Sendable {
     public func antennaCorrectionUncertaintyDB(atHz frequency: Double) -> Double {
         let chainU = levelUncertaintyDB(atHz: frequency)
         guard mismatchLossDB(atHz: frequency) != nil else { return chainU }
-        let m = AntennaMismatch.uncertaintyDB(antenna: antenna?.match, chainInput: chain?.inputMatch)
+        let m = mismatchUncertaintyDB(atHz: frequency)
         return (chainU * chainU + m * m).squareRoot()
     }
 
