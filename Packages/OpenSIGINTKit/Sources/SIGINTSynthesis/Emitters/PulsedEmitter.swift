@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
+import SIGINTCore
 
 /// A pulsed radar: a train of pulses with a PRI pattern, optional
 /// intrapulse modulation and optional scan modulation.
@@ -197,19 +198,88 @@ public struct PRIDwell: Codable, Sendable, Equatable {
     }
 }
 
-/// Modulation within each pulse.
+/// Modulation within each pulse (MOP, modulation on pulse).
 public enum IntrapulseModulation: Codable, Sendable, Equatable {
     case none
     /// Linear FM chirp across `bandwidthHz`, centered on the carrier;
     /// negative bandwidth chirps downwards.
     case linearFM(bandwidthHz: Double)
     /// Barker-13 binary phase code (0 or pi per chip); chip length PW / 13.
+    /// The same as `.phaseCode(PhaseCode(.barker, order: 13))`, kept for
+    /// older scene files.
     case barker13
+    /// A phase code from `PhaseCode`: Barker, Frank, P1, P2, P3 or P4. The
+    /// pulse is split into equal chips, each at its own phase.
+    case phaseCode(PhaseCode)
+    /// Costas frequency hopping: the pulse is split into `sequence.count`
+    /// equal sub-pulses, sub-pulse k at frequency
+    /// (sequence[k] - (n - 1) / 2) * frequencyStepHz from the carrier. The
+    /// phase runs on across hops (no jumps). Any permutation of 0..<n is
+    /// accepted; the truth says whether it is a true Costas array.
+    case costas(sequence: [Int], frequencyStepHz: Double)
 
     /// The 13-chip Barker sequence (R. H. Barker, 1953).
     public static let barker13Chips: [Double] = [1, 1, 1, 1, 1, -1, -1, 1, 1, -1, 1, -1, 1]
 
-    private enum CodingKeys: String, CodingKey { case type, bandwidthHz }
+    /// The phase code, for both Barker-13 spellings.
+    public var phaseCode: PhaseCode? {
+        switch self {
+        case .barker13: return PhaseCode(.barker, order: 13)
+        case .phaseCode(let code): return code
+        default: return nil
+        }
+    }
+
+    /// Chips (phase codes) or hops (Costas) per pulse; nil otherwise.
+    public var chipCount: Int? {
+        if let code = phaseCode { return code.chipCount }
+        if case .costas(let sequence, _) = self { return sequence.count }
+        return nil
+    }
+
+    /// Short name: "none", "LFM", "Barker-13", "P4 64", "Costas 7".
+    public var name: String {
+        switch self {
+        case .none: return "none"
+        case .linearFM: return "LFM"
+        case .barker13, .phaseCode: return phaseCode?.name ?? "phase code"
+        case .costas(let sequence, _): return "Costas \(sequence.count)"
+        }
+    }
+
+    /// Span of frequencies the modulation sweeps or hops across, hertz (0
+    /// for none and phase codes).
+    public var frequencySpanHz: Double {
+        switch self {
+        case .linearFM(let bandwidth): return abs(bandwidth)
+        case .costas(let sequence, let step): return Double(max(sequence.count - 1, 0)) * abs(step)
+        default: return 0
+        }
+    }
+
+    func validate(id: String, pulseWidth: Double, sampleRate: Double) throws {
+        func fail(_ reason: String) -> SynthError { .invalidEmitter(id: id, reason: reason) }
+        switch self {
+        case .phaseCode(let code):
+            guard code.isValid else {
+                throw fail("\(code.family.displayName) has no code of order \(code.order) (Barker: 2, 3, 4, 5, 7, 11, 13; P2: even N)")
+            }
+            guard pulseWidth / Double(code.chipCount) * sampleRate >= 1 else {
+                throw fail("\(code.name) chips would be shorter than one sample")
+            }
+        case .costas(let sequence, let step):
+            guard sequence.count >= 2, CostasArray.isPermutation(sequence) else {
+                throw fail("a Costas sequence must hold each of 0 to n-1 once")
+            }
+            guard step > 0, pulseWidth / Double(sequence.count) * sampleRate >= 2 else {
+                throw fail("Costas needs a positive frequency step and hops of at least two samples")
+            }
+        default:
+            break
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case type, bandwidthHz, family, order, sequence, frequencyStepHz }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -217,6 +287,10 @@ public enum IntrapulseModulation: Codable, Sendable, Equatable {
         case "none": self = .none
         case "linearFM": self = .linearFM(bandwidthHz: try c.decode(Double.self, forKey: .bandwidthHz))
         case "barker13": self = .barker13
+        case "phaseCode":
+            self = .phaseCode(PhaseCode(try c.decode(PhaseCodeFamily.self, forKey: .family), order: try c.decode(Int.self, forKey: .order)))
+        case "costas":
+            self = .costas(sequence: try c.decode([Int].self, forKey: .sequence), frequencyStepHz: try c.decode(Double.self, forKey: .frequencyStepHz))
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown intrapulse modulation \(other)")
         }
     }
@@ -229,6 +303,14 @@ public enum IntrapulseModulation: Codable, Sendable, Equatable {
             try c.encode("linearFM", forKey: .type)
             try c.encode(bandwidth, forKey: .bandwidthHz)
         case .barker13: try c.encode("barker13", forKey: .type)
+        case .phaseCode(let code):
+            try c.encode("phaseCode", forKey: .type)
+            try c.encode(code.family, forKey: .family)
+            try c.encode(code.order, forKey: .order)
+        case .costas(let sequence, let step):
+            try c.encode("costas", forKey: .type)
+            try c.encode(sequence, forKey: .sequence)
+            try c.encode(step, forKey: .frequencyStepHz)
         }
     }
 }
@@ -453,17 +535,16 @@ extension PulsedSpec: EmitterPlanning {
         }
         try scan?.validate(id: id)
         let modulation = intrapulse ?? IntrapulseModulation.none
-        let chirpBandwidth: Double
-        switch modulation {
-        case .linearFM(let bandwidth): chirpBandwidth = abs(bandwidth)
-        case .none, .barker13: chirpBandwidth = 0
-        }
-        // Nominal occupied bandwidth: the chirp span, or the main lobe of the
-        // pulse spectrum (2 / PW for a rectangular pulse; 2 / chip for Barker).
+        try modulation.validate(id: id, pulseWidth: pulseWidth, sampleRate: context.sampleRate)
+        let chirpBandwidth = modulation.frequencySpanHz
+        // Nominal occupied bandwidth: the chirp or hop span (plus one hop's
+        // main lobe for Costas), or the main lobe of the pulse spectrum
+        // (2 / PW for a plain pulse; 2 / chip for a phase code).
         let bandwidth: Double
         switch modulation {
         case .linearFM: bandwidth = chirpBandwidth
-        case .barker13: bandwidth = 2 * 13 / pulseWidth
+        case .costas(let sequence, _): bandwidth = chirpBandwidth + 2 * Double(sequence.count) / pulseWidth
+        case .barker13, .phaseCode: bandwidth = 2 * Double(modulation.chipCount ?? 1) / pulseWidth
         case .none: bandwidth = 2 / pulseWidth
         }
         // The carrier and any chirp must be representable. The sinc
@@ -506,6 +587,7 @@ extension PulsedSpec: EmitterPlanning {
         truth.riseTime = rise
         truth.fallTime = fall
         truth.intrapulse = modulation
+        if case .costas(let sequence, _) = modulation { truth.isCostasArray = CostasArray.isCostas(sequence) }
         truth.priPattern = pri
         truth.pulses = pulses
         if let scan {
@@ -590,6 +672,40 @@ struct PulsedRenderer: EmitterRenderer {
     let fallLength: Double
     let modulation: IntrapulseModulation
     let pulses: [Pulse]
+    /// Chip phases in cycles, for phase codes.
+    let chipCycles: [Double]
+    /// Costas hop frequencies (hertz from the carrier) and the phase, in
+    /// cycles, that each hop starts at.
+    let hopFrequencies: [Double]
+    let hopStartCycles: [Double]
+
+    init(sampleRate: Double, offsetHz: Double, pulseWidth: Double, riseLength: Double, fallLength: Double,
+         modulation: IntrapulseModulation, pulses: [Pulse]) {
+        self.sampleRate = sampleRate
+        self.offsetHz = offsetHz
+        self.pulseWidth = pulseWidth
+        self.riseLength = riseLength
+        self.fallLength = fallLength
+        self.modulation = modulation
+        self.pulses = pulses
+        chipCycles = modulation.phaseCode.map { $0.phases().map { $0 / (2 * Double.pi) } } ?? []
+        if case .costas(let sequence, let step) = modulation {
+            let n = sequence.count
+            let hop = pulseWidth / Double(n)
+            let frequencies = sequence.map { (Double($0) - Double(n - 1) / 2) * step }
+            var starts: [Double] = []
+            var cycles = 0.0
+            for f in frequencies {
+                starts.append(cycles)
+                cycles += f * hop
+            }
+            hopFrequencies = frequencies
+            hopStartCycles = starts
+        } else {
+            hopFrequencies = []
+            hopStartCycles = []
+        }
+    }
 
     /// Tolerance for hard edges and chip boundaries: a millionth of a
     /// sample, so that a TOA that falls exactly on a sample is not lost to
@@ -643,9 +759,16 @@ struct PulsedRenderer: EmitterRenderer {
                     case .linearFM(let bandwidth):
                         // Instantaneous frequency -B/2 + (B / PW) tau, integrated.
                         cycles += -bandwidth / 2 * tau + bandwidth / (2 * pulseWidth) * tau * tau
-                    case .barker13:
-                        let chip = min(max(Int(((tau + epsilon) / pulseWidth * 13).rounded(.down)), 0), 12)
-                        if IntrapulseModulation.barker13Chips[chip] < 0 { cycles += 0.5 }
+                    case .barker13, .phaseCode:
+                        let count = chipCycles.count
+                        let chip = min(max(Int(((tau + epsilon) / pulseWidth * Double(count)).rounded(.down)), 0), count - 1)
+                        cycles += chipCycles[chip]
+                    case .costas:
+                        let count = hopFrequencies.count
+                        let hop = pulseWidth / Double(count)
+                        let k = min(max(Int(((tau + epsilon) / hop).rounded(.down)), 0), count - 1)
+                        let local = max(tau, 0) - Double(k) * hop
+                        cycles += hopStartCycles[k] + hopFrequencies[k] * local
                     }
                     Phase.add(amplitude: pulse.amplitude * e, cycles: cycles, at: n - startSample, re: &re, im: &im)
                 }

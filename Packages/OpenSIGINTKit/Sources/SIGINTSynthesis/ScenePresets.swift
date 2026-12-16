@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
+import SIGINTCore
 
 /// Ready-made scenes for tests, demos and the `sigint-synth` tool. Each
 /// exercises one area of the measurement pipeline. Parameters are typical
 /// of the signal class, not copies of any particular transmitter.
 public enum ScenePresets {
-    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms", "ism", "sband", "sband-clipped", "cband", "altimeter"]
+    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms", "ism", "sband", "sband-clipped", "cband", "altimeter", "intrapulse"]
 
     public static func scene(named name: String, seed: UInt64 = 1) -> SynthScene? {
         switch name {
@@ -22,6 +23,7 @@ public enum ScenePresets {
         case "sband-clipped": return sbandClipped(seed: seed)
         case "cband": return cband(seed: seed)
         case "altimeter": return altimeter(seed: seed)
+        case "intrapulse": return intrapulse(seed: seed)
         default: return nil
         }
     }
@@ -97,6 +99,36 @@ public enum ScenePresets {
                 )),
             ],
             description: "Synthetic pulsed radars: constant, stagger, jitter and dwell-switch PRIs"
+        )
+    }
+
+    /// One pulsed radar for each kind of intrapulse modulation, at 10 MS/s:
+    /// a plain pulse, LFM, Barker-13, Frank 16, P1 25, P2 16, P3 32, P4 64
+    /// and a 10-hop Welch Costas array. All share a 1 ms PRI but start
+    /// 100 µs apart, so no two pulses overlap in time, and each has its own
+    /// carrier. For testing intrapulse analysis.
+    public static func intrapulse(seed: UInt64 = 1) -> SynthScene {
+        func radar(_ id: String, _ label: String, offset: Double, width: Double, slot: Int,
+                   _ modulation: IntrapulseModulation) -> EmitterSpec {
+            .pulsed(PulsedSpec(id: id, label: label, offsetHz: offset, level: .snr(20), pulseWidth: width,
+                               pri: .constant(pri: 1e-3), firstPulseTime: 50e-6 + Double(slot) * 100e-6, intrapulse: modulation))
+        }
+        let costas = CostasArray.welch(prime: 11, root: 2) ?? []
+        return SynthScene(
+            sampleRate: 10_000_000, centerFrequencyHz: 3_000_000_000, duration: 0.03, seed: seed, noisePowerDBFS: -40,
+            emitters: [
+                radar("plain", "unmodulated pulse", offset: -3_600_000, width: 10e-6, slot: 0, .none),
+                radar("lfm", "LFM 1 MHz", offset: -2_700_000, width: 20e-6, slot: 1, .linearFM(bandwidthHz: 1_000_000)),
+                radar("barker13", "Barker-13", offset: -1_800_000, width: 13e-6, slot: 2, .phaseCode(PhaseCode(.barker, order: 13))),
+                radar("frank16", "Frank 16", offset: -900_000, width: 16e-6, slot: 3, .phaseCode(PhaseCode(.frank, order: 4))),
+                radar("p1-25", "P1 25", offset: 3_600_000, width: 25e-6, slot: 4, .phaseCode(PhaseCode(.p1, order: 5))),
+                radar("p2-16", "P2 16", offset: 900_000, width: 16e-6, slot: 5, .phaseCode(PhaseCode(.p2, order: 4))),
+                radar("p3-32", "P3 32", offset: 1_800_000, width: 16e-6, slot: 6, .phaseCode(PhaseCode(.p3, order: 32))),
+                radar("p4-64", "P4 64", offset: 2_700_000, width: 25.6e-6, slot: 7, .phaseCode(PhaseCode(.p4, order: 64))),
+                radar("costas10", "Costas 10 (Welch, p = 11)", offset: 0, width: 20e-6, slot: 8,
+                      .costas(sequence: costas, frequencyStepHz: 500_000)),
+            ],
+            description: "Synthetic radars, one per intrapulse modulation: none, LFM, Barker, Frank, P1-P4 and Costas"
         )
     }
 
