@@ -41,16 +41,17 @@ not repeated here.
 ## Radar analysis module
 
 From the [MATLAB Radar Toolbox review](radar-toolbox-assessment.md).
-Step 1 is built (see [radar analysis](radar-analysis.md)): the package
-module `SIGINTRadar`, the top-level **Radar** menu, the **Radar Analysis**
-window and **Analyze Selection as Radar** in the Analysis menu. The other
-steps are planned, in build order; each ends with something visible.
+Steps 1 to 3 are built (see [radar analysis](radar-analysis.md)): the
+package module `SIGINTRadar`, the top-level **Radar** menu, the **Radar
+Analysis** window with its Intrapulse and Labels tabs, and **Analyze
+Selection as Radar** in the Analysis menu. The other steps are planned, in
+build order; each ends with something visible.
 
 | Step | What it adds | Notes |
 |------|--------------|-------|
 | 1. Radar workspace on existing data | **Built.** Emitter list, pulse table, plots and derived parameters: see [radar analysis](radar-analysis.md) | Still to do: an on-air check on DME or 1030 MHz, and the pulse table in SigMF annotations (today it saves as CSV and JSON). Clipping detection is built: clipped pulses are left out of the amplitude, and the scan keeps them for the period but withholds the beam width. |
-| 2. Labeling tool | Mark pulses and emitters by hand and save them as SigMF annotations, so real recordings are scored like synthetic ones | Reuses the v1 annotation display. |
-| 3. Intrapulse analysis | Instantaneous frequency and phase per pulse; LFM against nonlinear FM against phase codes; chip rate and code length (Barker, Frank, P1 to P4); ambiguity function of the intercepted pulse | Reuses the v1 inspector traces. `sigint-synth` gains those codes and Costas as emitters with ground truth; today it has only none, LFM and Barker-13. |
+| 2. Labeling tool | **Built.** Mark pulses and emitters by hand and save them as SigMF annotations, so real recordings are scored like synthetic ones: see [labeling](radar-analysis.md#labeling) | Still to do: add labels to an open recording in place (today they go into a new clip). |
+| 3. Intrapulse analysis | **Built.** Instantaneous frequency and phase per pulse; unmodulated, LFM, Barker, Frank, P1 to P4 and Costas or stepped hopping, with chip count and length: see [intrapulse analysis](radar-analysis.md#intrapulse-analysis). `sigint-synth` has those codes and Costas with ground truth. | Still to do: nonlinear FM, and the ambiguity function of the intercepted pulse. |
 | 4. Agility and behavior over time | Groups pulse-to-pulse frequency-agile pulses into one emitter, keeps a mode history (PRI and waveform changes), adds an electronic-scan class for irregular revisits | New synthetic emitters for each behavior. The report must say when a hop set is only partly seen. |
 | 5. Intercept link budget | Expected SNR at the station for a radar of given power and distance, and what a measured level says about the radar | Uses the signal chain and level calibration. |
 | 6. Waveform classifier as evidence | The Core ML classifier (top table) with radar classes | Evidence next to the externals, never a replacement. |

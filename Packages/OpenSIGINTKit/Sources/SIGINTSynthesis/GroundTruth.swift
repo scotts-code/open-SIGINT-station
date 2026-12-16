@@ -78,6 +78,9 @@ public struct EmitterTruth: Codable, Sendable, Equatable {
     public var riseTime: Double?
     public var fallTime: Double?
     public var intrapulse: IntrapulseModulation?
+    /// For Costas intrapulse modulation: whether the hop sequence has the
+    /// Costas property (distinct displacement vectors).
+    public var isCostasArray: Bool? = nil
     public var priPattern: PRIPattern?
     public var scan: ScanTruth?
     /// Every pulse, in time order.

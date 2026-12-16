@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import SIGINTSynthesis
+import SIGINTCore
 
 final class PulsedEmitterTests: XCTestCase {
     private func pulsed(_ pri: PRIPattern, pw: Double = 10e-6, rise: Double? = nil, fall: Double? = nil, first: Double? = 100e-6,
@@ -140,5 +141,90 @@ final class PulsedEmitterTests: XCTestCase {
     func testOverlappingPulsesAreRejected() {
         let scene = quietScene(emitters: [pulsed(.constant(pri: 5e-6), pw: 10e-6)])
         XCTAssertThrowsError(try SynthRenderer.truth(for: scene))
+    }
+}
+
+final class IntrapulseCodeTests: XCTestCase {
+    private func phase(_ samples: [Float], _ n: Int) -> Double {
+        let s = sample(samples, n)
+        return atan2(s.im, s.re)
+    }
+
+    private func wrapped(_ x: Double) -> Double {
+        var y = x.truncatingRemainder(dividingBy: 2 * .pi)
+        if y > .pi { y -= 2 * .pi }
+        if y < -.pi { y += 2 * .pi }
+        return y
+    }
+
+    func testPhaseCodesPutEachChipAtItsPhase() throws {
+        for code in [PhaseCode(.barker, order: 7), PhaseCode(.frank, order: 3), PhaseCode(.p1, order: 3), PhaseCode(.p2, order: 4),
+                     PhaseCode(.p3, order: 8), PhaseCode(.p4, order: 8)] {
+            // 10 samples per chip, carrier at 0 Hz, first TOA on a sample.
+            let width = Double(code.chipCount) * 10e-6
+            let spec = EmitterSpec.pulsed(PulsedSpec(id: "c", offsetHz: 0, level: .dBFS(0), pulseWidth: width, pri: .constant(pri: 1e-3),
+                                                     firstPulseTime: 100e-6, intrapulse: .phaseCode(code)))
+            let rendered = try SynthRenderer.render(quietScene(duration: 0.002, emitters: [spec]))
+            let phases = code.phases()
+            for (k, want) in phases.enumerated() {
+                let n = 100 + 10 * k + 5
+                XCTAssertEqual(wrapped(phase(rendered.samples, n) - want), 0, accuracy: 1e-6, "\(code.name) chip \(k)")
+            }
+            let truth = rendered.truth.emitters[0]
+            XCTAssertEqual(truth.intrapulse, .phaseCode(code))
+            XCTAssertEqual(truth.bandwidthHz, 2 * Double(code.chipCount) / width, accuracy: 1e-6)
+        }
+    }
+
+    func testBarker13SpellingsRenderTheSame() throws {
+        func render(_ m: IntrapulseModulation) throws -> [Float] {
+            let spec = EmitterSpec.pulsed(PulsedSpec(id: "b", offsetHz: 12_345, level: .dBFS(0), pulseWidth: 13e-6, pri: .constant(pri: 1e-3),
+                                                     firstPulseTime: 100e-6, intrapulse: m))
+            return try SynthRenderer.render(quietScene(duration: 0.002, emitters: [spec])).samples
+        }
+        XCTAssertEqual(try render(.barker13), try render(.phaseCode(PhaseCode(.barker, order: 13))))
+    }
+
+    func testCostasHopsThroughItsSequence() throws {
+        let sequence = try XCTUnwrap(CostasArray.welch(prime: 7, root: 3))
+        // 6 hops of 20 µs at 1 MS/s (20 samples each), 50 kHz apart.
+        let spec = EmitterSpec.pulsed(PulsedSpec(id: "costas", offsetHz: 0, level: .dBFS(0), pulseWidth: 120e-6, pri: .constant(pri: 1e-3),
+                                                 firstPulseTime: 100e-6, intrapulse: .costas(sequence: sequence, frequencyStepHz: 50_000)))
+        let rendered = try SynthRenderer.render(quietScene(duration: 0.002, emitters: [spec]))
+        for (k, value) in sequence.enumerated() {
+            let want = (Double(value) - 2.5) * 50_000
+            XCTAssertEqual(instantaneousFrequency(rendered.samples, 100 + 20 * k + 10, sampleRate: 1e6), want, accuracy: 0.1, "hop \(k)")
+        }
+        let truth = rendered.truth.emitters[0]
+        XCTAssertEqual(truth.isCostasArray, true)
+        XCTAssertEqual(truth.intrapulse?.chipCount, 6)
+        XCTAssertEqual(truth.bandwidthHz, 250_000 + 2 * 6 / 120e-6, accuracy: 1e-6)
+    }
+
+    func testInvalidCodesAreRefused() {
+        func plan(_ m: IntrapulseModulation) throws {
+            let spec = EmitterSpec.pulsed(PulsedSpec(id: "x", offsetHz: 0, level: .dBFS(0), pulseWidth: 10e-6, pri: .constant(pri: 1e-3), intrapulse: m))
+            _ = try SynthRenderer.truth(for: quietScene(duration: 0.002, emitters: [spec]))
+        }
+        XCTAssertThrowsError(try plan(.phaseCode(PhaseCode(.barker, order: 6))))
+        XCTAssertThrowsError(try plan(.phaseCode(PhaseCode(.p2, order: 3))))
+        XCTAssertThrowsError(try plan(.phaseCode(PhaseCode(.p4, order: 64))), "chips shorter than a sample at 1 MS/s")
+        XCTAssertThrowsError(try plan(.costas(sequence: [0, 0, 1], frequencyStepHz: 1e5)))
+    }
+
+    func testIntrapulseCodableRoundTrip() throws {
+        for m: IntrapulseModulation in [.none, .linearFM(bandwidthHz: -2e5), .barker13, .phaseCode(PhaseCode(.p3, order: 32)),
+                                        .costas(sequence: [1, 0, 2], frequencyStepHz: 1e5)] {
+            let data = try JSONEncoder().encode(m)
+            XCTAssertEqual(try JSONDecoder().decode(IntrapulseModulation.self, from: data), m)
+        }
+    }
+
+    func testIntrapulsePresetRenders() throws {
+        let scene = try XCTUnwrap(ScenePresets.scene(named: "intrapulse"))
+        let truth = try SynthRenderer.truth(for: scene)
+        XCTAssertEqual(truth.emitters.count, 9)
+        XCTAssertTrue(truth.emitters.allSatisfy { $0.pulses.count >= 11 })
+        XCTAssertEqual(truth.emitter(id: "costas10")?.isCostasArray, true)
     }
 }

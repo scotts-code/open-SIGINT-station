@@ -122,7 +122,7 @@ that doesn't do what Docs/controls.md says.
 
   ```
   mkdir -p ~/Desktop/synth && cd ~/Desktop/synth
-  for p in oth radar ism mesh sband; do ~/path/to/open-sigint-station/Tools/sigint-synth --preset $p --out synthetic_$p; done
+  for p in oth radar ism mesh sband intrapulse; do ~/path/to/open-sigint-station/Tools/sigint-synth --preset $p --out synthetic_$p; done
   ```
 
   (Use your clone's path. `sband` is 20 MS/s, about 160 MB.)
@@ -265,6 +265,29 @@ the frames.
 
 **Report:** a screenshot of the Summary tab for each scene; any plot that is
 empty or unreadable.
+
+### A10b. Intrapulse and labeling (radar steps 2 and 3)
+
+- [ ] Open `synthetic_intrapulse.sigmf-meta` (nine radars, one per
+  intrapulse modulation, 20 MS/s). ⇧-drag a box around one radar at a time
+  and choose Radar > Analyze Selection as Radar (⌥⌘A).
+- [ ] The emitter list's Intrapulse column and the **Intrapulse** tab should
+  name it: unmodulated, LFM, Barker-13, Frank 16, P1 25, P2 16, P3 32,
+  P4 64 or Costas 10, going left to right across the band. Pick pulses in
+  the pop-up button and switch the Frequency, Phase and Amplitude plots:
+  the phase plot should show flat chips with the orange code over them;
+  Costas should show a frequency staircase in a scrambled order.
+- [ ] **Labels** tab: Start Labeling, name the emitter, reject one pulse,
+  add one by hand, Confirm All, then Save Labeled Clip. A
+  `radar-labels_...sigmf-meta` should appear in the recordings folder.
+- [ ] Open that clip. The waterfall should show orange boxes for the
+  emitter and each pulse. On its first pass (before it loops), ⇧-drag a
+  box over the radar, Analyze Selection as Radar, then Radar > Score
+  Against Recording Labels: every confirmed pulse found, the rejected one
+  counted as a known false pulse, the added one missed.
+
+**Report:** any modulation named wrongly (with the Intrapulse tab's model
+list), and a screenshot of the Labels tab after scoring.
 
 ### A11. Decode a recording and import a Flipper scan (PRs 29, 43)
 

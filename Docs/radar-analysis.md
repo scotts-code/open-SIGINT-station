@@ -118,6 +118,133 @@ For the RSPduo, the SDRplay API reports an ADC overload separately (the
 the ADC and may not reach full scale. When that flag is on during an
 analysis, the window adds a note.
 
+## Intrapulse analysis
+
+Step 3 of the radar module. The **Intrapulse** tab of the Radar Analysis
+window says what each pulsed emitter carries inside its pulses (its
+modulation on pulse, MOP), and the emitter list gets an **Intrapulse**
+column. The analysis runs on up to 12 of the emitter's strongest pulses
+that are at least 8 samples long, 6 dB over the noise and not cut by the
+start or end of the signal (unclipped pulses first).
+
+Each pulse is mixed down to 0 Hz and tested against a set of models:
+
+| Model | What is tested |
+|---|---|
+| Unmodulated | A plain carrier |
+| LFM | A linear chirp; the slope comes from the lag product z[m + L] z*[m] with L half the pulse, then a small search |
+| Barker | Lengths 2, 3, 4, 5, 7, 11 and 13 |
+| Frank, P1 | N = 2 to 16 (N² chips) |
+| P2 | Even N = 2 to 16 |
+| P3, P4 | Square lengths 4 to 256, lengths near the chirp's time-bandwidth product, and lengths near the chip count the phase jumps line up with |
+| Frequency hopping | The pulse split into 2 to 16 equal hops with a tone fitted in each |
+
+Every polyphase code is also tried with its phases reversed (the
+down-chirp version). Each test is a matched filter: the pulse is multiplied
+by the model's conjugate, what is left should be a pure tone, and the share
+of the pulse's energy in that tone is the model's **fit**. The fit is
+divided by the best a noisy pulse can do (signal over total power, from
+the noise just before the pulse), so 100% means "as good as the noise
+allows". The chips are tried half a sample early and late too.
+
+The verdict:
+
+* Models within 1.5 points of the best are a tie, and the simplest wins
+  (plain, then LFM, then Barker, then polyphase). The others are listed as
+  **close**, with a note that a higher sample rate or a stronger pulse
+  would separate them. P4 with many short chips is close to LFM, for
+  example, and that is a fact about the waveforms, not a fault.
+* Frequency hopping is called only when the hop frequencies sit on an even
+  grid of distinct levels at least half a hop's bandwidth apart, and the
+  hops explain at least 5 points more than any fixed model. The hop order
+  is reported; it is a **Costas** array when its displacement vectors are
+  all distinct, **stepped frequency** when it is monotonic.
+* Below 75% fit the pulse is **unknown modulation**, with what can be said:
+  how often the phase jumps, how far apart, and whether it moves between
+  two levels (an unlisted binary code) or more.
+
+The emitter's verdict is the one most analyzed pulses give, with the
+median fit and a note when pulses disagree. The tab also gives chips or
+hops and their length, the chirp rate, the compression ratio
+(time-bandwidth product) and the code's peak sidelobe after compression
+(Barker-13: -22.3 dB).
+
+For the pulse picked in the pop-up button, three plots: instantaneous
+**frequency** (a chirp is a slanted line, hopping a staircase), **phase**
+after removing the carrier (a phase code shows flat chips; the winning code
+is drawn over it in orange) and **amplitude**. Below them, every model
+tested on that pulse with its fit.
+
+The code tables (`PhaseCode`, `CostasArray` in `SIGINTCore`) are shared by
+the generator and the analysis. Tests check them against published
+properties, not only against each other: the Frank N = 3 table, Barker
+sidelobes of at most one chip, zero periodic sidelobes for Frank, P1, P3
+and P4 (they are perfect sequences), P4 as P3 shifted by half the chip
+rate, and the Welch construction. Sources: N. Levanon and E. Mozeson,
+*Radar Signals* (Wiley, 2004); Lewis and Kretschmer, IEEE Trans. AES 1981
+and 1982; R. L. Frank, IEEE Trans. IT 1963; J. P. Costas, Proc. IEEE 1984;
+Golomb and Taylor, Proc. IEEE 1984; P. E. Pace, *Detecting and
+Classifying Low Probability of Intercept Radar* (Artech House, 2009).
+
+**Generator.** `sigint-synth` pulsed emitters take any of these codes:
+`{"type": "phaseCode", "family": "p4", "order": 64}` (Barker's order is its
+length, Frank, P1 and P2 take N, P3 and P4 the chip count) and
+`{"type": "costas", "sequence": [...], "frequencyStepHz": 250000}`. The
+truth records the modulation, and for Costas whether the sequence has the
+Costas property. The **`intrapulse`** preset has one radar per modulation
+at 20 MS/s around 3 GHz: plain, LFM, Barker-13, Frank 16, P1 25, P2 16,
+P3 32, P4 64 and a 10-hop Welch Costas array.
+
+**Weak spots found.** In the full `intrapulse` preset, where nine radars
+share one PRI and sit 1.8 MHz apart, the Phase 2 pipeline merges or
+splits some of the wideband coded emitters (P1, P2, P4 and the plain pulse
+next to them), so their intrapulse verdicts come from mixed pulses. Each
+radar alone is measured and named correctly. Not built yet: nonlinear FM,
+and the ambiguity function of the intercepted pulse.
+
+## Labeling
+
+Step 2 of the radar module: check an analysis by hand and save the result
+with the signal, so a real recording can be scored the way synthetic scenes
+are scored against their ground truth.
+
+1. Analyze a selection or the recent signal as radar.
+2. Open the **Labels** tab and choose **Start Labeling** (also in the Radar
+   menu). Every pulse of every radar emitter starts as *detected*.
+3. For each emitter in the list: give it a **Name** and **Notes**, set the
+   **Intrapulse** label (or take the analysis's verdict with **Use ...**),
+   and look through its pulses. **Confirm** the right ones (**Confirm All**
+   does every detected pulse), **Reject** the ones that are noise, a
+   neighbor or an image, and **Add** pulses the analysis missed (TOA in
+   seconds as in the table, width in µs). **Move To** moves selected pulses
+   to another emitter or a new one, to split an emitter the analysis merged
+   or join one it split.
+4. **Save Labeled Clip** writes the analyzed signal and the labels as a new
+   SigMF recording (`radar-labels_...`) in the recordings folder. The
+   signal is kept for this only when it is at most 32 million samples.
+
+The labels are SigMF annotations, so any SigMF tool sees them: one per
+emitter over its first to last pulse, and one per pulse, each with
+`core:sample_start`, `core:sample_count`, `core:freq_lower_edge`,
+`core:freq_upper_edge`, `core:label` and `core:generator`. Exact values go
+in `oss:radar_emitter` (id, kind, intrapulse, checked, pulse count, mean
+PRI) and `oss:radar_pulse` (emitter, TOA, width, frequency, level, state).
+Rejected pulses are saved too, labeled "not a pulse (rejected)": a later
+analysis that finds them again counts them as known false pulses. The app
+draws the boxes on the waterfall when the clip is played (Analysis >
+Detection > Show Recording Annotations on Waterfall).
+
+**Scoring.** Open a labeled recording, analyze part of it, and choose
+**Score Against Recording Labels**. For each labeled emitter the window
+gives pulses found out of those labeled, whether they landed in one
+analysis emitter or were split, TOA and width errors (bias and RMS), and
+whether the intrapulse verdict agrees with the label. Overall it gives the
+detected pulses that match no label (and how many of those were already
+rejected). A detected pulse matches a labeled one when their TOAs differ by
+less than a quarter of the labeled width (at least 1 µs) and their
+frequencies by less than 1.5 / PW + 50 kHz. A recording that loops counts
+samples on from its end; the score wraps them back.
+
 ## Code
 
 | Where | What |
@@ -126,12 +253,15 @@ analysis, the window adds a note.
 | `Sources/SIGINTRadar/DerivedRadarParameters.swift` | The formulas above |
 | `Sources/SIGINTRadar/RadarPlots.swift` | Plot data: scatter points, intervals, CDIF/SDIF bins with the threshold |
 | `Sources/SIGINTRadar/RadarExport.swift` | Pulse table CSV and report JSON |
+| `Sources/SIGINTRadar/IntrapulseAnalysis.swift` | `IntrapulseAnalyzer`: per-pulse models, verdicts, plot traces |
+| `Sources/SIGINTRadar/RadarLabels.swift` | `RadarLabelSet` (draft, edit, SigMF annotations both ways) and `RadarLabelScore` |
+| `Sources/SIGINTCore/RadarCodes.swift` | `PhaseCode` (Barker, Frank, P1 to P4), `CostasArray` |
 | `Sources/SIGINTDetect/SignalAnalyzer.swift` | Clipping marks (`clipLevel`, `clippedSamples`), and `Output.emitterPulses`: the pulses behind each pulsed report |
 | `Sources/SIGINTUI/StationController+Radar.swift` | `RadarWorkspace` and the analyze and save commands |
 | `Sources/SIGINTUI/RadarViews.swift` | The Radar menu items, the window and its Swift Charts plots |
 
-`SIGINTRadar` depends only on `SIGINTDetect` and `SIGINTMeasure`, and it is
-pure Swift, so it is tested on Linux.
+`SIGINTRadar` depends only on `SIGINTCore`, `SIGINTDetect` and
+`SIGINTMeasure`, and it is pure Swift, so it is tested on Linux.
 
 ## Tests
 
@@ -159,6 +289,7 @@ pure Swift, so it is tested on Linux.
 
 * Try it on the air, on DME (962 to 1213 MHz) or secondary-radar
   interrogations at 1030 MHz.
-* Write the pulse table as SigMF annotations as well as CSV.
-* Later steps of the radar module (labeling, intrapulse, agility, link
-  budget, classifier, passive radar): see [future features](future-features.md#radar-analysis-module).
+* Add labels to an open recording in place (today they go into a new clip).
+* Nonlinear FM and the ambiguity function of the intercepted pulse.
+* Later steps of the radar module (agility, link budget, classifier,
+  passive radar): see [future features](future-features.md#radar-analysis-module).

@@ -93,7 +93,7 @@ let package = Package(
         // emitters with their pulses, derived radar parameters (range,
         // beamwidth, rotation), plot data and exports. It measures nothing
         // itself; it gathers what SIGINTMeasure and SIGINTDetect measure.
-        .target(name: "SIGINTRadar", dependencies: ["SIGINTDetect", "SIGINTMeasure"], swiftSettings: strictConcurrency),
+        .target(name: "SIGINTRadar", dependencies: ["SIGINTCore", "SIGINTDetect", "SIGINTMeasure"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
