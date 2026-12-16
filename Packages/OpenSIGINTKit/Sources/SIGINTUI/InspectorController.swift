@@ -85,6 +85,12 @@ public final class InspectorController: Identifiable {
     /// Amplitude, frequency and phase reduced for drawing (see TraceOverview).
     public internal(set) var traceOverviews: [TraceOverview] = []
     public var cursors: SymbolCursors?
+    /// Carrier and symbol lock choices in the Traces tab.
+    public var lockSettings = LockSettings()
+    public internal(set) var signalLock: SignalLock?
+    /// The carrier loop's corrected phase and its frequency, reduced for
+    /// drawing (empty when the loop did not run).
+    public internal(set) var lockOverviews: [TraceOverview] = []
 
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored var liveEnd: Int?

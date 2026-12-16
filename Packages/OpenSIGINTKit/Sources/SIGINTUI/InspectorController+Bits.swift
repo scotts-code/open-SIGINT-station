@@ -65,7 +65,8 @@ extension InspectorController {
         let settings = effectiveBitsSettings
         let policy = station.privacyPolicy
         let center: Double? = extracted.centerKnown ? extracted.centerFrequency : nil
-        let result = await Task.detached(priority: .userInitiated) { () -> (FrameAnalysis, [ConstellationPoint], [TraceOverview]) in
+        let lockSettings = lockSettings
+        let result = await Task.detached(priority: .userInitiated) { () -> (FrameAnalysis, [ConstellationPoint], [TraceOverview], LockOutcome) in
             let analysis = FrameAnalyzer.analyze(samples: extracted.samples, sampleRate: extracted.sampleRate,
                                                  centerFrequency: center, bandwidth: extracted.bandwidth,
                                                  settings: settings, policy: policy)
@@ -75,15 +76,48 @@ extension InspectorController {
             let traces = analysis.traces
             let overviews = [TraceOverview(traces.amplitude), TraceOverview(traces.frequency),
                              TraceOverview(phase: traces.phase, amplitude: traces.amplitude)]
-            return (analysis, points, overviews)
+            let lock = InspectorController.lock(samples: extracted.samples, sampleRate: extracted.sampleRate, analysis: analysis, settings: lockSettings)
+            return (analysis, points, overviews, lock)
         }.value
         traceOverviews = result.2
         frameAnalysis = result.0
         constellation = result.1
+        signalLock = result.3.lock
+        lockOverviews = result.3.overviews
         if cursors == nil {
             cursors = defaultCursors(for: result.0, sampleRate: extracted.sampleRate)
             if let cursors { zoomTraces(to: cursors) }
         }
+    }
+
+    typealias LockOutcome = (lock: SignalLock, overviews: [TraceOverview])
+
+    /// Runs the carrier and timing loops on a measured channel.
+    nonisolated static func lock(samples: [Float], sampleRate: Double, analysis: FrameAnalysis, settings: LockSettings) -> LockOutcome {
+        let lock = SignalLock.analyze(samples: samples, sampleRate: sampleRate, traces: analysis.traces,
+                                      measurement: analysis.measurement, settings: settings)
+        var overviews: [TraceOverview] = []
+        if let carrier = lock.carrier {
+            let amplitude = analysis.traces.amplitude
+            overviews = [TraceOverview(phase: carrier.phase, amplitude: amplitude), TraceOverview(carrier.frequency)]
+        }
+        return (lock, overviews)
+    }
+
+    /// Runs the loops again after a change in the Traces tab's lock
+    /// controls, without measuring the channel again.
+    public func updateLock() async {
+        guard let analysis = frameAnalysis, let extracted = extract else { return }
+        let settings = lockSettings
+        isWorking = true
+        defer { isWorking = false }
+        let outcome = await Task.detached(priority: .userInitiated) {
+            InspectorController.lock(samples: extracted.samples, sampleRate: extracted.sampleRate, analysis: analysis, settings: settings)
+        }.value
+        // A newer change may have started its own run meanwhile.
+        guard settings == lockSettings else { return }
+        signalLock = outcome.lock
+        lockOverviews = outcome.overviews
     }
 
     /// Cursors over the first 16 chips of the first burst at the measured

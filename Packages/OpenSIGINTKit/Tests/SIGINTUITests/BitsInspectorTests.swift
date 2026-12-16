@@ -83,6 +83,28 @@ final class BitsInspectorTests: XCTestCase {
         XCTAssertGreaterThan(pcap.count, 24 + frames.count * (16 + FrameExport.headerLength))
     }
 
+    func testTracesTabLocksAndRelocksWhenTheChoicesChange() async throws {
+        let station = makeStation()
+        let (extracted, truth) = try ookRegion(centerKnown: false)
+        let inspector = InspectorController(id: 3, station: station, region: extracted.region)
+        inspector.use(extracted)
+        await inspector.analyzeFrames()
+        // Bits are blocked here (no RF frequency) but the loops still measure.
+        let lock = try XCTUnwrap(inspector.signalLock)
+        XCTAssertNil(lock.carrier, "an OOK channel gets no automatic carrier loop")
+        XCTAssertTrue(inspector.lockOverviews.isEmpty)
+        let rate = try XCTUnwrap(lock.timing?.symbolRate.value)
+        XCTAssertTrue(rate.agrees(with: try XCTUnwrap(truth.packet).symbolRate), "\(rate.value) ± \(rate.standardUncertainty)")
+        XCTAssertFalse(lock.constellation.isEmpty)
+
+        inspector.lockSettings.carrier = .bpsk
+        inspector.lockSettings.timing = .off
+        await inspector.updateLock()
+        XCTAssertNotNil(inspector.signalLock?.carrier)
+        XCTAssertNil(inspector.signalLock?.timing)
+        XCTAssertEqual(inspector.lockOverviews.count, 2)
+    }
+
     func testUnknownFrequencyMeasuresButDoesNotSlice() async throws {
         let station = makeStation()
         let (extracted, _) = try ookRegion(centerKnown: false)
