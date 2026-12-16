@@ -123,9 +123,12 @@ final class TouchstoneTests: XCTestCase {
     }
 
     func testDBAndRealImaginaryAndDefaults() throws {
-        let db = try NetworkDataImport.touchstone("# Hz S DB R 75\n1e6 -20 0 -1 0 -1 0 -20 0\n")
-        XCTAssertEqual(db.gainDB[0].value, -1)
-        XCTAssertEqual(db.referenceOhms, 75)
+        let db = try NetworkDataImport.touchstone("# Hz S DB R 50\n1e6 -20 0 -1 0 -1 0 -20 0\n")
+        XCTAssertEqual(db.gainDB[0].value, -1, accuracy: 1e-12)
+        // Data in another reference impedance is referred to 50 ohms.
+        let other = try NetworkDataImport.touchstone("# Hz S DB R 75\n1e6 -20 0 -1 0 -1 0 -20 0\n")
+        XCTAssertEqual(other.referenceOhms, 50)
+        XCTAssertNotEqual(other.gainDB[0].value, -1, accuracy: 0.01)
         let ri = try NetworkDataImport.touchstone("# GHz S RI\n0.001 0 0 0.6 0.8 0 0 0 0\n")
         XCTAssertEqual(ri.gainDB[0].frequencyHz, 1e6, accuracy: 1e-6)
         XCTAssertEqual(ri.gainDB[0].value, 0, accuracy: 1e-9) // |0.6 + 0.8j| = 1
@@ -150,8 +153,8 @@ final class TouchstoneTests: XCTestCase {
     }
 
     func testRejectsOtherFiles() {
-        XCTAssertThrowsError(try NetworkDataImport.touchstone("# MHz Z MA R 50\n1 1 0 1 0 1 0 1 0")) {
-            XCTAssertEqual($0 as? NetworkDataImport.ImportError, .unsupportedParameter("Z"))
+        XCTAssertThrowsError(try NetworkDataImport.touchstone("# MHz H MA R 50\n1 1 0 1 0 1 0 1 0")) {
+            XCTAssertEqual($0 as? NetworkDataImport.ImportError, .unsupportedParameter("H"))
         }
         XCTAssertThrowsError(try NetworkDataImport.load("# MHz S MA\n1 1 0", fileName: "x.s1p")) {
             XCTAssertEqual($0 as? NetworkDataImport.ImportError, .notTwoPort(1))

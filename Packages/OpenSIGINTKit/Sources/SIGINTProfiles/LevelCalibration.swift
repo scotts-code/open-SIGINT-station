@@ -100,6 +100,9 @@ public struct LevelCalibration: Codable, Sendable, Equatable, Identifiable {
     public var generatorPoints: [SignalGeneratorPoint]?
     /// The noise-source readings behind a Y-factor calibration.
     public var noisePoints: [NoiseSourcePoint]?
+    /// The name the user gave this receiver unit ("Shack RSPduo"); never
+    /// a serial number.
+    public var unitName: String?
     public var notes: String?
 
     public init(id: UUID = UUID(), conditions: CalibrationConditions, tier: LevelCalibrationTier,
@@ -117,6 +120,17 @@ public struct LevelCalibration: Codable, Sendable, Equatable, Identifiable {
         self.generatorPoints = generatorPoints
         self.noisePoints = noisePoints
         self.notes = notes
+    }
+
+    /// True if this calibration holds for a capture's conditions: they
+    /// match, or it was made at the receiver input with no chain recorded,
+    /// in which case the chain in front does not matter.
+    public func applies(to other: CalibrationConditions) -> Bool {
+        if conditions.matches(other) { return true }
+        guard referencePlane == .receiverInput, conditions.chainID == nil else { return false }
+        var chainless = other
+        chainless.chainID = nil
+        return conditions.matches(chainless)
     }
 
     /// dBm at the reference plane for 0 dBFS at a frequency (interpolated).

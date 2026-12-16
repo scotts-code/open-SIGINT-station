@@ -93,6 +93,40 @@ public struct ChainComponent: Codable, Sendable, Equatable, Identifiable {
         return datasheet.gainDB(atHz: frequency)
     }
 
+    /// The part as a two-port at a frequency, for the chain's cascade:
+    /// measured S-parameters inside their sweep; otherwise a part matched to
+    /// 50 ohms with the gain from `gainDB` (an amplifier with perfect
+    /// isolation). A cable's phase comes from its length and velocity
+    /// factor (0.66, solid polyethylene, when none is set), which only
+    /// matters when the parts on either side of it are mismatched.
+    public func twoPort(atHz frequency: Double) -> TwoPortS {
+        if let measured, let s = measured.twoPort(atHz: frequency) { return s }
+        let gain = gainDB(atHz: frequency)
+        if let cable {
+            return .matched(gainDB: gain, phaseDegrees: cable.phaseDegrees(atHz: frequency))
+        }
+        return .matched(gainDB: gain, reciprocal: kind != .preamp)
+    }
+
+    /// The part as a two-port only where its phase is known, as
+    /// de-embedding needs: measured S-parameters, or a cable with a length
+    /// and a velocity factor. nil otherwise.
+    public func knownTwoPort(atHz frequency: Double) -> TwoPortS? {
+        if let measured, let s = measured.twoPort(atHz: frequency) { return s }
+        if let cable, cable.velocityFactor != nil, cable.lengthMeters > 0 {
+            return .matched(gainDB: gainDB(atHz: frequency), phaseDegrees: cable.phaseDegrees(atHz: frequency))
+        }
+        return nil
+    }
+
+    /// True if `knownTwoPort` answers anywhere: the part can be removed
+    /// from a measurement made through it.
+    public var canDeembed: Bool {
+        if measured?.sParameters?.isEmpty == false { return true }
+        if let cable, cable.velocityFactor != nil, cable.lengthMeters > 0 { return true }
+        return false
+    }
+
     /// Noise figure at a frequency, in dB. A passive part's noise figure
     /// equals its loss (at room temperature), which is used when none is given.
     public func noiseFigureDB(atHz frequency: Double) -> Double {
@@ -176,10 +210,24 @@ public struct CableSpec: Codable, Sendable, Equatable {
     public var lengthMeters: Double
     /// Loss per 100 m against frequency, in dB, from the cable datasheet.
     public var lossDBPer100m: [FrequencyPoint]
+    /// Velocity factor from the datasheet (0.66 for solid polyethylene,
+    /// about 0.8 to 0.85 for foam): sets the cable's phase, which
+    /// de-embedding it from an antenna sweep needs.
+    public var velocityFactor: Double?
 
-    public init(lengthMeters: Double, lossDBPer100m: [FrequencyPoint]) {
+    public init(lengthMeters: Double, lossDBPer100m: [FrequencyPoint], velocityFactor: Double? = nil) {
         self.lengthMeters = lengthMeters
         self.lossDBPer100m = lossDBPer100m
+        self.velocityFactor = velocityFactor
+    }
+
+    /// Velocity factor used when none is set.
+    public static let typicalVelocityFactor = 0.66
+
+    /// Phase of the cable's transmission, in degrees: -360 f L / (v c).
+    public func phaseDegrees(atHz frequency: Double) -> Double {
+        let v = velocityFactor ?? Self.typicalVelocityFactor
+        return -360 * frequency * lengthMeters / (v * 299_792_458)
     }
 
     public func lossDB(atHz frequency: Double) -> Double {
@@ -307,7 +355,23 @@ public struct MeasuredResponse: Codable, Sendable, Equatable {
     public var gainDB: [FrequencyPoint]
     /// Input match, |S11| in dB, if measured.
     public var inputReturnDB: [FrequencyPoint]?
+    /// Phase of S21 in degrees (as the file gives it, wrapped to ±180),
+    /// from a Touchstone file. Kept for group delay and for later phase
+    /// work (coherent dual-tuner, wideband pulses); level corrections use
+    /// only the magnitude, so it is never applied to the spectrum.
+    public var gainPhaseDegrees: [FrequencyPoint]?
     public var noiseFigureDB: [FrequencyPoint]?
+    /// The complex S-parameters, referred to 50 ohms, from a Touchstone
+    /// file: what the chain cascades to count the reflections between
+    /// parts. nil for CSV data and for files imported before this was kept
+    /// (import them again to use it).
+    public var sParameters: [TwoPortPoint]?
+    /// The noise parameters from the file's noise block, if it had one.
+    /// `noiseFigureDB` then holds the noise figure with a 50-ohm source.
+    public var noiseParameters: [NoiseParameterPoint]?
+    /// For a file with more than two ports: the port facing the antenna and
+    /// the port facing the receiver, as chosen on import.
+    public var ports: [Int]?
     /// Reference impedance of the data, in ohms.
     public var referenceOhms: Double
     /// Standard uncertainty of the gain figures, in dB.
@@ -334,6 +398,100 @@ public struct MeasuredResponse: Codable, Sendable, Equatable {
 
     public func gainDB(atHz frequency: Double) -> Double? { gainDB.interpolated(atHz: frequency) }
     public func noiseFigureDB(atHz frequency: Double) -> Double? { noiseFigureDB?.interpolated(atHz: frequency) }
+
+    /// The complex S-parameters at a frequency, nil without them or
+    /// outside the sweep.
+    public func twoPort(atHz frequency: Double) -> TwoPortS? { sParameters?.interpolated(atHz: frequency) }
+
+    /// Signs that the data is wrong for this kind of part, most often a
+    /// stale VNA calibration or ports swapped when saving: plain sentences
+    /// for the component editor, empty when nothing looks off.
+    public func warnings(for kind: ChainComponent.Kind) -> [String] {
+        guard let points = sParameters, !points.isEmpty else { return [] }
+        var result: [String] = []
+        let passive = kind != .preamp && kind != .other
+        if passive, let worst = points.max(by: { $0.s.largestPowerGain < $1.s.largestPowerGain }),
+           worst.s.largestPowerGain > 1.02 {
+            let db = 10 * Foundation.log10(worst.s.largestPowerGain)
+            result.append(String(format: "Shows %.2f dB of gain at %@: a passive part cannot. The analyzer's calibration may be stale, or the cable moved after it.",
+                                 db, Self.mhzText(worst.frequencyHz)))
+        }
+        if passive, kind != .limiter {
+            // A passive part without ferrites or a circulator is reciprocal:
+            // S21 = S12. Only compared where the part passes a usable signal.
+            let worst = points.filter { $0.s.s21.decibels > -40 }
+                .max { ($0.s.s21 - $0.s.s12).magnitude < ($1.s.s21 - $1.s.s12).magnitude }
+            if let worst {
+                let difference = (worst.s.s21 - worst.s.s12).magnitude / max(worst.s.s21.magnitude, 1e-12)
+                if difference > 0.06 {
+                    result.append(String(format: "S21 and S12 differ by %.0f%% at %@. A cable, filter or attenuator passes the same both ways; check the analyzer's through calibration.",
+                                         difference * 100, Self.mhzText(worst.frequencyHz)))
+                }
+            }
+        }
+        if kind == .preamp {
+            let forward = points.reduce(0) { $0 + $1.s.s21.decibels } / Double(points.count)
+            let reverse = points.reduce(0) { $0 + $1.s.s12.decibels } / Double(points.count)
+            if reverse > forward + 3 {
+                result.append("S12 is larger than S21: the amplifier looks turned round. Its input should be on the analyzer's port 1 (or swap the ports on import).")
+            } else if forward < 0 {
+                result.append("S21 is below 0 dB across the sweep: no gain. Was the amplifier powered during the sweep?")
+            }
+        }
+        return result
+    }
+
+    static func mhzText(_ hz: Double) -> String {
+        hz >= 1e9 ? String(format: "%.4g GHz", hz / 1e9) : String(format: "%.4g MHz", hz / 1e6)
+    }
+
+    /// S21 phase unwrapped (no jumps of 360 degrees), in degrees.
+    public var unwrappedPhaseDegrees: [FrequencyPoint]? {
+        guard let phase = gainPhaseDegrees, !phase.isEmpty else { return nil }
+        var result: [FrequencyPoint] = [phase[0]]
+        var offset = 0.0
+        for (previous, point) in zip(phase, phase.dropFirst()) {
+            let step = point.value - previous.value
+            if step > 180 { offset -= 360 } else if step < -180 { offset += 360 }
+            result.append(FrequencyPoint(frequencyHz: point.frequencyHz, value: point.value + offset))
+        }
+        return result
+    }
+
+    /// Group delay, in seconds, at a frequency: minus the slope of the
+    /// unwrapped phase, tau = -(1/360) d(phase in degrees)/df. For a cable
+    /// this is its electrical length over c; dividing the physical length by
+    /// c times the delay gives the velocity factor. nil without phase data
+    /// or outside the sweep. Sweep steps must be small enough that the phase
+    /// turns less than 180 degrees between points, or unwrapping fails.
+    public func groupDelaySeconds(atHz frequency: Double) -> Double? {
+        guard let phase = unwrappedPhaseDegrees, phase.count >= 2,
+              let first = phase.first, let last = phase.last,
+              frequency >= first.frequencyHz, frequency <= last.frequencyHz else { return nil }
+        let upper = phase.firstIndex { $0.frequencyHz >= frequency } ?? phase.count - 1
+        let b = max(upper, 1)
+        let a = b - 1
+        let df = phase[b].frequencyHz - phase[a].frequencyHz
+        guard df > 0 else { return nil }
+        return -(phase[b].value - phase[a].value) / 360 / df
+    }
+
+    /// Mean group delay across the sweep, in seconds (least-squares slope
+    /// of the unwrapped phase): steadier than the point-to-point figure.
+    public var meanGroupDelaySeconds: Double? {
+        guard let phase = unwrappedPhaseDegrees, phase.count >= 2 else { return nil }
+        let n = Double(phase.count)
+        let meanF = phase.reduce(0) { $0 + $1.frequencyHz } / n
+        let meanP = phase.reduce(0) { $0 + $1.value } / n
+        var num = 0.0
+        var den = 0.0
+        for point in phase {
+            num += (point.frequencyHz - meanF) * (point.value - meanP)
+            den += (point.frequencyHz - meanF) * (point.frequencyHz - meanF)
+        }
+        guard den > 0 else { return nil }
+        return -(num / den) / 360
+    }
 }
 
 /// A stage of a chain: a copy of a library component, which may be
@@ -371,6 +529,17 @@ public struct SignalChain: Codable, Sendable, Equatable, Identifiable {
     public var antennaID: String?
     /// In order from the antenna.
     public var stages: [ChainStage]
+    /// What the antenna sees looking into the chain (S11 at the antenna end
+    /// of the feedline, with the receiver connected and on), from a one-port
+    /// `.s1p` sweep. Without it the chain is taken as a perfect 50 ohms
+    /// when working out the antenna's mismatch loss.
+    public var inputMatch: PortMatch?
+    /// The receiver input's own match (S11 into the receiver's antenna
+    /// socket, receiver on), from a one-port `.s1p` sweep. With it the
+    /// cascade counts the reflections between the chain's last part and
+    /// the receiver, and can work out the chain's input match when that
+    /// was not measured.
+    public var receiverMatch: PortMatch?
     public var notes: String?
 
     public init(id: String, name: String, receiverID: String? = nil, inputName: String? = nil, antennaID: String? = nil,
@@ -390,9 +559,30 @@ public struct SignalChain: Codable, Sendable, Equatable, Identifiable {
         stages.filter { !$0.bypassed }.map(\.component)
     }
 
-    /// Net gain from the antenna terminals to the receiver input, in dB.
+    /// Net gain from the antenna terminals to the receiver input, in dB:
+    /// the stages' gains added, as if every part were matched to 50 ohms.
+    /// `ChainAnalysis.gainDB` counts the reflections between parts too.
     public func gainDB(atHz frequency: Double) -> Double {
         activeComponents.reduce(0) { $0 + $1.gainDB(atHz: frequency) }
+    }
+
+    /// The stages in use cascaded into one two-port at a frequency, with
+    /// the reflections between them counted (a thru for an empty chain).
+    public func network(atHz frequency: Double) -> TwoPortS {
+        var result = TwoPortS.thru
+        for part in activeComponents {
+            // A total reflection back and forth between two parts passes
+            // nothing: model it as no transmission.
+            result = result.cascaded(with: part.twoPort(atHz: frequency))
+                ?? TwoPortS(s11: .one, s21: .zero, s12: .zero, s22: .one)
+        }
+        return result
+    }
+
+    /// True if any stage in use has complex S-parameters, or the receiver's
+    /// match is known: the cascade then differs from adding gains.
+    public var hasNetworkData: Bool {
+        receiverMatch != nil || activeComponents.contains { $0.measured?.sParameters?.isEmpty == false }
     }
 
     /// The correction to add to a level read at the receiver to refer it to

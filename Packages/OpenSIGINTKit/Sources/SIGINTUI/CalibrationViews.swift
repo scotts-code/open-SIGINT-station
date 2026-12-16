@@ -21,6 +21,7 @@ public struct CalibrationMenuItems: View {
     public var body: some View {
         Button("Signal Chain…") { open("chain") }
         Button("Component Library…") { open("components") }
+        Button("Antenna Match and Antenna Factor…") { open("antenna") }
         Divider()
         Button("Frequency Reference…") { open("reference") }
         Button("Correct Frequency Against a Known Signal…") { open("reference") }
@@ -74,6 +75,9 @@ struct CalibrationWindow: View {
                 ComponentLibraryView(controller: controller)
                     .tabItem { Label("Components", systemImage: "square.stack.3d.up") }
                     .tag("components")
+                AntennaCalibrationView(controller: controller)
+                    .tabItem { Label("Antenna", systemImage: "antenna.radiowaves.left.and.right") }
+                    .tag("antenna")
                 ReferenceView(controller: controller)
                     .tabItem { Label("Frequency Reference", systemImage: "clock") }
                     .tag("reference")
@@ -529,6 +533,17 @@ struct ChainSummarySection: View {
                 LabeledContent("Gain to the receiver", value: CalibrationFormat.db(path.gainDB(atHz: f)))
                 LabeledContent("Level correction", value: CalibrationFormat.db(path.levelCorrectionDB(atHz: f)))
                 LabeledContent("Correction uncertainty", value: String(format: "%.1f dB (1σ)", path.levelUncertaintyDB(atHz: f)))
+                let between = path.interstageMismatchDB(atHz: f)
+                if abs(between) >= 0.005 {
+                    LabeledContent("Mismatch between parts", value: CalibrationFormat.db(between))
+                        .help("How far the gain is from the parts' gains added: signal bouncing between mismatched parts (and the receiver input, when its match is known). Worked out from the parts' measured S-parameters; already in the gain above.")
+                }
+                if let gin = path.computedInputReflection(atHz: f) {
+                    LabeledContent("Input match (worked out)",
+                                   value: String(format: "return loss %.1f dB, SWR %.2f", -gin.decibels,
+                                                 (1 + gin.magnitude) / max(1 - gin.magnitude, 1e-9)))
+                        .help("What the antenna sees looking into the chain, from the parts' S-parameters and the receiver's match. A measured chain input match (Antenna tab) is used instead when there is one.")
+                }
                 if let nf = path.systemNoiseFigureDB(atHz: f) {
                     LabeledContent("System noise figure", value: String(format: "%.1f dB", nf))
                 }
@@ -778,6 +793,16 @@ struct ComponentEditor: View {
     let original: ChainComponent
     @State private var draft: ChainComponent
     @State private var importing = false
+    /// A Touchstone file with more than two ports, waiting for the port choice.
+    @State private var multiPort: PendingMultiPort?
+    @State private var inputPort = 1
+    @State private var outputPort = 2
+
+    struct PendingMultiPort: Identifiable {
+        let url: URL
+        let ports: Int
+        var id: String { url.absoluteString }
+    }
 
     init(controller: StationController, original: ChainComponent) {
         self.controller = controller
@@ -808,6 +833,8 @@ struct ComponentEditor: View {
             if draft.kind == .cable {
                 Section("Cable") {
                     NumberField(title: "Length", value: cableLength, unit: "m")
+                    NumberField(title: "Velocity factor", value: velocityFactor, unit: "",
+                                help: "From the cable's datasheet: 0.66 for solid polyethylene (RG-58, RG-213), about 0.8 to 0.85 for foam. With the length, it lets an antenna sweep made through this cable be de-embedded. Leave 0 if unknown.")
                 }
             }
             if let source = draft.source {
@@ -816,12 +843,34 @@ struct ComponentEditor: View {
             Section("Measured response") {
                 if let measured = draft.measured {
                     Text("\(measured.fileName ?? "Measured data"): \(measured.gainDB.count) points, \(span(measured))")
+                    if let ports = measured.ports, ports.count == 2 {
+                        LabeledContent("Ports used", value: "\(ports[0]) (antenna side) to \(ports[1]) (receiver side)")
+                    }
+                    if measured.sParameters != nil {
+                        Text("Full S-parameters: the chain counts the reflections between this part and its neighbours.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if measured.source == .touchstone {
+                        Text("Magnitudes only (imported by an earlier version). Import the file again to use its phase in the chain's cascade.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if measured.noiseParameters != nil {
+                        Text("Noise parameters from the file: the noise figure used is the one with a 50-ohm source.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(measured.warnings(for: draft.kind), id: \.self) { warning in
+                        Label(warning, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                     Button("Remove Measured Data") { draft.measured = nil }
                 } else {
-                    Text("None. Import a Touchstone .s2p (from a VNA or NanoVNA) or a CSV of frequency, gain and noise figure.")
+                    Text("None. Import a Touchstone .s2p (from a VNA or NanoVNA), two ports of an .s3p or .s4p, or a CSV of frequency, gain and noise figure.")
                         .foregroundStyle(.secondary)
                 }
-                Button("Import .s2p or CSV…") { importing = true }
+                Button("Import .s2p, .s3p, .s4p or CSV…") { importing = true }
             }
             HStack {
                 Spacer()
@@ -835,16 +884,69 @@ struct ComponentEditor: View {
             guard case .success(let url) = result else { return }
             controller.saveComponent(draft)
             let scoped = url.startAccessingSecurityScopedResource()
+            if let ports = controller.touchstonePortCount(of: url), ports > 2 {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                inputPort = 1
+                outputPort = 2
+                multiPort = PendingMultiPort(url: url, ports: ports)
+                return
+            }
             controller.importMeasuredResponse(from: url, into: draft.id)
             if scoped { url.stopAccessingSecurityScopedResource() }
             if let updated = controller.components.first(where: { $0.id == draft.id }) { draft = updated }
         }
+        .sheet(item: $multiPort) { pending in
+            portChoiceSheet(pending)
+        }
+    }
+
+    /// Asks which two ports of an .s3p or .s4p file the part uses.
+    private func portChoiceSheet(_ pending: PendingMultiPort) -> some View {
+        Form {
+            Text("\(pending.url.lastPathComponent) describes \(pending.ports) ports. Choose the two this part uses in the chain; the others are taken as terminated in 50 ohms, the way the analyzer measured them.")
+                .font(.callout)
+            Picker("Antenna side (input)", selection: $inputPort) {
+                ForEach(1...pending.ports, id: \.self) { Text("Port \($0)").tag($0) }
+            }
+            Picker("Receiver side (output)", selection: $outputPort) {
+                ForEach(1...pending.ports, id: \.self) { Text("Port \($0)").tag($0) }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { multiPort = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("Import") {
+                    let scoped = pending.url.startAccessingSecurityScopedResource()
+                    controller.importMeasuredResponse(from: pending.url, into: draft.id, ports: (inputPort, outputPort))
+                    if scoped { pending.url.stopAccessingSecurityScopedResource() }
+                    if let updated = controller.components.first(where: { $0.id == draft.id }) { draft = updated }
+                    multiPort = nil
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(inputPort == outputPort)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(minWidth: 420)
     }
 
     static var importTypes: [UTType] {
         var types: [UTType] = [.commaSeparatedText, .plainText]
-        if let s2p = UTType(filenameExtension: "s2p") { types.append(s2p) }
+        for ext in ["s2p", "s3p", "s4p", "ts"] {
+            if let type = UTType(filenameExtension: ext) { types.append(type) }
+        }
         return types
+    }
+
+    private var velocityFactor: Binding<Double> {
+        Binding<Double>(
+            get: { draft.cable?.velocityFactor ?? 0 },
+            set: { value in
+                var cable = draft.cable ?? CableSpec(lengthMeters: 0, lossDBPer100m: [])
+                cable.velocityFactor = value > 0 && value <= 1 ? value : nil
+                draft.cable = cable
+            }
+        )
     }
 
     private var cableLength: Binding<Double> {
@@ -1126,7 +1228,9 @@ struct LevelCalibrationView: View {
                 }
             }
             SavedCalibrationsSection(controller: controller)
-            Section("New calibration") {
+            GuidedLevelCalibrationSection(controller: controller)
+            PassbandSection(controller: controller)
+            Section("Enter a calibration by hand") {
                 Picker("Method", selection: $tier) {
                     ForEach(LevelCalibrationTier.allCases, id: \.self) { tier in
                         Text(tier.label).tag(tier)
@@ -1188,7 +1292,16 @@ struct SavedCalibrationsSection: View {
     private func summary(_ calibration: LevelCalibration) -> String {
         let gain = calibration.conditions.gainDB.map { String(format: "gain %.0f dB", $0) } ?? "gain ?"
         let input = calibration.conditions.inputName ?? "input ?"
-        return "\(input), \(gain), \(calibration.fullScaleDBm.count) points, ±\(String(format: "%.1f", calibration.uncertaintyDB)) dB"
+        var parts: [String] = []
+        if let unit = calibration.unitName { parts.append(unit) }
+        parts.append(input)
+        parts.append(gain)
+        if let lna = calibration.conditions.driverOptions?[StationController.lnaStateOption] {
+            parts.append(String(format: "LNA state %.0f", lna))
+        }
+        parts.append("\(calibration.fullScaleDBm.count) points")
+        parts.append("±" + String(format: "%.1f", calibration.uncertaintyDB) + " dB")
+        return parts.joined(separator: ", ")
     }
 }
 
