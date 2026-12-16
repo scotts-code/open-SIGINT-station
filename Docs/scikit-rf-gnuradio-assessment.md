@@ -386,16 +386,16 @@ across slots, scanner parallel dwell):
 12. Look again at GNU Radio 4 once it is released, and at SoapySDR if more
     hardware is wanted.
 
-## Open questions for Scott
+## Scott's decisions (2026-12-16)
 
-* **Port scikit-rf code, or write from the textbook?** Porting is allowed
-  (BSD) and adds one entry to the third-party notices; writing from Pozar
-  keeps every file project-authored. The recommendation is to write the
-  core math from Pozar (it is short) and use scikit-rf as the test oracle,
-  porting only the Touchstone corner cases if they prove fiddly.
-* **Should items 1 to 3 go into PR 64** (it is still open) or wait for
-  the next calibration round? The recommendation is the next round, so PR
-  64 can be tested on the Mac as it stands.
+* **Our own math, checked against scikit-rf.** The network math is written
+  from Pozar's *Microwave Engineering*; scikit-rf runs only offline, to make
+  reference results for the tests. No scikit-rf code is ported, so nothing
+  is added to the third-party notices.
+* **Items 1 to 3 start now,** as the next calibration-round PR, separate
+  from PR 64.
+* **The GNU Radio ideas and the later scikit-rf items** are in the work
+  plan: [future features](future-features.md#rf-network-math-and-gnu-radio-ideas).
 
 ## Sources
 
