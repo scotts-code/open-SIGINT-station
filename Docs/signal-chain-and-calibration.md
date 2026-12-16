@@ -239,30 +239,104 @@ and aliases.
 ### Antenna match and mismatch loss
 
 The **Antenna** tab takes a one-port Touchstone `.s1p` sweep of the antenna
-(S11 from a NanoVNA's CH0 port, at the feed point or at the radio end of its
-feedline) and shows return loss, SWR, the impedance as resistance and
-reactance (Z = 50 (1 + Γ) / (1 − Γ)), the best-matched frequency, and the
-**mismatch loss**: the share of the antenna's available power that is
-reflected instead of passed on,
+(S11 from a NanoVNA's CH0 port) and shows return loss, SWR, the impedance as
+resistance and reactance (Z = 50 (1 + Γ) / (1 − Γ)), the best-matched
+frequency, and the **mismatch loss**: how much less reaches the receiver
+from this antenna than from a 50-ohm source with the same available power,
 
-    M = (1 − |Γs|²)(1 − |Γl|²) / |1 − Γs Γl|²     (Pozar, Microwave Engineering, 4th ed.)
+    L = −10 log10[(1 − |Γa|²) / |1 − Γa Γin|²]     (Pozar, Microwave Engineering, 4th ed., 11.1)
 
-with Γs the antenna's reflection and Γl the chain's input reflection. The
-chain's input match is optional (S11 at the antenna end of the feedline with
-the receiver connected and running); without it the chain is taken as
-50 ohms and M = 1 − |Γs|². Levels at the antenna add this loss, so they are
-the power the antenna had available, and the uncertainty gains an "antenna
-mismatch loss" term (0.3 dB planning figure, more without the chain's
-match). A small untuned loop can lose 10 dB or more this way.
+with Γa the antenna's reflection and Γin what the antenna sees looking into
+the chain. Levels are referred to the antenna through the chain's 50-ohm
+gain, and a 50-ohm gain (a datasheet or VNA |S21|) already holds the chain's
+own input reflection, so only this ratio is added. (Before 2026-12-16 the
+app used the full power-transfer formula, (1 − |Γs|²)(1 − |Γl|²) / |1 − Γs Γl|²,
+which counted the chain's input reflection twice when its match was known.)
+L can be negative: an antenna whose mismatch partly cancels the chain's
+delivers more than a 50-ohm source would. Without any chain match the chain
+is taken as 50 ohms and L = −10 log10(1 − |Γa|²). Levels at the antenna add
+L, so they are the power the antenna had available, and the uncertainty
+gains an "antenna mismatch loss" term (0.3 dB planning figure, more without
+the chain's match). A small untuned loop can lose 10 dB or more this way.
+
+Γin comes from, in order:
+
+1. the **chain input match**, if measured (S11 at the antenna end of the
+   feedline with the receiver connected and running);
+2. otherwise the **cascade** below, when any part has full S-parameters or
+   the receiver's own match is known;
+3. otherwise 50 ohms.
+
+**Swept through.** If the NanoVNA was calibrated at its own port and the
+antenna swept through the feedline, choose that cable under **Swept
+Through** before importing: the app de-embeds it,
+
+    Γa = (Γm − S22) / (S12 S21 + S11 (Γm − S22))
+
+(the cable's port 1 faces the antenna, the NanoVNA is on port 2), and the
+saved match is the antenna's at its feed point. Only parts whose phase is
+known are offered: a NanoVNA `.s2p` sweep of the part covering the same
+frequencies, or a cable with its length and **velocity factor** set (a
+matched lossy line, phase −360 f L / (v c)). Calibrating at the end of the
+cable instead (port extension) needs no de-embedding.
+
+**Receiver input match.** An optional `.s1p` sweep straight into the
+receiver's antenna socket, receiver on. It lets the cascade work out the
+chain's input match, and counts the reflections between the chain's last
+part and the receiver.
 
 NanoVNA-Saver writes `.s1p` with an option line `# HZ S RI R 50`; other
 tools use `MHz`, `MA` or `DB`; all are read, case-insensitive, with `!`
-comments. Two-port `.s2p` sweeps of cables, filters and splitters go on the
-component in the library, as before; now their S21 phase is kept too, and
-`MeasuredResponse.groupDelaySeconds` / `meanGroupDelaySeconds` give the
-group delay (a cable's electrical length over c, which with its physical
-length gives the velocity factor). The phase is not applied to the
-spectrum: that matters only for coherent dual-tuner or wideband pulse work.
+comments. Data in another reference impedance is referred to 50 ohms.
+
+### Full S-parameters and the cascade
+
+Touchstone files are now read in full (`TouchstoneReader.swift`): any port
+count, S, Z or Y parameters (Z and Y normalized to R in version 1.x, in
+ohms and siemens in 2.0), MA, DB or RI, version 2.0 keywords including
+per-port `[Reference]` impedances and `[Matrix Format]` Lower and Upper,
+and the **noise block** at the end of an amplifier's `.s2p` (minimum noise
+figure, optimum source reflection, noise resistance). Such files used to be
+refused. Everything is referred to 50 ohms.
+
+* **Two ports of a bigger file.** An `.s3p` or `.s4p` (splitter, diplexer,
+  coupler) asks which port faces the antenna and which the receiver; the
+  others are taken as terminated in 50 ohms, the way the analyzer measured
+  them.
+* **Noise parameters.** The noise figure the Friis cascade uses is the one
+  with a 50-ohm source, F = Fmin + (4 Rn / 50) |Γopt|² / |1 + Γopt|².
+* **Checks on import.** The component editor warns, and the event log notes,
+  when a passive part shows gain (the largest eigenvalue of SᴴS above 1,
+  usually a stale calibration), when a cable, filter or attenuator has S21
+  and S12 more than 6 % apart, or when an amplifier looks turned round or
+  unpowered.
+* **The cascade.** Each part is a two-port: its measured S-parameters
+  inside their sweep (magnitude and phase interpolated), otherwise a part
+  matched to 50 ohms with its datasheet gain (an amplifier with perfect
+  isolation; a cable with phase from its length and velocity factor, 0.66
+  when none is set). The parts are cascaded with every reflection between
+  them counted (Pozar 4.3, 4.4), and the gain to the receiver is
+  |S21|² / |1 − S22 ΓL|², with ΓL the receiver's match (0 without one). The
+  receiver is calibrated with a 50-ohm generator, so it reads the wave
+  arriving at it; its own reflection is already in that calibration. With
+  datasheet parts only, this equals the gains added, as before. **At a
+  Frequency** shows the difference as "Mismatch between parts" and the
+  worked-out input match.
+
+The math is written for this project from Pozar. Its results are checked
+against [scikit-rf](https://scikit-rf.org) (BSD-3-Clause), run offline:
+`Tools/network_oracle.py` writes Touchstone files, reads them with
+scikit-rf, cascades, inverts, de-embeds and renormalizes them there, and
+stores the files and answers in
+`Tests/SIGINTProfilesTests/NetworkOracleFixtures.swift`, which
+`NetworkMathTests` compares against. No scikit-rf code is in the app. See
+the [scikit-rf and GNU Radio review](scikit-rf-gnuradio-assessment.md).
+
+Two-port sweeps also keep S21's phase for
+`MeasuredResponse.groupDelaySeconds` / `meanGroupDelaySeconds` (a cable's
+electrical length over c, which with its physical length gives the velocity
+factor). The phase is not applied to the spectrum: that matters only for
+coherent dual-tuner or wideband pulse work.
 
 ### Antenna factor and field strength
 
@@ -319,10 +393,13 @@ five tabs:
   uncertainty and the system noise figure at any frequency.
 - **Components:** your component library. Add one from a template or blank,
   edit its datasheet figures (passbands, stopbands with rejection, gain,
-  noise figure, cable length), and import a Touchstone `.s2p` or CSV sweep.
+  noise figure, cable length and velocity factor), and import a Touchstone
+  `.s2p` (or two ports of an `.s3p`/`.s4p`) or CSV sweep; warnings show
+  under it when the data looks wrong for the part.
 - **Antenna:** the antenna's `.s1p` match (return loss, SWR, impedance,
-  mismatch loss, with a graph across the sweep), the chain's input match,
-  and an antenna factor table for field strength.
+  mismatch loss, with a graph across the sweep), optionally de-embedded
+  through the feedline, the chain's input match, the receiver's input
+  match, and an antenna factor table for field strength.
 - **Frequency Reference:** the receiver's clock (internal, external with
   GPS lock state, or shared), the uncertainty it gives at the tuned
   frequency, and the ppm correction against WWV, WWVH or CHU. An

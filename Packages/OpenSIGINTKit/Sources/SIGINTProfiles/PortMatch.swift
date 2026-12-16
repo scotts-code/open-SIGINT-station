@@ -71,6 +71,10 @@ public struct PortMatch: Codable, Sendable, Equatable {
     public var uncertaintyDB: Double?
     public var date: Date?
     public var notes: String?
+    /// The name of the part (usually the feedline) removed from the sweep
+    /// by de-embedding, so the points are the match at the far side of it;
+    /// nil if the sweep is used as measured.
+    public var deembeddedThrough: String?
 
     public init(fileName: String? = nil, points: [ReflectionPoint], referenceOhms: Double = 50,
                 uncertaintyDB: Double? = nil, date: Date? = nil, notes: String? = nil) {
@@ -152,6 +156,53 @@ public struct PortMatch: Codable, Sendable, Equatable {
         return min(-10 * Foundation.log10(max(m, 1e-6)), 60)
     }
 
+    /// De-embedding: the match on the far side of `part` (port 1, the
+    /// antenna side in a chain), from this sweep made looking into its port
+    /// 2 (the receiver end). Removes a feedline the analyzer was not
+    /// calibrated through, so the result is the antenna's match at its
+    /// feed point (Pozar 4.3):
+    ///
+    ///     Gm = S22 + S21 S12 Ga / (1 - S11 Ga)   solved for Ga
+    ///
+    /// Points where the part's phase is unknown (outside its sweep, or a
+    /// cable without a velocity factor) are dropped. Throws if none are left.
+    public func deembedded(through part: ChainComponent) throws -> PortMatch {
+        var result = self
+        result.points = points.compactMap { point in
+            guard let s = part.knownTwoPort(atHz: point.frequencyHz),
+                  let g = s.flipped.loadReflection(fromInput: point.gamma) else { return nil }
+            return ReflectionPoint(frequencyHz: point.frequencyHz, real: g.re, imaginary: g.im)
+        }
+        guard !result.points.isEmpty else { throw DeembeddingError.noOverlap(part.name) }
+        result.deembeddedThrough = part.name
+        return result
+    }
+
+    /// The reverse: the match seen at the receiver end of `part` when this
+    /// sweep is on its antenna side. Points where the part's phase is
+    /// unknown are dropped.
+    public func embedded(through part: ChainComponent) -> PortMatch {
+        var result = self
+        result.points = points.compactMap { point in
+            guard let s = part.knownTwoPort(atHz: point.frequencyHz) else { return nil }
+            let g = s.outputReflection(source: point.gamma)
+            return ReflectionPoint(frequencyHz: point.frequencyHz, real: g.re, imaginary: g.im)
+        }
+        result.deembeddedThrough = nil
+        return result
+    }
+
+    public enum DeembeddingError: LocalizedError, Equatable {
+        case noOverlap(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .noOverlap(let name):
+                return "\(name) has no phase data across this sweep. Import a NanoVNA .s2p sweep of it covering the same frequencies, or set the cable's length and velocity factor."
+            }
+        }
+    }
+
     /// The frequency in the sweep with the best match (lowest |Gamma|):
     /// an antenna's resonance.
     public var bestMatch: ReflectionPoint? {
@@ -160,12 +211,32 @@ public struct PortMatch: Codable, Sendable, Equatable {
 }
 
 /// Mismatch between the antenna and what it feeds, from the antenna's
-/// match and, if measured, the chain's input match.
+/// match and, if known, the chain's input match.
 public enum AntennaMismatch {
     /// Mismatch loss in dB at a frequency, nil without antenna data there.
+    /// See `lossDB(antenna:chainInput:)` for the formula.
     public static func lossDB(antenna: PortMatch?, chainInput: PortMatch?, atHz frequency: Double) -> Double? {
         guard let source = antenna?.gamma(atHz: frequency) else { return nil }
-        return PortMatch.mismatchLossDB(source: source, load: chainInput?.gamma(atHz: frequency))
+        return lossDB(antenna: source, chainInput: chainInput?.gamma(atHz: frequency))
+    }
+
+    /// How much less reaches the receiver from an antenna with reflection
+    /// `antenna` than from a 50-ohm source of the same available power, in
+    /// dB, when the chain's input reflects `chainInput` (nil: 50 ohms):
+    ///
+    ///     -10 log10[(1 - |Ga|^2) / |1 - Ga Gin|^2]
+    ///
+    /// Levels are referred to the antenna through the chain's 50-ohm gain,
+    /// and a 50-ohm gain (|S21|^2, a datasheet or VNA figure) already
+    /// holds the chain's own input reflection; this is the part that
+    /// depends on the antenna. Negative when the two mismatches partly
+    /// cancel. Capped at 60 dB for a total reflection.
+    public static func lossDB(antenna: Complex, chainInput: Complex?) -> Double {
+        let ga = min(antenna.magnitudeSquared, 1)
+        let input = chainInput ?? .zero
+        let d = (Complex.one - antenna * input).magnitudeSquared
+        guard d > 1e-24 else { return 60 }
+        return min(-10 * Foundation.log10(max((1 - ga) / d, 1e-6)), 60)
     }
 
     /// Standard uncertainty of that loss, in dB.

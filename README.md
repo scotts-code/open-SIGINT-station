@@ -110,6 +110,7 @@ tests on Linux with Swift 6.1 or later.
 | `Tools/` | Helper scripts: the privacy check and the synthetic recording generators (`make_test_signal.py`, `sigint-synth`) |
 | `Design/icons/` | App icon sources (SVG). `Tools/make-app-icon Design/icons/<file>.svg` renders one into every AppIcon size; needs `brew install librsvg` |
 | `Samples/` | Sample recordings and where to find more |
+| `Docs/teaching/` | The [teaching guide](Docs/teaching/README.md) for the externals-first method: lessons on synthetic scenes with answers to check (text under CC BY 4.0) |
 | `Docs/` | How the decoders and measurements work, for students: [LoRa and Meshtastic](Docs/lora-and-meshtastic.md), [measuring signal externals](Docs/phase2-measurement.md), [identifying signals](Docs/phase4-identification.md), [decoders and the privacy gate](Docs/decoders.md), [amateur radio receiver profiles](Docs/ham-radio-profiles.md), [HackRF, tinySA and LBE-1421](Docs/sdr-and-analyzer-profiles.md), [propagation context](Docs/propagation-context.md), [automatic scanning](Docs/automatic-scanning.md), [unattended monitoring](Docs/unattended-monitoring.md), [exporting to Wireshark](Docs/wireshark-export.md), [opening raw IQ files](Docs/raw-iq-import.md), [the bits workspace](Docs/bits-workspace.md); trying it on a Mac is in the [Mac test checklist](Docs/mac-test-checklist.md); planned work is in [future features](Docs/future-features.md) |
 
 Receiver drivers with proprietary licences, such as the SDRplay API, are never
@@ -118,7 +119,10 @@ will follow in Phase 1.
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Bug reports, ideas and test results are welcome as issues. Code and text
+contributions are accepted only by invitation, after signing the
+[Contributor Assignment Agreement](CONTRIBUTOR-AGREEMENT.md), so the project
+keeps a single copyright holder. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 

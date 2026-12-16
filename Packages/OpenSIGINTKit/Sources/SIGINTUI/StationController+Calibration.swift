@@ -218,35 +218,80 @@ extension StationController {
         return copy
     }
 
-    /// Reads a Touchstone `.s2p` or CSV file into a component's measured response.
-    public func importMeasuredResponse(from url: URL, into componentID: String) {
+    /// Reads a Touchstone file (`.s2p`, or two ports of an `.s3p`/`.s4p`)
+    /// or a CSV into a component's measured response. A file with more than
+    /// two ports needs `ports` (see `touchstonePortCount`). Signs that the
+    /// data does not suit the part (gain in a passive part, S21 and S12
+    /// apart) go to the event log; the component editor shows them too.
+    public func importMeasuredResponse(from url: URL, into componentID: String, ports: (input: Int, output: Int)? = nil) {
         perform {
             let text = try Self.readText(url)
             var component = try profileStore.component(id: componentID)
-            var measured = try NetworkDataImport.load(text, fileName: url.lastPathComponent)
+            var measured = try NetworkDataImport.load(text, fileName: url.lastPathComponent, ports: ports)
             measured.date = Date()
             component.measured = measured
             try profileStore.save(component)
             log("Imported \(url.lastPathComponent) into \(component.name)")
+            for warning in measured.warnings(for: component.kind) { log("\(component.name): \(warning)") }
         }
+    }
+
+    /// The number of ports in a Touchstone file, nil for a CSV or a file
+    /// that cannot be read (the import then reports why).
+    public func touchstonePortCount(of url: URL) -> Int? {
+        guard url.pathExtension.lowercased() != "csv", let text = try? Self.readText(url) else { return nil }
+        return try? NetworkDataImport.portCount(text, fileName: url.lastPathComponent)
     }
 
     // MARK: Antenna match and antenna factor
 
-    /// Reads a one-port `.s1p` sweep as the active antenna's match.
-    public func importAntennaMatch(from url: URL) {
+    /// Reads a one-port `.s1p` sweep as the active antenna's match. With
+    /// `deembedding`, the sweep was made through that part of the active
+    /// chain (usually the feedline, from its receiver end) and the part is
+    /// removed, so the saved match is the antenna's at its feed point.
+    public func importAntennaMatch(from url: URL, deembedding componentID: String? = nil) {
         guard var antenna = activeAntenna else {
             errorMessage = "Choose an antenna profile for this input first (sidebar, Antenna)."
+            return
+        }
+        let part = componentID.flatMap { id in activeChain?.stages.first { $0.component.id == id }?.component }
+        perform {
+            var match = try NetworkDataImport.onePort(try Self.readText(url), fileName: url.lastPathComponent)
+            if let part { match = try match.deembedded(through: part) }
+            match.date = Date()
+            antenna.match = match
+            try profileStore.save(antenna)
+            log("Imported \(url.lastPathComponent) as the match of \(antenna.name)" + (part.map { ", with \($0.name) removed" } ?? ""))
+        }
+        refreshAntennas()
+    }
+
+    /// The active chain's parts whose phase is known, which an antenna
+    /// sweep made through them can be de-embedded from.
+    public var deembeddableComponents: [ChainComponent] {
+        activeChain?.stages.map(\.component).filter(\.canDeembed) ?? []
+    }
+
+    /// Reads a one-port `.s1p` sweep of the receiver input itself as the
+    /// active chain's receiver match.
+    public func importReceiverMatch(from url: URL) {
+        guard var chain = activeChain else {
+            errorMessage = "Set up a signal chain for this input first (Signal Chain tab)."
             return
         }
         perform {
             var match = try NetworkDataImport.onePort(try Self.readText(url), fileName: url.lastPathComponent)
             match.date = Date()
-            antenna.match = match
-            try profileStore.save(antenna)
-            log("Imported \(url.lastPathComponent) as the match of \(antenna.name)")
+            chain.receiverMatch = match
+            try profileStore.save(chain)
+            log("Imported \(url.lastPathComponent) as the receiver input match of \(chain.name)")
         }
-        refreshAntennas()
+    }
+
+    public func clearReceiverMatch() {
+        guard var chain = activeChain else { return }
+        chain.receiverMatch = nil
+        perform { try profileStore.save(chain) }
     }
 
     public func clearAntennaMatch() {

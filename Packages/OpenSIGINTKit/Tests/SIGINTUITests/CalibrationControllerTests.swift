@@ -161,6 +161,60 @@ final class CalibrationControllerTests: XCTestCase {
         XCTAssertNil(controller.chainAnalysis?.mismatchLossDB(atHz: 10e6))
     }
 
+    func testNetworkImportsDeembeddingAndReceiverMatch() async throws {
+        let controller = try openController()
+        defer { controller.close() }
+        _ = try withAntenna(controller)
+        // A matched cable: 0.5 dB loss, -90 degrees at 5 MHz, -270 at 15 MHz.
+        let cableFile = directory.appendingPathComponent("feed.s2p")
+        try """
+        # MHZ S DB R 50
+        5 -200 0 -0.5 -90 -0.5 -90 -200 0
+        15 -200 0 -0.5 -270 -0.5 -270 -200 0
+        """.write(to: cableFile, atomically: true, encoding: .utf8)
+        let cable = controller.addComponent(from: ChainComponent(id: "feed", name: "Feedline", kind: .cable))
+        controller.importMeasuredResponse(from: cableFile, into: cable.id)
+        XCTAssertNil(controller.errorMessage)
+        let chain = try XCTUnwrap(controller.newChain(name: "Loop"))
+        controller.append(componentID: cable.id, toChain: chain.id)
+        XCTAssertEqual(controller.deembeddableComponents.map(\.id), [cable.id])
+
+        // Swept through the cable: Gm = Ga S21^2 for a matched line.
+        let sweep = directory.appendingPathComponent("through.s1p")
+        try "# MHZ S MA R 50\n5 0.4456254125 -180\n15 0.4456254125 -540\n".write(to: sweep, atomically: true, encoding: .utf8)
+        controller.importAntennaMatch(from: sweep, deembedding: cable.id)
+        XCTAssertNil(controller.errorMessage)
+        let match = try XCTUnwrap(controller.activeAntenna?.match)
+        XCTAssertEqual(match.deembeddedThrough, "Feedline")
+        XCTAssertEqual(try XCTUnwrap(match.gamma(atHz: 5e6)).magnitude, 0.5, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(match.gamma(atHz: 5e6)).phaseDegrees, 0, accuracy: 1e-6)
+
+        // The receiver's own match feeds the computed chain input match.
+        let rx = directory.appendingPathComponent("rx.s1p")
+        try "# MHZ S RI R 50\n5 0.2 0\n15 0.2 0\n".write(to: rx, atomically: true, encoding: .utf8)
+        controller.importReceiverMatch(from: rx)
+        XCTAssertNotNil(controller.activeChain?.receiverMatch)
+        let path = try XCTUnwrap(controller.chainAnalysis)
+        let gin = try XCTUnwrap(path.computedInputReflection(atHz: 5e6))
+        XCTAssertEqual(gin.magnitude, 0.2 * pow(10, -1.0 / 20), accuracy: 1e-6)
+        controller.clearReceiverMatch()
+        XCTAssertNil(controller.activeChain?.receiverMatch)
+
+        // A four-port needs its two ports.
+        let splitter = directory.appendingPathComponent("split.s3p")
+        try "# MHZ S MA R 50\n5 0 0 0.7 0 0.7 0\n0.7 0 0 0 0.1 0\n0.7 0 0.1 0 0 0\n".write(to: splitter, atomically: true, encoding: .utf8)
+        XCTAssertEqual(controller.touchstonePortCount(of: splitter), 3)
+        let part = controller.addComponent(from: ChainComponent(id: "split", name: "Splitter", kind: .splitter))
+        controller.importMeasuredResponse(from: splitter, into: part.id)
+        XCTAssertNotNil(controller.errorMessage)
+        controller.errorMessage = nil
+        controller.importMeasuredResponse(from: splitter, into: part.id, ports: (1, 3))
+        XCTAssertNil(controller.errorMessage)
+        let stored = try XCTUnwrap(controller.components.first { $0.id == part.id }?.measured)
+        XCTAssertEqual(stored.ports, [1, 3])
+        XCTAssertEqual(stored.gainDB(atHz: 5e6) ?? 0, 20 * log10(0.7), accuracy: 1e-9)
+    }
+
     func testPassbandCorrectionNearTheBandEdge() async throws {
         let controller = try openController()
         defer { controller.close() }
