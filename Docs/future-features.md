@@ -160,14 +160,17 @@ From the [scikit-rf and GNU Radio review](scikit-rf-gnuradio-assessment.md)
 *Microwave Engineering*, checked against scikit-rf run offline as a test
 oracle. No scikit-rf or GNU Radio code comes in. Items 1 to 3 of that
 review's build order (full Touchstone reader, complex cascade, feedline
-de-embedding) were built in PR 66, so they are not listed here.
+de-embedding) were built in PR 66, and the carrier and symbol
+synchronization loops (Costas loop with frequency assist, Gardner and
+Mueller and Muller timing) in PR 67 (see
+[carrier and symbol lock](bits-workspace.md#carrier-and-symbol-lock)), so
+they are not listed here. The FLL band-edge variant was not needed.
 
 | Feature | Status | When | Notes |
 |---------|--------|------|-------|
 | Sweep statistics as match uncertainty | Not built | As NanoVNA results come in | Several sweeps of one device give a mean and spread per frequency, used in place of the 0.3 dB planning figure. |
 | Smith chart in the Antenna tab | Not built | As NanoVNA results come in | Drawn with SwiftUI `Canvas` from the complex S11. |
 | Cable loss fit | Not built | As NanoVNA results come in | Fit k1 sqrt(f) + k2 f to the library's datasheet points for smooth loss between them. |
-| Carrier and symbol synchronization loops | Not built | With the inspector traces and bits workspace (Phase 4) | Costas loop, FLL band-edge, Gardner and Mueller-Muller timing, from M. Rice and f. harris. GNU Radio outputs used only as test fixtures. |
 | Polyphase channelizer and arbitrary resampler | Not built | When decoding runs on many channels at once (live Meshtastic slots, scanner parallel dwell) | In `CDSPCore` with Accelerate, from f. harris. Replaces one-channel-at-a-time `dsp_channelize` for that use. |
 | Tagged events on `IQBlock` | Not built | With the polyphase channelizer, before streaming LoRa and time-of-arrival work | Sample-exact retune, gain or LNA change, GPSDO time and overload events, like GNU Radio stream tags. |
 | ZeroMQ or TCP IQ source | Not built | After v1, with the rtl_tcp source | Lets a GNU Radio flowgraph feed the app at arm's length, with no shared code. |
