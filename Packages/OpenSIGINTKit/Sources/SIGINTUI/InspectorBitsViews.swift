@@ -17,6 +17,9 @@ import AppKit
 struct TracesPanel: View {
     @Bindable var inspector: InspectorController
     @State private var plotWidth: CGFloat = 600
+    /// Constellation of the symbol instants only (when the timing loop ran)
+    /// rather than every sample.
+    @State private var symbolInstantsOnly = true
 
     var body: some View {
         if let analysis = inspector.frameAnalysis, let extract = inspector.extract {
@@ -75,27 +78,53 @@ struct TracesPanel: View {
         }
         .controlSize(.small)
         let traces = analysis.traces
-        let names = ["Amplitude", "Frequency", "Phase"]
-        let raw: [[Float]] = [traces.amplitude, traces.frequency, traces.phase]
-        ForEach(0 ..< min(names.count, overviews.count), id: \.self) { (index: Int) in
+        let lock = inspector.signalLock
+        let carrier = inspector.lockOverviews.count == 2 ? lock?.carrier : nil
+        let sampleRate = traces.sampleRate
+        let strobes: [Double] = Self.strobeTimes(lock?.timing, sampleRate: sampleRate)
+        let names = ["Amplitude", "Frequency", carrier == nil ? "Phase" : "Phase after the carrier loop"]
+        let raw: [[Float]] = [traces.amplitude, traces.frequency, carrier?.phase ?? traces.phase]
+        let shown: [TraceOverview] = Self.shownOverviews(overviews, locked: carrier == nil ? nil : inspector.lockOverviews.first)
+        ForEach(0 ..< min(names.count, shown.count), id: \.self) { (index: Int) in
             Text(names[index]).font(.headline)
-            TracePlot(overview: overviews[index], values: raw[index], weights: index == 2 ? traces.amplitude : nil,
-                      duration: duration, window: window, cursors: $inspector.cursors, width: $plotWidth)
+            TracePlot(overview: shown[index], values: raw[index], weights: index == 2 ? traces.amplitude : nil,
+                      duration: duration, window: window, ticks: strobes, cursors: $inspector.cursors, width: $plotWidth)
                 .frame(height: 90)
             if index == 2 {
-                Text(Self.phaseCaption(offsetHz: traces.offsetHz))
+                Text(carrier.map { Self.lockedPhaseCaption($0) } ?? Self.phaseCaption(offsetHz: traces.offsetHz))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        if let carrier {
+            Text("Carrier loop frequency").font(.headline)
+            TracePlot(overview: inspector.lockOverviews[1], values: carrier.frequency, weights: nil,
+                      duration: duration, window: window, ticks: [], cursors: $inspector.cursors, width: $plotWidth)
+                .frame(height: 70)
+            Text("The loop's frequency estimate, hertz from the box center: it settles as the loop locks, and slopes if the transmitter drifts.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !strobes.isEmpty {
+            Text("Thin blue lines mark the timing loop's symbol centers; zoom in to see them.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
         CursorReadout(inspector: inspector, analysis: analysis,
                       secondsPerPixel: (window.upperBound - window.lowerBound) / Double(max(plotWidth, 1)))
+        LockPanel(inspector: inspector, analysis: analysis)
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
+                let instants = lock?.constellation ?? []
                 Text("Constellation").font(.headline)
-                ConstellationPlot(points: inspector.constellation)
+                ConstellationPlot(points: symbolInstantsOnly && !instants.isEmpty ? instants : inspector.constellation)
                     .frame(width: 220, height: 220)
+                Toggle("Symbol instants only", isOn: $symbolInstantsOnly)
+                    .controlSize(.small)
+                    .disabled(instants.isEmpty)
+                    .help("On: one point per symbol, at the timing loop's symbol centers, after the carrier loop. Off: every sample in the bursts, transitions included.")
             }
             EvidenceView(analysis: analysis)
         }
@@ -103,12 +132,36 @@ struct TracesPanel: View {
 }
 
 extension TracesPanel {
+    /// Symbol centers in seconds, sorted, for the tick marks.
+    static func strobeTimes(_ timing: SymbolTiming?, sampleRate: Double) -> [Double] {
+        guard let timing, sampleRate > 0 else { return [] }
+        var times: [Double] = []
+        for burst in timing.strobes {
+            for strobe in burst { times.append(strobe / sampleRate) }
+        }
+        return times.sorted()
+    }
+
+    /// Amplitude, frequency and phase overviews, the phase replaced by the
+    /// carrier loop's when it ran.
+    static func shownOverviews(_ overviews: [TraceOverview], locked: TraceOverview?) -> [TraceOverview] {
+        guard let locked, overviews.count >= 3 else { return overviews }
+        var shown = overviews
+        shown[2] = locked
+        return shown
+    }
+
     static func phaseCaption(offsetHz: Double) -> String {
         guard offsetHz != 0 else {
             return "Average phase per column. Blank where the phase turns too fast within a column to average (noise, or a carrier off 0 Hz): zoom in to see it turn."
         }
         let offset = FrequencyFormatting.string(hertz: offsetHz)
         return "Average phase per column, with the \(offset) carrier offset taken out. Blank where the phase turns too fast within a column to average: zoom in."
+    }
+
+    static func lockedPhaseCaption(_ carrier: CarrierRecovery) -> String {
+        let points = carrier.settings.order == .bpsk ? "0 and ±180°" : "±45° and ±135°"
+        return "Average phase per column after the \(carrier.settings.order.title): once it locks, the phase sits at \(points) and only steps where a symbol changes."
     }
 
     static func windowText(_ window: ClosedRange<Double>, duration: Double) -> String {
@@ -132,6 +185,8 @@ private struct TracePlot: View {
     let duration: Double
     /// Seconds in view.
     let window: ClosedRange<Double>
+    /// Times to mark with thin lines (symbol centers), seconds.
+    let ticks: [Double]
     @Binding var cursors: SymbolCursors?
     @Binding var width: CGFloat
     @State private var dragFrom: Double?
@@ -215,7 +270,34 @@ private struct TracePlot: View {
         } else {
             context.stroke(path, with: .color(.green), lineWidth: 1)
         }
+        drawTicks(context, size: size)
         drawCursors(context, size: size)
+    }
+
+    /// Symbol centers, only when zoomed in far enough to tell them apart
+    /// (at least four pixels apart).
+    private func drawTicks(_ context: GraphicsContext, size: CGSize) {
+        guard !ticks.isEmpty else { return }
+        let lower = Self.firstIndex(in: ticks) { $0 >= window.lowerBound }
+        let upper = Self.firstIndex(in: ticks) { $0 > window.upperBound }
+        guard upper > lower, Double(upper - lower) <= Double(size.width) / 4 else { return }
+        var lines = Path()
+        for t in ticks[lower ..< upper] {
+            let x = CGFloat((t - window.lowerBound) / span) * size.width
+            lines.move(to: CGPoint(x: x, y: 0))
+            lines.addLine(to: CGPoint(x: x, y: size.height))
+        }
+        context.stroke(lines, with: .color(.cyan.opacity(0.45)), lineWidth: 0.6)
+    }
+
+    /// First index of a sorted array where `test` turns true (binary search).
+    static func firstIndex(in sorted: [Double], where test: (Double) -> Bool) -> Int {
+        var low = 0, high = sorted.count
+        while low < high {
+            let middle = (low + high) / 2
+            if test(sorted[middle]) { high = middle } else { low = middle + 1 }
+        }
+        return low
     }
 
     private func drawCursors(_ context: GraphicsContext, size: CGSize) {
@@ -303,6 +385,119 @@ private struct CursorReadout: View {
             Text(shown).monospacedDigit()
         }
         .font(.callout)
+    }
+}
+
+/// Carrier and symbol lock: the loop choices, their bandwidths, and what
+/// they measured.
+private struct LockPanel: View {
+    @Bindable var inspector: InspectorController
+    let analysis: FrameAnalysis
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Carrier and symbol lock").font(.headline)
+            HStack(spacing: 12) {
+                Picker("Carrier", selection: $inspector.lockSettings.carrier) {
+                    ForEach(CarrierLoopChoice.allCases) { choice in Text(choice.title).tag(choice) }
+                }
+                .frame(width: 240)
+                .help("A Costas loop follows the carrier's phase and frequency so phase-shift keying shows steady symbols. Automatic runs the BPSK loop when the channel measures as PSK.")
+                Picker("Symbol timing", selection: $inspector.lockSettings.timing) {
+                    ForEach(TimingLoopChoice.allCases) { choice in Text(choice.title).tag(choice) }
+                }
+                .frame(width: 260)
+                .help("A timing loop finds the center of each symbol. Gardner needs two samples per symbol and works before the carrier is locked; Mueller and Muller decides each symbol, so it wants the carrier locked.")
+                if inspector.isWorking { ProgressView().controlSize(.small) }
+            }
+            HStack(spacing: 16) {
+                NumberSlider(title: "Carrier loop", value: percent(\.carrierBandwidth), range: 0.2 ... 10, step: 0.1, logarithmic: true,
+                             unit: "%", decimals: 1,
+                             help: "Loop bandwidth as a percent of the symbol rate. Narrower: steadier phase, but slower to lock and pulls in less offset. Wider: locks fast and follows drift, but jitters more.")
+                    .frame(width: 320)
+                NumberSlider(title: "Timing loop", value: percent(\.timingBandwidth), range: 0.2 ... 10, step: 0.1, logarithmic: true,
+                             unit: "%", decimals: 1,
+                             help: "Loop bandwidth as a percent of the symbol rate. Narrower: steadier symbol centers and a more precise rate, but slower to settle on short bursts.")
+                    .frame(width: 320)
+            }
+            if let lock = inspector.signalLock {
+                HStack(alignment: .top, spacing: 24) {
+                    if let carrier = lock.carrier { carrierReadout(carrier) }
+                    if let timing = lock.timing { timingReadout(timing) }
+                }
+                ForEach(lock.notes, id: \.self) { note in
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .onChange(of: inspector.lockSettings) { Task { await inspector.updateLock() } }
+    }
+
+    private func percent(_ key: WritableKeyPath<LockSettings, Double>) -> Binding<Double> {
+        let inspector = inspector
+        return Binding(
+            get: { inspector.lockSettings[keyPath: key] * 100 },
+            set: { inspector.lockSettings[keyPath: key] = min(max($0 / 100, LockSettings.bandwidthRange.lowerBound),
+                                                              LockSettings.bandwidthRange.upperBound) }
+        )
+    }
+
+    private func carrierReadout(_ carrier: CarrierRecovery) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(carrier.settings.order.title).font(.subheadline.weight(.semibold))
+            Text(lockText(carrier))
+            row("Carrier", carrier.carrier, suffix: " from the box center")
+            row("Drift", carrier.drift)
+            row("Phase jitter", carrier.phaseJitter)
+        }
+        .font(.callout)
+    }
+
+    private func timingReadout(_ timing: SymbolTiming) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(timing.settings.detector.title + " timing loop").font(.subheadline.weight(.semibold))
+            Text("\(timing.strobeCount) symbol centers")
+            row("Symbol rate", timing.symbolRate)
+            row("Edge fit", analysis.measurement.symbolRate)
+            if let mine = timing.symbolRate.value, let edges = analysis.measurement.symbolRate.value {
+                let u = quadratureSum(mine.standardUncertainty, edges.standardUncertainty)
+                if u > 0 {
+                    let z = (mine.value - edges.value) / u
+                    Text(String(format: "Difference %.1f σ (%@)", z, abs(z) <= 2 ? "agrees" : "does not agree"))
+                        .font(.caption)
+                        .foregroundStyle(abs(z) <= 2 ? Color.secondary : Color.orange)
+                }
+            }
+            row("Timing jitter", timing.timingJitter, suffix: " of a symbol")
+        }
+        .font(.callout)
+    }
+
+    private func lockText(_ carrier: CarrierRecovery) -> String {
+        let locked = carrier.lockedFrom.compactMap { $0 }
+        guard !locked.isEmpty else { return "Not locked: try a wider loop, or check the modulation." }
+        let first = carrier.lockedFrom.firstIndex { $0 != nil } ?? 0
+        let bursts = analysis.measurement.search.bursts
+        let start = first < bursts.count ? bursts[first].start : 0
+        let time = RegionMeasurement.format(Double((locked.first ?? start) - start) / carrier.sampleRate, .seconds)
+        return String(format: "Locked %.0f%% of the burst time; ", 100 * carrier.lockedFraction) + "first lock \(time) into its burst"
+    }
+
+    private func row(_ name: String, _ parameter: Parameter, suffix: String = "") -> some View {
+        let text = RegionMeasurement.format(parameter)
+        let value: String
+        if let reason = text.reason, parameter.value == nil {
+            value = reason
+        } else {
+            value = (text.uncertainty.isEmpty ? text.value : text.value + " ± " + text.uncertainty) + suffix
+        }
+        return HStack {
+            Text(name).frame(width: 96, alignment: .leading)
+            Text(value).monospacedDigit()
+        }
     }
 }
 
@@ -407,6 +602,22 @@ struct BitsPanel: View {
     }
 
     private var controls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            firstRow
+            HStack(spacing: 12) {
+                Picker("Chip timing", selection: $inspector.bitsSettings.slicer.timingLoop) {
+                    Text("Run lengths").tag(TimingDetector?.none)
+                    ForEach(TimingDetector.allCases, id: \.self) { d in Text(d.title + " loop").tag(TimingDetector?.some(d)) }
+                }
+                .frame(width: 280)
+                .help("Run lengths: cut each run between threshold crossings into whole chips. A timing loop: read one chip at each symbol center it finds, which copes better with long runs and a slowly changing rate.")
+                Toggle("Track carrier (PSK)", isOn: $inspector.bitsSettings.slicer.carrierLoop)
+                    .help("PSK only: follow the carrier with a Costas loop instead of taking out one fixed offset, so a drifting transmitter still slices cleanly.")
+            }
+        }
+    }
+
+    private var firstRow: some View {
         HStack(spacing: 12) {
             Picker("Modulation", selection: $inspector.bitsSettings.slicer.modulation) {
                 Text("Automatic").tag(FrameModulation?.none)

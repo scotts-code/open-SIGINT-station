@@ -28,10 +28,13 @@ tab and analyses the region. Two tabs belong to the workspace:
   or one screen pixel, whichever is coarser (r), so one period is known to
   √2·r/√12 divided by the number of cells: spanning more symbols gives a
   better period. Set Cursors from Estimate lays them at the measured rate to
-  check it by eye.
+  check it by eye. Below the cursors, **Carrier and symbol lock** runs a
+  carrier loop and a symbol timing loop on the region (see
+  [Carrier and symbol lock](#carrier-and-symbol-lock)).
 * **Bits** has the slicer choices (modulation, automatic by default; line
   code: NRZ, Manchester IEEE or Thomas, pulse width, NRZ-I; chip rate,
-  measured unless typed; invert; LSB first) and a Decode button. It lists
+  measured unless typed; invert; LSB first; chip timing, by run lengths or
+  by a timing loop; Track carrier for PSK) and a Decode button. It lists
   the frames with their time, chip and bit counts and hex, the frame
   structure (preamble, common start, copies, copy gap, packet interval) and
   any preset CRC that fits every frame with its chance of fitting by luck.
@@ -51,7 +54,9 @@ is on.
 | Bursts | `BurstFinder` | Smooths the amplitude, finds where it rises 10 dB over the noise (with 3 dB of hysteresis), and joins pieces separated by short gaps | No |
 | Modulation | `FrameDemodulator.measure` | Guesses OOK, ASK, 2-FSK or BPSK from the evidence (gaps back to the noise, amplitude spread, two frequency clusters, the squared-signal line BPSK leaves) | No |
 | Chip rate | `FrameDemodulator.measure` | Thresholds a decision trace (amplitude, frequency, or in-phase after carrier recovery) between its two clusters, and fits a straight line through every edge time against the chip count before it | No |
-| Chips | `FrameDemodulator.chips` | Cuts each run into whole chips | **Yes** |
+| Carrier loop (PSK, optional) | `CarrierLoop` | A BPSK Costas loop follows the carrier instead of taking out one fixed offset; reports the carrier, drift and phase jitter | No |
+| Symbol timing (optional) | `SymbolSynchronizer` | A Gardner or Mueller and Muller timing loop finds each chip's center; reports its own chip rate beside the edge fit | No |
+| Chips | `FrameDemodulator.chips` | Cuts each run into whole chips, or reads one chip at each timing-loop strobe | **Yes** |
 | Line decoding | `LineDecoder` | A chain of steps: invert, Manchester (IEEE or Thomas), pulse width, differential (NRZ-I), LSB first, start at or after a pattern | **Yes** |
 | Structure | `FrameStructure` | Preamble length, the bits every frame shares after it (the likely sync word), lengths, copies per packet, copy gap, packet interval | **Yes** |
 | CRC | `CRCSearch` | Checks or searches the CRC catalogue presets at the end of the frames | **Yes** |
@@ -138,3 +143,72 @@ the bits. For every emitter, cut out as the inspector would:
   interval match;
 * the CRC search finds the preset each emitter uses, at the right start;
 * a blocked band or mode stops the bits but not the measurements.
+
+## Carrier and symbol lock
+
+A receiver for a digital signal locks onto it twice: to the carrier, so
+the phase holds still between symbol changes, and to the symbol clock, so
+each symbol is read at its center. The Traces tab shows both loops at
+work, and the Bits tab can slice with them. They are written for this
+project from M. Rice, *Digital Communications: A Discrete-Time Approach*
+(2009), chapters 7 and 8 and appendix C, and F. M. Gardner's 1986 paper
+on his timing error detector (`SIGINTFrames/Synchronization.swift`).
+
+**Carrier loop.** A Costas loop for BPSK or QPSK. It starts from the
+offset the squared (or fourth-power) signal gives, then a second-order
+loop follows the phase, with a small frequency-locked loop alongside to
+pull in a carrier that moves. It runs only inside the bursts; between them
+its oscillator keeps turning at the last frequency. It reports:
+
+* when it locked in each burst, and what share of the burst time it stayed
+  locked (a lock indicator from the squared signal, averaged over about
+  ten symbols);
+* the carrier, hertz from the box center, with a standard uncertainty that
+  allows for the loop's own smoothing;
+* the drift, hertz per second, from a straight line through the loop's
+  frequency (a transmitter warming up shows here);
+* the phase jitter at lock, in degrees: noise and phase noise together.
+
+With the loop on, the Phase plot shows the corrected phase (BPSK sits at
+0 and ±180°, QPSK at ±45° and ±135°), and a **Carrier loop frequency**
+plot shows the loop settling and following any drift.
+
+**Symbol timing loop.** A matched filter (a one-symbol average, right for
+the rectangular chips these signals use), a feedforward first guess of
+the symbol phase (Oerder and Meyr), then a second-order loop with a cubic
+interpolator. Gardner's detector needs two samples per symbol and works
+before the carrier is locked; Mueller and Muller's makes symbol decisions,
+so it wants the carrier locked first. OOK and ASK are timed on the
+amplitude, FSK on the frequency, PSK on the IQ. It runs twice, the second
+time from the first pass's rate, so the loop has little left to settle.
+It reports the number of symbol centers, its own symbol rate (beside the
+edge fit, with how many standard uncertainties apart they are) and the
+timing jitter in percent of a symbol. Zoomed in, thin blue lines on the
+traces mark the symbol centers, and the constellation can show the symbol
+instants only: two tight dots for clean BPSK.
+
+**Loop bandwidth.** Both loops take a bandwidth in percent of the symbol
+rate (defaults: carrier 2 %, timing 1 %). A narrower loop gives a steadier
+phase and a more precise rate but locks more slowly and pulls in less
+offset; a wider one locks fast and follows drift but jitters more. Short
+bursts want wider loops.
+
+**In the Bits tab.** Chip timing **Run lengths** is the original slicer.
+A **Gardner loop** or **Mueller and Muller loop** reads one chip at each
+symbol center instead, which copes better with long runs of one value and
+a rate that wanders. **Track carrier (PSK)** replaces the fixed offset
+with the Costas loop. Both are off by default; on the synthetic `ism`
+scene every frame comes back either way, over four noise seeds.
+
+What the loops report is measurement and is shown on every band. The
+symbol values they read stay inside the slicer (behind the privacy gate)
+and the constellation plot.
+
+**Checked against GNU Radio.** `Tools/sync_oracle.py` builds the test
+signals with the same generator as the Swift tests, runs them through GNU
+Radio's `costas_loop_cc` and `symbol_sync_cc`, and writes what GNU Radio
+settled on into `Tests/SIGINTFramesTests/SyncOracleFixtures.swift`. The
+tests require the app's carrier frequency and symbol rate to agree with
+GNU Radio's and with the truth. GNU Radio (GPL-3.0) runs only there; none
+of its code is in the app.
+

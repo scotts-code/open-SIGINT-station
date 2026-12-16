@@ -50,12 +50,36 @@ public struct SlicerSettings: Codable, Sendable, Equatable {
     public var symbolRate: Double?
     /// Swap 0 and 1 chips.
     public var invert: Bool
+    /// PSK: follow the carrier with a BPSK Costas loop instead of taking out
+    /// one fixed offset, so a drifting transmitter still slices cleanly.
+    public var carrierLoop: Bool
+    /// Read each chip at the symbol timing loop's strobes instead of cutting
+    /// runs between threshold crossings by length. nil: run lengths.
+    public var timingLoop: TimingDetector?
 
-    public init(bursts: BurstSettings = .init(), modulation: FrameModulation? = nil, symbolRate: Double? = nil, invert: Bool = false) {
+    public init(bursts: BurstSettings = .init(), modulation: FrameModulation? = nil, symbolRate: Double? = nil, invert: Bool = false,
+                carrierLoop: Bool = false, timingLoop: TimingDetector? = nil) {
         self.bursts = bursts
         self.modulation = modulation
         self.symbolRate = symbolRate
         self.invert = invert
+        self.carrierLoop = carrierLoop
+        self.timingLoop = timingLoop
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case bursts, modulation, symbolRate, invert, carrierLoop, timingLoop
+    }
+
+    /// Settings saved before the loops existed read with both off.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bursts = try c.decodeIfPresent(BurstSettings.self, forKey: .bursts) ?? .init()
+        modulation = try c.decodeIfPresent(FrameModulation.self, forKey: .modulation)
+        symbolRate = try c.decodeIfPresent(Double.self, forKey: .symbolRate)
+        invert = try c.decodeIfPresent(Bool.self, forKey: .invert) ?? false
+        carrierLoop = try c.decodeIfPresent(Bool.self, forKey: .carrierLoop) ?? false
+        timingLoop = try c.decodeIfPresent(TimingDetector.self, forKey: .timingLoop)
     }
 }
 
@@ -78,6 +102,13 @@ public struct ChannelMeasurement: Sendable, Equatable {
     /// FSK: the two tones, hertz from the channel center. PSK: the carrier
     /// offset that was removed, as one value.
     public var tones: [Double]
+    /// Per burst, when the timing loop slices: chip centers in samples from
+    /// the burst start. Timing only, no content.
+    public var strobes: [[Double]] = []
+    /// The timing loop's own symbol rate, beside the edge fit's.
+    public var loopSymbolRate: Parameter? = nil
+    /// The carrier loop's frequency, when it ran.
+    public var loopCarrier: Parameter? = nil
 }
 
 /// Turns bursts into chips: guess the modulation, build a decision trace,
@@ -105,9 +136,23 @@ public enum FrameDemodulator {
         let modulation = settings.modulation ?? evidence.guess
         var tones: [Double] = []
         var offset = 0.0
+        var samples = samples
+        var loopCarrier: Parameter? = nil
         if modulation == .psk {
             offset = carrierOffset(samples: samples, bursts: search.bursts, sampleRate: traces.sampleRate)
             tones = [offset]
+            if settings.carrierLoop {
+                // The loop takes the offset (and any drift) out itself; the
+                // slicer then sees a carrier already at 0 Hz.
+                let rate = settings.symbolRate ?? firstPassRate(traces: traces, samples: samples, bursts: search.bursts, offset: offset)
+                let loop = CarrierLoop.run(samples: samples, sampleRate: traces.sampleRate, symbolRate: rate, bursts: search.bursts,
+                                           settings: CarrierLoopSettings(order: .bpsk))
+                if loop.carrier.value != nil {
+                    samples = loop.samples
+                    loopCarrier = loop.carrier
+                    offset = 0
+                }
+            }
         }
 
         // First pass with light smoothing, to find the chip length.
@@ -137,8 +182,37 @@ public enum FrameDemodulator {
         } else {
             symbolRate = .notMeasured(reason: "too few edges to time the chips")
         }
-        return ChannelMeasurement(search: search, evidence: evidence, modulation: modulation, symbolRate: symbolRate,
-                                  symbolRateIsUserSet: settings.symbolRate != nil, decisionTraces: decision, thresholds: thresholds, tones: tones)
+        var result = ChannelMeasurement(search: search, evidence: evidence, modulation: modulation, symbolRate: symbolRate,
+                                        symbolRateIsUserSet: settings.symbolRate != nil, decisionTraces: decision,
+                                        thresholds: thresholds, tones: tones)
+        result.loopCarrier = loopCarrier
+        if let detector = settings.timingLoop, let nominal = symbolRate.value?.value {
+            // Each decision trace is timed on its own, about its threshold,
+            // so the strobes are relative to the burst start.
+            var strobes: [[Double]] = []
+            var groups: [Burst] = []
+            var joined: [Float] = []
+            for trace in decision {
+                groups.append(Burst(start: joined.count, end: joined.count + trace.count))
+                joined += trace
+            }
+            let timing = SymbolSynchronizer.run(trace: joined, centers: thresholds, sampleRate: traces.sampleRate,
+                                                nominalRate: nominal, bursts: groups,
+                                                settings: TimingLoopSettings(detector: detector))
+            for (group, burstStrobes) in zip(groups, timing.strobes) {
+                strobes.append(burstStrobes.map { $0 - Double(group.start) })
+            }
+            result.strobes = strobes
+            result.loopSymbolRate = timing.symbolRate
+        }
+        return result
+    }
+
+    /// A quick chip rate for the carrier loop's bandwidth, before the
+    /// slicer has measured one.
+    static func firstPassRate(traces: SignalTraces, samples: [Float], bursts: [Burst], offset: Double) -> Double? {
+        let decision = decisionTraces(traces: traces, samples: samples, bursts: bursts, modulation: .psk, offset: offset, smoothing: 3)
+        return chipRate(traces: decision, thresholds: decision.map(threshold(_:)), sampleRate: traces.sampleRate)?.value
     }
 
     /// Cuts each burst into chips (true = 1). Content: only `BitsDecoder`,
@@ -147,6 +221,21 @@ public enum FrameDemodulator {
         guard let rate = measurement.symbolRate.value?.value, rate > 0 else { return nil }
         let chip = sampleRate / rate
         var result: [[Bool]] = []
+        if !measurement.strobes.isEmpty {
+            // One chip per strobe, read off the decision trace there. Strobes
+            // within a quarter chip of the burst's ends sit on its rise or
+            // fall and are left out.
+            for (k, (trace, center)) in zip(measurement.decisionTraces, measurement.thresholds).enumerated() {
+                let strobes = k < measurement.strobes.count ? measurement.strobes[k] : []
+                var chips: [Bool] = []
+                for t in strobes where t >= chip / 4 && t <= Double(trace.count) - chip / 4 {
+                    let i = min(max(Int(t.rounded()), 0), trace.count - 1)
+                    chips.append((Double(trace[i]) >= center) != invert)
+                }
+                result.append(chips)
+            }
+            return result
+        }
         for (trace, center) in zip(measurement.decisionTraces, measurement.thresholds) {
             var chips: [Bool] = []
             let pieces = absorbingGlitches(runs(trace, center: center), shorterThan: 0.4 * chip)

@@ -223,6 +223,15 @@ With `synthetic_ism.sigmf-meta` playing (433.92 MHz on-off and FSK packets):
   constellation. Drag across a trace to place the symbol cursors, set the
   number of cells, and compare with the automatic chip rate. **Set Cursors
   from Estimate** should line them up with the symbols.
+- [ ] Traces tab, **Carrier and symbol lock**: with Symbol timing on
+  Automatic, expect a Gardner timing loop readout (symbol centers, symbol
+  rate next to the edge fit, timing jitter). Zoom in on a burst: thin blue
+  lines should sit in the middle of each chip. Set Carrier to **BPSK Costas
+  loop** on the BPSK burst: the Phase plot should flatten to two levels and
+  a Carrier loop frequency plot should appear. Drag the loop bandwidth
+  sliders and watch the jitter change.
+- [ ] Bits tab: set Chip timing to **Gardner loop** and press Decode. The
+  frames should match the ones from Run lengths.
 - [ ] Export CSV… and Export for Wireshark… should be greyed out. Turn on
   **Save decoded bits** at the bottom: a warning should appear first. Then
   export both, and open the pcap in Wireshark with
