@@ -1,0 +1,6 @@
+# GitHub logins allowed to author commits in pull requests.
+#
+# The repository owner is always allowed. Add a login here only after its
+# holder has signed CONTRIBUTOR-AGREEMENT.md and the Owner holds the signed
+# copy (kept privately, never committed). One login per line; lines starting
+# with # are comments. Tools/contributor_check.py reads this file in CI.
