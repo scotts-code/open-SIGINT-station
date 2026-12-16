@@ -153,6 +153,28 @@ already. None of them has a driver yet.
 | Propagation values in recordings | Not built | Write Kp, F10.7, the X-ray class and the followed ionosonde's foF2 and MUF into each SigMF recording's metadata, so a recording keeps its context. |
 | Path-based MUF | Not built | Estimate the MUF for a path to a chosen region from several ionosondes, instead of one station's MUF(3000). Must not need the user's own position to leave the Mac. |
 
+## RF network math and GNU Radio ideas
+
+From the [scikit-rf and GNU Radio review](scikit-rf-gnuradio-assessment.md)
+(2026-12-16). Scott's choice: our own math, written from Pozar's
+*Microwave Engineering*, checked against scikit-rf run offline as a test
+oracle. No scikit-rf or GNU Radio code comes in. Items 1 to 3 of that
+review's build order (full Touchstone reader, complex cascade, feedline
+de-embedding) were built in PR 66, so they are not listed here.
+
+| Feature | Status | When | Notes |
+|---------|--------|------|-------|
+| Sweep statistics as match uncertainty | Not built | As NanoVNA results come in | Several sweeps of one device give a mean and spread per frequency, used in place of the 0.3 dB planning figure. |
+| Smith chart in the Antenna tab | Not built | As NanoVNA results come in | Drawn with SwiftUI `Canvas` from the complex S11. |
+| Cable loss fit | Not built | As NanoVNA results come in | Fit k1 sqrt(f) + k2 f to the library's datasheet points for smooth loss between them. |
+| Carrier and symbol synchronization loops | Not built | With the inspector traces and bits workspace (Phase 4) | Costas loop, FLL band-edge, Gardner and Mueller-Muller timing, from M. Rice and f. harris. GNU Radio outputs used only as test fixtures. |
+| Polyphase channelizer and arbitrary resampler | Not built | When decoding runs on many channels at once (live Meshtastic slots, scanner parallel dwell) | In `CDSPCore` with Accelerate, from f. harris. Replaces one-channel-at-a-time `dsp_channelize` for that use. |
+| Tagged events on `IQBlock` | Not built | With the polyphase channelizer, before streaming LoRa and time-of-arrival work | Sample-exact retune, gain or LNA change, GPSDO time and overload events, like GNU Radio stream tags. |
+| ZeroMQ or TCP IQ source | Not built | After v1, with the rtl_tcp source | Lets a GNU Radio flowgraph feed the app at arm's length, with no shared code. |
+| Time-domain (TDR) view and gating | Not built | After v1 | Inverse FFT of S11 for cable length and faults; NanoVNA-Saver covers it until then. |
+| Noise-parameter cascade | Not built | After v1 | Fmin, Gamma-opt and Rn through the chain, so an LNA's noise figure follows the antenna's real match. |
+| GNU Radio 4 and SoapySDR | Look again | After GNU Radio 4.0 is released, or if more hardware is wanted | GR4's core is MIT but blocks ported from GR3 stay GPL; check each file. SoapySDR device modules need their licences checked one by one. |
+
 ## Open questions
 
 - An always-on host for the station.

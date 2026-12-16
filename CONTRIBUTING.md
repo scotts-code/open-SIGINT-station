@@ -111,27 +111,48 @@ Your receiver and antenna profiles, workspaces, signal logs and recordings
 are git-ignored, because they hold locations and serial numbers. Keep them
 that way.
 
-## Licensing your contribution
+## Copyright and outside contributions
 
-By submitting a contribution you agree that it is licensed under the GNU GPL
-version 3 together with the additional permission in
-[LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md), and that you have the right to
-license it that way.
+The project owner holds the copyright in open-SIGINT-station and intends to
+keep it whole. That keeps open the option of releasing the code, or parts
+of it, under other terms later (for example a separately licensed edition).
+A contribution from anyone else would add a second copyright holder whose
+agreement those terms would need. So:
 
-Sign off each commit to certify the
-[Developer Certificate of Origin](https://developercertificate.org/):
+1. **Outside code and text are not accepted by default.** Bug reports,
+   feature ideas and test results are welcome as issues. Describe the change
+   in your own words rather than pasting code or documentation you want
+   included, so it can be written fresh.
+2. **If the owner invites a contribution,** you must first sign the
+   [Contributor Assignment Agreement](CONTRIBUTOR-AGREEMENT.md), which
+   transfers your copyright in the contribution to the owner and licenses it
+   back to you. Your GitHub login is then added to
+   [`.github/contributor-agreements.txt`](.github/contributor-agreements.txt).
+3. **CI enforces this.** The "Contributor check" job fails a pull request
+   when it was opened by, or has a commit or human `Co-authored-by` trailer
+   from, anyone other than the owner or a listed signer. Commits and trailers
+   from AI coding tools (for example `noreply@anthropic.com`) are allowed on
+   the owner's pull requests: those tools are not copyright holders.
 
-```
-git commit -s
-```
+Everything merged is released under the GNU GPL version 3 or later with the
+additional permission in [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md); the
+teaching guide in `Docs/teaching/` is released under
+[CC BY 4.0](Docs/teaching/LICENSE.md).
+
+This policy records a design decision; it is not legal advice.
 
 ### Third-party code
 
 If you add code from another project:
 
-1. Check that its license is compatible with GPLv3.
-2. Keep it in its own directory with its license file.
-3. Add a row to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) in the same
+1. Ask the owner first. Prefer writing the code from a published
+   description or specification, as the LoRa and Meshtastic decoders were.
+   Permissively licensed code (MIT, BSD, Apache 2.0) can go in any edition;
+   GPL code from another project cannot go into a separately licensed one,
+   so it needs the owner's approval and must stay out of the core modules.
+2. Check that its license is compatible with GPLv3.
+3. Keep it in its own directory with its license file.
+4. Add a row to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) in the same
    pull request.
 
 ### Driver isolation
