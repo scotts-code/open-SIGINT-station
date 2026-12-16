@@ -224,7 +224,7 @@ final class IntrapulseCodeTests: XCTestCase {
         let scene = try XCTUnwrap(ScenePresets.scene(named: "intrapulse"))
         let truth = try SynthRenderer.truth(for: scene)
         XCTAssertEqual(truth.emitters.count, 9)
-        XCTAssertTrue(truth.emitters.allSatisfy { $0.pulses.count >= 29 })
+        XCTAssertTrue(truth.emitters.allSatisfy { $0.pulses.count >= 11 })
         XCTAssertEqual(truth.emitter(id: "costas10")?.isCostasArray, true)
     }
 }

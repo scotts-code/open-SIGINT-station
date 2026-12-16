@@ -23,13 +23,17 @@ public struct RadarEmitter: Sendable, Identifiable, Equatable {
     /// The emitter's pulses in time order (empty for a sweep).
     public var pulses: [PulseDescriptor]
     public var derived: [DerivedRadarParameter]
+    /// What the pulses carry inside (MOP), when it was analyzed.
+    public var intrapulse: IntrapulseReport?
 
-    public init(id: Int, kind: RadarEmitterKind, report: SignalReport, pulses: [PulseDescriptor], derived: [DerivedRadarParameter]) {
+    public init(id: Int, kind: RadarEmitterKind, report: SignalReport, pulses: [PulseDescriptor], derived: [DerivedRadarParameter],
+                intrapulse: IntrapulseReport? = nil) {
         self.id = id
         self.kind = kind
         self.report = report
         self.pulses = pulses
         self.derived = derived
+        self.intrapulse = intrapulse
     }
 
     /// Pulses whose tops reached full scale.
@@ -85,6 +89,8 @@ public struct RadarAnalyzer: Sendable {
     public var signalAnalyzer = SignalAnalyzer()
     /// Speed of propagation for range figures, meters per second.
     public var propagationSpeed = DerivedRadarParameters.speedOfLight
+    /// Classifies each pulsed emitter's intrapulse modulation; nil skips it.
+    public var intrapulseAnalyzer: IntrapulseAnalyzer? = IntrapulseAnalyzer()
 
     public init() {}
 
@@ -103,8 +109,15 @@ public struct RadarAnalyzer: Sendable {
         case let .failure(problem):
             return .failure(problem)
         case let .success(output):
-            return .success(Self.radarAnalysis(from: output, sampleRate: sampleRate, clippingChecked: analyzer.clipLevel != nil,
-                                               propagationSpeed: propagationSpeed))
+            var analysis = Self.radarAnalysis(from: output, sampleRate: sampleRate, clippingChecked: analyzer.clipLevel != nil,
+                                              propagationSpeed: propagationSpeed)
+            if let intrapulseAnalyzer {
+                for i in analysis.emitters.indices where analysis.emitters[i].kind == .pulsed {
+                    analysis.emitters[i].intrapulse = intrapulseAnalyzer.analyze(
+                        pulses: analysis.emitters[i].pulses, samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency)
+                }
+            }
+            return .success(analysis)
         }
     }
 
