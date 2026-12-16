@@ -41,6 +41,31 @@ jobs:
           PRIVACY_BLOCKLIST: ${{ secrets.PRIVACY_BLOCKLIST }}
         run: python3 Tools/privacy_check.py --all --history
 
+  # Pull requests only: every commit must come from the owner or someone who
+  # signed CONTRIBUTOR-AGREEMENT.md (see CONTRIBUTING.md). Make it a required
+  # status check in the branch rules for main to enforce it.
+  contributors:
+    name: Contributor check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Self-test the contributor check
+        run: python3 Tools/test_contributor_check.py
+
+      - name: Check who wrote the pull request's commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 Tools/contributor_check.py
+          --repo "${{ github.repository }}"
+          --pr "${{ github.event.pull_request.number }}"
+
   build:
     needs: privacy
     # Pull requests, main and manual runs only; plain branch pushes skip it.

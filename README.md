@@ -118,7 +118,10 @@ will follow in Phase 1.
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Bug reports, ideas and test results are welcome as issues. Code and text
+contributions are accepted only by invitation, after signing the
+[Contributor Assignment Agreement](CONTRIBUTOR-AGREEMENT.md), so the project
+keeps a single copyright holder. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 
