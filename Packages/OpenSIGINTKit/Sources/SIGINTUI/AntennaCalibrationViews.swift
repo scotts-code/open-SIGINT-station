@@ -16,9 +16,12 @@ struct AntennaCalibrationView: View {
     @State private var probeMHz = 7.0
     @State private var importing: ImportTarget?
     @State private var factorUncertainty = 1.0
+    /// The chain part the antenna sweep was made through, to de-embed on
+    /// import; nil when the analyzer was calibrated at the antenna end.
+    @State private var sweptThrough: String?
 
     enum ImportTarget: String, Identifiable {
-        case antennaMatch, chainMatch, antennaFactor
+        case antennaMatch, chainMatch, receiverMatch, antennaFactor
         var id: String { rawValue }
     }
 
@@ -36,6 +39,7 @@ struct AntennaCalibrationView: View {
             }
             matchSection
             chainMatchSection
+            receiverMatchSection
             factorSection
         }
         .formStyle(.grouped)
@@ -44,8 +48,9 @@ struct AntennaCalibrationView: View {
             guard case .success(let url) = result, let target = importing else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             switch target {
-            case .antennaMatch: controller.importAntennaMatch(from: url)
+            case .antennaMatch: controller.importAntennaMatch(from: url, deembedding: sweptThrough)
             case .chainMatch: controller.importChainInputMatch(from: url)
+            case .receiverMatch: controller.importReceiverMatch(from: url)
             case .antennaFactor: controller.importAntennaFactor(from: url, uncertaintyDB: factorUncertainty)
             }
             if scoped { url.stopAccessingSecurityScopedResource() }
@@ -65,12 +70,19 @@ struct AntennaCalibrationView: View {
 
     @ViewBuilder private var matchSection: some View {
         Section("Antenna match (S11)") {
-            Text("Sweep the antenna on the NanoVNA's S11 port (CH0) after an open-short-load calibration at the end of the cable you sweep through, and save a one-port Touchstone (.s1p) file. Levels at the antenna then add back the mismatch loss: the share of the signal the antenna reflects instead of passing on.")
+            Text("Sweep the antenna on the NanoVNA's S11 port (CH0) and save a one-port Touchstone (.s1p) file. Calibrate (open, short, load) at the end of the cable you sweep through, or calibrate at the NanoVNA and choose that cable under Swept Through so the app removes it. Levels at the antenna then add back the mismatch loss: the share of the signal the antenna reflects instead of passing on.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Picker("Swept through", selection: $sweptThrough) {
+                Text("Nothing (calibrated at the antenna end)").tag(String?.none)
+                ForEach(controller.deembeddableComponents) { part in
+                    Text(part.name).tag(Optional(part.id))
+                }
+            }
+            .help("A part of this chain that sat between the NanoVNA's calibrated port and the antenna, usually the feedline. Only parts with a NanoVNA .s2p sweep, or cables with a length and velocity factor, are listed: removing a part needs its phase.")
             if let match = controller.activeAntenna?.match {
-                MatchReadout(match: match, chainInput: controller.activeChain?.inputMatch, frequencyHz: probeMHz * 1e6)
-                MatchChart(match: match, chainInput: controller.activeChain?.inputMatch, probeHz: probeMHz * 1e6)
+                MatchReadout(match: match, analysis: controller.chainAnalysis, frequencyHz: probeMHz * 1e6)
+                MatchChart(match: match, analysis: controller.chainAnalysis, probeHz: probeMHz * 1e6)
                 HStack {
                     Button("Replace…") { importing = .antennaMatch }
                     Button("Remove", role: .destructive) { controller.clearAntennaMatch() }
@@ -104,6 +116,36 @@ struct AntennaCalibrationView: View {
                     }
                 } else {
                     Button("Import .s1p…") { importing = .chainMatch }
+                }
+            } else {
+                Text("No signal chain on this input yet (Signal Chain tab).")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Receiver input match
+
+    @ViewBuilder private var receiverMatchSection: some View {
+        Section("Receiver input match (optional)") {
+            Text("The receiver's own antenna socket: sweep S11 straight into it with the receiver on and set up as you use it. With it, and NanoVNA .s2p sweeps of the parts, the chain works out its own input match and counts the reflections between its last part and the receiver.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let chain = controller.activeChain {
+                if let match = chain.receiverMatch {
+                    let f = probeMHz * 1e6
+                    LabeledContent("File", value: match.fileName ?? "imported")
+                    if let rl = match.returnLossDB(atHz: f), let swr = match.vswr(atHz: f) {
+                        LabeledContent("At \(CalibrationFormat.mhz(f))", value: String(format: "return loss %.1f dB, SWR %.2f", rl, swr))
+                    } else {
+                        Text("Outside the sweep: taken as 50 ohms there.").foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Button("Replace…") { importing = .receiverMatch }
+                        Button("Remove", role: .destructive) { controller.clearReceiverMatch() }
+                    }
+                } else {
+                    Button("Import .s1p…") { importing = .receiverMatch }
                 }
             } else {
                 Text("No signal chain on this input yet (Signal Chain tab).")
@@ -146,11 +188,14 @@ struct AntennaCalibrationView: View {
 /// Return loss, SWR, impedance and mismatch loss at one frequency.
 struct MatchReadout: View {
     let match: PortMatch
-    let chainInput: PortMatch?
+    let analysis: ChainAnalysis?
     let frequencyHz: Double
 
     var body: some View {
         LabeledContent("File", value: match.fileName ?? "imported")
+        if let removed = match.deembeddedThrough {
+            LabeledContent("Reference plane", value: "Antenna feed point (\(removed) removed)")
+        }
         if let span = match.span {
             LabeledContent("Sweep", value: "\(CalibrationFormat.mhz(span.lowerHz)) to \(CalibrationFormat.mhz(span.upperHz)), \(match.points.count) points")
         }
@@ -166,21 +211,28 @@ struct MatchReadout: View {
                 LabeledContent("Impedance", value: String(format: "%.1f %@ j%.1f ohms", z.re, z.im < 0 ? "−" : "+", abs(z.im)))
                     .help("Resistance plus reactance. Positive reactance is inductive (a small loop), negative is capacitive (a short whip).")
             }
-            if let loss = AntennaMismatch.lossDB(antenna: match, chainInput: chainInput, atHz: frequencyHz) {
-                LabeledContent("Mismatch loss", value: String(format: "%.2f dB", loss))
-                    .help(chainInput == nil ? "1 − |Γ|², with the chain taken as 50 ohms." : "Between the antenna and the chain's measured input.")
+            if let gamma = match.gamma(atHz: frequencyHz) {
+                let input = analysis?.chainInputReflection(atHz: frequencyHz)
+                LabeledContent("Mismatch loss", value: String(format: "%.2f dB", AntennaMismatch.lossDB(antenna: gamma, chainInput: input)))
+                    .help(helpText(hasInput: input != nil))
             }
         } else {
             Text("\(CalibrationFormat.mhz(frequencyHz)) is outside the sweep: no mismatch correction there.")
                 .foregroundStyle(.secondary)
         }
     }
+
+    private func helpText(hasInput: Bool) -> String {
+        guard hasInput else { return "1 − |Γ|², with the chain taken as 50 ohms." }
+        if analysis?.chain?.inputMatch != nil { return "Against the chain's measured input match. Negative when the two mismatches partly cancel." }
+        return "Against the chain's input match worked out from its parts' S-parameters. Negative when the two mismatches partly cancel."
+    }
 }
 
 /// Return loss and mismatch loss across the sweep.
 struct MatchChart: View {
     let match: PortMatch
-    let chainInput: PortMatch?
+    let analysis: ChainAnalysis?
     let probeHz: Double
 
     private struct Sample: Identifiable {
@@ -218,7 +270,7 @@ struct MatchChart: View {
             let gamma = point.gamma
             result.append(Sample(id: id, mhz: point.frequencyHz / 1e6, value: -gamma.decibels, series: "Return loss"))
             id += 1
-            let loss = PortMatch.mismatchLossDB(source: gamma, load: chainInput?.gamma(atHz: point.frequencyHz))
+            let loss = AntennaMismatch.lossDB(antenna: gamma, chainInput: analysis?.chainInputReflection(atHz: point.frequencyHz))
             result.append(Sample(id: id, mhz: point.frequencyHz / 1e6, value: loss, series: "Mismatch loss"))
             id += 1
             index += step

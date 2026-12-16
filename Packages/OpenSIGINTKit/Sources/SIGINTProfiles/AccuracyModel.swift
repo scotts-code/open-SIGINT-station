@@ -285,8 +285,7 @@ public struct AccuracyModel: Sendable {
             }
         }
         if path.mismatchLossDB(atHz: f) != nil {
-            contributions.append(.init(name: "antenna mismatch loss (.s1p)",
-                                       standard: AntennaMismatch.uncertaintyDB(antenna: antenna?.match, chainInput: chain?.inputMatch)))
+            contributions.append(.init(name: "antenna mismatch loss (.s1p)", standard: path.mismatchUncertaintyDB(atHz: f)))
         }
         return .measurable(Uncertainty(unit: .decibels, contributions: contributions))
     }
