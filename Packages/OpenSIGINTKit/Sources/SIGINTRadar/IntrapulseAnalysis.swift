@@ -87,8 +87,12 @@ public struct IntrapulseVerdict: Sendable, Equatable {
     public func compressionRatio(pulseWidth: Double) -> Double? {
         switch kind {
         case .phaseCode: return chips.map(Double.init)
-        case .linearFM: return chirpRate.map { abs($0) * pulseWidth * pulseWidth }
-        case .frequencyHopping: return chips.map { Double($0 * $0) }
+        case .linearFM:
+            guard let rate = chirpRate else { return nil }
+            return abs(rate) * pulseWidth * pulseWidth
+        case .frequencyHopping:
+            guard let n = chips else { return nil }
+            return Double(n * n)
         case .unmodulated: return 1
         case .unknown: return nil
         }
@@ -370,9 +374,11 @@ struct Window {
         im = i
         rate = sampleRate / Double(d)
         decimation = d
-        tau = (0 ..< r.count).map { k in
+        let half: Double = Double(d - 1) / 2
+        tau = (0 ..< r.count).map { (k: Int) -> Double in
             // Center of the k-th block of d samples.
-            (Double(first + k * d) + Double(d - 1) / 2) / sampleRate - start
+            let index: Double = Double(first + k * d) + half
+            return index / sampleRate - start
         }
     }
 
@@ -416,7 +422,8 @@ struct Window {
         guard let range, range.count >= decimation * 8 else { return nil }
         let (re, im) = mix(samples: samples, sampleRate: sampleRate, offsetHz: offsetHz, range: range, decimation: decimation)
         // The median power, so a neighbor's pulse in the gap doesn't count.
-        let powers = zip(re, im).map { $0 * $0 + $1 * $1 }
+        var powers: [Double] = []
+        for k in re.indices { powers.append(re[k] * re[k] + im[k] * im[k]) }
         // The median of an exponential (noise power) is ln 2 of its mean.
         return Statistics.median(powers) / log(2.0)
     }
@@ -495,14 +502,20 @@ struct Models {
         // A thousandth of a sample, so a sample exactly on a chip boundary
         // is not lost to rounding (the generator does the same).
         let epsilon = 1e-3 / window.rate
-        return window.tau.map { t in
-            let k = min(max(Int(((t + shift + epsilon) / chip).rounded(.down)), 0), phases.count - 1)
+        let last = phases.count - 1
+        return window.tau.map { (t: Double) -> Double in
+            let position: Double = ((t + shift + epsilon) / chip).rounded(.down)
+            let k: Int = min(max(Int(position), 0), last)
             return conjugate ? -phases[k] : phases[k]
         }
     }
 
     func chirpPhases(rate: Double) -> Phases {
-        window.tau.map { t in Double.pi * rate * (t - pulseWidth / 2) * (t - pulseWidth / 2) }
+        let middle: Double = pulseWidth / 2
+        return window.tau.map { (t: Double) -> Double in
+            let x: Double = t - middle
+            return Double.pi * rate * x * x
+        }
     }
 
     /// Every fixed model (plain, LFM, phase codes), fits divided by the
@@ -540,7 +553,8 @@ struct Models {
         }
         // P3 and P4 lengths near the chirp's time-bandwidth product, and
         // the square lengths that Frank-derived designs use.
-        var lengths = Set((2 ... 16).map { $0 * $0 })
+        var lengths = Set<Int>()
+        for n in 2 ... 16 { lengths.insert(n * n) }
         let product = abs(chirpRate) * pulseWidth * pulseWidth
         if product >= 2 {
             let low = max(2, Int((product * 0.7).rounded(.down)))
@@ -755,7 +769,11 @@ struct Models {
         case .frequencyHopping:
             if let hops = verdict.hopFrequencies, !hops.isEmpty {
                 let width = pulseWidth / Double(hops.count)
-                modelFrequency = window.tau.map { t in hops[min(max(Int(t / width), 0), hops.count - 1)] }
+                let last = hops.count - 1
+                modelFrequency = window.tau.map { (t: Double) -> Double in
+                    let k: Int = min(max(Int(t / width), 0), last)
+                    return hops[k]
+                }
             }
         default:
             break
@@ -777,17 +795,25 @@ struct Models {
         meanAmplitude /= Double(max(n, 1))
         if verdict.kind == .linearFM {
             let center = chirpStart
-            modelFrequency = window.tau.map { t in center + chirpRate * (t - pulseWidth / 2) }
+            let rate: Double = chirpRate
+            let middle: Double = pulseWidth / 2
+            modelFrequency = window.tau.map { (t: Double) -> Double in center + rate * (t - middle) }
         }
         let stride = max(1, n / max(points, 1))
         let picks = Array(Swift.stride(from: 0, to: n, by: stride))
-        let modelPhase: [Double]? = verdict.kind == .phaseCode ? picks.map { Self.wrap(model[$0]) } : nil
-        return IntrapulseTraces(time: picks.map { window.tau[$0] },
-                                amplitude: picks.map { meanAmplitude > 0 ? amplitude[$0] / meanAmplitude : 0 },
-                                frequency: picks.map { frequency[$0] },
-                                phase: picks.map { phase[$0] },
-                                modelPhase: modelPhase,
-                                modelFrequency: modelFrequency.map { m in picks.map { m[$0] } })
+        var times: [Double] = [], amplitudes: [Double] = [], frequencies: [Double] = [], phases: [Double] = []
+        var modelPhases: [Double] = [], modelFrequencies: [Double] = []
+        for k in picks {
+            times.append(window.tau[k])
+            amplitudes.append(meanAmplitude > 0 ? amplitude[k] / meanAmplitude : 0)
+            frequencies.append(frequency[k])
+            phases.append(phase[k])
+            modelPhases.append(Self.wrap(model[k]))
+            if let m = modelFrequency { modelFrequencies.append(m[k]) }
+        }
+        return IntrapulseTraces(time: times, amplitude: amplitudes, frequency: frequencies, phase: phases,
+                                modelPhase: verdict.kind == .phaseCode ? modelPhases : nil,
+                                modelFrequency: modelFrequency == nil ? nil : modelFrequencies)
     }
 
     /// For a pulse no model explains: is it binary-phase-like, and how

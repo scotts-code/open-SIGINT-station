@@ -182,8 +182,12 @@ public struct RadarLabelSet: Codable, Sendable, Equatable {
         for e in emitters {
             let mine = pulses(of: e.id).filter { $0.state.isPulse }
             guard let first = mine.first, let last = mine.last else { continue }
-            let lower = mine.map { $0.frequency - 1 / $0.pulseWidth }.min() ?? first.frequency
-            let upper = mine.map { $0.frequency + 1 / $0.pulseWidth }.max() ?? first.frequency
+            var lower = first.frequency, upper = first.frequency
+            for p in mine {
+                let half: Double = 1 / p.pulseWidth
+                lower = min(lower, p.frequency - half)
+                upper = max(upper, p.frequency + half)
+            }
             var a: [String: JSONValue] = [:]
             a["core:sample_start"] = .int(Int64(sample(first.timeOfArrival)))
             a["core:sample_count"] = .int(Int64(max(1, sample(last.timeOfArrival + last.pulseWidth) - sample(first.timeOfArrival))))

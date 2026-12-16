@@ -112,21 +112,38 @@ public struct PhaseCode: Codable, Sendable, Equatable, Hashable {
             result.reserveCapacity(order * order)
             for j in 1 ... max(order, 1) {
                 for i in 1 ... max(order, 1) {
-                    let di = Double(i), dj = Double(j)
+                    let di: Double = Double(i)
+                    let dj: Double = Double(j)
                     switch family {
-                    case .frank: result.append(2 * pi / n * (di - 1) * (dj - 1))
-                    case .p1: result.append(-pi / n * (n - (2 * dj - 1)) * ((dj - 1) * n + (di - 1)))
-                    default: result.append((pi / 2 * (n - 1) / n - pi / n * (di - 1)) * (n + 1 - 2 * dj))
+                    case .frank:
+                        let steps: Double = (di - 1) * (dj - 1)
+                        result.append(2 * pi / n * steps)
+                    case .p1:
+                        let scale: Double = n - (2 * dj - 1)
+                        let index: Double = (dj - 1) * n + (di - 1)
+                        result.append(-pi / n * scale * index)
+                    default:
+                        let first: Double = pi / 2 * (n - 1) / n
+                        let second: Double = pi / n * (di - 1)
+                        let factor: Double = n + 1 - 2 * dj
+                        result.append((first - second) * factor)
                     }
                 }
             }
             return result
         case .p3:
             let m = Double(order)
-            return (0 ..< order).map { pi * Double($0) * Double($0) / m }
+            return (0 ..< order).map { (k: Int) -> Double in
+                let x = Double(k)
+                return pi * x * x / m
+            }
         case .p4:
             let m = Double(order)
-            return (0 ..< order).map { pi * Double($0) * Double($0) / m - pi * Double($0) }
+            return (0 ..< order).map { (k: Int) -> Double in
+                let x = Double(k)
+                let quadratic: Double = pi * x * x / m
+                return quadratic - pi * x
+            }
         }
     }
 
