@@ -33,7 +33,48 @@ public final class RadarWorkspace {
     /// The last pulse table written by Export.
     public internal(set) var lastExport: URL?
 
+    // Labeling
+
+    /// Hand labels for the current analysis (nil until labeling starts).
+    public var labels: RadarLabelSet?
+    /// Pulses picked in the Labels tab's table.
+    public var selectedLabelPulses: Set<Int> = []
+    /// The analysis compared with the open recording's labels.
+    public internal(set) var score: RadarLabelScore?
+    /// The last labeled clip saved.
+    public internal(set) var lastClip: URL?
+    /// The analyzed samples, kept (when not too long) so they can be saved
+    /// as a labeled clip.
+    @ObservationIgnored var analyzedSlice: RollingIQBuffer.Slice?
+    /// Where the analyzed samples start in the source (sample index).
+    public internal(set) var analyzedStartIndex: Int?
+    /// Pulse picked in the Intrapulse tab, by its index in the emitter.
+    public var intrapulsePulse: Int?
+    /// Longest stretch kept for a labeled clip, interleaved floats (32 M
+    /// samples: 128 MB).
+    static let clipLimit = 64_000_000
+
     init() {}
+
+    /// True when the analyzed samples are kept and can be saved as a clip.
+    public var canSaveClip: Bool { labels != nil && analyzedSlice != nil }
+
+    /// Why a clip can't be saved, if it can't.
+    public var clipProblem: String? {
+        if labels == nil { return "Start labeling first." }
+        if analyzedSlice == nil {
+            return "The analyzed signal was too long to keep in memory: analyze a shorter selection (32 million samples at most) to save it as a clip."
+        }
+        return nil
+    }
+
+    /// Starts labeling from the analysis: every radar pulse as detected.
+    public func startLabeling() {
+        guard let analysis else { return }
+        labels = RadarLabelSet.draft(from: analysis)
+        selectedLabelPulses = []
+        score = nil
+    }
 
     public var selectedEmitter: RadarEmitter? {
         guard let analysis else { return nil }
@@ -44,6 +85,12 @@ public final class RadarWorkspace {
     /// Clears the results.
     public func clear() {
         analysis = nil
+        labels = nil
+        score = nil
+        analyzedSlice = nil
+        analyzedStartIndex = nil
+        selectedLabelPulses = []
+        intrapulsePulse = nil
         selectedEmitterID = nil
         sourceDescription = ""
         startTime = nil
@@ -123,6 +170,73 @@ public extension StationController {
         }
     }
 
+    // MARK: Labels
+
+    /// The open recording's radar labels, if it has any.
+    var recordingRadarLabels: RadarLabelSet? {
+        fileSource.flatMap { RadarLabelSet(metadata: $0.recording.metadata) }
+    }
+
+    /// True when the open recording has radar labels and there is an
+    /// analysis of it to score.
+    var canScoreAgainstRecordingLabels: Bool {
+        radar.analysis != nil && radar.analyzedStartIndex != nil && recordingRadarLabels != nil
+    }
+
+    /// Compares the radar analysis with the open recording's labels.
+    @discardableResult
+    func scoreAgainstRecordingLabels() -> RadarLabelScore? {
+        guard let analysis = radar.analysis, let start = radar.analyzedStartIndex, let file = fileSource else {
+            radar.problem = "Open a labeled recording and analyze part of it first."
+            return nil
+        }
+        guard let labels = RadarLabelSet(metadata: file.recording.metadata) else {
+            radar.problem = "\(file.recording.name) has no radar labels."
+            return nil
+        }
+        // A looping recording counts its samples on from the end: wrap.
+        let count = max(file.recording.sampleCount, 1)
+        let offset = Double(start % count) / analysis.sampleRate
+        let score = labels.score(analysis, analysisStart: offset)
+        radar.score = score
+        log("Radar analysis scored against the labels of \(file.recording.name): " + (score.summary().first ?? ""))
+        return score
+    }
+
+    /// Saves the analyzed signal as a new SigMF recording with the labels
+    /// as annotations, and returns its metadata file.
+    @discardableResult
+    func saveLabeledClip() -> URL? {
+        guard let labels = radar.labels, let slice = radar.analyzedSlice else {
+            radar.problem = radar.clipProblem
+            return nil
+        }
+        do {
+            var global: [String: JSONValue] = [:]
+            SigMFMetadata.declareExtension(in: &global, name: SigMFMetadata.projectNamespace, version: SigMFMetadata.projectNamespaceVersion)
+            let emitters = labels.emitters.map(\.name).joined(separator: ", ")
+            let writer = try SigMFWriter(
+                baseURL: try newRecordingURL(prefix: "radar-labels"), sampleRate: slice.sampleRate, centerFrequency: slice.centerFrequency,
+                startDate: Date(timeIntervalSinceReferenceDate: timeOfSample(slice.startIndex)),
+                description: "Radar labels: \(emitters.isEmpty ? "none" : emitters) (\(radar.sourceDescription))",
+                extraGlobal: global)
+            try writer.append(slice.samples)
+            for annotation in labels.annotations() {
+                var fields = annotation
+                let start = Int(fields.removeValue(forKey: "core:sample_start")?.intValue ?? 0)
+                let count = Int(fields.removeValue(forKey: "core:sample_count")?.intValue ?? 1)
+                writer.annotate(sampleStart: start, sampleCount: count, fields: fields)
+            }
+            let recording = try writer.finish()
+            radar.lastClip = recording.metadataURL
+            log("Labeled radar clip saved: \(recording.metadataURL.lastPathComponent) (\(labels.pulses.filter { $0.state.isPulse }.count) pulses)")
+            return recording.metadataURL
+        } catch {
+            errorMessage = "Could not save the labeled clip: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
     /// Runs the radar analysis off the main thread and publishes it.
     internal func runRadarAnalysis(slice: RollingIQBuffer.Slice, band: AnalysisBand, description: String) async {
         let workspace = radar
@@ -153,6 +267,12 @@ public extension StationController {
         case var .success(analysis):
             analysis.notes = notes + analysis.notes
             workspace.analysis = analysis
+            workspace.labels = nil
+            workspace.score = nil
+            workspace.selectedLabelPulses = []
+            workspace.intrapulsePulse = nil
+            workspace.analyzedSlice = slice.samples.count <= RadarWorkspace.clipLimit ? slice : nil
+            workspace.analyzedStartIndex = slice.startIndex
             workspace.sourceDescription = description
             workspace.startTime = timeOfSample(slice.startIndex)
             workspace.captureCenter = slice.centerFrequency

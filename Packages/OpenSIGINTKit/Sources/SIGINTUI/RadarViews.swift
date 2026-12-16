@@ -31,6 +31,19 @@ public struct RadarMenuItems: View {
         Divider()
         Button("Save Pulse Table and Reports") { _ = controller.exportRadarAnalysis() }
             .disabled(controller.radar.analysis == nil)
+        Divider()
+        Button("Start Labeling") {
+            openWindow(id: RadarWindow.windowID)
+            controller.radar.startLabeling()
+        }
+        .disabled(controller.radar.analysis == nil)
+        Button("Save Labeled Clip") { _ = controller.saveLabeledClip() }
+            .disabled(!controller.radar.canSaveClip)
+        Button("Score Against Recording Labels") {
+            openWindow(id: RadarWindow.windowID)
+            _ = controller.scoreAgainstRecordingLabels()
+        }
+        .disabled(!controller.canScoreAgainstRecordingLabels)
         Button("Clear Radar Results") { controller.radar.clear() }
             .disabled(controller.radar.analysis == nil)
     }
@@ -72,7 +85,7 @@ struct RadarWindow: View {
             RadarHeader(controller: controller, workspace: workspace)
             Divider()
             if let analysis = workspace.analysis {
-                RadarResults(workspace: workspace, analysis: analysis)
+                RadarResults(controller: controller, workspace: workspace, analysis: analysis)
             } else {
                 RadarEmptyState(workspace: workspace)
             }
@@ -145,6 +158,7 @@ private struct RadarEmptyState: View {
 // MARK: Results
 
 private struct RadarResults: View {
+    let controller: StationController
     @Bindable var workspace: RadarWorkspace
     let analysis: RadarAnalysis
 
@@ -173,6 +187,10 @@ private struct RadarResults: View {
                     .tabItem { Text("Plots") }
                 RadarPulseTable(emitter: emitter)
                     .tabItem { Text("Pulses") }
+                RadarIntrapulseView(workspace: workspace, emitter: emitter)
+                    .tabItem { Text("Intrapulse") }
+                RadarLabelsView(controller: controller, workspace: workspace, emitter: emitter)
+                    .tabItem { Text("Labels") }
             }
             .padding(8)
         } else {
@@ -190,6 +208,7 @@ private struct RadarEmitterRow: Identifiable {
     var scan: String
     var pulses: String
     var clipped: String
+    var modulation: String
 
     init(_ emitter: RadarEmitter) {
         id = emitter.id
@@ -218,6 +237,7 @@ private struct RadarEmitterRow: Identifiable {
         scan = scanText
         let count = emitter.clippedPulseCount
         clipped = count > 0 ? String(count) : ""
+        modulation = emitter.intrapulse?.verdict.name ?? "—"
     }
 }
 
@@ -235,6 +255,7 @@ private struct RadarEmitterTable: View {
                 TableColumn("PW") { (row: RadarEmitterRow) in Text(row.pulseWidth).monospacedDigit() }.width(70)
                 TableColumn("PRI") { (row: RadarEmitterRow) in Text(row.pri).monospacedDigit() }
                 TableColumn("Scan") { (row: RadarEmitterRow) in Text(row.scan) }
+                TableColumn("Intrapulse") { (row: RadarEmitterRow) in Text(row.modulation) }
                 TableColumn("Pulses") { (row: RadarEmitterRow) in Text(row.pulses).monospacedDigit() }.width(56)
                 TableColumn("Clipped") { (row: RadarEmitterRow) in Text(row.clipped).foregroundStyle(.red) }.width(50)
             }
@@ -456,6 +477,377 @@ private struct RadarPulseTable: View {
             TableColumn("Chirp (Hz/s)") { (row: RadarPulseRow) in Text(row.chirp).monospacedDigit() }
             TableColumn("Clipped") { (row: RadarPulseRow) in Text(row.clipped ? "yes" : "") }
         }
+    }
+}
+// MARK: Intrapulse
+
+/// What a plot of one pulse's inside shows.
+enum IntrapulsePlot: String, CaseIterable, Identifiable {
+    case frequency = "Frequency"
+    case phase = "Phase"
+    case amplitude = "Amplitude"
+
+    var id: String { rawValue }
+
+    var axis: String {
+        switch self {
+        case .frequency: return "Offset from carrier (kHz)"
+        case .phase: return "Phase (degrees)"
+        case .amplitude: return "Amplitude (relative)"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .frequency:
+            return "Instantaneous frequency through the pulse. A chirp is a slanted line, Costas hopping a staircase in a scrambled order; phase codes show spikes at the chip boundaries. Orange: the model that won."
+        case .phase:
+            return "Phase through the pulse after removing the carrier. Phase codes show flat chips at different phases; orange is the code that won, lined up with the measured phase."
+        case .amplitude:
+            return "Envelope through the pulse, relative to its mean. Dips at chip boundaries come from the receiver's limited bandwidth."
+        }
+    }
+}
+
+/// One point of an intrapulse plot (a measured or a model trace).
+struct IntrapulsePoint: Identifiable {
+    var id: Int
+    var time: Double
+    var value: Double
+    var series: String
+}
+
+private struct RadarIntrapulseView: View {
+    @Bindable var workspace: RadarWorkspace
+    let emitter: RadarEmitter
+    @State private var plot: IntrapulsePlot = .phase
+
+    var body: some View {
+        if let report = emitter.intrapulse {
+            content(report)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("No intrapulse analysis for this emitter.").font(.headline)
+                Text("It needs pulses of at least 8 samples at 6 dB or more over the noise, cut neither by the start nor the end of the signal. Raise the sample rate or the gain, or analyze a longer stretch.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(8)
+        }
+    }
+
+    @ViewBuilder private func content(_ report: IntrapulseReport) -> some View {
+        let picked: PulseIntrapulse = report.pulses.first { $0.pulseIndex == workspace.intrapulsePulse } ?? report.pulses[0]
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                verdictHeader(report)
+                HStack {
+                    Picker("Pulse", selection: pulseBinding(report)) {
+                        ForEach(report.pulses) { (p: PulseIntrapulse) in
+                            Text(String(format: "#%d at %.6f s, %.0f dB: %@", p.pulseIndex, p.timeOfArrival, p.snrDB, p.verdict.name))
+                                .tag(p.pulseIndex)
+                        }
+                    }
+                    .frame(maxWidth: 420)
+                    Picker("Plot", selection: $plot) {
+                        ForEach(IntrapulsePlot.allCases) { (k: IntrapulsePlot) in Text(k.rawValue).tag(k) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 280)
+                }
+                Text(plot.help).font(.caption).foregroundStyle(.secondary)
+                IntrapulseChart(plot: plot, traces: picked.traces)
+                    .frame(minHeight: 180)
+            }
+            .padding(6)
+            .frame(minHeight: 300)
+            List {
+                Section("Models tested on this pulse (fit: share of the signal explained, 100% = as good as the noise allows)") {
+                    ForEach(picked.hypotheses) { (h: IntrapulseHypothesis) in
+                        HStack {
+                            Text(h.name).frame(width: 200, alignment: .leading)
+                            ProgressView(value: max(0, min(h.fit, 1))).frame(width: 160)
+                            Text(String(format: "%.1f%%", h.fit * 100)).monospacedDigit()
+                        }
+                    }
+                }
+                Section("This pulse") {
+                    Text(picked.verdict.explanation).font(.callout)
+                }
+            }
+            .frame(minHeight: 120)
+        }
+    }
+
+    private func pulseBinding(_ report: IntrapulseReport) -> Binding<Int> {
+        Binding<Int>(
+            get: { workspace.intrapulsePulse ?? report.pulses[0].pulseIndex },
+            set: { workspace.intrapulsePulse = $0 }
+        )
+    }
+
+    @ViewBuilder private func verdictHeader(_ report: IntrapulseReport) -> some View {
+        let v = report.verdict
+        let width: Double = emitter.report.pulses?.pulseWidth.value?.value ?? 0
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(v.name).font(.title3.bold())
+                Text(String(format: "fit %.0f%%, %d of %d pulses agree", v.fit * 100, report.agreeing, report.pulses.count))
+                    .foregroundStyle(.secondary)
+            }
+            Text(details(v, width: width)).font(.callout).monospacedDigit()
+            ForEach(Array(report.notes.enumerated()), id: \.offset) { item in
+                Text(item.element).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func details(_ v: IntrapulseVerdict, width: Double) -> String {
+        var parts: [String] = []
+        if let chips = v.chips, let chip = v.chipWidth {
+            parts.append(String(format: "%d %@ of %.3g µs", chips, v.kind == .frequencyHopping ? "hops" : "chips", chip * 1e6))
+        }
+        if let rate = v.chirpRate {
+            parts.append(String(format: "chirp %.3g MHz/µs, %.0f kHz across the pulse", rate / 1e12, abs(rate) * width / 1e3))
+        }
+        if let order = v.hopSequence {
+            parts.append("hop order " + order.map(String.init).joined(separator: " ") + (v.isCostas == true ? " (a Costas array)" : ""))
+        }
+        if let ratio = v.compressionRatio(pulseWidth: width), v.kind != .unmodulated, v.kind != .unknown {
+            parts.append(String(format: "compression ratio %.0f", ratio))
+        }
+        if !v.alternatives.isEmpty { parts.append("close: " + v.alternatives.joined(separator: ", ")) }
+        return parts.isEmpty ? v.explanation : parts.joined(separator: " · ")
+    }
+}
+
+private struct IntrapulseChart: View {
+    let plot: IntrapulsePlot
+    let traces: IntrapulseTraces
+
+    var body: some View {
+        let points: [IntrapulsePoint] = Self.points(plot, traces)
+        Chart(points) { (p: IntrapulsePoint) in
+            LineMark(x: .value("Time (µs)", p.time), y: .value(plot.axis, p.value), series: .value("Series", p.series))
+                .foregroundStyle(by: .value("Series", p.series))
+                .lineStyle(Self.stroke(p.series))
+        }
+        .chartForegroundStyleScale(["Measured": Color.accentColor, "Model": Color.orange])
+        .chartXAxisLabel("Time from the leading edge (µs)")
+        .chartYAxisLabel(plot.axis)
+    }
+
+    static func stroke(_ series: String) -> StrokeStyle {
+        let dash: [CGFloat] = series == "Measured" ? [] : [4, 3]
+        return StrokeStyle(lineWidth: 1.5, dash: dash)
+    }
+
+    static func points(_ plot: IntrapulsePlot, _ t: IntrapulseTraces) -> [IntrapulsePoint] {
+        var result: [IntrapulsePoint] = []
+        let measured: [Double]
+        var model: [Double]?
+        switch plot {
+        case .frequency:
+            measured = t.frequency.map { $0 / 1e3 }
+            model = t.modelFrequency.map { $0.map { $0 / 1e3 } }
+        case .phase:
+            measured = t.phase.map { $0 * 180 / Double.pi }
+            model = t.modelPhase.map { $0.map { $0 * 180 / Double.pi } }
+        case .amplitude:
+            measured = t.amplitude
+        }
+        for (i, value) in measured.enumerated() where i < t.time.count {
+            result.append(IntrapulsePoint(id: i, time: t.time[i] * 1e6, value: value, series: "Measured"))
+        }
+        if let model {
+            for (i, value) in model.enumerated() where i < t.time.count {
+                result.append(IntrapulsePoint(id: measured.count + i, time: t.time[i] * 1e6, value: value, series: "Model"))
+            }
+        }
+        return result
+    }
+}
+
+// MARK: Labels
+
+private struct RadarLabelRow: Identifiable {
+    var id: Int
+    var state: String
+    var toa: String
+    var width: String
+    var frequency: String
+    var level: String
+    var rejected: Bool
+
+    init(_ p: RadarPulseLabel) {
+        id = p.id
+        state = p.state.rawValue
+        toa = String(format: "%.6f", p.timeOfArrival)
+        width = String(format: "%.2f", p.pulseWidth * 1e6)
+        frequency = FrequencyFormatting.string(hertz: p.frequency, decimals: 4)
+        level = p.amplitudeDBFS.map { String(format: "%.1f", $0) } ?? ""
+        rejected = p.state == .rejected
+    }
+}
+
+/// The Labels tab: check the selected emitter's pulses by hand, name the
+/// emitter, and save everything as a labeled SigMF clip.
+private struct RadarLabelsView: View {
+    let controller: StationController
+    @Bindable var workspace: RadarWorkspace
+    let emitter: RadarEmitter
+    @State private var newTOA: Double = 0
+    @State private var newWidth: Double = 0
+
+    var body: some View {
+        if workspace.labels != nil {
+            editor
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Label this analysis by hand").font(.headline)
+                Text("Labeling starts from what the analysis found: every pulse of every radar emitter, marked as detected. Name each emitter, reject pulses that are not its own, add pulses it missed, then save the signal and the labels together as a SigMF recording. Opening that recording later and analyzing it again scores the analysis against your labels, as synthetic scenes are scored against their ground truth.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Start Labeling") { workspace.startLabeling() }
+                Spacer()
+            }
+            .padding(8)
+        }
+    }
+
+    private var emitterID: Int { emitter.id }
+
+    private func nameBinding() -> Binding<String> {
+        Binding<String>(
+            get: { workspace.labels?.emitter(id: emitterID)?.name ?? "" },
+            set: { value in
+                if let i = workspace.labels?.emitters.firstIndex(where: { $0.id == emitterID }) { workspace.labels?.emitters[i].name = value }
+            }
+        )
+    }
+
+    private func notesBinding() -> Binding<String> {
+        Binding<String>(
+            get: { workspace.labels?.emitter(id: emitterID)?.notes ?? "" },
+            set: { value in
+                if let i = workspace.labels?.emitters.firstIndex(where: { $0.id == emitterID }) { workspace.labels?.emitters[i].notes = value }
+            }
+        )
+    }
+
+    private func intrapulseBinding() -> Binding<String> {
+        Binding<String>(
+            get: { workspace.labels?.emitter(id: emitterID)?.intrapulse ?? "" },
+            set: { value in
+                if let i = workspace.labels?.emitters.firstIndex(where: { $0.id == emitterID }) { workspace.labels?.emitters[i].intrapulse = value }
+            }
+        )
+    }
+
+    private func confirmedBinding() -> Binding<Bool> {
+        Binding<Bool>(
+            get: { workspace.labels?.emitter(id: emitterID)?.confirmed ?? false },
+            set: { value in
+                if let i = workspace.labels?.emitters.firstIndex(where: { $0.id == emitterID }) { workspace.labels?.emitters[i].confirmed = value }
+            }
+        )
+    }
+
+    private var editor: some View {
+        let labels: RadarLabelSet = workspace.labels ?? RadarLabelSet(sampleRate: 1)
+        let rows: [RadarLabelRow] = labels.pulses(of: emitterID).map { RadarLabelRow($0) }
+        let counts = labels.counts(emitter: emitterID)
+        let others: [RadarEmitterLabel] = labels.emitters.filter { $0.id != emitterID }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Name").frame(width: 70, alignment: .trailing)
+                TextField("Name", text: nameBinding(), prompt: Text("What the radar is, e.g. airport surveillance radar"))
+            }
+            HStack {
+                Text("Notes").frame(width: 70, alignment: .trailing)
+                TextField("Notes", text: notesBinding(), prompt: Text("Where, when, how sure"))
+            }
+            HStack {
+                Text("Intrapulse").frame(width: 70, alignment: .trailing)
+                TextField("Intrapulse", text: intrapulseBinding(), prompt: Text("e.g. Barker-13, LFM, unmodulated"))
+                if let verdict = emitter.intrapulse?.verdict.name {
+                    Button("Use \(verdict)") { intrapulseBinding().wrappedValue = verdict }
+                        .help("Take the intrapulse analysis's verdict as the label.")
+                }
+                Toggle("Checked by hand", isOn: confirmedBinding())
+                    .help("Mark the emitter as checked. Confirm All also does this.")
+            }
+            Text(String(format: "%d detected, %d confirmed, %d rejected, %d added", counts[.detected] ?? 0, counts[.confirmed] ?? 0,
+                        counts[.rejected] ?? 0, counts[.added] ?? 0))
+                .font(.caption).foregroundStyle(.secondary)
+            Table(rows, selection: $workspace.selectedLabelPulses) {
+                TableColumn("State") { (row: RadarLabelRow) in Text(row.state).foregroundStyle(row.rejected ? Color.red : Color.primary) }
+                    .width(80)
+                TableColumn("TOA (s)") { (row: RadarLabelRow) in Text(row.toa).monospacedDigit() }
+                TableColumn("PW (µs)") { (row: RadarLabelRow) in Text(row.width).monospacedDigit() }
+                TableColumn("Frequency") { (row: RadarLabelRow) in Text(row.frequency).monospacedDigit() }
+                TableColumn("Level (dBFS)") { (row: RadarLabelRow) in Text(row.level).monospacedDigit() }
+            }
+            HStack {
+                Button("Confirm All") { workspace.labels?.confirmAll(emitter: emitterID) }
+                    .help("Mark every detected pulse of this emitter as checked.")
+                Button("Confirm") { workspace.labels?.setState(.confirmed, pulses: workspace.selectedLabelPulses) }
+                    .disabled(workspace.selectedLabelPulses.isEmpty)
+                Button("Reject") { workspace.labels?.setState(.rejected, pulses: workspace.selectedLabelPulses) }
+                    .disabled(workspace.selectedLabelPulses.isEmpty)
+                    .help("Not a pulse of this emitter: noise, a neighbor or an image. Rejected pulses are kept in the file, so a later analysis that finds them again counts them as false pulses.")
+                Button("Restore") { workspace.labels?.setState(.detected, pulses: workspace.selectedLabelPulses) }
+                    .disabled(workspace.selectedLabelPulses.isEmpty)
+                Menu("Move To") {
+                    ForEach(others) { (other: RadarEmitterLabel) in
+                        Button(other.name) { move(to: other.id) }
+                    }
+                    Divider()
+                    Button("New Emitter") { move(to: labels.nextEmitterID) }
+                }
+                .disabled(workspace.selectedLabelPulses.isEmpty)
+                .help("Move the selected pulses to another emitter, to split an emitter the analysis merged or join one it split.")
+                .fixedSize()
+            }
+            HStack {
+                Text("Add a missed pulse:")
+                TextField("TOA (s)", value: $newTOA, format: .number.precision(.fractionLength(6)))
+                    .frame(width: 110)
+                TextField("PW (µs)", value: $newWidth, format: .number.precision(.fractionLength(2)))
+                    .frame(width: 80)
+                Button("Add") {
+                    workspace.labels?.addPulse(emitter: emitterID, timeOfArrival: newTOA, pulseWidth: newWidth * 1e-6,
+                                               frequency: emitter.frequency ?? 0)
+                }
+                .disabled(newWidth <= 0)
+                .help("TOA in seconds from the start of the analyzed signal (as in the table), pulse width in microseconds, at this emitter's carrier.")
+            }
+            Divider()
+            HStack {
+                Button("Save Labeled Clip") { _ = controller.saveLabeledClip() }
+                    .disabled(!workspace.canSaveClip)
+                    .help(workspace.clipProblem ?? "Save the analyzed signal and every emitter's labels as a SigMF recording in the recordings folder.")
+                Button("Score Against Recording Labels") { _ = controller.scoreAgainstRecordingLabels() }
+                    .disabled(!controller.canScoreAgainstRecordingLabels)
+                    .help("Compare this analysis with the labels saved in the open recording.")
+                if let clip = workspace.lastClip {
+                    Text("Saved " + clip.lastPathComponent).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let score = workspace.score {
+                ForEach(Array(score.summary().enumerated()), id: \.offset) { item in
+                    Text(item.element).font(.callout)
+                }
+            }
+        }
+        .padding(6)
+    }
+
+    private func move(to target: Int) {
+        let picked = workspace.selectedLabelPulses
+        workspace.labels?.move(pulses: picked, to: target)
+        workspace.labels?.removeEmptyEmitters()
+        workspace.selectedLabelPulses = []
     }
 }
 #endif

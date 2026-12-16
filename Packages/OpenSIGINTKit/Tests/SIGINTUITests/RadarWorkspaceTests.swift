@@ -4,8 +4,11 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTCore
+import SIGINTDetect
+import SIGINTProfiles
 import SIGINTRadar
-import SIGINTSources
+@testable import SIGINTSources
+import SIGINTSynthesis
 @testable import SIGINTUI
 import XCTest
 
@@ -90,6 +93,55 @@ final class RadarWorkspaceTests: XCTestCase {
 
         controller.radar.clear()
         XCTAssertNil(controller.radar.analysis)
+    }
+
+    /// Label an analysis, save it as a clip, open the clip and score the
+    /// same analysis against the labels read back from it.
+    func testLabelsSaveAsAClipAndScoreAgainstIt() async throws {
+        var scene = ScenePresets.radar()
+        scene.emitters = scene.emitters.filter { $0.id == "dwell" }
+        scene.duration = 0.05
+        let rendered = try SynthRenderer.render(scene)
+        let accuracy = ProfileAccuracy(receiver: .synthetic(sampleRate: scene.sampleRate),
+                                       settings: ReceiverSettings(sampleRate: scene.sampleRate, centerFrequencyHz: scene.centerFrequencyHz))
+        let analysis = try RadarAnalyzer().analyze(samples: rendered.samples, sampleRate: scene.sampleRate,
+                                                   centerFrequency: scene.centerFrequencyHz, accuracy: accuracy).get()
+        let emitter = try XCTUnwrap(analysis.emitters.first { $0.kind == .pulsed })
+        XCTAssertEqual(emitter.intrapulse?.verdict.name, "Barker-13")
+
+        let controller = makeController()
+        defer { controller.close() }
+        let radar = controller.radar
+        radar.analysis = analysis
+        radar.analyzedSlice = RollingIQBuffer.Slice(samples: rendered.samples, sampleRate: scene.sampleRate,
+                                                    centerFrequency: scene.centerFrequencyHz, startIndex: 0, channel: 0,
+                                                    missingSamples: 0, tooOldSamples: 0, retuned: false)
+        radar.analyzedStartIndex = 0
+        XCTAssertFalse(radar.canSaveClip, "nothing to save before labeling starts")
+        radar.startLabeling()
+        var labels = try XCTUnwrap(radar.labels)
+        let first = try XCTUnwrap(labels.pulses(of: emitter.id).first)
+        labels.setState(.rejected, pulses: [first.id])
+        labels.confirmAll(emitter: emitter.id)
+        labels.emitters[0].name = "Barker test radar"
+        radar.labels = labels
+
+        let url = try XCTUnwrap(controller.saveLabeledClip(), controller.errorMessage ?? "")
+        let recording = try SigMFRecording(url: url)
+        XCTAssertEqual(recording.sampleCount, rendered.samples.count / 2)
+        let read = try XCTUnwrap(RadarLabelSet(metadata: recording.metadata))
+        XCTAssertEqual(read.emitters.first?.name, "Barker test radar")
+        XCTAssertEqual(read.emitters.first?.intrapulse, "Barker-13")
+        XCTAssertEqual(read.pulses.count, labels.pulses.count)
+        XCTAssertEqual(read.pulses.filter { $0.state == .rejected }.count, 1)
+
+        controller.openRecording(url: url)
+        XCTAssertTrue(controller.canScoreAgainstRecordingLabels)
+        let score = try XCTUnwrap(controller.scoreAgainstRecordingLabels())
+        let row = try XCTUnwrap(score.emitters.first)
+        XCTAssertEqual(row.found, row.labeled, "the analysis the labels came from finds every labeled pulse")
+        XCTAssertEqual(score.knownFalsePulses, 1, "the rejected pulse is still detected")
+        XCTAssertEqual(row.intrapulseAgrees, true)
     }
 }
 #endif
