@@ -11,11 +11,14 @@ public struct ChainAnalysis: Sendable {
     public let chain: SignalChain?
     public let receiver: ReceiverProfile
     public let settings: ReceiverSettings
+    /// The antenna at the start of the path, for its match (mismatch loss).
+    public let antenna: AntennaProfile?
 
-    public init(chain: SignalChain?, receiver: ReceiverProfile, settings: ReceiverSettings) {
+    public init(chain: SignalChain?, receiver: ReceiverProfile, settings: ReceiverSettings, antenna: AntennaProfile? = nil) {
         self.chain = chain
         self.receiver = receiver
         self.settings = settings
+        self.antenna = antenna
     }
 
     /// External components then the receiver's active internal filters, in
@@ -39,6 +42,28 @@ public struct ChainAnalysis: Sendable {
             let u = part.levelUncertaintyDB(atHz: frequency)
             return total + u * u
         }.squareRoot()
+    }
+
+    /// Mismatch loss between the antenna and the chain, in dB (positive),
+    /// from the antenna's `.s1p` match and the chain's input match if there
+    /// is one; nil without antenna match data at that frequency.
+    public func mismatchLossDB(atHz frequency: Double) -> Double? {
+        AntennaMismatch.lossDB(antenna: antenna?.match, chainInput: chain?.inputMatch, atHz: frequency)
+    }
+
+    /// Add this to a level at the receiver input to get the power the
+    /// antenna had available: the chain's correction plus the mismatch loss.
+    /// Equal to `levelCorrectionDB` without antenna match data.
+    public func antennaCorrectionDB(atHz frequency: Double) -> Double {
+        levelCorrectionDB(atHz: frequency) + (mismatchLossDB(atHz: frequency) ?? 0)
+    }
+
+    /// Standard uncertainty of `antennaCorrectionDB`, in dB.
+    public func antennaCorrectionUncertaintyDB(atHz frequency: Double) -> Double {
+        let chainU = levelUncertaintyDB(atHz: frequency)
+        guard mismatchLossDB(atHz: frequency) != nil else { return chainU }
+        let m = AntennaMismatch.uncertaintyDB(antenna: antenna?.match, chainInput: chain?.inputMatch)
+        return (chainU * chainU + m * m).squareRoot()
     }
 
     /// Noise figure of the whole system at the antenna terminals, by the

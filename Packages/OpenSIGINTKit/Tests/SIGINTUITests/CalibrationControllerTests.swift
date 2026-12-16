@@ -120,5 +120,119 @@ final class CalibrationControllerTests: XCTestCase {
         XCTAssertTrue(filters[0].switchHelp.contains("FM more than 50 dB"))
         XCTAssertFalse(filters[0].switchHelp.contains("2 m"))
     }
+    private func withAntenna(_ controller: StationController) throws -> AntennaProfile {
+        let antenna = AntennaProfile(id: "loop", name: "Test loop", type: .loop,
+                                     usableRange: FrequencyRange(lowerHz: 1e6, upperHz: 30e6))
+        controller.saveAntenna(antenna)
+        controller.switchAntenna(to: antenna.id)
+        return try XCTUnwrap(controller.activeAntenna)
+    }
+
+    func testAntennaMatchAndFactorImport() async throws {
+        let controller = try openController()
+        defer { controller.close() }
+        _ = try withAntenna(controller)
+        let s1p = directory.appendingPathComponent("loop.s1p")
+        try "# HZ S RI R 50\n5000000 0 0.5\n15000000 0 0.5\n".write(to: s1p, atomically: true, encoding: .utf8)
+        controller.importAntennaMatch(from: s1p)
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertEqual(controller.activeAntenna?.match?.points.count, 2)
+        let loss = try XCTUnwrap(controller.chainAnalysis?.mismatchLossDB(atHz: 10e6))
+        XCTAssertEqual(loss, -10 * log10(0.75), accuracy: 1e-9)
+
+        let conditions = try XCTUnwrap(controller.calibrationConditions)
+        controller.saveLevelCalibration(LevelCalibration(conditions: conditions, tier: .signalGenerator,
+                                                         fullScaleDBm: [FrequencyPoint(frequencyHz: 10e6, value: -10)],
+                                                         uncertaintyDB: 0.7))
+        controller.levelPlane = .receiverInput
+        let atInput = try XCTUnwrap(controller.calibratedLevelOffset(atHz: 10e6))
+        controller.levelPlane = .antennaTerminals
+        let atAntenna = try XCTUnwrap(controller.calibratedLevelOffset(atHz: 10e6))
+        XCTAssertEqual(atAntenna - atInput, loss + (controller.chainAnalysis?.levelCorrectionDB(atHz: 10e6) ?? 0), accuracy: 1e-9)
+        XCTAssertFalse(controller.levelText(dBFS: -50, atHz: 10e6).contains("dBµV/m"))
+
+        let csv = directory.appendingPathComponent("af.csv")
+        try "MHz,AF\n1,30\n30,10\n".write(to: csv, atomically: true, encoding: .utf8)
+        controller.importAntennaFactor(from: csv, uncertaintyDB: 1)
+        XCTAssertEqual(controller.activeAntenna?.antennaFactorSource, "af.csv")
+        XCTAssertTrue(controller.levelText(dBFS: -50, atHz: 10e6).contains("dBµV/m"))
+        controller.clearAntennaMatch()
+        XCTAssertNil(controller.activeAntenna?.match)
+        XCTAssertNil(controller.chainAnalysis?.mismatchLossDB(atHz: 10e6))
+    }
+
+    func testPassbandCorrectionNearTheBandEdge() async throws {
+        let controller = try openController()
+        defer { controller.close() }
+        let settings = try XCTUnwrap(controller.displayedSettings)
+        let conditions = try XCTUnwrap(controller.calibrationConditions)
+        controller.saveLevelCalibration(LevelCalibration(conditions: conditions, tier: .signalGenerator,
+                                                         fullScaleDBm: [FrequencyPoint(frequencyHz: settings.centerFrequencyHz, value: -10)],
+                                                         uncertaintyDB: 0.7))
+        let readings: [(offsetFraction: Double, dBFS: Double)] = [(-0.45, -36), (-0.3, -30), (-0.05, -30), (0.05, -30), (0.3, -30), (0.45, -33)]
+        let response = try XCTUnwrap(PassbandResponse.from(readings: readings, receiverID: try XCTUnwrap(controller.receiver?.profile.id),
+                                                           inputName: settings.inputName, sampleRate: settings.sampleRate,
+                                                           bandwidthKHz: nil, unitName: "Test", measuredAtHz: nil))
+        try controller.profileStore.save(response)
+        controller.refreshCalibration()
+        XCTAssertEqual(controller.activePassband?.id, response.id)
+        let center = settings.centerFrequencyHz
+        let middle = try XCTUnwrap(controller.calibratedLevelOffset(atHz: center))
+        let edge = try XCTUnwrap(controller.calibratedLevelOffset(atHz: center + 0.45 * settings.sampleRate))
+        XCTAssertEqual(edge - middle, 3, accuracy: 1e-9)
+        controller.deletePassbandResponse(id: response.id)
+        XCTAssertNil(controller.activePassband)
+    }
+
+    func testGuidedRunPromptsSkipsAndRestores() async throws {
+        let controller = try openController()
+        defer { controller.close() }
+        let before = try XCTUnwrap(controller.displayedSettings)
+        XCTAssertTrue(controller.hasLNAStates)
+        controller.calibrationUnitName = "Shack RSPduo"
+        controller.startGuidedLevelCalibration(GuidedLevelPlan(unitName: "Shack RSPduo", frequenciesHz: [7e6, 14e6]))
+        let run = try XCTUnwrap(controller.guidedRun)
+        XCTAssertTrue(run.waitingForUser)
+        XCTAssertTrue(run.message.contains("Step 1 of 2"), run.message)
+        XCTAssertTrue(run.message.contains("LNA states 0, 1, 2, 3, 4"), "the Hi-Z port has five: \(run.message)")
+        controller.skipGuidedStep()
+        XCTAssertTrue(controller.guidedRun?.message.contains("Step 2 of 2") == true)
+        controller.skipGuidedStep()
+        XCTAssertEqual(controller.guidedRun?.finished, true)
+        XCTAssertTrue(controller.guidedRun?.message.contains("nothing was saved") == true)
+        XCTAssertEqual(controller.displayedSettings, before, "settings put back")
+        controller.dismissGuidedRun()
+        XCTAssertNil(controller.guidedRun)
+
+        // AGC on: refused.
+        controller.channelSettings[0].gain = .agc
+        controller.startGuidedLevelCalibration(GuidedLevelPlan(unitName: "x", frequenciesHz: [7e6]))
+        XCTAssertNil(controller.guidedRun)
+        XCTAssertNotNil(controller.errorMessage)
+    }
+    /// One live step against the simulated receiver's -30 dBFS carrier at
+    /// 10 MHz: the app retunes, reads the tone and saves a calibration.
+    func testGuidedRunMeasuresTheSimulatedCarrier() async throws {
+        let controller = try openController()
+        defer { controller.close() }
+        let before = try XCTUnwrap(controller.displayedSettings)
+        controller.startGuidedLevelCalibration(GuidedLevelPlan(unitName: "Sim", sourceDBm: -60, frequenciesHz: [10e6], lnaStates: [2]))
+        controller.measureGuidedStep()
+        var waited = 0
+        while controller.guidedRun?.finished != true && waited < 200 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            waited += 1
+        }
+        let run = try XCTUnwrap(controller.guidedRun)
+        XCTAssertTrue(run.finished, run.message)
+        let reading = try XCTUnwrap(run.readings.first)
+        XCTAssertEqual(reading.lnaState, 2)
+        XCTAssertNil(reading.problem)
+        XCTAssertEqual(reading.readingDBFS, -30, accuracy: 1)
+        let saved = try XCTUnwrap(controller.levelCalibrations.first { $0.unitName == "Sim" })
+        XCTAssertEqual(saved.conditions.driverOptions?["sdrplay.lnaState"], 2)
+        XCTAssertEqual(saved.fullScaleDBm(atHz: 10e6) ?? 0, -30, accuracy: 1)
+        XCTAssertEqual(controller.displayedSettings, before)
+    }
 }
 #endif

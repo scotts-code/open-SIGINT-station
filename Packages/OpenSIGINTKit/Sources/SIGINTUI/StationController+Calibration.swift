@@ -18,9 +18,11 @@ extension StationController {
         components = (try? profileStore.components()) ?? []
         chains = (try? profileStore.chains()) ?? []
         levelCalibrations = (try? profileStore.levelCalibrations()) ?? []
+        passbandResponses = (try? profileStore.passbandResponses()) ?? []
         guard let profile = receiver?.profile else {
             activeChain = nil
             activeLevelCalibration = nil
+            activePassband = nil
             savedFrequencyReference = nil
             return
         }
@@ -36,6 +38,24 @@ extension StationController {
         } else {
             activeLevelCalibration = nil
         }
+        if let settings = displayedSettings {
+            let bandwidth = Self.ifBandwidthKHz(settings)
+            activePassband = passbandResponses.filter {
+                $0.matches(receiverID: profile.id, inputName: settings.inputName, sampleRate: settings.sampleRate, bandwidthKHz: bandwidth)
+            }.max { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
+        } else {
+            activePassband = nil
+        }
+        if let named = levelCalibrations.filter({ $0.conditions.receiverID == profile.id && $0.unitName != nil })
+            .max(by: { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) })?.unitName, guidedRun == nil {
+            calibrationUnitName = named
+        }
+    }
+
+    /// The IF filter width chosen in the driver options, in kHz, or nil
+    /// for the automatic choice (which follows the sample rate).
+    nonisolated static func ifBandwidthKHz(_ settings: ReceiverSettings) -> Double? {
+        settings.driverOptions?["sdrplay.bandwidthKHz"]
     }
 
     /// The receiver profile with what the user set in the Calibration menu
@@ -63,7 +83,7 @@ extension StationController {
     /// The whole path for the displayed channel.
     public var chainAnalysis: ChainAnalysis? {
         guard let profile = activeProfile, let settings = displayedSettings else { return nil }
-        return ChainAnalysis(chain: activeChain, receiver: profile, settings: settings)
+        return ChainAnalysis(chain: activeChain, receiver: profile, settings: settings, antenna: activeAntenna)
     }
 
     /// Accuracy model with the chain and level calibration, for the displayed channel.
@@ -82,15 +102,30 @@ extension StationController {
     /// dBFS to dBm at the plane chosen in `levelPlane`, at a frequency: from
     /// a Calibration-menu level calibration through the chain, or else the
     /// receiver profile's older amplitude calibration (made at the receiver
-    /// input) with the chain's correction added for the antenna plane. nil
-    /// without either, or with the gain not fixed.
+    /// input) with the chain's correction (and the antenna's mismatch loss,
+    /// with `.s1p` data) added for the antenna plane. A measured passband
+    /// response adds back the roll-off near the edges of the sampled band.
+    /// nil without a calibration, or with the gain not fixed.
     public func calibratedLevelOffset(atHz frequency: Double) -> Double? {
+        guard let offset = uncorrectedLevelOffset(atHz: frequency) else { return nil }
+        return offset + passbandCorrectionDB(atHz: frequency)
+    }
+
+    private func uncorrectedLevelOffset(atHz frequency: Double) -> Double? {
         if let offset = calibratedAccuracy?.dBm(fromDBFS: 0, atHz: frequency, at: levelPlane) { return offset }
         guard let profile = receiver?.profile,
               let legacy = BackgroundSurvey.calibrationOffset(receiver: profile, settings: displayedSettings, at: frequency)
         else { return nil }
         guard levelPlane == .antennaTerminals else { return legacy }
-        return legacy + (chainAnalysis?.levelCorrectionDB(atHz: frequency) ?? 0)
+        return legacy + (chainAnalysis?.antennaCorrectionDB(atHz: frequency) ?? 0)
+    }
+
+    /// dB to add at a frequency for the receiver's band-edge roll-off, from
+    /// the measured passband response for the current sample rate; 0
+    /// without one or outside the sampled band.
+    public func passbandCorrectionDB(atHz frequency: Double) -> Double {
+        guard let response = activePassband, let center = displayedSettings?.centerFrequencyHz else { return 0 }
+        return response.correctionDB(offsetHz: frequency - center) ?? 0
     }
 
     /// The unit of calibrated levels, naming the plane: "dBm at antenna"
@@ -99,11 +134,22 @@ extension StationController {
         levelPlane == .antennaTerminals ? "dBm at antenna" : "dBm at RX input"
     }
 
+    /// Field strength in dBµV/m for a reading, when levels are at the
+    /// antenna and its profile has an antenna factor at that frequency.
+    public func fieldStrength(dBFS: Double, atHz frequency: Double) -> Double? {
+        guard levelPlane == .antennaTerminals, let antenna = activeAntenna,
+              let offset = calibratedLevelOffset(atHz: frequency) else { return nil }
+        return antenna.fieldStrengthDBuVPerMeter(fromDBm: dBFS + offset, atHz: frequency)
+    }
+
     /// A spectrum or marker level as text: dBm at the chosen plane when a
-    /// calibration applies at that frequency ("-87.3 dBm @ant"), else dBFS.
+    /// calibration applies at that frequency ("-87.3 dBm @ant"), with the
+    /// field strength when the antenna has an antenna factor, else dBFS.
     public func levelText(dBFS: Double, atHz frequency: Double) -> String {
         guard let offset = calibratedLevelOffset(atHz: frequency) else { return String(format: "%.1f dBFS", dBFS) }
-        return String(format: "%.1f %@", dBFS + offset, levelPlane == .antennaTerminals ? "dBm @ant" : "dBm @RX")
+        var text = String(format: "%.1f %@", dBFS + offset, levelPlane == .antennaTerminals ? "dBm @ant" : "dBm @RX")
+        if let field = fieldStrength(dBFS: dBFS, atHz: frequency) { text += String(format: ", %.1f dBµV/m", field) }
+        return text
     }
 
     /// A short tag for the spectrum's corner saying where readouts are
@@ -175,7 +221,7 @@ extension StationController {
     /// Reads a Touchstone `.s2p` or CSV file into a component's measured response.
     public func importMeasuredResponse(from url: URL, into componentID: String) {
         perform {
-            let text = try String(contentsOf: url, encoding: .utf8)
+            let text = try Self.readText(url)
             var component = try profileStore.component(id: componentID)
             var measured = try NetworkDataImport.load(text, fileName: url.lastPathComponent)
             measured.date = Date()
@@ -183,6 +229,85 @@ extension StationController {
             try profileStore.save(component)
             log("Imported \(url.lastPathComponent) into \(component.name)")
         }
+    }
+
+    // MARK: Antenna match and antenna factor
+
+    /// Reads a one-port `.s1p` sweep as the active antenna's match.
+    public func importAntennaMatch(from url: URL) {
+        guard var antenna = activeAntenna else {
+            errorMessage = "Choose an antenna profile for this input first (sidebar, Antenna)."
+            return
+        }
+        perform {
+            var match = try NetworkDataImport.onePort(try Self.readText(url), fileName: url.lastPathComponent)
+            match.date = Date()
+            antenna.match = match
+            try profileStore.save(antenna)
+            log("Imported \(url.lastPathComponent) as the match of \(antenna.name)")
+        }
+        refreshAntennas()
+    }
+
+    public func clearAntennaMatch() {
+        guard var antenna = activeAntenna else { return }
+        antenna.match = nil
+        perform { try profileStore.save(antenna) }
+        refreshAntennas()
+    }
+
+    /// Reads a one-port `.s1p` sweep as the active chain's input match
+    /// (looking from the antenna end towards the receiver).
+    public func importChainInputMatch(from url: URL) {
+        guard var chain = activeChain else {
+            errorMessage = "Set up a signal chain for this input first (Signal Chain tab)."
+            return
+        }
+        perform {
+            var match = try NetworkDataImport.onePort(try Self.readText(url), fileName: url.lastPathComponent)
+            match.date = Date()
+            chain.inputMatch = match
+            try profileStore.save(chain)
+            log("Imported \(url.lastPathComponent) as the input match of \(chain.name)")
+        }
+    }
+
+    public func clearChainInputMatch() {
+        guard var chain = activeChain else { return }
+        chain.inputMatch = nil
+        perform { try profileStore.save(chain) }
+    }
+
+    /// Reads a CSV antenna factor table (frequency, dB/m) into the active
+    /// antenna's profile.
+    public func importAntennaFactor(from url: URL, uncertaintyDB: Double? = nil) {
+        guard var antenna = activeAntenna else {
+            errorMessage = "Choose an antenna profile for this input first (sidebar, Antenna)."
+            return
+        }
+        perform {
+            antenna.antennaFactorDBPerMeter = try AntennaFactorImport.csv(try Self.readText(url))
+            antenna.antennaFactorSource = url.lastPathComponent
+            antenna.antennaFactorUncertaintyDB = uncertaintyDB
+            try profileStore.save(antenna)
+            log("Imported antenna factor \(url.lastPathComponent) into \(antenna.name)")
+        }
+        refreshAntennas()
+    }
+
+    public func clearAntennaFactor() {
+        guard var antenna = activeAntenna else { return }
+        antenna.antennaFactorDBPerMeter = []
+        antenna.antennaFactorSource = nil
+        perform { try profileStore.save(antenna) }
+        refreshAntennas()
+    }
+
+    /// A file's text: UTF-8, or Latin-1 for older analyzer software.
+    nonisolated static func readText(_ url: URL) throws -> String {
+        let data = try Data(contentsOf: url)
+        if let text = String(data: data, encoding: .utf8) { return text }
+        return String(decoding: data, as: UTF8.self)
     }
 
     // MARK: Chains

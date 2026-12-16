@@ -36,6 +36,13 @@ public struct AntennaProfile: Codable, Sendable, Equatable, Identifiable {
     /// Antenna factor in dB/m against frequency, from a calibration; with it
     /// field strength can be reported (AN-04).
     public var antennaFactorDBPerMeter: [FrequencyPoint]
+    /// Where the antenna factor came from (file name only), and how
+    /// uncertain it is, as a standard uncertainty in dB.
+    public var antennaFactorSource: String?
+    public var antennaFactorUncertaintyDB: Double?
+    /// The antenna's match (S11), from a one-port `.s1p` sweep at its feed
+    /// point or at the radio end of its feedline; gives the mismatch loss.
+    public var match: PortMatch?
     /// Private location; see the type's notes.
     public var site: AntennaSite?
     public var notes: String?
@@ -67,6 +74,27 @@ public struct AntennaProfile: Codable, Sendable, Equatable, Identifiable {
 
     /// True if amplitudes can be absolute with this antenna (AN-04).
     public var isCalibrated: Bool { !antennaFactorDBPerMeter.isEmpty }
+
+    /// Antenna factor at a frequency in dB/m, interpolated; nil outside the
+    /// table (an antenna factor is never extrapolated).
+    public func antennaFactor(atHz frequency: Double) -> Double? {
+        let table = antennaFactorDBPerMeter.sorted { $0.frequencyHz < $1.frequencyHz }
+        guard let first = table.first, let last = table.last,
+              frequency >= first.frequencyHz, frequency <= last.frequencyHz else { return nil }
+        return table.interpolated(atHz: frequency)
+    }
+
+    /// Field strength in dBµV/m for a power at the antenna terminals in
+    /// dBm, into the reference impedance (50 ohms by default):
+    ///
+    ///     V (dBµV) = P (dBm) + 10 log10(R) + 90  (P + 107.0 for 50 ohms)
+    ///     E (dBµV/m) = V (dBµV) + AF (dB/m)
+    ///
+    /// nil without an antenna factor at that frequency.
+    public func fieldStrengthDBuVPerMeter(fromDBm power: Double, atHz frequency: Double, ohms: Double = 50) -> Double? {
+        guard let af = antennaFactor(atHz: frequency) else { return nil }
+        return AntennaFactorImport.dBuV(fromDBm: power, ohms: ohms) + af
+    }
 
     /// Net gain of the chain and feedline at a frequency, in dB (negative
     /// for a loss). Filter passbands are not applied here; check

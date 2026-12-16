@@ -17,13 +17,18 @@ import Foundation
 public enum NetworkDataImport {
     public enum ImportError: LocalizedError, Equatable {
         case notTwoPort(Int)
+        case notOnePort(Int)
         case unsupportedParameter(String)
         case malformed(String)
         case empty
 
         public var errorDescription: String? {
             switch self {
+            case .notTwoPort(1):
+                return "This is a one-port (.s1p) file: it describes a match, not a part in the chain. Import it under Calibration > Antenna as the antenna's match or the chain's input match."
             case .notTwoPort(let ports): return "The file describes \(ports) ports; only two-port (.s2p) data can be used for a chain component."
+            case .notOnePort(let ports):
+                return "The file describes \(ports) ports; a match needs one-port (.s1p) data. A two-port (.s2p) sweep of a cable or filter goes on its component instead."
             case .unsupportedParameter(let p): return "The file holds \(p)-parameters; only S-parameters are supported."
             case .malformed(let why): return "The file could not be read: \(why)."
             case .empty: return "The file holds no data points."
@@ -31,17 +36,23 @@ public enum NetworkDataImport {
         }
     }
 
-    /// Parses a Touchstone two-port file into a measured response (S21 as
-    /// gain, S11 as input return loss, both in dB).
-    public static func touchstone(_ text: String, fileName: String? = nil) throws -> MeasuredResponse {
+    /// The option line and keywords of a Touchstone file, with every data
+    /// number in order.
+    struct Parsed {
         var unitScale = 1e9
         var format = "MA"
         var reference = 50.0
-        var ports = 2
+        var ports: Int?
         var order21First = true
         var numbers: [Double] = []
-        var sawOptions = false
+    }
 
+    /// Reads the header and data numbers of any Touchstone file. Option
+    /// tokens may be separated by spaces or tabs and are case-insensitive
+    /// (NanoVNA-Saver writes `# HZ S RI R 50`, NanoVNA-App `# Hz S RI R 50`).
+    static func parse(_ text: String) throws -> Parsed {
+        var parsed = Parsed()
+        var sawOptions = false
         for rawLine in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             var line = String(rawLine)
             if let bang = line.firstIndex(of: "!") { line = String(line[..<bang]) }
@@ -51,70 +62,124 @@ public enum NetworkDataImport {
                 let lower = line.lowercased()
                 if lower.hasPrefix("[number of ports]") {
                     let value = line.split(separator: "]").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-                    ports = Int(value) ?? ports
+                    parsed.ports = Int(value) ?? parsed.ports
                 } else if lower.hasPrefix("[two-port data order]") {
-                    order21First = !lower.contains("12_21")
+                    parsed.order21First = !lower.contains("12_21")
                 }
                 continue
             }
             if line.hasPrefix("#") {
                 guard !sawOptions else { continue } // only the first option line counts
                 sawOptions = true
-                let tokens = line.dropFirst().split(separator: " ", omittingEmptySubsequences: true).map { $0.uppercased() }
+                let tokens = line.dropFirst().split(whereSeparator: { $0 == " " || $0 == "\t" }).map { $0.uppercased() }
                 var i = 0
                 while i < tokens.count {
                     let t = tokens[i]
                     switch t {
-                    case "HZ": unitScale = 1
-                    case "KHZ": unitScale = 1e3
-                    case "MHZ": unitScale = 1e6
-                    case "GHZ": unitScale = 1e9
+                    case "HZ": parsed.unitScale = 1
+                    case "KHZ": parsed.unitScale = 1e3
+                    case "MHZ": parsed.unitScale = 1e6
+                    case "GHZ": parsed.unitScale = 1e9
                     case "S": break
                     case "Y", "Z", "H", "G": throw ImportError.unsupportedParameter(t)
-                    case "MA", "DB", "RI": format = t
+                    case "MA", "DB", "RI": parsed.format = t
                     case "R":
-                        if i + 1 < tokens.count, let r = Double(tokens[i + 1]) { reference = r; i += 1 }
+                        if i + 1 < tokens.count, let r = Double(tokens[i + 1]) { parsed.reference = r; i += 1 }
                     default: break
                     }
                     i += 1
                 }
                 continue
             }
-            for token in line.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
+            for token in line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," }) {
                 guard let value = Double(token) else { throw ImportError.malformed("\"\(token)\" is not a number") }
-                numbers.append(value)
+                parsed.numbers.append(value)
             }
         }
+        return parsed
+    }
+
+    /// Parses a Touchstone two-port file into a measured response (S21 as
+    /// gain, S11 as input return loss, both in dB; S21's phase is kept for
+    /// group delay but not applied to the spectrum).
+    public static func touchstone(_ text: String, fileName: String? = nil) throws -> MeasuredResponse {
+        let parsed = try parse(text)
+        let ports = parsed.ports ?? 2
         guard ports == 2 else { throw ImportError.notTwoPort(ports) }
+        let numbers = parsed.numbers
         guard !numbers.isEmpty else { throw ImportError.empty }
         guard numbers.count % 9 == 0 else {
             throw ImportError.malformed("\(numbers.count) numbers do not make whole two-port points of 9 values")
         }
 
         var gain: [FrequencyPoint] = []
+        var phase: [FrequencyPoint] = []
         var match: [FrequencyPoint] = []
         var index = 0
         while index < numbers.count {
-            let f = numbers[index] * unitScale
-            let s11 = Self.decibels(numbers[index + 1], numbers[index + 2], format: format)
-            let a = Self.decibels(numbers[index + 3], numbers[index + 4], format: format)
-            let b = Self.decibels(numbers[index + 5], numbers[index + 6], format: format)
-            gain.append(FrequencyPoint(frequencyHz: f, value: order21First ? a : b))
-            match.append(FrequencyPoint(frequencyHz: f, value: s11))
+            let f = numbers[index] * parsed.unitScale
+            let first = Self.complex(numbers[index + 3], numbers[index + 4], format: parsed.format)
+            let second = Self.complex(numbers[index + 5], numbers[index + 6], format: parsed.format)
+            let s21 = parsed.order21First ? first : second
+            let s21Pair = parsed.order21First ? (numbers[index + 3], numbers[index + 4]) : (numbers[index + 5], numbers[index + 6])
+            gain.append(FrequencyPoint(frequencyHz: f, value: Self.decibels(s21Pair.0, s21Pair.1, format: parsed.format)))
+            phase.append(FrequencyPoint(frequencyHz: f, value: s21.phaseDegrees))
+            match.append(FrequencyPoint(frequencyHz: f, value: Self.decibels(numbers[index + 1], numbers[index + 2], format: parsed.format)))
             index += 9
         }
-        return MeasuredResponse(source: .touchstone, fileName: fileName, gainDB: gain, inputReturnDB: match, referenceOhms: reference)
+        var response = MeasuredResponse(source: .touchstone, fileName: fileName, gainDB: gain, inputReturnDB: match,
+                                        referenceOhms: parsed.reference)
+        response.gainPhaseDegrees = phase.sorted { $0.frequencyHz < $1.frequencyHz }
+        return response
+    }
+
+    /// Parses a Touchstone one-port file (`.s1p`): the reflection
+    /// coefficient S11 of an antenna or of a port, as measured by a NanoVNA
+    /// on its CH0 (S11) port.
+    public static func onePort(_ text: String, fileName: String? = nil) throws -> PortMatch {
+        let parsed = try parse(text)
+        if let ports = parsed.ports, ports != 1 { throw ImportError.notOnePort(ports) }
+        let numbers = parsed.numbers
+        guard !numbers.isEmpty else { throw ImportError.empty }
+        if numbers.count % 3 != 0 {
+            // A two-port file opened as a one-port one.
+            if numbers.count % 9 == 0 { throw ImportError.notOnePort(2) }
+            throw ImportError.malformed("\(numbers.count) numbers do not make whole one-port points of 3 values")
+        }
+        // Frequencies rise through a file; if every third number does not,
+        // this is two-port data (nine numbers a point) and not one-port.
+        var previous = -Double.infinity
+        var stride = 0
+        while stride < numbers.count {
+            guard numbers[stride] > previous else {
+                if numbers.count % 9 == 0 { throw ImportError.notOnePort(2) }
+                throw ImportError.malformed("the frequencies do not rise")
+            }
+            previous = numbers[stride]
+            stride += 3
+        }
+        var points: [ReflectionPoint] = []
+        var index = 0
+        while index < numbers.count {
+            let gamma = Self.complex(numbers[index + 1], numbers[index + 2], format: parsed.format)
+            points.append(ReflectionPoint(frequencyHz: numbers[index] * parsed.unitScale, real: gamma.re, imaginary: gamma.im))
+            index += 3
+        }
+        return PortMatch(fileName: fileName, points: points, referenceOhms: parsed.reference)
+    }
+
+    /// A complex value from a Touchstone pair in the file's format.
+    static func complex(_ first: Double, _ second: Double, format: String) -> Complex {
+        switch format {
+        case "RI": return Complex(re: first, im: second)
+        case "DB": return Complex(magnitude: Foundation.pow(10, first / 20), degrees: second)
+        default: return Complex(magnitude: first, degrees: second)
+        }
     }
 
     /// A complex value as dB magnitude, from a Touchstone pair.
     static func decibels(_ first: Double, _ second: Double, format: String) -> Double {
-        switch format {
-        case "DB": return first
-        case "RI":
-            let magnitude = (first * first + second * second).squareRoot()
-            return 20 * Foundation.log10(max(magnitude, 1e-15))
-        default: return 20 * Foundation.log10(max(abs(first), 1e-15))
-        }
+        format == "DB" ? first : complex(first, second, format: format).decibels
     }
 
     /// Parses a CSV table: frequency, gain in dB, and optionally noise

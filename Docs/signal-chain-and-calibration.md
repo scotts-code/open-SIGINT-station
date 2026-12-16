@@ -183,6 +183,100 @@ marked as referred to the antenna terminals and is used as is.
 `AccuracyModel.antennaLevel` combines the reading noise, the calibration and
 the chain correction into the uncertainty of a level at the antenna.
 
+### Guided calibration with a signal source
+
+The Levels tab's **Guided calibration with a signal source** builds a
+signal-generator calibration for every RSPduo LNA state at once:
+
+1. Connect a CW source of known level (a tinySA Ultra+ in signal generator
+   mode, or a bench generator) straight to the receiver input, through a
+   jumper whose loss you know. Pick that jumper from the component library;
+   a NanoVNA `.s2p` sweep of it makes its loss a measured figure.
+2. Start the receiver at a fixed gain (for the RSPduo, the IF gain
+   reduction), give the receiver a name you choose ("Shack RSPduo"), and
+   list the frequencies. The default list puts at least two points in each
+   of the RSPduo's LNA bands (below 60, 60 to 420, 420 to 1000 and 1000 to
+   2000 MHz).
+3. For each frequency the app asks you to set the source; you click
+   **Measure** and it tunes so the tone sits 5 % of the sample rate above
+   the centre (clear of the DC spike), then steps through every LNA state
+   that exists there (SDRplay API Specification v3.15: 7 states below
+   60 MHz on the 50-ohm ports, 5 on Hi-Z, 10 from 60 to 1000 MHz, 9 above),
+   reading the tone each time.
+4. At the end it saves one calibration per LNA state, each a table of dBm
+   for 0 dBFS against frequency, and puts the receiver settings back.
+
+The tone's power comes from the spectrum by summing the bins around the
+peak and dividing by the window's equivalent noise bandwidth in bins, with
+the noise in those bins taken out (`ToneMeasurement`), so it does not
+matter where the tone falls between bins. A reading is left out if it is
+within 6 dB of full scale (possible compression), less than 20 dB over the
+noise, the receiver reports an overload, or the strongest signal is not at
+the source frequency.
+
+The source's level accuracy is the main uncertainty. A rated ±bound is read
+as a uniform distribution, bound / √3 (GUM, JCGM 100:2008, 4.3.7): the
+tinySA Ultra+'s ±2 dB below 5.3 GHz becomes 1.15 dB (1σ); above 5.3 GHz no
+figure is published, so ±3 dB is assumed. Guided calibrations are made at
+the receiver input and saved without a chain, so they hold whatever chain
+is in front; the chain correction takes levels to the antenna.
+
+Receivers are named by you, never by serial number (the app never stores
+serial numbers; see `ProfileMetadata`).
+
+### Band-edge roll-off
+
+Near the edges of the sampled band the receiver's IF and decimation filters
+roll off, so a signal there reads low. **Measure Band-Edge Roll-Off** keeps
+the source at one frequency and retunes 24 times so the tone visits offsets
+from −49 % to +49 % of the sample rate, denser near the edges. The result
+(`PassbandResponse`), relative to the readings within ±10 % of the centre,
+is saved per receiver, input, sample rate and IF filter, and calibrated
+readouts (spectrum, markers, surveys, scans) add it back. Corrections are
+capped at 10 dB: further down the filter skirt a reading is mostly noise
+and aliases.
+
+### Antenna match and mismatch loss
+
+The **Antenna** tab takes a one-port Touchstone `.s1p` sweep of the antenna
+(S11 from a NanoVNA's CH0 port, at the feed point or at the radio end of its
+feedline) and shows return loss, SWR, the impedance as resistance and
+reactance (Z = 50 (1 + Γ) / (1 − Γ)), the best-matched frequency, and the
+**mismatch loss**: the share of the antenna's available power that is
+reflected instead of passed on,
+
+    M = (1 − |Γs|²)(1 − |Γl|²) / |1 − Γs Γl|²     (Pozar, Microwave Engineering, 4th ed.)
+
+with Γs the antenna's reflection and Γl the chain's input reflection. The
+chain's input match is optional (S11 at the antenna end of the feedline with
+the receiver connected and running); without it the chain is taken as
+50 ohms and M = 1 − |Γs|². Levels at the antenna add this loss, so they are
+the power the antenna had available, and the uncertainty gains an "antenna
+mismatch loss" term (0.3 dB planning figure, more without the chain's
+match). A small untuned loop can lose 10 dB or more this way.
+
+NanoVNA-Saver writes `.s1p` with an option line `# HZ S RI R 50`; other
+tools use `MHz`, `MA` or `DB`; all are read, case-insensitive, with `!`
+comments. Two-port `.s2p` sweeps of cables, filters and splitters go on the
+component in the library, as before; now their S21 phase is kept too, and
+`MeasuredResponse.groupDelaySeconds` / `meanGroupDelaySeconds` give the
+group delay (a cable's electrical length over c, which with its physical
+length gives the velocity factor). The phase is not applied to the
+spectrum: that matters only for coherent dual-tuner or wideband pulse work.
+
+### Antenna factor and field strength
+
+The Antenna tab also imports an antenna factor table (CSV of frequency and
+AF in dB/m, a header such as `MHz,AF` sets the unit). With one, readouts at
+the antenna also show field strength:
+
+    V (dBµV) = P (dBm) + 10 log₁₀(50) + 90 = P + 107.0
+    E (dBµV/m) = V + AF
+
+The antenna factor comes from the antenna's maker or a test range with a
+reference antenna; a NanoVNA cannot measure it. For a matched antenna it
+relates to gain by AF = 20 log₁₀(f / 1 MHz) − G (dBi) − 29.79.
+
 ### ITU-R P.372 sanity check
 
 On a real antenna, a calibrated noise floor should land among the median
@@ -217,7 +311,7 @@ you choose to keep them.
 ## The Calibration menu
 
 The **Calibration** menu in the menu bar opens one Calibration window with
-four tabs:
+five tabs:
 
 - **Signal Chain:** pick or create the chain on the displayed channel's
   input, add components from the library, reorder or bypass them, see the
@@ -226,11 +320,15 @@ four tabs:
 - **Components:** your component library. Add one from a template or blank,
   edit its datasheet figures (passbands, stopbands with rejection, gain,
   noise figure, cable length), and import a Touchstone `.s2p` or CSV sweep.
+- **Antenna:** the antenna's `.s1p` match (return loss, SWR, impedance,
+  mismatch loss, with a graph across the sweep), the chain's input match,
+  and an antenna factor table for field strength.
 - **Frequency Reference:** the receiver's clock (internal, external with
   GPS lock state, or shared), the uncertainty it gives at the tuned
   frequency, and the ppm correction against WWV, WWVH or CHU. An
   ⌥-click marker on the carrier can fill in the measured frequency.
-- **Levels:** the conditions in force, saved calibrations, entry tables for
+- **Levels:** the conditions in force, saved calibrations, the guided
+  calibration with a signal source, the band-edge roll-off, entry tables for
   each tier, and the P.372 check.
 
 **Show Filter Stopbands** in the same menu outlines, over the spectrum,

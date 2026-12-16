@@ -21,6 +21,7 @@ public struct CalibrationMenuItems: View {
     public var body: some View {
         Button("Signal Chain…") { open("chain") }
         Button("Component Library…") { open("components") }
+        Button("Antenna Match and Antenna Factor…") { open("antenna") }
         Divider()
         Button("Frequency Reference…") { open("reference") }
         Button("Correct Frequency Against a Known Signal…") { open("reference") }
@@ -74,6 +75,9 @@ struct CalibrationWindow: View {
                 ComponentLibraryView(controller: controller)
                     .tabItem { Label("Components", systemImage: "square.stack.3d.up") }
                     .tag("components")
+                AntennaCalibrationView(controller: controller)
+                    .tabItem { Label("Antenna", systemImage: "antenna.radiowaves.left.and.right") }
+                    .tag("antenna")
                 ReferenceView(controller: controller)
                     .tabItem { Label("Frequency Reference", systemImage: "clock") }
                     .tag("reference")
@@ -1126,7 +1130,9 @@ struct LevelCalibrationView: View {
                 }
             }
             SavedCalibrationsSection(controller: controller)
-            Section("New calibration") {
+            GuidedLevelCalibrationSection(controller: controller)
+            PassbandSection(controller: controller)
+            Section("Enter a calibration by hand") {
                 Picker("Method", selection: $tier) {
                     ForEach(LevelCalibrationTier.allCases, id: \.self) { tier in
                         Text(tier.label).tag(tier)
@@ -1188,7 +1194,16 @@ struct SavedCalibrationsSection: View {
     private func summary(_ calibration: LevelCalibration) -> String {
         let gain = calibration.conditions.gainDB.map { String(format: "gain %.0f dB", $0) } ?? "gain ?"
         let input = calibration.conditions.inputName ?? "input ?"
-        return "\(input), \(gain), \(calibration.fullScaleDBm.count) points, ±\(String(format: "%.1f", calibration.uncertaintyDB)) dB"
+        var parts: [String] = []
+        if let unit = calibration.unitName { parts.append(unit) }
+        parts.append(input)
+        parts.append(gain)
+        if let lna = calibration.conditions.driverOptions?[StationController.lnaStateOption] {
+            parts.append(String(format: "LNA state %.0f", lna))
+        }
+        parts.append("\(calibration.fullScaleDBm.count) points")
+        parts.append("±" + String(format: "%.1f", calibration.uncertaintyDB) + " dB")
+        return parts.joined(separator: ", ")
     }
 }
 

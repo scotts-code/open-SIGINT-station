@@ -201,8 +201,20 @@ public final class StationController {
     /// receiver input (as the receiver saw them). Needs an amplitude
     /// calibration to give dBm; without one levels stay in dBFS.
     public var levelPlane: ReferencePlane = .antennaTerminals
-    /// The Calibration window's open tab: "chain", "components", "reference" or "levels".
+    /// The Calibration window's open tab: "chain", "components", "antenna", "reference" or "levels".
     public var calibrationTab = "chain"
+    /// Measured band-edge roll-offs, and the one for the displayed channel's
+    /// sample rate and IF filter.
+    public internal(set) var passbandResponses: [PassbandResponse] = []
+    public internal(set) var activePassband: PassbandResponse?
+    /// The name the user gives the open receiver unit for calibrations
+    /// ("Shack RSPduo"). Never a serial number.
+    public var calibrationUnitName = "My RSPduo"
+    /// A guided level or passband calibration in progress, or just finished.
+    public internal(set) var guidedRun: GuidedRunStatus?
+    @ObservationIgnored var guidedTask: Task<Void, Never>?
+    @ObservationIgnored var guidedPlan: GuidedLevelPlan?
+    @ObservationIgnored var guidedRestore: ReceiverSettings?
 
     // MARK: Recording (F-14)
 
