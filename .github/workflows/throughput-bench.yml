@@ -1,0 +1,30 @@
+# Throwaway: runs the I/Q throughput benchmark on a macOS (Apple Silicon)
+# runner, for the "streams per laptop" estimate. Not for merging.
+name: Throughput bench
+
+on:
+  push:
+    branches: [claude/project-thread-4qh2da]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine
+        run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu hw.memsize || true
+          xcodebuild -version
+      - name: Build (release, testable)
+        working-directory: Packages/OpenSIGINTKit
+        run: swift build -c release --build-tests -Xswiftc -enable-testing
+      - name: Run benchmarks
+        working-directory: Packages/OpenSIGINTKit
+        run: |
+          for t in testSpectrum testCaptureBufferAndRecorder testAudio testMainActorLine testDecoders testParallelStreams; do
+            swift test -c release -Xswiftc -enable-testing --skip-build --filter "ZZThroughputBench/$t" 2>&1 | grep -E "BENCH|error|fail" || true
+          done
