@@ -407,6 +407,7 @@ private struct WaterfallOverlay: View {
                     drawBand(context, size: canvasSize)
                     drawVFO(context, size: canvasSize)
                     drawMarkers(context, size: canvasSize)
+                    drawMeasurementBars(context, size: canvasSize, split: split)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
                     drawBoxInProgress(context, split: split)
@@ -511,11 +512,15 @@ private struct WaterfallOverlay: View {
             let hertzPerPoint = controller.viewport.visibleWidth / Double(max(size.width, 1))
             controller.clickVFO(at: here, tolerance: 8 * hertzPerPoint)
         case .measure:
+            // Onto the strongest signal within 8 points when Snap Markers
+            // to Peaks is on.
+            let hertzPerPoint = controller.viewport.visibleWidth / Double(max(size.width, 1))
+            let snapped = controller.markerFrequency(near: here, tolerance: 8 * hertzPerPoint)
             if inWaterfall {
                 let fraction = Double((point.y - split) / max(size.height - split, 1))
-                controller.placeWaterfallMarker(frequency: here, fraction: fraction)
+                controller.placeWaterfallMarker(frequency: snapped, fraction: fraction)
             } else {
-                controller.placeSpectrumMarker(frequency: here)
+                controller.placeSpectrumMarker(frequency: snapped)
             }
         case .analyze, .view:
             break
@@ -651,6 +656,7 @@ private struct WaterfallOverlay: View {
                 controller.placeSpectrumMarker(frequency: here)
             }
         }
+        Menu("Peak Search") { PeakSearchMenuItems(controller: controller) }
         if !controller.markers.isEmpty {
             MarkerMenuItems(controller: controller)
         }
@@ -822,6 +828,74 @@ private struct WaterfallOverlay: View {
                            style: StrokeStyle(lineWidth: width, dash: marker.pinned ? [] : [4, 3]))
             context.draw(Text(marker.name).font(.caption.bold()).foregroundColor(color),
                          at: CGPoint(x: x + 4, y: 18), anchor: .topLeading)
+        }
+    }
+
+    /// Measurement bars: a line with end ticks across the spectrum between
+    /// two markers, just over the stronger signal, labelled with the
+    /// measurement; at each marker a diamond on the signal's peak and a
+    /// dashed line at its average level across its band. Kept bars are
+    /// solid, the live pair's bar is dashed.
+    private func drawMeasurementBars(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        let shown = controller.visibleMeasurements
+        guard !shown.isEmpty, split > 40 else { return }
+        let view = controller.viewport
+        let scale = controller.waterfall.scale
+        func x(_ f: Double) -> CGFloat { CGFloat(view.fraction(of: f)) * size.width }
+        func y(_ db: Double) -> CGFloat { split - CGFloat(scale.level(Float(db))) * split }
+        for (index, item) in shown.enumerated() {
+            let m = item.measurement
+            let color = Color.pink
+            let kept = item.bar != nil
+            // Signal marks: diamond at the peak, dashed average across the band.
+            for signal in [m.fromSignal, m.toSignal].compactMap({ $0 }) {
+                let px = x(signal.peakHz), py = y(signal.peakDB)
+                var diamond = Path()
+                diamond.move(to: CGPoint(x: px, y: py - 5))
+                diamond.addLine(to: CGPoint(x: px + 4, y: py))
+                diamond.addLine(to: CGPoint(x: px, y: py + 5))
+                diamond.addLine(to: CGPoint(x: px - 4, y: py))
+                diamond.closeSubpath()
+                context.fill(diamond, with: .color(color))
+                let ay = y(signal.averageDB)
+                var average = Path()
+                average.move(to: CGPoint(x: min(x(signal.lowerHz), px - 6), y: ay))
+                average.addLine(to: CGPoint(x: max(x(signal.upperHz), px + 6), y: ay))
+                context.stroke(average, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            }
+            // The bar, over the stronger of the two signals, stacked when
+            // there are several, never over the marker names at the top.
+            let x0 = x(m.from.frequency), x1 = x(m.to.frequency)
+            let peaks = [m.fromSignal?.peakDB, m.toSignal?.peakDB].compactMap { $0 }
+            let top = peaks.map(y).min() ?? split / 2
+            let stack: CGFloat = CGFloat(index) * 30
+            let lowest: CGFloat = 44 + stack
+            let wanted: CGFloat = top - 22 - stack
+            let barY: CGFloat = min(max(wanted, lowest), split - 8)
+            var bar = Path()
+            bar.move(to: CGPoint(x: x0, y: barY))
+            bar.addLine(to: CGPoint(x: x1, y: barY))
+            for end in [x0, x1] {
+                bar.move(to: CGPoint(x: end, y: barY - 5))
+                bar.addLine(to: CGPoint(x: end, y: barY + 5))
+            }
+            context.stroke(bar, with: .color(color), style: StrokeStyle(lineWidth: kept ? 1.5 : 1, dash: kept ? [] : [5, 3]))
+            let center: CGFloat = (x0 + x1) / 2
+            let mid: CGFloat = min(max(center, 160), max(size.width - 160, 160))
+            context.draw(Text(m.headline).font(.caption.monospacedDigit().bold()).foregroundColor(color),
+                         at: CGPoint(x: mid, y: barY - 3), anchor: .bottom)
+            // Each end's levels under the bar, outside it.
+            let (left, right) = x0 <= x1 ? (m.from, m.to) : (m.to, m.from)
+            let levels: (MeasureMarker) -> String = { marker in
+                let isFrom = marker.id == m.from.id
+                guard let peak = isFrom ? m.fromPeak : m.toPeak, let average = isFrom ? m.fromAverage : m.toAverage
+                else { return marker.name + " –" }
+                return marker.name + String(format: " pk %.1f avg %.1f", peak, average)
+            }
+            context.draw(Text(levels(left)).font(.caption2.monospacedDigit()).foregroundColor(color),
+                         at: CGPoint(x: min(x0, x1) - 3, y: barY + 3), anchor: .topTrailing)
+            context.draw(Text(levels(right)).font(.caption2.monospacedDigit()).foregroundColor(color),
+                         at: CGPoint(x: max(x0, x1) + 3, y: barY + 3), anchor: .topLeading)
         }
     }
 

@@ -1,0 +1,145 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import SIGINTDisplay
+import SIGINTSources
+@testable import SIGINTUI
+import XCTest
+
+@MainActor
+final class MarkerMeasurementTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func makeController() -> StationController {
+        StationController(drivers: [SimulatedReceiverDriver()],
+                          profileDirectory: directory.appendingPathComponent("Profiles"),
+                          recordingsDirectory: directory.appendingPathComponent("Recordings"),
+                          historyRows: 64,
+                          sessionURL: directory.appendingPathComponent("session.json"))
+    }
+
+    /// 1000 bins of 1 kHz around 7 MHz (6.5 to 7.5 MHz), noise at -100 dBFS,
+    /// signals at bins 300 (-60, 3 bins wide) and 700 (-50, 1 bin).
+    private func feed(_ controller: StationController) {
+        var bins = [Float](repeating: -100, count: 1_000)
+        bins[299] = -66
+        bins[300] = -60
+        bins[301] = -66
+        bins[700] = -50
+        controller.receive(WaterfallRow(powerDB: bins, centerFrequency: 7e6, sampleRate: 1e6, sampleIndex: 1_000_000))
+    }
+
+    func testPeakSearchMovesTheActiveMarker() async throws {
+        let controller = makeController()
+        feed(controller)
+        XCTAssertTrue(controller.markerToHighestPeak())
+        XCTAssertEqual(controller.markers.count, 1)
+        XCTAssertEqual(controller.markers[0].frequency, 6.5e6 + 700_500, accuracy: 10)
+        XCTAssertTrue(controller.markerToNextPeak(.left))
+        XCTAssertEqual(controller.markers[0].frequency, 6.5e6 + 300_500, accuracy: 10)
+        XCTAssertFalse(controller.markerToNextPeak(.left))
+        XCTAssertTrue(controller.addMarkerAtNextPeak())
+        XCTAssertEqual(controller.markers.map(\.name), ["A", "B"])
+        XCTAssertEqual(controller.markers[1].frequency, 6.5e6 + 700_500, accuracy: 10)
+    }
+
+    func testClickSnapsToANearbyPeakOnlyWhenOn() async throws {
+        let controller = makeController()
+        feed(controller)
+        XCTAssertEqual(controller.markerFrequency(near: 7.2e6 - 2_000, tolerance: 5_000), 7.2005e6, accuracy: 10)
+        // Nothing near: where clicked.
+        XCTAssertEqual(controller.markerFrequency(near: 7.0e6, tolerance: 5_000), 7.0e6)
+        controller.setSnapMarkersToPeaks(false)
+        XCTAssertEqual(controller.markerFrequency(near: 7.2e6 - 2_000, tolerance: 5_000), 7.198e6)
+    }
+
+    func testMeasurementBetweenTwoPeaks() async throws {
+        let controller = makeController()
+        feed(controller)
+        XCTAssertTrue(controller.measureTwoStrongestPeaks())
+        XCTAssertEqual(controller.measurementBars.count, 1)
+        let m = try XCTUnwrap(controller.pairMeasurement)
+        XCTAssertEqual(m.deltaHz, 400_000, accuracy: 10)
+        XCTAssertEqual(m.unit, "dBFS")
+        XCTAssertEqual(m.fromPeak ?? 0, -60, accuracy: 0.01)
+        XCTAssertEqual(m.toPeak ?? 0, -50, accuracy: 0.01)
+        XCTAssertEqual(m.deltaPeakDB ?? 0, 10, accuracy: 0.01)
+        // The 3-bin signal's average is under its peak; the 1-bin one's is the peak.
+        XCTAssertLessThan(m.fromAverage ?? 0, -60)
+        XCTAssertEqual(m.toAverage ?? 0, -50, accuracy: 0.01)
+        XCTAssertTrue(m.headline.hasPrefix("B−A  Δf +400.000 kHz · Δpk +10.0 dB"), m.headline)
+        XCTAssertTrue(m.detail(for: m.from).hasPrefix("A  pk -60.0 · avg"), m.detail(for: m.from))
+        XCTAssertNotNil(m.betweenDetail)
+        // The kept bar is drawn once, not again as the live pair's bar.
+        XCTAssertEqual(controller.visibleMeasurements.count, 1)
+        XCTAssertNotNil(controller.visibleMeasurements.first?.bar)
+    }
+
+    func testKeptBarsFollowTheirMarkers() async throws {
+        let controller = makeController()
+        feed(controller)
+        let a = controller.placeSpectrumMarker(frequency: 6.8005e6)
+        let b = controller.placeSpectrumMarker(frequency: 7.2005e6)
+        XCTAssertEqual(controller.visibleMeasurements.count, 1)
+        XCTAssertNil(controller.visibleMeasurements.first?.bar)
+        controller.setShowsMarkerBar(false)
+        XCTAssertTrue(controller.visibleMeasurements.isEmpty)
+        let bar = try XCTUnwrap(controller.keepMeasurementBar())
+        XCTAssertNil(controller.keepMeasurementBar(), "the same pair is kept once")
+        XCTAssertEqual(controller.visibleMeasurements.count, 1)
+
+        // A third marker: the readout moves to B–C, the A–B bar stays.
+        controller.setShowsMarkerBar(true)
+        let c = controller.placeSpectrumMarker(frequency: 7.3e6)
+        XCTAssertEqual(controller.visibleMeasurements.count, 2)
+        controller.moveMarker(id: b.id, to: 7.25e6)
+        XCTAssertEqual(controller.measurement(from: bar.fromID, to: bar.toID)?.deltaHz ?? 0, 7.25e6 - 6.8005e6, accuracy: 1)
+
+        // Removing a marker drops its bars; clearing keeps bars between pinned markers.
+        controller.removeMarker(id: c.id)
+        XCTAssertEqual(controller.measurementBars.count, 1)
+        controller.setMarkerPinned(id: a.id, true)
+        controller.setMarkerPinned(id: b.id, true)
+        controller.clearMarkers()
+        XCTAssertEqual(controller.measurementBars.count, 1)
+        controller.setMarkerPinned(id: b.id, false)
+        controller.clearMarkers()
+        XCTAssertTrue(controller.measurementBars.isEmpty)
+    }
+
+    func testKeptBarsComeBackWithTheAnalysis() async throws {
+        let first = makeController()
+        let a = first.placeMarker(MeasureMarker(frequency: 7.0e6))
+        let b = first.placeMarker(MeasureMarker(frequency: 7.1e6))
+        first.placeMarker(MeasureMarker(frequency: 7.2e6))
+        first.keepMeasurementBar(from: a.id, to: b.id)
+        let url = try first.saveAnalysis(name: "Bars", elements: [.markers])
+
+        let second = makeController()
+        XCTAssertTrue(second.measurementBars.isEmpty)
+        _ = try second.openAnalysis(url: url)
+        XCTAssertEqual(second.measurementBars.count, 1)
+        let bar = try XCTUnwrap(second.measurementBars.first)
+        XCTAssertEqual(second.marker(id: bar.fromID)?.name, "A")
+        XCTAssertEqual(second.marker(id: bar.toID)?.name, "B")
+    }
+
+    func testOlderSettingsTurnSnapAndBarOn() async throws {
+        let decoded = try JSONDecoder().decode(WaterfallSettings.self, from: Data(#"{"fftSize": 8192}"#.utf8))
+        XCTAssertTrue(decoded.snapMarkersToPeaks)
+        XCTAssertTrue(decoded.showMarkerBar)
+        XCTAssertEqual(decoded.fftSize, 8192)
+    }
+}
+#endif

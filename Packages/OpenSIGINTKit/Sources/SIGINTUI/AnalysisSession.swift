@@ -82,6 +82,17 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
         }
     }
 
+    /// A kept measurement bar between two markers, named.
+    public struct BarPair: Codable, Equatable, Sendable {
+        public var from: String
+        public var to: String
+
+        public init(from: String, to: String) {
+            self.from = from
+            self.to = to
+        }
+    }
+
     /// A frequency range in hertz.
     public struct Span: Codable, Equatable, Sendable {
         public var lowerHz: Double
@@ -204,6 +215,8 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
 
     public var notes: String?
     public var markers: [Marker]?
+    /// Kept measurement bars, by marker name; part of the markers element.
+    public var measurementBars: [BarPair]?
     public var analysisBand: Band?
     public var backgroundZones: [Span]?
     public var view: Span?
@@ -260,7 +273,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
     public var isNewerFormat: Bool { version > Self.currentVersion }
 
     enum CodingKeys: String, CodingKey {
-        case format, version, name, created, modified, appVersion, automatic, notes, markers, analysisBand,
+        case format, version, name, created, modified, appVersion, automatic, notes, markers, measurementBars, analysisBand,
              backgroundZones, view, tuning, listen, inspectors, scanPlan, recording, levelPlane
     }
 
@@ -280,6 +293,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
         automatic = try? c.decodeIfPresent(Bool.self, forKey: .automatic)
         notes = try? c.decodeIfPresent(String.self, forKey: .notes)
         markers = try? c.decodeIfPresent([Marker].self, forKey: .markers)
+        measurementBars = try? c.decodeIfPresent([BarPair].self, forKey: .measurementBars)
         analysisBand = try? c.decodeIfPresent(Band.self, forKey: .analysisBand)
         backgroundZones = try? c.decodeIfPresent([Span].self, forKey: .backgroundZones)
         view = try? c.decodeIfPresent(Span.self, forKey: .view)
