@@ -876,8 +876,10 @@ private struct WaterfallOverlay: View {
             let text: Text = Text(String(format: "Filtered: %.0f dB+", band.attenuationDB))
                 .font(.caption2)
                 .foregroundColor(Color.white.opacity(0.8))
+            // Below the capsules along the top of the spectrum (the mode
+            // banner and the zoom span), which would hide it at the top.
             if box.width > 70 {
-                context.draw(text, at: CGPoint(x: box.midX, y: 12), anchor: .center)
+                context.draw(text, at: CGPoint(x: box.midX, y: min(46, split / 2)), anchor: .center)
             }
         }
     }

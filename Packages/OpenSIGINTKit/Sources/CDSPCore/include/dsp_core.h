@@ -84,6 +84,16 @@ void dsp_spectrum_reset(dsp_spectrum *spectrum);
 /// of frames averaged so far.
 int dsp_spectrum_process(dsp_spectrum *spectrum, const float *iq, float *out_db);
 
+/// Adds one frame of n interleaved complex samples to the frames waiting
+/// for dsp_spectrum_take, without touching the running average.
+void dsp_spectrum_accumulate(dsp_spectrum *spectrum, const float *iq);
+
+/// Folds the frames added since the last take into the running average as
+/// their mean (each frame weighted equally; the averaging time is the same
+/// as frame by frame) and writes the average in dBFS to `out_db`, centered.
+/// Returns the number of frames taken; 0 (and `out_db` untouched) if none.
+int dsp_spectrum_take(dsp_spectrum *spectrum, float *out_db);
+
 // MARK: - Sample format conversion
 
 /// Converts interleaved signed 16-bit IQ to float, scaling 32768 to 1.0.

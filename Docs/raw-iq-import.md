@@ -53,7 +53,7 @@ again.
 
 Turn off **Save this description beside the file** to use the answer only
 until the file is closed. If the folder cannot be written, the app does the
-same and says so in the event log.
+same and says so in the system log.
 
 ## Annotations
 

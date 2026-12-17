@@ -234,7 +234,7 @@ private struct TimerStrip: View {
                     ))
                 }
                 Divider()
-                Button("Show Event Log") { openWindow(id: EventLogWindow.windowID) }
+                Button("Show System Log") { openWindow(id: EventLogWindow.windowID) }
             } label: {
                 Image(systemName: "timer")
             }

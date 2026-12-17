@@ -78,6 +78,8 @@ public final class SpectrumAnalyzer {
     public func reset() {
         dsp_spectrum_reset(handle)
         pending.removeAll(keepingCapacity: true)
+        nextFrame = 0
+        framesWaiting = 0
     }
 
     /// Adds interleaved IQ samples. Returns the latest spectrum in dBFS if at
@@ -99,6 +101,73 @@ public final class SpectrumAnalyzer {
         }
         pending.removeFirst(offset)
         return output
+    }
+
+    /// Samples from the start of one frame to the start of the next in
+    /// `accumulate`: `size` (the default) for back-to-back frames, less to
+    /// overlap them, more to step over a few samples between them.
+    public var hop: Double = 0
+
+    /// Where the next frame starts in `pending`, in samples (fractional,
+    /// so a hop that is not a whole number keeps its exact average).
+    private var nextFrame = 0.0
+
+    /// Adds interleaved IQ samples for the next `takeLine()`: each whole
+    /// frame is transformed and kept, without changing the average yet.
+    /// With `limit`, stops once that many frames wait, keeping the rest of
+    /// the samples for after the next `takeLine()` (call again with no
+    /// samples to go on).
+    public func accumulate(_ samples: [Float], limit: Int = .max) {
+        pending.append(contentsOf: samples)
+        let step = hop > 0 ? hop : Double(size)
+        let available = pending.count / 2
+        guard Int(nextFrame) + size <= available, framesWaiting < limit else { return }
+        pending.withUnsafeBufferPointer { input in
+            while Int(nextFrame) + size <= available, framesWaiting < limit {
+                dsp_spectrum_accumulate(handle, input.baseAddress! + 2 * Int(nextFrame))
+                nextFrame += step
+                framesWaiting += 1
+            }
+        }
+        let used = min(Int(nextFrame), available)
+        pending.removeFirst(2 * used)
+        nextFrame -= Double(used)
+    }
+
+    /// Frames for one display line and the hop that spreads them evenly
+    /// over its samples, so every line averages the same amount of signal
+    /// whatever the FFT size: back-to-back frames when they fit a whole
+    /// number of times, slightly overlapped or spaced otherwise.
+    public static func framing(samplesPerLine: Double, size: Int) -> (frames: Int, hop: Double) {
+        guard samplesPerLine > 0, size > 0 else { return (1, Double(max(size, 1))) }
+        let frames = max(Int((samplesPerLine / Double(size)).rounded()), 1)
+        return (frames, samplesPerLine / Double(frames))
+    }
+
+    /// Samples held for frames not yet transformed.
+    public var pendingSamples: Int { pending.count / 2 }
+
+    /// Frames added by `accumulate` since the last `takeLine()`.
+    public private(set) var framesWaiting = 0
+
+    /// One display line: the mean of every frame since the last line, folded
+    /// into the running average with the weight those frames would have had
+    /// one by one. So every sample counts equally, and a line holding 4 or
+    /// 5 frames (an FFT length that does not divide a line's samples) reads
+    /// the same. Nil if no frame has completed since the last line.
+    public func takeLine() -> [Float]? {
+        guard framesWaiting > 0 else { return nil }
+        framesWaiting = 0
+        let taken = output.withUnsafeMutableBufferPointer { dsp_spectrum_take(handle, $0.baseAddress!) }
+        return taken > 0 ? output : nil
+    }
+
+    /// Drops a partly filled frame, so the next frame does not join samples
+    /// from both sides of a gap (dropped samples, or a recording looping).
+    /// The average is kept.
+    public func discardPartialFrame() {
+        pending.removeAll(keepingCapacity: true)
+        nextFrame = 0
     }
 
     /// Frequency, in hertz relative to the center, of output bin `index`.

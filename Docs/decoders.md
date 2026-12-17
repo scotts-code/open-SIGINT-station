@@ -113,7 +113,7 @@ Not yet handled:
 Everything here is reachable from the **Decode** menu and the **Decoders**
 window (⇧⌘K). Every decode goes through `DecoderRegistry`, so the privacy
 policy is checked before any band is cut out or demodulated; a refused
-band is listed in the window and the event log, and nothing else happens
+band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic, all off

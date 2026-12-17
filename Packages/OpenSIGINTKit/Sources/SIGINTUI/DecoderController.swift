@@ -314,7 +314,7 @@ public final class DecoderController {
             return
         }
         guard let slice = station.capture.slice(channel: region.channel, range: region.samples), let fc = slice.centerFrequency else {
-            lastResult = "That part of the waterfall is no longer in the raw IQ buffer. Lengthen it in the History section."
+            lastResult = "That part of the waterfall is no longer in the raw IQ buffer. Lengthen it in the Signal History section."
             return
         }
         let registry = registry

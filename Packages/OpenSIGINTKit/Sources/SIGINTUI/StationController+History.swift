@@ -10,7 +10,7 @@ import SIGINTDisplay
 import SIGINTProfiles
 import SIGINTSources
 
-/// The History section's settings, saved with the session.
+/// The Signal History section's settings, saved with the session.
 public struct HistorySettings: Equatable, Sendable, Codable {
     /// How far back the waterfall can be scrolled.
     public var depth: HistoryDepth = .fifteenMinutes
@@ -229,6 +229,13 @@ extension StationController {
     func appendHistoryLine(_ row: WaterfallRow) {
         let wanted = DisplayHistory.capacity(seconds: historySettings.depth.seconds, linesPerSecond: waterfall.rowsPerSecond)
         if displayHistory.capacity != wanted { displayHistory.resize(capacity: wanted) }
+        // Sample indices that go back mean the source started over without
+        // stopping (a recording looping to its start, or moved back by
+        // hand): a new run, like a restart, so nothing spans the jump.
+        if let previous = displayHistory.newest, previous.session == streamSession, previous.channel == displayedChannel,
+           row.sampleIndex < previous.sampleIndex {
+            beginHistorySession()
+        }
         let time = Date().timeIntervalSinceReferenceDate
         var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
@@ -253,6 +260,10 @@ extension StationController {
                 settingsChangeNotes[number] = previous.change(to: settings)
             }
             lastRetuneLine = retune ? number : nil
+            // FFT size, window, rate or gain move every bin's level (noise
+            // per bin drops 3 dB per FFT doubling): Auto range jumps to the
+            // new levels rather than gliding there over seconds.
+            if !retune { autoRangeSnap = true }
             spectrumEvents.apply(eventDetector.closeAll(time: time, line: number - 1, sampleIndex: row.sampleIndex))
             eventDetector.reset()
             traceTick = 0
