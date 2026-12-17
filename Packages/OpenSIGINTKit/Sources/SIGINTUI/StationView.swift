@@ -68,8 +68,8 @@ public struct StationView: View {
         }
         .environment(controller)
         .onAppear {
-            controller.scanReceivers()
-            controller.reopenLastReceiver()
+            let controller = controller
+            controller.scanReceiversInBackground { controller.reopenLastReceiver() }
         }
         #if os(macOS)
         // Release the receiver on quit, so the SDRplay service does not keep
@@ -388,7 +388,7 @@ private struct SourceSection: View {
                     Divider()
                     Button("Open Recording… (⌘O)") { controller.showingImporter = true }
                     Divider()
-                    Button("Look for Receivers (⌘R)") { controller.scanReceivers() }
+                    Button("Look for Receivers (⌘R)") { controller.scanReceiversInBackground() }
                 } label: {
                     Text(controller.sourceName ?? "Choose a source").lineLimit(1)
                 }
@@ -507,9 +507,24 @@ private struct TuningSection: View {
                 controller.updateSettings(forChannel: channel) { $0.inputName = name }
             }
         )) {
-            ForEach(inputs, id: \.self) { Text($0).tag($0) }
+            ForEach(inputs, id: \.self) { name in
+                let limit = inputLimit(name)
+                Text(limit.map { "\(name) (\($0))" } ?? name)
+                    .tag(name)
+                    .disabled(limit != nil)
+            }
         }
-        .help("Which antenna connector the receiver listens on. Each input has its own frequency coverage, and its own antenna profile.")
+        .help("Which antenna connector the receiver listens on. Each input has its own frequency coverage, and its own antenna profile. Inputs that can't receive the current frequency are greyed out: tune into their range first.")
+    }
+
+    /// Why an input can't take the current frequency, such as "up to
+    /// 30 MHz", or nil when it can (the RSPduo's Hi-Z input stops at 30 MHz).
+    private func inputLimit(_ name: String) -> String? {
+        guard let range = controller.receiver?.profile.inputs.first(where: { $0.name == name })?.range,
+              let frequency = controller.settings(forChannel: channel)?.centerFrequencyHz,
+              !range.contains(frequency) else { return nil }
+        if frequency > range.upperHz { return "up to " + FrequencyFormatting.string(hertz: range.upperHz) }
+        return "from " + FrequencyFormatting.string(hertz: range.lowerHz)
     }
 
     /// In dual-tuner mode each channel is tied to its tuner's inputs.

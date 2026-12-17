@@ -119,7 +119,8 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
 int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *config, char *error, int error_length);
 
 /// Stops streaming, releases the receiver and frees the session. No callback
-/// runs after this returns.
+/// reaches the app after this returns. Safe to call from inside a callback:
+/// the release then finishes on a thread of its own.
 void oss_sdrplay_stop(oss_sdrplay_session *session);
 
 #ifdef __cplusplus

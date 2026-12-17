@@ -133,7 +133,7 @@ public struct StationCommands: Commands {
                     set: { on in if on { controller.open(device) } }
                 ))
             }
-            Button("Look for Receivers") { controller.scanReceivers() }
+            Button("Look for Receivers") { controller.scanReceiversInBackground() }
                 .keyboardShortcut("r", modifiers: .command)
             Button("Stop") { controller.stop() }
                 .keyboardShortcut(".", modifiers: .command)

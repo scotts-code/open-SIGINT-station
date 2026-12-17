@@ -669,6 +669,18 @@ public final class StationController {
         catalog = ReceiverCatalog(drivers: drivers).scan()
     }
 
+    /// Looks for receivers off the main thread, then runs `then`. Listing
+    /// asks each driver's service, and a hung SDRplay service must not keep
+    /// the window from opening.
+    public func scanReceiversInBackground(then: (@MainActor @Sendable () -> Void)? = nil) {
+        let scanner = ReceiverCatalog(drivers: drivers)
+        Task { [weak self] in
+            let entries = await Task.detached(priority: .userInitiated) { scanner.scan() }.value
+            self?.catalog = entries
+            then?()
+        }
+    }
+
     /// Opens the receiver used last time, with its last settings, if it is
     /// plugged in and nothing is open yet. Returns true when it opened.
     @discardableResult
