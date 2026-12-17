@@ -66,4 +66,65 @@ final class SpectrumAnalyzerTests: XCTestCase {
         XCTAssertEqual(SpectrumWindow.hann.enbwBins(size: 1024), 1.5, accuracy: 1e-6)
         XCTAssertEqual(SpectrumWindow.blackmanHarris.enbwBins(size: 1024), 2.0044, accuracy: 1e-3)
     }
+
+    // MARK: Display lines
+
+    func testLineIsTheMeanOfItsFrames() throws {
+        let size = 1024
+        let analyzer = try XCTUnwrap(SpectrumAnalyzer(size: size, window: .hann))
+        // One frame of a full-scale tone and one of silence: half the power.
+        analyzer.accumulate(tone(bin: 10, size: size) + [Float](repeating: 0, count: 2 * size))
+        XCTAssertEqual(analyzer.framesWaiting, 2)
+        let line = try XCTUnwrap(analyzer.takeLine())
+        XCTAssertEqual(line[size / 2 + 10], -3.01, accuracy: 0.02)
+        XCTAssertNil(analyzer.takeLine(), "no new frame")
+    }
+
+    func testLineAveragingKeepsTheFrameByFrameTimeConstant() throws {
+        let size = 1024
+        let analyzer = try XCTUnwrap(SpectrumAnalyzer(size: size, window: .hann))
+        analyzer.averaging = 0.5
+        analyzer.accumulate(tone(bin: 10, size: size))
+        _ = try XCTUnwrap(analyzer.takeLine())
+        // Two silent frames in one line weigh as two frames would one by
+        // one: 0.25 of the tone's power is left.
+        analyzer.accumulate([Float](repeating: 0, count: 4 * size))
+        let line = try XCTUnwrap(analyzer.takeLine())
+        XCTAssertEqual(line[size / 2 + 10], -6.02, accuracy: 0.02)
+    }
+
+    func testFramingSpreadsTheSameFramesOverEveryLine() {
+        // 2 MS/s at 30 lines/s: 66,667 samples a line.
+        let perLine = 2e6 / 30
+        XCTAssertEqual(SpectrumAnalyzer.framing(samplesPerLine: perLine, size: 16_384).frames, 4)
+        XCTAssertEqual(SpectrumAnalyzer.framing(samplesPerLine: perLine, size: 65_536).frames, 1)
+        XCTAssertEqual(SpectrumAnalyzer.framing(samplesPerLine: perLine, size: 2_048).frames, 33)
+        XCTAssertEqual(SpectrumAnalyzer.framing(samplesPerLine: perLine, size: 16_384).hop, perLine / 4, accuracy: 1e-9)
+        XCTAssertEqual(SpectrumAnalyzer.framing(samplesPerLine: 500, size: 1_024).frames, 1)
+    }
+
+    func testLinesHoldTheSameFramesWhateverTheBlockSize() throws {
+        // Blocks of 40,000 samples (as the RSPduo sends at 2 MS/s) into
+        // lines of 66,667 samples, 16k FFT: every line has 4 frames.
+        let analyzer = try XCTUnwrap(SpectrumAnalyzer(size: 16_384, window: .blackmanHarris))
+        let framing = SpectrumAnalyzer.framing(samplesPerLine: 2e6 / 30, size: 16_384)
+        analyzer.hop = framing.hop
+        var consumed = 0
+        var lineEnds: [Int] = []
+        for _ in 0 ..< 30 {
+            consumed += 40_000
+            analyzer.accumulate([Float](repeating: 0.001, count: 80_000), limit: framing.frames)
+            while analyzer.framesWaiting >= framing.frames {
+                XCTAssertEqual(analyzer.framesWaiting, framing.frames)
+                XCTAssertNotNil(analyzer.takeLine())
+                lineEnds.append(consumed - analyzer.pendingSamples)
+                analyzer.accumulate([], limit: framing.frames)
+            }
+        }
+        // 1.2 MS in 66,667-sample lines, evenly spaced (the last frame of
+        // the 18th ends just inside the 1.2 MS).
+        XCTAssertEqual(lineEnds.count, 18)
+        let steps = zip(lineEnds.dropFirst(), lineEnds).map { $0 - $1 }
+        for step in steps { XCTAssertEqual(Double(step), 2e6 / 30, accuracy: 2) }
+    }
 }

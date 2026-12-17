@@ -260,6 +260,10 @@ extension StationController {
                 settingsChangeNotes[number] = previous.change(to: settings)
             }
             lastRetuneLine = retune ? number : nil
+            // FFT size, window, rate or gain move every bin's level (noise
+            // per bin drops 3 dB per FFT doubling): Auto range jumps to the
+            // new levels rather than gliding there over seconds.
+            if !retune { autoRangeSnap = true }
             spectrumEvents.apply(eventDetector.closeAll(time: time, line: number - 1, sampleIndex: row.sampleIndex))
             eventDetector.reset()
             traceTick = 0

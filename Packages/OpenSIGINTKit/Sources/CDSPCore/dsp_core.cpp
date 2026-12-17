@@ -190,8 +190,10 @@ struct dsp_spectrum {
     std::vector<float> window;
     std::vector<float> frame;   // windowed input, interleaved
     std::vector<float> power;   // running average, linear, FFT order
+    std::vector<float> sum;     // frames accumulated for the next take, linear
     float alpha = 1.0f;
     int frames = 0;
+    int pending = 0;            // frames in `sum`
     float scale = 1.0f;         // 1 / (sum w)^2
     ~dsp_spectrum() { dsp_fft_destroy(fft); }
 };
@@ -209,6 +211,7 @@ extern "C" dsp_spectrum *dsp_spectrum_create(int n, dsp_window window) {
     s->scale = static_cast<float>(1.0 / (sum * sum));
     s->frame.resize(2 * static_cast<size_t>(n));
     s->power.assign(n, 0.0f);
+    s->sum.assign(n, 0.0f);
     return s.release();
 }
 
@@ -223,10 +226,13 @@ extern "C" void dsp_spectrum_set_averaging(dsp_spectrum *spectrum, float alpha) 
 
 extern "C" void dsp_spectrum_reset(dsp_spectrum *spectrum) {
     std::fill(spectrum->power.begin(), spectrum->power.end(), 0.0f);
+    std::fill(spectrum->sum.begin(), spectrum->sum.end(), 0.0f);
     spectrum->frames = 0;
+    spectrum->pending = 0;
 }
 
-extern "C" int dsp_spectrum_process(dsp_spectrum *s, const float *iq, float *out_db) {
+/// Window and FFT one frame into s->frame (|X|^2 still to take).
+static void spectrum_transform(dsp_spectrum *s, const float *iq) {
     const int n = s->n;
     float *frame = s->frame.data();
     for (int i = 0; i < n; ++i) {
@@ -234,6 +240,51 @@ extern "C" int dsp_spectrum_process(dsp_spectrum *s, const float *iq, float *out
         frame[2 * i + 1] = iq[2 * i + 1] * s->window[i];
     }
     dsp_fft_forward(s->fft, frame, frame);
+}
+
+/// The running average in dBFS, centered.
+static void spectrum_output(const dsp_spectrum *s, float *out_db) {
+    const int n = s->n;
+    const int half = n / 2;
+    for (int k = 0; k < n; ++k) {
+        const int src = (k + half) % n;
+        out_db[k] = 10.0f * std::log10(std::max(s->power[src], kPowerFloor));
+    }
+}
+
+extern "C" void dsp_spectrum_accumulate(dsp_spectrum *s, const float *iq) {
+    spectrum_transform(s, iq);
+    const float *frame = s->frame.data();
+    for (int k = 0; k < s->n; ++k) {
+        const float re = frame[2 * k], im = frame[2 * k + 1];
+        s->sum[k] += (re * re + im * im) * s->scale;
+    }
+    s->pending += 1;
+}
+
+extern "C" int dsp_spectrum_take(dsp_spectrum *s, float *out_db) {
+    const int count = s->pending;
+    if (count == 0) return 0;
+    // The frames' mean enters the average with the weight `count` frames
+    // would have had one by one, so the averaging time is the same however
+    // many frames a line holds. The first take seeds the average.
+    const float a = (s->frames == 0) ? 1.0f
+        : 1.0f - static_cast<float>(std::pow(1.0 - static_cast<double>(s->alpha), count));
+    const float inverse = 1.0f / static_cast<float>(count);
+    for (int k = 0; k < s->n; ++k) {
+        s->power[k] = a * (s->sum[k] * inverse) + (1.0f - a) * s->power[k];
+        s->sum[k] = 0.0f;
+    }
+    s->frames += count;
+    s->pending = 0;
+    spectrum_output(s, out_db);
+    return count;
+}
+
+extern "C" int dsp_spectrum_process(dsp_spectrum *s, const float *iq, float *out_db) {
+    const int n = s->n;
+    spectrum_transform(s, iq);
+    const float *frame = s->frame.data();
 
     // The first frame seeds the average so the display does not ramp up from zero.
     const float a = (s->frames == 0) ? 1.0f : s->alpha;
@@ -243,13 +294,7 @@ extern "C" int dsp_spectrum_process(dsp_spectrum *s, const float *iq, float *out
         s->power[k] = a * p + (1.0f - a) * s->power[k];
     }
     s->frames += 1;
-
-    // Reorder from FFT order (DC first) to centered order (DC at n/2).
-    const int half = n / 2;
-    for (int k = 0; k < n; ++k) {
-        const int src = (k + half) % n;
-        out_db[k] = 10.0f * std::log10(std::max(s->power[src], kPowerFloor));
-    }
+    spectrum_output(s, out_db);
     return s->frames;
 }
 
