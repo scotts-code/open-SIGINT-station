@@ -80,6 +80,7 @@ void oss_sdrplay_stop(oss_sdrplay_session *session) { (void)session; }
 
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 
 #include <sdrplay_api.h>
@@ -250,7 +251,17 @@ struct oss_sdrplay_session {
     int64_t block_start[2];
     unsigned int expected_first[2];
     int have_expected[2];
+
+    /// Set once stopping starts; callbacks then return without calling the
+    /// app, which may already have let go of `context`.
+    atomic_int stopping;
 };
+
+/// Nonzero while this thread is inside one of the API's callbacks. The API's
+/// own threads run them, and calling Uninit or ReleaseDevice from there tears
+/// down the thread that is running the call: after a receiver is unplugged
+/// that crashed in pthread_mutex_lock on freed memory.
+static _Thread_local int in_api_callback;
 
 /// 16-bit samples to floats with full scale 1.0.
 static const float sample_scale = 1.0f / 32768.0f;
@@ -293,17 +304,24 @@ static void stream(struct oss_sdrplay_session *session, int channel, const short
 
 static void stream_a(short *xi, short *xq, sdrplay_api_StreamCbParamsT *params, unsigned int count,
                      unsigned int reset, void *context) {
-    stream((struct oss_sdrplay_session *)context, 0, xi, xq, params, count, reset);
+    struct oss_sdrplay_session *session = (struct oss_sdrplay_session *)context;
+    if (atomic_load(&session->stopping)) return;
+    in_api_callback = 1;
+    stream(session, 0, xi, xq, params, count, reset);
+    in_api_callback = 0;
 }
 
 static void stream_b(short *xi, short *xq, sdrplay_api_StreamCbParamsT *params, unsigned int count,
                      unsigned int reset, void *context) {
-    stream((struct oss_sdrplay_session *)context, 1, xi, xq, params, count, reset);
+    struct oss_sdrplay_session *session = (struct oss_sdrplay_session *)context;
+    if (atomic_load(&session->stopping)) return;
+    in_api_callback = 1;
+    stream(session, 1, xi, xq, params, count, reset);
+    in_api_callback = 0;
 }
 
-static void event(sdrplay_api_EventT event_id, sdrplay_api_TunerSelectT tuner, sdrplay_api_EventParamsT *params,
-                  void *context) {
-    struct oss_sdrplay_session *session = (struct oss_sdrplay_session *)context;
+static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT event_id,
+                         sdrplay_api_TunerSelectT tuner, sdrplay_api_EventParamsT *params) {
     int channel = (tuner == sdrplay_api_Tuner_B && session->config.mode == OSS_SDRPLAY_DUAL_TUNER) ? 1 : 0;
     switch (event_id) {
     case sdrplay_api_PowerOverloadChange: {
@@ -325,6 +343,15 @@ static void event(sdrplay_api_EventT event_id, sdrplay_api_TunerSelectT tuner, s
     default:
         break;
     }
+}
+
+static void event(sdrplay_api_EventT event_id, sdrplay_api_TunerSelectT tuner, sdrplay_api_EventParamsT *params,
+                  void *context) {
+    struct oss_sdrplay_session *session = (struct oss_sdrplay_session *)context;
+    if (atomic_load(&session->stopping)) return;
+    in_api_callback = 1;
+    handle_event(session, event_id, tuner, params);
+    in_api_callback = 0;
 }
 
 static sdrplay_api_RxChannelParamsT *channel_params(struct oss_sdrplay_session *session, int channel) {
@@ -528,10 +555,10 @@ int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *c
     return 0;
 }
 
-void oss_sdrplay_stop(oss_sdrplay_session *session) {
-    if (!session) return;
-    // Uninit returns once the API's streaming thread has stopped, so no
-    // callback can touch the session after this.
+static void teardown(struct oss_sdrplay_session *session) {
+    // Uninit returns once the API's streaming thread has stopped. After an
+    // unplug the API has already ended its own threads, and the
+    // specification still asks for Uninit and ReleaseDevice.
     api.Uninit(session->device.dev);
     api.LockDeviceApi();
     api.ReleaseDevice(&session->device);
@@ -539,6 +566,34 @@ void oss_sdrplay_stop(oss_sdrplay_session *session) {
     free(session->buffer[0]);
     free(session->buffer[1]);
     free(session);
+}
+
+static void *teardown_thread(void *argument) {
+    teardown((struct oss_sdrplay_session *)argument);
+    return NULL;
+}
+
+void oss_sdrplay_stop(oss_sdrplay_session *session) {
+    if (!session) return;
+    // From here on no callback reaches the app.
+    atomic_store(&session->stopping, 1);
+    if (in_api_callback) {
+        // Called from inside one of the API's callbacks (for example the app
+        // stopping when told the receiver was unplugged). Tearing down here
+        // would end the thread we are running on, so finish on a thread of
+        // our own once this callback has returned.
+        pthread_t thread;
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+        int failed = pthread_create(&thread, &attributes, teardown_thread, session);
+        pthread_attr_destroy(&attributes);
+        // If no thread can be made, leaving the session allocated is safer
+        // than tearing it down under the API.
+        (void)failed;
+        return;
+    }
+    teardown(session);
 }
 
 #endif  // OSS_HAVE_SDRPLAY_API

@@ -329,12 +329,21 @@ private func sdrplayEvent(context: UnsafeMutableRawPointer?, event: oss_sdrplay_
     case OSS_SDRPLAY_EVENT_OVERLOAD:
         sink.overload(channel: Int(channel), detected: value != 0)
     case OSS_SDRPLAY_EVENT_DEVICE_REMOVED:
-        sink.fail("The SDRplay receiver was unplugged.")
+        failOffAPIThread(sink, "The SDRplay receiver was unplugged.")
     case OSS_SDRPLAY_EVENT_DEVICE_FAILURE:
-        sink.fail("The SDRplay receiver stopped responding. Unplug it, plug it back in and start again.")
+        failOffAPIThread(sink, "The SDRplay receiver stopped responding. Unplug it, plug it back in and start again.")
     default:
         break
     }
+}
+
+/// Ending the stream runs its termination handler, which stops the session
+/// and takes the receiver's lock. Neither may happen on the API's thread: the
+/// stop would tear down the thread it runs on (the crash on unplugging), and
+/// a retune holding the lock waits for that thread. So the failure is
+/// reported from another thread, and the closure keeps the sink alive.
+private func failOffAPIThread(_ sink: StreamSink, _ message: String) {
+    DispatchQueue.global(qos: .userInitiated).async { sink.fail(message) }
 }
 
 /// Calls `body` with a C array of C strings that live for the call.
