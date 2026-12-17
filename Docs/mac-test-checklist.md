@@ -382,9 +382,9 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 
 ### B3. Notch switches and filter stopbands (PRs 21, 41)
 
-- [ ] Tuner 1 50 ohm, about 98 MHz, with any antenna or a short wire. Under
-  the gain controls in Sidebar > Receiver there should be two switches:
-  "MW and FM broadcast notch" and "DAB notch".
+- [ ] Tuner 1 50 ohm, about 98 MHz, with any antenna or a short wire. In
+  the box under the Antenna input buttons in Sidebar > Receiver there should
+  be two switches: "MW and FM broadcast notch" and "DAB notch".
 - [ ] Turn on Calibration > Show Filter Stopbands, then the MW and FM
   broadcast notch. FM stations should drop 30 to 50 dB, a dashed outline
   should cover about 77 to 115 MHz, and the system log should say "MW and FM
@@ -392,8 +392,24 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] The same switches should be in Calibration > Signal Chain… under
   Receiver filters, and follow the sidebar.
 - [ ] Tune below 30 MHz first (the Hi-Z input covers up to 30 MHz only),
-  for example to 10 MHz, then switch to the Hi-Z input: only "MW notch
+  for example to 10 MHz, then click the Hi-Z button: only "MW notch
   (Hi-Z)" should be offered.
+
+### B3b. Antenna input buttons
+
+- [ ] Sidebar > Receiver should show "Antenna input" with three buttons in a
+  row: Tuner 1 50 Ω, Tuner 1 Hi-Z, Tuner 2 50 Ω. The chosen one is filled
+  in the accent color. There is no Input pop-up menu any more.
+- [ ] Tune to 100 MHz: the Hi-Z button greys out and shows "to 30 MHz".
+  Tune to 10 MHz: it comes back.
+- [ ] Click each button. The box underneath should change: coverage and
+  impedance on the first line, then that input's own switches (notches for
+  tuner 1, "Bias-T (4.7 V)" only for tuner 2), then its signal chain. Do not
+  turn the bias-T on with a passive antenna connected.
+- [ ] Turn on Dual tuner. With Show at Tuner 1 there should be two buttons
+  (50 Ω, Hi-Z); with Tuner 2, one (50 Ω).
+- [ ] Hover over a button: the tooltip gives the input's full name and
+  coverage.
 - [ ] Record a few seconds of IQ with a notch on. The recording's
   `.sigmf-meta` should list the filter under `oss:signal_chain`.
 
