@@ -17,8 +17,8 @@ public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
         case .antenna: return "Antenna"
         case .display: return "Display"
         case .analysisBand: return "Analysis band"
-        case .history: return "History"
-        case .events: return "Events"
+        case .history: return "Signal History"
+        case .events: return "Detections"
         case .propagation: return "Propagation"
         case .recording: return "Recording"
         }

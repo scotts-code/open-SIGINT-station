@@ -255,15 +255,17 @@ public enum SynthAnnotations {
     }
 
     public static func comment(for e: EmitterTruth) -> String {
-        var parts = [String(format: "%@ at %.1f Hz offset, %.1f dBFS", e.kind.rawValue, e.carrierOffsetHz, e.powerDBFS)]
-        if let snr = e.snrDB { parts.append(String(format: "SNR %.1f dB (full band)", snr)) }
-        if let pw = e.pulseWidth { parts.append(String(format: "PW %.3f us", pw * 1e6)) }
-        if let pri = e.priPattern { parts.append(String(format: "mean PRI %.3f us", pri.meanPRI * 1e6)) }
-        if let scan = e.scan { parts.append(String(format: "%@ scan, period %.3f s", scan.kind.rawValue, scan.period)) }
+        func hz(_ value: Double) -> String { FrequencyFormatting.compact(hertz: value) }
+        func number(_ value: Double) -> String { FrequencyFormatting.trimmedNumber(value) }
+        var parts = ["\(e.kind.rawValue) at \(hz(e.carrierOffsetHz)) offset, \(number(e.powerDBFS)) dBFS"]
+        if let snr = e.snrDB { parts.append("SNR \(number(snr)) dB (full band)") }
+        if let pw = e.pulseWidth { parts.append("PW \(number(pw * 1e6)) us") }
+        if let pri = e.priPattern { parts.append("mean PRI \(number(pri.meanPRI * 1e6)) us") }
+        if let scan = e.scan { parts.append("\(scan.kind.rawValue) scan, period \(number(scan.period)) s") }
         if let sweep = e.sweep {
-            parts.append(String(format: "sweep %.0f Hz wide at %.1f Hz/s, %.3f sweeps/s", sweep.bandwidthHz, sweep.rateHzPerSecond, sweep.repetitionHz))
+            parts.append("sweep \(hz(sweep.bandwidthHz)) wide at \(hz(sweep.rateHzPerSecond))/s, \(number(sweep.repetitionHz)) sweeps/s")
         }
-        if let lora = e.lora { parts.append(String(format: "SF%d, %.0f Hz", lora.spreadingFactor, lora.bandwidthHz)) }
+        if let lora = e.lora { parts.append("SF\(lora.spreadingFactor), \(hz(lora.bandwidthHz))") }
         if let packet = e.packet {
             parts.append(String(format: "%@ %@, %.0f chips/s, %d copies", packet.modulation.rawValue, packet.lineCode.rawValue, packet.symbolRate, packet.repeats))
         }

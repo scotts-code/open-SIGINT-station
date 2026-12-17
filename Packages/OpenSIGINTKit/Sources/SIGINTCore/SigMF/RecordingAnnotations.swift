@@ -32,6 +32,29 @@ public struct RecordingAnnotation: Equatable, Sendable {
     }
 }
 
+extension RecordingAnnotation {
+    /// What a hover tag says: the label, the whole comment with readable
+    /// numbers (one clause a line) and the frequency edges.
+    public var hoverText: String {
+        var lines: [String] = []
+        if let label { lines.append(label) }
+        if let comment, comment != label {
+            let readable = FrequencyFormatting.readable(comment)
+            for clause in readable.components(separatedBy: "; ") {
+                for line in clause.components(separatedBy: "\n") {
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    if !trimmed.isEmpty { lines.append(trimmed) }
+                }
+            }
+        }
+        if let lowerFrequency, let upperFrequency {
+            lines.append(FrequencyFormatting.string(hertz: lowerFrequency, decimals: 3) + " – "
+                + FrequencyFormatting.string(hertz: upperFrequency, decimals: 3))
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
 /// A recording's annotations, sorted by start, for fast lookup by sample.
 public struct RecordingAnnotations: Sendable {
     public let items: [RecordingAnnotation]

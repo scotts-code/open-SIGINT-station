@@ -221,7 +221,7 @@ public final class StationController {
     public private(set) var isRecording = false
     public private(set) var recordingSeconds: Double = 0
     public internal(set) var lastRecording: URL?
-    /// Seconds of raw IQ kept in memory (the History section's setting).
+    /// Seconds of raw IQ kept in memory (the Signal History section's setting).
     public var rollingBufferSeconds: Double {
         get { historySettings.iqSeconds }
         set { historySettings.iqSeconds = newValue }
@@ -471,6 +471,9 @@ public final class StationController {
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
+    /// Set when a settings change moves every bin's level: the next line's
+    /// Auto range fit applies at once instead of easing.
+    @ObservationIgnored var autoRangeSnap = false
     @ObservationIgnored var traceTick = 0
     @ObservationIgnored var traceTask: Task<Void, Never>?
     @ObservationIgnored var nextInspectorID = 1
@@ -1146,7 +1149,8 @@ public final class StationController {
     /// band's usual mode.
     public func tune(toBand band: BandPreset) {
         noteRecentBand(band)
-        let center = BandPlan.tuningCenter(for: band, usableWidth: usableWidth)
+        let center = BandPlan.tuningCenter(for: band, usableWidth: usableWidth,
+                                           captureWidth: displayedSettings?.sampleRate ?? captureRate)
         tune(to: center)
         if audio.enabled {
             if let mode = band.mode { setDemodMode(mode) }
@@ -1599,6 +1603,7 @@ public final class StationController {
             var lastRow = ContinuousClock.now
             var lastAxis: (Double?, Double) = (nil, 0)
             var lastChannel = channelBox.value
+            var nextIndex: Int?
             var demodulator: AudioDemodulator?
             var zoomAnalyzer: VFOZoomAnalyzer?
 
@@ -1644,16 +1649,36 @@ public final class StationController {
                     lastAxis = (block.centerFrequency, block.sampleRate)
                     analyzer?.reset()
                 }
-                guard let result = analyzer?.process(block.samples) else { continue }
+                // A gap in the sample indices (samples the receiver dropped,
+                // a recording looping or moved): no frame spans it.
+                if let expected = nextIndex, block.startIndex != expected { analyzer?.discardPartialFrame() }
+                nextIndex = block.startIndex + block.count
+                // Every frame goes into the line it ends in, so each line is
+                // the mean of its frames, not only the last few. Lines go by samples, not the clock: each holds the same
+                // number of frames, spread evenly over a line's samples.
+                guard let lineAnalyzer = analyzer else { continue }
+                let rowsPerSecond = max(current.rowsPerSecond, 1)
+                let framing = SpectrumAnalyzer.framing(samplesPerLine: block.sampleRate / rowsPerSecond, size: lineAnalyzer.size)
+                lineAnalyzer.hop = framing.hop
+                // A recording played faster than real time would send lines
+                // faster too: within half a line's time of the last one,
+                // frames add to the next line instead.
                 let now = ContinuousClock.now
-                guard now - lastRow >= .seconds(1 / max(current.rowsPerSecond, 1)) else { continue }
-                lastRow = now
-                let row = WaterfallRow(powerDB: result, centerFrequency: block.centerFrequency, sampleRate: block.sampleRate,
-                                       sampleIndex: block.startIndex + block.count)
-                // Never wait for the main actor here: while it is busy the
-                // stream would back up and the receiver drop samples.
-                if mailbox.post(row) {
-                    Task { @MainActor [weak self] in self?.drainRows(from: mailbox) }
+                guard now - lastRow >= .seconds(0.5 / rowsPerSecond) else {
+                    lineAnalyzer.accumulate(block.samples)
+                    continue
+                }
+                lineAnalyzer.accumulate(block.samples, limit: framing.frames)
+                while lineAnalyzer.framesWaiting >= framing.frames, let result = lineAnalyzer.takeLine() {
+                    lastRow = now
+                    let row = WaterfallRow(powerDB: result, centerFrequency: block.centerFrequency, sampleRate: block.sampleRate,
+                                           sampleIndex: block.startIndex + block.count - lineAnalyzer.pendingSamples)
+                    // Never wait for the main actor here: while it is busy the
+                    // stream would back up and the receiver drop samples.
+                    if mailbox.post(row) {
+                        Task { @MainActor [weak self] in self?.drainRows(from: mailbox) }
+                    }
+                    lineAnalyzer.accumulate([], limit: framing.frames)
                 }
             }
             await self?.streamEnded()
@@ -1717,8 +1742,10 @@ public final class StationController {
         spectrum = row.powerDB
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
         if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
-            // Slow (about 1.5 s at 30 lines/s), so the colors do not pump.
-            let eased = waterfall.scale.easing(towards: fitted, fraction: 0.02)
+            // Slow (about 1.5 s at 30 lines/s), so the colors do not pump,
+            // except straight after a change that moves every level.
+            let eased = autoRangeSnap ? fitted : waterfall.scale.easing(towards: fitted, fraction: 0.02)
+            autoRangeSnap = false
             // Skip tiny changes so the view does not redraw for nothing.
             if abs(eased.floorDB - waterfall.scale.floorDB) > 0.05 || abs(eased.ceilingDB - waterfall.scale.ceilingDB) > 0.05 {
                 waterfall.scale = eased

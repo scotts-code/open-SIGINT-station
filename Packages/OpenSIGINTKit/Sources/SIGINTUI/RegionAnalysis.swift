@@ -21,15 +21,20 @@ public struct WaterfallRegion: Sendable, Equatable {
     /// The source's sample indices the box covers.
     public var samples: Range<Int>
     public var sampleRate: Double
+    /// The source started over inside the box (a recording looped back to
+    /// its start, or was moved back by hand): sample indices restart there,
+    /// so `samples` and `time` cover only the part after the newest restart.
+    public var restarted: Bool
 
     public init(channel: Int, frequency: ClosedRange<Double>, lines: ClosedRange<Int>, time: ClosedRange<Double>,
-                samples: Range<Int>, sampleRate: Double) {
+                samples: Range<Int>, sampleRate: Double, restarted: Bool = false) {
         self.channel = channel
         self.frequency = frequency
         self.lines = lines
         self.time = time
         self.samples = samples
         self.sampleRate = sampleRate
+        self.restarted = restarted
     }
 
     public var duration: Double { time.upperBound - time.lowerBound }
@@ -40,15 +45,28 @@ public struct WaterfallRegion: Sendable, Equatable {
     public static func between(_ a: Int, _ b: Int, frequencies f0: Double, _ f1: Double, in history: DisplayHistory,
                                linesPerSecond: Double) -> WaterfallRegion? {
         let first = min(a, b), last = max(a, b)
-        guard let older = history.line(number: first), let newer = history.line(number: last),
-              older.channel == newer.channel, older.sampleRate > 0 else { return nil }
+        guard let oldest = history.line(number: first), let newer = history.line(number: last),
+              oldest.channel == newer.channel, newer.sampleRate > 0 else { return nil }
+        // Sample indices only run forward within one run of the source. A
+        // box across a restart (a looping recording) keeps the run the
+        // newest line belongs to, as a retune keeps the newest tuning.
+        var runStart = last
+        var runStartLine = newer
+        while runStart > first, let previous = history.line(number: runStart - 1), previous.session == newer.session,
+              previous.channel == newer.channel, previous.sampleIndex <= runStartLine.sampleIndex {
+            runStart -= 1
+            runStartLine = previous
+        }
+        let older = runStartLine
+        guard older.sampleRate > 0 else { return nil }
         // The older line's FFT may have started any time after the line
-        // before it: take the box from there.
-        let between = max(Int(older.sampleRate / max(linesPerSecond, 0.1)), older.samplesPerLine)
-        let start = older.sampleIndex - between
-        let startTime = older.time - Double(between) / older.sampleRate
-        return WaterfallRegion(channel: older.channel, frequency: min(f0, f1) ... max(f0, f1), lines: first ... last,
-                               time: startTime ... newer.time, samples: start ..< newer.sampleIndex, sampleRate: older.sampleRate)
+        // before it: take the box from there, but not from before the run.
+        let between = max(Int(older.sampleRate / max(linesPerSecond, 0.1)), older.samplesPerLine, 1)
+        let start = max(min(older.sampleIndex - between, newer.sampleIndex - 1), runStart > first ? 0 : Int.min)
+        let startTime = older.time - Double(older.sampleIndex - start) / older.sampleRate
+        return WaterfallRegion(channel: newer.channel, frequency: min(f0, f1) ... max(f0, f1), lines: first ... last,
+                               time: min(startTime, newer.time) ... newer.time, samples: start ..< max(newer.sampleIndex, start),
+                               sampleRate: older.sampleRate, restarted: runStart > first)
     }
 }
 
@@ -145,6 +163,9 @@ public struct ExtractedRegion: Sendable {
         }
         if slice.missingSamples > 0 {
             notes.append("\(slice.missingSamples) samples the receiver dropped are zeros.")
+        }
+        if region.restarted {
+            notes.append("The recording started over inside the box: only the part after the restart is used.")
         }
         if slice.retuned { notes.append("The receiver was retuned inside the box: only the part after the retune is used.") }
         if high - low < region.bandwidth - 1 { notes.append("The box reaches past the captured span: it is trimmed to the span.") }

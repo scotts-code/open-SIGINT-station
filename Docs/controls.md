@@ -77,7 +77,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘I | Inspect the selection | Analysis |
 | (none) | Open the selection as bits ([bits workspace](bits-workspace.md)) | Analysis |
 | ⇧⌘I | Inspect the live signal | Analysis |
-| ⌥⌘L | Show the event log (in its own window) | Analysis |
+| ⌥⌘L | Show the system log (in its own window) | Analysis |
 | ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
 | ⇧⌘K | Decoders window | Decode |
