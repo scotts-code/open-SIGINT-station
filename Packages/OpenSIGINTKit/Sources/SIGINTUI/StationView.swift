@@ -68,8 +68,8 @@ public struct StationView: View {
         }
         .environment(controller)
         .onAppear {
-            controller.scanReceivers()
-            controller.reopenLastReceiver()
+            let controller = controller
+            controller.scanReceiversInBackground { controller.reopenLastReceiver() }
         }
         #if os(macOS)
         // Release the receiver on quit, so the SDRplay service does not keep
@@ -388,7 +388,7 @@ private struct SourceSection: View {
                     Divider()
                     Button("Open Recording… (⌘O)") { controller.showingImporter = true }
                     Divider()
-                    Button("Look for Receivers (⌘R)") { controller.scanReceivers() }
+                    Button("Look for Receivers (⌘R)") { controller.scanReceiversInBackground() }
                 } label: {
                     Text(controller.sourceName ?? "Choose a source").lineLimit(1)
                 }

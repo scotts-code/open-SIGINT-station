@@ -33,10 +33,11 @@ public struct SDRplayDriver: ReceiverDriver {
     /// can break across a system sleep (the API then logs heartbeat errors).
     public func resetConnection() throws {
         guard Self.load() == nil else { return }
-        var error = [CChar](repeating: 0, count: 512)
-        if oss_sdrplay_reset(&error, Int32(error.count)) != 0 {
-            throw ReceiverError.driverUnavailable(String(cString: error))
+        let message = try ServiceCall.run { () -> String? in
+            var error = [CChar](repeating: 0, count: 512)
+            return oss_sdrplay_reset(&error, Int32(error.count)) != 0 ? String(cString: error) : nil
         }
+        if let message { throw ReceiverError.driverUnavailable(message) }
     }
 
     /// True when this build has the SDRplay code compiled in (the API
@@ -44,9 +45,22 @@ public struct SDRplayDriver: ReceiverDriver {
     public static var isCompiledIn: Bool { oss_sdrplay_compiled_with_api() != 0 }
 
     /// Loads and opens the API once; later calls return the first result.
+    /// Opening talks to the SDRplay service, so it runs with a time limit:
+    /// a hung service must not freeze the app at launch.
     static func load() -> String? {
-        loadResult
+        if let known = loadLock.withLock({ loadOutcome }) { return known }
+        do {
+            let outcome = try ServiceCall.run { loadResult }
+            loadLock.withLock { loadOutcome = .some(outcome) }
+            return outcome
+        } catch {
+            return error.localizedDescription
+        }
     }
+
+    private static let loadLock = NSLock()
+    /// The load's result once it has finished, so later calls need no thread.
+    nonisolated(unsafe) private static var loadOutcome: String?? = nil
 
     private static let loadResult: String? = {
         var error = [CChar](repeating: 0, count: 512)
@@ -65,11 +79,14 @@ public struct SDRplayDriver: ReceiverDriver {
 
     public func devices() throws -> [ReceiverDeviceInfo] {
         if let reason = Self.load() { throw ReceiverError.driverUnavailable(reason) }
-        var found = [oss_sdrplay_device_info](repeating: oss_sdrplay_device_info(), count: Int(OSS_SDRPLAY_MAX_DEVICES))
-        var error = [CChar](repeating: 0, count: 512)
-        let count = oss_sdrplay_list(&found, Int32(found.count), &error, Int32(error.count))
-        guard count >= 0 else { throw ReceiverError.hardware(String(cString: error)) }
-        return found.prefix(Int(count)).map { device in
+        let listed = try ServiceCall.run { () -> Result<[oss_sdrplay_device_info], ReceiverError> in
+            var found = [oss_sdrplay_device_info](repeating: oss_sdrplay_device_info(), count: Int(OSS_SDRPLAY_MAX_DEVICES))
+            var error = [CChar](repeating: 0, count: 512)
+            let count = oss_sdrplay_list(&found, Int32(found.count), &error, Int32(error.count))
+            guard count >= 0 else { return .failure(.hardware(String(cString: error))) }
+            return .success(Array(found.prefix(Int(count))))
+        }
+        return try listed.get().map { device in
             let serial = withUnsafeBytes(of: device.serial) { raw in
                 String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
             }
@@ -236,7 +253,14 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, @unchecke
         var error = [CChar](repeating: 0, count: 512)
         let context = Unmanaged.passUnretained(sink).toOpaque()
         let serial = device.serialNumber ?? device.id
-        guard let session = oss_sdrplay_start(serial, &config, sdrplayBlock, sdrplayEvent, context, &error, Int32(error.count)) else {
+        // A start that finishes after the time limit is stopped again on its
+        // own thread, so a late session never streams unseen.
+        let started = try ServiceCall.run(abandoned: { (late: SessionHandle?) in
+            if let late { oss_sdrplay_stop(late.pointer) }
+        }) { () -> SessionHandle? in
+            oss_sdrplay_start(serial, &config, sdrplayBlock, sdrplayEvent, context, &error, Int32(error.count)).map(SessionHandle.init)
+        }
+        guard let session = started?.pointer else {
             throw ReceiverError.hardware(String(cString: error))
         }
         sink.clearFailure()
@@ -344,6 +368,76 @@ private func sdrplayEvent(context: UnsafeMutableRawPointer?, event: oss_sdrplay_
 /// reported from another thread, and the closure keeps the sink alive.
 private func failOffAPIThread(_ sink: StreamSink, _ message: String) {
     DispatchQueue.global(qos: .userInitiated).async { sink.fail(message) }
+}
+
+/// A session pointer that can cross to the thread that made it.
+struct SessionHandle: @unchecked Sendable {
+    let pointer: OpaquePointer
+}
+
+/// Runs calls into the SDRplay API, which wait on the SDRplay service, on a
+/// thread of their own with a time limit. When the service hangs (after
+/// "WaitForResponse ... timed out - suspect Service problem") a call can
+/// block forever; the app then reports the service as not responding instead
+/// of freezing. While a call is still stuck no new one starts, since the API
+/// would only queue behind it.
+enum ServiceCall {
+    static let timeout: TimeInterval = 5
+
+    static let notResponding = "The SDRplay service is not responding. Unplug the receiver, restart the service "
+        + "(in Terminal: sudo killall sdrplay_apiService) or restart the Mac, then plug it back in."
+
+    private static let lock = NSLock()
+    /// Calls that ran past the time limit and have not returned yet.
+    nonisolated(unsafe) private static var stuckCalls = 0
+
+    /// Runs `body` and returns its result, or throws when the service does not
+    /// answer within `timeout` or an earlier call is still stuck. If `body`
+    /// finishes after the caller gave up, its result goes to `abandoned`.
+    static func run<T>(timeout: TimeInterval = timeout, abandoned: (@Sendable (T) -> Void)? = nil,
+                       _ body: @escaping () -> T) throws -> T {
+        if lock.withLock({ stuckCalls > 0 }) { throw ReceiverError.driverUnavailable(notResponding) }
+        let box = CallBox<T>()
+        let done = DispatchSemaphore(value: 0)
+        let work = UnsafeTransfer(body)
+        let thread = Thread {
+            let value = work.value()
+            let late = lock.withLock { () -> Bool in
+                box.value = value
+                if box.gaveUp { stuckCalls -= 1 }
+                return box.gaveUp
+            }
+            if late { abandoned?(value) }
+            done.signal()
+        }
+        thread.name = "SDRplay API call"
+        thread.start()
+        if done.wait(timeout: .now() + timeout) == .success, let value = lock.withLock({ box.value }) {
+            return value
+        }
+        // Gave up. If the call finished in the gap, use its result after all.
+        let finished = lock.withLock { () -> T? in
+            if let value = box.value { return value }
+            box.gaveUp = true
+            stuckCalls += 1
+            return nil
+        }
+        if let finished { return finished }
+        throw ReceiverError.driverUnavailable(notResponding)
+    }
+}
+
+/// One call's result, shared between its thread and the caller under
+/// `ServiceCall.lock`.
+private final class CallBox<T>: @unchecked Sendable {
+    var value: T?
+    var gaveUp = false
+}
+
+/// Moves a non-Sendable closure to the thread that runs it once.
+private struct UnsafeTransfer<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
 }
 
 /// Calls `body` with a C array of C strings that live for the call.
