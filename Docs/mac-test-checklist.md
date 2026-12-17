@@ -410,6 +410,25 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   (50 Ω, Hi-Z); with Tuner 2, one (50 Ω).
 - [ ] Hover over a button: the tooltip gives the input's full name and
   coverage.
+
+### B3c. Sources list, lanes and pop-out windows
+
+- [ ] Sidebar > Receiver now starts with "Sources": the device line
+  ("SDRplay RSPduo · Single tuner") and one row, Receiver.
+- [ ] Turn on Dual tuner. There should be two rows, Tuner 1 and Tuner 2,
+  each with frequency, rate and input. The selected row is filled; the
+  controls under it are titled with that tuner and set it up.
+- [ ] Under the main waterfall there should be a lane for the other tuner,
+  a small live waterfall with its edge frequencies. Click "Show in Main
+  Waterfall" (or double-click the lane): the two swap.
+- [ ] Click the window button on a row (or "Pop Out" on the lane): the
+  tuner opens in its own window and its lane goes away. Popping out the
+  tuner in the main waterfall moves the main waterfall to the other one.
+- [ ] In the pop-out window, type a new frequency and press Return: it
+  retunes. Close the window: the lane comes back.
+- [ ] Turn off "Show other sources under the waterfall": the lanes go away.
+- [ ] Turn off Dual tuner with a window open: the window says the source
+  isn't open.
 - [ ] Record a few seconds of IQ with a notch on. The recording's
   `.sigmf-meta` should list the filter under `oss:signal_chain`.
 

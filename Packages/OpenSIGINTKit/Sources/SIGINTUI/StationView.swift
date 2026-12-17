@@ -56,6 +56,12 @@ public struct StationView: View {
                     emptyState
                 } else {
                     WaterfallView(controller: controller)
+                    // The other sources (the RSPduo's other tuner) as lanes.
+                    ForEach(controller.laneChannels, id: \.self) { channel in
+                        Divider()
+                        SourceLaneStrip(controller: controller, channel: channel)
+                            .frame(height: 140)
+                    }
                     if controller.audio.enabled && !controller.listenZoom.poppedOut {
                         ListenZoomStrip(controller: controller)
                     }
@@ -424,18 +430,15 @@ private struct TuningSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("Receiver")
+            SectionTitle("Sources")
             if hasDualMode {
                 Toggle("Dual tuner", isOn: Binding(get: { isDual }, set: { controller.setDualTuner($0) }))
                     .help("Run both RSPduo tuners at once, 2 MS/s each. Single tuner allows wider sample rates.")
             }
-            if isDual {
-                Picker("Show", selection: $controller.displayedChannel) {
-                    Text("Tuner 1").tag(0)
-                    Text("Tuner 2").tag(1)
-                }
-                .pickerStyle(.segmented)
-            }
+            SourcesList(controller: controller)
+            Divider()
+            // The selected source's settings (the Sources list's inspector).
+            SectionTitle(isDual ? controller.sourceTitle(channel) : "Receiver")
             if controller.settings(forChannel: channel) != nil {
                 BandControls(controller: controller)
                 frequencyRow
