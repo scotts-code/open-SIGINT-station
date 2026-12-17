@@ -88,7 +88,7 @@ receiver's. The file holds no serial number or location.
 
 Every carrier coming on and going off is one JSON line (about 200 bytes) in
 `Application Support/open-SIGINT-station/Inventory/carriers-YYYY-MM-DD.jsonl`.
-The log is always kept. The Carrier Log tab of the Events window counts, per
+The log is always kept. The Carrier Log tab of the Detections window counts, per
 window (1 minute to 1 day) over a span (10 minutes to a week), how many
 carriers matching a filter (modulation, status, frequency range) were active,
 came on and went off, and how many sweeps were measured with Track Sweep.

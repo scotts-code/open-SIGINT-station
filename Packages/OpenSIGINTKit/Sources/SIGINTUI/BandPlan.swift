@@ -123,9 +123,18 @@ public enum BandPlan {
 
     /// Where to tune for `band` with `usableWidth` of clean spectrum: the
     /// band's middle when it fits, otherwise its lower end.
-    public static func tuningCenter(for band: BandPreset, usableWidth: Double) -> Double {
-        if band.widthHz <= usableWidth || usableWidth <= 0 { return band.centerHz }
-        return band.lowerHz + usableWidth / 2
+    ///
+    /// With `captureWidth` (the sample rate), the center is moved up where
+    /// needed so the captured span starts at 0 Hz or above: at 2 MS/s the
+    /// LW band's own center (216.5 kHz) would show negative frequencies.
+    public static func tuningCenter(for band: BandPreset, usableWidth: Double, captureWidth: Double = 0) -> Double {
+        let center: Double
+        if band.widthHz <= usableWidth || usableWidth <= 0 {
+            center = band.centerHz
+        } else {
+            center = band.lowerHz + usableWidth / 2
+        }
+        return max(center, captureWidth / 2)
     }
 
     /// The first band (built-in or the user's) containing `frequency`.

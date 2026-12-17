@@ -98,7 +98,7 @@ Receiver section, shown only for the inputs it works on: the MW and FM
 broadcast notch and the DAB notch on the two 50-ohm ports, the MW notch on
 the Hi-Z port. The same switches are in Calibration > Chain > Receiver
 filters. A switch changes the filter while streaming (no restart), logs the
-change in the event log, and from then on the chain analysis, the level
+change in the system log, and from then on the chain analysis, the level
 correction, the dashed stopband outlines on the spectrum and the recording
 metadata (`oss:signal_chain`) all include the filter. The tooltip lists the
 datasheet rejection.
@@ -305,7 +305,7 @@ refused. Everything is referred to 50 ohms.
   them.
 * **Noise parameters.** The noise figure the Friis cascade uses is the one
   with a 50-ohm source, F = Fmin + (4 Rn / 50) |Γopt|² / |1 + Γopt|².
-* **Checks on import.** The component editor warns, and the event log notes,
+* **Checks on import.** The component editor warns, and the system log notes,
   when a passive part shows gain (the largest eigenvalue of SᴴS above 1,
   usually a stale calibration), when a cable, filter or attenuator has S21
   and S12 more than 6 % apart, or when an amplifier looks turned round or

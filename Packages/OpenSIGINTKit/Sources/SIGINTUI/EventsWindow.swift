@@ -52,7 +52,7 @@ struct EventsWindow: View {
                 CarrierHistoryView(controller: controller)
             }
         }
-        .navigationTitle("Events and Carriers")
+        .navigationTitle("Detections")
     }
 
     private var eventsTable: some View {

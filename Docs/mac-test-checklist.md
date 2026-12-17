@@ -19,7 +19,7 @@ Covers main up to PR 43 (commit `d55db1a`): PRs 10 to 43.
 - Pull main and build the `OpenSIGINTStation` scheme in Xcode (Product >
   Run). If the SDRplay API is already installed, do Product > Clean Build
   Folder first so the driver is built against it.
-- Keep the event log open in a corner (Analysis > Show Event Log, ⌥⌘L).
+- Keep the system log open in a corner (Analysis > Show System Log, ⌥⌘L).
   It opens in its own window, so move it aside and keep using the main
   window. Its first line names the build, and most of the steps below write to it.
   **Copy All** in that window is the easiest way to send a log back.
@@ -372,13 +372,13 @@ fits on screen.
   apart), then offer a **Restart** button. Plug it back in and press Restart.
 - [ ] Close the lid for a minute (or Apple menu > Sleep), then wake. The
   receiver should be released before sleep and come back on its own, with
-  the steps in the event log. Watch Activity Monitor for the SDRplay service
+  the steps in the system log. Watch Activity Monitor for the SDRplay service
   using lots of CPU afterwards.
 - [ ] Leave it streaming for 30 minutes. The first live run stalled after
   about 13 minutes.
 
 **Report:** whether it recovered from the unplug and from sleep without a
-relaunch; the dropped-samples count after 30 minutes; the event log.
+relaunch; the dropped-samples count after 30 minutes; the system log.
 
 ### B3. Notch switches and filter stopbands (PRs 21, 41)
 
@@ -387,11 +387,13 @@ relaunch; the dropped-samples count after 30 minutes; the event log.
   "MW and FM broadcast notch" and "DAB notch".
 - [ ] Turn on Calibration > Show Filter Stopbands, then the MW and FM
   broadcast notch. FM stations should drop 30 to 50 dB, a dashed outline
-  should cover about 77 to 115 MHz, and the event log should say "MW and FM
+  should cover about 77 to 115 MHz, and the system log should say "MW and FM
   broadcast notch: on". The waterfall colors should not change.
 - [ ] The same switches should be in Calibration > Signal Chain… under
   Receiver filters, and follow the sidebar.
-- [ ] Switch to the Hi-Z input: only "MW notch (Hi-Z)" should be offered.
+- [ ] Tune below 30 MHz first (the Hi-Z input covers up to 30 MHz only),
+  for example to 10 MHz, then switch to the Hi-Z input: only "MW notch
+  (Hi-Z)" should be offered.
 - [ ] Record a few seconds of IQ with a notch on. The recording's
   `.sigmf-meta` should list the filter under `oss:signal_chain`.
 
@@ -454,7 +456,7 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 **Report:** whether tuning a narrow signal is now easy at full span; the
 zoom's frame rate and CPU use (Activity Monitor) while listening.
 
-### C3. Band navigation, timers and the event log (PR 13)
+### C3. Band navigation, timers and the system log (PR 13)
 
 - [ ] Receiver > Band (and the Band menu in the sidebar's Receiver section):
   bands sit in submenus by service (Broadcast, Shortwave broadcast, Amateur
@@ -471,7 +473,7 @@ zoom's frame rate and CPU use (Activity Monitor) while listening.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
   sideways.
 - [ ] Check the Stream and Since change timers reset when they should.
-- [ ] Open the event log from the timer menu and with ⌥⌘L. It should open
+- [ ] Open the system log from the timer menu and with ⌥⌘L. It should open
   as a separate window you can move and resize, and the main window should
   keep working while it is open. New lines appear at the bottom as they
   happen.
@@ -488,7 +490,8 @@ On 40 m or 20 m in the daytime, or a busy part of the HF broadcast bands:
 - [ ] Check that WWV reads as Carrier or AM, and that an FT8 or RTTY signal
   reads as FSK with a sensible shift and symbol rate (FT8: 8 tones, 6.25 Hz
   spacing, 6.25 baud).
-- [ ] Open the Events window (⌥⌘L) and look at all three tabs: carriers,
+- [ ] Open the Detections window (the window button beside Carriers or
+  Events in the sidebar's Detections section) and look at all three tabs: carriers,
   events, and the carrier log chart.
 - [ ] Rename a user on a steady carrier (⋯ in the sidebar), quit, relaunch
   and come back to the same frequency. The carrier should come back as
@@ -576,7 +579,7 @@ Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these
   show with its ID, name, hops and level. At 2.048 MS/s the window should
   say the rate must leave a whole multiple of 250 kHz.
 - [ ] **Privacy gate:** tune tuner 2 into a blocked band, for example
-  850 MHz. Nothing should decode, and the window and event log should give
+  850 MHz. Nothing should decode, and the window and system log should give
   the reason.
 - [ ] Record 2 minutes of IQ around 14.074 MHz (⇧⌘R) and run Decode >
   Decode Recording… on it: the decodes should match the live ones. Keep real

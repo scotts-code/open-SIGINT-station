@@ -221,7 +221,7 @@ public final class StationController {
     public private(set) var isRecording = false
     public private(set) var recordingSeconds: Double = 0
     public internal(set) var lastRecording: URL?
-    /// Seconds of raw IQ kept in memory (the History section's setting).
+    /// Seconds of raw IQ kept in memory (the Signal History section's setting).
     public var rollingBufferSeconds: Double {
         get { historySettings.iqSeconds }
         set { historySettings.iqSeconds = newValue }
@@ -1149,7 +1149,8 @@ public final class StationController {
     /// band's usual mode.
     public func tune(toBand band: BandPreset) {
         noteRecentBand(band)
-        let center = BandPlan.tuningCenter(for: band, usableWidth: usableWidth)
+        let center = BandPlan.tuningCenter(for: band, usableWidth: usableWidth,
+                                           captureWidth: displayedSettings?.sampleRate ?? captureRate)
         tune(to: center)
         if audio.enabled {
             if let mode = band.mode { setDemodMode(mode) }

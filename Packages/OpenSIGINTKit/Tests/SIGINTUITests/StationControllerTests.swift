@@ -287,6 +287,11 @@ final class StationControllerTests: XCTestCase {
         // A band wider than the capture starts at its lower end.
         let fm = try XCTUnwrap(BandPlan.presets.first { $0.name == "FM broadcast" })
         XCTAssertEqual(BandPlan.tuningCenter(for: fm, usableWidth: width), 88e6 + width / 2)
+        // LW at 2 MS/s: centered at 1 MHz so the span starts at 0 Hz, not
+        // around its own center at 216.5 kHz with negative frequencies.
+        let lw = try XCTUnwrap(BandPlan.presets.first { $0.name == "LW" })
+        XCTAssertEqual(BandPlan.tuningCenter(for: lw, usableWidth: width, captureWidth: 2e6), 1e6)
+        XCTAssertEqual(BandPlan.tuningCenter(for: fm, usableWidth: width, captureWidth: 2e6), 88e6 + width / 2)
 
         controller.saveCurrentAsBand(named: "Test span")
         XCTAssertEqual(controller.userBands.map(\.name), ["Test span"])

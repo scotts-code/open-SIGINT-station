@@ -10,7 +10,7 @@ import SIGINTDisplay
 import SIGINTProfiles
 import SIGINTSources
 
-/// The History section's settings, saved with the session.
+/// The Signal History section's settings, saved with the session.
 public struct HistorySettings: Equatable, Sendable, Codable {
     /// How far back the waterfall can be scrolled.
     public var depth: HistoryDepth = .fifteenMinutes

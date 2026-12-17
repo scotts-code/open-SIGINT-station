@@ -88,7 +88,7 @@ struct HistorySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("History").font(.headline)
+            Text("Signal History").font(.headline)
             Text("Shift-drag on the waterfall to select a time and frequency box.")
                 .font(.caption).foregroundStyle(.secondary)
             liveRow
@@ -277,7 +277,7 @@ struct EventsSection: View {
     @Environment(\.openWindow) private var openWindow
     @State private var showingInventory = false
     @State private var carrierSort: CarrierSort = .frequency
-    /// Rows shown in the sidebar; the rest are in the Events window.
+    /// Rows shown in the sidebar; the rest are in the Detections window.
     static let sidebarRows = 6
 
     var body: some View {
@@ -307,8 +307,8 @@ struct EventsSection: View {
                 }
                 Spacer()
                 Button { openWindow(id: EventsWindow.windowID) } label: { Image(systemName: "macwindow.on.rectangle") }
-                    .help("Open the Events window: carriers on now, events and the carrier log, in sortable tables")
-                    .accessibilityLabel("Open Events window")
+                    .help("Open the Detections window: carriers on now, events and the carrier log, in sortable tables")
+                    .accessibilityLabel("Open Detections window")
                 Button { showingInventory.toggle() } label: { Image(systemName: "gearshape") }
                     .help("Carrier tracking: sensitivity, on and off times, forgetting, and automatic saving")
                     .accessibilityLabel("Carrier settings")
@@ -335,7 +335,7 @@ struct EventsSection: View {
                 CarrierRow(controller: controller, carrier: carrier)
             }
             if all.count > shown.count {
-                Button("\(all.count - shown.count) more in the Events window…") { openWindow(id: EventsWindow.windowID) }
+                Button("\(all.count - shown.count) more in the Detections window…") { openWindow(id: EventsWindow.windowID) }
                     .buttonStyle(.borderless)
                     .font(.caption)
             }
@@ -354,8 +354,8 @@ struct EventsSection: View {
                 }
                 Spacer()
                 Button { openWindow(id: EventsWindow.windowID) } label: { Image(systemName: "macwindow.on.rectangle") }
-                    .help("Open the Events window: every event in a sortable table, for monitoring")
-                    .accessibilityLabel("Open Events window")
+                    .help("Open the Detections window: every event in a sortable table, for monitoring")
+                    .accessibilityLabel("Open Detections window")
                 Button { showingDetection.toggle() } label: { Image(systemName: "gearshape") }
                     .help("Detection: what to look for, how sensitive, and where marks are shown")
                     .accessibilityLabel("Detection settings")
@@ -408,7 +408,7 @@ struct EventsSection: View {
                 }
             }
             if all.count > events.count {
-                Button("\(all.count - events.count) more in the Events window…") { openWindow(id: EventsWindow.windowID) }
+                Button("\(all.count - events.count) more in the Detections window…") { openWindow(id: EventsWindow.windowID) }
                     .buttonStyle(.borderless)
                     .font(.caption)
             }

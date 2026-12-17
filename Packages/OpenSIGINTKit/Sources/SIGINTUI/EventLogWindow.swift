@@ -5,7 +5,7 @@
 import SwiftUI
 
 /// The event log: stalls, restarts, setting changes, with timestamps (UTC).
-/// It opens in its own window (Analysis > Show Event Log, ⌥⌘L, or the timer
+/// It opens in its own window (Analysis > Show System Log, ⌥⌘L, or the timer
 /// menu), so it can sit in a corner while the station window stays in use.
 struct EventLogWindow: View {
     static let windowID = "event-log"
@@ -41,7 +41,7 @@ struct EventLogWindow: View {
             }
         }
         .padding()
-        .navigationTitle("Event Log")
+        .navigationTitle("System Log")
     }
 
     private static let bottomID = "event-log-bottom"

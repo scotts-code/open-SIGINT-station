@@ -12,7 +12,7 @@ import SwiftUI
 /// The inspector windows: add this scene next to the main window group.
 /// Each window shows one `InspectorController`, by id.
 /// The inspector windows, the Events, Scan, Radar Analysis, Propagation
-/// Timeline, Event Log and Mouse and Keyboard Controls windows.
+/// Timeline, System Log and Mouse and Keyboard Controls windows.
 public struct InspectorScene: Scene {
     public static let windowID = "inspector"
     let controller: StationController
@@ -33,9 +33,9 @@ public struct InspectorScene: Scene {
         .defaultSize(width: 900, height: 760)
         #endif
 
-        // The Events window lives with the inspectors so the app needs no
+        // The Detections window lives with the inspectors so the app needs no
         // extra scene of its own.
-        WindowGroup("Events", id: EventsWindow.windowID) {
+        WindowGroup("Detections", id: EventsWindow.windowID) {
             EventsWindow(controller: controller)
                 .environment(controller)
                 #if os(macOS)
@@ -84,7 +84,7 @@ public struct InspectorScene: Scene {
 
         // The event log, in its own window so the station stays usable
         // while it is open.
-        WindowGroup("Event Log", id: EventLogWindow.windowID) {
+        WindowGroup("System Log", id: EventLogWindow.windowID) {
             EventLogWindow(controller: controller)
                 #if os(macOS)
                 .frame(minWidth: 520, minHeight: 280)
@@ -119,7 +119,7 @@ struct InspectorView: View {
                 .navigationTitle(inspector.title)
                 .onDisappear { station.closeInspector(id: id) }
         } else {
-            Text("This inspector is closed. Open a new one from a selection or the History section.")
+            Text("This inspector is closed. Open a new one from a selection or the Signal History section.")
                 .foregroundStyle(.secondary)
                 .padding()
         }
