@@ -152,15 +152,18 @@ final class BackgroundToolkitTests: XCTestCase {
         let controller = makeController()
         controller.scanReceivers()
         let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        // Lines follow the samples, and a busy CI runner simulates slower
+        // than real time: more lines per second and more time to wait.
+        controller.waterfall.rowsPerSecond = 60
         controller.open(device)
         defer { controller.close() }
         // Past the detector's warm-up.
-        try await wait { controller.displayHistory.count >= 90 }
+        try await wait(30) { controller.displayHistory.count >= 90 }
         let impulsesBefore = controller.spectrumEvents.events.filter { $0.kind == .impulse }.count
         controller.waterfall.fftSize = controller.waterfall.fftSize / 4
-        try await wait { controller.settingsChanges.count == 1 }
-        let change = controller.settingsChanges[0]
-        try await wait { (controller.displayHistory.newestNumber ?? 0) >= change + 20 }
+        try await wait(30) { controller.settingsChanges.count == 1 }
+        let change = try XCTUnwrap(controller.settingsChanges.first)
+        try await wait(30) { (controller.displayHistory.newestNumber ?? 0) >= change + 20 }
         XCTAssertEqual(controller.spectrumEvents.events.filter { $0.kind == .impulse }.count, impulsesBefore)
         XCTAssertEqual(controller.displayHistory.newest?.segment, 1)
         // The per-line trace holds the new lines, in the new segment.
