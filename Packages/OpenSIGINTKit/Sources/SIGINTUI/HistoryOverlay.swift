@@ -274,25 +274,40 @@ struct HistoryOverlay: View {
             let rect = CGRect(x: x0, y: y0, width: max(x1 - x0, 3), height: max(y1 - y0, 2))
             context.stroke(Path(rect), with: .color(halo), lineWidth: 2.5)
             context.stroke(Path(rect), with: .color(color), lineWidth: 1)
-            if let label = item.label, rect.height > 14, rect.minY > split + 2 {
+            let isHovered = hover.map { rect.insetBy(dx: -3, dy: -3).contains($0) } ?? false
+            if isHovered { hovered = item }
+            // The hover tag repeats the label, so the box's own label is
+            // left out under it rather than showing through.
+            if !isHovered, let label = item.label, rect.height > 14, rect.minY > split + 2 {
                 tag(context, label, at: CGPoint(x: rect.minX + 2, y: rect.minY + 1), anchor: .topLeading, color: color)
             }
-            if let point = hover, rect.insetBy(dx: -3, dy: -3).contains(point) { hovered = item }
         }
         if let item = hovered, let point = hover {
-            var lines: [String] = []
-            if let label = item.label { lines.append(label) }
-            if let comment = item.comment, comment != item.label {
-                // The tag holds about three lines: the comment's first line only.
-                lines.append(comment.split(separator: "\n").first.map(String.init) ?? comment)
-            }
-            if let low = item.lowerFrequency, let high = item.upperFrequency {
-                lines.append(FrequencyFormatting.string(hertz: low, decimals: 3) + " – " + FrequencyFormatting.string(hertz: high, decimals: 3))
-            }
-            if !lines.isEmpty {
-                tag(context, lines.joined(separator: "\n"), at: CGPoint(x: point.x + 14, y: point.y + 14), anchor: .topLeading, color: color)
+            let text = item.hoverText
+            if !text.isEmpty {
+                hoverTag(context, text, near: point, size: size, split: split, color: color)
             }
         }
+    }
+
+    /// A tag beside the pointer that wraps long lines instead of cutting
+    /// them, and moves to the pointer's left (or above it) where it would
+    /// run past the edge of the waterfall.
+    private func hoverTag(_ context: GraphicsContext, _ string: String, near point: CGPoint, size: CGSize, split: CGFloat,
+                          color: Color) {
+        let text = context.resolve(Text(string).font(.caption2.monospacedDigit().weight(.semibold)).foregroundColor(color))
+        let maxWidth = min(320, max(size.width - 24, 80))
+        let measured = text.measure(in: CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
+        let gap: CGFloat = 14
+        var x = point.x + gap
+        if x + measured.width + 4 > size.width { x = point.x - gap - measured.width }
+        x = min(max(x, 4), max(size.width - measured.width - 4, 4))
+        var y = point.y + gap
+        if y + measured.height + 2 > size.height { y = point.y - gap - measured.height }
+        y = min(max(y, split + 2), max(size.height - measured.height - 2, split + 2))
+        let rect = CGRect(x: x - 4, y: y - 2, width: measured.width + 8, height: measured.height + 4)
+        context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(Color.black.opacity(0.85)))
+        context.draw(text, in: CGRect(x: x, y: y, width: measured.width, height: measured.height))
     }
 
     /// The popup for an event tick under the pointer on the history bar,

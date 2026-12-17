@@ -128,8 +128,14 @@ that doesn't do what Docs/controls.md says.
   (Use your clone's path. `sband` is 20 MS/s, about 160 MB.)
 - [ ] File > Open Recording… (⌘O) and pick `synthetic_oth.sigmf-meta`.
   Expect the HF sweeps to play as a live waterfall. Space pauses and plays.
+  Each sweep repeats every 12 to 40 ms, faster than one waterfall line
+  (about 33 ms at 30 lines/s), so on the waterfall each sweep shows as a
+  solid band as wide as it sweeps, not as slanted lines. The slants show in
+  the inspector (A5). The file is 1 s long and loops.
 - [ ] Thin orange boxes should mark each signal: these are the file's SigMF
-  annotations. Hover one for its label and edges. Analysis > Detection >
+  annotations. Hover one for its label, its full description (one item a
+  line, with numbers such as "-20 kHz" and "6.88 MHz/s") and its edges. Near
+  the right edge the hover tag should sit to the left of the pointer. Analysis > Detection >
   Show Recording Annotations on Waterfall hides them.
 - [ ] Raw file: copy `synthetic_oth.sigmf-data` to `oth_test.cf32` and open
   that. A sheet should ask for the format (32-bit float, from the extension),
@@ -139,8 +145,12 @@ that doesn't do what Docs/controls.md says.
   it. Open it again: no sheet this time.
 - [ ] Drag a raw file onto the window: the same sheet should appear.
 
-**Report:** whether playback was smooth and the sweeps look like straight
-slanted lines; whether the annotation boxes line up with the signals; any
+- [ ] Shift-drag a box on the waterfall that spans the point where the file
+  loops back to its start. It should not crash; Inspect uses only the part
+  after the restart and says so.
+
+**Report:** whether playback was smooth and the sweeps show as steady bands;
+whether the annotation boxes line up with the signals; any
 trouble with the raw-file sheet.
 
 ### A5. Inspector, measurements and Track Sweep on a recording (PRs 12, 14)

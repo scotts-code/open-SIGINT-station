@@ -229,6 +229,13 @@ extension StationController {
     func appendHistoryLine(_ row: WaterfallRow) {
         let wanted = DisplayHistory.capacity(seconds: historySettings.depth.seconds, linesPerSecond: waterfall.rowsPerSecond)
         if displayHistory.capacity != wanted { displayHistory.resize(capacity: wanted) }
+        // Sample indices that go back mean the source started over without
+        // stopping (a recording looping to its start, or moved back by
+        // hand): a new run, like a restart, so nothing spans the jump.
+        if let previous = displayHistory.newest, previous.session == streamSession, previous.channel == displayedChannel,
+           row.sampleIndex < previous.sampleIndex {
+            beginHistorySession()
+        }
         let time = Date().timeIntervalSinceReferenceDate
         var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
