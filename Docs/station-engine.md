@@ -19,15 +19,44 @@ its own FFT elsewhere), so the Mac keeps the fast path.
 | Step | What it does | Status |
 |------|--------------|--------|
 | 1. Contracts and the sample ring | IDs, stream time and tags, data products, commands; `SampleRing`; drivers tag their blocks; sanitizer CI job | This step |
-| 2. One source engine under today's screen | Processing and recording move into a source engine that reads the ring | Planned |
+| 2. One source engine under today's screen | Processing and recording move into a source engine that reads the ring | This step |
 | 3. Analysis off the main thread | Detection, carrier inventory, scan and monitoring run on the tuner thread | Planned |
 | 4. Channels | One channelizer per tuner; listening, Listen Zoom and decoders use channels | Planned |
 | 5. Several sources at once | An engine per device, tuner leases, session and analysis format v2 | Planned |
 | 6. Commands and the signal log | Commands for every action, one SQLite signal log, a headless build | Planned |
 
+## Step 2: one source engine under today's screen
+
+The screen looks and works as before; what feeds it has moved into the
+engine.
+
+- `SourceEngine` (`SIGINTStation/SourceEngine.swift`) replaces the app's
+  old capture sink and its block-list buffer. Every block from the source
+  goes into a `SampleRing` for its tuner (the RSPduo's second tuner too,
+  shown or not). A ring is allocated once per sample rate; a new buffer
+  length (History settings) copies the newest samples that fit into a ring
+  of the new size, in the stored format. Memory per tuner is still capped
+  at 4 GB.
+- Slices for the inspector, decoders, inventory and radar come from the
+  ring with the same rules as before: only the newest tuning, dropped
+  samples as zeros and counted, older samples counted as too old. A test
+  checks the slices match the old buffer's for the same stream.
+- Recording lives in the engine. A recording started from the buffer is
+  written from the ring outside the lock and goes live once it has caught
+  up; samples the receiver dropped are left out of the file, so its
+  metadata notes the gap as a live recording does.
+- `SpectrumLineMaker` (`SIGINTStation/SpectrumLineMaker.swift`) makes the
+  waterfall lines that the processing task used to make inline: lines by
+  samples, not the clock, and no faster than real time for a recording
+  played fast. It has its own tests on Linux.
+
+Listening and Listen Zoom still run on the shown tuner's blocks; they move
+to channels in step 4. Detection and the other analyses still run on the
+main thread until step 3.
+
 ## Step 1: what is in place
 
-Nothing visible changes in the app in this step.
+Nothing visible changed in the app in this step.
 
 ### IDs (`SIGINTCore/StationIdentity.swift`)
 
