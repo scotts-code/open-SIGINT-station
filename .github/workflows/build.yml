@@ -117,3 +117,31 @@ jobs:
       - name: Test the Swift packages
         working-directory: Packages/OpenSIGINTKit
         run: swift test
+
+  # The C and C++ parts (DSP core, driver shims with their fake libraries)
+  # and the sample ring's raw-memory code, run under the address and
+  # undefined-behavior sanitizers. They catch out-of-bounds access and
+  # use-after-free while the tests run. Debug build with sanitizers only;
+  # the app's own builds are unchanged.
+  sanitizers:
+    name: Sanitizers (C/C++ and ring)
+    needs: privacy
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    container: swift:6.1-noble
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the C/C++ users under ASan and UBSan
+        working-directory: Packages/OpenSIGINTKit
+        # Leak checks are off: XCTest itself leaks a little on Linux. The
+        # scene scoring suites are skipped because they take many minutes
+        # under the sanitizers and only exercise code the other suites cover.
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: >-
+          swift test --sanitize=address --sanitize=undefined
+          --filter "SIGINTAnalysisTests|SIGINTAudioTests|SIGINTDetectTests|SIGINTDecodeTests|SIGINTHackRFTests|SIGINTSDRplayTests|SIGINTStationTests|SIGINTLoRaTests"
+          --skip "GeneratorScoringTests|MicrowaveScoringTests"

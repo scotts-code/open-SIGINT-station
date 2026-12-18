@@ -3,18 +3,28 @@
 
 import Foundation
 
-/// What a source delivers to the host.
+/// What a source delivers to the host. The station engine carries each kind
+/// (core engine refactor plan, contract 4), so a source that isn't I/Q needs
+/// no special case.
 public enum DataProduct: String, Codable, Sendable, CaseIterable {
     /// Complex baseband samples: everything in the measurement engine works.
     case iq
     /// Power against frequency, one reading per point, from a swept
     /// analyzer (such as a tinySA) or a sweep mode (such as hackrf_sweep).
     case powerSweep
+    /// Demodulated audio only, from a radio without I/Q (an audio-only or
+    /// CAT-scope source): measurements are limited to the audio passband.
+    case audio
+    /// Decoded packets or frames from a device that does its own receiving,
+    /// such as a Flipper Zero Wi-Fi board.
+    case packets
 
     public var label: String {
         switch self {
         case .iq: return "I/Q samples"
         case .powerSweep: return "Power sweeps"
+        case .audio: return "Audio"
+        case .packets: return "Packets"
         }
     }
 }

@@ -177,6 +177,7 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
     private var currentState: ReceiverState = .idle
     private var task: Task<Void, Never>?
     private var continuation: AsyncStream<IQBlock>.Continuation?
+    private let tagger = StreamTagger()
 
     public init(
         profile: ReceiverProfile = .rspduo, deviceName: String = "Simulated receiver",
@@ -188,6 +189,7 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
         self.deviceName = deviceName
         self.pacing = pacing
         generator = SimulatedSignalGenerator(emitters: emitters, channelSettings: settings, noiseDBFS: noiseDBFS, seed: seed)
+        tagger.noteSettings(settings)
     }
 
     deinit {
@@ -216,10 +218,12 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
             if currentState == .closed { throw ReceiverError.closed }
             generator.update(channelSettings)
         }
+        tagger.noteSettings(channelSettings)
     }
 
     public func makeBlockStream() -> AsyncStream<IQBlock> {
         stop()
+        tagger.reset()
         let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(64))
         let closed = lock.withLock { currentState == .closed }
         if closed {
@@ -269,7 +273,11 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
                 let count = min(max(Int(rate / 50), 256), 1 << 18)
                 return (generator.nextBlocks(count: count), rate)
             }
-            for block in blocks { continuation.yield(block) }
+            for var block in blocks {
+                block.tags = tagger.tags(channel: block.channel, startIndex: block.startIndex, count: block.count,
+                                         centerFrequency: block.centerFrequency, sampleRate: block.sampleRate)
+                continuation.yield(block)
+            }
             let count = blocks.first?.count ?? 0
             deadline = deadline.advanced(by: .seconds(Double(count) / rate / speed))
             let now = clock.now

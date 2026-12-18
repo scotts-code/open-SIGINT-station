@@ -1,0 +1,466 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import SIGINTCore
+
+/// How a sample ring holds samples. Each device is stored in its own
+/// format, so an 8-bit HackRF takes half the memory of 16-bit storage.
+public enum SampleStorage: String, Codable, Sendable, CaseIterable {
+    /// Signed 8-bit I and Q (HackRF, RTL-SDR). Full scale is 127.
+    case int8
+    /// Signed 16-bit I and Q (RSPduo, most SDRs). Full scale is 32767.
+    case int16
+    /// 32-bit float I and Q (recordings, sources that deliver floats).
+    case float32
+
+    /// Bytes per complex sample.
+    public var bytesPerSample: Int {
+        switch self {
+        case .int8: return 2
+        case .int16: return 4
+        case .float32: return 8
+        }
+    }
+
+    /// The format that keeps a receiver's resolution: 8 bits or fewer fit
+    /// in int8, up to 16 bits in int16, anything else in float.
+    public static func fitting(adcBits: Int?) -> SampleStorage {
+        guard let bits = adcBits else { return .float32 }
+        if bits <= 8 { return .int8 }
+        if bits <= 16 { return .int16 }
+        return .float32
+    }
+}
+
+/// One tuner's recent samples, written by one thread and read by many
+/// (core engine refactor plan, contract 3).
+///
+/// The ring is allocated once and indexed by the stream's own sample index,
+/// so a reader asks for samples by index and every reader keeps its own
+/// place. Writing and reading share one short lock: a reader copies at most
+/// `SampleRing.chunkLimit` samples while holding it, so the driver thread
+/// never waits longer than one small copy.
+///
+/// The ring also keeps the stream's tags (retunes, overload, dropped
+/// samples, time anchors) and the centre frequency and rate in force at
+/// each sample.
+public final class SampleRing: @unchecked Sendable {
+    /// The centre frequency and rate from one sample onwards.
+    public struct Segment: Sendable, Equatable {
+        public var startIndex: Int
+        public var centerFrequency: Double?
+        public var sampleRate: Double
+    }
+
+    /// Where a new reader starts.
+    public enum Start: Sendable, Equatable {
+        /// At the next sample written.
+        case newest
+        /// At the oldest sample still held.
+        case oldest
+        /// This many samples before the newest (clamped to what is held).
+        case samplesBack(Int)
+        /// At a given sample index (clamped to what is held).
+        case index(Int)
+    }
+
+    /// What a reader does when the writer has overwritten samples it hasn't
+    /// read yet, or when it falls too far behind.
+    public enum LagPolicy: Sendable, Equatable {
+        /// Every sample matters (the recorder): a read reports the loss as
+        /// `SampleRing.Overrun`, then carries on from the oldest sample held.
+        case lossless
+        /// Only recent samples matter (the display): a reader more than
+        /// `maxLag` samples behind skips ahead to `maxLag` before the newest
+        /// and the read says how many it skipped.
+        case skipAhead(maxLag: Int)
+    }
+
+    /// Samples a lossless reader lost before it could read them.
+    public struct Overrun: Error, Sendable, Equatable {
+        public var lost: Int
+        public var resumeIndex: Int
+    }
+
+    /// Most samples copied under the lock in one step.
+    public static let chunkLimit = 32_768
+
+    public let storage: SampleStorage
+    /// Complex samples held.
+    public let capacity: Int
+
+    private let buffer: UnsafeMutableRawPointer
+    private let lock = NSLock()
+    /// Index after the newest sample written.
+    private var end = 0
+    /// Oldest index still held.
+    private var start = 0
+    private var started = false
+    private var tagList: [StreamTag] = []
+    private var segmentList: [Segment] = []
+    private var droppedTotal = 0
+
+    /// A ring holding `capacity` complex samples.
+    public init(storage: SampleStorage, capacity: Int) {
+        precondition(capacity > 0, "A sample ring needs room for at least one sample")
+        self.storage = storage
+        self.capacity = capacity
+        buffer = UnsafeMutableRawPointer.allocate(byteCount: capacity * storage.bytesPerSample, alignment: 16)
+        buffer.initializeMemory(as: UInt8.self, repeating: 0, count: capacity * storage.bytesPerSample)
+    }
+
+    /// A ring holding `seconds` at `sampleRate`, but never more than
+    /// `maximumBytes`.
+    public convenience init(storage: SampleStorage, seconds: Double, sampleRate: Double, maximumBytes: Int = 4 << 30) {
+        let wanted = max(1, Int((seconds * sampleRate).rounded(.up)))
+        let limit = max(1, maximumBytes / storage.bytesPerSample)
+        self.init(storage: storage, capacity: min(wanted, limit))
+    }
+
+    deinit {
+        buffer.deallocate()
+    }
+
+    /// Bytes a ring of `seconds` at `sampleRate` takes in a storage format.
+    public static func capacityBytes(storage: SampleStorage, seconds: Double, sampleRate: Double) -> Int {
+        Int((seconds * sampleRate).rounded(.up)) * storage.bytesPerSample
+    }
+
+    /// Memory the samples take, in bytes.
+    public var bytes: Int { capacity * storage.bytesPerSample }
+
+    /// The sample indices still held.
+    public var indexRange: Range<Int> { lock.withLock { start ..< end } }
+
+    /// Samples lost to gaps in the incoming stream since the ring was made.
+    public var droppedSamples: Int { lock.withLock { droppedTotal } }
+
+    // MARK: Writing (one thread only)
+
+    /// Adds a block. Its samples must follow on from the last block; a gap
+    /// forward is filled with zeros and tagged as dropped samples, and a
+    /// jump backwards or a gap longer than the ring starts the ring over.
+    public func append(_ block: IQBlock) {
+        block.samples.withUnsafeBufferPointer { samples in
+            append(interleaved: samples, startIndex: block.startIndex, centerFrequency: block.centerFrequency,
+                   sampleRate: block.sampleRate, tags: block.tags)
+        }
+    }
+
+    /// Adds interleaved float I/Q (magnitude 1 is full scale).
+    public func append(interleaved samples: UnsafeBufferPointer<Float>, startIndex: Int, centerFrequency: Double?,
+                       sampleRate: Double, tags: [StreamTag] = []) {
+        let count = samples.count / 2
+        guard count > 0, let base = samples.baseAddress else {
+            if !tags.isEmpty { lock.withLock { insertTags(tags) } }
+            return
+        }
+        lock.withLock {
+            prepare(startIndex: startIndex, count: count, centerFrequency: centerFrequency, sampleRate: sampleRate)
+            insertTags(tags)
+            // Only the newest `capacity` samples of a very long block fit.
+            let skip = max(0, count - capacity)
+            var index = startIndex + skip
+            var source = base + 2 * skip
+            var remaining = count - skip
+            while remaining > 0 {
+                let slot = index % capacity
+                let run = min(remaining, capacity - slot)
+                Self.store(source, count: run, into: buffer, slot: slot, storage: storage)
+                source += 2 * run
+                index += run
+                remaining -= run
+            }
+            end = startIndex + count
+            start = max(start, end - capacity)
+            prune()
+        }
+    }
+
+    /// Adds tags without samples, for events between blocks.
+    public func addTags(_ newTags: [StreamTag]) {
+        lock.withLock { insertTags(newTags) }
+    }
+
+    // Call with the lock held.
+    private func insertTags(_ newTags: [StreamTag]) {
+        guard !newTags.isEmpty else { return }
+        tagList.append(contentsOf: newTags)
+        if zip(tagList, tagList.dropFirst()).contains(where: { $0.sampleIndex > $1.sampleIndex }) {
+            tagList.sort { $0.sampleIndex < $1.sampleIndex }
+        }
+    }
+
+    // Call with the lock held: handles a gap or restart before a write.
+    private func prepare(startIndex: Int, count: Int, centerFrequency: Double?, sampleRate: Double) {
+        if !started || startIndex < end || startIndex - end >= capacity {
+            // First block, a jump backwards (a seek, a restarted stream) or
+            // a gap longer than the ring: start over at this block.
+            if started && startIndex > end {
+                droppedTotal += startIndex - end
+                tagList.append(StreamTag(sampleIndex: startIndex, .samplesDropped(startIndex - end)))
+            }
+            started = true
+            start = startIndex
+            end = startIndex
+            let kept = tagList.filter { $0.sampleIndex >= startIndex }
+            tagList = kept
+            segmentList = []
+        } else if startIndex > end {
+            // A short gap: the lost samples read as zeros.
+            let lost = startIndex - end
+            droppedTotal += lost
+            tagList.append(StreamTag(sampleIndex: startIndex, .samplesDropped(lost)))
+            var index = end
+            var remaining = lost
+            while remaining > 0 {
+                let slot = index % capacity
+                let run = min(remaining, capacity - slot)
+                (buffer + slot * storage.bytesPerSample).initializeMemory(as: UInt8.self, repeating: 0,
+                                                                          count: run * storage.bytesPerSample)
+                index += run
+                remaining -= run
+            }
+            end = startIndex
+        }
+        if let last = segmentList.last, last.centerFrequency == centerFrequency, last.sampleRate == sampleRate { return }
+        segmentList.append(Segment(startIndex: startIndex, centerFrequency: centerFrequency, sampleRate: sampleRate))
+    }
+
+    // Call with the lock held: forgets tags and segments for samples no
+    // longer held, keeping the segment still in force at the oldest sample.
+    private func prune() {
+        if let first = tagList.first, first.sampleIndex < start {
+            tagList.removeAll { $0.sampleIndex < start }
+        }
+        while segmentList.count > 1, segmentList[1].startIndex <= start {
+            segmentList.removeFirst()
+        }
+    }
+
+    // MARK: Reading (any thread)
+
+    /// The tags on samples in a range, oldest first.
+    public func tags(in range: Range<Int>) -> [StreamTag] {
+        lock.withLock { tagList.filter { range.contains($0.sampleIndex) } }
+    }
+
+    /// The centre frequency and rate in force at a sample still held.
+    public func segment(at index: Int) -> Segment? {
+        lock.withLock {
+            guard (start ..< end).contains(index) else { return nil }
+            return segmentList.last { $0.startIndex <= index }
+        }
+    }
+
+    /// The newest time anchor at or before a sample, from the tags held.
+    public func timeAnchor(atOrBefore index: Int) -> TimeAnchor? {
+        lock.withLock {
+            for tag in tagList.reversed() where tag.sampleIndex <= index {
+                if case .time(let anchor) = tag.kind { return anchor }
+            }
+            return nil
+        }
+    }
+
+    /// Copies samples as interleaved floats, magnitude 1 at full scale.
+    /// Returns the range actually copied: the part of `range` still held,
+    /// limited to what fits in `output`.
+    @discardableResult
+    public func copyFloats(_ range: Range<Int>, into output: UnsafeMutableBufferPointer<Float>) -> Range<Int> {
+        guard let outBase = output.baseAddress else { return range.lowerBound ..< range.lowerBound }
+        let room = output.count / 2
+        var copied = 0
+        var first: Int?
+        var index = range.lowerBound
+        while index < range.upperBound, copied < room {
+            let step = lock.withLock { () -> Int in
+                let from = max(index, start)
+                guard from < end else { return -1 }
+                if first == nil { first = from } else if from != index { return -1 }
+                let count = min(range.upperBound, end) - from
+                let wanted = min(count, room - copied, Self.chunkLimit)
+                guard wanted > 0 else { return -1 }
+                var done = 0
+                while done < wanted {
+                    let slot = (from + done) % capacity
+                    let run = min(wanted - done, capacity - slot)
+                    Self.load(from: buffer, slot: slot, count: run, storage: storage, into: outBase + 2 * (copied + done))
+                    done += run
+                }
+                index = from + wanted
+                return wanted
+            }
+            guard step > 0 else { break }
+            copied += step
+        }
+        guard let first else { return range.lowerBound ..< range.lowerBound }
+        return first ..< first + copied
+    }
+
+    /// Floats for a range still held, as a new array (convenience for
+    /// analyses that want their own copy).
+    public func floats(_ range: Range<Int>) -> (samples: [Float], range: Range<Int>) {
+        let held = indexRange
+        let lower = max(range.lowerBound, held.lowerBound)
+        let upper = min(range.upperBound, held.upperBound)
+        guard lower < upper else { return ([], lower ..< lower) }
+        var samples = [Float](repeating: 0, count: 2 * (upper - lower))
+        let got = samples.withUnsafeMutableBufferPointer { copyFloats(lower ..< upper, into: $0) }
+        if got.count < upper - lower { samples.removeLast(2 * (upper - lower - got.count)) }
+        return (samples, got)
+    }
+
+    /// Lends the stored bytes of a range (at most `chunkLimit` samples) in
+    /// the ring's own format, without copying: up to two parts when the
+    /// range wraps round the end of the ring. The lock is held while `body`
+    /// runs, so keep it short. Nil when none of the range is held.
+    public func withStoredSamples<R>(_ range: Range<Int>, _ body: (StoredSpan) throws -> R) rethrows -> R? {
+        lock.lock()
+        defer { lock.unlock() }
+        let lower = max(range.lowerBound, start)
+        let upper = min(range.upperBound, end, lower + Self.chunkLimit)
+        guard lower < upper else { return nil }
+        let width = storage.bytesPerSample
+        let slot = lower % capacity
+        let firstCount = min(upper - lower, capacity - slot)
+        let firstPart = UnsafeRawBufferPointer(start: buffer + slot * width, count: firstCount * width)
+        let secondCount = (upper - lower) - firstCount
+        let secondPart = secondCount > 0 ? UnsafeRawBufferPointer(start: buffer, count: secondCount * width) : nil
+        return try body(StoredSpan(range: lower ..< upper, storage: storage, first: firstPart, second: secondPart))
+    }
+
+    /// Stored samples lent by `withStoredSamples`.
+    public struct StoredSpan {
+        public let range: Range<Int>
+        public let storage: SampleStorage
+        public let first: UnsafeRawBufferPointer
+        public let second: UnsafeRawBufferPointer?
+    }
+
+    /// A new reader with its own place in the ring.
+    public func makeReader(start where: Start = .newest, policy: LagPolicy) -> Reader {
+        let position = lock.withLock { () -> Int in
+            switch `where` {
+            case .newest: return end
+            case .oldest: return start
+            case .samplesBack(let n): return max(start, end - max(0, n))
+            case .index(let i): return min(max(i, start), max(end, start))
+            }
+        }
+        return Reader(ring: self, position: position, policy: policy)
+    }
+
+    /// Reads one tuner's samples in order from its own place in the ring.
+    /// A reader is used from one thread at a time.
+    public final class Reader: @unchecked Sendable {
+        /// What one read delivered.
+        public struct Result: Sendable, Equatable {
+            /// Indices of the samples delivered.
+            public var range: Range<Int>
+            /// Samples skipped before them (skip-ahead readers only).
+            public var skipped: Int
+            public var count: Int { range.count }
+        }
+
+        public let ring: SampleRing
+        public let policy: LagPolicy
+        /// The next sample this reader will deliver.
+        public private(set) var position: Int
+
+        init(ring: SampleRing, position: Int, policy: LagPolicy) {
+            self.ring = ring
+            self.position = position
+            self.policy = policy
+        }
+
+        /// Samples written but not yet read.
+        public var available: Int { max(0, ring.indexRange.upperBound - position) }
+
+        /// Reads up to `output.count / 2` samples as floats. Throws
+        /// `Overrun` (lossless readers) when samples were overwritten before
+        /// they were read; the next read carries on from the oldest held.
+        public func read(into output: UnsafeMutableBufferPointer<Float>) throws -> Result {
+            let held = ring.indexRange
+            var skipped = 0
+            if position < held.lowerBound {
+                let lost = held.lowerBound - position
+                position = held.lowerBound
+                if case .lossless = policy {
+                    throw Overrun(lost: lost, resumeIndex: position)
+                }
+                skipped += lost
+            }
+            if case .skipAhead(let maxLag) = policy, held.upperBound - position > maxLag {
+                let target = held.upperBound - maxLag
+                skipped += target - position
+                position = target
+            }
+            let got = ring.copyFloats(position ..< held.upperBound, into: output)
+            if got.lowerBound > position {
+                // Overwritten while copying.
+                let lost = got.lowerBound - position
+                if case .lossless = policy {
+                    position = got.lowerBound
+                    throw Overrun(lost: lost, resumeIndex: position)
+                }
+                skipped += lost
+            }
+            position = got.upperBound
+            return Result(range: got, skipped: skipped)
+        }
+
+        /// Moves the reader, for example to start over after a retune.
+        public func seek(to start: Start) {
+            let held = ring.indexRange
+            switch start {
+            case .newest: position = held.upperBound
+            case .oldest: position = held.lowerBound
+            case .samplesBack(let n): position = max(held.lowerBound, held.upperBound - max(0, n))
+            case .index(let i): position = min(max(i, held.lowerBound), max(held.upperBound, held.lowerBound))
+            }
+        }
+    }
+
+    // MARK: Conversion
+
+    private static func store(_ source: UnsafePointer<Float>, count: Int, into buffer: UnsafeMutableRawPointer,
+                              slot: Int, storage: SampleStorage) {
+        let values = 2 * count
+        switch storage {
+        case .float32:
+            let out = (buffer + slot * 8).assumingMemoryBound(to: Float.self)
+            out.update(from: source, count: values)
+        case .int16:
+            let out = (buffer + slot * 4).assumingMemoryBound(to: Int16.self)
+            for i in 0 ..< values {
+                let v = (source[i] * 32767).rounded()
+                out[i] = Int16(min(max(v, -32767), 32767))
+            }
+        case .int8:
+            let out = (buffer + slot * 2).assumingMemoryBound(to: Int8.self)
+            for i in 0 ..< values {
+                let v = (source[i] * 127).rounded()
+                out[i] = Int8(min(max(v, -127), 127))
+            }
+        }
+    }
+
+    private static func load(from buffer: UnsafeMutableRawPointer, slot: Int, count: Int, storage: SampleStorage,
+                             into output: UnsafeMutablePointer<Float>) {
+        let values = 2 * count
+        switch storage {
+        case .float32:
+            output.update(from: (buffer + slot * 8).assumingMemoryBound(to: Float.self), count: values)
+        case .int16:
+            let input = (buffer + slot * 4).assumingMemoryBound(to: Int16.self)
+            let scale: Float = 1 / 32767
+            for i in 0 ..< values { output[i] = Float(input[i]) * scale }
+        case .int8:
+            let input = (buffer + slot * 2).assumingMemoryBound(to: Int8.self)
+            let scale: Float = 1 / 127
+            for i in 0 ..< values { output[i] = Float(input[i]) * scale }
+        }
+    }
+}

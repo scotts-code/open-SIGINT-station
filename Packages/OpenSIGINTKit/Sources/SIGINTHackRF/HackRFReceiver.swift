@@ -273,6 +273,8 @@ public final class HackRFReceiver: ReceiverSource, OverloadReporting, @unchecked
         case 0: clkin = false
         default: clkin = nil
         }
+        // A 10 MHz reference on CLKIN, as the HackRF reports it at start.
+        if let clkin { sink.tagger.noteReferenceLock(channel: 0, clkin) }
         return session
     }
 }
@@ -287,6 +289,9 @@ final class HackRFSink: @unchecked Sendable {
     private var failureMessage: String?
     private var lastBlock: Date?
     private var overloadHandler: (@Sendable (Int, Bool) -> Void)?
+    /// Stream tags for each block: retunes, setting changes, overload,
+    /// dropped samples and time anchors.
+    let tagger = StreamTagger()
 
     var onOverloadChange: (@Sendable (Int, Bool) -> Void)? {
         get { lock.withLock { overloadHandler } }
@@ -299,6 +304,7 @@ final class HackRFSink: @unchecked Sendable {
 
     func attach(_ continuation: AsyncStream<IQBlock>.Continuation) {
         lock.withLock { self.continuation = continuation }
+        tagger.reset()
     }
 
     func update(_ settings: [ReceiverSettings]) {
@@ -306,6 +312,7 @@ final class HackRFSink: @unchecked Sendable {
             frequency = settings.first?.centerFrequencyHz
             sampleRate = settings.first?.sampleRate ?? 0
         }
+        tagger.noteSettings(settings)
     }
 
     /// Starts the stall clock: the first block must come within the timeout.
@@ -314,6 +321,7 @@ final class HackRFSink: @unchecked Sendable {
             lastBlock = Date()
             isOverloaded = false
         }
+        tagger.reset()
     }
 
     func deliver(samples: UnsafeBufferPointer<Float>, startIndex: Int) {
@@ -322,7 +330,10 @@ final class HackRFSink: @unchecked Sendable {
             return (self.continuation, self.frequency, sampleRate)
         }
         guard let continuation else { return }
-        continuation.yield(IQBlock(samples: Array(samples), sampleRate: rate, centerFrequency: frequency, startIndex: startIndex, channel: 0))
+        let tags = tagger.tags(channel: 0, startIndex: startIndex, count: samples.count / 2,
+                               centerFrequency: frequency, sampleRate: rate)
+        continuation.yield(IQBlock(samples: Array(samples), sampleRate: rate, centerFrequency: frequency, startIndex: startIndex,
+                                   channel: 0, tags: tags))
     }
 
     func overload(_ detected: Bool) {
@@ -330,6 +341,7 @@ final class HackRFSink: @unchecked Sendable {
             isOverloaded = detected
             return overloadHandler
         }
+        tagger.noteOverload(channel: 0, detected)
         handler?(0, detected)
     }
 

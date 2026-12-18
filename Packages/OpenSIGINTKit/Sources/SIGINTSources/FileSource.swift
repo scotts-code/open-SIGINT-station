@@ -131,6 +131,18 @@ public final class FileSource: SignalSource, @unchecked Sendable {
 
     // MARK: Playback loop
 
+    /// SigMF's `core:datetime` gives a start time with no uncertainty;
+    /// a second is assumed until recordings carry their own.
+    static let recordingTimeUncertainty = 1.0
+
+    /// The time anchor a recording's metadata gives: sample 0 at its start
+    /// date. nil when the recording has no `core:datetime`.
+    static func recordingAnchor(startDate: Date?, sampleRate: Double) -> TimeAnchor? {
+        guard let startDate else { return nil }
+        return TimeAnchor(sampleIndex: 0, time: startDate.timeIntervalSince1970, sampleRate: sampleRate,
+                          uncertainty: recordingTimeUncertainty, source: .recording)
+    }
+
     /// Samples per block: about 20 ms of signal, within sensible limits.
     private var blockSize: Int {
         min(max(Int(recording.sampleRate / 50), 1024), 1 << 18)
@@ -147,6 +159,8 @@ public final class FileSource: SignalSource, @unchecked Sendable {
 
         let clock = ContinuousClock()
         var deadline = clock.now
+        var expectedStart: Int?
+        var lastCenter: Double?
 
         while !Task.isCancelled {
             let snapshot = lock.withLock { (playing, position, loopEnabled, speedFactor, seekGeneration) }
@@ -185,11 +199,25 @@ public final class FileSource: SignalSource, @unchecked Sendable {
                 continue
             }
 
+            let center = recording.metadata.centerFrequency(atSample: start)
+            var tags: [StreamTag] = []
+            if expectedStart != start {
+                // The first block, a seek or a loop back to the start.
+                tags.append(StreamTag(sampleIndex: start, .streamStart))
+                if let anchor = Self.recordingAnchor(startDate: recording.metadata.startDate, sampleRate: recording.sampleRate) {
+                    tags.append(StreamTag(sampleIndex: start, .time(anchor)))
+                }
+            } else if center != lastCenter, let center {
+                tags.append(StreamTag(sampleIndex: start, .retune(centerFrequencyHz: center)))
+            }
+            expectedStart = start + count
+            lastCenter = center
             let block = IQBlock(
                 samples: samples,
                 sampleRate: recording.sampleRate,
-                centerFrequency: recording.metadata.centerFrequency(atSample: start),
-                startIndex: start
+                centerFrequency: center,
+                startIndex: start,
+                tags: tags
             )
             continuation.yield(block)
 
