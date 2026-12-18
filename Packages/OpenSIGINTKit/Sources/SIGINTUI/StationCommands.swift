@@ -247,6 +247,10 @@ public struct StationCommands: Commands {
             Divider()
             Button("Marker List…") { controller.showingMarkerList = true }
                 .disabled(controller.markers.isEmpty)
+            Menu("Peak Search") { PeakSearchMenuItems(controller: controller, shortcuts: true) }
+                .disabled(controller.sourceName == nil)
+            Menu("Measurement Bar") { MeasurementBarMenuItems(controller: controller) }
+                .disabled(controller.markers.count < 2)
             Menu("Use Markers") { MarkerPairActions(controller: controller) }
                 .disabled(controller.markerRange == nil)
             Button("Clear Markers") { controller.clearMarkers() }

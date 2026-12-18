@@ -38,11 +38,18 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     /// they were drawn, so the frequency scale only fits lines since the
     /// last retune.
     public var historyFollowsTuning = true
+    /// ⌥-click puts a marker on the strongest signal within a few points
+    /// (Snap Markers to Peaks).
+    public var snapMarkersToPeaks = true
+    /// Draws the measurement bar between the readout's two markers (kept
+    /// bars are drawn either way).
+    public var showMarkerBar = true
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
+        case snapMarkersToPeaks, showMarkerBar
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -59,6 +66,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         scale = (try? c.decodeIfPresent(DisplayScale.self, forKey: .scale)) ?? d.scale
         showPeakHold = (try? c.decodeIfPresent(Bool.self, forKey: .showPeakHold)) ?? d.showPeakHold
         historyFollowsTuning = (try? c.decodeIfPresent(Bool.self, forKey: .historyFollowsTuning)) ?? d.historyFollowsTuning
+        snapMarkersToPeaks = (try? c.decodeIfPresent(Bool.self, forKey: .snapMarkersToPeaks)) ?? d.snapMarkersToPeaks
+        showMarkerBar = (try? c.decodeIfPresent(Bool.self, forKey: .showMarkerBar)) ?? d.showMarkerBar
     }
 }
 
@@ -357,6 +366,8 @@ public final class StationController {
     /// The marker the readout measures to: the newest, last moved or
     /// picked one.
     public internal(set) var activeMarkerID: UUID?
+    /// Measurement bars kept between pairs of markers (MarkerMeasurement).
+    public internal(set) var measurementBars: [MeasurementBar] = []
     /// The marker list popover (the marker chip and the Analysis menu).
     public var showingMarkerList = false
     // Saved analyses (StationController+Analysis).

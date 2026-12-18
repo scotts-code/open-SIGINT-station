@@ -81,6 +81,11 @@ extension StationController {
         }
         session.notes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
         session.markers = markers.map { AnalysisSession.Marker(name: $0.name, frequencyHz: $0.frequency, pinned: $0.pinned) }
+        let bars = measurementBars.compactMap { bar -> AnalysisSession.BarPair? in
+            guard let from = marker(id: bar.fromID), let to = marker(id: bar.toID) else { return nil }
+            return AnalysisSession.BarPair(from: from.name, to: to.name)
+        }
+        session.measurementBars = bars.isEmpty ? nil : bars
         switch analysisBand.mode {
         case .auto: session.analysisBand = .auto
         case .manual(let lower, let upper): session.analysisBand = .manual(.init(lowerHz: lower, upperHz: upper))
@@ -210,6 +215,11 @@ extension StationController {
             markers = saved.map { MeasureMarker(name: $0.name, frequency: $0.frequencyHz, pinned: $0.pinned) }
             referenceMarkerID = nil
             activeMarkerID = markers.last?.id
+            measurementBars = (session.measurementBars ?? []).compactMap { pair -> MeasurementBar? in
+                guard let from = markers.first(where: { $0.name == pair.from }),
+                      let to = markers.first(where: { $0.name == pair.to }), from.id != to.id else { return nil }
+                return MeasurementBar(fromID: from.id, toID: to.id)
+            }
         }
         if wanted.contains(.listen), let listen = session.listen {
             if let mode = DemodMode(rawValue: listen.mode) { setDemodMode(mode) }

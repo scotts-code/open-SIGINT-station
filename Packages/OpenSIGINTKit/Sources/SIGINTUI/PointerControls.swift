@@ -66,7 +66,7 @@ public enum PointerSet: String, CaseIterable, Sendable {
         case .analyze:
             return "⇧ Drag on waterfall: time × frequency box (sets the band) · on spectrum: band only · at a band edge: move it"
         case .measure:
-            return "⌥ Click: add a marker (A, B, C…) · drag a marker line to move it · readout compares the last two"
+            return "⌥ Click: add a marker (A, B, C…) on a nearby peak · drag a marker line to move it · readout compares the last two"
         case .view:
             return "⌘ Scroll or pinch: zoom at pointer · ⌘ Drag: pan · ⌘[ back · ⌘0 full span"
         }
@@ -193,6 +193,7 @@ extension StationController {
         markers.removeAll { $0.id == id }
         if referenceMarkerID == id { referenceMarkerID = nil }
         if activeMarkerID == id { activeMarkerID = nil }
+        pruneMeasurementBars()
     }
 
     /// Clears the markers that are not pinned. Pinned markers stay until
@@ -201,6 +202,7 @@ extension StationController {
         markers.removeAll { !$0.pinned }
         if let id = referenceMarkerID, marker(id: id) == nil { referenceMarkerID = nil }
         if let id = activeMarkerID, marker(id: id) == nil { activeMarkerID = nil }
+        pruneMeasurementBars()
     }
 
     /// Measures the readout from this marker (nil: the one placed before
