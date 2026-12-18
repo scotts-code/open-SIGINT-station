@@ -394,6 +394,10 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] Tune below 30 MHz first (the Hi-Z input covers up to 30 MHz only),
   for example to 10 MHz, then click the Hi-Z button: only "MW notch
   (Hi-Z)" should be offered.
+- [ ] Record a few seconds of IQ with a notch on. The recording's
+  `.sigmf-meta` should list the filter under `oss:signal_chain`.
+
+**Report:** how far FM stations dropped; a screenshot of the outline.
 
 ### B3b. Antenna input buttons
 
@@ -406,33 +410,20 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   impedance on the first line, then that input's own switches (notches for
   tuner 1, "Bias-T (4.7 V)" only for tuner 2), then its signal chain. Do not
   turn the bias-T on with a passive antenna connected.
-- [ ] Turn on Dual tuner. With Show at Tuner 1 there should be two buttons
+- [ ] Turn on Dual tuner. With Tuner 1 selected in Sources there should be two buttons
   (50 Ω, Hi-Z); with Tuner 2, one (50 Ω).
 - [ ] Hover over a button: the tooltip gives the input's full name and
   coverage.
 
-### B3c. Sources list, lanes and pop-out windows
+### B3c. Sources list
 
 - [ ] Sidebar > Receiver now starts with "Sources": the device line
   ("SDRplay RSPduo · Single tuner") and one row, Receiver.
 - [ ] Turn on Dual tuner. There should be two rows, Tuner 1 and Tuner 2,
-  each with frequency, rate and input. The selected row is filled; the
-  controls under it are titled with that tuner and set it up.
-- [ ] Under the main waterfall there should be a lane for the other tuner,
-  a small live waterfall with its edge frequencies. Click "Show in Main
-  Waterfall" (or double-click the lane): the two swap.
-- [ ] Click the window button on a row (or "Pop Out" on the lane): the
-  tuner opens in its own window and its lane goes away. Popping out the
-  tuner in the main waterfall moves the main waterfall to the other one.
-- [ ] In the pop-out window, type a new frequency and press Return: it
-  retunes. Close the window: the lane comes back.
-- [ ] Turn off "Show other sources under the waterfall": the lanes go away.
-- [ ] Turn off Dual tuner with a window open: the window says the source
-  isn't open.
-- [ ] Record a few seconds of IQ with a notch on. The recording's
-  `.sigmf-meta` should list the filter under `oss:signal_chain`.
-
-**Report:** how far FM stations dropped; a screenshot of the outline.
+  each with frequency, rate and input. The selected row is filled, the
+  main waterfall shows that tuner, and the controls under the list are
+  titled with it and set it up.
+- [ ] Click the other row: the main waterfall switches to that tuner.
 
 ---
 

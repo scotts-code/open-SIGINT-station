@@ -131,27 +131,9 @@ public final class StationController {
             if displayedChannel != oldValue {
                 resetDisplay()
                 refreshAntennas()
-                // The main waterfall shows it now; the old one gets a lane.
-                lanes[displayedChannel] = nil
             }
         }
     }
-
-    // MARK: Sources
-
-    /// Small live waterfalls for the channels the main waterfall isn't
-    /// showing (the RSPduo's other tuner), by channel.
-    public internal(set) var lanes: [Int: SourceLane] = [:]
-    /// Draw lanes for the other sources under the main waterfall. Off
-    /// saves their processing too.
-    public var showSourceLanes = true {
-        didSet {
-            lanesBox.value = showSourceLanes
-            if !showSourceLanes { lanes = [:] }
-        }
-    }
-    /// Sources shown in their own windows instead of as lanes.
-    public internal(set) var poppedOutSources: Set<Int> = []
 
     // MARK: Display
 
@@ -565,9 +547,6 @@ public final class StationController {
     @ObservationIgnored public let recordingsDirectory: URL
     @ObservationIgnored private let settingsBox = LockedBox(WaterfallSettings())
     @ObservationIgnored private let channelBox = LockedBox(0)
-    @ObservationIgnored let lanesBox = LockedBox(true)
-    /// Lane lines on their way from the current stream's processing task.
-    @ObservationIgnored var laneMailbox = LaneMailbox()
     @ObservationIgnored let capture: CaptureSink
     @ObservationIgnored private var processingTask: Task<Void, Never>?
     /// Lines on their way from the current stream's processing task.
@@ -871,7 +850,6 @@ public final class StationController {
             channelSettings = [first]
             displayedChannel = 0
         }
-        prunePoppedOutSources()
         restartReceiver()
     }
 
@@ -1629,10 +1607,6 @@ public final class StationController {
         statusTask?.cancel()
         let mailbox = RowMailbox()
         rowMailbox = mailbox
-        let lanesBox = self.lanesBox
-        let laneMailbox = LaneMailbox()
-        self.laneMailbox = laneMailbox
-        lanes = [:]
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
             var current = settingsBox.value
@@ -1644,7 +1618,6 @@ public final class StationController {
             var nextIndex: Int?
             var demodulator: AudioDemodulator?
             var zoomAnalyzer: VFOZoomAnalyzer?
-            let laneAnalyzers = LaneAnalyzers()
 
             for await block in stream {
                 capture.receive(block)
@@ -1652,16 +1625,8 @@ public final class StationController {
                 if channel != lastChannel {
                     lastChannel = channel
                     analyzer?.reset()
-                    laneAnalyzers.reset(channel: channel)
                 }
-                // Other channels (the RSPduo's other tuner) feed their lanes.
-                guard block.channel == channel else {
-                    if lanesBox.value, let row = laneAnalyzers.process(block, window: current.window),
-                       laneMailbox.post(channel: block.channel, row: row) {
-                        Task { @MainActor [weak self] in self?.drainLanes(from: laneMailbox) }
-                    }
-                    continue
-                }
+                guard block.channel == channel else { continue }
 
                 let listening = audioBox.value
                 if listening.enabled {
@@ -1745,8 +1710,6 @@ public final class StationController {
         processingTask?.cancel()
         processingTask = nil
         rowMailbox = RowMailbox()
-        laneMailbox = LaneMailbox()
-        lanes = [:]
         statusTask?.cancel()
         statusTask = nil
         receiver?.stop()

@@ -56,12 +56,6 @@ public struct StationView: View {
                     emptyState
                 } else {
                     WaterfallView(controller: controller)
-                    // The other sources (the RSPduo's other tuner) as lanes.
-                    ForEach(controller.laneChannels, id: \.self) { channel in
-                        Divider()
-                        SourceLaneStrip(controller: controller, channel: channel)
-                            .frame(height: 140)
-                    }
                     if controller.audio.enabled && !controller.listenZoom.poppedOut {
                         ListenZoomStrip(controller: controller)
                     }
