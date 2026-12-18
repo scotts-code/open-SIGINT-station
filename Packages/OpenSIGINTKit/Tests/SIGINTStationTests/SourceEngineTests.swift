@@ -1,0 +1,250 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import SIGINTAnalysis
+import SIGINTCore
+import SIGINTDisplay
+import SIGINTProfiles
+import SIGINTSources
+@testable import SIGINTStation
+import XCTest
+
+final class SourceEngineTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Samples whose I value tells their index (mod 1000), in full-scale
+    /// units an int16 ring keeps to within 1/32767.
+    private static func block(_ start: Int, count: Int = 1_000, frequency: Double = 10e6, channel: Int = 0,
+                              rate: Double = 2e6) -> IQBlock {
+        var samples = [Float](repeating: 0, count: 2 * count)
+        for n in 0 ..< count {
+            samples[2 * n] = Float((start + n) % 1_000) / 1_000
+            samples[2 * n + 1] = -0.5
+        }
+        return IQBlock(samples: samples, sampleRate: rate, centerFrequency: frequency, startIndex: start, channel: channel)
+    }
+
+    private var context: RecordingContext {
+        let settings = ReceiverSettings(sampleRate: 2e6, centerFrequencyHz: 10e6, inputName: "Tuner 1 Hi-Z",
+                                        modeName: "single tuner", gain: .fixed(dB: 40))
+        return RecordingContext(receiver: .rspduo, settings: settings)
+    }
+
+    func testKeepsEveryTunerAndTheLastSeconds() {
+        // 2.5 ms at 2 MS/s is 5,000 samples.
+        let engine = SourceEngine(rollingSeconds: 0.0025)
+        for i in 0 ..< 10 { engine.ingest(Self.block(i * 1_000)) }
+        engine.ingest(Self.block(0, channel: 1))
+        XCTAssertEqual(engine.sampleRange(channel: 0), 5_000 ..< 10_000)
+        XCTAssertEqual(engine.sampleRange(channel: 1), 0 ..< 1_000)
+        XCTAssertNil(engine.sampleRange(channel: 2))
+
+        let slice = engine.slice(channel: 0, range: 4_000 ..< 6_500)
+        XCTAssertEqual(slice?.startIndex, 5_000)
+        XCTAssertEqual(slice?.count, 1_500)
+        XCTAssertEqual(slice?.tooOldSamples, 1_000)
+        XCTAssertEqual(slice?.missingSamples, 0)
+        XCTAssertEqual(slice?.retuned, false)
+        XCTAssertEqual(slice?.centerFrequency, 10e6)
+        XCTAssertEqual(slice?.sampleRate, 2e6)
+        XCTAssertEqual(slice?.samples[2 * 10] ?? 0, 0.010, accuracy: 1e-4)
+        XCTAssertEqual(slice?.samples[1] ?? 0, -0.5, accuracy: 1e-4)
+    }
+
+    func testSliceAfterRetuneKeepsTheNewestTuning() {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000))
+        engine.ingest(Self.block(2_000, frequency: 11e6))
+        let slice = engine.slice(channel: 0, range: 500 ..< 2_500)
+        XCTAssertEqual(slice?.retuned, true)
+        XCTAssertEqual(slice?.startIndex, 2_000)
+        XCTAssertEqual(slice?.count, 500)
+        XCTAssertEqual(slice?.centerFrequency, 11e6)
+        XCTAssertEqual(slice?.tooOldSamples, 0)
+        // Within one tuning: not retuned.
+        XCTAssertEqual(engine.slice(channel: 0, range: 0 ..< 1_500)?.retuned, false)
+        XCTAssertEqual(engine.slice(channel: 0, range: 0 ..< 1_500)?.centerFrequency, 10e6)
+    }
+
+    func testDroppedSamplesCountAsMissing() {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_300))
+        XCTAssertEqual(engine.status().dropped, 300)
+        let slice = engine.slice(channel: 0, range: 900 ..< 1_400)
+        XCTAssertEqual(slice?.count, 500)
+        XCTAssertEqual(slice?.missingSamples, 300)
+        XCTAssertEqual(slice?.samples[2 * 200] ?? 1, 0)
+        engine.resetDropCount()
+        XCTAssertEqual(engine.status().dropped, 0)
+    }
+
+    func testNewRateStartsAgainAndRestartEmpties() {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000))
+        engine.ingest(Self.block(2_000, rate: 1e6))
+        XCTAssertEqual(engine.sampleRange(channel: 0), 2_000 ..< 3_000)
+        XCTAssertEqual(engine.slice(channel: 0, range: 0 ..< 3_000)?.sampleRate, 1e6)
+        engine.ingest(Self.block(0, rate: 1e6))
+        XCTAssertEqual(engine.sampleRange(channel: 0), 0 ..< 1_000)
+        engine.reset()
+        XCTAssertNil(engine.sampleRange(channel: 0))
+    }
+
+    func testNewLengthKeepsTheNewestSamples() {
+        let engine = SourceEngine(rollingSeconds: 0.005)
+        for i in 0 ..< 10 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(engine.sampleRange(channel: 0), 0 ..< 10_000)
+        engine.setRollingDuration(0.002)
+        engine.ingest(Self.block(10_000))
+        XCTAssertEqual(engine.sampleRange(channel: 0), 7_000 ..< 11_000)
+        XCTAssertEqual(engine.slice(channel: 0, range: 7_000 ..< 7_001)?.samples.first ?? 1, 0, accuracy: 1e-4)
+        engine.setRollingDuration(0.01)
+        engine.ingest(Self.block(11_000))
+        XCTAssertEqual(engine.sampleRange(channel: 0), 7_000 ..< 12_000)
+        XCTAssertEqual(engine.ring(channel: 0)?.capacity, 20_000)
+        XCTAssertEqual(engine.slice(channel: 0, range: 8_123 ..< 8_124)?.samples.first ?? 0, 0.123, accuracy: 1e-4)
+    }
+
+    func testMemoryLimitShortensTheBuffer() {
+        let engine = SourceEngine(rollingSeconds: 30, storage: .int16, maximumBytesPerTuner: 8_000_000)
+        XCTAssertEqual(engine.capacity(sampleRate: 10e6), 2_000_000)
+        XCTAssertEqual(engine.bufferReach(sampleRate: 10e6), 0.2, accuracy: 1e-9)
+        XCTAssertEqual(engine.capacity(sampleRate: 1_000), 30_000)
+    }
+
+    /// The slices match the old block buffer's for the same stream, gaps and
+    /// retunes included (step 2 must not change what the screen sees).
+    func testSlicesMatchTheOldBuffer() {
+        let engine = SourceEngine(rollingSeconds: 0.01)
+        var old = RollingIQBuffer(duration: 0.01, maximumBytesPerChannel: 1 << 30, storage: .int16)
+        var index = 0
+        var frequency = 10e6
+        for step in 0 ..< 60 {
+            if step % 13 == 12 { index += 250 }
+            if step % 17 == 16 { frequency += 1e5 }
+            let block = Self.block(index, count: 700, frequency: frequency)
+            engine.ingest(block)
+            old.append(block)
+            index += 700
+        }
+        let held = old.sampleRange(channel: 0)!
+        for (lower, upper) in [(held.lowerBound - 500, held.lowerBound + 3_000), (held.upperBound - 9_000, held.upperBound),
+                               (held.lowerBound + 1_234, held.lowerBound + 5_678)] {
+            let a = engine.slice(channel: 0, range: lower ..< upper)
+            let b = old.slice(channel: 0, range: lower ..< upper)
+            XCTAssertEqual(a?.startIndex, b?.startIndex)
+            XCTAssertEqual(a?.count, b?.count)
+            XCTAssertEqual(a?.centerFrequency, b?.centerFrequency)
+            XCTAssertEqual(a?.retuned, b?.retuned)
+            XCTAssertEqual(a?.missingSamples, b?.missingSamples)
+            // Same int16 values; the two scale back by 1/32767 in a
+            // different order, so allow one rounding step.
+            let x = a?.samples ?? [], y = b?.samples ?? []
+            XCTAssertEqual(x.count, y.count)
+            XCTAssertLessThan(zip(x, y).map { abs($0 - $1) }.max() ?? 0, 1e-6)
+        }
+    }
+
+    func testRecordingFromTheBufferCarriesOnLive() throws {
+        let engine = SourceEngine(rollingSeconds: 0.0025)
+        for i in 0 ..< 10 { engine.ingest(Self.block(i * 1_000)) }
+        try engine.startRecording(baseURL: directory.appendingPathComponent("rolling"), context: context, channel: 0,
+                                  fromBufferSeconds: 0.001, now: Date(timeIntervalSince1970: 1_000))
+        engine.ingest(Self.block(10_000))
+        engine.ingest(Self.block(0, channel: 1))
+        XCTAssertEqual(engine.status().recordedSeconds, 0.0015, accuracy: 1e-9)
+        try engine.stopRecording()
+        XCTAssertEqual(engine.status().recordedSeconds, 0)
+        let data = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "sigmf-data" }
+        let size = try XCTUnwrap(data.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int })
+        XCTAssertEqual(size, 3_000 * 8)
+    }
+
+    func testRecordingFromTheBufferLeavesOutDroppedSamples() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_500))
+        try engine.startRecording(baseURL: directory.appendingPathComponent("gap"), context: context, channel: 0,
+                                  fromBufferSeconds: 1)
+        try engine.stopRecording()
+        let data = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "sigmf-data" }
+        let size = try XCTUnwrap(data.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int })
+        XCTAssertEqual(size, 2_000 * 8)
+        let meta = try String(contentsOf: data!.deletingPathExtension().appendingPathExtension("sigmf-meta"), encoding: .utf8)
+        XCTAssertTrue(meta.contains(IQRecorder.droppedSamplesKey))
+    }
+
+    func testRecordingStopsOnANewRate() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        try engine.startRecording(baseURL: directory.appendingPathComponent("live"), context: context, channel: 0,
+                                  fromBufferSeconds: nil)
+        engine.ingest(Self.block(1_000))
+        engine.ingest(Self.block(2_000, rate: 1e6))
+        XCTAssertEqual(engine.status().recorderProblem, "Recording stopped: the sample rate changed.")
+    }
+
+    // MARK: Spectrum lines
+
+    private static func tone(_ start: Int, count: Int, rate: Double, offset: Double) -> IQBlock {
+        var samples = [Float](repeating: 0, count: 2 * count)
+        for n in 0 ..< count {
+            let phase = 2 * Double.pi * offset * Double(start + n) / rate
+            samples[2 * n] = Float(0.5 * cos(phase))
+            samples[2 * n + 1] = Float(0.5 * sin(phase))
+        }
+        return IQBlock(samples: samples, sampleRate: rate, centerFrequency: 100e6, startIndex: start)
+    }
+
+    func testLinesGoBySamplesAndShowTheTone() {
+        let rate = 1.024e6
+        let lines = SpectrumLineMaker(config: .init(fftSize: 1_024, window: .blackmanHarris, averaging: 1, rowsPerSecond: 32))
+        var rows: [WaterfallRow] = []
+        var now = ContinuousClock.now
+        // One second in 64 blocks, each a full line apart in time.
+        for b in 0 ..< 64 {
+            now += .seconds(1)
+            rows += lines.process(Self.tone(b * 16_384, count: 16_384, rate: rate, offset: 128e3), now: now)
+        }
+        XCTAssertEqual(rows.count, 32, accuracy: 1)
+        let row = try! XCTUnwrap(rows.last)
+        XCTAssertEqual(row.powerDB.count, 1_024)
+        XCTAssertEqual(row.centerFrequency, 100e6)
+        let peak = row.powerDB.indices.max { row.powerDB[$0] < row.powerDB[$1] }!
+        // Bin 1 kHz wide, centre at bin 512: +128 kHz is bin 640.
+        XCTAssertEqual(peak, 640, accuracy: 1)
+        // A new FFT size gives longer lines.
+        lines.update(.init(fftSize: 2_048, window: .blackmanHarris, averaging: 1, rowsPerSecond: 32))
+        var more: [WaterfallRow] = []
+        for b in 64 ..< 80 {
+            now += .seconds(1)
+            more += lines.process(Self.tone(b * 16_384, count: 16_384, rate: rate, offset: 128e3), now: now)
+        }
+        XCTAssertEqual(more.last?.powerDB.count, 2_048)
+    }
+
+    func testFastPlaybackDoesNotMakeLinesFaster() {
+        let rate = 1.024e6
+        let lines = SpectrumLineMaker(config: .init(fftSize: 1_024, window: .blackmanHarris, averaging: 1, rowsPerSecond: 32))
+        let now = ContinuousClock.now
+        var rows = 0
+        // Ten seconds of signal all at once: one line, the rest wait.
+        for b in 0 ..< 640 { rows += lines.process(Self.tone(b * 16_384, count: 16_384, rate: rate, offset: 0), now: now).count }
+        XCTAssertEqual(rows, 1)
+    }
+}

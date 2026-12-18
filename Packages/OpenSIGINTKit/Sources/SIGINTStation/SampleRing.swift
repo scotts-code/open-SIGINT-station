@@ -106,8 +106,11 @@ public final class SampleRing: @unchecked Sendable {
         precondition(capacity > 0, "A sample ring needs room for at least one sample")
         self.storage = storage
         self.capacity = capacity
+        // Not cleared: only samples between `start` and `end` are ever read,
+        // and gaps are zeroed when they happen. Leaving it untouched lets the
+        // system hand over memory as the ring fills (a 30 s ring no longer
+        // takes all its memory the moment a stream starts).
         buffer = UnsafeMutableRawPointer.allocate(byteCount: capacity * storage.bytesPerSample, alignment: 16)
-        buffer.initializeMemory(as: UInt8.self, repeating: 0, count: capacity * storage.bytesPerSample)
     }
 
     /// A ring holding `seconds` at `sampleRate`, but never more than
@@ -252,6 +255,50 @@ public final class SampleRing: @unchecked Sendable {
             guard (start ..< end).contains(index) else { return nil }
             return segmentList.last { $0.startIndex <= index }
         }
+    }
+
+    /// The tunings in force over a range of samples still held, oldest
+    /// first: each runs from its `startIndex` to the next one's.
+    public func segments(in range: Range<Int>) -> [Segment] {
+        lock.withLock {
+            let lower = max(range.lowerBound, start)
+            let upper = min(range.upperBound, end)
+            guard lower < upper else { return [] }
+            var found: [Segment] = []
+            for (i, segment) in segmentList.enumerated() {
+                let next = i + 1 < segmentList.count ? segmentList[i + 1].startIndex : end
+                if next > lower && segment.startIndex < upper { found.append(segment) }
+            }
+            return found
+        }
+    }
+
+    /// A ring of another size holding as many of the newest samples as fit,
+    /// with their tags and tunings, copied in the stored format (no
+    /// conversion). The writer must not append while this runs.
+    public func resized(capacity newCapacity: Int) -> SampleRing {
+        let copy = SampleRing(storage: storage, capacity: newCapacity)
+        lock.withLock {
+            guard started else { return }
+            let lower = max(start, end - newCapacity)
+            let width = storage.bytesPerSample
+            var index = lower
+            while index < end {
+                let fromSlot = index % capacity
+                let toSlot = index % newCapacity
+                let run = min(end - index, capacity - fromSlot, newCapacity - toSlot)
+                (copy.buffer + toSlot * width).copyMemory(from: buffer + fromSlot * width, byteCount: run * width)
+                index += run
+            }
+            copy.started = true
+            copy.start = lower
+            copy.end = end
+            copy.droppedTotal = droppedTotal
+            copy.tagList = tagList.filter { $0.sampleIndex >= lower }
+            copy.segmentList = segmentList
+            copy.prune()
+        }
+        return copy
     }
 
     /// The newest time anchor at or before a sample, from the tags held.
