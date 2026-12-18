@@ -138,10 +138,14 @@ jobs:
         # Leak checks are off: XCTest itself leaks a little on Linux. The
         # scene scoring suites are skipped because they take many minutes
         # under the sanitizers and only exercise code the other suites cover.
+        # Swift 6.1 on Linux has no --sanitize=undefined, so UBSan is given
+        # to the C/C++ compiler and linker directly (it checks the C code).
         env:
           ASAN_OPTIONS: detect_leaks=0
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: >-
-          swift test --sanitize=address --sanitize=undefined
+          swift test --sanitize=address
+          -Xcc -fsanitize=undefined -Xcc -fno-sanitize-recover=undefined
+          -Xswiftc -Xclang-linker -Xswiftc -fsanitize=undefined
           --filter "SIGINTAnalysisTests|SIGINTAudioTests|SIGINTDetectTests|SIGINTDecodeTests|SIGINTHackRFTests|SIGINTSDRplayTests|SIGINTStationTests|SIGINTLoRaTests"
           --skip "GeneratorScoringTests|MicrowaveScoringTests"
