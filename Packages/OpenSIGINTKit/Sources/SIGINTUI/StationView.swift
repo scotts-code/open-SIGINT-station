@@ -424,22 +424,19 @@ private struct TuningSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("Receiver")
+            SectionTitle("Sources")
             if hasDualMode {
                 Toggle("Dual tuner", isOn: Binding(get: { isDual }, set: { controller.setDualTuner($0) }))
                     .help("Run both RSPduo tuners at once, 2 MS/s each. Single tuner allows wider sample rates.")
             }
-            if isDual {
-                Picker("Show", selection: $controller.displayedChannel) {
-                    Text("Tuner 1").tag(0)
-                    Text("Tuner 2").tag(1)
-                }
-                .pickerStyle(.segmented)
-            }
+            SourcesList(controller: controller)
+            Divider()
+            // The selected source's settings (the Sources list's inspector).
+            SectionTitle(isDual ? controller.sourceTitle(channel) : "Receiver")
             if controller.settings(forChannel: channel) != nil {
                 BandControls(controller: controller)
                 frequencyRow
-                inputPicker
+                InputSelector(controller: controller, channel: channel, isDual: isDual, isHackRF: isHackRF)
                 if !isDual { sampleRatePicker }
                 gainControls
                 ForEach(issues, id: \.self) { issue in
@@ -500,40 +497,6 @@ private struct TuningSection: View {
     /// times a power of ten (200 kHz at 2 MS/s).
     private var step: Double { TuningStep.size(sampleRate: controller.settings(forChannel: channel)?.sampleRate ?? 0) }
 
-    private var inputPicker: some View {
-        Picker("Input", selection: Binding(
-            get: { controller.settings(forChannel: channel)?.inputName ?? "" },
-            set: { name in
-                controller.updateSettings(forChannel: channel) { $0.inputName = name }
-            }
-        )) {
-            ForEach(inputs, id: \.self) { name in
-                let limit = inputLimit(name)
-                Text(limit.map { "\(name) (\($0))" } ?? name)
-                    .tag(name)
-                    .disabled(limit != nil)
-            }
-        }
-        .help("Which antenna connector the receiver listens on. Each input has its own frequency coverage, and its own antenna profile. Inputs that can't receive the current frequency are greyed out: tune into their range first.")
-    }
-
-    /// Why an input can't take the current frequency, such as "up to
-    /// 30 MHz", or nil when it can (the RSPduo's Hi-Z input stops at 30 MHz).
-    private func inputLimit(_ name: String) -> String? {
-        guard let range = controller.receiver?.profile.inputs.first(where: { $0.name == name })?.range,
-              let frequency = controller.settings(forChannel: channel)?.centerFrequencyHz,
-              !range.contains(frequency) else { return nil }
-        if frequency > range.upperHz { return "up to " + FrequencyFormatting.string(hertz: range.upperHz) }
-        return "from " + FrequencyFormatting.string(hertz: range.lowerHz)
-    }
-
-    /// In dual-tuner mode each channel is tied to its tuner's inputs.
-    private var inputs: [String] {
-        let names = controller.receiver?.profile.inputs.map(\.name) ?? []
-        guard isDual else { return names }
-        return channel == 0 ? names.filter { $0.hasPrefix("Tuner 1") } : names.filter { $0.hasPrefix("Tuner 2") }
-    }
-
     private var sampleRatePicker: some View {
         Picker("Sample rate", selection: Binding(
             get: { controller.settings(forChannel: 0)?.sampleRate ?? 0 },
@@ -589,8 +552,6 @@ private struct TuningSection: View {
             help: "IF (0 to 40 dB in 8 dB steps) plus baseband (0 to 62 dB in 2 dB steps) gain. Start near 32 dB; lower it if Overload appears.")
             Toggle("RF amp (+11 dB)", isOn: hackRFOption(HackRFConfiguration.Option.amp))
                 .help("Turns on the front-end amplifier. With it on, more than -5 dBm at the antenna port can destroy the HackRF.")
-            Toggle("Antenna power (3.3 V)", isOn: hackRFOption(HackRFConfiguration.Option.antennaPower))
-                .help("Powers an active antenna or LNA through the antenna port, up to 50 mA. Leave off for passive antennas.")
             Label(HackRFConfiguration.inputLimitWarning(ampEnabled: hackRFFlag(HackRFConfiguration.Option.amp)),
                   systemImage: "exclamationmark.triangle")
                 .font(.caption)
@@ -654,7 +615,6 @@ private struct TuningSection: View {
                 ), in: 0 ... 9)
                 .help("RF front-end attenuation step. 0 is the most gain; raise it near strong stations to avoid overload. The dB per step depends on frequency.")
             }
-            ReceiverFilterToggles(controller: controller, channel: channel)
         }
     }
 
@@ -665,6 +625,134 @@ private struct TuningSection: View {
 
     private var lnaState: Int {
         Int(controller.settings(forChannel: channel)?.driverOptions?[SDRplayConfiguration.Option.lnaState] ?? 0)
+    }
+}
+
+/// The receiver's antenna inputs as a row of buttons, one per input, so every
+/// input is in view; the chosen input's own settings sit in the box below
+/// (coverage, bias-T or antenna power, notch filters, signal chain). Inputs
+/// that can't receive the current frequency are greyed out with their limit.
+private struct InputSelector: View {
+    @Bindable var controller: StationController
+    let channel: Int
+    let isDual: Bool
+    let isHackRF: Bool
+
+    var body: some View {
+        let choices = self.choices
+        if !choices.isEmpty {
+            let selected = controller.settings(forChannel: channel)?.inputName ?? choices[0].name
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Antenna input")
+                HStack(spacing: 4) {
+                    ForEach(choices) { choice in
+                        InputButton(choice: choice, isSelected: choice.name == selected) {
+                            controller.updateSettings(forChannel: channel) { $0.inputName = choice.name }
+                        }
+                    }
+                }
+                if let current = choices.first(where: { $0.name == selected }) {
+                    inputSettings(current)
+                }
+            }
+        }
+    }
+
+    private var choices: [InputChoice] {
+        guard let profile = controller.receiver?.profile else { return [] }
+        return InputChoices.make(profile: profile, channel: channel, isDual: isDual,
+                                 frequencyHz: controller.settings(forChannel: channel)?.centerFrequencyHz)
+    }
+
+    private func inputSettings(_ choice: InputChoice) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(choice.summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help(choice.notes ?? "The input's frequency coverage and impedance.")
+            if isSDRplay && choice.name == SDRplayConfiguration.tuner2Input {
+                Toggle("Bias-T (4.7 V)", isOn: flag(SDRplayConfiguration.Option.biasT))
+                    .help("Sends DC up the coax on this input to power an LNA or active antenna. "
+                          + "Leave off for passive antennas, and never with anything on the line that shorts DC.")
+            }
+            if isHackRF {
+                Toggle("Antenna power (3.3 V)", isOn: flag(HackRFConfiguration.Option.antennaPower))
+                    .help("Powers an active antenna or LNA through the antenna port, up to 50 mA. Leave off for passive antennas.")
+            }
+            ReceiverFilterToggles(controller: controller, channel: channel)
+            Text(controller.activeChain.map { "Signal chain: \($0.name)" } ?? "No signal chain for this input")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help("The antennas, cables, filters and amplifiers on this input, set up in Calibration > Signal Chain.")
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.3)))
+    }
+
+    private var isSDRplay: Bool {
+        controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id
+    }
+
+    private func flag(_ name: String) -> Binding<Bool> {
+        Binding<Bool>(
+            get: { (controller.settings(forChannel: channel)?.driverOptions?[name] ?? 0) != 0 },
+            set: { on in
+                controller.updateSettings(forChannel: channel) { settings in
+                    var options = settings.driverOptions ?? [:]
+                    options[name] = on ? 1 : 0
+                    settings.driverOptions = options
+                }
+            }
+        )
+    }
+}
+
+/// One input in the input row: tuner, connector and, when greyed out, the
+/// frequency limit that rules it out.
+private struct InputButton: View {
+    let choice: InputChoice
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        // The chosen input stays clickable even out of range, so it never
+        // looks switched off; the issue line under the controls says why.
+        let enabled = choice.isAvailable || isSelected
+        Button(action: action) {
+            VStack(spacing: 1) {
+                if let tuner = choice.tuner {
+                    Text(tuner).font(.caption2)
+                }
+                Text(choice.title)
+                    .font(.callout)
+                    .fontWeight(isSelected ? .semibold : .regular)
+                if let limit = choice.limit {
+                    Text(limit).font(.caption2)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? Color.white : Color.primary)
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(isSelected ? Color.accentColor : Color.secondary.opacity(0.15)))
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
+        .help(helpText)
+        .accessibilityLabel(choice.name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var helpText: String {
+        var text = "\(choice.name): \(choice.summary)."
+        if let notes = choice.notes { text += " " + notes }
+        if let limit = choice.limit { text += " Greyed out because it works only \(limit): tune into its range first." }
+        return text
     }
 }
 
