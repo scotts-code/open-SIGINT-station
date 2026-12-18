@@ -278,6 +278,9 @@ final class StreamSink: @unchecked Sendable {
     private var overloadedSet: Set<Int> = []
     private var failureMessage: String?
     private var overloadHandler: (@Sendable (Int, Bool) -> Void)?
+    /// Stream tags for each block: retunes, setting changes, overload,
+    /// dropped samples and time anchors.
+    let tagger = StreamTagger()
 
     var onOverloadChange: (@Sendable (Int, Bool) -> Void)? {
         get { lock.withLock { overloadHandler } }
@@ -289,6 +292,7 @@ final class StreamSink: @unchecked Sendable {
 
     func attach(_ continuation: AsyncStream<IQBlock>.Continuation) {
         lock.withLock { self.continuation = continuation }
+        tagger.reset()
     }
 
     /// Blocks are labeled with the settings in force when they arrive; the
@@ -299,6 +303,7 @@ final class StreamSink: @unchecked Sendable {
             frequencies = settings.map(\.centerFrequencyHz)
             sampleRate = settings.first?.sampleRate ?? 0
         }
+        tagger.noteSettings(settings)
     }
 
     func deliver(channel: Int, samples: UnsafeBufferPointer<Float>, startIndex: Int) {
@@ -306,8 +311,10 @@ final class StreamSink: @unchecked Sendable {
             (self.continuation, frequencies.indices.contains(channel) ? frequencies[channel] : nil, sampleRate)
         }
         guard let continuation else { return }
+        let tags = tagger.tags(channel: channel, startIndex: startIndex, count: samples.count / 2,
+                               centerFrequency: frequency, sampleRate: rate)
         continuation.yield(IQBlock(samples: Array(samples), sampleRate: rate, centerFrequency: frequency,
-                                   startIndex: startIndex, channel: channel))
+                                   startIndex: startIndex, channel: channel, tags: tags))
     }
 
     func overload(channel: Int, detected: Bool) {
@@ -315,6 +322,7 @@ final class StreamSink: @unchecked Sendable {
             if detected { overloadedSet.insert(channel) } else { overloadedSet.remove(channel) }
             return overloadHandler
         }
+        tagger.noteOverload(channel: channel, detected)
         handler?(channel, detected)
     }
 
@@ -329,6 +337,7 @@ final class StreamSink: @unchecked Sendable {
 
     func clearFailure() {
         lock.withLock { failureMessage = nil }
+        tagger.reset()
     }
 
     func finish() {

@@ -174,7 +174,7 @@ they are not listed here. The FLL band-edge variant was not needed.
 | Smith chart in the Antenna tab | Not built | As NanoVNA results come in | Drawn with SwiftUI `Canvas` from the complex S11. |
 | Cable loss fit | Not built | As NanoVNA results come in | Fit k1 sqrt(f) + k2 f to the library's datasheet points for smooth loss between them. |
 | Polyphase channelizer and arbitrary resampler | Not built | When decoding runs on many channels at once (live Meshtastic slots, scanner parallel dwell) | In `CDSPCore` with Accelerate, from f. harris. Replaces one-channel-at-a-time `dsp_channelize` for that use. |
-| Tagged events on `IQBlock` | Not built | With the polyphase channelizer, before streaming LoRa and time-of-arrival work | Sample-exact retune, gain or LNA change, GPSDO time and overload events, like GNU Radio stream tags. |
+| Tagged events on `IQBlock` | Built (station engine step 1): sources tag stream start, retune, rate, settings, input, overload, reference lock, dropped samples and time anchors | Used by the sample ring now; GPSDO/PPS time anchors come with the LBE-1421 work | Sample-exact retune, gain or LNA change, GPSDO time and overload events, like GNU Radio stream tags. |
 | ZeroMQ or TCP IQ source | Not built | After v1, with the rtl_tcp source | Lets a GNU Radio flowgraph feed the app at arm's length, with no shared code. |
 | Time-domain (TDR) view and gating | Not built | After v1 | Inverse FFT of S11 for cable length and faults; NanoVNA-Saver covers it until then. |
 | Noise-parameter cascade | Not built | After v1 | Fmin, Gamma-opt and Rn through the chain, so an LNA's noise figure follows the antenna's real match. |

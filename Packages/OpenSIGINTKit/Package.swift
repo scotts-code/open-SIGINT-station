@@ -23,7 +23,7 @@ let package = Package(
                 "SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTUI",
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
                 "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTDisplay", "SIGINTAudio",
-                "SIGINTPropagation", "SIGINTScan", "SIGINTFrames", "SIGINTRadar",
+                "SIGINTPropagation", "SIGINTScan", "SIGINTFrames", "SIGINTRadar", "SIGINTStation",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -94,6 +94,11 @@ let package = Package(
         // beamwidth, rotation), plot data and exports. It measures nothing
         // itself; it gathers what SIGINTMeasure and SIGINTDetect measure.
         .target(name: "SIGINTRadar", dependencies: ["SIGINTCore", "SIGINTDetect", "SIGINTMeasure"], swiftSettings: strictConcurrency),
+        // The station engine (core engine refactor): sample rings per tuner
+        // first, then source engines, channels, the signal log and command
+        // handling. No SwiftUI or AppKit, so it builds and is tested on
+        // Linux, and a headless station can run it with no window.
+        .target(name: "SIGINTStation", dependencies: ["SIGINTCore"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
@@ -150,6 +155,7 @@ let package = Package(
         .executableTarget(name: "sigint-rx", dependencies: ["SIGINTSDRplay", "SIGINTHackRF", "SIGINTSources", "SIGINTAnalysis", "SIGINTProfiles", "SIGINTCore"]),
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
+        .testTarget(name: "SIGINTStationTests", dependencies: ["SIGINTStation", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
         // Swift 6.1's Linux Observation library refers to a runtime symbol
         // it does not export; allowing that at link time lets the

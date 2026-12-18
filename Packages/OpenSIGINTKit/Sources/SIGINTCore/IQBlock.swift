@@ -21,13 +21,18 @@ public struct IQBlock: Sendable {
     /// sources, 0 or 1 for a dual-tuner receiver such as the RSPduo. Each
     /// channel counts `startIndex` separately.
     public var channel: Int
+    /// Events at exact samples of this block (a retune, overload, dropped
+    /// samples, a time anchor), oldest first. Empty for most blocks.
+    public var tags: [StreamTag]
 
-    public init(samples: [Float], sampleRate: Double, centerFrequency: Double?, startIndex: Int, channel: Int = 0) {
+    public init(samples: [Float], sampleRate: Double, centerFrequency: Double?, startIndex: Int, channel: Int = 0,
+                tags: [StreamTag] = []) {
         self.samples = samples
         self.sampleRate = sampleRate
         self.centerFrequency = centerFrequency
         self.startIndex = startIndex
         self.channel = channel
+        self.tags = tags
     }
 
     /// Number of complex samples in the block.
