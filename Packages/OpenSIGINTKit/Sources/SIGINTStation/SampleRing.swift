@@ -106,8 +106,11 @@ public final class SampleRing: @unchecked Sendable {
         precondition(capacity > 0, "A sample ring needs room for at least one sample")
         self.storage = storage
         self.capacity = capacity
+        // Not cleared: only samples between `start` and `end` are ever read,
+        // and gaps are zeroed when they happen. Leaving it untouched lets the
+        // system hand over memory as the ring fills (a 30 s ring no longer
+        // takes all its memory the moment a stream starts).
         buffer = UnsafeMutableRawPointer.allocate(byteCount: capacity * storage.bytesPerSample, alignment: 16)
-        buffer.initializeMemory(as: UInt8.self, repeating: 0, count: capacity * storage.bytesPerSample)
     }
 
     /// A ring holding `seconds` at `sampleRate`, but never more than
