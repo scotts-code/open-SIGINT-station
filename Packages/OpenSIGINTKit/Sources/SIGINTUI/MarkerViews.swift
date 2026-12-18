@@ -3,7 +3,13 @@
 
 #if canImport(SwiftUI)
 import SIGINTCore
+import SIGINTDisplay
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 // MARK: Marker chip
 
@@ -59,10 +65,35 @@ struct MarkerList: View {
             ForEach(controller.markers) { marker in
                 MarkerRow(controller: controller, marker: marker)
             }
-            if let readout = controller.markerReadout {
+            if let measurement = controller.pairMeasurement {
+                Divider()
+                MeasurementSummary(measurement: measurement)
+            } else if let readout = controller.markerReadout {
                 Divider()
                 Text(readout).font(.callout.monospacedDigit()).bold().foregroundStyle(.pink)
             }
+            if !controller.measurementBars.isEmpty {
+                Divider()
+                Text("Kept measurement bars").font(.subheadline.bold())
+                ForEach(controller.measurementBars) { bar in
+                    KeptBarRow(controller: controller, bar: bar)
+                }
+            }
+            HStack {
+                Toggle("Snap to peaks", isOn: Binding(get: { controller.waterfall.snapMarkersToPeaks },
+                                                      set: { controller.setSnapMarkersToPeaks($0) }))
+                    .help("⌥-click puts the marker on the strongest signal within a few points.")
+                Toggle("Show bar", isOn: Binding(get: { controller.waterfall.showMarkerBar },
+                                                 set: { controller.setShowsMarkerBar($0) }))
+                    .help("Draw the measurement bar between the two markers in the readout. Kept bars always show.")
+                Spacer()
+                Button("Keep Bar") { controller.keepMeasurementBar() }
+                    .disabled(!canKeep)
+                    .help("Keep a measurement bar between these two markers while you place and compare others.")
+            }
+            #if os(macOS)
+            .toggleStyle(.checkbox)
+            #endif
             HStack {
                 Button("Clear Unpinned") { controller.clearMarkers() }
                     .disabled(!controller.markers.contains { !$0.pinned })
@@ -75,6 +106,60 @@ struct MarkerList: View {
         }
         .padding(12)
         .frame(width: 440)
+    }
+
+    private var canKeep: Bool {
+        guard let pair = controller.markerPair else { return false }
+        return !controller.hasMeasurementBar(pair.reference.id, pair.other.id)
+    }
+}
+
+/// A measurement's lines: the deltas, then each marker's levels and the
+/// band between them.
+struct MeasurementSummary: View {
+    let measurement: MarkerMeasurement
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(measurement.headline).bold()
+            Text(measurement.detail(for: measurement.from))
+            Text(measurement.detail(for: measurement.to))
+            if let between = measurement.betweenDetail { Text(between) }
+        }
+        .font(.callout.monospacedDigit())
+        .foregroundStyle(.pink)
+        .textSelection(.enabled)
+        .help("Peak: the strongest bin. Average: the mean level across the signal's band (bins over the noise by 6 dB). Total: the power in the band between the markers. Read live off the averaged spectrum.")
+    }
+}
+
+private struct KeptBarRow: View {
+    let controller: StationController
+    let bar: MeasurementBar
+
+    var body: some View {
+        HStack(alignment: .top) {
+            if let measurement = controller.measurement(from: bar.fromID, to: bar.toID) {
+                MeasurementSummary(measurement: measurement)
+            }
+            Spacer()
+            Button { copy() } label: { Image(systemName: "doc.on.doc") }
+                .buttonStyle(.borderless)
+                .help("Copy this measurement.")
+            Button { controller.removeMeasurementBar(id: bar.id) } label: { Image(systemName: "xmark.circle") }
+                .buttonStyle(.borderless)
+                .help("Remove this bar (the markers stay).")
+        }
+    }
+
+    private func copy() {
+        guard let text = controller.measurement(from: bar.fromID, to: bar.toID)?.text else { return }
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
     }
 }
 
@@ -147,6 +232,7 @@ struct MarkerMenuItems: View {
         if controller.markerRange != nil {
             Menu("Use Markers " + pairName) { MarkerPairActions(controller: controller) }
         }
+        MeasurementBarMenuItems(controller: controller)
         Button("Marker List…") { controller.showingMarkerList = true }
         Button("Clear Markers") { controller.clearMarkers() }
             .disabled(!controller.markers.contains { !$0.pinned })
@@ -155,6 +241,50 @@ struct MarkerMenuItems: View {
     private var pairName: String {
         guard let pair = controller.markerPair else { return "" }
         return pair.reference.name + "–" + pair.other.name
+    }
+}
+
+/// Spectrum-analyzer style peak search for the active marker.
+struct PeakSearchMenuItems: View {
+    let controller: StationController
+    /// Shows the keyboard shortcuts (the Analysis menu only, so the
+    /// context menu doesn't claim them twice).
+    var shortcuts = false
+
+    var body: some View {
+        Button("Marker to Highest Peak") { controller.markerToHighestPeak() }
+            .keyboardShortcut(shortcuts ? KeyboardShortcut("p", modifiers: [.command, .shift]) : nil)
+            .help("Moves the active marker (or places one) on the strongest signal on screen.")
+        Button("Marker to Next Peak Left") { controller.markerToNextPeak(.left) }
+            .keyboardShortcut(shortcuts ? KeyboardShortcut(.leftArrow, modifiers: [.command, .control]) : nil)
+        Button("Marker to Next Peak Right") { controller.markerToNextPeak(.right) }
+            .keyboardShortcut(shortcuts ? KeyboardShortcut(.rightArrow, modifiers: [.command, .control]) : nil)
+        Button("Add Marker at Next Peak") { controller.addMarkerAtNextPeak() }
+            .help("A new marker on the next peak, measured from the active one.")
+        Button("Measure Two Strongest Peaks") { controller.measureTwoStrongestPeaks() }
+            .help("Markers on the two strongest signals on screen, with a kept measurement bar between them.")
+        Divider()
+        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.waterfall.snapMarkersToPeaks },
+                                                      set: { controller.setSnapMarkersToPeaks($0) }))
+    }
+}
+
+/// Measurement bar commands.
+struct MeasurementBarMenuItems: View {
+    let controller: StationController
+
+    var body: some View {
+        Button("Keep Measurement Bar") { controller.keepMeasurementBar() }
+            .disabled(!canKeep)
+        Toggle("Show Measurement Bar", isOn: Binding(get: { controller.waterfall.showMarkerBar },
+                                                     set: { controller.setShowsMarkerBar($0) }))
+        Button("Clear Measurement Bars") { controller.clearMeasurementBars() }
+            .disabled(controller.measurementBars.isEmpty)
+    }
+
+    private var canKeep: Bool {
+        guard let pair = controller.markerPair else { return false }
+        return !controller.hasMeasurementBar(pair.reference.id, pair.other.id)
     }
 }
 
