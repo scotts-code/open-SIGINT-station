@@ -428,6 +428,11 @@ private struct TuningSection: View {
             if hasDualMode {
                 Toggle("Dual tuner", isOn: Binding(get: { isDual }, set: { controller.setDualTuner($0) }))
                     .help("Run both RSPduo tuners at once, 2 MS/s each. Single tuner allows wider sample rates.")
+                if isDual {
+                    Text("Turn off to keep only the shown tuner.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             SourcesList(controller: controller)
             Divider()

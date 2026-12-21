@@ -180,6 +180,16 @@ struct LineSettings: Equatable {
     /// A short note on what changed, for the marker on the waterfall.
     func change(to new: LineSettings) -> String {
         var parts: [String] = []
+        // Another tuner shown: its own frequency, gain and input are not a
+        // change of this tuner's, so say which tuner and where it is.
+        if channel != new.channel {
+            var note = "switched to Tuner \(new.channel + 1)"
+            if let center = new.centerFrequency { note += " at " + FrequencyFormatting.string(hertz: center) }
+            parts.append(note)
+            if sampleRate != new.sampleRate { parts.append("rate " + FrequencyFormatting.sampleRate(new.sampleRate)) }
+            if bins != new.bins { parts.append("FFT \(bins) → \(new.bins)") }
+            return parts.joined(separator: ", ")
+        }
         if centerFrequency != new.centerFrequency, let center = new.centerFrequency {
             parts.append("retuned to " + FrequencyFormatting.string(hertz: center))
         }
@@ -187,7 +197,6 @@ struct LineSettings: Equatable {
         if bins != new.bins { parts.append("FFT \(bins) → \(new.bins)") }
         if window != new.window { parts.append("window") }
         if averaging != new.averaging { parts.append("averaging") }
-        if channel != new.channel { parts.append("channel") }
         var receiverOld = receiver, receiverNew = new.receiver
         receiverOld?.centerFrequencyHz = 0
         receiverNew?.centerFrequencyHz = 0
@@ -275,6 +284,8 @@ extension StationController {
             settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
         }
         displayHistory.append(line)
+        linesSinceReset += 1
+        if linesSinceReset == 1 || linesSinceReset == 60 { sideRefresh += 1 }
         keepAnchorInHistory()
         if historySettings.traceSide != .off {
             if traceRing.key == currentTraceKey { traceRing.append(line, number: number) } else { rebuildTraceRing() }

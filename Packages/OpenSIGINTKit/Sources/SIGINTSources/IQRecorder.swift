@@ -321,6 +321,18 @@ public struct RollingIQBuffer: Sendable {
 
         public var count: Int { samples.count / 2 }
         public var duration: Double { sampleRate > 0 ? Double(count) / sampleRate : 0 }
+
+        public init(samples: [Float], sampleRate: Double, centerFrequency: Double?, startIndex: Int, channel: Int,
+                    missingSamples: Int, tooOldSamples: Int, retuned: Bool) {
+            self.samples = samples
+            self.sampleRate = sampleRate
+            self.centerFrequency = centerFrequency
+            self.startIndex = startIndex
+            self.channel = channel
+            self.missingSamples = missingSamples
+            self.tooOldSamples = tooOldSamples
+            self.retuned = retuned
+        }
     }
 
     /// Samples `range` of a channel, as far as they are still buffered.

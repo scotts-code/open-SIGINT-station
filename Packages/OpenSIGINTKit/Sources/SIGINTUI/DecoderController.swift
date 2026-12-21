@@ -12,6 +12,7 @@ import SIGINTDetect
 import SIGINTFlipper
 import SIGINTMesh
 import SIGINTSources
+import SIGINTStation
 
 /// How one live band is doing, for the Decoders window.
 public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
@@ -505,7 +506,7 @@ actor DecoderEngine {
     /// (decoding fell far behind).
     static let maximumBacklogSeconds = 30.0
 
-    func step(capture: CaptureSink, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
+    func step(capture: SourceEngine, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
               usableHalfWidth: Double?, now: Double) -> StepResult {
         var result = StepResult()
         guard let range = capture.sampleRange(channel: channel), !range.isEmpty,

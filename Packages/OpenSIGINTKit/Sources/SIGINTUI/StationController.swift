@@ -18,6 +18,14 @@ import SIGINTProfiles
 import SIGINTScan
 import SIGINTSDRplay
 import SIGINTSources
+import SIGINTStation
+
+extension WaterfallSettings {
+    /// The part of the settings that shapes the lines the engine makes.
+    var lineConfig: SpectrumLineMaker.Config {
+        SpectrumLineMaker.Config(fftSize: fftSize, window: window, averaging: averaging, rowsPerSecond: rowsPerSecond)
+    }
+}
 
 /// How the waterfall and spectrum are computed and shown (F-03).
 public struct WaterfallSettings: Equatable, Sendable, Codable {
@@ -175,6 +183,13 @@ public final class StationController {
     public private(set) var captureRate: Double = 0
     /// Bumped whenever the history is cleared, so renderers start over.
     public private(set) var displayGeneration = 0
+    /// Bumped on a stream's first lines, so the strips beside the waterfall
+    /// (intensity trace, history bar) lay out and draw again: when a stream
+    /// starts while the window is still opening they could stay blank until
+    /// the window was resized.
+    public internal(set) var sideRefresh = 0
+    /// Lines shown since the display was last cleared.
+    @ObservationIgnored var linesSinceReset = 0
 
     // MARK: Analysis band (A-01, A-02)
 
@@ -562,7 +577,7 @@ public final class StationController {
     @ObservationIgnored public let recordingsDirectory: URL
     @ObservationIgnored private let settingsBox = LockedBox(WaterfallSettings())
     @ObservationIgnored private let channelBox = LockedBox(0)
-    @ObservationIgnored let capture: CaptureSink
+    @ObservationIgnored let capture: SourceEngine
     @ObservationIgnored private var processingTask: Task<Void, Never>?
     /// Lines on their way from the current stream's processing task.
     @ObservationIgnored private var rowMailbox = RowMailbox()
@@ -647,7 +662,7 @@ public final class StationController {
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
         history = WaterfallHistory(capacity: historyRows)
-        capture = CaptureSink(rollingSeconds: HistorySettings().iqSeconds)
+        capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
@@ -1155,6 +1170,7 @@ public final class StationController {
         spectrum = []
         peakHold.reset()
         displayGeneration += 1
+        linesSinceReset = 0
     }
 
     // MARK: Bands and stepping
@@ -1624,22 +1640,18 @@ public final class StationController {
         rowMailbox = mailbox
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
-            var current = settingsBox.value
-            var analyzer = SpectrumAnalyzer(size: current.fftSize, window: current.window)
-            analyzer?.averaging = current.averaging
-            var lastRow = ContinuousClock.now
-            var lastAxis: (Double?, Double) = (nil, 0)
+            let lines = SpectrumLineMaker(config: settingsBox.value.lineConfig)
             var lastChannel = channelBox.value
-            var nextIndex: Int?
             var demodulator: AudioDemodulator?
             var zoomAnalyzer: VFOZoomAnalyzer?
 
             for await block in stream {
-                capture.receive(block)
+                // Every tuner's samples go into its ring, shown or not.
+                capture.ingest(block)
                 let channel = channelBox.value
                 if channel != lastChannel {
                     lastChannel = channel
-                    analyzer?.reset()
+                    lines.reset()
                 }
                 guard block.channel == channel else { continue }
 
@@ -1664,48 +1676,13 @@ public final class StationController {
                     zoomAnalyzer = nil
                 }
 
-                let latest = settingsBox.value
-                if latest != current {
-                    if latest.fftSize != current.fftSize || latest.window != current.window {
-                        analyzer = SpectrumAnalyzer(size: latest.fftSize, window: latest.window)
-                    }
-                    analyzer?.averaging = latest.averaging
-                    current = latest
-                }
-                if block.centerFrequency != lastAxis.0 || block.sampleRate != lastAxis.1 {
-                    lastAxis = (block.centerFrequency, block.sampleRate)
-                    analyzer?.reset()
-                }
-                // A gap in the sample indices (samples the receiver dropped,
-                // a recording looping or moved): no frame spans it.
-                if let expected = nextIndex, block.startIndex != expected { analyzer?.discardPartialFrame() }
-                nextIndex = block.startIndex + block.count
-                // Every frame goes into the line it ends in, so each line is
-                // the mean of its frames, not only the last few. Lines go by samples, not the clock: each holds the same
-                // number of frames, spread evenly over a line's samples.
-                guard let lineAnalyzer = analyzer else { continue }
-                let rowsPerSecond = max(current.rowsPerSecond, 1)
-                let framing = SpectrumAnalyzer.framing(samplesPerLine: block.sampleRate / rowsPerSecond, size: lineAnalyzer.size)
-                lineAnalyzer.hop = framing.hop
-                // A recording played faster than real time would send lines
-                // faster too: within half a line's time of the last one,
-                // frames add to the next line instead.
-                let now = ContinuousClock.now
-                guard now - lastRow >= .seconds(0.5 / rowsPerSecond) else {
-                    lineAnalyzer.accumulate(block.samples)
-                    continue
-                }
-                lineAnalyzer.accumulate(block.samples, limit: framing.frames)
-                while lineAnalyzer.framesWaiting >= framing.frames, let result = lineAnalyzer.takeLine() {
-                    lastRow = now
-                    let row = WaterfallRow(powerDB: result, centerFrequency: block.centerFrequency, sampleRate: block.sampleRate,
-                                           sampleIndex: block.startIndex + block.count - lineAnalyzer.pendingSamples)
+                lines.update(settingsBox.value.lineConfig)
+                for row in lines.process(block) {
                     // Never wait for the main actor here: while it is busy the
                     // stream would back up and the receiver drop samples.
                     if mailbox.post(row) {
                         Task { @MainActor [weak self] in self?.drainRows(from: mailbox) }
                     }
-                    lineAnalyzer.accumulate([], limit: framing.frames)
                 }
             }
             await self?.streamEnded()
@@ -1827,158 +1804,6 @@ public final class StationController {
     }
 }
 
-/// The rolling buffer and the active recorder, fed from the processing task
-/// and controlled from the main actor.
-final class CaptureSink: @unchecked Sendable {
-    struct Status {
-        var dropped: Int
-        var recordedSeconds: Double
-        var recorderProblem: String?
-    }
-
-    private let lock = NSLock()
-    private var buffer: RollingIQBuffer
-    private var recorder: IQRecorder?
-    private var recorderProblem: String?
-    private var expected: [Int: Int] = [:]
-    private var dropped = 0
-    private var lastBlock = ContinuousClock.now
-
-    init(rollingSeconds: Double) {
-        buffer = RollingIQBuffer(duration: rollingSeconds, maximumBytesPerChannel: CaptureSink.maximumBufferBytes, storage: .int16)
-    }
-
-    /// Most memory the raw IQ buffer may take per channel, whatever the
-    /// duration chosen.
-    static let maximumBufferBytes = 4 << 30
-
-    func sampleRange(channel: Int) -> Range<Int>? {
-        lock.withLock { buffer.sampleRange(channel: channel) }
-    }
-
-    /// Copies out of a snapshot, so a long slice never holds up the stream.
-    func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {
-        let snapshot = lock.withLock { buffer }
-        return snapshot.slice(channel: channel, range: range)
-    }
-
-    func bufferReach(sampleRate: Double) -> Double {
-        lock.withLock { buffer.reach(sampleRate: sampleRate) }
-    }
-
-    func setRollingDuration(_ seconds: Double) {
-        lock.withLock { buffer.duration = seconds }
-    }
-
-    func receive(_ block: IQBlock) {
-        lock.withLock {
-            lastBlock = ContinuousClock.now
-            if let next = expected[block.channel], block.startIndex > next { dropped += block.startIndex - next }
-            expected[block.channel] = block.startIndex + block.count
-            buffer.append(block)
-            guard let recorder else { return }
-            do {
-                if try recorder.append(block) == .needsNewFile {
-                    try recorder.finish()
-                    self.recorder = nil
-                    recorderProblem = "Recording stopped: the sample rate changed."
-                }
-            } catch {
-                self.recorder = nil
-                recorderProblem = "Recording stopped: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    func startRecording(baseURL: URL, context: RecordingContext, channel: Int, fromBufferSeconds seconds: Double?) throws {
-        let (previous, snapshot) = lock.withLock { () -> (IQRecorder?, RollingIQBuffer) in
-            defer { recorder = nil; recorderProblem = nil }
-            return (recorder, buffer)
-        }
-        try previous?.finish()
-        guard let seconds else {
-            let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel)
-            lock.withLock { recorder = fresh }
-            return
-        }
-        // Writing minutes of buffered signal takes a while: do it from a
-        // snapshot, outside the lock, so the stream keeps flowing (holding the
-        // lock here made the receiver drop samples). Then catch up on what
-        // arrived meanwhile and carry on live.
-        let fresh = try snapshot.startRecording(baseURL: baseURL, context: context, channel: channel, seconds: seconds)
-        var written = snapshot.sampleRange(channel: channel)?.upperBound ?? 0
-        while true {
-            let (done, catchUp) = lock.withLock { () -> (Bool, [IQBlock]) in
-                let newer = buffer.blocks(channel: channel, from: written)
-                if newer.isEmpty || newer.reduce(0, { $0 + $1.count }) < 1 << 16 {
-                    // Little left: finish under the lock so nothing is missed.
-                    for block in newer { _ = try? fresh.append(block) }
-                    recorder = fresh
-                    return (true, [])
-                }
-                return (false, newer)
-            }
-            if done { return }
-            for block in catchUp { _ = try fresh.append(block) }
-            written = catchUp.last.map { $0.startIndex + $0.count } ?? written
-        }
-    }
-
-    func stopRecording() throws {
-        try lock.withLock {
-            defer { recorder = nil }
-            try recorder?.finish()
-        }
-    }
-
-    func settingsChanged(_ settings: [ReceiverSettings], antenna: AntennaProfile?) {
-        lock.withLock {
-            guard let recorder, settings.indices.contains(recorder.channel) else { return }
-            do {
-                if try !recorder.settingsChanged(settings[recorder.channel], antenna: .some(antenna)) {
-                    try recorder.finish()
-                    self.recorder = nil
-                    recorderProblem = "Recording stopped: the sample rate changed."
-                }
-            } catch {
-                self.recorder = nil
-                recorderProblem = "Recording stopped: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    func status() -> Status {
-        lock.withLock { Status(dropped: dropped, recordedSeconds: recorder?.duration ?? 0, recorderProblem: recorderProblem) }
-    }
-
-    /// Forgets dropped-sample counts, after a reconfiguration or restart.
-    func resetDropCount() {
-        lock.withLock {
-            expected.removeAll()
-            dropped = 0
-        }
-    }
-
-    /// Starts the stall clock afresh, as when a stream starts.
-    func markAlive() {
-        lock.withLock { lastBlock = ContinuousClock.now }
-    }
-
-    func secondsSinceLastBlock() -> Double {
-        let elapsed = lock.withLock { ContinuousClock.now - lastBlock }
-        return Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) * 1e-18
-    }
-
-    func reset() {
-        lock.withLock {
-            _ = try? recorder?.finish()
-            recorder = nil
-            buffer.removeAll()
-            expected.removeAll()
-            dropped = 0
-        }
-    }
-}
 /// What is kept between launches, in Application Support (never in the
 /// repository). Devices are matched by driver and model name, not serial.
 struct SessionState: Codable {
