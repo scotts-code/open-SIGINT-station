@@ -494,6 +494,18 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   closing the window) brings them back.
 - [ ] Change the zoom's span, fold it, change its height; relaunch and check
   they are remembered.
+- [ ] The grab bar along the zoom's top edge (with a grip in the middle)
+  resizes it; double-click it for the default height.
+- [ ] Turn listening on and watch the zoom waterfall fill: it scrolls at the
+  same rate the whole time (no squeezing once it reaches the bottom).
+- [ ] With the span on Auto in USB, step the filter between about 1.5 and
+  3 kHz: the span stays put. Switch to NFM: the span widens once, and the
+  older waterfall lines stay, drawn at their own frequencies.
+- [ ] Point at the zoom: a crosshair with frequency, offset from the VFO
+  and level. On the main spectrum, a white bracket marks the zoom's span.
+- [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
+  back. The VFO (and zoom) follow the tuner shown and return to where they
+  were on each.
 
 **Report:** whether tuning a narrow signal is now easy at full span; the
 zoom's frame rate and CPU use (Activity Monitor) while listening.
