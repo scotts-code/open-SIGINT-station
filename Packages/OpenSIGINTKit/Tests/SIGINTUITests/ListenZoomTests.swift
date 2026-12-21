@@ -3,8 +3,10 @@
 
 #if canImport(Observation)
 import Foundation
+import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTDisplay
+import SIGINTProfiles
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -121,6 +123,48 @@ final class ListenZoomTests: XCTestCase {
         XCTAssertTrue(controller.viewport.visible.contains(7.05e6))
         controller.toggleZoomToVFO()
         XCTAssertFalse(controller.isZoomed)
+    }
+
+    func testFeedKeepsLinesOfAnotherSpan() {
+        let feed = VFOZoomFeed()
+        feed.append(VFOZoomRow(powerDB: [-90, -80], centerFrequency: 7e6, span: 10_000))
+        feed.append(VFOZoomRow(powerDB: [-90, -80, -70, -60], centerFrequency: 7e6, span: 25_000))
+        let snapshot = feed.snapshot()
+        XCTAssertEqual(snapshot.rows.count, 2, "a filter change no longer blanks the zoom waterfall")
+        XCTAssertEqual(snapshot.firstNumber, 0)
+        for _ in 0 ..< VFOZoomFeed.depth { feed.append(VFOZoomRow(powerDB: [-90], centerFrequency: 7e6, span: 10_000)) }
+        XCTAssertEqual(feed.snapshot().rows.count, VFOZoomFeed.depth)
+        XCTAssertEqual(feed.snapshot().firstNumber, 2, "numbers run on as lines age out")
+    }
+
+    func testListeningFollowsTheTunerShown() {
+        let controller = makeController()
+        listening(controller)
+        controller.channelSettings = [ReceiverSettings(sampleRate: 2e6, centerFrequencyHz: 7.15e6),
+                                      ReceiverSettings(sampleRate: 2e6, centerFrequencyHz: 420.859e6)]
+        controller.setVFO(7.074e6)
+        controller.listenZoom.feed.append(VFOZoomRow(powerDB: [-90, -80], centerFrequency: 7.074e6, span: 10_000))
+        controller.displayedChannel = 1
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 420.859e6, "outside tuner 2: its middle")
+        XCTAssertTrue(controller.listenZoom.feed.snapshot().rows.isEmpty, "tuner 1's zoom lines go")
+        controller.setVFO(420.496e6)
+        controller.displayedChannel = 0
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7.074e6, "back where it was on tuner 1")
+        controller.displayedChannel = 1
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 420.496e6)
+    }
+
+    func testZoomRangeShownOnlyWithADisplay() throws {
+        let controller = makeController()
+        listening(controller)
+        controller.setDemodMode(.usb)
+        controller.setFilterWidth(1_700)
+        XCTAssertNil(controller.listenZoomRange)
+        controller.listenZoom.feed.displayAppeared()
+        defer { controller.listenZoom.feed.displayDisappeared() }
+        let range = try XCTUnwrap(controller.listenZoomRange)
+        XCTAssertEqual((range.lowerBound + range.upperBound) / 2, controller.audio.demod.vfoFrequency, accuracy: 1)
+        XCTAssertEqual(range.upperBound - range.lowerBound, 10_000, accuracy: 1, "USB 1.7 kHz in Auto")
     }
 
     func testFeedRunsWhileADisplayIsShown() async throws {

@@ -884,7 +884,7 @@ struct ListenControls: View {
                 }
                 .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
                 recordRow
-                Text("Click the display to move the VFO; drag the cyan passband to move it, or its edge to change the width. The Listen Zoom under the waterfall shows the signal close up.")
+                Text("Click the display to move the VFO; drag the cyan passband to move it, or its edge to change the width. The Listen Zoom under the waterfall shows the signal close up (drag the bar above it to resize; the white bracket on the spectrum marks what it covers).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -27,6 +27,48 @@ public struct VFOZoomRow: Equatable, Sendable {
     public func frequency(ofBin index: Int) -> Double {
         centerFrequency - span / 2 + (Double(index) + 0.5) * binWidth
     }
+
+    /// Level standing for "nothing here" in `resampled`: the line does not
+    /// reach that column.
+    public static let noData: Float = -300
+
+    /// The line redrawn on another axis: `columns` even columns across
+    /// `axisSpan` centered on `axisCenter`. A column wider than a bin keeps
+    /// its strongest bin, so a narrow carrier does not vanish; a column
+    /// narrower than a bin repeats the bin it falls in. Columns the line
+    /// does not cover are `noData`. This is how lines made with another
+    /// span, or around another VFO, keep their place in the zoom waterfall.
+    public func resampled(axisCenter: Double, axisSpan: Double, columns: Int) -> [Float] {
+        var out = [Float](repeating: Self.noData, count: max(columns, 0))
+        let count = powerDB.count
+        guard count > 0, span > 0, axisSpan > 0, columns > 0 else { return out }
+        let rowLow = centerFrequency - span / 2
+        let bin = span / Double(count)
+        let axisLow = axisCenter - axisSpan / 2
+        let width = axisSpan / Double(columns)
+        // Slack so a column edge landing on a bin edge doesn't take the
+        // neighbouring bin through rounding.
+        let slack = 1e-6
+        powerDB.withUnsafeBufferPointer { power in
+            for column in 0 ..< columns {
+                let start = (axisLow + Double(column) * width - rowLow) / bin
+                let end = start + width / bin
+                let first = Int((start + slack).rounded(.down))
+                let last = max(Int((end - slack).rounded(.up)) - 1, first)
+                let a = max(first, 0)
+                let b = min(last, count - 1)
+                guard a <= b else { continue }
+                var best = power[a]
+                var k = a + 1
+                while k <= b {
+                    if power[k] > best { best = power[k] }
+                    k += 1
+                }
+                out[column] = best
+            }
+        }
+        return out
+    }
 }
 
 /// A fine spectrum of the few tens of kilohertz around the listening
@@ -52,6 +94,21 @@ public final class VFOZoomAnalyzer {
         let wanted = max(4 * bandwidth, 10_000)
         let span = spans.first { $0 >= wanted } ?? spans[spans.count - 1]
         return sampleRate > 0 ? min(span, sampleRate) : span
+    }
+
+    /// Auto's span when it already shows `current`: kept while the passband
+    /// still fits with room on each side (span at least twice the filter)
+    /// and still reads as more than a sliver (span at most 40 filter widths,
+    /// or the 10 kHz floor). Only past those limits does Auto pick again, so
+    /// nudging the filter or switching between modes of similar width leaves
+    /// the zoom's scale alone.
+    public static func autoSpan(bandwidth: Double, sampleRate: Double, keeping current: Double?) -> Double {
+        let fresh = autoSpan(bandwidth: bandwidth, sampleRate: sampleRate)
+        guard let current, current > 0 else { return fresh }
+        let kept = sampleRate > 0 ? min(current, sampleRate) : current
+        let fits = kept >= 2 * bandwidth || (sampleRate > 0 && kept >= sampleRate)
+        let notTooWide = kept <= max(40 * bandwidth, 10_000)
+        return fits && notTooWide ? kept : fresh
     }
 
     /// How much wider than the span the decimated rate is, so the
