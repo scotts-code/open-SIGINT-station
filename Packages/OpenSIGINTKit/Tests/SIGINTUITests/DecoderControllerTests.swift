@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTCore
+import SIGINTStation
 @testable import SIGINTDecode
 @testable import SIGINTMesh
 import SIGINTSynthesis
@@ -261,12 +262,12 @@ final class DecoderControllerTests: XCTestCase {
         let iq = try FT8Scene.samples(rate: rate, centerHz: center, duration: 16, signals: [
             (text: "CQ K1ABC FN42", rfHz: dial + 1_500, start: 1.5),
         ])
-        let capture = CaptureSink(rollingSeconds: 30)
+        let capture = SourceEngine(rollingSeconds: 30)
         let block = 4_800
         var at = 0
         while at < iq.count / 2 {
             let size = min(block, iq.count / 2 - at)
-            capture.receive(IQBlock(samples: Array(iq[(2 * at) ..< (2 * (at + size))]), sampleRate: rate, centerFrequency: center, startIndex: at))
+            capture.ingest(IQBlock(samples: Array(iq[(2 * at) ..< (2 * (at + size))]), sampleRate: rate, centerFrequency: center, startIndex: at))
             at += size
         }
         var settings = DecoderSettings()
