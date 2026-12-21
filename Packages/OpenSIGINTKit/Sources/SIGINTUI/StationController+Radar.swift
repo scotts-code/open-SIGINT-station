@@ -113,7 +113,7 @@ public extension StationController {
             return
         }
         guard coverage(of: region).state != .displayOnly,
-              let slice = capture.slice(channel: region.channel, range: region.samples) else {
+              let slice = await sliceOffMain(channel: region.channel, range: region.samples) else {
             radar.problem = coverage(of: region).summary
             return
         }
@@ -135,7 +135,7 @@ public extension StationController {
         }
         let want = Int(radar.recentSeconds * newest.sampleRate)
         let start = max(range.lowerBound, range.upperBound - max(want, 1))
-        guard let slice = capture.slice(channel: displayedChannel, range: start ..< range.upperBound) else {
+        guard let slice = await sliceOffMain(channel: displayedChannel, range: start ..< range.upperBound) else {
             radar.problem = "The raw signal buffer is empty."
             return
         }

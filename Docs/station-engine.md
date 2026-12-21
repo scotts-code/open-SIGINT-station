@@ -18,12 +18,55 @@ its own FFT elsewhere), so the Mac keeps the fast path.
 
 | Step | What it does | Status |
 |------|--------------|--------|
-| 1. Contracts and the sample ring | IDs, stream time and tags, data products, commands; `SampleRing`; drivers tag their blocks; sanitizer CI job | This step |
-| 2. One source engine under today's screen | Processing and recording move into a source engine that reads the ring | This step |
-| 3. Analysis off the main thread | Detection, carrier inventory, scan and monitoring run on the tuner thread | Planned |
+| 1. Contracts and the sample ring | IDs, stream time and tags, data products, commands; `SampleRing`; drivers tag their blocks; sanitizer CI job | Done (PR 75) |
+| 2. One source engine under today's screen | Processing and recording move into a source engine that reads the ring | Done (PR 76) |
+| 3. Analysis off the main thread | Detection and carrier inventory run on their own queue; large copies and file writes leave the main thread; fixes from the step 1-2 review | This step |
 | 4. Channels | One channelizer per tuner; listening, Listen Zoom and decoders use channels | Planned |
 | 5. Several sources at once | An engine per device, tuner leases, session and analysis format v2 | Planned |
 | 6. Commands and the signal log | Commands for every action, one SQLite signal log, a headless build | Planned |
+
+## Step 3: analysis off the main thread
+
+The screen works as before; less of the work behind it runs on the main
+thread, and the ring and recorder no longer wait on each other.
+
+- `LineAnalysis` (`SIGINTStation/LineAnalysis.swift`) runs the event
+  detector and the carrier tracker on a serial queue of their own, one
+  waterfall line after another. The screen side takes the results in
+  batches (new events, carrier changes, and copies of the carrier list and
+  slots when they change or every sixth line). Anything that reads or
+  changes the detector or tracker (settings, carrier memory, saving) waits
+  for the lines already queued, then works on the state under its lock.
+  Scan and monitoring rules still read the results on the main thread;
+  they are cheap.
+- The ring is fed by a task that does nothing else. The screen work (lines,
+  listening, Listen Zoom) reads its own short queue of the newest 16 blocks
+  and skips blocks when it falls behind, so a busy screen can no longer
+  make the receiver drop samples.
+- In the engine, ring appends and the recorder share their own lock, and
+  the lock the screen reads through is never held across a disk write, a
+  ring copy or an allocation. A new buffer length copies the ring outside
+  every lock.
+- Slices that can be tens of megabytes (region extract, auto-save around
+  events, carrier data saves, the live inspector, radar, decode of a box)
+  are cut and written off the main thread. Recording from the buffer writes
+  the buffered part off the main thread too; stopping while that is under
+  way ends the file cleanly.
+- Each source keeps its samples in its own format: an 8-bit HackRF in int8
+  (half the memory of int16), the RSPduo in int16, a recording at its
+  receiver's resolution when the file names it, else in the file's format.
+  Full scale matches the drivers (code 32768 or 128 is magnitude 1), so
+  driver samples come back exactly.
+- The memory cap per tuner follows the Mac: two tuners' buffers together
+  take at most about 35% of its memory, never more than 4 GB each (a 48 GB
+  Mac keeps 4 GB per tuner; an 8 GB Mac about 1.4 GB). History settings
+  say when the buffer is capped.
+- Smaller fixes: a jump backwards in a stream forgets the old stream's
+  tags; a slice ending inside a gap counts its missing samples; a recording
+  from the buffer takes its start time from the stream's time anchor; lines
+  are held to the clock only for a recording played faster than real time,
+  so a burst of live blocks after a hiccup still gives one line per stretch
+  of samples.
 
 ## Step 2: one source engine under today's screen
 
@@ -35,8 +78,8 @@ engine.
   goes into a `SampleRing` for its tuner (the RSPduo's second tuner too,
   shown or not). A ring is allocated once per sample rate; a new buffer
   length (History settings) copies the newest samples that fit into a ring
-  of the new size, in the stored format. Memory per tuner is still capped
-  at 4 GB.
+  of the new size, in the stored format. Memory per tuner was capped at
+  4 GB (step 3 makes the cap follow the Mac's memory).
 - Slices for the inspector, decoders, inventory and radar come from the
   ring with the same rules as before: only the newest tuning, dropped
   samples as zeros and counted, older samples counted as too old. A test

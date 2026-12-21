@@ -23,26 +23,48 @@ public final class SourceEngine: @unchecked Sendable {
     /// duration chosen.
     public static let maximumBufferBytes = 4 << 30
 
+    /// The memory limit per tuner for a Mac with `physicalMemory` bytes:
+    /// the buffers of two tuners together take at most about 35% of it, and
+    /// never more than `maximumBufferBytes` each. A 48 GB Mac keeps the full
+    /// 4 GB per tuner; an 8 GB Mac about 1.4 GB.
+    public static func memoryLimitPerTuner(physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Int {
+        let share = Double(physicalMemory) * 0.35 / 2
+        return max(64 << 20, min(maximumBufferBytes, Int(share)))
+    }
+
     /// Below this many samples left to write, a recording started from the
     /// buffer catches up under the lock and goes live.
     static let catchUpLimit = 1 << 16
 
-    public let storage: SampleStorage
+    /// How rings keep samples: each source in its own format (8-bit
+    /// sources in int8, half the memory). A change applies from the next
+    /// block, starting the rings again.
+    public var storage: SampleStorage { lock.withLock { storageNow } }
     public let maximumBytesPerTuner: Int
 
+    /// Guards the maps, counts and published recorder state below. Never
+    /// held across a copy, an allocation or a disk write.
     private let lock = NSLock()
+    /// Guards ring appends and the recorder. Taken before `lock`, never after.
+    private let writeLock = NSLock()
     private var seconds: Double
+    private var storageNow: SampleStorage
     private var rings: [Int: SampleRing] = [:]
     private var ringRates: [Int: Double] = [:]
     private var recorder: IQRecorder?
     private var recorderProblem: String?
+    private var recordedSeconds: Double = 0
+    /// Counts starts and stops (under `writeLock`), so a recording from the
+    /// buffer stopped before it caught up does not go live afterwards.
+    private var recordingGeneration = 0
     private var expected: [Int: Int] = [:]
     private var dropped = 0
     private var lastBlock = ContinuousClock.now
 
-    public init(rollingSeconds: Double, storage: SampleStorage = .int16, maximumBytesPerTuner: Int = SourceEngine.maximumBufferBytes) {
+    public init(rollingSeconds: Double, storage: SampleStorage = .int16,
+                maximumBytesPerTuner: Int = SourceEngine.memoryLimitPerTuner()) {
         seconds = rollingSeconds
-        self.storage = storage
+        storageNow = storage
         self.maximumBytesPerTuner = maximumBytesPerTuner
     }
 
@@ -50,13 +72,19 @@ public final class SourceEngine: @unchecked Sendable {
 
     /// Samples kept per tuner at a sample rate.
     public func capacity(sampleRate: Double) -> Int {
-        let wanted = max(1, Int((lock.withLock { seconds } * sampleRate).rounded(.up)))
+        let (seconds, storage) = lock.withLock { (seconds, storageNow) }
+        let wanted = max(1, Int((seconds * sampleRate).rounded(.up)))
         return min(wanted, max(1, maximumBytesPerTuner / storage.bytesPerSample))
     }
 
     /// Seconds actually kept at a sample rate, after the memory limit.
     public func bufferReach(sampleRate: Double) -> Double {
         sampleRate > 0 ? Double(capacity(sampleRate: sampleRate)) / sampleRate : 0
+    }
+
+    /// A new storage format, for a new source.
+    public func setStorage(_ newStorage: SampleStorage) {
+        lock.withLock { storageNow = newStorage }
     }
 
     /// A new buffer length; rings take it on their next block, keeping as
@@ -77,32 +105,49 @@ public final class SourceEngine: @unchecked Sendable {
     public func ingest(_ block: IQBlock) {
         let rate = block.sampleRate
         let wanted = capacity(sampleRate: rate)
-        lock.withLock {
+        let (existing, sameRate, storage) = lock.withLock { () -> (SampleRing?, Bool, SampleStorage) in
             lastBlock = ContinuousClock.now
             if let next = expected[block.channel], block.startIndex > next { dropped += block.startIndex - next }
             expected[block.channel] = block.startIndex + block.count
-            let ring: SampleRing
-            if let existing = rings[block.channel], ringRates[block.channel] == rate {
-                // A new length: keep what fits (a stored-format copy, no
-                // conversion).
-                ring = existing.capacity == wanted ? existing : existing.resized(capacity: wanted)
-            } else {
-                // A new sample rate is a different capture: start again.
-                ring = SampleRing(storage: storage, capacity: wanted)
+            let ring = rings[block.channel]
+            return (ring, ringRates[block.channel] == rate && ring?.storage == storageNow, storageNow)
+        }
+        let ring: SampleRing
+        if let existing, sameRate, existing.capacity == wanted {
+            ring = existing
+        } else {
+            // A new length keeps what fits (a stored-format copy, no
+            // conversion); a new sample rate is a different capture and
+            // starts again. Either way the copy or allocation happens
+            // outside the lock, so the screen and status reads never wait
+            // for it: this is the only writer, so nothing appends meanwhile.
+            ring = existing.map { sameRate ? $0.resized(capacity: wanted) : SampleRing(storage: storage, capacity: wanted) }
+                ?? SampleRing(storage: storage, capacity: wanted)
+            lock.withLock {
+                rings[block.channel] = ring
+                ringRates[block.channel] = rate
             }
-            rings[block.channel] = ring
-            ringRates[block.channel] = rate
+        }
+        // The ring append and the recorder share their own lock, so a
+        // recording from the buffer can catch up without missing a block,
+        // and a slow disk never holds the lock the screen reads through.
+        writeLock.withLock {
             ring.append(block)
             guard let recorder else { return }
+            var problem: String?
             do {
                 if try recorder.append(block) == .needsNewFile {
                     try recorder.finish()
-                    self.recorder = nil
-                    recorderProblem = "Recording stopped: the sample rate changed."
+                    problem = "Recording stopped: the sample rate changed."
                 }
             } catch {
-                self.recorder = nil
-                recorderProblem = "Recording stopped: \(error.localizedDescription)"
+                problem = "Recording stopped: \(error.localizedDescription)"
+            }
+            if problem != nil { self.recorder = nil }
+            let seconds = recorder.duration
+            lock.withLock {
+                recordedSeconds = problem == nil ? seconds : 0
+                if let problem { recorderProblem = problem }
             }
         }
     }
@@ -130,7 +175,9 @@ public final class SourceEngine: @unchecked Sendable {
         let (samples, got) = ring.floats(lower ..< upper)
         guard !got.isEmpty else { return nil }
         var missing = 0
-        for tag in ring.tags(in: got.lowerBound ..< got.upperBound + 1) {
+        // A gap is tagged at the first sample after it, which can lie past
+        // the end of the slice: look as far as the newest sample.
+        for tag in ring.tags(in: (got.lowerBound + 1) ..< max(got.upperBound, ring.indexRange.upperBound) + 1) {
             guard case .samplesDropped(let lost) = tag.kind else { continue }
             let gap = (tag.sampleIndex - lost) ..< tag.sampleIndex
             missing += max(0, min(gap.upperBound, got.upperBound) - max(gap.lowerBound, got.lowerBound))
@@ -152,15 +199,17 @@ public final class SourceEngine: @unchecked Sendable {
     /// recorder goes live once it has caught up.
     public func startRecording(baseURL: URL, context: RecordingContext, channel: Int, fromBufferSeconds bufferSeconds: Double?,
                                now: Date = Date()) throws {
-        let previous = lock.withLock { () -> IQRecorder? in
-            defer { recorder = nil; recorderProblem = nil }
-            return recorder
+        let (previous, generation) = writeLock.withLock { () -> (IQRecorder?, Int) in
+            defer { recorder = nil }
+            recordingGeneration += 1
+            return (recorder, recordingGeneration)
         }
+        lock.withLock { recorderProblem = nil; recordedSeconds = 0 }
         try previous?.finish()
         guard let bufferSeconds, let ring = ring(channel: channel), let rate = ringRate(channel: channel),
               !ring.indexRange.isEmpty else {
             let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel)
-            lock.withLock { recorder = fresh }
+            try install(fresh, generation: generation)
             return
         }
         let held = ring.indexRange
@@ -169,13 +218,22 @@ public final class SourceEngine: @unchecked Sendable {
         var context = context
         context.settings.sampleRate = rate
         if let frequency = ring.segment(at: position)?.centerFrequency { context.settings.centerFrequencyHz = frequency }
-        let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel,
-                                   startDate: now.addingTimeInterval(-Double(back) / rate))
+        // The first sample's time from the stream's own time anchor when
+        // there is one (it counts dropped samples too), else from the clock.
+        let startDate = ring.timeAnchor(atOrBefore: held.upperBound).map { Date(timeIntervalSince1970: $0.time(ofSample: position)) }
+            ?? now.addingTimeInterval(-Double(back) / rate)
+        let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel, startDate: startDate)
         while true {
-            let (done, target) = try lock.withLock { () -> (Bool, Int) in
+            let current = self.ring(channel: channel)
+            let (done, target) = try writeLock.withLock { () -> (Bool, Int) in
                 // The ring may have been replaced (a new rate or length):
                 // carry on from whatever ring is current.
-                guard let current = rings[channel], ringRates[channel] == rate else {
+                guard recordingGeneration == generation else {
+                    // Stopped (or restarted) while the buffer was written.
+                    _ = try fresh.finish()
+                    return (true, position)
+                }
+                guard let current, ringRate(channel: channel) == rate else {
                     recorder = fresh
                     return (true, position)
                 }
@@ -189,39 +247,61 @@ public final class SourceEngine: @unchecked Sendable {
                 return (false, end)
             }
             if done { return }
-            guard let current = self.ring(channel: channel) else { return }
+            guard let current else { return }
             try Self.write(current, channel: channel, from: position, to: target, into: fresh)
             position = target
+            let written = fresh.duration
+            writeLock.withLock {
+                guard recordingGeneration == generation else { return }
+                lock.withLock { recordedSeconds = written }
+            }
         }
     }
 
+    /// Puts a new recorder live, unless the recording was stopped meanwhile.
+    private func install(_ fresh: IQRecorder, generation: Int) throws {
+        try writeLock.withLock {
+            guard recordingGeneration == generation else {
+                _ = try fresh.finish()
+                return
+            }
+            recorder = fresh
+        }
+    }
+
+    /// Ends the recording. A recording still writing out the buffer (a
+    /// `startRecording` running on another thread) finishes its file there.
     public func stopRecording() throws {
-        try lock.withLock {
+        try writeLock.withLock {
             defer { recorder = nil }
+            recordingGeneration += 1
             try recorder?.finish()
         }
+        lock.withLock { recordedSeconds = 0 }
     }
 
     public func settingsChanged(_ settings: [ReceiverSettings], antenna: AntennaProfile?) {
-        lock.withLock {
+        writeLock.withLock {
             guard let recorder, settings.indices.contains(recorder.channel) else { return }
+            var problem: String?
             do {
                 if try !recorder.settingsChanged(settings[recorder.channel], antenna: .some(antenna)) {
                     try recorder.finish()
-                    self.recorder = nil
-                    recorderProblem = "Recording stopped: the sample rate changed."
+                    problem = "Recording stopped: the sample rate changed."
                 }
             } catch {
-                self.recorder = nil
-                recorderProblem = "Recording stopped: \(error.localizedDescription)"
+                problem = "Recording stopped: \(error.localizedDescription)"
             }
+            guard let problem else { return }
+            self.recorder = nil
+            lock.withLock { recorderProblem = problem; recordedSeconds = 0 }
         }
     }
 
     // MARK: Health
 
     public func status() -> Status {
-        lock.withLock { Status(dropped: dropped, recordedSeconds: recorder?.duration ?? 0, recorderProblem: recorderProblem) }
+        lock.withLock { Status(dropped: dropped, recordedSeconds: recordedSeconds, recorderProblem: recorderProblem) }
     }
 
     /// Forgets dropped-sample counts, after a reconfiguration or restart.
@@ -244,9 +324,13 @@ public final class SourceEngine: @unchecked Sendable {
 
     /// Ends any recording and forgets every buffered sample.
     public func reset() {
-        lock.withLock {
+        writeLock.withLock {
             _ = try? recorder?.finish()
             recorder = nil
+            recordingGeneration += 1
+        }
+        lock.withLock {
+            recordedSeconds = 0
             rings.removeAll()
             ringRates.removeAll()
             expected.removeAll()
