@@ -17,6 +17,7 @@ import SwiftUI
 struct ListenZoomStrip: View {
     @Bindable var controller: StationController
     @State private var heightAtDragStart: Double?
+    @State private var handleHover = false
 
     private var state: ListenZoomState { controller.listenZoom }
 
@@ -32,11 +33,23 @@ struct ListenZoomStrip: View {
         .background(Color.black)
     }
 
+    /// A grab bar across the strip's top edge, with a grip in the middle so
+    /// it reads as something to drag. Double-click puts the height back to
+    /// the default.
     private var resizeHandle: some View {
-        Divider()
-            .frame(height: 5)
+        ZStack {
+            Rectangle().fill(Color(white: handleHover || heightAtDragStart != nil ? 0.28 : 0.18))
+            Capsule()
+                .fill(Color.white.opacity(handleHover || heightAtDragStart != nil ? 0.85 : 0.45))
+                .frame(width: 44, height: 4)
+        }
+            .frame(height: 10)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                guard !state.folded else { return }
+                state.dockedHeight = ListenZoomState.defaultHeight
+            }
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
@@ -48,12 +61,13 @@ struct ListenZoomStrip: View {
                     }
                     .onEnded { _ in heightAtDragStart = nil }
             )
-            #if os(macOS)
             .onHover { inside in
+                handleHover = inside
+                #if os(macOS)
                 if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+                #endif
             }
-            #endif
-            .help("Drag to make the listening zoom taller or shorter.")
+            .help("Drag to make the Listen Zoom taller or shorter; double-click for the default height.")
     }
 }
 
@@ -199,7 +213,9 @@ struct ListenZoomDisplay: View {
     @State private var dragStartVFO: Double?
     @State private var dragStartAxis: (center: Double, span: Double)?
     @State private var newPassband: (Double, Double)?
+    @State private var hover: CGPoint?
     @FocusState private var focused: Bool
+    @Environment(\.displayScale) private var displayScale
 
     private enum DragKind { case edge, move, draw }
 
@@ -217,6 +233,12 @@ struct ListenZoomDisplay: View {
                 }
             }
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location): hover = location
+                case .ended: hover = nil
+                }
+            }
             .gesture(dragGesture(width: size.width))
             .onTapGesture { location in
                 focused = true
@@ -356,14 +378,19 @@ struct ListenZoomDisplay: View {
         let axis = currentAxis()
         let split = (size.height * Self.spectrumShare).rounded()
         let snapshot = controller.listenZoom.feed.snapshot()
-        let picture = cache.update(rows: snapshot.rows, generation: snapshot.generation, center: axis.center,
+        // One line per screen pixel, newest at the top, from the first line
+        // on: the waterfall scrolls at the same rate before and after it
+        // fills (it used to squeeze lines until the store was full).
+        let pixelsPerPoint = max(displayScale, 1)
+        let waterfallHeight = max(size.height - split, 0)
+        let picture = cache.update(rows: snapshot.rows, generation: snapshot.generation,
+                                   firstNumber: snapshot.firstNumber, center: axis.center, span: axis.span,
+                                   maximumRows: Int(waterfallHeight * pixelsPerPoint),
                                    colorMap: controller.waterfall.colorMap)
 
         // Waterfall.
         if let image = picture.image {
-            let rows = CGFloat(max(picture.rows, 1))
-            let lineHeight = max((size.height - split) / CGFloat(VFOZoomFeed.depth), 1)
-            let height = min(rows * lineHeight, size.height - split)
+            let height = min(CGFloat(picture.rows) / pixelsPerPoint, waterfallHeight)
             let frame = CGRect(x: 0, y: split, width: size.width, height: height)
             context.draw(Image(decorative: image, scale: 1).interpolation(.none), in: frame)
         }
@@ -372,16 +399,22 @@ struct ListenZoomDisplay: View {
         drawGrid(context, size: size, split: split, axis: axis)
         if let line = picture.spectrum, line.count > 1 {
             var path = Path()
+            var drawing = false
             for (index, db) in line.enumerated() {
-                let px = CGFloat(index) / CGFloat(line.count - 1) * size.width
+                // Columns the line doesn't reach (the span is still
+                // changing): a gap, not a drop to the floor.
+                guard db > VFOZoomRow.noData + 1 else { drawing = false; continue }
+                let px = (CGFloat(index) + 0.5) / CGFloat(line.count) * size.width
                 let py = split - CGFloat(picture.scale.level(db)) * (split - 14)
-                if index == 0 { path.move(to: CGPoint(x: px, y: py)) } else { path.addLine(to: CGPoint(x: px, y: py)) }
+                if drawing { path.addLine(to: CGPoint(x: px, y: py)) } else { path.move(to: CGPoint(x: px, y: py)) }
+                drawing = true
             }
             context.stroke(path, with: .color(Color(red: 0.35, green: 0.85, blue: 1)), lineWidth: 1)
         }
 
         drawAnalysisBand(context, size: size, axis: axis)
         drawPassband(context, size: size, axis: axis)
+        drawCrosshair(context, size: size, split: split, axis: axis, picture: picture, pixelsPerPoint: pixelsPerPoint)
         if let dragged = newPassband {
             let (a, b) = dragged
             let x0 = x(of: a, width: size.width, axis: axis)
@@ -390,6 +423,45 @@ struct ListenZoomDisplay: View {
             context.fill(Path(box), with: .color(Color.cyan.opacity(0.12)))
             context.stroke(Path(box), with: .color(Color.cyan), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
         }
+    }
+
+    /// The pointer's crosshair and readout, as on the main display: the
+    /// frequency, its offset from the VFO and the level there (the latest
+    /// line over the spectrum, that line over the waterfall).
+    private func drawCrosshair(_ context: GraphicsContext, size: CGSize, split: CGFloat,
+                               axis: (center: Double, span: Double), picture: ZoomPicture.Result,
+                               pixelsPerPoint: CGFloat) {
+        guard drag == nil, let point = hover, point.x >= 0, point.x <= size.width,
+              point.y >= 0, point.y <= size.height else { return }
+        let hz = frequency(atX: point.x, width: size.width, axis: axis)
+        let offset = hz - controller.audio.demod.vfoFrequency
+        var lines = [FrequencyFormatting.string(hertz: hz, decimals: hz >= 1e6 ? 6 : 3),
+                     (offset >= 0 ? "+" : "−") + FrequencyFormatting.string(hertz: abs(offset), decimals: abs(offset) >= 1_000 ? 3 : 0)]
+        let column = Int(point.x / max(size.width, 1) * CGFloat(picture.columns))
+        let row = point.y > split ? Int((point.y - split) * pixelsPerPoint) : 0
+        if let level = cache.level(row: row, column: column) {
+            lines.append(controller.levelText(dBFS: Double(level), atHz: hz))
+        }
+        var cross = Path()
+        cross.move(to: CGPoint(x: point.x, y: 0))
+        cross.addLine(to: CGPoint(x: point.x, y: size.height))
+        if point.y > split {
+            cross.move(to: CGPoint(x: 0, y: point.y))
+            cross.addLine(to: CGPoint(x: size.width, y: point.y))
+        }
+        context.stroke(cross, with: .color(Color.white.opacity(0.35)), lineWidth: 1)
+
+        let text = context.resolve(Text(lines.joined(separator: "  ")).font(.caption2.monospacedDigit())
+            .foregroundColor(.white))
+        let measured = text.measure(in: CGSize(width: 500, height: 40))
+        let flipX = point.x + 10 + measured.width > size.width
+        let flipY = point.y + 12 + measured.height > size.height
+        let anchor = UnitPoint(x: flipX ? 1 : 0, y: flipY ? 1 : 0)
+        let at = CGPoint(x: point.x + (flipX ? -10 : 10), y: point.y + (flipY ? -8 : 12))
+        let origin = CGPoint(x: at.x - anchor.x * measured.width, y: at.y - anchor.y * measured.height)
+        let back = CGRect(origin: origin, size: measured).insetBy(dx: -3, dy: -1)
+        context.fill(Path(roundedRect: back, cornerRadius: 3), with: .color(Color.black.opacity(0.65)))
+        context.draw(text, at: at, anchor: anchor)
     }
 
     private func drawGrid(_ context: GraphicsContext, size: CGSize, split: CGFloat, axis: (center: Double, span: Double)) {
@@ -472,94 +544,165 @@ struct ListenZoomDisplay: View {
 
 // MARK: Picture cache
 
-/// The zoom waterfall as an image, rebuilt only when a line arrives or the
-/// VFO moves. Each line is shifted by how far the VFO has moved since it
-/// was made, so a signal stays put on screen while you tune past it.
+/// The zoom waterfall as an image, rebuilt only when a line arrives, the
+/// VFO or span changes, or the colours do.
+///
+/// Each line is drawn at its own frequencies on the current axis
+/// (`VFOZoomRow.resampled`): a signal stays put on screen while you tune
+/// past it, and lines made before a filter or span change keep showing,
+/// stretched or squeezed to the new scale, instead of the waterfall
+/// starting over. Work is kept per line: a new line costs one line's
+/// resampling and colouring, and the rest is copied. All lines are
+/// recoloured only when the automatic level scale has moved by more than
+/// half a decibel.
 @MainActor
 final class ZoomPicture {
     struct Result {
         var image: CGImage?
         var rows: Int
+        var columns: Int
         var spectrum: [Float]?
         var scale: DisplayScale
     }
 
+    private struct Axis: Equatable {
+        var center: Double
+        var span: Double
+        var columns: Int
+    }
+
     private var generation = -1
-    private var center = 0.0
+    private var axis: Axis?
+    private var maximumRows = 0
     private var colorMap: ColorMap?
     private var table: [UInt8] = []
-    private var result = Result(image: nil, rows: 0, spectrum: nil, scale: .default)
+    private var result = Result(image: nil, rows: 0, columns: 0, spectrum: nil, scale: .default)
     private var scale: DisplayScale?
+    private var colouredScale: DisplayScale?
+    /// Each line on the current axis, by line number.
+    private var levels: [Int: [Float]] = [:]
+    /// Each line's pixels at `colouredScale`, by line number.
+    private var pixels: [Int: [UInt8]] = [:]
+    /// Line numbers in the image, top (newest) first.
+    private var shown: [Int] = []
+    /// Lines below this number are no longer kept.
+    private var forgottenBelow = 0
 
-    /// Widest image built, in columns; wider lines are reduced keeping each
-    /// group's strongest bin.
+    /// Widest image built, in columns.
     static let maximumColumns = 1_024
+    /// How far the level scale may drift before every line is recoloured, dB.
+    static let recolourStep: Float = 0.5
 
-    func update(rows: [VFOZoomRow], generation: Int, center: Double, colorMap: ColorMap) -> Result {
+    /// - Parameters:
+    ///   - firstNumber: the line number of `rows[0]`.
+    ///   - center, span: the axis now.
+    ///   - maximumRows: lines that fit (one per screen pixel).
+    func update(rows: [VFOZoomRow], generation: Int, firstNumber: Int, center: Double, span: Double,
+                maximumRows: Int, colorMap: ColorMap) -> Result {
         if colorMap != self.colorMap {
             self.colorMap = colorMap
             table = colorMap.rgbaTable(size: 256)
+            pixels.removeAll()
             self.generation = -1
         }
-        guard generation != self.generation || center != self.center else { return result }
-        let newLine = generation != self.generation
-        self.generation = generation
-        self.center = center
-        guard let latest = rows.last, latest.powerDB.count > 1 else {
-            result = Result(image: nil, rows: 0, spectrum: nil, scale: scale ?? .default)
+        guard let latest = rows.last, latest.powerDB.count > 1, span > 0 else {
+            levels.removeAll()
+            pixels.removeAll()
+            shown = []
+            self.generation = generation
+            result = Result(image: nil, rows: 0, columns: 0, spectrum: nil, scale: scale ?? .default)
             return result
         }
+        let columns = min(latest.powerDB.count, Self.maximumColumns)
+        let axis = Axis(center: center, span: span, columns: columns)
+        guard generation != self.generation || axis != self.axis || maximumRows != self.maximumRows else { return result }
+        let newLine = generation != self.generation
+        if axis != self.axis {
+            levels.removeAll(keepingCapacity: true)
+            pixels.removeAll(keepingCapacity: true)
+        }
+        self.generation = generation
+        self.axis = axis
+        self.maximumRows = maximumRows
 
-        let bins = latest.powerDB.count
-        let binWidth = latest.binWidth
-        let group = max(1, Int((Double(bins) / Double(Self.maximumColumns)).rounded(.up)))
-        let columns = bins / group
-
-        // Shifted, reduced copies of each line, newest first.
-        func reduced(_ row: VFOZoomRow) -> [Float] {
-            let shift = Int(((center - row.centerFrequency) / binWidth).rounded())
-            var out = [Float](repeating: -300, count: columns)
-            for column in 0 ..< columns {
-                var best: Float = -300
-                for k in 0 ..< group {
-                    let source = column * group + k + shift
-                    if source >= 0, source < row.powerDB.count, row.powerDB[source] > best { best = row.powerDB[source] }
-                }
-                out[column] = best
+        // Forget lines that aged out of the feed.
+        if firstNumber > forgottenBelow {
+            for number in max(forgottenBelow, firstNumber - 4 * VFOZoomFeed.depth) ..< firstNumber {
+                levels[number] = nil
+                pixels[number] = nil
             }
-            return out
+            forgottenBelow = firstNumber
         }
 
-        let spectrum = reduced(latest)
-        if newLine, let fitted = DisplayScale.fitted(to: spectrum.filter { $0 > -299 }) {
+        func lineLevels(_ number: Int) -> [Float] {
+            if let known = levels[number] { return known }
+            let made = rows[number - firstNumber].resampled(axisCenter: center, axisSpan: span, columns: columns)
+            levels[number] = made
+            return made
+        }
+
+        let newest = firstNumber + rows.count - 1
+        let spectrum = lineLevels(newest)
+        if newLine, let fitted = DisplayScale.fitted(to: spectrum.filter { $0 > VFOZoomRow.noData + 1 }) {
             scale = scale.map { $0.easing(towards: fitted, fraction: 0.05) } ?? fitted
         }
         let scale = self.scale ?? .default
+        if let coloured = colouredScale,
+           abs(coloured.floorDB - scale.floorDB) <= Self.recolourStep,
+           abs(coloured.ceilingDB - scale.ceilingDB) <= Self.recolourStep {
+            // Close enough: keep the coloured lines.
+        } else {
+            colouredScale = scale
+            pixels.removeAll(keepingCapacity: true)
+        }
+        let colours = colouredScale ?? scale
 
-        let lines = Array(rows.suffix(VFOZoomFeed.depth).reversed())
-        var pixels = [UInt8](repeating: 0, count: 4 * columns * lines.count)
-        for (y, row) in lines.enumerated() {
-            guard row.powerDB.count == bins else { continue }
-            let values = y == 0 ? spectrum : reduced(row)
-            let base = 4 * columns * y
-            for column in 0 ..< columns {
-                let level = values[column] <= -299 ? 0 : Int(scale.level(values[column]) * 255)
-                let entry = 4 * min(max(level, 0), 255)
-                pixels[base + 4 * column] = table[entry]
-                pixels[base + 4 * column + 1] = table[entry + 1]
-                pixels[base + 4 * column + 2] = table[entry + 2]
-                pixels[base + 4 * column + 3] = 255
+        let count = min(max(maximumRows, 1), rows.count)
+        shown = Array((0 ..< count).map { newest - $0 })
+        let rowBytes = 4 * columns
+        var image = [UInt8](repeating: 0, count: rowBytes * count)
+        for (y, number) in shown.enumerated() {
+            let line: [UInt8]
+            if let known = pixels[number] {
+                line = known
+            } else {
+                line = colour(lineLevels(number), scale: colours)
+                pixels[number] = line
             }
+            image.replaceSubrange(rowBytes * y ..< rowBytes * (y + 1), with: line)
         }
-        var image: CGImage?
-        if let provider = CGDataProvider(data: Data(pixels) as CFData) {
-            image = CGImage(width: columns, height: lines.count, bitsPerComponent: 8, bitsPerPixel: 32,
-                            bytesPerRow: 4 * columns, space: CGColorSpaceCreateDeviceRGB(),
-                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        var cgImage: CGImage?
+        if let provider = CGDataProvider(data: Data(image) as CFData) {
+            cgImage = CGImage(width: columns, height: count, bitsPerComponent: 8, bitsPerPixel: 32,
+                              bytesPerRow: rowBytes, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                              provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         }
-        result = Result(image: image, rows: lines.count, spectrum: spectrum, scale: scale)
+        result = Result(image: cgImage, rows: count, columns: columns, spectrum: spectrum, scale: scale)
         return result
+    }
+
+    /// The level under the pointer: `row` lines down from the newest, in
+    /// `column`. Nil where no line reaches.
+    func level(row: Int, column: Int) -> Float? {
+        guard shown.indices.contains(row), let line = levels[shown[row]], line.indices.contains(column),
+              line[column] > VFOZoomRow.noData + 1 else { return nil }
+        return line[column]
+    }
+
+    private func colour(_ values: [Float], scale: DisplayScale) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: 4 * values.count)
+        for (column, value) in values.enumerated() {
+            out[4 * column + 3] = 255
+            // No line here: black.
+            guard value > VFOZoomRow.noData + 1 else { continue }
+            let level = Int(scale.level(value) * 255)
+            let entry = 4 * min(max(level, 0), 255)
+            out[4 * column] = table[entry]
+            out[4 * column + 1] = table[entry + 1]
+            out[4 * column + 2] = table[entry + 2]
+        }
+        return out
     }
 }
 

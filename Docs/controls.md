@@ -95,14 +95,24 @@ spectrum and waterfall centered on the listening frequency, computed from
 its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
 display has 490 Hz bins). It uses the same colors as the main display: cyan
 passband, orange listening frequency and mode, yellow analysis band. Its
-span is Auto (four filter widths) or a fixed 5 kHz to 1 MHz. Fold it to its
-header line, or drag its top edge to change its height. The window button
+span is Auto or a fixed 5 kHz to 1 MHz. Auto starts at four filter widths
+and then keeps its span while the passband fits in it with room to spare,
+so nudging the filter or switching between modes of similar width doesn't
+rescale it; pick a fixed span if it should never change. Lines made before a
+filter or span change stay in the zoom waterfall, drawn at their own
+frequencies. The waterfall shows one line per screen pixel, newest at the
+top. While the zoom is on screen, a white bracket along the top of the main
+spectrum marks the span it covers. Listening and the zoom follow the tuner
+shown: switching tuners puts the VFO back where it was last used on that
+tuner. Fold it to its header line, or drag the grab bar along its top edge
+to change its height (double-click the bar for the default). The window button
 on its header moves it, with the Listen controls, into a Listen window of
 its own (for a second screen); Dock, or closing that window, brings them
 back.
 
 | Input on the zoom | Does |
 |---|---|
+| Point | Crosshair with frequency, offset from the VFO and level |
 | Click | Move the listening frequency there (snaps onto a signal when Snap is on) |
 | Drag across the spectrum | Set a new passband over what you dragged across |
 | Drag inside the passband | Move it |

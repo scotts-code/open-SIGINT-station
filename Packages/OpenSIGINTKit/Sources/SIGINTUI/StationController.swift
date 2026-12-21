@@ -148,6 +148,7 @@ public final class StationController {
             if displayedChannel != oldValue {
                 resetDisplay()
                 refreshAntennas()
+                moveListeningToTuner(from: oldValue, to: displayedChannel)
             }
         }
     }
@@ -549,6 +550,9 @@ public final class StationController {
     /// The zoom on the listening frequency: its span, where it is shown,
     /// and the lines for it from the processing task.
     @ObservationIgnored public let listenZoom = ListenZoomState()
+    /// The VFO last used on each tuner, so switching tuners and back returns
+    /// to the same signal.
+    @ObservationIgnored var vfoByTuner: [Int: Double] = [:]
 
     public var audio = AudioSettings() {
         didSet {

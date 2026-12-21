@@ -13,14 +13,19 @@ import SIGINTDisplay
 /// at its own frame rate, so neither waits for the other or for the main
 /// actor.
 public final class VFOZoomFeed: @unchecked Sendable {
-    /// Lines kept for the zoom waterfall.
-    public static let depth = 360
+    /// Lines kept for the zoom waterfall: one point each, so enough to fill
+    /// a tall Listen window (about 35 s at 25 lines a second).
+    public static let depth = 900
 
     private let lock = NSLock()
     private var rows: [VFOZoomRow] = []
     private var displays = 0
     private var spanChoice: Double?
+    private var autoSpan: Double?
     private var counter = 0
+    /// Number of the next line appended; lines are numbered in order, so a
+    /// display can keep work done for a line until it ages out.
+    private var nextNumber = 0
 
     public init() {}
 
@@ -44,24 +49,39 @@ public final class VFOZoomFeed: @unchecked Sendable {
         set { lock.withLock { spanChoice = newValue } }
     }
 
-    /// The span to compute for these listening settings.
+    /// The span to compute for these listening settings. Auto keeps its
+    /// last span while the filter still fits it
+    /// (`VFOZoomAnalyzer.autoSpan(bandwidth:sampleRate:keeping:)`), so the
+    /// zoom does not rescale with every filter nudge.
     public func span(for demod: DemodSettings, sampleRate: Double) -> Double {
-        let chosen = span ?? VFOZoomAnalyzer.autoSpan(bandwidth: demod.bandwidth, sampleRate: sampleRate)
-        // Before the first line the rate is not known yet (0).
-        return sampleRate > 0 ? min(chosen, sampleRate) : chosen
+        lock.withLock {
+            let chosen: Double
+            if let spanChoice {
+                chosen = spanChoice
+            } else {
+                chosen = VFOZoomAnalyzer.autoSpan(bandwidth: demod.bandwidth, sampleRate: sampleRate, keeping: autoSpan)
+                // Before the first line the rate is not known yet (0): don't
+                // remember a span picked without it.
+                if sampleRate > 0 { autoSpan = chosen }
+            }
+            return sampleRate > 0 ? min(chosen, sampleRate) : chosen
+        }
     }
 
+    /// Adds a line. Lines of another span or bin count stay: the display
+    /// draws each line at its own frequencies, so changing the filter or the
+    /// span keeps the waterfall's history instead of blanking it.
     public func append(_ row: VFOZoomRow) {
         lock.withLock {
-            // A new span or bin count: the old lines no longer line up.
-            if let last = rows.last, last.powerDB.count != row.powerDB.count || abs(last.span - row.span) > 1 {
-                rows.removeAll(keepingCapacity: true)
-            }
             rows.append(row)
             if rows.count > Self.depth { rows.removeFirst(rows.count - Self.depth) }
             counter += 1
+            nextNumber += 1
         }
     }
+
+    /// The newest line, without copying the rest.
+    public var latest: VFOZoomRow? { lock.withLock { rows.last } }
 
     public func clear() {
         lock.withLock {
@@ -70,9 +90,11 @@ public final class VFOZoomFeed: @unchecked Sendable {
         }
     }
 
-    /// The lines, oldest first, and a count that changes with every append.
-    public func snapshot() -> (rows: [VFOZoomRow], generation: Int) {
-        lock.withLock { (rows, counter) }
+    /// The lines, oldest first; a count that changes with every append or
+    /// clear; and the number of the first line (numbers run on by one a
+    /// line, never reused).
+    public func snapshot() -> (rows: [VFOZoomRow], generation: Int, firstNumber: Int) {
+        lock.withLock { (rows, counter, nextNumber - rows.count) }
     }
 }
 
@@ -88,7 +110,6 @@ public final class ListenZoomState {
         didSet {
             feed.span = span
             defaults.set(span ?? 0, forKey: Keys.span)
-            feed.clear()
         }
     }
     /// The docked strip is folded to its header.
@@ -123,10 +144,11 @@ public final class ListenZoomState {
         folded = defaults.bool(forKey: Keys.folded)
         snapClicks = defaults.object(forKey: Keys.snap) as? Bool ?? true
         let height = defaults.double(forKey: Keys.height)
-        dockedHeight = height > 0 ? height : 190
+        dockedHeight = height > 0 ? height : Self.defaultHeight
         feed.span = span
     }
 
+    public static let defaultHeight = 190.0
     public static let minimumHeight = 110.0
     public static let maximumHeight = 520.0
 }
@@ -257,6 +279,38 @@ extension StationController {
         guard audio.enabled, isZoomed else { return false }
         return viewport.visible.contains(audio.demod.vfoFrequency)
             && viewport.visibleWidth <= 20 * max(audio.demod.bandwidth, 500)
+    }
+
+    /// The waterfall switched tuners: listening and the zoom follow it, since
+    /// they work on the tuner shown. The VFO goes back to where it was last
+    /// used on the new tuner, or to its middle if that is outside its
+    /// coverage now; the old tuner's VFO is kept for the way back. The zoom's
+    /// lines were of the other tuner, so they go.
+    func moveListeningToTuner(from old: Int, to new: Int) {
+        vfoByTuner[old] = audio.demod.vfoFrequency
+        listenZoom.feed.clear()
+        guard channelSettings.indices.contains(new) else { return }
+        let settings = channelSettings[new]
+        let center = settings.centerFrequencyHz
+        let half = settings.sampleRate / 2
+        if let remembered = vfoByTuner[new], abs(remembered - center) < half {
+            audio.demod.vfoFrequency = remembered
+        } else if abs(audio.demod.vfoFrequency - center) >= half {
+            audio.demod.vfoFrequency = center
+        }
+    }
+
+    /// What the Listen Zoom covers now, for marking it on the main display:
+    /// nil when no zoom display is on screen.
+    public var listenZoomRange: ClosedRange<Double>? {
+        guard audio.enabled, listenZoom.feed.wanted else { return nil }
+        let vfo = audio.demod.vfoFrequency
+        // The span the zoom is computing for these settings (not the newest
+        // line's), so the mark moves with the filter at once.
+        _ = listenZoom.span
+        let span = listenZoom.feed.span(for: audio.demod, sampleRate: captureRate)
+        guard span > 0 else { return nil }
+        return (vfo - span / 2) ... (vfo + span / 2)
     }
 
     /// Moves the VFO, kept inside the capture.

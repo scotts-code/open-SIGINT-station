@@ -408,6 +408,7 @@ private struct WaterfallOverlay: View {
                 Canvas { context, canvasSize in
                     drawStopbands(context, size: canvasSize, split: split)
                     drawBand(context, size: canvasSize)
+                    drawListenZoomSpan(context, size: canvasSize, split: split)
                     drawVFO(context, size: canvasSize)
                     drawMarkers(context, size: canvasSize)
                     drawMeasurementBars(context, size: canvasSize, split: split)
@@ -779,6 +780,36 @@ private struct WaterfallOverlay: View {
         case .usb, .lsb: controller.setFilterWidth(grab.width + moved)
         default: controller.setFilterWidth(grab.width + 2 * moved)
         }
+    }
+
+    /// The Listen Zoom's span on the main display: a bracket along the top
+    /// of the spectrum with faint edges down through it, so the strip below
+    /// is easy to place. Never narrower than 9 points, so it still shows at
+    /// full span.
+    private func drawListenZoomSpan(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        guard let range = controller.listenZoomRange else { return }
+        let view = controller.viewport
+        let x0 = CGFloat(view.fraction(of: range.lowerBound)) * size.width
+        let x1 = CGFloat(view.fraction(of: range.upperBound)) * size.width
+        guard x1 >= 0, x0 <= size.width else { return }
+        let middle = (x0 + x1) / 2
+        let half = max(x1 - x0, 9) / 2
+        let left = middle - half
+        let right = middle + half
+        let colour = Color.white.opacity(0.6)
+        let top: CGFloat = 1
+        var bracket = Path()
+        bracket.move(to: CGPoint(x: left, y: top + 7))
+        bracket.addLine(to: CGPoint(x: left, y: top))
+        bracket.addLine(to: CGPoint(x: right, y: top))
+        bracket.addLine(to: CGPoint(x: right, y: top + 7))
+        context.stroke(bracket, with: .color(colour), lineWidth: 1.5)
+        var edges = Path()
+        for x in [left, right] {
+            edges.move(to: CGPoint(x: x, y: top + 7))
+            edges.addLine(to: CGPoint(x: x, y: split))
+        }
+        context.stroke(edges, with: .color(Color.white.opacity(0.25)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
     }
 
     private func drawVFO(_ context: GraphicsContext, size: CGSize) {

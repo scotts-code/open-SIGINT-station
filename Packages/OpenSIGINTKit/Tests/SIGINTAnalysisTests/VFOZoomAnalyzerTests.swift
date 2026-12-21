@@ -84,6 +84,40 @@ final class VFOZoomAnalyzerTests: XCTestCase {
         XCTAssertEqual(VFOZoomAnalyzer.autoSpan(bandwidth: 180_000, sampleRate: 500_000), 500_000)
     }
 
+    func testAutoSpanKeepsItsScaleWhileTheFilterFits() {
+        // USB 1.7 kHz starts at 10 kHz; widening to 2.7 kHz used to jump to 25 kHz.
+        let start = VFOZoomAnalyzer.autoSpan(bandwidth: 1_700, sampleRate: rate, keeping: nil)
+        XCTAssertEqual(start, 10_000)
+        XCTAssertEqual(VFOZoomAnalyzer.autoSpan(bandwidth: 2_700, sampleRate: rate, keeping: start), 10_000)
+        XCTAssertEqual(VFOZoomAnalyzer.autoSpan(bandwidth: 500, sampleRate: rate, keeping: start), 10_000, "CW")
+        // The passband no longer fits with room: pick again.
+        XCTAssertEqual(VFOZoomAnalyzer.autoSpan(bandwidth: 12_500, sampleRate: rate, keeping: start), 50_000)
+        // A sliver in a wide span: pick again.
+        XCTAssertEqual(VFOZoomAnalyzer.autoSpan(bandwidth: 2_400, sampleRate: rate, keeping: 1_000_000), 10_000)
+        // Never more than the capture.
+        XCTAssertEqual(VFOZoomAnalyzer.autoSpan(bandwidth: 180_000, sampleRate: 500_000, keeping: 1_000_000), 500_000)
+    }
+
+    func testResampledLinesKeepTheirFrequencies() {
+        // 100 bins of 100 Hz around 7 MHz, a carrier in bin 70 (7.002050 MHz).
+        var power = [Float](repeating: -100, count: 100)
+        power[70] = -40
+        let row = VFOZoomRow(powerDB: power, centerFrequency: 7_000_000, span: 10_000)
+        // Same axis: unchanged.
+        XCTAssertEqual(row.resampled(axisCenter: 7_000_000, axisSpan: 10_000, columns: 100), power)
+        // Twice as wide: the line fills the middle half, carrier kept at its frequency.
+        let wide = row.resampled(axisCenter: 7_000_000, axisSpan: 20_000, columns: 100)
+        XCTAssertEqual(wide[10], VFOZoomRow.noData)
+        XCTAssertEqual(wide[90], VFOZoomRow.noData)
+        let peak = wide.indices.max { wide[$0] < wide[$1] }!
+        XCTAssertEqual(peak, 60, "7.002050 MHz on a 20 kHz axis of 200 Hz columns")
+        XCTAssertEqual(wide[peak], -40)
+        // Narrower and moved (VFO tuned up 1 kHz): bins repeat, carrier still there.
+        let narrow = row.resampled(axisCenter: 7_001_000, axisSpan: 5_000, columns: 100)
+        let narrowPeak = narrow.indices.filter { narrow[$0] == -40 }
+        XCTAssertEqual(narrowPeak, [70, 71], "7.002000-7.002100 MHz on 50 Hz columns from 6.9985 MHz")
+    }
+
     func testLowPassHasUnityGainAtZero() {
         let taps = VFOZoomAnalyzer.lowPass(decimation: 32)
         XCTAssertEqual(taps.count % 2, 1)
