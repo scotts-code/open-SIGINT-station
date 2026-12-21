@@ -155,6 +155,29 @@ private struct StatusBar: View {
                 Label(String(format: "Recording %.1f s", controller.recordingSeconds), systemImage: "record.circle")
                     .foregroundStyle(.red)
             }
+            #if os(macOS)
+            if let saved = controller.savedRecording, !controller.isRecording {
+                HStack(spacing: 4) {
+                    Label("Saved \(saved.lastPathComponent)", systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(saved.path)
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([StationController.recordingFiles(saved)[0]])
+                    }
+                    .buttonStyle(.link)
+                    Button {
+                        controller.savedRecording = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .help("Dismiss")
+                }
+            }
+            #endif
             if let stall = controller.stallMessage {
                 Label(stall, systemImage: "exclamationmark.arrow.triangle.2.circlepath").foregroundStyle(.orange)
                 if controller.needsManualRestart {
