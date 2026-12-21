@@ -37,6 +37,30 @@ final class InventoryTests: XCTestCase {
         }
     }
 
+    func testStoppingARecordingLeavesASavedNote() async throws {
+        let controller = makeController()
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        defer { controller.close() }
+        try await wait { controller.sideRefresh >= 1 }
+        controller.recordFromBuffer(seconds: 1)
+        XCTAssertTrue(controller.isRecording)
+        XCTAssertNil(controller.savedRecording)
+        try await Task.sleep(for: .milliseconds(200))
+        controller.stopRecording()
+        let saved = try XCTUnwrap(controller.savedRecording)
+        XCTAssertEqual(saved, controller.lastRecording)
+        for file in StationController.recordingFiles(saved) {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent)
+        }
+        // A new name needs a new second (names go by the second).
+        try await Task.sleep(for: .milliseconds(1_100))
+        controller.startRecording()
+        XCTAssertNil(controller.savedRecording)
+        controller.stopRecording()
+    }
+
     func testFirstLinesRefreshTheSideStrips() async throws {
         let controller = makeController()
         controller.scanReceivers()
