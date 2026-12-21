@@ -72,9 +72,9 @@ public final class SourceEngine: @unchecked Sendable {
 
     /// Samples kept per tuner at a sample rate.
     public func capacity(sampleRate: Double) -> Int {
-        let (seconds, storage) = lock.withLock { (seconds, storageNow) }
-        let wanted = max(1, Int((seconds * sampleRate).rounded(.up)))
-        return min(wanted, max(1, maximumBytesPerTuner / storage.bytesPerSample))
+        let (length, format): (Double, SampleStorage) = lock.withLock { (seconds, storageNow) }
+        let wanted = max(1, Int((length * sampleRate).rounded(.up)))
+        return min(wanted, max(1, maximumBytesPerTuner / format.bytesPerSample))
     }
 
     /// Seconds actually kept at a sample rate, after the memory limit.
