@@ -245,6 +245,14 @@ public final class StationController {
     public private(set) var isRecording = false
     public private(set) var recordingSeconds: Double = 0
     public internal(set) var lastRecording: URL?
+    /// The IQ recording just saved, for the note in the status bar (with
+    /// Show in Finder) until it is dismissed or another recording starts.
+    public var savedRecording: URL?
+
+    /// The files of a saved recording, metadata first (what Finder selects).
+    public static func recordingFiles(_ base: URL) -> [URL] {
+        [URL(fileURLWithPath: base.path + ".sigmf-meta"), URL(fileURLWithPath: base.path + ".sigmf-data")]
+    }
     /// Seconds of raw IQ kept in memory (the Signal History section's setting).
     public var rollingBufferSeconds: Double {
         get { historySettings.iqSeconds }
@@ -1091,6 +1099,7 @@ public final class StationController {
             log("IQ recording started: \(url.lastPathComponent)")
             isRecording = true
             lastRecording = url
+            savedRecording = nil
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1105,6 +1114,7 @@ public final class StationController {
             log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
             isRecording = true
             lastRecording = url
+            savedRecording = nil
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1116,7 +1126,10 @@ public final class StationController {
         } catch {
             errorMessage = error.localizedDescription
         }
-        if isRecording { log(String(format: "IQ recording stopped after %.1f s", recordingSeconds)) }
+        if isRecording {
+            log(String(format: "IQ recording stopped after %.1f s", recordingSeconds))
+            savedRecording = lastRecording
+        }
         isRecording = false
         recordingSeconds = 0
     }
@@ -1789,6 +1802,8 @@ public final class StationController {
             if let problem = status.recorderProblem {
                 errorMessage = problem
                 isRecording = false
+                // What was written before the stop is kept.
+                savedRecording = lastRecording
             }
         }
         if let fileSource {
