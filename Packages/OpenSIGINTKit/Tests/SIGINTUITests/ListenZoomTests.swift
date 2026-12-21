@@ -154,7 +154,7 @@ final class ListenZoomTests: XCTestCase {
         XCTAssertEqual(controller.audio.demod.vfoFrequency, 420.496e6)
     }
 
-    func testZoomRangeShownOnlyWithADisplay() throws {
+    func testZoomRangeShownOnlyWithADisplay() async throws {
         let controller = makeController()
         listening(controller)
         controller.setDemodMode(.usb)
