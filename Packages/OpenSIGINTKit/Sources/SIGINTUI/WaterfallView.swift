@@ -34,6 +34,7 @@ public struct WaterfallView: View {
         HStack(spacing: 0) {
             if controller.historySettings.traceSide == .left {
                 IntensityTraceStrip(controller: controller)
+                    .id(controller.sideRefresh)
             }
             ZStack {
                 MetalWaterfall(controller: controller)
@@ -54,11 +55,13 @@ public struct WaterfallView: View {
             }
             if controller.historySettings.traceSide == .right {
                 IntensityTraceStrip(controller: controller)
+                    .id(controller.sideRefresh)
             }
             if controller.propagation.settings.enabled && controller.propagation.settings.showOnTimeline {
                 PropagationStrip(controller: controller)
             }
             HistoryBar(controller: controller)
+                .id(controller.sideRefresh)
         }
         .background(Color.black)
     }

@@ -182,6 +182,13 @@ public final class StationController {
     public private(set) var captureRate: Double = 0
     /// Bumped whenever the history is cleared, so renderers start over.
     public private(set) var displayGeneration = 0
+    /// Bumped on a stream's first lines, so the strips beside the waterfall
+    /// (intensity trace, history bar) lay out and draw again: when a stream
+    /// starts while the window is still opening they could stay blank until
+    /// the window was resized.
+    public internal(set) var sideRefresh = 0
+    /// Lines shown since the display was last cleared.
+    @ObservationIgnored var linesSinceReset = 0
 
     // MARK: Analysis band (A-01, A-02)
 
@@ -1159,6 +1166,7 @@ public final class StationController {
         spectrum = []
         peakHold.reset()
         displayGeneration += 1
+        linesSinceReset = 0
     }
 
     // MARK: Bands and stepping

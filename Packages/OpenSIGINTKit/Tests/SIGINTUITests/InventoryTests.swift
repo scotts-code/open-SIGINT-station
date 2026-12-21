@@ -37,6 +37,20 @@ final class InventoryTests: XCTestCase {
         }
     }
 
+    func testFirstLinesRefreshTheSideStrips() async throws {
+        let controller = makeController()
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        XCTAssertEqual(controller.sideRefresh, 0)
+        controller.open(device)
+        defer { controller.close() }
+        try await wait { controller.sideRefresh >= 1 }
+        try await wait { controller.sideRefresh >= 2 }
+        let settled = controller.sideRefresh
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(controller.sideRefresh, settled)
+    }
+
     func testLiveCarriersAreListedMeasuredLoggedAndSaved() async throws {
         let controller = makeController()
         var rule = CarrierSaveRule()

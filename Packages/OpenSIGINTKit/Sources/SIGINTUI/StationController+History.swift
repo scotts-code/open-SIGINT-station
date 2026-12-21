@@ -275,6 +275,8 @@ extension StationController {
             settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
         }
         displayHistory.append(line)
+        linesSinceReset += 1
+        if linesSinceReset == 1 || linesSinceReset == 60 { sideRefresh += 1 }
         keepAnchorInHistory()
         if historySettings.traceSide != .off {
             if traceRing.key == currentTraceKey { traceRing.append(line, number: number) } else { rebuildTraceRing() }
