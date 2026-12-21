@@ -180,6 +180,20 @@ they are not listed here. The FLL band-edge variant was not needed.
 | Noise-parameter cascade | Not built | After v1 | Fmin, Gamma-opt and Rn through the chain, so an LNA's noise figure follows the antenna's real match. |
 | GNU Radio 4 and SoapySDR | Look again | After GNU Radio 4.0 is released, or if more hardware is wanted | GR4's core is MIT but blocks ported from GR3 stay GPL; check each file. SoapySDR device modules need their licences checked one by one. |
 
+## Satellites and Doppler
+
+From the [satellite Doppler review](satellite-doppler-assessment.md)
+(2026-12-21). Nothing is built yet; steps in build order.
+
+| Step | What it adds | Notes |
+|------|--------------|-------|
+| 1. Orbit core | New module `SIGINTOrbit`: OMM and TLE readers, SGP4/SDP4 checked against the Vallado verification set, station geometry, pass prediction, Doppler track; station location kept on the Mac only | Needs nothing else; can start now. OMM is the main format because new objects past catalog number 69999 have no TLEs. |
+| 2. Synthetic passes | Satellite pass emitter and a `sat-pass` preset with ground-truth Doppler | Scores the follower and the identifier. |
+| 3. Satellites window | Catalog (CelesTrak) and transmitter (SatNOGS DB) fetchers, pass list, sky plot, predicted-curve overlay on the waterfall | Same fetch privacy rules as propagation. Stop on any non-200 reply (CelesTrak policy). |
+| 4. Doppler-corrected channels | Track Pass; Listen and decoders follow; pass recordings with `oss:orbit`; pass sessions in Monitoring | Needs station engine step 4 (channels). |
+| 5. Identify by Doppler | Fit a measured carrier track to the catalog's predicted curves | Needs the location to a few hundred metres and a corrected reference. |
+| Later | Meteor-M LRPT pictures, AX.25 telemetry at 1k2 and 9k6 | Use the PR 67 loops and the bits workspace. |
+
 ## Open questions
 
 - An always-on host for the station.
