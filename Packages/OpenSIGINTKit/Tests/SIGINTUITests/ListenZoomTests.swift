@@ -3,9 +3,12 @@
 
 #if canImport(Observation)
 import Foundation
+import SIGINTAnalysis
 import SIGINTAudio
+import SIGINTCore
 import SIGINTDisplay
 import SIGINTSources
+import SIGINTStation
 @testable import SIGINTUI
 import XCTest
 
@@ -145,7 +148,55 @@ final class ListenZoomTests: XCTestCase {
         feed.displayDisappeared()
         XCTAssertFalse(feed.wanted)
     }
-}
+
+    // MARK: Shared listening channel (station engine step 4)
+
+    private static func tone(_ start: Int, count: Int, rate: Double, center: Double, frequency: Double, amplitude: Float) -> IQBlock {
+        var samples = [Float](repeating: 0, count: 2 * count)
+        for n in 0 ..< count {
+            let phase = 2 * Double.pi * (frequency - center) * Double(start + n) / rate
+            samples[2 * n] = amplitude * Float(cos(phase))
+            samples[2 * n + 1] = amplitude * Float(sin(phase))
+        }
+        return IQBlock(samples: samples, sampleRate: rate, centerFrequency: center, startIndex: start)
+    }
+
+    func testListenChannelIsWideEnoughForTheDemodulatorAndTheZoom() {
+        let wfm = StationController.listenChannelShape(mode: .wfm, zoomSpan: nil, captureRate: 2e6)
+        XCTAssertGreaterThanOrEqual(wfm.minimumRate, 240_000)
+        XCTAssertGreaterThanOrEqual(wfm.bandwidth, 200_000)
+        let zoomed = StationController.listenChannelShape(mode: .usb, zoomSpan: 100_000, captureRate: 2e6)
+        XCTAssertEqual(zoomed.bandwidth, 100_000)
+        XCTAssertEqual(zoomed.minimumRate, 125_000)
+        // Never more than the capture.
+        XCTAssertEqual(StationController.listenChannelShape(mode: .usb, zoomSpan: 1e6, captureRate: 500_000).minimumRate, 500_000)
+    }
+
+    /// Through the shared channel, the demodulator hears an AM carrier at
+    /// the same level as from the whole capture, and the zoom shows it in
+    /// the right place.
+    func testListeningThroughTheChannelMatchesTheCapture() {
+        let rate = 2e6, center = 10e6, vfo = 10.3e6
+        let settings = DemodSettings(mode: .am, vfoFrequency: vfo)
+        let wide = AudioDemodulator(settings: settings)
+        let narrow = AudioDemodulator(settings: settings)
+        let shape = StationController.listenChannelShape(mode: .am, zoomSpan: 50_000, captureRate: rate)
+        let tap = ChannelTap(centerFrequency: vfo, bandwidth: shape.bandwidth, minimumRate: shape.minimumRate)
+        let zoom = VFOZoomAnalyzer()
+        var rows: [VFOZoomRow] = []
+        for b in 0 ..< 40 {
+            let block = Self.tone(b * 50_000, count: 50_000, rate: rate, center: center, frequency: vfo + 2_000, amplitude: 0.1)
+            _ = wide.process(block)
+            let chunk = tap.process(block)!
+            _ = narrow.process(chunk.block)
+            rows += zoom.process(chunk.block, vfo: vfo, span: 50_000)
+        }
+        XCTAssertLessThan(tap.outputRate, rate / 4, "the channel runs at a lower rate")
+        XCTAssertEqual(narrow.levelDB, wide.levelDB, accuracy: 0.5)
+        let row = try! XCTUnwrap(rows.last)
+        let peak = row.powerDB.indices.max { row.powerDB[$0] < row.powerDB[$1] }!
+        XCTAssertEqual(row.frequency(ofBin: peak), vfo + 2_000, accuracy: 2 * row.binWidth)
+    }}
 
 /// The span the feed should compute for the controller's settings.
 @MainActor
@@ -153,5 +204,6 @@ private enum VFOZoomFeedSpan {
     static func auto(_ controller: StationController) -> Double {
         controller.listenZoom.feed.span(for: controller.audio.demod, sampleRate: controller.captureRate)
     }
+
 }
 #endif

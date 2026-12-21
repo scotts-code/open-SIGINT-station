@@ -98,7 +98,7 @@ let package = Package(
         // first, then source engines, channels, the signal log and command
         // handling. No SwiftUI or AppKit, so it builds and is tested on
         // Linux, and a headless station can run it with no window.
-        .target(name: "SIGINTStation", dependencies: ["SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay"],
+        .target(name: "SIGINTStation", dependencies: ["SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "CDSPCore"],
                 swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTStation", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
@@ -156,7 +156,7 @@ let package = Package(
         .executableTarget(name: "sigint-rx", dependencies: ["SIGINTSDRplay", "SIGINTHackRF", "SIGINTSources", "SIGINTAnalysis", "SIGINTProfiles", "SIGINTCore"]),
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
-        .testTarget(name: "SIGINTStationTests", dependencies: ["SIGINTStation", "SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTStationTests", dependencies: ["SIGINTStation", "SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "SIGINTProfiles", "CDSPCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
         // Swift 6.1's Linux Observation library refers to a runtime symbol
         // it does not export; allowing that at link time lets the

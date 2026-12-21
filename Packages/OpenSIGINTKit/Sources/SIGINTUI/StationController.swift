@@ -1726,6 +1726,10 @@ public final class StationController {
             var lastChannel = channelBox.value
             var demodulator: AudioDemodulator?
             var zoomAnalyzer: VFOZoomAnalyzer?
+            // Listening and Listen Zoom share one channel around the VFO,
+            // cut once from the capture (step 4): the demodulator and the
+            // zoom's FFT then work at its low rate.
+            var listenChannel: ChannelTap?
 
             for await block in display {
                 let channel = channelBox.value
@@ -1737,23 +1741,36 @@ public final class StationController {
 
                 let listening = audioBox.value
                 if listening.enabled {
+                    let vfo = listening.demod.vfoFrequency
+                    let span = zoomFeed.wanted ? zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate) : nil
+                    let shape = Self.listenChannelShape(mode: listening.demod.mode, zoomSpan: span, captureRate: block.sampleRate)
+                    if let tap = listenChannel, tap.tuner == block.channel, tap.bandwidth == shape.bandwidth,
+                       tap.minimumRate == shape.minimumRate {
+                        tap.move(to: vfo)
+                    } else {
+                        listenChannel = ChannelTap(tuner: block.channel, centerFrequency: vfo, bandwidth: shape.bandwidth,
+                                                   minimumRate: shape.minimumRate)
+                    }
+                    guard let chunk = listenChannel?.process(block) else { continue }
                     let demod = demodulator ?? AudioDemodulator(settings: listening.demod)
                     demodulator = demod
                     demod.update(listening.demod)
-                    let audio = demod.process(block)
+                    var audio = demod.process(chunk.block)
+                    // Outside the capture there is nothing to hear.
+                    if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
-                    if zoomFeed.wanted {
+                    if let span {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
-                        let span = zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate)
-                        for row in zoom.process(block, vfo: listening.demod.vfoFrequency, span: span) { zoomFeed.append(row) }
+                        for row in zoom.process(chunk.block, vfo: vfo, span: span) { zoomFeed.append(row) }
                     } else {
                         zoomAnalyzer = nil
                     }
                 } else if demodulator != nil {
                     demodulator = nil
                     zoomAnalyzer = nil
+                    listenChannel = nil
                 }
 
                 lines.update(lineConfig())
@@ -1779,6 +1796,16 @@ public final class StationController {
     /// Blocks the screen work may fall behind by before it skips some
     /// (the ring has every block regardless).
     nonisolated static let displayBacklog = 16
+
+    /// The shared listening channel: wide enough for the demodulator's
+    /// working rate and, when Listen Zoom is open, its span; at least the
+    /// rates both need (the zoom draws 1.25 times its span).
+    nonisolated static func listenChannelShape(mode: DemodMode, zoomSpan: Double?, captureRate: Double)
+        -> (bandwidth: Double, minimumRate: Double) {
+        let bandwidth = min(max(0.9 * mode.ifRate, zoomSpan ?? 0), captureRate)
+        let rate = min(max(mode.ifRate, 1.25 * (zoomSpan ?? 0)), captureRate)
+        return (bandwidth, rate)
+    }
 
     private func stopProcessing() {
         streamGeneration += 1

@@ -21,9 +21,39 @@ its own FFT elsewhere), so the Mac keeps the fast path.
 | 1. Contracts and the sample ring | IDs, stream time and tags, data products, commands; `SampleRing`; drivers tag their blocks; sanitizer CI job | Done (PR 75) |
 | 2. One source engine under today's screen | Processing and recording move into a source engine that reads the ring | Done (PR 76) |
 | 3. Analysis off the main thread | Detection and carrier inventory run on their own queue; large copies and file writes leave the main thread; fixes from the step 1-2 review | This step |
-| 4. Channels | One channelizer per tuner; listening, Listen Zoom and decoders use channels | Planned |
+| 4. Channels | One channelizer; listening, Listen Zoom and live decoders use channels | This step (with step 3) |
 | 5. Several sources at once | An engine per device, tuner leases, session and analysis format v2 | Planned |
 | 6. Commands and the signal log | Commands for every action, one SQLite signal log, a headless build | Planned |
+
+## Step 4: channels
+
+A channel is a slice of one tuner's capture: a centre, a width and a
+lowest output rate (`ChannelSpec`). It is cut by one streaming
+down-converter in the C++ core instead of three separate ones.
+
+- `dsp_ddc` (`CDSPCore/dsp_ddc.cpp`, `include/dsp_ddc.h`) mixes the
+  channel to 0 Hz, decimates by half-band stages while the band allows
+  (the rate before each at least three times the width), then applies one
+  low-pass at the channel's width for the rest of the decimation. Its
+  delay is an integer number of capture samples, so every channel sample
+  knows the capture sample it came from. The filter building blocks it
+  shares with the demodulator are in `dsp_blocks.hpp`.
+- `ChannelTap` and `Channelizer` (`SIGINTStation/Channelizer.swift`) run
+  channels block after block: a capture retune, a new rate or a gap starts
+  a channel again; moving a channel keeps its phase.
+- Live decoders cut their bands through a `ChannelTap` instead of a
+  full-rate filter of up to 8,191 taps. Their automatic decimation now
+  favours powers of two (FT8 at 2 MS/s: 256 instead of 266). Measured on
+  the Linux CI machine for one band: FT8 56 to 16 ns per capture sample,
+  WSPR 39 to 16 ns, Meshtastic 250 kHz 69 to 29 ns.
+- Listening and Listen Zoom share one channel around the VFO, wide enough
+  for the demodulator's working rate and the zoom's span. The demodulator
+  and the zoom's FFT work at its low rate instead of each mixing the whole
+  capture.
+
+Not yet: a polyphase filter bank for many channels at once, channels on a
+tuner that is not shown (step 5), and the inspector and multi-span child
+waterfalls as channel users.
 
 ## Step 3: analysis off the main thread
 
