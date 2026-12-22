@@ -98,7 +98,9 @@ struct ListenZoomHeader: View {
                 .buttonStyle(.borderless)
                 .help(state.folded ? "Show the listening zoom." : "Fold the listening zoom to this line.")
             }
-            Text("Listen Zoom").font(.headline)
+            // The Listen window's title already says so; leave the room
+            // for the controls there.
+            if docked { Text("Listen Zoom").font(.headline) }
             Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.orange)
@@ -109,7 +111,7 @@ struct ListenZoomHeader: View {
             divider
             spanPicker
             divider
-            Toggle("Snap", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
+            Toggle("Snap clicks", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
                 #if os(macOS)
                 .toggleStyle(.checkbox)
                 #endif
@@ -117,8 +119,11 @@ struct ListenZoomHeader: View {
             Button {
                 controller.toggleZoomToVFO()
             } label: {
-                Image(systemName: controller.isZoomedOnVFO ? "arrow.down.right.and.arrow.up.left" : "scope")
+                Label(controller.isZoomedOnVFO ? "Main: zoom out" : "Main: zoom here",
+                      systemImage: controller.isZoomedOnVFO ? "minus.magnifyingglass" : "plus.magnifyingglass")
+                    .labelStyle(.titleAndIcon)
             }
+            .buttonStyle(.borderless)
             .help(controller.isZoomedOnVFO
                   ? "Zoom the main display back out (⌥⌘Z)."
                   : "Zoom the main display in around the listening frequency (⌥⌘Z).")
@@ -127,8 +132,9 @@ struct ListenZoomHeader: View {
                 Button {
                     openWindow(id: ListenScene.windowID)
                 } label: {
-                    Image(systemName: "macwindow.on.rectangle")
+                    Label("Window", systemImage: "macwindow.on.rectangle").labelStyle(.titleAndIcon)
                 }
+                .buttonStyle(.borderless)
                 .help("Open the zoom and the Listen controls in their own window, for a second screen.")
             } else {
                 Button {
@@ -162,8 +168,11 @@ struct ListenZoomHeader: View {
                 .help("The fine-tuning step for this mode.")
             Button { controller.stepVFO(by: 1) } label: { Image(systemName: "chevron.right") }
                 .help("Tune up one step (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
-            Button { controller.snapVFOToSignal() } label: { Image(systemName: "dot.scope") }
-                .help("Put the VFO on the strongest signal within one filter width (⌥⌘J).")
+            Button { controller.snapVFOToSignal() } label: {
+                Label("To peak", systemImage: "arrow.right.to.line.compact").labelStyle(.titleAndIcon)
+            }
+                .padding(.leading, 4)
+                .help("Move the listening frequency onto the strongest signal within one filter width (⌥⌘J).")
         }
         .buttonStyle(.borderless)
     }
@@ -809,7 +818,7 @@ public struct ListenScene: Scene {
         #if os(macOS)
         Window("Listen", id: Self.windowID) {
             ListenWindow(controller: controller)
-                .frame(minWidth: 760, minHeight: 360)
+                .frame(minWidth: 1_000, minHeight: 360)
         }
         .defaultSize(width: 1_100, height: 520)
         #else
