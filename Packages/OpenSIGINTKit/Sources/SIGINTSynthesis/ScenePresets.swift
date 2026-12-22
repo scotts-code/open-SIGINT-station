@@ -8,7 +8,7 @@ import SIGINTCore
 /// exercises one area of the measurement pipeline. Parameters are typical
 /// of the signal class, not copies of any particular transmitter.
 public enum ScenePresets {
-    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms", "ism", "sband", "sband-clipped", "cband", "altimeter", "intrapulse"]
+    public static let names = ["basic", "radar", "oth", "lora", "mesh", "comms", "ism", "sband", "sband-clipped", "cband", "altimeter", "intrapulse", "chirps"]
 
     public static func scene(named name: String, seed: UInt64 = 1) -> SynthScene? {
         switch name {
@@ -24,6 +24,7 @@ public enum ScenePresets {
         case "cband": return cband(seed: seed)
         case "altimeter": return altimeter(seed: seed)
         case "intrapulse": return intrapulse(seed: seed)
+        case "chirps": return chirps(seed: seed)
         default: return nil
         }
     }
@@ -146,6 +147,34 @@ public enum ScenePresets {
                 .am(AMSpec(id: "am", label: "AM broadcast", offsetHz: 200_000, level: .snr(25), modulationIndex: 0.5, modulatingHz: 1_000)),
             ],
             description: "Synthetic HF scene: FMCW sweeps like over-the-horizon radars, and AM"
+        )
+    }
+
+    /// Chirp sounders crossing a 500 kHz capture at 10 MHz, for the chirp
+    /// finder: one at the usual 100 kHz/s heard all the way across, a slower
+    /// one at 50 kHz/s that fades out at 10.1 MHz as if that were the path's
+    /// highest usable frequency, and one at 80 kHz/s, a rate not on the
+    /// finder's list. All are far below the noise in the full band, among
+    /// AM and keyed CW signals much stronger than they are.
+    public static func chirps(seed: UInt64 = 1) -> SynthScene {
+        func sounder(_ id: String, _ label: String, kHzPerSecond rate: Double, from start: Double, to stop: Double, at time: Double,
+                     snrDB: Double) -> EmitterSpec {
+            let seconds = (stop - start) / (rate * 1_000)
+            return .sweep(SweepSpec(id: id, label: label, startOffsetHz: start, stopOffsetHz: stop, repetitionHz: 1 / seconds,
+                                    level: .snr(snrDB), startTime: time, endTime: time + seconds))
+        }
+        return SynthScene(
+            sampleRate: 500_000, centerFrequencyHz: 10_000_000, duration: 21, seed: seed, noisePowerDBFS: -60,
+            emitters: [
+                sounder("sounder-100", "chirp sounder, 100 kHz/s", kHzPerSecond: 100, from: -245_000, to: 245_000, at: 2, snrDB: -20),
+                sounder("sounder-50", "chirp sounder, 50 kHz/s, lost at 10.1 MHz", kHzPerSecond: 50, from: -245_000, to: 100_000, at: 7,
+                        snrDB: -20),
+                sounder("sounder-80", "chirp sounder, 80 kHz/s", kHzPerSecond: 80, from: -245_000, to: 245_000, at: 14, snrDB: -12),
+                .am(AMSpec(id: "am", label: "AM broadcast", offsetHz: 150_000, level: .snr(15), modulationIndex: 0.6, modulatingHz: 700)),
+                .am(AMSpec(id: "am-2", label: "AM broadcast", offsetHz: -90_000, level: .snr(5), modulationIndex: 0.8, modulatingHz: 1_900)),
+                .cw(CWSpec(id: "keyed", label: "keyed CW", offsetHz: 40_000, level: .snr(10), startTime: 3, endTime: 9.5)),
+            ],
+            description: "Synthetic HF scene: three chirp sounders among AM and CW signals"
         )
     }
 

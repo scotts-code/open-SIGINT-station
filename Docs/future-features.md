@@ -105,7 +105,7 @@ to 5 of its build order are in v1 (see the order above). These are the rest.
 |---------|--------|-------|
 | Turn-on transient and drift fingerprints | Not built | Rise time, the shape of the turn-on transient, and frequency drift during a transmission (a transmitter warming up), for strong signals only (about 20 dB SNR or more, below that noise hides them). Added to the user fingerprint as extra features ([carrier inventory](carrier-inventory.md)). |
 | Phase-noise fingerprints | Not built | A transmitter's phase-noise skirt can tell it apart, but only when the receiver's own phase noise is well below it. Needs the receiver locked to a GPS-disciplined reference; the RSPduo's own TCXO is too noisy for this. |
-| Automatic sweep detection | Not built | Sweeps are counted in the carrier log only when measured with Track Sweep. |
+| Automatic sweep detection | Partly built | The [chirp finder](chirp-finder.md) finds slow sweeps (25 to 600 kHz/s) that cross the capture. Sweeps confined to a few tens of kHz, such as over-the-horizon radars, are still counted in the carrier log only when measured with Track Sweep. |
 
 ## Time and phase calibration for direction finding
 
