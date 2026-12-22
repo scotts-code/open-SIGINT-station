@@ -265,7 +265,7 @@ better answer for less work. What to know if it is tried:
   listed phase noise at 10 MHz (-72 dBc/Hz at 1 Hz, -101 at 10 Hz), scaled
   to 1575 MHz, comes to roughly 0.4 rad RMS above 0.1 Hz. That estimate
   extends the published slope below 1 Hz. It is as large as moderate scintillation,
-  being measured. The fix is to subtract a quiet satellite's phase from the
+  the effect being measured. The fix is to subtract a quiet satellite's phase from the
   others, since the clock error is common to all. Cornell's receiver did
   this using a TCXO. With that in place, the GPS clock is optional.
 - **RSPduo limits.** In dual-tuner mode each tuner passes 1.536 MHz, narrower
