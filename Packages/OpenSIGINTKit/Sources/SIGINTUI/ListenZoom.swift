@@ -230,8 +230,8 @@ extension StationController {
     public func clickVFO(at frequency: Double, tolerance: Double, spectrum: [Float]? = nil, span: ClosedRange<Double>? = nil) {
         guard audio.enabled else { return }
         if listenZoom.snapClicks, Self.snaps(audio.demod.mode),
-           let snapped = PeakSnap.nearest(in: spectrum ?? self.spectrum, span: span ?? viewport.span,
-                                          near: frequency, tolerance: tolerance) {
+           let snapped = PeakSnap.nearest(in: withoutReceiverCenter(spectrum ?? self.spectrum, span: span ?? viewport.span),
+                                          span: span ?? viewport.span, near: frequency, tolerance: tolerance) {
             setVFOInsideCapture(snapped)
         } else {
             setVFOInsideCapture(frequency)
@@ -246,12 +246,13 @@ extension StationController {
         let reach = max(audio.demod.bandwidth, 500)
         if let row = listenZoom.feed.snapshot().rows.last {
             let span = (row.centerFrequency - row.span / 2) ... (row.centerFrequency + row.span / 2)
-            if let snapped = PeakSnap.nearest(in: row.powerDB, span: span, near: vfo, tolerance: reach) {
+            if let snapped = PeakSnap.nearest(in: withoutReceiverCenter(row.powerDB, span: span), span: span, near: vfo,
+                                              tolerance: reach) {
                 setVFOInsideCapture(snapped)
                 return
             }
         }
-        if let snapped = PeakSnap.nearest(in: spectrum, span: viewport.span, near: vfo, tolerance: reach) {
+        if let snapped = PeakSnap.nearest(in: peakSearchSpectrum, span: viewport.span, near: vfo, tolerance: reach) {
             setVFOInsideCapture(snapped)
         }
     }

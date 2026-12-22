@@ -448,6 +448,25 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   recording. Hover over it for the file name. Record Audio's line does the
   same.
 
+### B3d. Receiver center spike
+
+With the RSPduo in single-tuner mode (antenna connected or not):
+
+- [ ] A faint dashed grey band runs down the middle of the spectrum and
+  waterfall, with a small "receiver center" caption beside it, over the
+  spike. Turn on Dual tuner: the mark goes away (that mode has no center
+  spike). The simulated receiver shows no mark either.
+- [ ] Turn on Detections and the carrier list (Detections window) and let
+  them run a minute: the center spike never shows as a detection or a
+  carrier. A real signal elsewhere still does.
+- [ ] Place a marker near the center and press Peak Search, Next Peak and
+  To peak in the Listen Zoom header: none of them land on the spike.
+- [ ] Turn on Listen and put the VFO on the center (Listen Here on it). An
+  orange note under the VFO says you are listening on the receiver center,
+  with a Move Receiver Away button. Press it: the receiver retunes 50 kHz
+  lower, the VFO stays on the same frequency, the note goes away and the
+  System Log says what happened.
+
 ---
 
 ## Part C: with the antennas

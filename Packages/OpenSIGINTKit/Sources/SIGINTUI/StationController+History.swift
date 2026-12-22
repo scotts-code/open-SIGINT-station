@@ -293,6 +293,7 @@ extension StationController {
         if let profile = receiver?.profile, row.sampleRate > 0 {
             eventDetector.usableFraction = min(profile.usableBandwidth(sampleRate: row.sampleRate) / row.sampleRate, 0.98)
         }
+        eventDetector.centerExclusion = receiverCenterZone(at: row.centerFrequency)
         // While a scan waits for the tuner to settle, the lines are not
         // worth detecting in.
         if scanIsSettling { return }

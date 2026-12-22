@@ -97,6 +97,7 @@ extension StationController {
         if let profile = receiver?.profile, sampleRate > 0 {
             carrierTracker.usableFraction = min(profile.usableBandwidth(sampleRate: sampleRate) / sampleRate, 0.98)
         }
+        carrierTracker.centerExclusion = receiverCenterZone(at: centerFrequency)
         let changes = carrierTracker.process(powerDB, time: time, centerFrequency: centerFrequency, sampleRate: sampleRate)
         apply(changes, time: time)
         carrierRefreshTick += 1

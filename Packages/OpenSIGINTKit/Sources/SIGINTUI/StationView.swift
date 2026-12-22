@@ -898,6 +898,9 @@ struct ListenControls: View {
             }
             if controller.audio.enabled {
                 vfoRow
+                if controller.listeningOnReceiverCenter {
+                    receiverCenterNote
+                }
                 Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.setDemodMode($0) })) {
                     ForEach(DemodMode.allCases) { Text($0.name).tag($0) }
                 }
@@ -931,6 +934,22 @@ struct ListenControls: View {
 
     private func syncVFO() {
         vfoText = String(format: "%.6f", demod.vfoFrequency / 1e6)
+    }
+
+    /// Shown while the listening filter sits on the receiver's own center
+    /// spike, which comes through as a tone or hum.
+    private var receiverCenterNote: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            Text("Listening on the receiver center, where the receiver makes its own spike.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Move Receiver Away") { controller.moveReceiverAwayFromVFO() }
+                .controlSize(.small)
+                .help("Retune the receiver so its center sits below the listening frequency, off the signal. The VFO stays where it is.")
+        }
     }
 
     private var vfoRow: some View {
