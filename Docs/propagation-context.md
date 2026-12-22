@@ -26,6 +26,9 @@ ionosphere straight above itself, and paths whose midpoint is far away can
 differ a lot. When a frequency is tuned, the notes also say whether it is
 above the station's MUF(3000) or below its foF2.
 
+Measuring the ionosphere with the station's own receiver is planned: see the
+[ionospheric monitoring review](ionospheric-monitoring-assessment.md).
+
 ## Where it appears
 
 - **Beside the history bar**: a narrow strip colored by Kp at each line's
