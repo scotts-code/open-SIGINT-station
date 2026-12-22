@@ -95,7 +95,11 @@ spectrum and waterfall centered on the listening frequency, computed from
 its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
 display has 490 Hz bins). It uses the same colors as the main display: cyan
 passband, orange listening frequency and mode, yellow analysis band. Its
-span is Auto or a fixed 5 kHz to 1 MHz. Auto starts at four filter widths
+header reads, left to right: the listening frequency and mode; Tune (step
+down, the step, step up, snap onto the signal); Filter (narrower, the filter
+width in cyan, wider); Span (a pop-up button). The span is only how much the
+zoom shows; the filter is what you hear. The span is Auto or a fixed 5 kHz
+to 1 MHz. Auto starts at four filter widths
 and then keeps its span while the passband fits in it with room to spare,
 so nudging the filter or switching between modes of similar width doesn't
 rescale it; pick a fixed span if it should never change. Lines made before a

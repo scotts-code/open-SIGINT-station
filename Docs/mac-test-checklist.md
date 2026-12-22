@@ -494,6 +494,9 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   closing the window) brings them back.
 - [ ] Change the zoom's span, fold it, change its height; relaunch and check
   they are remembered.
+- [ ] The zoom's header has labelled Tune, Filter and Span groups: the
+  filter's − and + sit either side of its cyan width, and Span is a pop-up
+  button.
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.
 - [ ] Turn listening on and watch the zoom waterfall fill: it scrolls at the
