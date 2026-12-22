@@ -189,15 +189,30 @@ final class SampleRingTests: XCTestCase {
         XCTAssertNil(ring.withStoredSamples(0 ..< 100) { _ in 1 })
     }
 
+    /// How far a reader has got, shared between threads.
+    private final class Progress: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        var position: Int {
+            get { lock.withLock { value } }
+            set { lock.withLock { value = newValue } }
+        }
+    }
+
     /// A driver thread writing while a lossless reader keeps up: every
-    /// sample arrives once and in order.
+    /// sample arrives once and in order. The writer holds back while the
+    /// reader is half a ring behind: on a busy runner the reader's thread can
+    /// be paused long enough to be lapped, which is a real overrun.
     func testConcurrentWriterAndReader() throws {
         let ring = SampleRing(storage: .int16, capacity: 1 << 16)
         let reader = ring.makeReader(start: .newest, policy: .lossless)
         let blocks = 400
         let size = 1_000
+        let deadline = Date().addingTimeInterval(20)
+        let progress = Progress()
         let writer = Thread {
             for k in 0 ..< blocks {
+                while k * size - progress.position > 1 << 15, Date() < deadline { usleep(50) }
                 ring.append(Self.block(start: k * size, count: size))
                 if k % 8 == 0 { usleep(200) }
             }
@@ -205,7 +220,6 @@ final class SampleRingTests: XCTestCase {
         writer.start()
         var out = [Float](repeating: 0, count: 2 * 4_096)
         var next = 0
-        let deadline = Date().addingTimeInterval(20)
         while next < blocks * size, Date() < deadline {
             let got = try out.withUnsafeMutableBufferPointer { try reader.read(into: $0) }
             if got.count == 0 { usleep(100); continue }
@@ -216,6 +230,7 @@ final class SampleRingTests: XCTestCase {
                 break
             }
             next = got.range.upperBound
+            progress.position = next
         }
         XCTAssertEqual(next, blocks * size)
     }
