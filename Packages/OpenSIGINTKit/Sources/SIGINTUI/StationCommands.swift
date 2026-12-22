@@ -258,6 +258,7 @@ public struct StationCommands: Commands {
             Menu("Detection") { DetectionMenuItems(controller: controller) }
             Menu("Propagation") { PropagationMenuItems(controller: controller) }
             Menu("Scan") { ScanMenuItems(controller: controller) }
+            Menu("Chirp Finder") { ChirpMenuItems(controller: controller) }
             Divider()
             Button("Show System Log") { openWindow(id: EventLogWindow.windowID) }
                 .keyboardShortcut("l", modifiers: [.command, .option])

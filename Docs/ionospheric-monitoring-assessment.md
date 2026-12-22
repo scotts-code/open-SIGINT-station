@@ -9,8 +9,8 @@ in [Claims that need correcting](#claims-that-need-correcting).
 
 Today the app shows other people's measurements: space weather and one
 ionosonde, on the [propagation timeline](propagation-context.md). The new
-measurements would sit on the same timeline as rows measured here. Nothing
-here is built yet.
+measurements would sit on the same timeline as rows measured here. Only
+the [chirp finder](chirp-finder.md) (step 4) is built so far.
 
 ## Verdict
 

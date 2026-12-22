@@ -636,6 +636,8 @@ public final class StationController {
     @ObservationIgnored public let radar: RadarWorkspace
     /// FT8, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
     @ObservationIgnored public let decoders: DecoderController
+    /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
+    @ObservationIgnored public let chirps: ChirpController
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -686,6 +688,7 @@ public final class StationController {
         propagation = PropagationController(directory: sessionURL?.deletingLastPathComponent())
         radar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
+        chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
@@ -700,6 +703,7 @@ public final class StationController {
         log("Session started: open-SIGINT-station " + AppVersion.current.text)
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
         decoders.attach(self)
+        chirps.attach(self)
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
