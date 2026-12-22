@@ -99,17 +99,20 @@ struct ListenZoomHeader: View {
                 .buttonStyle(.borderless)
                 .help(state.folded ? "Show the listening zoom." : "Fold the listening zoom to this line.")
             }
-            Text("Listen Zoom").font(.headline)
+            // The Listen window's title already says so; leave the room
+            // for the controls there.
+            if docked { Text("Listen Zoom").font(.headline) }
             Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.orange)
-            Text("filter " + FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.cyan)
             Spacer(minLength: 8)
-            fineTuning
-            spanMenu
-            Toggle("Snap", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
+            tuning
+            divider
+            filter
+            divider
+            spanPicker
+            divider
+            Toggle("Snap clicks", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
                 #if os(macOS)
                 .toggleStyle(.checkbox)
                 #endif
@@ -117,8 +120,11 @@ struct ListenZoomHeader: View {
             Button {
                 controller.toggleZoomToVFO()
             } label: {
-                Image(systemName: controller.isZoomedOnVFO ? "arrow.down.right.and.arrow.up.left" : "scope")
+                Label(controller.isZoomedOnVFO ? "Main: zoom out" : "Main: zoom here",
+                      systemImage: controller.isZoomedOnVFO ? "minus.magnifyingglass" : "plus.magnifyingglass")
+                    .labelStyle(.titleAndIcon)
             }
+            .buttonStyle(.borderless)
             .help(controller.isZoomedOnVFO
                   ? "Zoom the main display back out (⌥⌘Z)."
                   : "Zoom the main display in around the listening frequency (⌥⌘Z).")
@@ -127,8 +133,9 @@ struct ListenZoomHeader: View {
                 Button {
                     openWindow(id: ListenScene.windowID)
                 } label: {
-                    Image(systemName: "macwindow.on.rectangle")
+                    Label("Window", systemImage: "macwindow.on.rectangle").labelStyle(.titleAndIcon)
                 }
+                .buttonStyle(.borderless)
                 .help("Open the zoom and the Listen controls in their own window, for a second screen.")
             } else {
                 Button {
@@ -146,42 +153,65 @@ struct ListenZoomHeader: View {
         .background(.bar)
     }
 
-    private var fineTuning: some View {
+    private var divider: some View {
+        Divider().frame(height: 16)
+    }
+
+    /// Tune: step down, the step, step up, and snap onto the signal.
+    private var tuning: some View {
         HStack(spacing: 2) {
+            Text("Tune").foregroundStyle(.secondary)
             Button { controller.stepVFO(by: -1) } label: { Image(systemName: "chevron.left") }
                 .help("Tune down one step (← with the zoom selected, or ⌥⌘←; with ⇧, ten steps).")
             Text(Self.stepText(controller.vfoStep))
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
                 .frame(minWidth: 44)
                 .help("The fine-tuning step for this mode.")
             Button { controller.stepVFO(by: 1) } label: { Image(systemName: "chevron.right") }
                 .help("Tune up one step (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
-            Divider().frame(height: 14).padding(.horizontal, 4)
-            Button { controller.stepFilter(by: -1) } label: { Image(systemName: "minus") }
-                .help("Narrower filter (↓ with the zoom selected, or ⌥⌘↓).")
-            Button { controller.stepFilter(by: 1) } label: { Image(systemName: "plus") }
-                .help("Wider filter (↑ with the zoom selected, or ⌥⌘↑).")
-            Button { controller.snapVFOToSignal() } label: { Image(systemName: "dot.scope") }
-                .help("Put the VFO on the strongest signal within one filter width (⌥⌘J).")
+            Button { controller.snapVFOToSignal() } label: {
+                Label("To peak", systemImage: "arrow.right.to.line.compact").labelStyle(.titleAndIcon)
+            }
+                .padding(.leading, 4)
+                .help("Move the listening frequency onto the strongest signal within one filter width (⌥⌘J).")
         }
         .buttonStyle(.borderless)
     }
 
-    private var spanMenu: some View {
-        Menu {
-            Button("Auto (4 filter widths)") { state.span = nil }
-            Divider()
-            ForEach(VFOZoomAnalyzer.spans, id: \.self) { span in
-                Button(FrequencyFormatting.string(hertz: span, decimals: 1)) { state.span = span }
-            }
-        } label: {
-            Text(spanLabel).monospacedDigit()
+    /// Filter: narrower, the width (cyan, like the passband), wider.
+    private var filter: some View {
+        HStack(spacing: 2) {
+            Text("Filter").foregroundStyle(.secondary)
+            Button { controller.stepFilter(by: -1) } label: { Image(systemName: "minus") }
+                .help("Narrower filter (↓ with the zoom selected, or ⌥⌘↓).")
+            Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.cyan)
+                .frame(minWidth: 64)
+                .help("The filter width: what you hear, the cyan passband.")
+            Button { controller.stepFilter(by: 1) } label: { Image(systemName: "plus") }
+                .help("Wider filter (↑ with the zoom selected, or ⌥⌘↑).")
         }
-        .menuStyle(.button)
         .buttonStyle(.borderless)
-        .fixedSize()
-        .help("How much the zoom shows around the listening frequency.")
+    }
+
+    /// Span: how much the zoom shows, a pop-up button.
+    private var spanPicker: some View {
+        HStack(spacing: 4) {
+            Text("Span").foregroundStyle(.secondary)
+            Menu {
+                Button("Auto (fits the filter)") { state.span = nil }
+                Divider()
+                ForEach(VFOZoomAnalyzer.spans, id: \.self) { span in
+                    Button(FrequencyFormatting.compact(hertz: span)) { state.span = span }
+                }
+            } label: {
+                Text(spanLabel).monospacedDigit()
+            }
+            .menuStyle(.button)
+            .fixedSize()
+            .help("How much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
+        }
     }
 
     /// "10 Hz", "100 Hz", "1 kHz", "2.5 kHz", "50 kHz".
@@ -192,7 +222,7 @@ struct ListenZoomHeader: View {
     private var spanLabel: String {
         let rate = controller.captureRate > 0 ? controller.captureRate : 2_000_000
         let span = controller.listenZoom.feed.span(for: demod, sampleRate: rate)
-        return (state.span == nil ? "Auto " : "") + FrequencyFormatting.string(hertz: span, decimals: 1)
+        return (state.span == nil ? "Auto · " : "") + FrequencyFormatting.compact(hertz: span)
     }
 }
 
@@ -821,7 +851,7 @@ public struct ListenScene: Scene {
         #if os(macOS)
         Window("Listen", id: Self.windowID) {
             ListenWindow(controller: controller)
-                .frame(minWidth: 760, minHeight: 360)
+                .frame(minWidth: 1_000, minHeight: 360)
         }
         .defaultSize(width: 1_100, height: 520)
         #else
