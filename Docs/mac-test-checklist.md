@@ -40,7 +40,7 @@ whole interface before any hardware is involved.
   `git rev-parse --short HEAD`.
 - [ ] Check the menu bar has File, Edit, View, Receiver, Listen, Analysis,
   Radar, Calibration, Monitor, Decode, Window and Help. Analysis should
-  contain the Detection, Propagation and Scan submenus. File should have
+  contain the Detection, Propagation, Scan and Chirp Finder submenus. File should have
   Export Wi-Fi Capture for Wireshark….
 - [ ] **Help > Mouse and Keyboard Controls** opens the controls page in its
   own window inside the app (no browser), and still works with Wi-Fi off.
@@ -138,7 +138,7 @@ that doesn't do what Docs/controls.md says.
 
   ```
   mkdir -p ~/Desktop/synth && cd ~/Desktop/synth
-  for p in oth radar ism mesh sband intrapulse; do ~/path/to/open-sigint-station/Tools/sigint-synth --preset $p --out synthetic_$p; done
+  for p in oth radar ism mesh sband intrapulse chirps; do ~/path/to/open-sigint-station/Tools/sigint-synth --preset $p --out synthetic_$p; done
   ```
 
   (Use your clone's path. `sband` is 20 MS/s, about 160 MB.)
@@ -335,6 +335,24 @@ list), and a screenshot of the Labels tab after scoring.
 **Report:** how many packets and nodes the mesh recording gave; how many
 access points the import listed; whether Wireshark opened the export.
 
+### A11b. Chirp finder on a recording
+
+- [ ] Analysis > Chirp Finder > Search Recording for Chirps… and pick
+  `synthetic_chirps.sigmf-meta`. The Chirp Finder window should open and list
+  three chirps on its Chirps tab: 100 kHz/s and about 80 kHz/s ending in
+  "≥ 10.2" MHz, and 50 kHz/s ending near 10.10 MHz with no ≥.
+- [ ] Sounders tab: three rows, each "Heard once". Highest Frequency tab:
+  three points in different colors.
+- [ ] Sweep Rates… opens a popover. Add 80, search the recording again, and
+  the third chirp should read exactly 80 kHz/s. Restore Defaults puts the
+  list back.
+- [ ] Turn on Listen for Chirps with the simulated receiver running. The
+  window should say which frequencies it is listening to, and find nothing.
+  Turn it off again.
+
+**Report:** the three rows (a screenshot is best), and anything in the window
+that is cut off or hard to read.
+
 ### A12. Saved analyses (PR 54)
 
 - [ ] Open a recording, ⌥-click three markers, rename one and pin it, set a
@@ -515,11 +533,16 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   it, and grab just outside it to change the width. ⌥-scroll fine-tunes.
 - [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
   nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
-- [ ] Click the window button on the zoom's header: the zoom and the Listen
+- [ ] Click Window on the zoom's header: the zoom and the Listen
   controls move to a Listen window and leave the main window. Dock (or
   closing the window) brings them back.
 - [ ] Change the zoom's span, fold it, change its height; relaunch and check
   they are remembered.
+- [ ] The zoom's header has labelled Tune, Filter and Span groups: the
+  filter's − and + sit either side of its cyan width, and Span is a pop-up
+  button. To peak, Main: zoom here and Window carry text labels. Hold the
+  pointer still over each control: a tooltip should show after about a
+  second (report if none do).
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.
 - [ ] Turn listening on and watch the zoom waterfall fill: it scrolls at the
@@ -638,8 +661,20 @@ a slow waterfall and a few minutes of history.
   radar it looks like.
 
 **Report:** the frequency, sweep rate and bandwidth of each sweep you tracked,
-with a screenshot. This is the Phase 2 gate; automatic sweep detection
-doesn't exist yet, so these are tracked by hand.
+with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
+
+### C8b. Chirp finder on the air
+
+- [ ] In daytime, tune 12 MHz at 6 MS/s with the HF antenna, turn on
+  Analysis > Chirp Finder > Listen for Chirps, and leave the tuning alone for
+  an hour. After dark, repeat around 6 MHz.
+- [ ] Note the app's CPU use in Activity Monitor with the finder off, on, and
+  on with "Also search for other rates" turned off in Sweep Rates….
+- [ ] When a sounder shows a "Next here" time, watch the waterfall at that
+  moment for a faint slanted line starting at the left edge.
+
+**Report:** the Sounders tab after each hour and the exported CSV; the three
+CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
 ### C9. Live FT8, WSPR and Meshtastic (Phase 3 and 4 gates, PR 43)
 
