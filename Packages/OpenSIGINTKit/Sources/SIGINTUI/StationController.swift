@@ -1201,7 +1201,16 @@ public final class StationController {
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         let frequency = displayedSettings.map { String(format: "%.0fkHz", $0.centerFrequencyHz / 1e3) } ?? "unknown"
-        return recordingsDirectory.appendingPathComponent("\(prefix)_\(formatter.string(from: Date()))_\(frequency)")
+        let base = "\(prefix)_\(formatter.string(from: Date()))_\(frequency)"
+        // Names go by the second: a second recording in the same second
+        // gets its own name rather than writing over the first.
+        var url = recordingsDirectory.appendingPathComponent(base)
+        var number = 2
+        while Self.recordingFiles(url).contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+            url = recordingsDirectory.appendingPathComponent("\(base)-\(number)")
+            number += 1
+        }
+        return url
     }
 
     // MARK: Display
@@ -1431,7 +1440,12 @@ public final class StationController {
             formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
             let name = String(format: "audio_%@_%.3fkHz_%@.wav", formatter.string(from: Date()),
                               audio.demod.vfoFrequency / 1e3, audio.demod.mode.name)
-            let url = directory.appendingPathComponent(name)
+            var url = directory.appendingPathComponent(name)
+            var number = 2
+            while FileManager.default.fileExists(atPath: url.path) {
+                url = directory.appendingPathComponent(name.replacingOccurrences(of: ".wav", with: "-\(number).wav"))
+                number += 1
+            }
             try audioSink.startFile(url: url, sampleRate: 48_000)
             if !audio.enabled { setAudioEnabled(true) }
             isRecordingAudio = true

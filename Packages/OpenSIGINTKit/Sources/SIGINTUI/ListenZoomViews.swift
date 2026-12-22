@@ -3,6 +3,7 @@
 
 #if canImport(SwiftUI) && canImport(CoreGraphics)
 import CoreGraphics
+import Foundation
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
@@ -581,8 +582,16 @@ final class ZoomPicture {
     private var colouredScale: DisplayScale?
     /// Each line on the current axis, by line number.
     private var levels: [Int: [Float]] = [:]
-    /// Each line's pixels at `colouredScale`, by line number.
-    private var pixels: [Int: [UInt8]] = [:]
+    /// The picture's pixels, newest line on top, coloured at
+    /// `colouredScale`. Kept between lines: a new line moves the rest down
+    /// one row and colours only itself, so a line costs the same with a
+    /// full history as with an empty one.
+    private var image: [UInt8] = []
+    /// Lines in `image`, the number of its top line, and its width; no
+    /// lines when it must be coloured again from scratch.
+    private var imageRows = 0
+    private var imageTop = 0
+    private var imageColumns = 0
     /// Line numbers in the image, top (newest) first.
     private var shown: [Int] = []
     /// Lines below this number are no longer kept.
@@ -590,8 +599,11 @@ final class ZoomPicture {
 
     /// Widest image built, in columns.
     static let maximumColumns = 1_024
-    /// How far the level scale may drift before every line is recoloured, dB.
-    static let recolourStep: Float = 0.5
+    /// How far the level scale may drift before every line is recoloured,
+    /// dB; until then new lines are coloured at the same scale as the rest.
+    /// At 0.5 dB the whole picture was recoloured several times a second,
+    /// since the scale follows each line's peak.
+    static let recolourStep: Float = 3
 
     /// - Parameters:
     ///   - firstNumber: the line number of `rows[0]`.
@@ -602,12 +614,12 @@ final class ZoomPicture {
         if colorMap != self.colorMap {
             self.colorMap = colorMap
             table = colorMap.rgbaTable(size: 256)
-            pixels.removeAll()
+            imageRows = 0
             self.generation = -1
         }
         guard let latest = rows.last, latest.powerDB.count > 1, span > 0 else {
             levels.removeAll()
-            pixels.removeAll()
+            imageRows = 0
             shown = []
             self.generation = generation
             result = Result(image: nil, rows: 0, columns: 0, spectrum: nil, scale: scale ?? .default)
@@ -619,7 +631,7 @@ final class ZoomPicture {
         let newLine = generation != self.generation
         if axis != self.axis {
             levels.removeAll(keepingCapacity: true)
-            pixels.removeAll(keepingCapacity: true)
+            imageRows = 0
         }
         self.generation = generation
         self.axis = axis
@@ -629,7 +641,6 @@ final class ZoomPicture {
         if firstNumber > forgottenBelow {
             for number in max(forgottenBelow, firstNumber - 4 * VFOZoomFeed.depth) ..< firstNumber {
                 levels[number] = nil
-                pixels[number] = nil
             }
             forgottenBelow = firstNumber
         }
@@ -653,29 +664,41 @@ final class ZoomPicture {
             // Close enough: keep the coloured lines.
         } else {
             colouredScale = scale
-            pixels.removeAll(keepingCapacity: true)
+            imageRows = 0
         }
         let colours = colouredScale ?? scale
 
         let count = min(max(maximumRows, 1), rows.count)
         shown = Array((0 ..< count).map { newest - $0 })
         let rowBytes = 4 * columns
-        var image = [UInt8](repeating: 0, count: rowBytes * count)
-        for (y, number) in shown.enumerated() {
-            let line: [UInt8]
-            if let known = pixels[number] {
-                line = known
+        // Rows of the old picture that stay: they move down by the number of
+        // new lines. Everything else is coloured here.
+        let moved = newest - imageTop
+        let kept = imageColumns == columns && moved >= 0 ? max(min(imageRows, count - moved), 0) : 0
+        if image.count != rowBytes * count {
+            if image.count > rowBytes * count {
+                image.removeLast(image.count - rowBytes * count)
             } else {
-                line = colour(lineLevels(number), scale: colours)
-                pixels[number] = line
+                image.append(contentsOf: repeatElement(0, count: rowBytes * count - image.count))
             }
-            image.replaceSubrange(rowBytes * y ..< rowBytes * (y + 1), with: line)
         }
+        image.withUnsafeMutableBufferPointer { bytes in
+            guard let base = bytes.baseAddress else { return }
+            if kept > 0, moved > 0 {
+                memmove(base + moved * rowBytes, base, kept * rowBytes)
+            }
+            for y in 0 ..< count where y < moved || y >= moved + kept {
+                colour(lineLevels(newest - y), scale: colours, into: base + y * rowBytes)
+            }
+        }
+        imageRows = count
+        imageTop = newest
+        imageColumns = columns
         var cgImage: CGImage?
         if let provider = CGDataProvider(data: Data(image) as CFData) {
             cgImage = CGImage(width: columns, height: count, bitsPerComponent: 8, bitsPerPixel: 32,
                               bytesPerRow: rowBytes, space: CGColorSpaceCreateDeviceRGB(),
-                              bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                              bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         }
         result = Result(image: cgImage, rows: count, columns: columns, spectrum: spectrum, scale: scale)
@@ -690,19 +713,29 @@ final class ZoomPicture {
         return line[column]
     }
 
-    private func colour(_ values: [Float], scale: DisplayScale) -> [UInt8] {
-        var out = [UInt8](repeating: 0, count: 4 * values.count)
-        for (column, value) in values.enumerated() {
-            out[4 * column + 3] = 255
-            // No line here: black.
-            guard value > VFOZoomRow.noData + 1 else { continue }
-            let level = Int(scale.level(value) * 255)
-            let entry = 4 * min(max(level, 0), 255)
-            out[4 * column] = table[entry]
-            out[4 * column + 1] = table[entry + 1]
-            out[4 * column + 2] = table[entry + 2]
+    /// Colours one line into `out` (4 bytes a column).
+    private func colour(_ values: [Float], scale: DisplayScale, into out: UnsafeMutablePointer<UInt8>) {
+        table.withUnsafeBufferPointer { table in
+            values.withUnsafeBufferPointer { values in
+                for column in 0 ..< values.count {
+                    let value = values[column]
+                    let pixel = out + 4 * column
+                    pixel[3] = 255 // unused byte
+                    // No line here: black.
+                    guard value > VFOZoomRow.noData + 1 else {
+                        pixel[0] = 0; pixel[1] = 0; pixel[2] = 0
+                        continue
+                    }
+                    let level = Int(scale.level(value) * 255)
+                    let entry = 4 * min(max(level, 0), 255)
+                    // Blue, green, red, unused: the screen's own pixel order,
+                    // so drawing needs no conversion.
+                    pixel[0] = table[entry + 2]
+                    pixel[1] = table[entry + 1]
+                    pixel[2] = table[entry]
+                }
+            }
         }
-        return out
     }
 }
 
