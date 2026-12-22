@@ -44,7 +44,8 @@ final class RendererAndSigMFTests: XCTestCase {
     func testEveryPresetRenders() throws {
         for name in ScenePresets.names {
             var scene = try XCTUnwrap(ScenePresets.scene(named: name))
-            scene.duration = min(scene.duration, 0.3)
+            // Shorter is quicker, but the chirps start seconds apart.
+            if name != "chirps" { scene.duration = min(scene.duration, 0.3) }
             let truth = try SynthRenderer.truth(for: scene)
             XCTAssertEqual(truth.emitters.count, scene.emitters.count, name)
         }

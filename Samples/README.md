@@ -34,6 +34,7 @@ Tools/sigint-synth --preset radar --out Samples/synthetic_radar --truth-json Sam
 | `lora` | LoRa packets at SF7 and SF9, 125 kHz |
 | `mesh` | Meshtastic packets on LongFast at 906.875 MHz from two synthetic nodes, decodable with the default channel key |
 | `comms` | CW, keyed CW, AM and FM |
+| `chirps` | HF at 500 kS/s around 10 MHz: chirp sounders at 100, 50 and 80 kHz/s among AM and CW, for the [chirp finder](../Docs/chirp-finder.md) (84 MB) |
 | `sband` | 20 MS/s at 2.9 GHz: ASR-9 class airport radar on two carriers, NEXRAD, S-band marine radar ([sources](../Docs/radar-test-scenes.md)) |
 | `sband-clipped` | The airport radar through an 8-bit HackRF One receiver model, main beam clipped |
 | `cband` | 20 MS/s at 5.62 GHz: TDWR and a TV-station type weather radar |

@@ -105,7 +105,7 @@ to 5 of its build order are in v1 (see the order above). These are the rest.
 |---------|--------|-------|
 | Turn-on transient and drift fingerprints | Not built | Rise time, the shape of the turn-on transient, and frequency drift during a transmission (a transmitter warming up), for strong signals only (about 20 dB SNR or more, below that noise hides them). Added to the user fingerprint as extra features ([carrier inventory](carrier-inventory.md)). |
 | Phase-noise fingerprints | Not built | A transmitter's phase-noise skirt can tell it apart, but only when the receiver's own phase noise is well below it. Needs the receiver locked to a GPS-disciplined reference; the RSPduo's own TCXO is too noisy for this. |
-| Automatic sweep detection | Not built | Sweeps are counted in the carrier log only when measured with Track Sweep. |
+| Automatic sweep detection | Partly built | The [chirp finder](chirp-finder.md) finds slow sweeps (25 to 600 kHz/s) that cross the capture. Sweeps confined to a few tens of kHz, such as over-the-horizon radars, are still counted in the carrier log only when measured with Track Sweep. |
 
 ## Time and phase calibration for direction finding
 
@@ -159,15 +159,15 @@ already. None of them has a driver yet.
 
 From the [ionospheric monitoring review](ionospheric-monitoring-assessment.md)
 (2026-12-22), which also covers whistlers and says what hardware each step
-needs. These measure the ionosphere here, and appear as new rows on the propagation timeline. Nothing
-is built yet; steps in build order.
+needs. These measure the ionosphere here, and appear as new rows on the propagation timeline. Only
+step 4 is built so far; steps in build order.
 
 | Step | What it adds | Notes |
 |------|--------------|-------|
 | 1. Narrowband logger | Follows several set frequencies and logs level, carrier frequency and phase each second, for days | Needs station engine step 4 (channels). Fixed gain, no AGC. Shared by steps 2 and 3. |
 | 2. VLF flare monitor | Levels of the Navy VLF stations (21 to 26 kHz), with flare effects matched to the GOES flare list | No new hardware. Daytime only. Level and phase only, never content. |
 | 3. HF Doppler | Carrier shift of WWV and CHU: layer motion, traveling disturbances, flares | Needs a GPS-disciplined clock (LBE-1421). Never corrected with a WWV calibration. |
-| 4. Chirp finder | Finds chirp sounders without a schedule, lists them, and shows the highest frequency heard on each path | No new hardware, and can be built any time. Also delivers the automatic sweep detection listed under [Carrier inventory](#carrier-inventory). |
+| 4. Chirp finder | Finds chirp sounders without a schedule, lists them, and shows the highest frequency heard on each path | Built, not yet checked on the air: see [chirp finder](chirp-finder.md). Still to do: a row on the propagation timeline and marks on the waterfall. |
 | 5. Natural VLF recordings | Opens real (not I/Q) and 24-bit WAV files, a 0 to 10 kHz view with hum removal, and a whistler finder that measures dispersion | No new hardware; can be built any time. |
 | 6. Live VLF audio input | A USB audio interface as a source, with straight-through listening and GPS time marks | Needs an E-field antenna with preamp and a site away from power lines. Shares its Core Audio part with the sound card sources under [Receiver drivers](#receiver-drivers) and [Station tools](#station-tools). |
 | 7. Oblique ionogram | Delay against frequency for a sounder's path | True delay needs the LBE-1421 and a time mark in the samples, to be tested first. |
