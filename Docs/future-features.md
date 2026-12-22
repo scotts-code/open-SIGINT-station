@@ -155,6 +155,25 @@ already. None of them has a driver yet.
 | Propagation values in recordings | Not built | Write Kp, F10.7, the X-ray class and the followed ionosonde's foF2 and MUF into each SigMF recording's metadata, so a recording keeps its context. |
 | Path-based MUF | Not built | Estimate the MUF for a path to a chosen region from several ionosondes, instead of one station's MUF(3000). Must not need the user's own position to leave the Mac. |
 
+## Ionospheric monitoring
+
+From the [ionospheric monitoring review](ionospheric-monitoring-assessment.md)
+(2026-12-22), which also covers whistlers and says what hardware each step
+needs. These measure the ionosphere here, and appear as new rows on the propagation timeline. Only
+step 4 is built so far; steps in build order.
+
+| Step | What it adds | Notes |
+|------|--------------|-------|
+| 1. Narrowband logger | Follows several set frequencies and logs level, carrier frequency and phase each second, for days | Needs station engine step 4 (channels). Fixed gain, no AGC. Shared by steps 2 and 3. |
+| 2. VLF flare monitor | Levels of the Navy VLF stations (21 to 26 kHz), with flare effects matched to the GOES flare list | No new hardware. Daytime only. Level and phase only, never content. |
+| 3. HF Doppler | Carrier shift of WWV and CHU: layer motion, traveling disturbances, flares | Needs a GPS-disciplined clock (LBE-1421). Never corrected with a WWV calibration. |
+| 4. Chirp finder | Finds chirp sounders without a schedule, lists them, and shows the highest frequency heard on each path | Built, not yet checked on the air: see [chirp finder](chirp-finder.md). Still to do: a row on the propagation timeline and marks on the waterfall. |
+| 5. Natural VLF recordings | Opens real (not I/Q) and 24-bit WAV files, a 0 to 10 kHz view with hum removal, and a whistler finder that measures dispersion | No new hardware; can be built any time. |
+| 6. Live VLF audio input | A USB audio interface as a source, with straight-through listening and GPS time marks | Needs an E-field antenna with preamp and a site away from power lines. Shares its Core Audio part with the sound card sources under [Receiver drivers](#receiver-drivers) and [Station tools](#station-tools). |
+| 7. Oblique ionogram | Delay against frequency for a sounder's path | True delay needs the LBE-1421 and a time mark in the samples, to be tested first. |
+| 8. TEC and S4 from a GNSS module | Electron content and signal fading from a dual-frequency receiver board | Needs a ZED-F9P type board and antenna. Raw data reveals the station's position, so only derived values are stored. |
+| 9. GPS scintillation from raw samples | A software GPS receiver on the RSPduo | Last: a learning project. Step 8 gives a better answer for less work. |
+
 ## RF network math and GNU Radio ideas
 
 From the [scikit-rf and GNU Radio review](scikit-rf-gnuradio-assessment.md)
@@ -179,6 +198,20 @@ they are not listed here. The FLL band-edge variant was not needed.
 | Time-domain (TDR) view and gating | Not built | After v1 | Inverse FFT of S11 for cable length and faults; NanoVNA-Saver covers it until then. |
 | Noise-parameter cascade | Not built | After v1 | Fmin, Gamma-opt and Rn through the chain, so an LNA's noise figure follows the antenna's real match. |
 | GNU Radio 4 and SoapySDR | Look again | After GNU Radio 4.0 is released, or if more hardware is wanted | GR4's core is MIT but blocks ported from GR3 stay GPL; check each file. SoapySDR device modules need their licences checked one by one. |
+
+## Satellites and Doppler
+
+From the [satellite Doppler review](satellite-doppler-assessment.md)
+(2026-12-21). Nothing is built yet; steps in build order.
+
+| Step | What it adds | Notes |
+|------|--------------|-------|
+| 1. Orbit core | New module `SIGINTOrbit`: OMM and TLE readers, SGP4/SDP4 checked against the Vallado verification set, station geometry, pass prediction, Doppler track; station location kept on the Mac only | Needs nothing else; can start now. OMM is the main format because new objects past catalog number 69999 have no TLEs. |
+| 2. Synthetic passes | Satellite pass emitter and a `sat-pass` preset with ground-truth Doppler | Scores the follower and the identifier. |
+| 3. Satellites window | Catalog (CelesTrak) and transmitter (SatNOGS DB) fetchers, pass list, sky plot, predicted-curve overlay on the waterfall | Same fetch privacy rules as propagation. Stop on any non-200 reply (CelesTrak policy). |
+| 4. Doppler-corrected channels | Track Pass; Listen and decoders follow; pass recordings with `oss:orbit`; pass sessions in Monitoring | Needs station engine step 4 (channels). |
+| 5. Identify by Doppler | Fit a measured carrier track to the catalog's predicted curves | Needs the location to a few hundred metres and a corrected reference. |
+| Later | Meteor-M LRPT pictures, AX.25 telemetry at 1k2 and 9k6 | Use the PR 67 loops and the bits workspace. |
 
 ## Open questions
 

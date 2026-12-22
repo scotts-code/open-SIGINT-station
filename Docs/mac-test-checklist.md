@@ -507,11 +507,16 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   it, and grab just outside it to change the width. ⌥-scroll fine-tunes.
 - [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
   nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
-- [ ] Click the window button on the zoom's header: the zoom and the Listen
+- [ ] Click Window on the zoom's header: the zoom and the Listen
   controls move to a Listen window and leave the main window. Dock (or
   closing the window) brings them back.
 - [ ] Change the zoom's span, fold it, change its height; relaunch and check
   they are remembered.
+- [ ] The zoom's header has labelled Tune, Filter and Span groups: the
+  filter's − and + sit either side of its cyan width, and Span is a pop-up
+  button. To peak, Main: zoom here and Window carry text labels. Hold the
+  pointer still over each control: a tooltip should show after about a
+  second (report if none do).
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.
 - [ ] Turn listening on and watch the zoom waterfall fill: it scrolls at the
