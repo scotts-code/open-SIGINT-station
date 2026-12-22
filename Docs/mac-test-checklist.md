@@ -433,13 +433,20 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 
 ### B3c. Sources list
 
-- [ ] Sidebar > Receiver now starts with "Sources": the device line
-  ("SDRplay RSPduo · Single tuner") and one row, Receiver.
+- [ ] The section reads "Receiver" both folded and open. Open, a "Sources"
+  subheading leads the device line ("SDRplay RSPduo · Single tuner") and
+  one row, Receiver. The Detections section also reads "Detections" both
+  ways.
 - [ ] Turn on Dual tuner. There should be two rows, Tuner 1 and Tuner 2,
   each with frequency, rate and input. The selected row is filled, the
   main waterfall shows that tuner, and the controls under the list are
-  titled with it and set it up.
+  headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
 - [ ] Click the other row: the main waterfall switches to that tuner.
+- [ ] Press Record, stop, wait a few seconds, record again. The grey line
+  under the buttons reads "Recording since …" while recording, then "Last
+  saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each
+  recording. Hover over it for the file name. Record Audio's line does the
+  same.
 
 ---
 

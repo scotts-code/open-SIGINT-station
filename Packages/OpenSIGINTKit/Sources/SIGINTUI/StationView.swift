@@ -447,7 +447,11 @@ private struct TuningSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("Sources")
+            // Same title folded or open, and as the Receiver menu.
+            SectionTitle("Receiver")
+            Text("Sources")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
             if hasDualMode {
                 Toggle("Dual tuner", isOn: Binding(get: { isDual }, set: { controller.setDualTuner($0) }))
                     .help("Run both RSPduo tuners at once, 2 MS/s each. Single tuner allows wider sample rates.")
@@ -460,7 +464,11 @@ private struct TuningSection: View {
             SourcesList(controller: controller)
             Divider()
             // The selected source's settings (the Sources list's inspector).
-            SectionTitle(isDual ? controller.sourceTitle(channel) : "Receiver")
+            if isDual {
+                Text(controller.sourceTitle(channel) + " settings")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
             if controller.settings(forChannel: channel) != nil {
                 BandControls(controller: controller)
                 frequencyRow
@@ -998,7 +1006,9 @@ struct ListenControls: View {
                     .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
             }
             if let url = controller.lastAudioRecording {
-                Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(RecordingLabel.text(fileName: url.lastPathComponent, isRecording: controller.isRecordingAudio))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help("Recordings/Audio/" + url.lastPathComponent + ". Each recording gets its own file.")
             }
         }
     }
@@ -1309,7 +1319,9 @@ private struct RecordingSection: View {
             }
             .help("How much recent IQ is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
             if let url = controller.lastRecording {
-                Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(RecordingLabel.text(fileName: url.lastPathComponent, isRecording: controller.isRecording))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help("Recordings/" + url.lastPathComponent + " (.sigmf-meta and .sigmf-data). Each recording gets its own file pair.")
             }
         }
     }
