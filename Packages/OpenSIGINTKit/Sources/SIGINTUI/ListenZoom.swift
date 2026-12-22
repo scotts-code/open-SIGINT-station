@@ -229,8 +229,9 @@ extension StationController {
     /// zoom's line).
     public func clickVFO(at frequency: Double, tolerance: Double, spectrum: [Float]? = nil, span: ClosedRange<Double>? = nil) {
         guard audio.enabled else { return }
+        let shown = finestSpectrum(covering: (frequency - tolerance) ... (frequency + tolerance))
         if listenZoom.snapClicks, Self.snaps(audio.demod.mode),
-           let snapped = PeakSnap.nearest(in: spectrum ?? self.spectrum, span: span ?? viewport.span,
+           let snapped = PeakSnap.nearest(in: spectrum ?? shown.levels, span: span ?? shown.span,
                                           near: frequency, tolerance: tolerance) {
             setVFOInsideCapture(snapped)
         } else {
@@ -251,7 +252,8 @@ extension StationController {
                 return
             }
         }
-        if let snapped = PeakSnap.nearest(in: spectrum, span: viewport.span, near: vfo, tolerance: reach) {
+        let shown = finestSpectrum(covering: (vfo - reach) ... (vfo + reach))
+        if let snapped = PeakSnap.nearest(in: shown.levels, span: shown.span, near: vfo, tolerance: reach) {
             setVFOInsideCapture(snapped)
         }
     }

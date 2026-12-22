@@ -88,6 +88,24 @@ waterfall, with their label; hold the pointer over one for its comment and
 frequency edges. Turn them off with Analysis → Detection → Show Recording Annotations on
 Waterfall.
 
+## Finer detail when zoomed
+
+Zooming in on the main display sharpens it by itself: once the part on
+screen holds fewer than about 800 FFT bins, that part gets its own finer
+analysis, as a larger FFT size would give, and zooming out goes back. The
+caption under the Zoom buttons shows the bin width and resolution bandwidth
+(RBW) now on screen, with "(zoomed)" while the finer analysis is showing.
+
+- New lines arrive sharp from about 0.2 s after a zoom at the latest. Lines
+  already on screen keep the detail they were made with.
+- Finer bins need longer samples (up to 0.2 s), so very short signals blur
+  in time when zoomed far in.
+- Peak Search, marker snapping, marker levels and the pointer readout use the
+  finer spectrum where it is shown.
+- The FFT size setting, detections, the carrier list and scans stay as they
+  are: they work on the whole capture.
+- To have zooming only enlarge, turn off Display, "Finer detail when zoomed".
+
 ## Listen Zoom
 
 While listening, the Listen Zoom sits under the waterfall: a close-up

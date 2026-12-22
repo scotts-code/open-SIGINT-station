@@ -129,6 +129,28 @@ In a debug test build on a Linux container, writing 16-bit storage and
 reading it back as floats takes about 50 ns per sample; the app's release
 build is faster.
 
+### Finer detail when zoomed
+
+`ZoomDetailMaker` adds a finer spectrum of the part on screen to each
+waterfall line (`WaterfallRow.detail`), from the same samples. The line's own
+levels do not change, so detection, the inventory and scans see no
+difference and nothing restarts when the view moves.
+
+- `ZoomDetailPlan` picks the band, decimation and FFT size: at least 800 bins
+  across the view (1.5 views are analyzed, so small pans carry on), FFTs of
+  at most 0.2 s and never more than 8,192 points.
+- `dsp_zoom` (C++) shifts the band to 0 Hz, low-passes it (Kaiser, flat over
+  the band, 90 dB down where it would fold) and decimates.
+- When the view needs another plan, the old analysis goes on until the new
+  one has the samples for its first line.
+- The display history keeps the detail of the newest 27,000 lines (15
+  minutes at 30 a second), one byte per bin, with its own dB scale.
+
+Cost in a release build on a Linux container, on top of the lines: 2 to 5%
+of a core at 2 MS/s and 12 to 14% at 10 MS/s, at any zoom; nothing at full
+span. When channels go through one channelizer, this can use it instead of
+`dsp_zoom`.
+
 ### Sanitizer CI job
 
 The "Sanitizers" job in `.github/workflows/build.yml` runs the tests of the

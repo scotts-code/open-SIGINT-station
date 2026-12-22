@@ -1130,6 +1130,8 @@ private struct DisplaySection: View {
                 ForEach(SpectrumAnalyzer.supportedSizes, id: \.self) { Text("\($0)").tag($0) }
             }
             .help(fftHelp)
+            Toggle("Finer detail when zoomed", isOn: $controller.waterfall.zoomDetail)
+                .help("On: zooming in analyzes the part on screen with finer bins by itself, as a larger FFT size would, and zooming out goes back. New lines get the detail; lines already drawn keep what they had. FFT size stays as set for the full span, detections and scans. Off: zooming only enlarges.")
             Picker("Window", selection: $controller.waterfall.window) {
                 ForEach(SpectrumWindow.allCases) { Text($0.name).tag($0) }
             }
@@ -1200,11 +1202,11 @@ private struct DisplaySection: View {
     private var resolution: String {
         guard controller.captureRate > 0 else { return "" }
         let size = controller.waterfall.fftSize
-        let binWidth = controller.captureRate / Double(size)
+        let binWidth = controller.shownBinWidth
         let rbw = binWidth * controller.waterfall.window.enbwBins(size: size)
         let bin: String = FrequencyFormatting.string(hertz: binWidth, decimals: 1)
         let rbwText: String = FrequencyFormatting.string(hertz: rbw, decimals: 1)
-        return "Bin " + bin + " · RBW " + rbwText
+        return "Bin " + bin + " · RBW " + rbwText + (controller.spectrumDetail == nil ? "" : " (zoomed)")
     }
 }
 

@@ -248,8 +248,13 @@ extension StationController {
         let time = Date().timeIntervalSinceReferenceDate
         var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
-                               levels: DisplayHistory.quantize(row.powerDB), floorDB: waterfall.scale.floorDB,
-                               ceilingDB: waterfall.scale.ceilingDB)
+                               levels: DisplayHistory.quantize(row.powerDB), floorDB: coarseScale.floorDB,
+                               ceilingDB: coarseScale.ceilingDB)
+        if let detail = row.detail {
+            let scale = detailScale ?? coarseScale
+            line.detail = HistoryDetail(span: detail.span, levels: DisplayHistory.quantize(detail.powerDB),
+                                        floorDB: scale.floorDB, ceilingDB: scale.ceilingDB)
+        }
         let number = displayHistory.appendedCount
         let settings = LineSettings(bins: row.powerDB.count, window: waterfall.window, averaging: waterfall.averaging,
                                     sampleRate: row.sampleRate, centerFrequency: row.centerFrequency, channel: displayedChannel,

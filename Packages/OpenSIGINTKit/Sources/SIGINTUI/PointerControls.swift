@@ -311,8 +311,8 @@ extension StationController {
 
     /// The averaged spectrum's level at `frequency`, if it is on screen.
     public func spectrumLevel(at frequency: Double) -> Float? {
-        guard !spectrum.isEmpty else { return nil }
-        let span = viewport.span
+        guard !self.spectrum.isEmpty else { return nil }
+        let (spectrum, span) = finestSpectrum(covering: frequency ... frequency)
         let fraction = (frequency - span.lowerBound) / (span.upperBound - span.lowerBound)
         guard fraction >= 0, fraction <= 1 else { return nil }
         let index = min(Int(fraction * Double(spectrum.count)), spectrum.count - 1)

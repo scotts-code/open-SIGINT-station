@@ -386,7 +386,7 @@ struct HistoryOverlay: View {
     private func drawHover(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let point = hover, point.x >= 0, point.x <= size.width, point.y >= 0, point.y <= size.height else { return }
         let frequency = controller.viewport.frequency(atFraction: Double(point.x / max(size.width, 1)))
-        let decimals = controller.captureCenter == nil ? 1 : 4
+        let decimals = controller.captureCenter == nil ? 1 : (controller.viewport.visibleWidth < 50_000 ? 5 : 4)
         var lines = [FrequencyFormatting.string(hertz: frequency, decimals: decimals)]
         if point.y > split {
             let fraction = Double((point.y - split) / max(size.height - split, 1))
@@ -394,9 +394,9 @@ struct HistoryOverlay: View {
                 let line = stored.placed(followingTuning: controller.waterfall.historyFollowsTuning,
                                          currentCenter: controller.captureCenter)
                 lines.insert(HistoryFormat.clock(line.time), at: 0)
-                if let level = line.level(at: frequency) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
+                if let level = line.level(at: frequency, visible: controller.viewport.visible) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
             }
-        } else if let level = spectrumLevel(at: frequency) {
+        } else if let level = controller.spectrumLevel(at: frequency) {
             lines.append(controller.levelText(dBFS: Double(level), atHz: frequency))
         }
         var cross = Path()
@@ -410,15 +410,6 @@ struct HistoryOverlay: View {
         let flip = point.x > size.width - 160
         label(context, lines.joined(separator: "  "), at: CGPoint(x: point.x + (flip ? -10 : 10), y: point.y + 12),
               anchor: flip ? .topTrailing : .topLeading)
-    }
-
-    private func spectrumLevel(at frequency: Double) -> Float? {
-        let spectrum = controller.spectrum
-        let span = controller.viewport.span
-        let width = span.upperBound - span.lowerBound
-        guard !spectrum.isEmpty, width > 0, span.contains(frequency) else { return nil }
-        let index = min(Int((frequency - span.lowerBound) / width * Double(spectrum.count)), spectrum.count - 1)
-        return spectrum[index]
     }
 
     private func liveButton(anchor: Int) -> some View {

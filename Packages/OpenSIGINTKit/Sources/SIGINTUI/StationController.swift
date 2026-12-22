@@ -52,12 +52,14 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     /// Draws the measurement bar between the readout's two markers (kept
     /// bars are drawn either way).
     public var showMarkerBar = true
+    /// While zoomed in, analyze the part on screen with finer bins.
+    public var zoomDetail = true
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -76,6 +78,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         historyFollowsTuning = (try? c.decodeIfPresent(Bool.self, forKey: .historyFollowsTuning)) ?? d.historyFollowsTuning
         snapMarkersToPeaks = (try? c.decodeIfPresent(Bool.self, forKey: .snapMarkersToPeaks)) ?? d.snapMarkersToPeaks
         showMarkerBar = (try? c.decodeIfPresent(Bool.self, forKey: .showMarkerBar)) ?? d.showMarkerBar
+        zoomDetail = (try? c.decodeIfPresent(Bool.self, forKey: .zoomDetail)) ?? d.zoomDetail
     }
 }
 
@@ -158,6 +161,8 @@ public final class StationController {
     public var waterfall = WaterfallSettings() {
         didSet {
             settingsBox.value = waterfall
+            if waterfall.zoomDetail != oldValue.zoomDetail { requestDetail() }
+            if !waterfall.autoScale { lineScale = nil }
             // Auto range moves the scale many times a second; save only real choices.
             var old = oldValue, new = waterfall
             old.scale = .default
@@ -174,7 +179,22 @@ public final class StationController {
     /// The latest averaged spectrum in dBFS, lowest frequency first.
     public private(set) var spectrum: [Float] = []
     public private(set) var peakHold = PeakHold()
-    public var viewport = FrequencyViewport(centerFrequency: 0, sampleRate: 1)
+    /// The zoomed-in part of the latest line at finer resolution, while the
+    /// display is zoomed in far enough to need it.
+    public private(set) var spectrumDetail: WaterfallDetail?
+    /// Peak hold over `spectrumDetail`; starts again when its bins change.
+    public private(set) var detailPeakHold = PeakHold()
+    /// Auto range for the lines' own levels. While the fine part is shown,
+    /// `waterfall.scale` fits that instead, whose noise reads lower. Nil
+    /// with Auto range off: one scale for both.
+    @ObservationIgnored private var lineScale: DisplayScale?
+    /// Auto range for the fine part, nil when there is none.
+    @ObservationIgnored private(set) var detailScale: DisplayScale?
+    public var viewport = FrequencyViewport(centerFrequency: 0, sampleRate: 1) {
+        didSet { if viewport != oldValue { requestDetail() } }
+    }
+    /// What part of the capture the processing task should analyze finely.
+    @ObservationIgnored private let detailBox = LockedBox<ClosedRange<Double>?>(nil)
     /// Earlier zoom levels, newest last, for "Zoom Back".
     public internal(set) var zoomHistory: [ZoomStep] = []
     @ObservationIgnored var lastZoomRecord = Date.distantPast
@@ -1181,7 +1201,9 @@ public final class StationController {
     public func resetDisplay() {
         history.removeAll()
         spectrum = []
+        spectrumDetail = nil
         peakHold.reset()
+        detailPeakHold.reset()
         displayGeneration += 1
         linesSinceReset = 0
     }
@@ -1638,6 +1660,7 @@ public final class StationController {
         beginHistorySession()
         let stream = existing ?? source.makeBlockStream()
         let settingsBox = self.settingsBox
+        let detailBox = self.detailBox
         let capture = self.capture
         let channelBox = self.channelBox
         let audioBox = self.audioBox
@@ -1654,6 +1677,7 @@ public final class StationController {
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
             let lines = SpectrumLineMaker(config: settingsBox.value.lineConfig)
+            let detail = ZoomDetailMaker()
             var lastChannel = channelBox.value
             var demodulator: AudioDemodulator?
             var zoomAnalyzer: VFOZoomAnalyzer?
@@ -1665,6 +1689,7 @@ public final class StationController {
                 if channel != lastChannel {
                     lastChannel = channel
                     lines.reset()
+                    detail.reset()
                 }
                 guard block.channel == channel else { continue }
 
@@ -1689,8 +1714,9 @@ public final class StationController {
                     zoomAnalyzer = nil
                 }
 
-                lines.update(settingsBox.value.lineConfig)
-                for row in lines.process(block) {
+                let config = settingsBox.value.lineConfig
+                lines.update(config)
+                for row in detail.addDetail(to: lines.process(block), block: block, visible: detailBox.value, config: config) {
                     // Never wait for the main actor here: while it is busy the
                     // stream would back up and the receiver drop samples.
                     if mailbox.post(row) {
@@ -1753,6 +1779,7 @@ public final class StationController {
             resetDisplay()
         }
         history.append(row)
+        updateDetail(row)
         appendHistoryLine(row)
         monitorLine(row)
         scanReceive(row)
@@ -1761,13 +1788,66 @@ public final class StationController {
         if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
             // Slow (about 1.5 s at 30 lines/s), so the colors do not pump,
             // except straight after a change that moves every level.
-            let eased = autoRangeSnap ? fitted : waterfall.scale.easing(towards: fitted, fraction: 0.02)
+            let line = autoRangeSnap ? fitted : (lineScale ?? waterfall.scale).easing(towards: fitted, fraction: 0.02)
+            lineScale = line
+            if autoRangeSnap, let detail = row.detail { detailScale = DisplayScale.fitted(to: detail.powerDB) }
+            let eased = row.detail == nil ? line : detailScale ?? line
             autoRangeSnap = false
             // Skip tiny changes so the view does not redraw for nothing.
             if abs(eased.floorDB - waterfall.scale.floorDB) > 0.05 || abs(eased.ceilingDB - waterfall.scale.ceilingDB) > 0.05 {
                 waterfall.scale = eased
             }
         }
+    }
+
+    /// The dB scale for the lines' own levels (not the fine zoomed part).
+    var coarseScale: DisplayScale { lineScale ?? waterfall.scale }
+
+    /// Asks the processing task for finer bins across the view, or none.
+    private func requestDetail() {
+        detailBox.value = waterfall.zoomDetail && isZoomed ? viewport.visible : nil
+    }
+
+    /// Takes a line's fine part, before the line goes into the history.
+    private func updateDetail(_ row: WaterfallRow) {
+        let previous = spectrumDetail
+        spectrumDetail = row.detail
+        guard let detail = row.detail else {
+            detailScale = nil
+            if previous != nil { detailPeakHold.reset() }
+            return
+        }
+        let sameBins = previous?.span == detail.span && previous?.powerDB.count == detail.powerDB.count
+        if waterfall.showPeakHold {
+            if !sameBins { detailPeakHold.reset() }
+            detailPeakHold.update(with: detail.powerDB)
+        }
+        guard waterfall.autoScale, let fitted = DisplayScale.fitted(to: detail.powerDB) else {
+            detailScale = nil
+            return
+        }
+        // Other bins read another noise level: go straight there. The same
+        // bins ease, as the lines' own scale does.
+        if let scale = detailScale, let old = previous?.binWidth, abs(old / detail.binWidth - 1) < 0.01 {
+            detailScale = scale.easing(towards: fitted, fraction: 0.02)
+        } else {
+            detailScale = fitted
+        }
+    }
+
+    /// The finest live spectrum that covers `range`, and its frequencies:
+    /// the zoomed-in part when it reaches that far, else the whole capture's.
+    public func finestSpectrum(covering range: ClosedRange<Double>) -> (levels: [Float], span: ClosedRange<Double>) {
+        if let detail = spectrumDetail, detail.span.lowerBound <= range.lowerBound, detail.span.upperBound >= range.upperBound {
+            return (detail.powerDB, detail.span)
+        }
+        return (spectrum, viewport.span)
+    }
+
+    /// Hertz per bin of what is on screen.
+    public var shownBinWidth: Double {
+        if let detail = spectrumDetail { return detail.binWidth }
+        return captureRate / Double(max(waterfall.fftSize, 1))
     }
 
     private func streamEnded() {

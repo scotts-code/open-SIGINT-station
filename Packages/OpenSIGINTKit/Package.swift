@@ -98,7 +98,7 @@ let package = Package(
         // first, then source engines, channels, the signal log and command
         // handling. No SwiftUI or AppKit, so it builds and is tested on
         // Linux, and a headless station can run it with no window.
-        .target(name: "SIGINTStation", dependencies: ["SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay"],
+        .target(name: "SIGINTStation", dependencies: ["SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "CDSPCore"],
                 swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTStation", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",

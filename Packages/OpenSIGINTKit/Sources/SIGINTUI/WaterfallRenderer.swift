@@ -47,12 +47,14 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     private var topRow = 0
     private var uploadedViewport: FrequencyViewport?
     private var uploadedGeneration = -1
+    private var uploadedAutoScale: Bool?
     /// Newest line written since the texture was made: newer lines are
     /// fresh live lines, drawn from the full-resolution rows.
     private var newestWritten = Int.min
     /// Column edges for the stored lines' spans, for the current view.
     private var columnMaps: [ColumnMap] = []
     private var scratch: [Float] = []
+    private var fineScratch: [Float] = []
     /// The frame in flight: the GPU must be done reading the texture
     /// before rows are rewritten.
     private var lastCommandBuffer: MTLCommandBuffer?
@@ -108,9 +110,9 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
                                                                 height: Double(size.height) - spectrumHeight, znear: 0, zfar: 1))
         let traceViewport = MTLViewport(originX: 0, originY: 0, width: Double(size.width), height: spectrumHeight, znear: 0, zfar: 1)
         if snapshot.showPeakHold {
-            drawTrace(encoder, levels: snapshot.peakHold, snapshot, viewport: traceViewport, color: SIMD4<Float>(1, 0.55, 0.2, 0.9))
+            drawTrace(encoder, levels: snapshot.peakHold, detail: snapshot.detailPeakHold, snapshot, viewport: traceViewport, color: SIMD4<Float>(1, 0.55, 0.2, 0.9))
         }
-        drawTrace(encoder, levels: snapshot.spectrum, snapshot, viewport: traceViewport, color: SIMD4<Float>(0.35, 0.85, 1, 1))
+        drawTrace(encoder, levels: snapshot.spectrum, detail: snapshot.spectrumDetail, snapshot, viewport: traceViewport, color: SIMD4<Float>(0.35, 0.85, 1, 1))
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
@@ -154,12 +156,14 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             newestWritten = .min
             columnMaps = []
         }
-        if uploadedViewport != snapshot.viewport || uploadedGeneration != snapshot.generation {
+        if uploadedViewport != snapshot.viewport || uploadedGeneration != snapshot.generation
+            || uploadedAutoScale != snapshot.autoScale {
             // Same lines, new placement: redraw them, showing the old rows meanwhile.
             slots.markAllStale()
             columnMaps = []
             uploadedViewport = snapshot.viewport
             uploadedGeneration = snapshot.generation
+            uploadedAutoScale = snapshot.autoScale
         }
         guard let newest = snapshot.displayHistory.newestNumber else {
             updateShown(top: nil)
@@ -188,8 +192,9 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         // the display history get each line together.)
         if number > newestWritten, age >= 0, age < snapshot.history.count, let full = snapshot.history.row(age: age) {
             let bins = snapshot.viewport.binRange(fftSize: full.powerDB.count)
-            let values = WaterfallHistory.decimate(full.powerDB, binRange: bins, columns: columns)
-            write(values, row: row, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
+            var values = WaterfallHistory.decimate(full.powerDB, binRange: bins, columns: columns)
+            let scale = addDetail(snapshot.displayHistory.line(number: number), to: &values, lineScale: snapshot.lineScale, snapshot)
+            write(values, row: row, floorDB: scale.floorDB, ceilingDB: scale.ceilingDB)
             return
         }
         // Anything else from the display history, each line placed by its
@@ -200,12 +205,29 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             let line = stored.placed(followingTuning: snapshot.followTuning, currentCenter: snapshot.captureCenter)
             let map = columnMap(for: line, visible: snapshot.viewport.visible)
             map.resample(line, into: &scratch)
-            write(scratch, row: row, floorDB: line.floorDB, ceilingDB: line.ceilingDB)
+            let scale = addDetail(line, to: &scratch, lineScale: DisplayScale(floorDB: line.floorDB, ceilingDB: line.ceilingDB),
+                                  snapshot)
+            write(scratch, row: row, floorDB: scale.floorDB, ceilingDB: scale.ceilingDB)
             return
         }
         if scratch.count != columns { scratch = [Float](repeating: -300, count: columns) }
         for i in scratch.indices { scratch[i] = -300 }
         write(scratch, row: row, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
+    }
+
+    /// Lays the line's fine part, if it has one to show in this view, over
+    /// its columns; returns the scale to color the row with.
+    private func addDetail(_ line: HistoryLine?, to values: inout [Float], lineScale: DisplayScale,
+                           _ snapshot: Snapshot) -> DisplayScale {
+        guard let detail = line?.detail, detail.shows(in: snapshot.viewport.visible) else { return lineScale }
+        let fine = HistoryLine(time: 0, sampleIndex: 0, samplesPerLine: 0,
+                               centerFrequency: (detail.span.lowerBound + detail.span.upperBound) / 2,
+                               sampleRate: detail.span.upperBound - detail.span.lowerBound, levels: detail.levels,
+                               floorDB: detail.floorDB, ceilingDB: detail.ceilingDB)
+        columnMap(for: fine, visible: snapshot.viewport.visible).resample(fine, into: &fineScratch)
+        let scale = DisplayScale(floorDB: detail.floorDB, ceilingDB: detail.ceilingDB)
+        HistoryDetail.overlay(fineScratch, on: &values, from: lineScale, to: scale, matchingScales: snapshot.autoScale)
+        return scale
     }
 
     private func columnMap(for line: HistoryLine, visible: ClosedRange<Double>) -> ColumnMap {
@@ -309,11 +331,12 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
-    private func drawTrace(_ encoder: MTLRenderCommandEncoder, levels: [Float], _ snapshot: Snapshot, viewport: MTLViewport,
-                           color: SIMD4<Float>) {
+    private func drawTrace(_ encoder: MTLRenderCommandEncoder, levels: [Float], detail: WaterfallDetail?, _ snapshot: Snapshot,
+                           viewport: MTLViewport, color: SIMD4<Float>) {
         guard levels.count > 1 else { return }
         let bins = snapshot.viewport.binRange(fftSize: levels.count)
-        let points = WaterfallHistory.decimate(levels, binRange: bins, columns: min(columns, 4_096))
+        var points = WaterfallHistory.decimate(levels, binRange: bins, columns: min(columns, 4_096))
+        if let detail { detail.overlay(on: &points, visible: snapshot.viewport.visible) }
         guard points.count > 1,
               let buffer = device.makeBuffer(bytes: points, length: points.count * MemoryLayout<Float>.stride)
         else { return }
@@ -335,6 +358,11 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var showPeakHold: Bool
         var viewport: FrequencyViewport
         var scale: DisplayScale
+        /// The scale for a line's own levels, `scale` being the fine part's
+        /// when there is one.
+        var lineScale: DisplayScale
+        var spectrumDetail: WaterfallDetail?
+        var detailPeakHold: WaterfallDetail?
         var colorMap: ColorMap
         var generation: Int
         var autoScale: Bool
@@ -352,6 +380,11 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             showPeakHold = controller.waterfall.showPeakHold
             viewport = controller.viewport
             scale = controller.waterfall.scale
+            lineScale = controller.coarseScale
+            spectrumDetail = controller.spectrumDetail
+            detailPeakHold = controller.spectrumDetail.map {
+                WaterfallDetail(powerDB: controller.detailPeakHold.levels, span: $0.span)
+            }
             colorMap = controller.waterfall.colorMap
             generation = controller.displayGeneration
             followTuning = controller.waterfall.historyFollowsTuning
