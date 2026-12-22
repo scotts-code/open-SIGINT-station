@@ -78,6 +78,7 @@ public final class ChirpController {
     @ObservationIgnored private let engine = ChirpEngine()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var lastSave = Date.distantPast
+    @ObservationIgnored private var lastWrite: Task<Void, Never>?
     @ObservationIgnored var tick: Duration = .seconds(1)
 
     /// - Parameter directory: the session folder in Application Support;
@@ -146,8 +147,17 @@ public final class ChirpController {
         lastSave = Date()
         guard let logURL else { return }
         let log = log
-        Task.detached(priority: .utility) { Self.save(log, to: logURL) }
+        // Each save waits for the one before, so an older log never replaces
+        // a newer one.
+        let previous = lastWrite
+        lastWrite = Task.detached(priority: .utility) {
+            await previous?.value
+            Self.save(log, to: logURL)
+        }
     }
+
+    /// Waits until the log is on disk.
+    func finishSaving() async { await lastWrite?.value }
 
     // MARK: Live
 

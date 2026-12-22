@@ -90,14 +90,23 @@ final class ChirpControllerTests: XCTestCase {
         XCTAssertNil(controller.addRate(kHzPerSecond: 80))
         XCTAssertNotNil(controller.addRate(kHzPerSecond: 0))
         // The log is written off the main actor.
-        var again = ChirpController(directory: directory)
-        for _ in 0 ..< 100 where again.sounders.first?.sightings.count != 3 {
-            try await Task.sleep(for: .milliseconds(20))
-            again = ChirpController(directory: directory)
-        }
+        await controller.finishSaving()
+        let again = ChirpController(directory: directory)
         XCTAssertEqual(again.log, controller.log)
         XCTAssertEqual(again.sounders, controller.sounders)
         XCTAssertTrue(again.settings.finder.rates.contains(80_000))
+    }
+
+    func testSavesLandInOrder() async throws {
+        let directory = try folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for round in 0 ..< 20 {
+            let controller = ChirpController(directory: directory)
+            controller.clearLog()
+            for i in 0 ..< 10 { controller.apply(ChirpEngine.StepResult(sightings: [Self.sighting(Double(i))])) }
+            await controller.finishSaving()
+            XCTAssertEqual(ChirpController(directory: directory).log.sightings.count, 10, "round \(round)")
+        }
     }
 
     func testListeningStretchesJoin() async {
