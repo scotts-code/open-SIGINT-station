@@ -5,7 +5,7 @@ that follows two frequencies from one satellite can therefore count the free
 electrons along the path between them. That count is the total electron
 content (TEC), in TECU: 10^16 electrons per square meter.
 
-The **Ionosphere** window opens files from such receivers and shows how TEC
+The **Ionosphere & GPS** window opens files from such receivers and shows how TEC
 changed. It needs no hardware: public reference stations publish a file for
 every day, so a known storm is a good place to start.
 
@@ -19,7 +19,7 @@ every day, so a known storm is a good place to start.
      10 May 2024 (day 131):
      `https://noaa-cors-pds.s3.amazonaws.com/rinex/2024/131/p041/p0411310.24d.gz`.
      Change both 131s to 129 for a quiet day.
-2. Choose **Ionosphere > Open GNSS Observations…**, or drop files on the
+2. Choose **Ionosphere & GPS > Open GNSS Observations…**, or drop files on the
    window. Several can be open at once.
 3. Pick a plot. Point at a line to read it, and click it (or its satellite in
    the list) to bring it to the front.

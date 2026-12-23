@@ -10,14 +10,14 @@ import UniformTypeIdentifiers
 // MARK: Menu
 
 #if os(macOS)
-/// The Ionosphere menu.
+/// The Ionosphere & GPS menu.
 public struct IonosphereCommands: Commands {
     let controller: StationController
 
     public init(controller: StationController) { self.controller = controller }
 
     public var body: some Commands {
-        CommandMenu("Ionosphere") {
+        CommandMenu("Ionosphere & GPS") {
             IonosphereMenuItems(ionosphere: controller.ionosphere)
         }
     }
@@ -35,7 +35,7 @@ private struct IonosphereMenuItems: View {
             Task { await ionosphere.open(urls) }
         }
         Divider()
-        Button("Ionosphere Window…") { openWindow(id: IonosphereWindow.windowID) }
+        Button("Ionosphere & GPS Window…") { openWindow(id: IonosphereWindow.windowID) }
     }
 }
 
@@ -62,13 +62,13 @@ public struct IonosphereScene: Scene {
 
     public var body: some Scene {
         #if os(macOS)
-        Window("Ionosphere", id: IonosphereWindow.windowID) {
+        Window("Ionosphere & GPS", id: IonosphereWindow.windowID) {
             IonosphereWindow(ionosphere: controller.ionosphere, propagation: controller.propagation)
                 .frame(minWidth: 760, minHeight: 480)
         }
         .defaultSize(width: 1_060, height: 660)
         #else
-        WindowGroup("Ionosphere", id: IonosphereWindow.windowID) {
+        WindowGroup("Ionosphere & GPS", id: IonosphereWindow.windowID) {
             IonosphereWindow(ionosphere: controller.ionosphere, propagation: controller.propagation)
         }
         #endif
@@ -108,7 +108,7 @@ struct IonosphereWindow: View {
                 }
             }
         }
-        .navigationTitle("Ionosphere")
+        .navigationTitle("Ionosphere & GPS")
         .dropDestination(for: URL.self) { urls, _ in
             Task { await ionosphere.open(urls) }
             return !urls.isEmpty
