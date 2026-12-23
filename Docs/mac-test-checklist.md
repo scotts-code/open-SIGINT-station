@@ -485,6 +485,17 @@ With the RSPduo in single-tuner mode (antenna connected or not):
   lower, the VFO stays on the same frequency, the note goes away and the
   System Log says what happened.
 
+### B3e. Notch warning
+
+- [ ] On Tuner 1 50 ohm, tick "MW and FM broadcast notch" and tune to an FM
+  station (for example 103.5 MHz). An orange note under the frequency says
+  the frequency is inside the MW and FM broadcast notch, which cuts it by
+  50 dB or more, with a Turn Off button. Press it: the notch unticks, the
+  station gets stronger, and the note goes away.
+- [ ] Tune to 14 MHz with the notch on: no note. With the receiver at 14
+  MHz but listening (Listen Here) inside the notch, the note shows under
+  the VFO instead.
+
 ---
 
 ## Part C: with the antennas

@@ -472,6 +472,9 @@ private struct TuningSection: View {
             if controller.settings(forChannel: channel) != nil {
                 BandControls(controller: controller)
                 frequencyRow
+                if let hit = controller.notchAtReceiverCenter {
+                    NotchWarning(controller: controller, hit: hit, what: "This frequency")
+                }
                 InputSelector(controller: controller, channel: channel, isDual: isDual, isHackRF: isHackRF)
                 if !isDual { sampleRatePicker }
                 gainControls
@@ -880,6 +883,29 @@ private struct ListenSection: View {
 /// Listening (layout A): demodulating the signal under the VFO to audio.
 /// VFO, mode, filter, volume, squelch, AGC, output and WAV recording. Shown
 /// in the sidebar, or in the Listen window when that is open.
+/// A note that a frequency sits inside a receiver notch that is switched
+/// on, with a button to switch it off.
+struct NotchWarning: View {
+    let controller: StationController
+    let hit: NotchHit
+    /// "This frequency" or "The listening frequency".
+    let what: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            Text("\(what) is inside the \(hit.filter.name), which is on and cuts it by \(Int(hit.stopband.rejectionDB)) dB or more.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Turn Off") { controller.turnOffNotch(hit) }
+                .controlSize(.small)
+                .help("Switch the \(hit.filter.name) off for this tuner. Turn it back on (under the antenna input) when you go back to frequencies it protects.")
+        }
+    }
+}
+
 struct ListenControls: View {
     @Bindable var controller: StationController
     @State private var vfoText = ""
@@ -900,6 +926,11 @@ struct ListenControls: View {
                 vfoRow
                 if controller.listeningOnReceiverCenter {
                     receiverCenterNote
+                }
+                // The Receiver section already warns when the center is
+                // inside the same notch.
+                if let hit = controller.notchAtVFO, hit != controller.notchAtReceiverCenter {
+                    NotchWarning(controller: controller, hit: hit, what: "The listening frequency")
                 }
                 Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.setDemodMode($0) })) {
                     ForEach(DemodMode.allCases) { Text($0.name).tag($0) }
