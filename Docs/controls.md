@@ -81,6 +81,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
 | (none) | Listen for chirp sounders, and the Chirp Finder window ([chirp finder](chirp-finder.md)) | Analysis ▸ Chirp Finder |
+| (none) | Find combs of evenly spaced lines, and the site noise survey ([local interference](interference.md)) | Analysis ▸ Interference |
 | ⇧⌘K | Decoders window | Decode |
 | Space | Play / pause a recording | |
 

@@ -40,7 +40,8 @@ whole interface before any hardware is involved.
   `git rev-parse --short HEAD`.
 - [ ] Check the menu bar has File, Edit, View, Receiver, Listen, Analysis,
   Radar, Calibration, Monitor, Decode, Window and Help. Analysis should
-  contain the Detection, Propagation, Scan and Chirp Finder submenus. File should have
+  contain the Detection, Propagation, Scan, Chirp Finder and Interference
+  submenus. File should have
   Export Wi-Fi Capture for Wireshark….
 - [ ] **Help > Mouse and Keyboard Controls** opens the controls page in its
   own window inside the app (no browser), and still works with Wi-Fi off.
@@ -352,6 +353,30 @@ access points the import listed; whether Wireshark opened the export.
 
 **Report:** the three rows (a screenshot is best), and anything in the window
 that is cut off or hard to read.
+
+### A11c. Interference: combs and the site noise survey (needs the RSPduo)
+
+- [ ] Tune to 103.2 MHz at 2 MS/s with the antenna connected and AGC off.
+  Within about 10 seconds pink ticks should appear along the foot of the
+  spectrum, labeled about "8.000 kHz comb".
+- [ ] Sidebar > Detections > Carriers On Now: the comb should be one row, not
+  dozens. The FM stations must still be listed by themselves.
+- [ ] Analysis > Interference > Interference Window…: check the spacing, the
+  causes and the level chart. Press Set Reference, then switch off or unplug
+  one thing at a time (charger, monitor, hub, LED lights), waiting 10 seconds
+  each. Note what makes the change drop below about -3 dB.
+- [ ] Repeat at 7.15 MHz, where the lines should be about 259 kHz apart and
+  described as exact multiples (harmonics).
+- [ ] Turn AGC on and open Analysis > Interference > Site Noise Survey….
+  It should offer Turn AGC Off. Press it, then follow both steps at
+  103.2 MHz. Expect "Your noise comes in through the antenna.", the comb
+  under Local interference, and the stations under Arrives by the antenna.
+- [ ] Do the survey again without unplugging anything. It should say that
+  nothing changed.
+
+**Report:** the comb spacings at 103.2 and 7.15 MHz; which item made a comb
+drop; Save Report… from the survey; any real signal that vanished from the
+carrier list.
 
 ### A12. Saved analyses (PR 54)
 
