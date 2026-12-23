@@ -47,7 +47,12 @@ public final class InspectorController: Identifiable {
     /// Where each measured signal sits, for marking it on the plots.
     public internal(set) var signals: [MeasuredSignal] = []
     /// Known signals each measured signal may be, by signal id.
-    public internal(set) var matches: [Int: SignalMatches] = [:]
+    public internal(set) var matches: [Int: SignalMatches] = [:] {
+        didSet { trials = [:] }
+    }
+    /// Decoders tried on the measured signals, and those running now.
+    var trials: [TrialKey: SignalTrial] = [:]
+    var tryingDecoders: Set<TrialKey> = []
     /// The signal picked in the measurement table or on the plots: its rows
     /// go to the top and the plots highlight it.
     public var selectedSignalID: Int?

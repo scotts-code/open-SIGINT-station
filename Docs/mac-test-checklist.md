@@ -670,6 +670,11 @@ Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
   Decode > Decode Selection > FT8.
+- [ ] **Identify and try:** ⇧-drag a box around one clear FT8 signal, at
+  least one 15 s slot tall, and choose **Identify**. When FT8 is among the
+  matches, press **Try FT8 Decode**. Expect the message, an SNR and a bit
+  error rate, or a reason it did not decode. The listening frequency and
+  filter should not change.
 - [ ] **Meshtastic:** with your own node on LongFast, put tuner 2 on 906.5 MHz
   at 2 MS/s and turn on Live Meshtastic. Before adding a channel, packets
   show header only. After Add Default LongFast Channel, your node should

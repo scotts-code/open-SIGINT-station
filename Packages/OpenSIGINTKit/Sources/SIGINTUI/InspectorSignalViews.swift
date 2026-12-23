@@ -259,8 +259,8 @@ struct MeasurementPane: View {
                 .font(.caption)
                 .padding(.leading, 18)
             }
-            if let matches = group.signalID.flatMap({ inspector.matches[$0] }) {
-                SignalMatchesView(matches: matches)
+            if let id = group.signalID, let matches = inspector.matches[id] {
+                SignalMatchesView(matches: matches, signalID: id, inspector: inspector)
                     .padding(.leading, 18)
                     .padding(.top, 4)
             }

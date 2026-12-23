@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #if canImport(SwiftUI) && canImport(CoreGraphics)
+import SIGINTDecode
 import SIGINTIdentify
 import SwiftUI
 
@@ -9,6 +10,8 @@ import SwiftUI
 /// ranked candidates, each opening to the evidence for and against it.
 struct SignalMatchesView: View {
     let matches: SignalMatches
+    let signalID: Int
+    let inspector: InspectorController
     @Environment(StationController.self) private var station
     @State private var showsAll = false
     @State private var showsRejected = false
@@ -49,7 +52,10 @@ struct SignalMatchesView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            ForEach(matches.decoders, id: \.self) { decoder in DecoderOffer(decoder: decoder, station: station) }
+            ForEach(matches.decoders, id: \.self) { decoder in
+                TrialView(decoder: decoder, signalID: signalID, inspector: inspector)
+                DecoderOffer(decoder: decoder, station: station)
+            }
         }
         .font(.caption)
     }
@@ -108,6 +114,40 @@ private struct CandidateRow: View {
             (name, color, words) = ("minus.circle", .secondary, "Not measured")
         }
         return Image(systemName: name).foregroundStyle(color).accessibilityLabel(words)
+    }
+}
+
+/// Tries a decoder on the signal and says what came of it.
+private struct TrialView: View {
+    let decoder: LiveDecoder
+    let signalID: Int
+    let inspector: InspectorController
+
+    var body: some View {
+        let key = InspectorController.TrialKey(signalID: signalID, decoder: decoder)
+        let running = inspector.tryingDecoders.contains(key)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Button("Try \(decoder.name) Decode") { Task { await inspector.tryDecoder(decoder, signalID: signalID) } }
+                    .disabled(running)
+                    .help("Runs the \(decoder.name) decoder on this signal at the protocol's own bandwidth. Your listening filter stays as it is.")
+                if running { ProgressView().controlSize(.small) }
+            }
+            if let trial = inspector.trials[key] {
+                Label(trial.headline, systemImage: trial.succeeded ? "checkmark.circle" : "exclamationmark.circle")
+                    .foregroundStyle(trial.succeeded ? Color.green : Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                if case let .tried(result) = trial.outcome {
+                    ForEach(Array(result.messages.enumerated()), id: \.offset) { _, message in
+                        Text(message.text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    }
+                }
+                ForEach(trial.details, id: \.self) { line in
+                    Text(line).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .controlSize(.small)
     }
 }
 

@@ -89,6 +89,33 @@ inspector does the same. Under each signal's measurements it shows:
   A signature can name a decoder the app does not have (HFDL); those are
   not offered.
 
+### Trying a decoder
+
+An FT8 or WSPR candidate has a **Try Decode** button. It cuts the signal out
+of the raw capture again, searches only the protocol's own bandwidth around
+the measured frequency, and reads up to one transmission either side of the
+box, so a box over part of a transmission still works. The listening filter
+is not touched. The privacy policy is checked first, as for every decode.
+
+| Result | Judged from |
+|---|---|
+| Decoded | a message passed the decoder's own checks |
+| Too short | less was captured than one transmission |
+| Looks like it, too many errors | the sync pattern is clear, but nothing decoded |
+| Too weak | no clear sync, and the SNR is under what the decoder needs |
+| Probably not this protocol | enough signal, but no sync pattern |
+
+Notes are added when the measured width does not fit the protocol or the
+receiver was overloaded.
+
+The **SNR** is the power integrated over the protocol's bandwidth, less the
+noise, which is the median of a wider strip around it. It is given in
+2500 Hz, the convention for these modes. The **bit error rate** is an
+estimate: the share of received bits that differ from the decoded message.
+Beside it is the rate that SNR alone should give, from the standard formula
+for frequency-shift keying received without carrier phase in steady noise.
+A much higher estimated rate points to interference, fading or mistuning.
+
 When the capture's center frequency is not known, frequency is left out of
 the comparison, because the measured values are only offsets. When no entry
 in the library covers the measured frequency, the result says that instead
@@ -190,7 +217,8 @@ sweeps/s one is reported as ambiguous between ROTHR and JORN (both fit
 every measured external; the intro tone would separate them), and a
 25 kHz, 30 sweeps/s sweep is logged as unidentified. A 10 MHz carrier is
 identified as WWV and 533 us pulses at 200 per second as a Digisonde.
-`SignalMatchingTests` (in `SIGINTUITests`) checks what the inspector shows.
+`SignalMatchingTests` (in `SIGINTUITests`) checks what the inspector shows, and
+`DecodeTrialTests` and `SignalTrialTests` check trial decodes and their reasons.
 
 The synthetic receiver has no frequency error. With a real receiver,
 identifying a time station by its carrier (5 Hz allowed for ionospheric
