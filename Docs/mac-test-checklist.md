@@ -760,7 +760,7 @@ the CLKIN warning behaved; the Radar window's Summary for any radar found.
 
 | Item | Why |
 |------|-----|
-| Identification above HF, and by itself | The library covers mostly HF, and matching runs only when asked |
+| Identification by itself | Matching runs only when asked |
 | tinySA Ultra+ and ham radio I/Q radios | Profiles only, no drivers |
 | v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and always-on identification |
 

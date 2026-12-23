@@ -183,12 +183,22 @@ signature with the same `id` replaces the bundled one.
 
 `Resources/signatures-hf.json` covers the v1 focus (HF, including OTH
 radar): PLUTO II, ROTHR, JORN, the 29B6 Kontayner and its sounder, CODAR,
-Digisonde, chirp sounders, SuperDARN, WWV/WWVH, CHU, FT8, WSPR, HFDL and AM
-broadcasting. Radar figures come from the
+Digisonde, chirp sounders, SuperDARN, WWV/WWVH, FT8, FT4, WSPR, HFDL, DRM and
+AM broadcasting. CHU was removed after it left the air on 2026-06-22.
+Radar figures come from the
 [Signal Identification Wiki](https://www.sigidwiki.com/wiki/Category:Radar)
 as read on 2026-12-09, one source link per signature. The wiki states no
 content license, so only the parameter values are used (facts), never its
 text. Where an entry widens a figure beyond the source, its `note` says so.
+
+`Resources/signatures-vhf-up.json` adds 24 US signals from 88 MHz to 7 GHz:
+broadcast FM and TV, aircraft voice, data and transponders, APRS, AIS, NOAA
+Weather Radio, short-range devices, weather and data satellites, emergency
+beacons, cell towers, Wi-Fi and S-band and L-band radars. They are matched
+only on frequency, bandwidth, pulses and scan, so a match says "this fits",
+not "nothing else could". Aircraft voice and ACARS bursts, for example, have
+about the same width. Cell towers and Wi-Fi are named and measured, never
+decoded. `SignatureLibrary.bundled()` joins both files.
 
 ## The allocation table
 

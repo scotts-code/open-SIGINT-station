@@ -112,7 +112,7 @@ final class SignalMatchingTests: XCTestCase {
     }
 
     func testUnknownSaysWhenTheLibraryHasNothingThere() async throws {
-        let found = try SignalMatching.matches(for: [report(center: hz(100.1e6, 50), occupied: hz(180_000, 500))], centerKnown: true)
+        let found = try SignalMatching.matches(for: [report(center: hz(225.1e6, 50), occupied: hz(180_000, 500))], centerKnown: true)
         let match = try XCTUnwrap(found[1])
         XCTAssertEqual(match.headline, "Unknown")
         XCTAssertEqual(match.libraryCoversFrequency, false)

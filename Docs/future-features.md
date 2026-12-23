@@ -166,7 +166,7 @@ step 4 is built so far; steps in build order.
 |------|--------------|-------|
 | 1. Narrowband logger | Follows several set frequencies and logs level, carrier frequency and phase each second, for days | Needs station engine step 4 (channels). Fixed gain, no AGC. Shared by steps 2 and 3. |
 | 2. VLF flare monitor | Levels of the Navy VLF stations (21 to 26 kHz), with flare effects matched to the GOES flare list | No new hardware. Daytime only. Level and phase only, never content. |
-| 3. HF Doppler | Carrier shift of WWV and CHU: layer motion, traveling disturbances, flares | Needs a GPS-disciplined clock (LBE-1421). Never corrected with a WWV calibration. |
+| 3. HF Doppler | Carrier shift of WWV: layer motion, traveling disturbances, flares | Needs a GPS-disciplined clock (LBE-1421). Never corrected with a WWV calibration. |
 | 4. Chirp finder | Finds chirp sounders without a schedule, lists them, and shows the highest frequency heard on each path | Built, not yet checked on the air: see [chirp finder](chirp-finder.md). Still to do: a row on the propagation timeline and marks on the waterfall. |
 | 5. Natural VLF recordings | Opens real (not I/Q) and 24-bit WAV files, a 0 to 10 kHz view with hum removal, and a whistler finder that measures dispersion | No new hardware; can be built any time. |
 | 6. Live VLF audio input | A USB audio interface as a source, with straight-through listening and GPS time marks | Needs an E-field antenna with preamp and a site away from power lines. Shares its Core Audio part with the sound card sources under [Receiver drivers](#receiver-drivers) and [Station tools](#station-tools). |

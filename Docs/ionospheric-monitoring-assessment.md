@@ -17,7 +17,7 @@ the [chirp finder](chirp-finder.md) (step 4) is built so far.
 | Item | Measurement | Worth adding? | Hardware needed beyond the RSPduo |
 |---|---|---|---|
 | 1 | **VLF flare monitor**: level of Navy VLF stations | Yes, first | None (a wire or loop) |
-| 2 | **HF Doppler**: carrier shift of WWV and CHU | Yes, on the same code as 1 | GPS-disciplined clock (LBE-1421) |
+| 2 | **HF Doppler**: carrier shift of WWV | Yes, on the same code as 1 | GPS-disciplined clock (LBE-1421) |
 | 3 | **Chirp sounding**: delay against frequency on oblique paths | Yes, in two stages | None to detect sounders; the clock and a time mark for true delay |
 | 4 | **GPS signal fading and electron content (TEC)** | Yes, but with a dedicated receiver module, not the SDR | A dual-frequency GNSS board and antenna |
 | 5 | **Whistlers and natural VLF** (added 2026-12-22) | Yes; opening recordings comes early, live input when there is a quiet site | An E-field antenna with preamp, and a USB audio interface |
@@ -75,7 +75,7 @@ is a low-impedance antenna and doesn't belong on Hi-Z. Airspy says it needs a
 very sensitive receiver (-140 dBm or better), so it may need a preamplifier.
 Try both and keep the one with the better signal over noise.
 
-## 2. HF Doppler on WWV and CHU
+## 2. HF Doppler on WWV
 
 **What it measures.** As the reflecting layer rises or falls, the path
 length changes and the carrier shifts. Usual swings are about ±1 Hz. The log
@@ -85,10 +85,10 @@ flare on 1 June 2024 moved WWV's 15 MHz carrier by about 9 Hz peak to peak
 over four minutes, so the logger must keep at least ±25 Hz, not the 2 Hz the
 chat suggested.
 
-**Stations:** WWV on 2.5, 5, 10, 15, 20 and 25 MHz; CHU on 3.330, 7.850 and
-14.670 MHz. NIST's outage page lists one WWV outage in 2026, 23 minutes long
+**Stations:** WWV on 2.5, 5, 10, 15, 20 and 25 MHz. Canada's
+CHU left the air on 22 June 2026. NIST's outage page lists one WWV outage in 2026, 23 minutes long
 (page read 5 December). One 6 MS/s capture centered on 7.5 MHz should cover
-WWV 5, CHU 7.85 and WWV 10 MHz together, at 14 bits.
+WWV on 5 and 10 MHz together, at 14 bits.
 
 **The clock.** Locked to a GPS-disciplined oscillator, the reference error at
 10 MHz is well under a millihertz, and what is left is the ionosphere. Without
@@ -298,7 +298,7 @@ two.
 |---|---|---|
 | 1. Narrowband logger | One engine that follows several set frequencies and logs level, carrier frequency and phase each second, with receiver lock state, overload and gaps marked. Keeps about 50 samples per second of raw I/Q per station (roughly 35 MB a day), so a day can be reanalyzed. Synthetic scenes with a known Doppler curve and level steps to score it. | Station engine step 4 (channels) |
 | 2. VLF flare monitor | Station presets, normal-day curve, SID detection, rows on the propagation timeline, match against the GOES flare list | Step 1, a wire or loop |
-| 3. HF Doppler | WWV and CHU presets, Doppler spectrogram, flare and wave marking, lock required | Step 1, LBE-1421 |
+| 3. HF Doppler | WWV presets, Doppler spectrogram, flare and wave marking, lock required | Step 1, LBE-1421 |
 | 4. Chirp finder | Automatic sweep detection, list of sounders by rate and repeat time, highest frequency heard | None; can run beside 1 to 3 |
 | 5. Natural VLF recordings | Open real and 24-bit WAV files, the 0 to 10 kHz view with hum removal, whistler finder with `D`, synthetic whistlers, tweeks and hum to score it | None; can start any time |
 | 6. Live VLF audio input | Core Audio source, straight-through listening, 1 PPS time marks, optional feed to step 2 | Step 5, a quiet site, antenna, preamp and audio interface |

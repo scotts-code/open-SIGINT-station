@@ -49,7 +49,7 @@ public struct SignalMatches: Sendable, Equatable {
             return "Nothing measured rules this out, but too little was measured, or not precisely enough, to call it a match."
         case .unidentified:
             if libraryCoversFrequency == false {
-                return "The signal library has no entry at this frequency yet. It covers mostly HF (\(counted(librarySize, "signal")))."
+                return "The signal library has no entry at this frequency yet. It holds \(counted(librarySize, "signal"))."
             }
             return "None of the \(librarySize) signals in the library fits what was measured."
         }
