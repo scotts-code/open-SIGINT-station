@@ -242,6 +242,9 @@ struct MeasurementPane: View {
             HStack(spacing: 8) {
                 if let id = group.signalID { SignalSwatch(id: id) } else { Color.clear.frame(width: 10, height: 10) }
                 Text(group.label).font(.callout.weight(.semibold))
+                if let matches = group.signalID.flatMap({ inspector.matches[$0] }) {
+                    Text(matches.headline).font(.callout).lineLimit(1).truncationMode(.tail)
+                }
                 if selected { Text("picked").font(.caption2).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
             }
@@ -255,6 +258,11 @@ struct MeasurementPane: View {
                 }
                 .font(.caption)
                 .padding(.leading, 18)
+            }
+            if let matches = group.signalID.flatMap({ inspector.matches[$0] }) {
+                SignalMatchesView(matches: matches)
+                    .padding(.leading, 18)
+                    .padding(.top, 4)
             }
         }
         .padding(.vertical, 5)

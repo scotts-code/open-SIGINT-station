@@ -230,6 +230,12 @@ public struct StationCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: .command)
             .disabled(controller.selection == nil)
+            Button("Identify Selection") {
+                if let region = controller.selection {
+                    openWindow(id: InspectorScene.windowID, value: controller.openIdentified(for: region))
+                }
+            }
+            .disabled(controller.selection == nil)
             Button("Open Selection as Bits") {
                 if let region = controller.selection {
                     openWindow(id: InspectorScene.windowID, value: controller.openBits(for: region))

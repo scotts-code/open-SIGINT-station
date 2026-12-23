@@ -46,6 +46,8 @@ public final class InspectorController: Identifiable {
     public internal(set) var measurements: [MeasurementRow] = []
     /// Where each measured signal sits, for marking it on the plots.
     public internal(set) var signals: [MeasuredSignal] = []
+    /// Known signals each measured signal may be, by signal id.
+    public internal(set) var matches: [Int: SignalMatches] = [:]
     /// The signal picked in the measurement table or on the plots: its rows
     /// go to the top and the plots highlight it.
     public var selectedSignalID: Int?
@@ -95,6 +97,8 @@ public final class InspectorController: Identifiable {
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored var liveEnd: Int?
     @ObservationIgnored private var region: WaterfallRegion?
+    /// Measure as soon as the region is cut out (Identify Selection).
+    @ObservationIgnored var measuresWhenLoaded = false
     /// Most lines kept.
     public nonisolated static let maximumLines = 400
 
@@ -244,11 +248,16 @@ public final class InspectorController: Identifiable {
         notes = extracted.notes
         measurements = []
         signals = []
+        matches = [:]
         selectedSignalID = nil
         slice = nil
         traceWindow = nil
         modulation = nil
         await computePictures()
+        if measuresWhenLoaded {
+            measuresWhenLoaded = false
+            await measure()
+        }
     }
 
     /// Uses an already extracted region (tests).
@@ -299,12 +308,21 @@ public final class InspectorController: Identifiable {
         let settings = station.displayedSettings
         let antenna = station.activeAntenna
         let result = await Task.detached(priority: .userInitiated) {
-            RegionMeasurement.measure(extracted, receiver: receiver, settings: settings, antenna: antenna)
+            // Measure first; names are only compared with what was measured.
+            let measured = RegionMeasurement.measure(extracted, receiver: receiver, settings: settings, antenna: antenna)
+            let matched = Result { try SignalMatching.matches(for: measured.reports, centerKnown: extracted.centerKnown) }
+            return (rows: measured.rows, signals: measured.signals, notes: measured.notes, matched: matched)
         }.value
         measurements = result.rows
         signals = result.signals
         if let selected = selectedSignalID, !result.signals.contains(where: { $0.id == selected }) { selectedSignalID = nil }
         notes = result.notes
+        switch result.matched {
+        case let .success(found): matches = found
+        case let .failure(error):
+            matches = [:]
+            notes.append("Known signals were not compared: \(error)")
+        }
         // The coarse display-data track too, for comparison with the IQ result.
         if let region {
             var lines: [HistoryLine] = []

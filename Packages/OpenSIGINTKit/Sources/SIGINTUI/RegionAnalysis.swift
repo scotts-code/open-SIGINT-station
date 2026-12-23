@@ -343,9 +343,11 @@ public enum RegionMeasurement {
         return (result.rows, result.notes)
     }
 
-    /// The rows, notes and where each signal sits in the region.
+    /// The rows, notes, where each signal sits in the region, and the
+    /// reports they come from (for matching against known signals).
     public static func measure(_ region: ExtractedRegion, receiver: ReceiverProfile?, settings: ReceiverSettings?,
-                               antenna: AntennaProfile?) -> (rows: [MeasurementRow], notes: [String], signals: [MeasuredSignal]) {
+                               antenna: AntennaProfile?) -> (rows: [MeasurementRow], notes: [String], signals: [MeasuredSignal],
+                                                                reports: [SignalReport]) {
         let profile = receiver ?? ReceiverProfile.conservativeDefault(sampleRate: region.sampleRate)
         var used = settings ?? ReceiverSettings(sampleRate: region.sampleRate, centerFrequencyHz: region.centerFrequency)
         used.sampleRate = region.sampleRate
@@ -364,7 +366,7 @@ public enum RegionMeasurement {
                                       usableBandwidth: min(region.bandwidth, region.sampleRate), accuracy: accuracy)
         switch result {
         case let .failure(problem):
-            return ([], ["Could not measure: \(problem)"], [])
+            return ([], ["Could not measure: \(problem)"], [], [])
         case let .success(output):
             var rows: [MeasurementRow] = []
             var signals: [MeasuredSignal] = []
@@ -384,7 +386,7 @@ public enum RegionMeasurement {
             }
             var notes = region.notes + output.notes
             if output.reports.isEmpty { notes.append("No emission stood out from the noise in this region.") }
-            return (rows, notes, signals)
+            return (rows, notes, signals, output.reports)
         }
     }
 

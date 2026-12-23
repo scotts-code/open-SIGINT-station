@@ -179,6 +179,14 @@ With the `oth` recording playing:
   reason for each value that couldn't be measured.
 - [ ] ⇧-drag a box over a sweep again and choose **Track Sweep**. Expect a
   sweep rate near 43 or 86 sweeps per second (the scene's two OTH sweeps).
+- [ ] ⇧-drag a box around the whole 40 kHz wide sweep (13.82 to 13.86 MHz)
+  and choose **Identify**. The inspector should open and measure by itself.
+  Beside the swept signal's name expect "Likely JORN": the test signal is
+  made up, but its width and rate fit that radar. Open the candidate to see
+  which values agree, and "Closest signals ruled out" to see why others
+  don't.
+- [ ] Do the same around the 80 kHz wide sweep (13.94 to 14.02 MHz). Expect
+  "Unknown", because no radar in the library sweeps 86 times a second.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.
   Expect the percentile spectrum, occupancy, floor over time and the
   APD/CCDF plot.
@@ -747,9 +755,9 @@ the CLKIN warning behaved; the Radar window's Summary for any radar found.
 
 | Item | Why |
 |------|-----|
-| Identification in the app | In the package only (signature library and matcher) |
+| Identification above HF, and by itself | The library covers mostly HF, and matching runs only when asked |
 | tinySA Ultra+ and ham radio I/Q radios | Profiles only, no drivers |
-| v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and identification in the app |
+| v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and always-on identification |
 
 ## Report template
 

@@ -72,6 +72,29 @@ The score shown with each candidate is the geometric mean of
 inside, about 0.05 for a parameter 2 sigma away. Candidates are ranked by
 verdict, then number of informative parameters, then score.
 
+## In the app
+
+Draw a box on the waterfall and choose **Identify** in the selection bar (or
+Analysis > Identify Selection). The inspector opens, measures every signal
+in the box and compares each one with the library. **Measure** in an open
+inspector does the same. Under each signal's measurements it shows:
+
+* a headline worded no more strongly than the result: "Likely" for a match,
+  "Possibly" when too little was measured, or "Unknown";
+* the ranked candidates, each opening to its evidence: what agrees, what
+  disagrees, what was inconclusive and what was not measured. Fit is given
+  as a count of confirmed values, because the score is not a probability;
+* the closest signals ruled out, and why;
+* an offer to turn on the live decoder when a candidate is FT8 or WSPR.
+  A signature can name a decoder the app does not have (HFDL); those are
+  not offered.
+
+When the capture's center frequency is not known, frequency is left out of
+the comparison, because the measured values are only offsets. When no entry
+in the library covers the measured frequency, the result says that instead
+of implying that the signal is odd. That is the usual answer above HF until
+the library grows.
+
 ## The signature library format
 
 A library is a JSON file:
@@ -167,6 +190,7 @@ sweeps/s one is reported as ambiguous between ROTHR and JORN (both fit
 every measured external; the intro tone would separate them), and a
 25 kHz, 30 sweeps/s sweep is logged as unidentified. A 10 MHz carrier is
 identified as WWV and 533 us pulses at 200 per second as a Digisonde.
+`SignalMatchingTests` (in `SIGINTUITests`) checks what the inspector shows.
 
 The synthetic receiver has no frequency error. With a real receiver,
 identifying a time station by its carrier (5 Hz allowed for ionospheric
