@@ -18,6 +18,8 @@ public struct RecordingContext: Sendable {
     public var levelCalibration: LevelCalibration?
     /// Serial numbers and antenna sites stay out unless the user asks.
     public var privacy: ProfileMetadata.PrivacyOptions
+    /// The bands whose raw signal is never written to disk.
+    public var policy: PrivacyPolicy = .usDefault
 
     public init(receiver: ReceiverProfile, settings: ReceiverSettings, antenna: AntennaProfile? = nil,
                 chain: SignalChain? = nil, levelCalibration: LevelCalibration? = nil,
@@ -38,6 +40,11 @@ public struct RecordingContext: Sendable {
 /// (`oss:dropped_samples`), so the recording never silently joins two
 /// pieces of signal. A change of sample rate cannot be expressed in one
 /// SigMF file: `append` then asks for a new file.
+///
+/// Every recording of raw signal goes through here, so this is where the
+/// privacy policy is applied: a span that touches a blocked band is refused
+/// with `PrivacyBlock` before a file is made, and a retune into one closes
+/// the file, keeping what was recorded so far.
 ///
 /// Not thread-safe: feed it from one task.
 public final class IQRecorder {
@@ -71,6 +78,7 @@ public final class IQRecorder {
     ///     that starts from the rolling buffer this is in the past.
     public init(baseURL: URL, context: RecordingContext, channel: Int = 0, startDate: Date = Date(),
                 description: String? = nil) throws {
+        try context.policy.requireRecordable(centerFrequency: context.settings.centerFrequencyHz, sampleRate: context.settings.sampleRate)
         let global = try ProfileMetadata.globalFields(receiver: context.receiver, settings: context.settings,
                                                       antenna: context.antenna, chain: context.chain,
                                                       levelCalibration: context.levelCalibration, privacy: context.privacy)
@@ -88,6 +96,7 @@ public final class IQRecorder {
     public func append(_ block: IQBlock) throws -> AppendResult {
         guard block.channel == channel else { return .otherChannel }
         guard block.sampleRate == context.settings.sampleRate else { return .needsNewFile }
+        try closeIfBlocked(block.centerFrequency)
         if firstIndex == nil { firstIndex = block.startIndex }
 
         var fields: [String: JSONValue] = [:]
@@ -117,6 +126,7 @@ public final class IQRecorder {
     @discardableResult
     public func settingsChanged(_ settings: ReceiverSettings, antenna: AntennaProfile?? = nil) throws -> Bool {
         guard settings.sampleRate == context.settings.sampleRate else { return false }
+        try closeIfBlocked(settings.centerFrequencyHz)
         context.settings = settings
         var fields: [String: JSONValue] = [ProfileMetadata.receiverSettingsKey: try JSONValue(encoding: settings)]
         if let antenna {
@@ -130,6 +140,18 @@ public final class IQRecorder {
         writer.addCapture(frequency: settings.centerFrequencyHz, date: expectedIndex.map { date(ofSample: $0) } ?? startDate,
                           fields: fields)
         return true
+    }
+
+    /// Closes the file and throws when a new center puts the recording in a
+    /// blocked band. The center it already has was checked before.
+    private func closeIfBlocked(_ frequency: Double?) throws {
+        guard let frequency, frequency != currentFrequency else { return }
+        do {
+            try context.policy.requireRecordable(centerFrequency: frequency, sampleRate: context.settings.sampleRate)
+        } catch {
+            _ = try writer.finish()
+            throw error
+        }
     }
 
     /// Closes the files and returns the recording.

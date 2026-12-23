@@ -659,12 +659,16 @@ extension StationController {
     /// The recording context for regions: the receiver's when there is one,
     /// otherwise (a recording playing) a conservative unknown receiver.
     func regionContext(sampleRate: Double) -> RecordingContext {
+        var context: RecordingContext
         if let receiver, let settings = displayedSettings {
-            return RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
-                                    chain: activeChain, levelCalibration: activeLevelCalibration)
+            context = RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
+                                       chain: activeChain, levelCalibration: activeLevelCalibration)
+        } else {
+            let settings = ReceiverSettings(sampleRate: sampleRate, centerFrequencyHz: captureCenter ?? 0)
+            context = RecordingContext(receiver: .conservativeDefault(sampleRate: sampleRate), settings: settings)
         }
-        let settings = ReceiverSettings(sampleRate: sampleRate, centerFrequencyHz: captureCenter ?? 0)
-        return RecordingContext(receiver: .conservativeDefault(sampleRate: sampleRate), settings: settings)
+        context.policy = privacyPolicy
+        return context
     }
 
     // MARK: Auto-save
@@ -714,6 +718,9 @@ extension StationController {
                 try recorder.finish()
                 lastAutoSave = url
                 autoSaveCount += 1
+            } catch let block as PrivacyBlock {
+                // Not an error to interrupt anyone with: note it and carry on.
+                log("Event not auto-saved. \(block.localizedDescription)")
             } catch {
                 errorMessage = "Auto-save failed: \(error.localizedDescription)"
             }

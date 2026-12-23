@@ -34,9 +34,22 @@ public struct DemodSettings: Equatable, Sendable, Codable {
     }
 }
 
+extension DemodSettings {
+    /// Why these settings may not be listened to, or nil when they may. Only
+    /// the filter's passband counts, not the rest of the capture.
+    public func privacyBlock(_ policy: PrivacyPolicy) -> PrivacyBlock? {
+        let band = mode.passband(bandwidth: bandwidth)
+        return policy.listeningBlock(lowerHz: vfoFrequency + band.low, upperHz: vfoFrequency + band.high)
+    }
+}
+
 /// Turns the channel under the VFO into mono audio, through the C++ core
 /// (`dsp_demod.h`). Feed it IQ blocks in order; it follows retunes and
 /// sample-rate changes on its own.
+///
+/// All audio, on the speakers and in WAV files, is made here, so this is
+/// where the privacy policy is applied: while the filter's passband touches
+/// a blocked band nothing is demodulated and the output is silence.
 ///
 /// Not thread-safe: use one per task.
 public final class AudioDemodulator {
@@ -50,10 +63,17 @@ public final class AudioDemodulator {
     private var center: Double?
     private var nextIndex: Int?
     private var output: [Float] = []
+    private let policy: PrivacyPolicy
+    /// True while the filter touches a blocked band.
+    public private(set) var isBlocked = false
+    /// Audio samples owed as silence, with the fraction left over.
+    private var silence = 0.0
 
-    public init(settings: DemodSettings, audioRate: Double = 48_000) {
+    public init(settings: DemodSettings, audioRate: Double = 48_000, policy: PrivacyPolicy = .usDefault) {
+        self.policy = policy
         self.settings = settings
         self.audioRate = audioRate
+        isBlocked = settings.privacyBlock(policy) != nil
     }
 
     deinit {
@@ -61,14 +81,15 @@ public final class AudioDemodulator {
     }
 
     /// Smoothed channel power, dBFS.
-    public var levelDB: Double { handle.map { dsp_demod_level_db($0) } ?? -200 }
+    public var levelDB: Double { isBlocked ? -200 : handle.map { dsp_demod_level_db($0) } ?? -200 }
 
-    /// False while the squelch holds the audio muted.
-    public var squelchOpen: Bool { handle.map { dsp_demod_squelch_open($0) != 0 } ?? true }
+    /// False while the squelch, or the privacy policy, holds the audio muted.
+    public var squelchOpen: Bool { isBlocked ? false : handle.map { dsp_demod_squelch_open($0) != 0 } ?? true }
 
     public func update(_ settings: DemodSettings) {
         guard settings != self.settings else { return }
         self.settings = settings
+        isBlocked = settings.privacyBlock(policy) != nil
         configure()
     }
 
@@ -81,6 +102,16 @@ public final class AudioDemodulator {
     /// Demodulates one block; returns the audio samples it produced.
     public func process(_ block: IQBlock) -> [Float] {
         guard block.count > 0, block.sampleRate > 0 else { return [] }
+        // Without a frequency (some imported files) there is nothing to check.
+        if isBlocked, block.centerFrequency != nil {
+            // Silence of the same length keeps a WAV file in step. The
+            // demodulator starts afresh afterwards.
+            nextIndex = -1
+            silence += Double(block.count) / block.sampleRate * audioRate
+            let count = Int(silence)
+            silence -= Double(count)
+            return [Float](repeating: 0, count: count)
+        }
         if block.sampleRate != inputRate || block.centerFrequency != center || handle == nil {
             inputRate = block.sampleRate
             center = block.centerFrequency

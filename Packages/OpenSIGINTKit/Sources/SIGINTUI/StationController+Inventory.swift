@@ -396,12 +396,18 @@ extension StationController {
                 var context = regionContext(sampleRate: narrow.sampleRate)
                 context.settings.sampleRate = narrow.sampleRate
                 context.settings.centerFrequencyHz = center
-                let recorder = try IQRecorder(baseURL: base, context: context, channel: pending.channel,
-                                              startDate: Date(timeIntervalSinceReferenceDate: timeOfSample(slice.startIndex)),
-                                              description: "Carrier at \(FrequencyFormatting.string(hertz: center)) (\(pending.label))")
-                try recorder.append(IQBlock(samples: narrow.samples, sampleRate: narrow.sampleRate, centerFrequency: center,
-                                            startIndex: 0, channel: pending.channel))
-                try recorder.finish()
+                do {
+                    let recorder = try IQRecorder(baseURL: base, context: context, channel: pending.channel,
+                                                  startDate: Date(timeIntervalSinceReferenceDate: timeOfSample(slice.startIndex)),
+                                                  description: "Carrier at \(FrequencyFormatting.string(hertz: center)) (\(pending.label))")
+                    try recorder.append(IQBlock(samples: narrow.samples, sampleRate: narrow.sampleRate, centerFrequency: center,
+                                                startIndex: 0, channel: pending.channel))
+                    try recorder.finish()
+                } catch let block as PrivacyBlock {
+                    // The picture is still saved; the raw signal is not.
+                    log("Carrier saved without its raw signal. \(block.localizedDescription)")
+                    guard pending.image else { return nil }
+                }
             }
             if pending.image {
                 let margin = max(3 * width, 5_000)

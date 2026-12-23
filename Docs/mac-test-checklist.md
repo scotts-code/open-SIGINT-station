@@ -492,6 +492,23 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 
+### C2a. No recording or listening in private bands
+
+Any band on the list works; no signal is needed.
+
+- [ ] On tuner 2, tune to 881 MHz and press Record (⇧⌘R). It should refuse,
+  name the band, and suggest a center frequency. No file should appear.
+- [ ] Turn on Listen there. It should stay silent, with "Private band: no
+  audio" in the status bar and the reason in the Listen section. The
+  waterfall and Listen Zoom should keep running.
+- [ ] Start a recording at 860 MHz and 2 MS/s, then tune to 881 MHz. The
+  recording should stop with the reason, and the file should open.
+- [ ] Tune to 868.5 MHz at 2 MS/s with an NFM filter. Listening should work
+  there and go silent above about 868.99 MHz.
+
+**Report:** anything that recorded or made sound in a private band, and
+whether the messages made sense.
+
 ### C2b. Tuning while listening: Listen Zoom and fine tuning
 
 - [ ] With listening on, check the sidebar section is called Listen and no

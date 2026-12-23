@@ -210,6 +210,33 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.channelSettings.isEmpty)
     }
 
+    func testPrivateBandsAreNotRecordedOrHeard() async throws {
+        let controller = makeController()
+        // A made-up band the simulated receiver can tune to.
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 14.0e6, upperHz: 14.1e6, reason: "test"))
+        try openSimulated(controller)
+        try await wait { controller.history.count >= 3 }
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        XCTAssertNil(controller.listeningBlock)
+
+        controller.tune(to: 14.05e6)
+        try await wait { controller.captureCenter == 14.05e6 && controller.history.count >= 3 }
+        controller.startRecording()
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertTrue(controller.errorMessage?.contains("private band") == true, controller.errorMessage ?? "no message")
+        controller.setVFO(14.05e6)
+        XCTAssertNotNil(controller.listeningBlock)
+        controller.startAudioRecording()
+        XCTAssertFalse(controller.isRecordingAudio)
+
+        // Only the filter's width counts when listening: 14.2 MHz is heard
+        // though the capture also covers the private band.
+        controller.setVFO(14.2e6)
+        XCTAssertNil(controller.listeningBlock)
+        controller.close()
+    }
+
     func testListeningWritesAWAVFile() async throws {
         let controller = makeController()
         try openSimulated(controller)

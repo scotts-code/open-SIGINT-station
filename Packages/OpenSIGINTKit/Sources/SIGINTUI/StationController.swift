@@ -128,8 +128,8 @@ public final class StationController {
     public private(set) var recordingAnnotations: RecordingAnnotations?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     public private(set) var sourceName: String?
-    /// Blocked bands and modes for every decoder, the bits workspace
-    /// included (N-12).
+    /// Blocked bands and modes for decoders (the bits workspace included),
+    /// recording and listening (N-12).
     public var privacyPolicy: PrivacyPolicy = .usDefault
     public internal(set) var errorMessage: String?
     /// What macOS allowed at the last notification post (Monitoring window).
@@ -1147,8 +1147,10 @@ public final class StationController {
             errorMessage = "Recording needs a receiver. To keep part of a recording, use the recording itself."
             return nil
         }
-        return RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
-                                chain: activeChain, levelCalibration: activeLevelCalibration)
+        var context = RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
+                                       chain: activeChain, levelCalibration: activeLevelCalibration)
+        context.policy = privacyPolicy
+        return context
     }
 
     func newRecordingURL(prefix: String = "rec") throws -> URL {
@@ -1378,8 +1380,19 @@ public final class StationController {
         if !enabled && isRecordingAudio { stopAudioRecording() }
     }
 
+    /// Why nothing is heard at the VFO because of the privacy policy, or
+    /// nil. A recording with no known frequency is not held back.
+    public var listeningBlock: PrivacyBlock? {
+        guard captureRate == 0 || captureCenter != nil else { return nil }
+        return audio.demod.privacyBlock(privacyPolicy)
+    }
+
     /// Starts writing the audio to a WAV file in Recordings/Audio.
     public func startAudioRecording() {
+        if let block = listeningBlock {
+            errorMessage = block.localizedDescription
+            return
+        }
         do {
             let directory = recordingsDirectory.appendingPathComponent("Audio", isDirectory: true)
             let formatter = DateFormatter()
@@ -1647,6 +1660,7 @@ public final class StationController {
         let audioBox = self.audioBox
         let audioSink = self.audioSink
         let zoomFeed = listenZoom.feed
+        let policy = privacyPolicy
         settingsBox.value = waterfall
         audioBox.value = audio
         capture.markAlive()
@@ -1674,7 +1688,7 @@ public final class StationController {
 
                 let listening = audioBox.value
                 if listening.enabled {
-                    let demod = demodulator ?? AudioDemodulator(settings: listening.demod)
+                    let demod = demodulator ?? AudioDemodulator(settings: listening.demod, policy: policy)
                     demodulator = demod
                     demod.update(listening.demod)
                     let audio = demod.process(block)

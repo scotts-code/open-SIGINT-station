@@ -247,4 +247,45 @@ final class SourceEngineTests: XCTestCase {
         for b in 0 ..< 640 { rows += lines.process(Self.tone(b * 16_384, count: 16_384, rate: rate, offset: 0), now: now).count }
         XCTAssertEqual(rows, 1)
     }
+
+    // MARK: Private bands
+
+    func testRecordingFromTheBufferStartsAfterAPrivateBand() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000, frequency: 881e6))
+        engine.ingest(Self.block(2_000, frequency: 11e6))
+        engine.ingest(Self.block(3_000, frequency: 11e6))
+        let url = directory.appendingPathComponent("after")
+        try engine.startRecording(baseURL: url, context: context, channel: 0, fromBufferSeconds: 1)
+        try engine.stopRecording()
+        let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
+        XCTAssertEqual(recording.sampleCount, 2_000)
+        XCTAssertEqual(recording.metadata.captures.first?["core:frequency"]?.doubleValue, 11e6)
+        // The buffer itself still holds the private stretch, for measuring.
+        XCTAssertEqual(engine.sampleRange(channel: 0), 0 ..< 4_000)
+    }
+
+    func testRecordingFromTheBufferIsRefusedInAPrivateBand() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000, frequency: 881e6))
+        let url = directory.appendingPathComponent("refused")
+        XCTAssertThrowsError(try engine.startRecording(baseURL: url, context: context, channel: 0, fromBufferSeconds: 1)) {
+            XCTAssertTrue($0 is PrivacyBlock)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path + ".sigmf-data"))
+    }
+
+    func testLiveRecordingStopsAtAPrivateBand() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        let url = directory.appendingPathComponent("live")
+        try engine.startRecording(baseURL: url, context: context, channel: 0, fromBufferSeconds: nil)
+        engine.ingest(Self.block(1_000))
+        engine.ingest(Self.block(2_000, frequency: 881e6))
+        engine.ingest(Self.block(3_000))
+        XCTAssertTrue(engine.status().recorderProblem?.contains("private band") == true)
+        XCTAssertEqual(try SigMFRecording(url: url.appendingPathExtension("sigmf-meta")).sampleCount, 1_000)
+    }
 }

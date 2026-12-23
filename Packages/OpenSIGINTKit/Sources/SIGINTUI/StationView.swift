@@ -191,6 +191,11 @@ private struct StatusBar: View {
                     .foregroundStyle(.secondary)
                     .truncationMode(.tail)
                     .layoutPriority(1)
+                if let block = controller.listeningBlock {
+                    Label("Private band: no audio", systemImage: "hand.raised")
+                        .foregroundStyle(.orange)
+                        .help(block.localizedDescription)
+                }
                 if controller.isRecordingAudio {
                     Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
                         .foregroundStyle(.red)
@@ -890,6 +895,12 @@ struct ListenControls: View {
             }
             if controller.audio.enabled {
                 vfoRow
+                if let block = controller.listeningBlock {
+                    Label(block.localizedDescription, systemImage: "hand.raised")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.setDemodMode($0) })) {
                     ForEach(DemodMode.allCases) { Text($0.name).tag($0) }
                 }
