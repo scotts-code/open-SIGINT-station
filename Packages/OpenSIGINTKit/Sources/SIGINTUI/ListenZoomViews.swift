@@ -4,6 +4,7 @@
 #if canImport(SwiftUI) && canImport(CoreGraphics)
 import CoreGraphics
 import Foundation
+import QuartzCore
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
@@ -258,9 +259,33 @@ struct ListenZoomDisplay: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                Canvas { context, canvasSize in
-                    draw(context, size: canvasSize)
+            let split = (size.height * Self.spectrumShare).rounded()
+            ZStack(alignment: .topLeading) {
+                // The waterfall is a layer that takes each new line itself,
+                // on a main-thread timer at the screen's rate (as the Metal
+                // main waterfall runs its own loop); drawn into the Canvas
+                // below on SwiftUI's timeline, it lagged on the Mac.
+                ZoomWaterfallLayer(timing: controller.listenZoom.timing) {
+                    waterfallPicture(size: size, split: split)
+                }
+                .frame(width: size.width, height: max(size.height - split, 0))
+                .offset(y: split)
+                .allowsHitTesting(false)
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+                    ZStack(alignment: .bottomLeading) {
+                        Canvas { context, canvasSize in
+                            draw(context, size: canvasSize)
+                        }
+                        if ListenZoomState.showsTiming, controller.audio.enabled {
+                            Text(controller.listenZoom.timing.text())
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 4)
+                                .background(Color.black.opacity(0.6))
+                                .padding(4)
+                                .allowsHitTesting(false)
+                        }
+                    }
                 }
             }
             .contentShape(Rectangle())
@@ -405,26 +430,30 @@ struct ListenZoomDisplay: View {
 
     // MARK: Drawing
 
-    private func draw(_ context: GraphicsContext, size: CGSize) {
+    /// The waterfall picture for the zoom layer, and its height in points.
+    /// One line per screen pixel, newest at the top, from the first line on:
+    /// the waterfall scrolls at the same rate before and after it fills.
+    private func waterfallPicture(size: CGSize, split: CGFloat) -> (image: CGImage?, height: CGFloat) {
         let axis = currentAxis()
-        let split = (size.height * Self.spectrumShare).rounded()
         let snapshot = controller.listenZoom.feed.snapshot()
-        // One line per screen pixel, newest at the top, from the first line
-        // on: the waterfall scrolls at the same rate before and after it
-        // fills (it used to squeeze lines until the store was full).
         let pixelsPerPoint = max(displayScale, 1)
         let waterfallHeight = max(size.height - split, 0)
         let picture = cache.update(rows: snapshot.rows, generation: snapshot.generation,
                                    firstNumber: snapshot.firstNumber, center: axis.center, span: axis.span,
                                    maximumRows: Int(waterfallHeight * pixelsPerPoint),
                                    colorMap: controller.waterfall.colorMap)
+        return (picture.image, min(CGFloat(picture.rows) / pixelsPerPoint, waterfallHeight))
+    }
 
-        // Waterfall.
-        if let image = picture.image {
-            let height = min(CGFloat(picture.rows) / pixelsPerPoint, waterfallHeight)
-            let frame = CGRect(x: 0, y: split, width: size.width, height: height)
-            context.draw(Image(decorative: image, scale: 1).interpolation(.none), in: frame)
-        }
+    /// The spectrum, grid and marks over the waterfall layer.
+    private func draw(_ context: GraphicsContext, size: CGSize) {
+        controller.listenZoom.timing.swiftUIFrame()
+        let axis = currentAxis()
+        let split = (size.height * Self.spectrumShare).rounded()
+        let pixelsPerPoint = max(displayScale, 1)
+        // The picture the waterfall layer made last (its newest line is the
+        // spectrum).
+        let picture = cache.latest
 
         // Spectrum.
         drawGrid(context, size: size, split: split, axis: axis)
@@ -608,6 +637,8 @@ final class ZoomPicture {
     private var colorMap: ColorMap?
     private var table: [UInt8] = []
     private var result = Result(image: nil, rows: 0, columns: 0, spectrum: nil, scale: .default)
+    /// The last picture made.
+    var latest: Result { result }
     private var scale: DisplayScale?
     private var colouredScale: DisplayScale?
     /// Each line on the current axis, by line number.
@@ -766,6 +797,164 @@ final class ZoomPicture {
                 }
             }
         }
+    }
+}
+
+// MARK: Waterfall layer
+
+/// The zoom waterfall as a Core Animation layer that fetches its picture on
+/// its own main-thread timer (60 a second), outside SwiftUI's redraws, and
+/// reports the timing readout's screen side.
+#if os(macOS)
+private struct ZoomWaterfallLayer: NSViewRepresentable {
+    let timing: ZoomTiming
+    let picture: @MainActor () -> (image: CGImage?, height: CGFloat)
+
+    init(timing: ZoomTiming, picture: @escaping @MainActor () -> (image: CGImage?, height: CGFloat)) {
+        self.timing = timing
+        self.picture = picture
+    }
+
+    func makeNSView(context: Context) -> ZoomWaterfallNSView {
+        let view = ZoomWaterfallNSView()
+        view.content.timing = timing
+        view.content.picture = picture
+        return view
+    }
+
+    func updateNSView(_ view: ZoomWaterfallNSView, context: Context) {
+        view.content.timing = timing
+        view.content.picture = picture
+        view.content.refresh(width: view.bounds.width)
+    }
+}
+
+final class ZoomWaterfallNSView: NSView {
+    let content = ZoomLayerContent()
+    private var timer: Timer?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        // Layer-hosting: the view's layer is ours, AppKit draws nothing in it.
+        layer = content.host
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        timer?.invalidate()
+        timer = nil
+        guard window != nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    @objc private func tick() {
+        content.tick(width: bounds.width)
+    }
+}
+#elseif canImport(UIKit)
+private struct ZoomWaterfallLayer: UIViewRepresentable {
+    let timing: ZoomTiming
+    let picture: @MainActor () -> (image: CGImage?, height: CGFloat)
+
+    init(timing: ZoomTiming, picture: @escaping @MainActor () -> (image: CGImage?, height: CGFloat)) {
+        self.timing = timing
+        self.picture = picture
+    }
+
+    func makeUIView(context: Context) -> ZoomWaterfallUIView {
+        let view = ZoomWaterfallUIView()
+        view.content.timing = timing
+        view.content.picture = picture
+        return view
+    }
+
+    func updateUIView(_ view: ZoomWaterfallUIView, context: Context) {
+        view.content.timing = timing
+        view.content.picture = picture
+        view.content.refresh(width: view.bounds.width)
+    }
+}
+
+final class ZoomWaterfallUIView: UIView {
+    let content = ZoomLayerContent()
+    private var timer: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        layer.addSublayer(content.host)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        content.host.frame = bounds
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        timer?.invalidate()
+        timer = nil
+        guard window != nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    @objc private func tick() {
+        content.tick(width: bounds.width)
+    }
+}
+#endif
+
+/// The layers and the work shared by the macOS and iOS waterfall views.
+@MainActor
+final class ZoomLayerContent {
+    let host = CALayer()
+    private let pictureLayer = CALayer()
+    var timing: ZoomTiming?
+    var picture: (@MainActor () -> (image: CGImage?, height: CGFloat))?
+    private var lastTick: CFTimeInterval?
+
+    init() {
+        #if os(macOS)
+        // Top-left origin, as in SwiftUI (iOS layers already have it).
+        host.isGeometryFlipped = true
+        #endif
+        host.masksToBounds = true
+        pictureLayer.magnificationFilter = .nearest
+        pictureLayer.contentsGravity = .resize
+        pictureLayer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        host.addSublayer(pictureLayer)
+    }
+
+    func tick(width: CGFloat) {
+        let now = CACurrentMediaTime()
+        if let lastTick { timing?.mainThreadTick(gap: now - lastTick) }
+        lastTick = now
+        refresh(width: width)
+    }
+
+    func refresh(width: CGFloat) {
+        guard let picture else { return }
+        let start = CACurrentMediaTime()
+        let made = picture()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if (pictureLayer.contents as AnyObject?) !== (made.image as AnyObject?) {
+            pictureLayer.contents = made.image
+            timing?.picture(seconds: CACurrentMediaTime() - start)
+        }
+        pictureLayer.frame = CGRect(x: 0, y: 0, width: width, height: made.height)
+        CATransaction.commit()
     }
 }
 

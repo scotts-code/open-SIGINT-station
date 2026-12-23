@@ -204,6 +204,20 @@ final class ListenZoomTests: XCTestCase {
         return IQBlock(samples: samples, sampleRate: rate, centerFrequency: center, startIndex: start)
     }
 
+    func testTimingReadoutSumsTheLastSecond() {
+        let timing = ZoomTiming()
+        let start = Date()
+        XCTAssertEqual(timing.text(now: start), "Timing: measuring…")
+        for k in 0 ..< 50 { timing.block(dropped: k == 10, work: 0.002, lines: k % 2) }
+        for _ in 0 ..< 25 { timing.picture(seconds: 0.001) }
+        timing.mainThreadTick(gap: 0.040)
+        let text = timing.text(now: start.addingTimeInterval(1))
+        XCTAssertTrue(text.contains("engine 25 lines/s, 1 blocks skipped"), text)
+        XCTAssertTrue(text.contains("work 2.0 ms/block"), text)
+        XCTAssertTrue(text.contains("screen 25 pictures/s, 1.0 ms"), text)
+        XCTAssertTrue(text.contains("longest main-thread wait 40.0 ms"), text)
+    }
+
     func testListenChannelIsWideEnoughForTheDemodulatorAndTheZoom() {
         let wfm = StationController.listenChannelShape(mode: .wfm, zoomSpan: nil, captureRate: 2e6)
         XCTAssertGreaterThanOrEqual(wfm.minimumRate, 240_000)

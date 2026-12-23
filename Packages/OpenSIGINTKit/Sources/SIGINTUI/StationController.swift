@@ -1708,6 +1708,7 @@ public final class StationController {
         let audioBox = self.audioBox
         let audioSink = self.audioSink
         let zoomFeed = listenZoom.feed
+        let zoomTiming = listenZoom.timing
         settingsBox.value = waterfall
         audioBox.value = audio
         capture.markAlive()
@@ -1752,6 +1753,9 @@ public final class StationController {
             // cut once from the capture (step 4): the demodulator and the
             // zoom's FFT then work at its low rate.
             var listenChannel: ChannelTap?
+            // Where the next block of the shown tuner should start, to count
+            // blocks the screen work skipped (timing readout).
+            var expectedStart: Int?
 
             for await block in display {
                 let channel = channelBox.value
@@ -1762,7 +1766,15 @@ public final class StationController {
                 guard block.channel == channel else { continue }
 
                 let listening = audioBox.value
+                let skipped = expectedStart.map { block.startIndex != $0 } ?? false
+                expectedStart = block.startIndex + block.count
                 if listening.enabled {
+                    let workStart = DispatchTime.now().uptimeNanoseconds
+                    var zoomLines = 0
+                    defer {
+                        let seconds = Double(DispatchTime.now().uptimeNanoseconds - workStart) / 1e9
+                        zoomTiming.block(dropped: skipped, work: seconds, lines: zoomLines)
+                    }
                     let vfo = listening.demod.vfoFrequency
                     let span = zoomFeed.wanted ? zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate) : nil
                     let shape = Self.listenChannelShape(mode: listening.demod.mode, zoomSpan: span, captureRate: block.sampleRate)
@@ -1785,7 +1797,10 @@ public final class StationController {
                     if let span {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
-                        for row in zoom.process(chunk.block, vfo: vfo, span: span) { zoomFeed.append(row) }
+                        for row in zoom.process(chunk.block, vfo: vfo, span: span) {
+                            zoomFeed.append(row)
+                            zoomLines += 1
+                        }
                     } else {
                         zoomAnalyzer = nil
                     }
