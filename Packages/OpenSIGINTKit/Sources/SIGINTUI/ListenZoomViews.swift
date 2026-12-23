@@ -4,6 +4,7 @@
 #if canImport(SwiftUI) && canImport(CoreGraphics)
 import CoreGraphics
 import Foundation
+import Observation
 import QuartzCore
 import SIGINTAnalysis
 import SIGINTAudio
@@ -241,6 +242,7 @@ struct ListenZoomHeader: View {
 struct ListenZoomDisplay: View {
     @Bindable var controller: StationController
     @State private var cache = ZoomPicture()
+    @State private var redraw = ZoomRedraw()
     @State private var drag: DragKind?
     @State private var dragStartVFO: Double?
     @State private var dragStartAxis: (center: Double, span: Double)?
@@ -257,6 +259,10 @@ struct ListenZoomDisplay: View {
     private static let edgeReach: CGFloat = 8
 
     var body: some View {
+        // Redrawn when the waterfall layer shows a new line (and a few times
+        // a second regardless), not on SwiftUI's timeline: that only ran
+        // while something else redrew the window, such as moving the mouse.
+        let _ = redraw.count
         GeometryReader { geometry in
             let size = geometry.size
             let split = (size.height * Self.spectrumShare).rounded()
@@ -265,26 +271,24 @@ struct ListenZoomDisplay: View {
                 // on a main-thread timer at the screen's rate (as the Metal
                 // main waterfall runs its own loop); drawn into the Canvas
                 // below on SwiftUI's timeline, it lagged on the Mac.
-                ZoomWaterfallLayer(timing: controller.listenZoom.timing) {
+                ZoomWaterfallLayer(timing: controller.listenZoom.timing, redraw: redraw) {
                     waterfallPicture(size: size, split: split)
                 }
                 .frame(width: size.width, height: max(size.height - split, 0))
                 .offset(y: split)
                 .allowsHitTesting(false)
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                    ZStack(alignment: .bottomLeading) {
-                        Canvas { context, canvasSize in
-                            draw(context, size: canvasSize)
-                        }
-                        if ListenZoomState.showsTiming, controller.audio.enabled {
-                            Text(controller.listenZoom.timing.text())
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 4)
-                                .background(Color.black.opacity(0.6))
-                                .padding(4)
-                                .allowsHitTesting(false)
-                        }
+                ZStack(alignment: .bottomLeading) {
+                    Canvas { context, canvasSize in
+                        draw(context, size: canvasSize)
+                    }
+                    if ListenZoomState.showsTiming, controller.audio.enabled {
+                        Text(controller.listenZoom.timing.text())
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .background(Color.black.opacity(0.6))
+                            .padding(4)
+                            .allowsHitTesting(false)
                     }
                 }
             }
@@ -808,22 +812,26 @@ final class ZoomPicture {
 #if os(macOS)
 private struct ZoomWaterfallLayer: NSViewRepresentable {
     let timing: ZoomTiming
+    let redraw: ZoomRedraw
     let picture: @MainActor () -> (image: CGImage?, height: CGFloat)
 
-    init(timing: ZoomTiming, picture: @escaping @MainActor () -> (image: CGImage?, height: CGFloat)) {
+    init(timing: ZoomTiming, redraw: ZoomRedraw, picture: @escaping @MainActor () -> (image: CGImage?, height: CGFloat)) {
         self.timing = timing
+        self.redraw = redraw
         self.picture = picture
     }
 
     func makeNSView(context: Context) -> ZoomWaterfallNSView {
         let view = ZoomWaterfallNSView()
         view.content.timing = timing
+        view.content.redraw = redraw
         view.content.picture = picture
         return view
     }
 
     func updateNSView(_ view: ZoomWaterfallNSView, context: Context) {
         view.content.timing = timing
+        view.content.redraw = redraw
         view.content.picture = picture
         view.content.refresh(width: view.bounds.width)
     }
@@ -861,22 +869,26 @@ final class ZoomWaterfallNSView: NSView {
 #elseif canImport(UIKit)
 private struct ZoomWaterfallLayer: UIViewRepresentable {
     let timing: ZoomTiming
+    let redraw: ZoomRedraw
     let picture: @MainActor () -> (image: CGImage?, height: CGFloat)
 
-    init(timing: ZoomTiming, picture: @escaping @MainActor () -> (image: CGImage?, height: CGFloat)) {
+    init(timing: ZoomTiming, redraw: ZoomRedraw, picture: @escaping @MainActor () -> (image: CGImage?, height: CGFloat)) {
         self.timing = timing
+        self.redraw = redraw
         self.picture = picture
     }
 
     func makeUIView(context: Context) -> ZoomWaterfallUIView {
         let view = ZoomWaterfallUIView()
         view.content.timing = timing
+        view.content.redraw = redraw
         view.content.picture = picture
         return view
     }
 
     func updateUIView(_ view: ZoomWaterfallUIView, context: Context) {
         view.content.timing = timing
+        view.content.redraw = redraw
         view.content.picture = picture
         view.content.refresh(width: view.bounds.width)
     }
@@ -915,6 +927,14 @@ final class ZoomWaterfallUIView: UIView {
 }
 #endif
 
+/// Bumped to redraw the zoom's spectrum and marks: the waterfall layer's
+/// timer drives the whole display.
+@MainActor
+@Observable
+final class ZoomRedraw {
+    var count = 0
+}
+
 /// The layers and the work shared by the macOS and iOS waterfall views.
 @MainActor
 final class ZoomLayerContent {
@@ -922,7 +942,9 @@ final class ZoomLayerContent {
     private let pictureLayer = CALayer()
     var timing: ZoomTiming?
     var picture: (@MainActor () -> (image: CGImage?, height: CGFloat))?
+    weak var redraw: ZoomRedraw?
     private var lastTick: CFTimeInterval?
+    private var ticks = 0
 
     init() {
         #if os(macOS)
@@ -940,21 +962,29 @@ final class ZoomLayerContent {
         let now = CACurrentMediaTime()
         if let lastTick { timing?.mainThreadTick(gap: now - lastTick) }
         lastTick = now
-        refresh(width: width)
+        ticks += 1
+        let changed = refresh(width: width)
+        // The spectrum follows each new line; the marks and the timing
+        // readout are redrawn four times a second even with no lines.
+        if changed || ticks % 15 == 0 { redraw?.count &+= 1 }
     }
 
-    func refresh(width: CGFloat) {
-        guard let picture else { return }
+    /// Fetches the picture; true when it changed.
+    @discardableResult
+    func refresh(width: CGFloat) -> Bool {
+        guard let picture else { return false }
         let start = CACurrentMediaTime()
         let made = picture()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if (pictureLayer.contents as AnyObject?) !== (made.image as AnyObject?) {
+        let changed = (pictureLayer.contents as AnyObject?) !== (made.image as AnyObject?)
+        if changed {
             pictureLayer.contents = made.image
             timing?.picture(seconds: CACurrentMediaTime() - start)
         }
         pictureLayer.frame = CGRect(x: 0, y: 0, width: width, height: made.height)
         CATransaction.commit()
+        return changed
     }
 }
 
