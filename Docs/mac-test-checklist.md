@@ -39,7 +39,8 @@ whole interface before any hardware is involved.
   Expect "build N · commit" with a short commit hash that matches
   `git rev-parse --short HEAD`.
 - [ ] Check the menu bar has File, Edit, View, Receiver, Listen, Analysis,
-  Radar, Calibration, Monitor, Decode, Window and Help. Analysis should
+  Radar, Calibration, Monitor, Decode,
+  Ionosphere & GPS, Window and Help. Analysis should
   contain the Detection, Propagation, Scan and Chirp Finder submenus. File should have
   Export Wi-Fi Capture for Wireshark….
 - [ ] **Help > Mouse and Keyboard Controls** opens the controls page in its
@@ -371,6 +372,25 @@ access points the import listed; whether Wireshark opened the export.
 **Report:** the three rows (a screenshot is best), and anything in the window
 that is cut off or hard to read.
 
+### A11c. Electron content from observation files
+
+- [ ] Download the storm file and the quiet file named in
+  [electron content](ionosphere-tec.md) (days 131 and 129).
+- [ ] **Ionosphere & GPS > Open GNSS Observations…**, pick both. The
+  Ionosphere & GPS window should open with both files at the left and a plot of many curves.
+- [ ] ROTI plot, storm file: median 0.039, 95% below 0.66, highest 24.7 (G18,
+  22:17). Quiet file: 0.027, 0.07 or 0.08, 0.4.
+- [ ] Point at a curve: a small label should name the satellite, time and
+  value, with no lag. Click it: the others should fade. Show All Satellites
+  brings them back.
+- [ ] Drag the slider under the ROTI plot: the points should change.
+- [ ] Drop a text file on the window: it should say that it is not a RINEX
+  observation file.
+- [ ] Export CSV… and open the result in Numbers.
+
+**Report:** a screenshot of each plot for the storm file, in the appearance you
+use (light or dark), and anything cut off or hard to read.
+
 ### A12. Saved analyses (PR 54)
 
 - [ ] Open a recording, ⌥-click three markers, rename one and pin it, set a
@@ -526,7 +546,8 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
   nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
 - [ ] Click Window on the zoom's header: the zoom and the Listen
-  controls move to a Listen window and leave the main window. Dock (or
+  controls move to a Listen window and leave the main window. Its title bar
+  reads the listening frequency, mode, filter and span, and follows changes. Dock (or
   closing the window) brings them back.
 - [ ] Change the zoom's span, fold it, change its height; relaunch and check
   they are remembered.
@@ -535,6 +556,12 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   button. To peak, Main: zoom here and Window carry text labels. Hold the
   pointer still over each control: a tooltip should show after about a
   second (report if none do).
+- [ ] Narrow the main window: the zoom's header stays on one line, dropping
+  its group labels and button titles to icons (tooltips still work).
+- [ ] To peak and Snap clicks by mode: AM and CW land on the carrier (CW
+  only on a narrow tone); NFM/WFM in the middle of the signal; USB 300 Hz
+  below the voice and LSB 300 Hz above it. Over plain noise To peak does
+  nothing and a click lands where it falls.
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.
 - [ ] Turn listening on and watch the zoom waterfall fill: it scrolls at the

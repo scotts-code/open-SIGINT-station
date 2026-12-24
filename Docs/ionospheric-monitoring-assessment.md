@@ -10,7 +10,7 @@ in [Claims that need correcting](#claims-that-need-correcting).
 Today the app shows other people's measurements: space weather and one
 ionosonde, on the [propagation timeline](propagation-context.md). The new
 measurements would sit on the same timeline as rows measured here. Only
-the [chirp finder](chirp-finder.md) (step 4) is built so far.
+the [chirp finder](chirp-finder.md) (step 4) and the [file half of step 8](ionosphere-tec.md) are built so far.
 
 ## Verdict
 
@@ -303,7 +303,7 @@ two.
 | 5. Natural VLF recordings | Open real and 24-bit WAV files, the 0 to 10 kHz view with hum removal, whistler finder with `D`, synthetic whistlers, tweeks and hum to score it | None; can start any time |
 | 6. Live VLF audio input | Core Audio source, straight-through listening, 1 PPS time marks, optional feed to step 2 | Step 5, a quiet site, antenna, preamp and audio interface |
 | 7. Oblique ionogram | Dechirped delay against frequency, absolute when a time mark is present | Step 4, LBE-1421, the timing test |
-| 8. TEC and S4 from a GNSS module | Serial reader, S4, TEC change, timeline rows | A dual-frequency board |
+| 8. TEC and S4 from a GNSS module | Serial reader, S4, timeline rows. TEC change and ROTI are built for files, see [electron content](ionosphere-tec.md) | A dual-frequency board |
 | 9. GPS from raw samples | Software GPS tracking on L1, differenced phase index | Second GPS antenna; learning project |
 
 Steps 2 and 3 share step 1. Steps 2, 4 and 5 need nothing bought.
