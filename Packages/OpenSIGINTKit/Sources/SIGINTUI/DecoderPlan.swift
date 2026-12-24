@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTDecode
+import SIGINTStation
 import SIGINTMesh
 
 /// What the Decode menu runs while a receiver streams. Saved in
@@ -141,7 +142,9 @@ public struct DecoderPlan: Equatable, Sendable {
             }
             return true
         }
-        func autoDecimation(_ bandwidth: Double) -> Int { max(1, Int((sampleRate / (2.5 * bandwidth)).rounded(.down))) }
+        // At least 2.5 times the band, and a multiple of as many 2s as the
+        // channel's half-band stages can use (a short last filter).
+        func autoDecimation(_ bandwidth: Double) -> Int { ChannelTap.preferredDecimation(inputRate: sampleRate, bandwidth: bandwidth) }
 
         if settings.ft8Live {
             for dial in DecoderFrequencies.ft8Dials {

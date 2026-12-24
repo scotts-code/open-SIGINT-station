@@ -16,13 +16,19 @@ public final class SpectrumLineMaker {
         public var averaging: Float
         /// Lines per second.
         public var rowsPerSecond: Double
+        /// Hold lines to the clock: for a recording played faster than real
+        /// time, so lines don't race by. Off for live sources, where a burst
+        /// of blocks after a hiccup must still make one line per stretch of
+        /// samples.
+        public var paceToClock: Bool
 
         public init(fftSize: Int = 4_096, window: SpectrumWindow = .blackmanHarris, averaging: Float = 0.5,
-                    rowsPerSecond: Double = 30) {
+                    rowsPerSecond: Double = 30, paceToClock: Bool = false) {
             self.fftSize = fftSize
             self.window = window
             self.averaging = averaging
             self.rowsPerSecond = rowsPerSecond
+            self.paceToClock = paceToClock
         }
     }
 
@@ -52,9 +58,10 @@ public final class SpectrumLineMaker {
         analyzer?.reset()
     }
 
-    /// The lines a block completes. `now` paces a recording played faster
-    /// than real time: within half a line's time of the last line, frames
-    /// add to the next line instead of making lines faster.
+    /// The lines a block completes. With `paceToClock`, `now` paces a
+    /// recording played faster than real time: within half a line's time of
+    /// the last line, frames add to the next line instead of making lines
+    /// faster.
     public func process(_ block: IQBlock, now: ContinuousClock.Instant = .now) -> [WaterfallRow] {
         if block.centerFrequency != lastAxis.0 || block.sampleRate != lastAxis.1 {
             lastAxis = (block.centerFrequency, block.sampleRate)
@@ -68,7 +75,7 @@ public final class SpectrumLineMaker {
         let rowsPerSecond = max(config.rowsPerSecond, 1)
         let framing = SpectrumAnalyzer.framing(samplesPerLine: block.sampleRate / rowsPerSecond, size: analyzer.size)
         analyzer.hop = framing.hop
-        if let lastLine, now - lastLine < .seconds(0.5 / rowsPerSecond) {
+        if config.paceToClock, let lastLine, now - lastLine < .seconds(0.5 / rowsPerSecond) {
             analyzer.accumulate(block.samples)
             return []
         }
