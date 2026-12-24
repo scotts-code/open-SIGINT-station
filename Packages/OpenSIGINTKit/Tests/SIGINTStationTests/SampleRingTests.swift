@@ -53,9 +53,34 @@ final class SampleRingTests: XCTestCase {
         let ring = SampleRing(storage: .int16, capacity: 10)
         ring.append(IQBlock(samples: [2, -2, 0.5, -0.5], sampleRate: 1, centerFrequency: nil, startIndex: 0))
         let (samples, _) = ring.floats(0 ..< 2)
-        XCTAssertEqual(samples[0], 1, accuracy: 1e-6)
-        XCTAssertEqual(samples[1], -1, accuracy: 1e-6)
-        XCTAssertEqual(samples[2], 0.5, accuracy: 1e-4)
+        XCTAssertEqual(samples[0], 32_767 / 32_768, accuracy: 1e-7)
+        XCTAssertEqual(samples[1], -1, accuracy: 1e-7)
+        XCTAssertEqual(samples[2], 0.5, accuracy: 1e-7)
+    }
+
+    /// Driver samples (code / 32768 for 16 bits, code / 128 for 8 bits)
+    /// come back exactly, the most negative code included.
+    func testDriverSamplesComeBackExactly() {
+        for (storage, scale, codes) in [(SampleStorage.int16, Float(32_768), [-32_768, -1, 0, 1, 12_345, 32_767]),
+                                        (.int8, 128, [-128, -1, 0, 1, 77, 127])] {
+            let input = codes.map { Float($0) / scale }
+            let ring = SampleRing(storage: storage, capacity: 16)
+            ring.append(IQBlock(samples: input, sampleRate: 1, centerFrequency: nil, startIndex: 0))
+            let (samples, _) = ring.floats(0 ..< input.count / 2)
+            XCTAssertEqual(samples, input, "\(storage)")
+        }
+    }
+
+    /// A jump backwards (a seek) forgets every tag of the old stream, even
+    /// one at an index the new stream will reach again.
+    func testJumpBackwardsForgetsOldTags() {
+        let ring = SampleRing(storage: .int16, capacity: 1_000)
+        ring.append(Self.block(start: 0, count: 100))
+        ring.append(Self.block(start: 500, count: 100, tags: [StreamTag(sampleIndex: 550, .overload(true))]))
+        XCTAssertEqual(ring.tags(in: 0 ..< 1_000).count, 2)
+        ring.append(Self.block(start: 200, count: 100))
+        XCTAssertEqual(ring.tags(in: 0 ..< 1_000), [])
+        XCTAssertEqual(ring.indexRange, 200 ..< 300)
     }
 
     func testWrapsAndKeepsNewest() {

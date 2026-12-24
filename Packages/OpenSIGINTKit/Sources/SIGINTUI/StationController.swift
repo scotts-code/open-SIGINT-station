@@ -269,6 +269,8 @@ public final class StationController {
     /// The IQ recording just saved, for the note in the status bar (with
     /// Show in Finder) until it is dismissed or another recording starts.
     public var savedRecording: URL?
+    /// A recording from the buffer still writing out the buffered part.
+    @ObservationIgnored var recordingStart: Task<Void, Never>?
 
     /// The files of a saved recording, metadata first (what Finder selects).
     public static func recordingFiles(_ base: URL) -> [URL] {
@@ -473,10 +475,18 @@ public final class StationController {
     public internal(set) var inspectors: [InspectorController] = []
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
-    @ObservationIgnored var eventDetector = SpectrumEventDetector()
+    /// Event detection and the carrier inventory, on a queue of their own
+    /// (station engine step 3). See StationController+History.
+    @ObservationIgnored let lineAnalysis = LineAnalysis()
+    /// A copy of the event detector as it is after the lines sent so far
+    /// (for reading its settings; it is changed through `lineAnalysis`).
+    var eventDetector: SpectrumEventDetector { analysisState { detector, _ in detector } }
 
     // Carrier inventory (StationController+Inventory).
-    @ObservationIgnored var carrierTracker = CarrierTracker()
+    /// The tracker's slots, copied from the analysis a few times a second.
+    @ObservationIgnored var carrierSlots: [Int: CarrierSlot] = [:]
+    /// The clean fraction of the capture the tracker uses.
+    @ObservationIgnored var carrierUsableFraction = 0.9
     /// Carriers on now, refreshed a few times a second.
     public internal(set) var carriers: [TrackedCarrier] = []
     /// Measurements and users of carriers on now (and of recent ones).
@@ -495,7 +505,6 @@ public final class StationController {
     @ObservationIgnored var carrierMemoryTask: Task<Void, Never>?
     @ObservationIgnored var pendingCarrierSaves: [PendingCarrierSave] = []
     @ObservationIgnored var carrierSaveTimes: [Double] = []
-    @ObservationIgnored var carrierRefreshTick = 0
     public internal(set) var carrierSaveCount = 0
     @ObservationIgnored var lastLineSettings: LineSettings?
     /// Line of the latest step when the newest settings change is a run of
@@ -638,6 +647,8 @@ public final class StationController {
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
+    /// Electron content from GNSS observation files (the Ionosphere window).
+    @ObservationIgnored public let ionosphere = IonosphereController()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -809,6 +820,9 @@ public final class StationController {
         let starting = settings ?? Self.startingSettings(for: profile ?? .rspduo)
         do {
             let receiver = try driver.open(device, settings: starting, profile: saved)
+            // Each receiver's samples are kept at its own resolution: an
+            // 8-bit HackRF takes half the memory of 16-bit storage.
+            capture.setStorage(.fitting(adcBits: receiver.profile.adcBits))
             self.receiver = receiver
             openDevice = device
             channelSettings = receiver.channelSettings
@@ -984,6 +998,11 @@ public final class StationController {
     private func play(_ source: FileSource) throws {
         fileSource = source
         sourceName = source.recording.name
+        // The buffer keeps the receiver's resolution when the recording
+        // names it (our cf32 recordings of 14-bit receivers fit int16),
+        // otherwise the file's own format.
+        let bits = ProfileMetadata.read(from: source.recording.metadata).receiver?.adcBits
+        capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
         annotationBoxCache = nil
         errorMessage = nil
@@ -1134,17 +1153,37 @@ public final class StationController {
     }
 
     /// Saves the last `seconds` from the rolling buffer and keeps recording.
+    /// The buffered part is written off the main thread (a long buffer is
+    /// gigabytes); the recording counts as started straight away.
     public func recordFromBuffer(seconds: Double) {
         guard let context = recordingContext() else { return }
+        let url: URL
         do {
-            let url = try newRecordingURL()
-            try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: seconds)
-            log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
-            isRecording = true
-            lastRecording = url
-            savedRecording = nil
+            url = try newRecordingURL()
         } catch {
             errorMessage = error.localizedDescription
+            return
+        }
+        log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
+        isRecording = true
+        lastRecording = url
+        savedRecording = nil
+        let capture = self.capture, channel = displayedChannel
+        recordingStart = Task { [weak self] in
+            let error = await Task.detached(priority: .userInitiated) { () -> Error? in
+                do {
+                    try capture.startRecording(baseURL: url, context: context, channel: channel, fromBufferSeconds: seconds)
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+            guard let self else { return }
+            self.recordingStart = nil
+            if let error {
+                self.errorMessage = error.localizedDescription
+                if self.lastRecording == url { self.isRecording = false }
+            }
         }
     }
 
@@ -1156,7 +1195,17 @@ public final class StationController {
         }
         if isRecording {
             log(String(format: "IQ recording stopped after %.1f s", recordingSeconds))
-            savedRecording = lastRecording
+            let saved = lastRecording
+            if let pending = recordingStart {
+                // Still writing out the buffer: note the file once it is whole.
+                Task { [weak self] in
+                    await pending.value
+                    guard let self, !self.isRecording else { return }
+                    self.savedRecording = saved
+                }
+            } else {
+                savedRecording = saved
+            }
         }
         isRecording = false
         recordingSeconds = 0
@@ -1178,7 +1227,16 @@ public final class StationController {
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         let frequency = displayedSettings.map { String(format: "%.0fkHz", $0.centerFrequencyHz / 1e3) } ?? "unknown"
-        return recordingsDirectory.appendingPathComponent("\(prefix)_\(formatter.string(from: Date()))_\(frequency)")
+        let base = "\(prefix)_\(formatter.string(from: Date()))_\(frequency)"
+        // Names go by the second: a second recording in the same second
+        // gets its own name rather than writing over the first.
+        var url = recordingsDirectory.appendingPathComponent(base)
+        var number = 2
+        while Self.recordingFiles(url).contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+            url = recordingsDirectory.appendingPathComponent("\(base)-\(number)")
+            number += 1
+        }
+        return url
     }
 
     // MARK: Display
@@ -1410,7 +1468,12 @@ public final class StationController {
             formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
             let name = String(format: "audio_%@_%.3fkHz_%@.wav", formatter.string(from: Date()),
                               audio.demod.vfoFrequency / 1e3, audio.demod.mode.name)
-            let url = directory.appendingPathComponent(name)
+            var url = directory.appendingPathComponent(name)
+            var number = 2
+            while FileManager.default.fileExists(atPath: url.path) {
+                url = directory.appendingPathComponent(name.replacingOccurrences(of: ".wav", with: "-\(number).wav"))
+                number += 1
+            }
             try audioSink.startFile(url: url, sampleRate: 48_000)
             if !audio.enabled { setAudioEnabled(true) }
             isRecordingAudio = true
@@ -1670,6 +1733,7 @@ public final class StationController {
         let audioBox = self.audioBox
         let audioSink = self.audioSink
         let zoomFeed = listenZoom.feed
+        let zoomTiming = listenZoom.timing
         settingsBox.value = waterfall
         audioBox.value = audio
         capture.markAlive()
@@ -1680,15 +1744,46 @@ public final class StationController {
         rowMailbox = mailbox
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
-            let lines = SpectrumLineMaker(config: settingsBox.value.lineConfig)
+            // Every tuner's samples go into its ring as they arrive, on a
+            // task that does nothing else, so the ring, recordings and
+            // decoders never lose samples because the screen work below fell
+            // behind. The screen work takes blocks from its own short queue:
+            // when it lags, it skips blocks instead.
+            let (display, feed) = AsyncStream.makeStream(of: IQBlock.self,
+                                                         bufferingPolicy: .bufferingNewest(Self.displayBacklog))
+            let ingest = Task.detached(priority: .userInitiated) {
+                for await block in stream {
+                    capture.ingest(block)
+                    feed.yield(block)
+                }
+                feed.finish()
+            }
+            // Stopping the screen work (cancelling this task) ends the
+            // display queue, which stops the ingest task at once.
+            feed.onTermination = { _ in ingest.cancel() }
+            defer { ingest.cancel() }
+            // Only a recording played faster than real time is held to the
+            // clock; live lines go by samples alone.
+            let file = source as? FileSource
+            func lineConfig() -> SpectrumLineMaker.Config {
+                var config = settingsBox.value.lineConfig
+                config.paceToClock = (file?.speed ?? 1) > 1
+                return config
+            }
+            let lines = SpectrumLineMaker(config: lineConfig())
             let detail = ZoomDetailMaker()
             var lastChannel = channelBox.value
             var demodulator: AudioDemodulator?
             var zoomAnalyzer: VFOZoomAnalyzer?
+            // Listening and Listen Zoom share one channel around the VFO,
+            // cut once from the capture (step 4): the demodulator and the
+            // zoom's FFT then work at its low rate.
+            var listenChannel: ChannelTap?
+            // Where the next block of the shown tuner should start, to count
+            // blocks the screen work skipped (timing readout).
+            var expectedStart: Int?
 
-            for await block in stream {
-                // Every tuner's samples go into its ring, shown or not.
-                capture.ingest(block)
+            for await block in display {
                 let channel = channelBox.value
                 if channel != lastChannel {
                     lastChannel = channel
@@ -1698,27 +1793,51 @@ public final class StationController {
                 guard block.channel == channel else { continue }
 
                 let listening = audioBox.value
+                let skipped = expectedStart.map { block.startIndex != $0 } ?? false
+                expectedStart = block.startIndex + block.count
                 if listening.enabled {
+                    let workStart = DispatchTime.now().uptimeNanoseconds
+                    var zoomLines = 0
+                    defer {
+                        let seconds = Double(DispatchTime.now().uptimeNanoseconds - workStart) / 1e9
+                        zoomTiming.block(dropped: skipped, work: seconds, lines: zoomLines)
+                    }
+                    let vfo = listening.demod.vfoFrequency
+                    let span = zoomFeed.wanted ? zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate) : nil
+                    let shape = Self.listenChannelShape(mode: listening.demod.mode, zoomSpan: span, captureRate: block.sampleRate)
+                    if let tap = listenChannel, tap.tuner == block.channel, tap.bandwidth == shape.bandwidth,
+                       tap.minimumRate == shape.minimumRate {
+                        tap.move(to: vfo)
+                    } else {
+                        listenChannel = ChannelTap(tuner: block.channel, centerFrequency: vfo, bandwidth: shape.bandwidth,
+                                                   minimumRate: shape.minimumRate)
+                    }
+                    guard let chunk = listenChannel?.process(block) else { continue }
                     let demod = demodulator ?? AudioDemodulator(settings: listening.demod)
                     demodulator = demod
                     demod.update(listening.demod)
-                    let audio = demod.process(block)
+                    var audio = demod.process(chunk.block)
+                    // Outside the capture there is nothing to hear.
+                    if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
-                    if zoomFeed.wanted {
+                    if let span {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
-                        let span = zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate)
-                        for row in zoom.process(block, vfo: listening.demod.vfoFrequency, span: span) { zoomFeed.append(row) }
+                        for row in zoom.process(chunk.block, vfo: vfo, span: span) {
+                            zoomFeed.append(row)
+                            zoomLines += 1
+                        }
                     } else {
                         zoomAnalyzer = nil
                     }
                 } else if demodulator != nil {
                     demodulator = nil
                     zoomAnalyzer = nil
+                    listenChannel = nil
                 }
 
-                let config = settingsBox.value.lineConfig
+                let config = lineConfig()
                 lines.update(config)
                 for row in detail.addDetail(to: lines.process(block), block: block, visible: detailBox.value, config: config) {
                     // Never wait for the main actor here: while it is busy the
@@ -1737,6 +1856,20 @@ public final class StationController {
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
+    }
+
+    /// Blocks the screen work may fall behind by before it skips some
+    /// (the ring has every block regardless).
+    nonisolated static let displayBacklog = 16
+
+    /// The shared listening channel: wide enough for the demodulator's
+    /// working rate and, when Listen Zoom is open, its span; at least the
+    /// rates both need (the zoom draws 1.25 times its span).
+    nonisolated static func listenChannelShape(mode: DemodMode, zoomSpan: Double?, captureRate: Double)
+        -> (bandwidth: Double, minimumRate: Double) {
+        let bandwidth = min(max(0.9 * mode.ifRate, zoomSpan ?? 0), captureRate)
+        let rate = min(max(mode.ifRate, 1.25 * (zoomSpan ?? 0)), captureRate)
+        return (bandwidth, rate)
     }
 
     private func stopProcessing() {

@@ -98,11 +98,102 @@ public final class VFOZoomFeed: @unchecked Sendable {
     }
 }
 
+/// Counters behind the Listen Zoom timing readout: what the processing task
+/// and the screen did with the zoom over the last second, so a lag on a Mac
+/// shows where its time goes. Thread-safe: the processing task, the zoom
+/// layer and the readout all write or read it.
+public final class ZoomTiming: @unchecked Sendable {
+    private struct Window {
+        var blocks = 0
+        var droppedBlocks = 0
+        var lines = 0
+        var workSeconds = 0.0
+        var workMax = 0.0
+        var pictures = 0
+        var pictureSeconds = 0.0
+        var pictureMax = 0.0
+        var ageSeconds = 0.0
+        var ages = 0
+        var longestWait = 0.0
+        var swiftUIFrames = 0
+    }
+
+    private let lock = NSLock()
+    private var current = Window()
+    private var started = Date()
+    private var summary = "Timing: measuring…"
+    private var lastAppend: Date?
+
+    public init() {}
+
+    /// One capture block through the listening work: whether blocks were
+    /// skipped just before it, how long the channel, demodulator and zoom
+    /// took, and how many zoom lines it gave.
+    public func block(dropped: Bool, work: Double, lines: Int) {
+        lock.withLock {
+            current.blocks += 1
+            if dropped { current.droppedBlocks += 1 }
+            current.lines += lines
+            current.workSeconds += work
+            current.workMax = max(current.workMax, work)
+            if lines > 0 { lastAppend = Date() }
+        }
+    }
+
+    /// A new picture went to the screen, made in `seconds`.
+    public func picture(seconds: Double) {
+        lock.withLock {
+            current.pictures += 1
+            current.pictureSeconds += seconds
+            current.pictureMax = max(current.pictureMax, seconds)
+            if let lastAppend {
+                current.ageSeconds += Date().timeIntervalSince(lastAppend)
+                current.ages += 1
+            }
+        }
+    }
+
+    /// Time between two ticks of the zoom layer's main-thread timer (1/60 s
+    /// when the main thread is free).
+    public func mainThreadTick(gap: Double) {
+        lock.withLock { current.longestWait = max(current.longestWait, gap) }
+    }
+
+    public func swiftUIFrame() {
+        lock.withLock { current.swiftUIFrames += 1 }
+    }
+
+    /// The readout for the last whole second.
+    public func text(now: Date = Date()) -> String {
+        lock.withLock {
+            let elapsed = now.timeIntervalSince(started)
+            if elapsed >= 1 {
+                let w = current
+                func ms(_ seconds: Double) -> String { String(format: "%.1f", seconds * 1_000) }
+                let perSecond = { (count: Int) in Int((Double(count) / elapsed).rounded()) }
+                summary = "Timing: engine \(perSecond(w.lines)) lines/s, \(w.droppedBlocks) blocks skipped, "
+                    + "work \(ms(w.blocks > 0 ? w.workSeconds / Double(w.blocks) : 0)) ms/block (max \(ms(w.workMax))) · "
+                    + "screen \(perSecond(w.pictures)) pictures/s, \(ms(w.pictures > 0 ? w.pictureSeconds / Double(w.pictures) : 0)) ms "
+                    + "(max \(ms(w.pictureMax))), shown \(ms(w.ages > 0 ? w.ageSeconds / Double(w.ages) : 0)) ms after made, "
+                    + "longest main-thread wait \(ms(w.longestWait)) ms · SwiftUI \(perSecond(w.swiftUIFrames)) frames/s"
+                current = Window()
+                started = now
+            }
+            return summary
+        }
+    }
+}
+
 /// The listening zoom's settings: where it is shown and what it spans.
 @MainActor
 @Observable
 public final class ListenZoomState {
     @ObservationIgnored public let feed = VFOZoomFeed()
+    /// Counters for the timing readout on the zoom.
+    @ObservationIgnored public let timing = ZoomTiming()
+    /// Shows the timing readout on the zoom: an aid for finding where a lag
+    /// comes from, off in normal builds (the counters keep running, cheaply).
+    public static let showsTiming = false
     @ObservationIgnored private let defaults: UserDefaults
 
     /// The span picked by the user, nil for Auto.
@@ -117,8 +208,7 @@ public final class ListenZoomState {
         didSet { defaults.set(folded, forKey: Keys.folded) }
     }
     /// Plain clicks on a display put the VFO on the nearest strong signal
-    /// within a few points (AM, CW, NFM and WFM; SSB carriers are suppressed,
-    /// so SSB clicks land where they fall).
+    /// within a few points, placed for the mode (see `snapShape(for:bandwidth:)`).
     public var snapClicks: Bool {
         didSet { defaults.set(snapClicks, forKey: Keys.snap) }
     }
@@ -223,44 +313,77 @@ extension StationController {
         }
     }
 
-    /// A plain click on a display: moves the VFO there, or onto the nearest
-    /// strong signal within `tolerance` Hz when snapping is on. `spectrum`
-    /// and `span` are what the click was aimed at (the main spectrum or the
-    /// zoom's line).
+    /// A plain click on a display: moves the VFO there, or, when snapping
+    /// is on, onto the signal the click was aimed at, placed the way the
+    /// mode needs (`snapShape`): AM and CW on the carrier, NFM and WFM in
+    /// the middle of the signal, USB and LSB at the suppressed carrier just
+    /// outside the voice. Lands where clicked when nothing there looks like
+    /// such a signal. `spectrum` and `span` are what the click was aimed at
+    /// (the main spectrum or the zoom's line).
     public func clickVFO(at frequency: Double, tolerance: Double, spectrum: [Float]? = nil, span: ClosedRange<Double>? = nil) {
         guard audio.enabled else { return }
-        let shown = finestSpectrum(covering: (frequency - tolerance) ... (frequency + tolerance))
-        if listenZoom.snapClicks, Self.snaps(audio.demod.mode),
-           let snapped = PeakSnap.nearest(in: spectrum ?? shown.levels, span: span ?? shown.span,
-                                          near: frequency, tolerance: tolerance) {
+        let shown = snapSpectrum(near: frequency, reach: tolerance)
+        if listenZoom.snapClicks,
+           let snapped = SignalSnap.find(snapShape, in: spectrum ?? shown.levels, span: span ?? shown.span,
+                                         near: frequency, tolerance: tolerance) {
             setVFOInsideCapture(snapped)
         } else {
             setVFOInsideCapture(frequency)
         }
     }
 
-    /// Puts the VFO on the strongest signal within one filter width, from
-    /// the zoom's latest line if there is one, else the main spectrum.
+    /// To peak: puts the VFO on the signal in or beside the passband, placed
+    /// by the mode's shape, from the zoom's latest line if there is one,
+    /// else the main spectrum. Leaves the VFO alone when nothing fits.
     public func snapVFOToSignal() {
         guard audio.enabled else { return }
-        let vfo = audio.demod.vfoFrequency
-        let reach = max(audio.demod.bandwidth, 500)
-        if let row = listenZoom.feed.snapshot().rows.last {
+        let demod = audio.demod
+        let band = demod.mode.passband(bandwidth: demod.bandwidth)
+        // Look around the passband's middle: for SSB that is the voice,
+        // not the suppressed carrier at the VFO.
+        let middle = demod.vfoFrequency + (band.low + band.high) / 2
+        let reach = max(demod.bandwidth, 500)
+        if let row = listenZoom.feed.latest {
             let span = (row.centerFrequency - row.span / 2) ... (row.centerFrequency + row.span / 2)
-            if let snapped = PeakSnap.nearest(in: row.powerDB, span: span, near: vfo, tolerance: reach) {
+            if let snapped = SignalSnap.find(snapShape, in: row.powerDB, span: span, near: middle, tolerance: reach) {
                 setVFOInsideCapture(snapped)
                 return
             }
         }
-        let shown = finestSpectrum(covering: (vfo - reach) ... (vfo + reach))
-        if let snapped = PeakSnap.nearest(in: shown.levels, span: shown.span, near: vfo, tolerance: reach) {
+        let shown = snapSpectrum(near: middle, reach: reach)
+        if let snapped = SignalSnap.find(snapShape, in: shown.levels, span: shown.span, near: middle, tolerance: reach) {
             setVFOInsideCapture(snapped)
         }
     }
 
-    /// SSB's carrier is suppressed: the strongest point is speech, not where
-    /// the VFO belongs.
-    static func snaps(_ mode: DemodMode) -> Bool { mode != .usb && mode != .lsb }
+    /// The main display's spectrum to look for a signal in: the finer zoomed
+    /// part when it reaches a filter and a half past where the signal may
+    /// be, so a wide signal is seen whole with the noise beside it, else the
+    /// whole capture.
+    private func snapSpectrum(near frequency: Double, reach: Double) -> (levels: [Float], span: ClosedRange<Double>) {
+        let room = reach + 1.5 * audio.demod.bandwidth
+        return finestSpectrum(covering: (frequency - room) ... (frequency + room))
+    }
+
+    /// The listening mode's signal shape, for snapping.
+    var snapShape: SignalShape { Self.snapShape(for: audio.demod.mode, bandwidth: audio.demod.bandwidth) }
+
+    /// AM: the carrier. CW: a narrow tone (300 Hz at 10 dB down). NFM and
+    /// WFM: the middle of a signal at least a fifth of the filter wide. USB
+    /// and LSB: 300 Hz outside the voice's edge, where a transmitter's
+    /// audio usually starts above its suppressed carrier.
+    static func snapShape(for mode: DemodMode, bandwidth: Double) -> SignalShape {
+        switch mode {
+        case .am: return .carrier(maximumWidth: nil)
+        case .cw: return .carrier(maximumWidth: 300)
+        case .nfm, .wfm: return .centered(minimumWidth: 0.2 * bandwidth)
+        case .usb: return .upperSideband(carrierOffset: ssbVoiceOffset)
+        case .lsb: return .lowerSideband(carrierOffset: ssbVoiceOffset)
+        }
+    }
+
+    /// Hz between a suppressed carrier and the lowest voice it carries.
+    static let ssbVoiceOffset = 300.0
 
     /// Zooms the main display in around the VFO so the filter is easy to
     /// see and grab; pressed again (still zoomed there), zooms back out.

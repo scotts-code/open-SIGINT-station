@@ -150,11 +150,11 @@ final class SourceEngineTests: XCTestCase {
             XCTAssertEqual(a?.centerFrequency, b?.centerFrequency)
             XCTAssertEqual(a?.retuned, b?.retuned)
             XCTAssertEqual(a?.missingSamples, b?.missingSamples)
-            // Same int16 values; the two scale back by 1/32767 in a
-            // different order, so allow one rounding step.
+            // The ring scales by 32768 (as the drivers do), the old buffer
+            // by 32767: allow one int16 step.
             let x = a?.samples ?? [], y = b?.samples ?? []
             XCTAssertEqual(x.count, y.count)
-            XCTAssertLessThan(zip(x, y).map { abs($0 - $1) }.max() ?? 0, 1e-6)
+            XCTAssertLessThan(zip(x, y).map { abs($0 - $1) }.max() ?? 0, 1.5 / 32767)
         }
     }
 
@@ -199,6 +199,132 @@ final class SourceEngineTests: XCTestCase {
         XCTAssertEqual(engine.status().recorderProblem, "Recording stopped: the sample rate changed.")
     }
 
+    /// The recording's start time comes from the stream's time anchor
+    /// (sample 9,999 at t = 2,000 s), counted back to the first sample
+    /// written, not from the clock.
+    func testRecordingFromTheBufferTakesItsTimeFromTheStream() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        for i in 0 ..< 10 {
+            var block = Self.block(i * 1_000)
+            if i == 9 {
+                block.tags = [StreamTag(sampleIndex: 9_999, .time(TimeAnchor(sampleIndex: 9_999, time: 2_000, sampleRate: 2e6,
+                                                                              uncertainty: 0.01, source: .hostClock)))]
+            }
+            engine.ingest(block)
+        }
+        try engine.startRecording(baseURL: directory.appendingPathComponent("timed"), context: context, channel: 0,
+                                  fromBufferSeconds: 0.001, now: Date(timeIntervalSince1970: 5_000))
+        try engine.stopRecording()
+        let meta = directory.appendingPathComponent("timed.sigmf-meta")
+        let recording = try SigMFRecording(url: meta)
+        let start = try XCTUnwrap(recording.metadata.startDate).timeIntervalSince1970
+        // First sample written is 8,000: 1,999 samples before the anchor.
+        XCTAssertEqual(start, 2_000 - 1_999 / 2e6, accuracy: 1e-3)
+    }
+
+    /// Stopping while a long buffer is still being written ends the
+    /// recording: it never goes live afterwards.
+    func testStoppingWhileTheBufferIsWrittenEndsTheRecording() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        for i in 0 ..< 400 { engine.ingest(Self.block(i * 1_000)) }
+        let started = expectation(description: "start returned")
+        DispatchQueue.global().async { [context, directory] in
+            try? engine.startRecording(baseURL: directory!.appendingPathComponent("long"), context: context, channel: 0,
+                                       fromBufferSeconds: 1)
+            started.fulfill()
+        }
+        // Keep the stream flowing meanwhile, and stop once the recording
+        // exists (so the stop comes after the start, while or after the
+        // buffer is written).
+        let file = directory.appendingPathComponent("long.sigmf-data").path
+        var i = 400
+        while !FileManager.default.fileExists(atPath: file) {
+            engine.ingest(Self.block(i * 1_000))
+            i += 1
+        }
+        try engine.stopRecording()
+        for _ in 0 ..< 5 {
+            engine.ingest(Self.block(i * 1_000))
+            i += 1
+        }
+        wait(for: [started], timeout: 10)
+        let before = try XCTUnwrap(FileManager.default.attributesOfItem(
+            atPath: directory.appendingPathComponent("long.sigmf-data").path)[.size] as? Int)
+        for j in i ..< i + 10 { engine.ingest(Self.block(j * 1_000)) }
+        let after = try XCTUnwrap(FileManager.default.attributesOfItem(
+            atPath: directory.appendingPathComponent("long.sigmf-data").path)[.size] as? Int)
+        XCTAssertEqual(before, after)
+        XCTAssertEqual(engine.status().recordedSeconds, 0)
+        XCTAssertNil(engine.status().recorderProblem)
+    }
+
+    /// A new buffer length while slices are read on other threads: every
+    /// slice still shows the right samples.
+    func testResizingWhileReading() {
+        let engine = SourceEngine(rollingSeconds: 0.05)
+        for i in 0 ..< 100 { engine.ingest(Self.block(i * 1_000)) }
+        let stop = ManagedAtomicFlag()
+        let readers = DispatchGroup()
+        for _ in 0 ..< 3 {
+            DispatchQueue.global().async(group: readers) {
+                while !stop.isSet {
+                    guard let range = engine.sampleRange(channel: 0), range.count > 1_000,
+                          let slice = engine.slice(channel: 0, range: (range.upperBound - 1_000) ..< range.upperBound) else { continue }
+                    for n in stride(from: 0, to: slice.count, by: 97) {
+                        let expected = Float((slice.startIndex + n) % 1_000) / 1_000
+                        if abs(slice.samples[2 * n] - expected) > 1e-3 { XCTFail("sample \(slice.startIndex + n)"); return }
+                    }
+                }
+            }
+        }
+        var index = 100_000
+        for step in 0 ..< 40 {
+            engine.setRollingDuration(step % 2 == 0 ? 0.02 : 0.08)
+            for _ in 0 ..< 5 {
+                engine.ingest(Self.block(index))
+                index += 1_000
+            }
+        }
+        stop.set()
+        readers.wait()
+        XCTAssertEqual(engine.sampleRange(channel: 0)?.upperBound, index)
+    }
+
+    /// A slice that ends inside a gap still counts the dropped samples it
+    /// covers (the gap's tag sits after the slice's end).
+    func testSliceEndingInAGapCountsItsMissingSamples() {
+        let engine = SourceEngine(rollingSeconds: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_500))
+        XCTAssertEqual(engine.slice(channel: 0, range: 0 ..< 1_200)?.missingSamples, 200)
+        XCTAssertEqual(engine.slice(channel: 0, range: 1_100 ..< 2_000)?.missingSamples, 400)
+    }
+
+    func testMemoryLimitFollowsTheMac() {
+        let gb: UInt64 = 1 << 30
+        XCTAssertEqual(SourceEngine.memoryLimitPerTuner(physicalMemory: 48 * gb), SourceEngine.maximumBufferBytes)
+        XCTAssertEqual(SourceEngine.memoryLimitPerTuner(physicalMemory: 8 * gb), Int(Double(8 * gb) * 0.175))
+        XCTAssertEqual(SourceEngine.memoryLimitPerTuner(physicalMemory: 16 * gb), Int(Double(16 * gb) * 0.175))
+    }
+
+    /// A new source format starts the rings again in that format, and the
+    /// memory limit then holds twice the samples for 8-bit storage.
+    func testStorageChangeStartsAgainInTheNewFormat() {
+        let engine = SourceEngine(rollingSeconds: 1, storage: .int16, maximumBytesPerTuner: 4_000_000)
+        engine.ingest(Self.block(0))
+        XCTAssertEqual(engine.ring(channel: 0)?.storage, .int16)
+        XCTAssertEqual(engine.capacity(sampleRate: 2e6), 1_000_000)
+        engine.setStorage(.int8)
+        XCTAssertEqual(engine.capacity(sampleRate: 2e6), 2_000_000)
+        engine.ingest(Self.block(1_000))
+        XCTAssertEqual(engine.ring(channel: 0)?.storage, .int8)
+        XCTAssertEqual(engine.sampleRange(channel: 0), 1_000 ..< 2_000)
+        XCTAssertEqual(SampleStorage.fitting(datatype: SigMFDatatype("ci8")!), .int8)
+        XCTAssertEqual(SampleStorage.fitting(datatype: SigMFDatatype("ci16_le")!), .int16)
+        XCTAssertEqual(SampleStorage.fitting(datatype: SigMFDatatype("cf32_le")!), .float32)
+        XCTAssertEqual(SampleStorage.fitting(adcBits: 0), .float32)
+    }
+
     // MARK: Spectrum lines
 
     private static func tone(_ start: Int, count: Int, rate: Double, offset: Double) -> IQBlock {
@@ -240,11 +366,32 @@ final class SourceEngineTests: XCTestCase {
 
     func testFastPlaybackDoesNotMakeLinesFaster() {
         let rate = 1.024e6
-        let lines = SpectrumLineMaker(config: .init(fftSize: 1_024, window: .blackmanHarris, averaging: 1, rowsPerSecond: 32))
+        let lines = SpectrumLineMaker(config: .init(fftSize: 1_024, window: .blackmanHarris, averaging: 1, rowsPerSecond: 32,
+                                                    paceToClock: true))
         let now = ContinuousClock.now
         var rows = 0
         // Ten seconds of signal all at once: one line, the rest wait.
         for b in 0 ..< 640 { rows += lines.process(Self.tone(b * 16_384, count: 16_384, rate: rate, offset: 0), now: now).count }
         XCTAssertEqual(rows, 1)
     }
+
+    /// Live, a burst of blocks (after a hiccup) still makes one line per
+    /// stretch of samples.
+    func testLiveBurstKeepsOneLinePerStretch() {
+        let rate = 1.024e6
+        let lines = SpectrumLineMaker(config: .init(fftSize: 1_024, window: .blackmanHarris, averaging: 1, rowsPerSecond: 32))
+        let now = ContinuousClock.now
+        var rows = 0
+        // One second all at once: 32 lines.
+        for b in 0 ..< 64 { rows += lines.process(Self.tone(b * 16_384, count: 16_384, rate: rate, offset: 0), now: now).count }
+        XCTAssertEqual(rows, 32, accuracy: 1)
+    }
+}
+
+/// A flag set once from one thread and read from others.
+private final class ManagedAtomicFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
 }

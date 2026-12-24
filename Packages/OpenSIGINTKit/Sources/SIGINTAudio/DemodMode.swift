@@ -21,6 +21,17 @@ public enum DemodMode: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 
     /// The filter width a mode starts with, Hz.
+    /// The rate the demodulator works at for this mode (as `dsp_demod`):
+    /// a channel fed to it needs at least this rate.
+    public var ifRate: Double {
+        switch self {
+        case .usb, .lsb, .cw: return 12_000
+        case .am: return 24_000
+        case .nfm: return 48_000
+        case .wfm: return 240_000
+        }
+    }
+
     public var defaultBandwidth: Double {
         switch self {
         case .am: return 8_000

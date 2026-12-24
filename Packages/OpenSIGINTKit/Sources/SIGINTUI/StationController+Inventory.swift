@@ -9,6 +9,7 @@ import SIGINTDetect
 import SIGINTDisplay
 import SIGINTMeasure
 import SIGINTSources
+import SIGINTStation
 
 /// What the Events list shows.
 public enum EventListMode: String, CaseIterable, Identifiable, Sendable, Codable {
@@ -92,29 +93,33 @@ extension StationController {
 
     // MARK: Lines in
 
+    // Lines go to the tracker through `lineAnalysis` (see
+    // StationController+History); `takeAnalysisResults` applies its changes.
+
+    /// Gives the tracker one line outside the display history and applies
+    /// what it found before returning (tests feed lines this way).
     func updateCarriers(_ powerDB: [Float], time: Double, centerFrequency: Double?, sampleRate: Double) {
         guard historySettings.inventoryEnabled else { return }
+        var usable: Double?
         if let profile = receiver?.profile, sampleRate > 0 {
-            carrierTracker.usableFraction = min(profile.usableBandwidth(sampleRate: sampleRate) / sampleRate, 0.98)
+            usable = min(profile.usableBandwidth(sampleRate: sampleRate) / sampleRate, 0.98)
         }
-        let changes = carrierTracker.process(powerDB, time: time, centerFrequency: centerFrequency, sampleRate: sampleRate)
-        apply(changes, time: time)
-        carrierRefreshTick += 1
-        // Levels and ends move every line; the list needs only a few updates a second.
-        if !changes.isEmpty || carrierRefreshTick % 6 == 0 {
-            let now = carrierTracker.current
-            if now != carriers { carriers = now }
-        }
+        let line = LineAnalysis.Line(powerDB: powerDB, number: 0, time: time, sampleIndex: 0, channel: displayedChannel,
+                                     centerFrequency: centerFrequency, sampleRate: sampleRate, linesPerSecond: 0,
+                                     usableFraction: usable, detect: false, inventory: true)
+        lineAnalysis.submit(line) {}
+        settleLineAnalysis()
     }
 
     /// Ends every carrier (stream stopped or restarted, inventory off).
     func endCarriers() {
         let time = displayHistory.newest?.time ?? Date().timeIntervalSinceReferenceDate
-        apply(carrierTracker.endAll(time: time), time: time)
+        let ended = analysisState { _, tracker in tracker.endAll(time: time) }
+        apply(ended, time: time)
         carriers = []
     }
 
-    private func apply(_ changes: [CarrierChange], time: Double) {
+    func apply(_ changes: [CarrierChange], time: Double) {
         guard !changes.isEmpty else { return }
         var records: [CarrierRecord] = []
         for change in changes {
@@ -137,7 +142,7 @@ extension StationController {
         }
         // Keep the info of carriers no longer on for a while (for the log
         // and saving), but not forever.
-        let onIDs = Set(carrierTracker.current.map(\.id))
+        let onIDs = Set(carriers.map(\.id))
         if carrierInfo.count > 500 {
             for id in carrierInfo.keys.sorted().prefix(carrierInfo.count - 400) where !onIDs.contains(id) { carrierInfo[id] = nil }
         }
@@ -150,7 +155,7 @@ extension StationController {
                       frequency: carrier.centerFrequency, bandwidth: carrier.bandwidth, snrDB: Double(carrier.snrDB),
                       status: carrier.status, modulation: info.estimate?.modulation ?? .unknown, order: info.estimate?.order ?? 0,
                       symbolRate: info.estimate?.symbolRate?.value, duration: kind == .off ? carrier.duration : nil,
-                      period: carrierTracker.slots[carrier.slotID]?.period, scan: scanRecordTag)
+                      period: carrierSlots[carrier.slotID]?.period, scan: scanRecordTag)
     }
 
     func addRecords(_ records: [CarrierRecord]) {
@@ -181,7 +186,7 @@ extension StationController {
         let count = Int(min(max(carrier.duration, 0.3), Self.measureSeconds) * rate)
         let wanted = max(range.lowerBound, range.upperBound - count) ..< range.upperBound
         let capture = capture
-        let columnWidth = rate / Double(carrierTracker.columns)
+        let columnWidth = rate / Double(analysisState { _, tracker in tracker.columns })
         Task.detached(priority: .utility) {
             guard let slice = capture.slice(channel: channel, range: wanted), slice.count > 0 else { return }
             let center = slice.centerFrequency ?? 0
@@ -256,14 +261,20 @@ extension StationController {
         saveCarrierMemory()
         carrierMemoryKey = key
         slotUsers = [:]
-        carrierTracker.settings = historySettings.carrierSettings
+        let settings = historySettings.carrierSettings
         let now = Date().timeIntervalSinceReferenceDate
-        guard let key, let memory = carrierMemory.load(key: key) else {
-            carrierTracker.restore(slots: [])
-            return
+        let memory = key.flatMap { carrierMemory.load(key: $0) }
+        carrierSlots = analysisState { _, tracker in
+            tracker.settings = settings
+            if let memory {
+                tracker.restore(slots: memory.slots, nextSlotID: memory.nextSlotID, time: now)
+            } else {
+                tracker.restore(slots: [])
+            }
+            return tracker.slots
         }
-        carrierTracker.restore(slots: memory.slots, nextSlotID: memory.nextSlotID, time: now)
-        slotUsers = memory.usersBySlot(keeping: Set(carrierTracker.slots.keys))
+        guard let memory else { return }
+        slotUsers = memory.usersBySlot(keeping: Set(carrierSlots.keys))
     }
 
     /// Marks the memory as changed and saves it a little later.
@@ -283,19 +294,22 @@ extension StationController {
     func saveCarrierMemory() {
         guard carrierMemoryDirty, let key = carrierMemoryKey else { return }
         carrierMemoryDirty = false
-        let memory = CarrierMemory(savedAt: Date().timeIntervalSinceReferenceDate, nextSlotID: carrierTracker.nextSlotID,
-                                   slots: carrierTracker.slotsForSaving(), users: slotUsers)
+        let (next, slots) = analysisState { _, tracker in (tracker.nextSlotID, tracker.slotsForSaving()) }
+        let memory = CarrierMemory(savedAt: Date().timeIntervalSinceReferenceDate, nextSlotID: next, slots: slots, users: slotUsers)
         try? carrierMemory.save(memory, key: key)
     }
 
     /// Slots remembered for the receiver in use.
-    public var rememberedSlotCount: Int { carrierTracker.slots.count }
+    public var rememberedSlotCount: Int { carrierSlots.count }
 
     /// Forgets every remembered slot and user of the receiver in use (the
     /// carriers on now keep theirs). The carrier log is kept.
     public func forgetCarrierMemory() {
-        carrierTracker.forgetSlots()
-        let kept = Set(carrierTracker.slots.keys)
+        carrierSlots = analysisState { _, tracker in
+            tracker.forgetSlots()
+            return tracker.slots
+        }
+        let kept = Set(carrierSlots.keys)
         slotUsers = slotUsers.filter { kept.contains($0.key) }
         carrierMemoryChanged()
         saveCarrierMemory()
@@ -369,17 +383,16 @@ extension StationController {
             }
             guard carrierSaveTimes.count < HistorySettings.maximumAutoSavesPerHour else { continue }
             carrierSaveTimes.append(now)
-            if let url = writeCarrierData(pending) {
-                carrierInfo[pending.carrierID]?.saved = url
-                carrierSaveCount += 1
-            }
+            writeCarrierData(pending)
         }
         pendingCarrierSaves = waiting
         enforceCarrierStorageLimit()
     }
 
-    /// Writes the files; returns the base URL.
-    func writeCarrierData(_ pending: PendingCarrierSave) -> URL? {
+    /// Writes the files, then notes them on the carrier. The waterfall
+    /// picture comes from the display history here; the raw signal is cut
+    /// out of the buffer, filtered and written off the main thread.
+    func writeCarrierData(_ pending: PendingCarrierSave) {
         let center = (pending.frequency.lowerBound + pending.frequency.upperBound) / 2
         let width = pending.frequency.upperBound - pending.frequency.lowerBound
         let formatter = DateFormatter()
@@ -388,21 +401,17 @@ extension StationController {
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         let stamp = formatter.string(from: Date(timeIntervalSinceReferenceDate: pending.time.lowerBound + 1))
         let base = carrierDataDirectory.appendingPathComponent(String(format: "carrier_%@_%.3fkHz", stamp, center / 1e3))
+        let finished: @MainActor (Error?) -> Void = { [weak self] error in
+            guard let self else { return }
+            if let error {
+                self.errorMessage = "Could not save carrier data: \(error.localizedDescription)"
+                return
+            }
+            self.carrierInfo[pending.carrierID]?.saved = base
+            self.carrierSaveCount += 1
+        }
         do {
             try FileManager.default.createDirectory(at: carrierDataDirectory, withIntermediateDirectories: true)
-            if pending.iq, let slice = capture.slice(channel: pending.channel, range: pending.samples), let sliceCenter = slice.centerFrequency,
-               let narrow = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: center - sliceCenter,
-                                    bandwidth: max(width * 2, 2_000)) {
-                var context = regionContext(sampleRate: narrow.sampleRate)
-                context.settings.sampleRate = narrow.sampleRate
-                context.settings.centerFrequencyHz = center
-                let recorder = try IQRecorder(baseURL: base, context: context, channel: pending.channel,
-                                              startDate: Date(timeIntervalSinceReferenceDate: timeOfSample(slice.startIndex)),
-                                              description: "Carrier at \(FrequencyFormatting.string(hertz: center)) (\(pending.label))")
-                try recorder.append(IQBlock(samples: narrow.samples, sampleRate: narrow.sampleRate, centerFrequency: center,
-                                            startIndex: 0, channel: pending.channel))
-                try recorder.finish()
-            }
             if pending.image {
                 let margin = max(3 * width, 5_000)
                 let lines = (displayHistory.oldestNumber.flatMap { oldest in
@@ -417,10 +426,48 @@ extension StationController {
                         .write(to: base.appendingPathExtension("png"))
                 }
             }
-            return base
         } catch {
-            errorMessage = "Could not save carrier data: \(error.localizedDescription)"
-            return nil
+            finished(error)
+            return
+        }
+        guard pending.iq else {
+            finished(nil)
+            return
+        }
+        let capture = self.capture
+        let context = regionContext(sampleRate: pending.sampleRate)
+        let reference = displayHistory.newest
+        let newestTime = reference?.time ?? Date().timeIntervalSinceReferenceDate
+        let newestIndex = reference?.sampleIndex
+        Task {
+            let error = await Task.detached(priority: .utility) { () -> Error? in
+                // Cut with the station's channelizer (half-band stages, then
+                // one short filter): several times less work than the
+                // single long filter used before.
+                let tap = ChannelTap(tuner: pending.channel, centerFrequency: center, bandwidth: max(width * 2, 2_000))
+                guard let slice = capture.slice(channel: pending.channel, range: pending.samples), let sliceCenter = slice.centerFrequency,
+                      let narrow = tap.process(IQBlock(samples: slice.samples, sampleRate: slice.sampleRate, centerFrequency: sliceCenter,
+                                                       startIndex: slice.startIndex, channel: pending.channel)),
+                      !narrow.samples.isEmpty else { return nil }
+                do {
+                    var context = context
+                    context.settings.sampleRate = narrow.sampleRate
+                    context.settings.centerFrequencyHz = center
+                    // The first narrow sample stands for this capture sample
+                    // (the filters' delay before it).
+                    let start = newestTime - Double((newestIndex ?? narrow.captureIndex) - narrow.captureIndex) / slice.sampleRate
+                    let recorder = try IQRecorder(baseURL: base, context: context, channel: pending.channel,
+                                                  startDate: Date(timeIntervalSinceReferenceDate: start),
+                                                  description: "Carrier at \(FrequencyFormatting.string(hertz: center)) (\(pending.label))")
+                    try recorder.append(IQBlock(samples: narrow.samples, sampleRate: narrow.sampleRate, centerFrequency: center,
+                                                startIndex: 0, channel: pending.channel))
+                    try recorder.finish()
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+            finished(error)
         }
     }
 
