@@ -314,7 +314,7 @@ public final class DecoderController {
             lastResult = "Draw a box on the waterfall first (⇧-drag over the signal)."
             return
         }
-        guard let slice = station.capture.slice(channel: region.channel, range: region.samples), let fc = slice.centerFrequency else {
+        guard let slice = await station.sliceOffMain(channel: region.channel, range: region.samples), let fc = slice.centerFrequency else {
             lastResult = "That part of the waterfall is no longer in the raw IQ buffer. Lengthen it in the Signal History section."
             return
         }

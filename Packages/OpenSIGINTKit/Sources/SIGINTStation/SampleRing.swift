@@ -7,9 +7,11 @@ import SIGINTCore
 /// How a sample ring holds samples. Each device is stored in its own
 /// format, so an 8-bit HackRF takes half the memory of 16-bit storage.
 public enum SampleStorage: String, Codable, Sendable, CaseIterable {
-    /// Signed 8-bit I and Q (HackRF, RTL-SDR). Full scale is 127.
+    /// Signed 8-bit I and Q (HackRF, RTL-SDR). Code 128 is magnitude 1, as
+    /// the drivers scale it, so their samples come back exactly.
     case int8
-    /// Signed 16-bit I and Q (RSPduo, most SDRs). Full scale is 32767.
+    /// Signed 16-bit I and Q (RSPduo, most SDRs). Code 32768 is magnitude
+    /// 1, as the drivers scale it, so their samples come back exactly.
     case int16
     /// 32-bit float I and Q (recordings, sources that deliver floats).
     case float32
@@ -26,10 +28,22 @@ public enum SampleStorage: String, Codable, Sendable, CaseIterable {
     /// The format that keeps a receiver's resolution: 8 bits or fewer fit
     /// in int8, up to 16 bits in int16, anything else in float.
     public static func fitting(adcBits: Int?) -> SampleStorage {
-        guard let bits = adcBits else { return .float32 }
+        guard let bits = adcBits, bits > 0 else { return .float32 }
         if bits <= 8 { return .int8 }
         if bits <= 16 { return .int16 }
         return .float32
+    }
+}
+
+extension SampleStorage {
+    /// The format that keeps a recording's samples as they are stored:
+    /// 8-bit files in int8, 16-bit in int16, anything else in float.
+    public static func fitting(datatype: SigMFDatatype) -> SampleStorage {
+        switch datatype.component {
+        case .i8, .u8: return .int8
+        case .i16, .u16: return .int16
+        case .f32, .f64, .i32, .u32: return .float32
+        }
     }
 }
 
@@ -204,11 +218,13 @@ public final class SampleRing: @unchecked Sendable {
                 droppedTotal += startIndex - end
                 tagList.append(StreamTag(sampleIndex: startIndex, .samplesDropped(startIndex - end)))
             }
+            // After a jump backwards every tag held belongs to the old
+            // stream, even those at indices the new one will reach.
+            let backwards = started && startIndex < end
             started = true
             start = startIndex
             end = startIndex
-            let kept = tagList.filter { $0.sampleIndex >= startIndex }
-            tagList = kept
+            tagList = backwards ? [] : tagList.filter { $0.sampleIndex >= startIndex }
             segmentList = []
         } else if startIndex > end {
             // A short gap: the lost samples read as zeros.
@@ -278,24 +294,32 @@ public final class SampleRing: @unchecked Sendable {
     /// conversion). The writer must not append while this runs.
     public func resized(capacity newCapacity: Int) -> SampleRing {
         let copy = SampleRing(storage: storage, capacity: newCapacity)
-        lock.withLock {
-            guard started else { return }
+        // Only the bookkeeping is read under the lock: the samples are
+        // copied outside it, so readers are not held up by a copy of up to
+        // gigabytes. That is safe because only the writer changes samples,
+        // and it is the one calling this.
+        let held = lock.withLock { () -> (start: Int, end: Int, dropped: Int, tags: [StreamTag], segments: [Segment])? in
+            guard started else { return nil }
             let lower = max(start, end - newCapacity)
-            let width = storage.bytesPerSample
-            var index = lower
-            while index < end {
-                let fromSlot = index % capacity
-                let toSlot = index % newCapacity
-                let run = min(end - index, capacity - fromSlot, newCapacity - toSlot)
-                (copy.buffer + toSlot * width).copyMemory(from: buffer + fromSlot * width, byteCount: run * width)
-                index += run
-            }
+            return (lower, end, droppedTotal, tagList.filter { $0.sampleIndex >= lower }, segmentList)
+        }
+        guard let held else { return copy }
+        let width = storage.bytesPerSample
+        var index = held.start
+        while index < held.end {
+            let fromSlot = index % capacity
+            let toSlot = index % newCapacity
+            let run = min(held.end - index, capacity - fromSlot, newCapacity - toSlot)
+            (copy.buffer + toSlot * width).copyMemory(from: buffer + fromSlot * width, byteCount: run * width)
+            index += run
+        }
+        copy.lock.withLock {
             copy.started = true
-            copy.start = lower
-            copy.end = end
-            copy.droppedTotal = droppedTotal
-            copy.tagList = tagList.filter { $0.sampleIndex >= lower }
-            copy.segmentList = segmentList
+            copy.start = held.start
+            copy.end = held.end
+            copy.droppedTotal = held.dropped
+            copy.tagList = held.tags
+            copy.segmentList = held.segments
             copy.prune()
         }
         return copy
@@ -482,14 +506,14 @@ public final class SampleRing: @unchecked Sendable {
         case .int16:
             let out = (buffer + slot * 4).assumingMemoryBound(to: Int16.self)
             for i in 0 ..< values {
-                let v = (source[i] * 32767).rounded()
-                out[i] = Int16(min(max(v, -32767), 32767))
+                let v = (source[i] * 32768).rounded()
+                out[i] = Int16(min(max(v, -32768), 32767))
             }
         case .int8:
             let out = (buffer + slot * 2).assumingMemoryBound(to: Int8.self)
             for i in 0 ..< values {
-                let v = (source[i] * 127).rounded()
-                out[i] = Int8(min(max(v, -127), 127))
+                let v = (source[i] * 128).rounded()
+                out[i] = Int8(min(max(v, -128), 127))
             }
         }
     }
@@ -502,11 +526,11 @@ public final class SampleRing: @unchecked Sendable {
             output.update(from: (buffer + slot * 8).assumingMemoryBound(to: Float.self), count: values)
         case .int16:
             let input = (buffer + slot * 4).assumingMemoryBound(to: Int16.self)
-            let scale: Float = 1 / 32767
+            let scale: Float = 1 / 32768
             for i in 0 ..< values { output[i] = Float(input[i]) * scale }
         case .int8:
             let input = (buffer + slot * 2).assumingMemoryBound(to: Int8.self)
-            let scale: Float = 1 / 127
+            let scale: Float = 1 / 128
             for i in 0 ..< values { output[i] = Float(input[i]) * scale }
         }
     }

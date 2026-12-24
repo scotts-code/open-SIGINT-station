@@ -3,6 +3,9 @@
 
 #if canImport(SwiftUI) && canImport(CoreGraphics)
 import CoreGraphics
+import Foundation
+import Observation
+import QuartzCore
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
@@ -267,6 +270,7 @@ private extension Label where Title == Text, Icon == Image {
 struct ListenZoomDisplay: View {
     @Bindable var controller: StationController
     @State private var cache = ZoomPicture()
+    @State private var redraw = ZoomRedraw()
     @State private var drag: DragKind?
     @State private var dragStartVFO: Double?
     @State private var dragStartAxis: (center: Double, span: Double)?
@@ -283,11 +287,42 @@ struct ListenZoomDisplay: View {
     private static let edgeReach: CGFloat = 8
 
     var body: some View {
+        // Redrawn when the waterfall layer shows a new line (and a few times
+        // a second regardless), not on SwiftUI's timeline: that only ran
+        // while something else redrew the window, such as moving the mouse.
+        let _ = redraw.count
         GeometryReader { geometry in
             let size = geometry.size
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                Canvas { context, canvasSize in
-                    draw(context, size: canvasSize)
+            let split = (size.height * Self.spectrumShare).rounded()
+            ZStack(alignment: .topLeading) {
+                // The waterfall is a layer that takes each new line itself,
+                // on a main-thread timer at the screen's rate (as the Metal
+                // main waterfall runs its own loop); drawn into the Canvas
+                // below on SwiftUI's timeline, it lagged on the Mac.
+                ZoomWaterfallLayer(timing: controller.listenZoom.timing, redraw: redraw) {
+                    waterfallPicture(size: size, split: split)
+                }
+                .frame(width: size.width, height: max(size.height - split, 0))
+                .offset(y: split)
+                .allowsHitTesting(false)
+                ZStack(alignment: .bottomLeading) {
+                    Canvas { context, canvasSize in
+                        // Read here, not only in the body: a Canvas redraws
+                        // when what its own drawing read changes (which is
+                        // why it followed the pointer, read for the
+                        // crosshair, and froze otherwise).
+                        let _ = redraw.count
+                        draw(context, size: canvasSize)
+                    }
+                    if ListenZoomState.showsTiming, controller.audio.enabled {
+                        Text(controller.listenZoom.timing.text())
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .background(Color.black.opacity(0.6))
+                            .padding(4)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             .contentShape(Rectangle())
@@ -432,26 +467,30 @@ struct ListenZoomDisplay: View {
 
     // MARK: Drawing
 
-    private func draw(_ context: GraphicsContext, size: CGSize) {
+    /// The waterfall picture for the zoom layer, and its height in points.
+    /// One line per screen pixel, newest at the top, from the first line on:
+    /// the waterfall scrolls at the same rate before and after it fills.
+    private func waterfallPicture(size: CGSize, split: CGFloat) -> (image: CGImage?, height: CGFloat) {
         let axis = currentAxis()
-        let split = (size.height * Self.spectrumShare).rounded()
         let snapshot = controller.listenZoom.feed.snapshot()
-        // One line per screen pixel, newest at the top, from the first line
-        // on: the waterfall scrolls at the same rate before and after it
-        // fills (it used to squeeze lines until the store was full).
         let pixelsPerPoint = max(displayScale, 1)
         let waterfallHeight = max(size.height - split, 0)
         let picture = cache.update(rows: snapshot.rows, generation: snapshot.generation,
                                    firstNumber: snapshot.firstNumber, center: axis.center, span: axis.span,
                                    maximumRows: Int(waterfallHeight * pixelsPerPoint),
                                    colorMap: controller.waterfall.colorMap)
+        return (picture.image, min(CGFloat(picture.rows) / pixelsPerPoint, waterfallHeight))
+    }
 
-        // Waterfall.
-        if let image = picture.image {
-            let height = min(CGFloat(picture.rows) / pixelsPerPoint, waterfallHeight)
-            let frame = CGRect(x: 0, y: split, width: size.width, height: height)
-            context.draw(Image(decorative: image, scale: 1).interpolation(.none), in: frame)
-        }
+    /// The spectrum, grid and marks over the waterfall layer.
+    private func draw(_ context: GraphicsContext, size: CGSize) {
+        controller.listenZoom.timing.swiftUIFrame()
+        let axis = currentAxis()
+        let split = (size.height * Self.spectrumShare).rounded()
+        let pixelsPerPoint = max(displayScale, 1)
+        // The picture the waterfall layer made last (its newest line is the
+        // spectrum).
+        let picture = cache.latest
 
         // Spectrum.
         drawGrid(context, size: size, split: split, axis: axis)
@@ -635,12 +674,22 @@ final class ZoomPicture {
     private var colorMap: ColorMap?
     private var table: [UInt8] = []
     private var result = Result(image: nil, rows: 0, columns: 0, spectrum: nil, scale: .default)
+    /// The last picture made.
+    var latest: Result { result }
     private var scale: DisplayScale?
     private var colouredScale: DisplayScale?
     /// Each line on the current axis, by line number.
     private var levels: [Int: [Float]] = [:]
-    /// Each line's pixels at `colouredScale`, by line number.
-    private var pixels: [Int: [UInt8]] = [:]
+    /// The picture's pixels, newest line on top, coloured at
+    /// `colouredScale`. Kept between lines: a new line moves the rest down
+    /// one row and colours only itself, so a line costs the same with a
+    /// full history as with an empty one.
+    private var image: [UInt8] = []
+    /// Lines in `image`, the number of its top line, and its width; no
+    /// lines when it must be coloured again from scratch.
+    private var imageRows = 0
+    private var imageTop = 0
+    private var imageColumns = 0
     /// Line numbers in the image, top (newest) first.
     private var shown: [Int] = []
     /// Lines below this number are no longer kept.
@@ -648,8 +697,11 @@ final class ZoomPicture {
 
     /// Widest image built, in columns.
     static let maximumColumns = 1_024
-    /// How far the level scale may drift before every line is recoloured, dB.
-    static let recolourStep: Float = 0.5
+    /// How far the level scale may drift before every line is recoloured,
+    /// dB; until then new lines are coloured at the same scale as the rest.
+    /// At 0.5 dB the whole picture was recoloured several times a second,
+    /// since the scale follows each line's peak.
+    static let recolourStep: Float = 3
 
     /// - Parameters:
     ///   - firstNumber: the line number of `rows[0]`.
@@ -660,12 +712,12 @@ final class ZoomPicture {
         if colorMap != self.colorMap {
             self.colorMap = colorMap
             table = colorMap.rgbaTable(size: 256)
-            pixels.removeAll()
+            imageRows = 0
             self.generation = -1
         }
         guard let latest = rows.last, latest.powerDB.count > 1, span > 0 else {
             levels.removeAll()
-            pixels.removeAll()
+            imageRows = 0
             shown = []
             self.generation = generation
             result = Result(image: nil, rows: 0, columns: 0, spectrum: nil, scale: scale ?? .default)
@@ -677,7 +729,7 @@ final class ZoomPicture {
         let newLine = generation != self.generation
         if axis != self.axis {
             levels.removeAll(keepingCapacity: true)
-            pixels.removeAll(keepingCapacity: true)
+            imageRows = 0
         }
         self.generation = generation
         self.axis = axis
@@ -687,7 +739,6 @@ final class ZoomPicture {
         if firstNumber > forgottenBelow {
             for number in max(forgottenBelow, firstNumber - 4 * VFOZoomFeed.depth) ..< firstNumber {
                 levels[number] = nil
-                pixels[number] = nil
             }
             forgottenBelow = firstNumber
         }
@@ -711,29 +762,41 @@ final class ZoomPicture {
             // Close enough: keep the coloured lines.
         } else {
             colouredScale = scale
-            pixels.removeAll(keepingCapacity: true)
+            imageRows = 0
         }
         let colours = colouredScale ?? scale
 
         let count = min(max(maximumRows, 1), rows.count)
         shown = Array((0 ..< count).map { newest - $0 })
         let rowBytes = 4 * columns
-        var image = [UInt8](repeating: 0, count: rowBytes * count)
-        for (y, number) in shown.enumerated() {
-            let line: [UInt8]
-            if let known = pixels[number] {
-                line = known
+        // Rows of the old picture that stay: they move down by the number of
+        // new lines. Everything else is coloured here.
+        let moved = newest - imageTop
+        let kept = imageColumns == columns && moved >= 0 ? max(min(imageRows, count - moved), 0) : 0
+        if image.count != rowBytes * count {
+            if image.count > rowBytes * count {
+                image.removeLast(image.count - rowBytes * count)
             } else {
-                line = colour(lineLevels(number), scale: colours)
-                pixels[number] = line
+                image.append(contentsOf: repeatElement(0, count: rowBytes * count - image.count))
             }
-            image.replaceSubrange(rowBytes * y ..< rowBytes * (y + 1), with: line)
         }
+        image.withUnsafeMutableBufferPointer { bytes in
+            guard let base = bytes.baseAddress else { return }
+            if kept > 0, moved > 0 {
+                memmove(base + moved * rowBytes, base, kept * rowBytes)
+            }
+            for y in 0 ..< count where y < moved || y >= moved + kept {
+                colour(lineLevels(newest - y), scale: colours, into: base + y * rowBytes)
+            }
+        }
+        imageRows = count
+        imageTop = newest
+        imageColumns = columns
         var cgImage: CGImage?
         if let provider = CGDataProvider(data: Data(image) as CFData) {
             cgImage = CGImage(width: columns, height: count, bitsPerComponent: 8, bitsPerPixel: 32,
                               bytesPerRow: rowBytes, space: CGColorSpaceCreateDeviceRGB(),
-                              bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                              bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         }
         result = Result(image: cgImage, rows: count, columns: columns, spectrum: spectrum, scale: scale)
@@ -748,19 +811,217 @@ final class ZoomPicture {
         return line[column]
     }
 
-    private func colour(_ values: [Float], scale: DisplayScale) -> [UInt8] {
-        var out = [UInt8](repeating: 0, count: 4 * values.count)
-        for (column, value) in values.enumerated() {
-            out[4 * column + 3] = 255
-            // No line here: black.
-            guard value > VFOZoomRow.noData + 1 else { continue }
-            let level = Int(scale.level(value) * 255)
-            let entry = 4 * min(max(level, 0), 255)
-            out[4 * column] = table[entry]
-            out[4 * column + 1] = table[entry + 1]
-            out[4 * column + 2] = table[entry + 2]
+    /// Colours one line into `out` (4 bytes a column).
+    private func colour(_ values: [Float], scale: DisplayScale, into out: UnsafeMutablePointer<UInt8>) {
+        table.withUnsafeBufferPointer { table in
+            values.withUnsafeBufferPointer { values in
+                for column in 0 ..< values.count {
+                    let value = values[column]
+                    let pixel = out + 4 * column
+                    pixel[3] = 255 // unused byte
+                    // No line here: black.
+                    guard value > VFOZoomRow.noData + 1 else {
+                        pixel[0] = 0; pixel[1] = 0; pixel[2] = 0
+                        continue
+                    }
+                    let level = Int(scale.level(value) * 255)
+                    let entry = 4 * min(max(level, 0), 255)
+                    // Blue, green, red, unused: the screen's own pixel order,
+                    // so drawing needs no conversion.
+                    pixel[0] = table[entry + 2]
+                    pixel[1] = table[entry + 1]
+                    pixel[2] = table[entry]
+                }
+            }
         }
-        return out
+    }
+}
+
+// MARK: Waterfall layer
+
+/// The zoom waterfall as a Core Animation layer that fetches its picture on
+/// its own main-thread timer (60 a second), outside SwiftUI's redraws, and
+/// reports the timing readout's screen side.
+#if os(macOS)
+private struct ZoomWaterfallLayer: NSViewRepresentable {
+    let timing: ZoomTiming
+    let redraw: ZoomRedraw
+    let picture: @MainActor () -> (image: CGImage?, height: CGFloat)
+
+    init(timing: ZoomTiming, redraw: ZoomRedraw, picture: @escaping @MainActor () -> (image: CGImage?, height: CGFloat)) {
+        self.timing = timing
+        self.redraw = redraw
+        self.picture = picture
+    }
+
+    func makeNSView(context: Context) -> ZoomWaterfallNSView {
+        let view = ZoomWaterfallNSView()
+        view.content.timing = timing
+        view.content.redraw = redraw
+        view.content.picture = picture
+        return view
+    }
+
+    func updateNSView(_ view: ZoomWaterfallNSView, context: Context) {
+        view.content.timing = timing
+        view.content.redraw = redraw
+        view.content.picture = picture
+        view.content.refresh(width: view.bounds.width)
+    }
+}
+
+final class ZoomWaterfallNSView: NSView {
+    let content = ZoomLayerContent()
+    private var timer: Timer?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        // Layer-hosting: the view's layer is ours, AppKit draws nothing in it.
+        layer = content.host
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        timer?.invalidate()
+        timer = nil
+        guard window != nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    @objc private func tick() {
+        content.tick(width: bounds.width)
+    }
+}
+#elseif canImport(UIKit)
+private struct ZoomWaterfallLayer: UIViewRepresentable {
+    let timing: ZoomTiming
+    let redraw: ZoomRedraw
+    let picture: @MainActor () -> (image: CGImage?, height: CGFloat)
+
+    init(timing: ZoomTiming, redraw: ZoomRedraw, picture: @escaping @MainActor () -> (image: CGImage?, height: CGFloat)) {
+        self.timing = timing
+        self.redraw = redraw
+        self.picture = picture
+    }
+
+    func makeUIView(context: Context) -> ZoomWaterfallUIView {
+        let view = ZoomWaterfallUIView()
+        view.content.timing = timing
+        view.content.redraw = redraw
+        view.content.picture = picture
+        return view
+    }
+
+    func updateUIView(_ view: ZoomWaterfallUIView, context: Context) {
+        view.content.timing = timing
+        view.content.redraw = redraw
+        view.content.picture = picture
+        view.content.refresh(width: view.bounds.width)
+    }
+}
+
+final class ZoomWaterfallUIView: UIView {
+    let content = ZoomLayerContent()
+    private var timer: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        layer.addSublayer(content.host)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        content.host.frame = bounds
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        timer?.invalidate()
+        timer = nil
+        guard window != nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    @objc private func tick() {
+        content.tick(width: bounds.width)
+    }
+}
+#endif
+
+/// Bumped to redraw the zoom's spectrum and marks: the waterfall layer's
+/// timer drives the whole display.
+@MainActor
+@Observable
+final class ZoomRedraw {
+    var count = 0
+}
+
+/// The layers and the work shared by the macOS and iOS waterfall views.
+@MainActor
+final class ZoomLayerContent {
+    let host = CALayer()
+    private let pictureLayer = CALayer()
+    var timing: ZoomTiming?
+    var picture: (@MainActor () -> (image: CGImage?, height: CGFloat))?
+    weak var redraw: ZoomRedraw?
+    private var lastTick: CFTimeInterval?
+    private var ticks = 0
+
+    init() {
+        #if os(macOS)
+        // Top-left origin, as in SwiftUI (iOS layers already have it).
+        host.isGeometryFlipped = true
+        #endif
+        host.masksToBounds = true
+        pictureLayer.magnificationFilter = .nearest
+        pictureLayer.contentsGravity = .resize
+        pictureLayer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        host.addSublayer(pictureLayer)
+    }
+
+    func tick(width: CGFloat) {
+        let now = CACurrentMediaTime()
+        if let lastTick { timing?.mainThreadTick(gap: now - lastTick) }
+        lastTick = now
+        ticks += 1
+        let changed = refresh(width: width)
+        // The spectrum follows each new line; the marks and the timing
+        // readout are redrawn four times a second even with no lines.
+        if changed || ticks % 15 == 0 { redraw?.count &+= 1 }
+    }
+
+    /// Fetches the picture; true when it changed.
+    @discardableResult
+    func refresh(width: CGFloat) -> Bool {
+        guard let picture else { return false }
+        let start = CACurrentMediaTime()
+        let made = picture()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let changed = (pictureLayer.contents as AnyObject?) !== (made.image as AnyObject?)
+        if changed {
+            pictureLayer.contents = made.image
+            timing?.picture(seconds: CACurrentMediaTime() - start)
+        }
+        // Newest line at the top whichever way AppKit set the layer's
+        // geometry (it can unflip a hosted layer: the picture then sat at
+        // the bottom until it filled the strip).
+        let top = host.contentsAreFlipped() ? 0 : host.bounds.height - made.height
+        pictureLayer.frame = CGRect(x: 0, y: top, width: width, height: made.height)
+        CATransaction.commit()
+        return changed
     }
 }
 

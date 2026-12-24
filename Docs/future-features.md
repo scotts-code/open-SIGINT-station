@@ -202,11 +202,12 @@ they are not listed here. The FLL band-edge variant was not needed.
 ## Satellites and Doppler
 
 From the [satellite Doppler review](satellite-doppler-assessment.md)
-(2026-12-21). Nothing is built yet; steps in build order.
+(2026-12-21). Step 1 is built: see [satellite orbits and Doppler](satellite-doppler.md).
+The other steps are planned, in build order.
 
 | Step | What it adds | Notes |
 |------|--------------|-------|
-| 1. Orbit core | New module `SIGINTOrbit`: OMM and TLE readers, SGP4/SDP4 checked against the Vallado verification set, station geometry, pass prediction, Doppler track; station location kept on the Mac only | Needs nothing else; can start now. OMM is the main format because new objects past catalog number 69999 have no TLEs. |
+| 1. Orbit core | **Built.** `SIGINTOrbit`: OMM and TLE readers, SGP4/SDP4 matching the full Vallado verification set, station geometry, pass prediction, Doppler track, station location kept on the Mac only, and `Tools/sigint-orbit` | OMM is the main format because new objects past catalog number 69999 have no TLEs. |
 | 2. Synthetic passes | Satellite pass emitter and a `sat-pass` preset with ground-truth Doppler | Scores the follower and the identifier. |
 | 3. Satellites window | Catalog (CelesTrak) and transmitter (SatNOGS DB) fetchers, pass list, sky plot, predicted-curve overlay on the waterfall | Same fetch privacy rules as propagation. Stop on any non-200 reply (CelesTrak policy). |
 | 4. Doppler-corrected channels | Track Pass; Listen and decoders follow; pass recordings with `oss:orbit`; pass sessions in Monitoring | Needs station engine step 4 (channels). |
