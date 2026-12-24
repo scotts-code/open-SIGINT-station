@@ -279,6 +279,11 @@ struct ListenZoomDisplay: View {
                 .allowsHitTesting(false)
                 ZStack(alignment: .bottomLeading) {
                     Canvas { context, canvasSize in
+                        // Read here, not only in the body: a Canvas redraws
+                        // when what its own drawing read changes (which is
+                        // why it followed the pointer, read for the
+                        // crosshair, and froze otherwise).
+                        let _ = redraw.count
                         draw(context, size: canvasSize)
                     }
                     if ListenZoomState.showsTiming, controller.audio.enabled {
@@ -982,7 +987,11 @@ final class ZoomLayerContent {
             pictureLayer.contents = made.image
             timing?.picture(seconds: CACurrentMediaTime() - start)
         }
-        pictureLayer.frame = CGRect(x: 0, y: 0, width: width, height: made.height)
+        // Newest line at the top whichever way AppKit set the layer's
+        // geometry (it can unflip a hosted layer: the picture then sat at
+        // the bottom until it filled the strip).
+        let top = host.contentsAreFlipped() ? 0 : host.bounds.height - made.height
+        pictureLayer.frame = CGRect(x: 0, y: top, width: width, height: made.height)
         CATransaction.commit()
         return changed
     }
