@@ -107,7 +107,7 @@ struct CarrierRow: View {
     private func detail(_ info: CarrierInfo?) -> String {
         var parts = [FrequencyFormatting.string(hertz: carrier.bandwidth), String(format: "%+.0f dB", carrier.snrDB),
                      "on " + HistoryFormat.seconds(carrier.duration),
-                     CarrierFormat.status(carrier, slot: controller.carrierTracker.slots[carrier.slotID])]
+                     CarrierFormat.status(carrier, slot: controller.carrierSlots[carrier.slotID])]
         let rate = CarrierFormat.symbolRate(info)
         if !rate.isEmpty { parts.insert(rate, at: 1) }
         if info?.saved != nil { parts.append("saved") }
@@ -251,7 +251,7 @@ struct CarrierTableRow: Identifiable {
     @MainActor
     init(_ carrier: TrackedCarrier, controller: StationController) {
         let info = controller.carrierInfo[carrier.id]
-        let slot = controller.carrierTracker.slots[carrier.slotID]
+        let slot = controller.carrierSlots[carrier.slotID]
         id = carrier.id
         self.carrier = carrier
         frequency = carrier.centerFrequency
