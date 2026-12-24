@@ -195,6 +195,8 @@ With the `oth` recording playing:
 - [ ] Move the **Sensitivity** slider to the left. After a moment the list
   should update, with fewer or the same number of pulsed signals. **Reset**
   should bring the first list back.
+- [ ] Leave an inspector open, quit the app and start it again. No empty
+  inspector window should open.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.
   Expect the percentile spectrum, occupancy, floor over time and the
   APD/CCDF plot.

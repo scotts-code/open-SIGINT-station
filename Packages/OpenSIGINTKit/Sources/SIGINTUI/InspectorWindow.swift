@@ -8,6 +8,9 @@ import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// The inspector windows: add this scene next to the main window group.
 /// Each window shows one `InspectorController`, by id.
@@ -27,6 +30,7 @@ public struct InspectorScene: Scene {
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 520)
+                .background(NotRestoredWindow())
                 #endif
         }
         #if os(macOS)
@@ -112,6 +116,7 @@ public struct InspectorScene: Scene {
 struct InspectorView: View {
     let station: StationController
     let id: Int
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         if let inspector = station.inspector(id: id) {
@@ -122,9 +127,28 @@ struct InspectorView: View {
             Text("This inspector is closed. Open a new one from a selection or the Signal History section.")
                 .foregroundStyle(.secondary)
                 .padding()
+                // macOS can bring back a window from the last run, whose
+                // inspector is gone: close it rather than show it empty.
+                .task { dismiss() }
         }
     }
 }
+
+#if os(macOS)
+/// Keeps macOS from reopening this window at the next launch: an inspector
+/// lives only as long as the app runs. A saved analysis reopens its own.
+private struct NotRestoredWindow: NSViewRepresentable {
+    final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.isRestorable = false
+        }
+    }
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) {}
+}
+#endif
 
 private struct InspectorContent: View {
     let station: StationController
