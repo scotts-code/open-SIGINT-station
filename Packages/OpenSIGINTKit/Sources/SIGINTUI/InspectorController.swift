@@ -9,6 +9,7 @@ import SIGINTDetect
 import SIGINTDecode
 import SIGINTDisplay
 import SIGINTFrames
+import SIGINTMeasure
 import SIGINTSources
 
 /// One inspector window: a zoomed look at a slice of the spectrum, either
@@ -44,6 +45,19 @@ public final class InspectorController: Identifiable {
     public private(set) var envelope: [Float] = []
     public private(set) var envelopeInterval: Double = 0
     public internal(set) var measurements: [MeasurementRow] = []
+    /// The measured signals, one line each, strongest first.
+    public internal(set) var signalList: [SignalListItem] = []
+    /// Lines of the list that are open.
+    public internal(set) var openItems: Set<String> = []
+    /// The region has been measured, whether or not anything was found.
+    public private(set) var hasMeasured = false
+    /// How far a pulse must rise above the noise to count, dB. Changing it
+    /// measures again.
+    public var pulseThresholdDB = PulseSensitivity.standardDB {
+        didSet { if pulseThresholdDB != oldValue, hasMeasured { measureAgainSoon() } }
+    }
+    @ObservationIgnored private(set) var remeasuring: Task<Void, Never>?
+    @ObservationIgnored private var measurementNumber = 0
     /// Where each measured signal sits, for marking it on the plots.
     public internal(set) var signals: [MeasuredSignal] = []
     /// Known signals each measured signal may be, by signal id.
@@ -53,8 +67,7 @@ public final class InspectorController: Identifiable {
     /// Decoders tried on the measured signals, and those running now.
     var trials: [TrialKey: SignalTrial] = [:]
     var tryingDecoders: Set<TrialKey> = []
-    /// The signal picked in the measurement table or on the plots: its rows
-    /// go to the top and the plots highlight it.
+    /// The signal picked in the list or on the plots, which highlight it.
     public var selectedSignalID: Int?
     /// The signal whose rows the pointer is over.
     public var hoveredSignalID: Int?
@@ -161,15 +174,59 @@ public final class InspectorController: Identifiable {
             return wa < wb
         }
         selectedSignalID = picked?.id
+        if let picked { openItems.insert(picked.label) }
         return picked?.id
     }
 
-    /// The measurement rows with the selected signal's first, then the
-    /// others by signal, then rows that belong to no signal.
-    public var orderedMeasurements: [MeasurementRow] {
-        guard let selected = selectedSignalID else { return measurements }
-        let first = measurements.filter { $0.signalID == selected }
-        return first + measurements.filter { $0.signalID != selected }
+    /// Opens a line of the list and picks its signal, or closes it.
+    public func toggle(_ item: SignalListItem) {
+        if openItems.remove(item.id) != nil {
+            if let id = item.signalID, id == selectedSignalID { selectedSignalID = nil }
+        } else {
+            openItems.insert(item.id)
+            if let id = item.signalID { selectedSignalID = id }
+        }
+    }
+
+    public func openAll() { openItems = Set(signalList.map(\.id)) }
+
+    public func closeAll() {
+        openItems = []
+        selectedSignalID = nil
+    }
+
+    /// Takes a new measurement. Signals are numbered anew each time, so
+    /// open lines and the pick follow the signal at the same place.
+    func show(rows: [MeasurementRow], signals new: [MeasuredSignal], reports: [SignalReport]) {
+        func successor(_ old: MeasuredSignal) -> MeasuredSignal? {
+            let center = (old.frequency.lowerBound + old.frequency.upperBound) / 2
+            func distance(_ s: MeasuredSignal) -> Double { abs((s.frequency.lowerBound + s.frequency.upperBound) / 2 - center) }
+            let slack = max(old.frequency.upperBound - old.frequency.lowerBound, 0.01 * bandwidth) / 2
+            guard let nearest = new.min(by: { distance($0) < distance($1) }), distance(nearest) <= slack else { return nil }
+            return nearest
+        }
+        var open: Set<String> = []
+        for old in signals where openItems.contains(old.label) {
+            if let next = successor(old) { open.insert(next.label) }
+        }
+        let picked = signals.first { $0.id == selectedSignalID }.flatMap(successor)
+        measurements = rows
+        signals = new
+        signalList = SignalListItem.items(reports: reports, rows: rows)
+        openItems = open
+        selectedSignalID = picked?.id
+        hoveredSignalID = nil
+        hasMeasured = true
+    }
+
+    /// Measures again once the slider has rested for a moment.
+    private func measureAgainSoon() {
+        remeasuring?.cancel()
+        remeasuring = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await self?.measure()
+        }
     }
 
     func setBand(_ newBand: ClosedRange<Double>) {
@@ -252,6 +309,11 @@ public final class InspectorController: Identifiable {
         cursors = nil
         notes = extracted.notes
         measurements = []
+        signalList = []
+        openItems = []
+        hasMeasured = false
+        remeasuring?.cancel()
+        measurementNumber += 1
         signals = []
         matches = [:]
         selectedSignalID = nil
@@ -309,18 +371,22 @@ public final class InspectorController: Identifiable {
         if source == .live { await snapshot() }
         guard let extracted = extract, let station else { return }
         isWorking = true
+        measurementNumber += 1
+        let number = measurementNumber
+        let threshold = pulseThresholdDB
         let receiver = station.receiver?.profile
         let settings = station.displayedSettings
         let antenna = station.activeAntenna
         let result = await Task.detached(priority: .userInitiated) {
             // Measure first; names are only compared with what was measured.
-            let measured = RegionMeasurement.measure(extracted, receiver: receiver, settings: settings, antenna: antenna)
+            let measured = RegionMeasurement.measure(extracted, receiver: receiver, settings: settings, antenna: antenna,
+                                                     pulseThresholdDB: threshold)
             let matched = Result { try SignalMatching.matches(for: measured.reports, centerKnown: extracted.centerKnown) }
-            return (rows: measured.rows, signals: measured.signals, notes: measured.notes, matched: matched)
+            return (rows: measured.rows, signals: measured.signals, notes: measured.notes, reports: measured.reports, matched: matched)
         }.value
-        measurements = result.rows
-        signals = result.signals
-        if let selected = selectedSignalID, !result.signals.contains(where: { $0.id == selected }) { selectedSignalID = nil }
+        // A later measurement (the slider moved on) replaces this one.
+        guard number == measurementNumber else { return }
+        show(rows: result.rows, signals: result.signals, reports: result.reports)
         notes = result.notes
         switch result.matched {
         case let .success(found): matches = found
@@ -336,8 +402,10 @@ public final class InspectorController: Identifiable {
             let track = await Task.detached(priority: .userInitiated) {
                 DisplaySweepTrack.rows(lines: lines, band: band, receiver: receiver, settings: settings, antenna: antenna)
             }.value
+            guard number == measurementNumber else { return }
             if track.rows.contains(where: { $0.name == "Sweep rate" && $0.value != "not measured" }) {
                 measurements += track.rows
+                signalList = SignalListItem.items(reports: result.reports, rows: measurements)
                 notes += track.notes
             }
         }

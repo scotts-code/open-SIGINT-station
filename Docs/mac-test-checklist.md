@@ -187,6 +187,14 @@ With the `oth` recording playing:
   don't.
 - [ ] Do the same around the 80 kHz wide sweep (13.94 to 14.02 MHz). Expect
   "Unknown", because no radar in the library sweeps 86 times a second.
+- [ ] In the inspector's **Signals** list, expect one line per signal,
+  strongest first. Click a line: it should open to its measurements and
+  matches, and the signal should light up on the plots. Click it again to
+  close it. Click a colored signal on the waterfall: its line should open and
+  scroll into view.
+- [ ] Move the **Sensitivity** slider to the left. After a moment the list
+  should update, with fewer or the same number of pulsed signals. **Reset**
+  should bring the first list back.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.
   Expect the percentile spectrum, occupancy, floor over time and the
   APD/CCDF plot.

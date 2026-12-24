@@ -40,6 +40,12 @@ public struct Spectrogram: Sendable {
         p * Double(fftSize) / Self.hannENBW / sampleRate
     }
 
+    /// The noise power per bin that a noise density gives, the inverse of
+    /// `noiseDensity(fromBinPower:)`.
+    public func binPower(fromNoiseDensity density: Double) -> Double {
+        density * Self.hannENBW * sampleRate / Double(fftSize)
+    }
+
     /// Returns nil if fftSize is not a supported power of two or there are
     /// fewer samples than one frame.
     public init?(samples: [Float], sampleRate: Double, fftSize: Int, hop: Int, centerFrequency: Double = 0, startTime: Double = 0) {

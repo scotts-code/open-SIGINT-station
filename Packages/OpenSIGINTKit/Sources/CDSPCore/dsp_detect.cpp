@@ -248,6 +248,7 @@ extern "C" int dsp_detect_emissions(const float *power, int frames, int bins, co
             }
             double n = neighbors.empty() ? stage1[static_cast<size_t>(k)] : quantile(neighbors, 0.5);
             n = std::min(n, 4.0 * global);
+            if (params->noise_power > 0) n = params->noise_power;
             noise[static_cast<size_t>(k)] = std::max(n, 1e-30);
             if (noise_out) noise_out[k] = static_cast<float>(noise[static_cast<size_t>(k)]);
         }

@@ -50,9 +50,12 @@ public struct EmissionDetector: Sendable {
         public var emissionLabels: [Int32]
     }
 
-    public func detect(_ s: Spectrogram) -> Result {
+    /// - Parameter noiseDensity: the noise floor when it is known, in
+    ///   full-scale power per hertz; nil estimates it from the spectrogram.
+    public func detect(_ s: Spectrogram, noiseDensity: Double? = nil) -> Result {
         var params = dsp_detect_params(pfa: falseAlarmProbability, noise_window_bins: Int32(noiseWindowBins),
-                                       guard_bins: Int32(guardBins), min_cells: Int32(minimumCells))
+                                       guard_bins: Int32(guardBins), min_cells: Int32(minimumCells),
+                                       noise_power: noiseDensity.map { s.binPower(fromNoiseDensity: $0) } ?? 0)
         var boxes = [dsp_emission_box](repeating: dsp_emission_box(), count: maximumEmissions)
         var noise = [Float](repeating: 0, count: s.fftSize)
         var labels = [Int32](repeating: 0, count: s.frames * s.fftSize)

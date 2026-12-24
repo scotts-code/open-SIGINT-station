@@ -86,8 +86,12 @@ public struct SignalAnalyzer: Sendable {
         public var notes: [String]
     }
 
+    /// - Parameter noise: the noise level, when `samples` are already a
+    ///   filtered cut-out: it can only be measured before the cut. Otherwise
+    ///   it is measured here.
     public func analyze<A: AccuracyModeling>(samples: [Float], sampleRate: Double, centerFrequency: Double?,
                                              band: AnalysisBand = .auto, usableBandwidth: Double? = nil,
+                                             noise: NoiseReference? = nil,
                                              accuracy: A) -> Result<Output, AnalysisBand.Problem> {
         let resolved: AnalysisBand.Resolved
         switch band.resolve(sampleRate: sampleRate, sampleCount: samples.count / 2,
@@ -114,8 +118,17 @@ public struct SignalAnalyzer: Sendable {
             workRate = channel.sampleRate
             workOffset = resolved.offset
         }
+        // The detector takes the noise from the lower quartile of the
+        // spectrum. Once a quarter of that is the channel filter's stopband,
+        // the noise has to come from before the filter.
+        var reference = noise
+        if reference == nil, resolved.width < 0.75 * workRate {
+            let half = resolved.width / 2
+            reference = NoiseReference(samples: slice, sampleRate: sampleRate, band: (resolved.offset - half) ... (resolved.offset + half))
+        }
         let context = Context(center: center + workOffset, startTime: startTime, duration: duration,
-                              band: resolved.frequencies, bandHalfWidth: resolved.width / 2, sampleRate: workRate)
+                              band: resolved.frequencies, bandHalfWidth: resolved.width / 2, sampleRate: workRate,
+                              noiseUncertaintyDB: reference?.uncertaintyDB ?? NoiseReference.minimumUncertaintyDB)
 
         // 2. Detect.
         let n = fftSize > 0 ? fftSize : Self.autoFFTSize(sampleRate: workRate)
@@ -123,7 +136,7 @@ public struct SignalAnalyzer: Sendable {
             return .success(Output(reports: [], pulses: [], band: resolved, spectrogram: nil, emissions: [],
                                    notes: notes + ["fewer samples than one \(n)-point frame"]))
         }
-        let detection = detector.detect(spectrogram)
+        let detection = detector.detect(spectrogram, noiseDensity: reference?.density)
         // Keep emissions inside the band (a channel's filter skirts can show
         // strong signals just outside it).
         let inBand = detection.emissions.indices.filter { i in
@@ -163,12 +176,31 @@ public struct SignalAnalyzer: Sendable {
         let candidates = groupByFrequency(narrow, emissions: detection.emissions, bins: spectrogram.fftSize)
         var copies: [PulseCopy] = []
         var perCandidate: [Int] = []
+        // Lines that are there all the time are measured on their own first:
+        // a click crossing one would otherwise open the line's channel up to
+        // the click's width, and the line would sink into the noise.
+        var steady = reference == nil ? [] : steadyRuns(spectrogram, noise: detection.noise, halfWidth: context.bandHalfWidth)
         for (index, group) in candidates.enumerated() {
-            let m = measureNarrow(group, detection: detection, spectrogram: spectrogram, work: work,
+            var m = measureNarrow(group, detection: detection, spectrogram: spectrogram, work: work,
                                   context: context, sweepLines: sweepLines, accuracy: accuracy)
+            if !steady.isEmpty {
+                let first = group.map { detection.emissions[$0].bins.lowerBound }.min()!
+                let last = group.map { detection.emissions[$0].bins.upperBound }.max()!
+                if m.reports.contains(where: { $0.family == .continuous }) {
+                    steady.removeAll { $0.overlaps(first ... last) }
+                } else if let near = steady.first(where: { $0.overlaps(first ... last) }), last - first < 3 * (near.count + 6) {
+                    // The candidate is the line itself, broken up.
+                    m = NarrowResult()
+                }
+            }
             reports += m.reports
             copies += m.pulses.map { PulseCopy(pulse: $0, channelCentre: m.channelCentre, channelWidth: m.channelWidth, candidate: index) }
             perCandidate.append(m.pulses.count)
+        }
+        for run in steady {
+            if let report = measureSteady(run, detection: detection, spectrogram: spectrogram, work: work, context: context, accuracy: accuracy) {
+                reports.append(report)
+            }
         }
         let kept = dedupe(copies, sampleRate: workRate)
         // A candidate that kept under a fifth of its pulses (at least ten
@@ -228,23 +260,51 @@ public struct SignalAnalyzer: Sendable {
         // pulsed report tied to its pulses until then.
         let provisionalBase = 1_000_000
         var membersByProvisional: [Int: [PulseDescriptor]] = [:]
-        for (gi, g) in emitters.enumerated() {
-            let members = g.pulses.map { whole[$0] }.sorted { $0.timeOfArrival < $1.timeOfArrival }
+        func measure(_ members: [PulseDescriptor], basis: String, notes: [String]) -> SignalReport {
             let rate = Statistics.median(members.compactMap(\.sampleRate))
             let acc = accuracy.withSampleRate(rate > 0 ? rate : workRate)
-            var report = measurePulseGroup(members, basis: g.basis,
-                                           spectrum: pulseSpectrum(members, spectrogram: spectrogram, noise: detection.noise, context: context),
-                                           context: context, accuracy: acc, frameDuration: spectrogram.frameDuration,
-                                           bandBins: bandBins, frequencyResolution: spectrogram.binWidth, notes: imageNotes[gi])
-            report.id = provisionalBase + gi
+            return measurePulseGroup(members, basis: basis,
+                                     spectrum: pulseSpectrum(members, spectrogram: spectrogram, noise: detection.noise, context: context),
+                                     context: context, accuracy: acc, frameDuration: spectrogram.frameDuration,
+                                     bandBins: bandBins, frequencyResolution: spectrogram.binWidth, notes: notes)
+        }
+        func keep(_ report: SignalReport, _ members: [PulseDescriptor]) {
+            var report = report
+            report.id = provisionalBase + membersByProvisional.count
             membersByProvisional[report.id] = members
             reports.append(report)
+        }
+        var clicks: [PulseDescriptor] = []
+        for (gi, g) in emitters.enumerated() {
+            let members = g.pulses.map { whole[$0] }.sorted { $0.timeOfArrival < $1.timeOfArrival }
+            let report = measure(members, basis: g.basis, notes: imageNotes[gi])
+            // In a band cut from a wider capture, a pulse no longer than the
+            // band's own response is a click that crossed the whole band.
+            // Its frequency is chance, so one source of clicks scatters over
+            // many groups.
+            if reference != nil, Self.isUnresolved(members, bandwidth: resolved.width), !Self.isRegular(report) {
+                clicks += members
+            } else {
+                keep(report, members)
+            }
+        }
+        var clicksReported = false
+        if !clicks.isEmpty {
+            clicks.sort { $0.timeOfArrival < $1.timeOfArrival }
+            let report = measure(clicks, basis: "pulses as short as the band allows", notes: [])
+            if Self.isRegular(report) {
+                keep(report, clicks)
+            } else {
+                keep(impulseNoise(report, count: clicks.count), clicks)
+                clicksReported = true
+            }
         }
         for group in sweepGroups {
             reports.append(measureSweep(group, detection: detection, spectrogram: spectrogram, context: context,
                                         accuracy: accuracyAtWork))
         }
-        if !impulsive.isEmpty {
+        // (The same clicks, seen in the spectrogram, are not reported twice.)
+        if !impulsive.isEmpty, !clicksReported {
             reports.append(measureImpulsive(impulsive, detection: detection, spectrogram: spectrogram, context: context,
                                             bandBins: bandBins))
         }
@@ -293,6 +353,8 @@ public struct SignalAnalyzer: Sendable {
         var bandHalfWidth: Double
         /// Sample rate of the working signal (before any per-candidate channel).
         var sampleRate: Double
+        /// Standard uncertainty of the noise floor, dB.
+        var noiseUncertaintyDB: Double
         var observation: ClosedRange<Double> { startTime ... startTime + duration }
     }
 
@@ -522,7 +584,7 @@ public struct SignalAnalyzer: Sendable {
         // Pulses and bursts: measured together with every other candidate's
         // pulses once all candidates are done.
         guard found.pulses.contains(where: { !$0.truncated }) else {
-            let report = SignalReport(id: 0, family: .unknown, familyReason: "seen in the spectrogram but no pulse rose 13 dB above the channel noise",
+            let report = SignalReport(id: 0, family: .unknown, familyReason: String(format: "seen in the spectrogram but no pulse rose %.0f dB above the channel noise", extractor.thresholdDB),
                                       firstSeen: emissions.map(\.time.lowerBound).min()!, lastSeen: emissions.map(\.time.upperBound).max()!,
                                       centerFrequency: centroidParameter(spectrum, accuracy: acc),
                                       bandwidth: bandwidthEstimator.measure(spectrum, accuracy: acc),
@@ -676,7 +738,7 @@ public struct SignalAnalyzer: Sendable {
             centerFrequency: .measured(MeasuredValue(frequency, uncertainty: fu, unit: .hertz)),
             bandwidth: bandwidthEstimator.measure(spectrum, accuracy: accuracy),
             power: .measured(MeasuredValue(10 * log10(meanPower), uncertainty: powerU, unit: .dBFS)),
-            snr: .measured(MeasuredValue(snrDB, uncertainty: powerU, unit: .decibels)),
+            snr: .measured(MeasuredValue(snrDB, uncertainty: quadratureSum(powerU, context.noiseUncertaintyDB), unit: .decibels)),
             scan: scan, possibleSpur: accuracy.isPossibleSpur(atHz: frequency), notes: notes
         )
     }
@@ -894,6 +956,76 @@ public struct SignalAnalyzer: Sendable {
             snr: .measured(MeasuredValue(Statistics.median(emissions.map(\.peakSNRDB)), uncertainty: 1, unit: .decibels)),
             notes: ["\(emissions.count) events; timing to within a frame (\(String(format: "%.3g", s.frameDuration)) s)"]
         )
+    }
+
+    /// Runs of bins whose power stays well above the noise at least four
+    /// fifths of the time: carriers and other steady signals, however many
+    /// short events cross them. For noise, a fifth of the values lie below
+    /// -ln(0.8) of the mean.
+    func steadyRuns(_ s: Spectrogram, noise: [Double], halfWidth: Double) -> [ClosedRange<Int>] {
+        guard s.frames >= 40 else { return [] }
+        var ratio = [Double](repeating: 0, count: s.fftSize)
+        for k in 0 ..< s.fftSize where abs(s.frequency(ofBin: Double(k))) <= halfWidth {
+            var values = (0 ..< s.frames).map { s[$0, k] }
+            values.sort()
+            ratio[k] = Double(values[s.frames / 5]) / -log(0.8) / max(noise[k], 1e-30)
+        }
+        var runs: [ClosedRange<Int>] = []
+        var start: Int?
+        for k in 0 ... s.fftSize {
+            let on = k < s.fftSize && ratio[k] >= Self.steadyRatio
+            if on, start == nil { start = k }
+            if !on, let first = start {
+                runs.append(first ... k - 1)
+                start = nil
+            }
+        }
+        return runs
+    }
+
+    /// 6 dB over the noise.
+    static let steadyRatio = 4.0
+
+    /// Measures a steady run of bins as one continuous signal.
+    func measureSteady<A: AccuracyModeling>(_ run: ClosedRange<Int>, detection: EmissionDetector.Result, spectrogram s: Spectrogram,
+                                            work: [Float], context: Context, accuracy: A) -> SignalReport? {
+        let low = s.frequency(ofBin: Double(run.lowerBound) - 0.5), high = s.frequency(ofBin: Double(run.upperBound) + 0.5)
+        let offset = 0.5 * (low + high)
+        let width = min((high - low) + 6 * s.binWidth, max(2 * s.binWidth, 2 * (0.5 * s.sampleRate - abs(offset))))
+        guard let channel = Channel(from: work, sampleRate: s.sampleRate, offset: offset, bandwidth: width,
+                                    decimation: max(1, Int(s.sampleRate / (2.5 * width)))) else { return nil }
+        let density = Statistics.mean(run.map { s.noiseDensity(fromBinPower: detection.noise[$0]) })
+        guard let spectrum = channelSpectrum(channel, noiseDensity: density, center: context.center + offset) else { return nil }
+        return measureContinuous(channel: channel, channelNoise: density * channel.noiseBandwidth, offset: context.center + offset,
+                                 spectrum: spectrum, context: context, occupancy: 1,
+                                 accuracy: accuracy.withSampleRate(channel.sampleRate), frameDuration: s.frameDuration, notes: [])
+    }
+
+    /// True when the pulses are as short as a band this wide can show them
+    /// (up to 2.5 of its response times), so their own width is unknown.
+    static func isUnresolved(_ pulses: [PulseDescriptor], bandwidth: Double) -> Bool {
+        bandwidth > 0 && Statistics.median(pulses.map(\.pulseWidth)) <= 2.5 / bandwidth
+    }
+
+    /// True for a pulse train with a pattern that chance would not give:
+    /// a few intervals can look alike, and random ones look jittered.
+    static func isRegular(_ report: SignalReport) -> Bool {
+        guard let pulses = report.pulses else { return false }
+        switch pulses.pri.pattern {
+        case .constant, .stagger, .dwellSwitch, .sliding: return pulses.pulseCount >= 5
+        case .jitter: return pulses.pulseCount >= 20
+        case .irregular: return false
+        }
+    }
+
+    /// Clicks reported as one source without a carrier or a width.
+    func impulseNoise(_ measured: SignalReport, count: Int) -> SignalReport {
+        var report = measured
+        report.family = .impulsive
+        report.familyReason = "\(count) short \(count == 1 ? "click" : "clicks") across the whole band, at irregular times"
+        report.centerFrequency = .notMeasured(reason: "impulsive events have no carrier")
+        report.bandwidth = nil
+        return report
     }
 
     // MARK: Helpers

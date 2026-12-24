@@ -88,6 +88,9 @@ typedef struct dsp_detect_params {
     int guard_bins;
     /// Components with fewer cells than this are discarded as false alarms.
     int min_cells;
+    /// Known noise power per bin (dsp_spectrogram scaling), used for every
+    /// bin instead of the estimate below. 0 or less: estimate it.
+    double noise_power;
 } dsp_detect_params;
 
 /// One detected emission: a connected region of above-threshold cells.

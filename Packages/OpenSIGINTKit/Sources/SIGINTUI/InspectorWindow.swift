@@ -137,7 +137,7 @@ private struct InspectorContent: View {
         VStack(spacing: 0) {
             toolbar
             Divider()
-            if inspector.tab == .signal && !inspector.measurements.isEmpty {
+            if inspector.tab == .signal && inspector.hasMeasured {
                 // The measurements get their own pane, so scrolling a long
                 // table never pushes the plots out of view. The split view
                 // divider sets how much room each gets.
@@ -200,7 +200,7 @@ private struct InspectorContent: View {
         if inspector.source == .region {
             Text(inspector.signals.isEmpty
                  ? "Click the waterfall for straight cuts through a point, or drag a line at any angle to profile along it (hold Shift to keep it flat or upright). Measure marks each signal in its own colour."
-                 : "Click a coloured signal to pick it in the table. Click elsewhere for straight cuts through a point, or drag a line at any angle (Shift: flat or upright).")
+                 : "Click a coloured signal to open it in the list. Click elsewhere for straight cuts through a point, or drag a line at any angle (Shift: flat or upright).")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

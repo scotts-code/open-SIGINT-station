@@ -34,7 +34,7 @@ public struct SignalMatches: Sendable, Equatable {
             let more = candidates.count - 1
             return "Possibly " + Self.name(candidates[0]) + (more > 0 ? " or \(more) more" : "")
         case .unidentified:
-            return "Unknown"
+            return identification.report.family == .impulsive ? "Impulse noise" : "Unknown"
         }
     }
 

@@ -77,10 +77,30 @@ verdict, then number of informative parameters, then score.
 Draw a box on the waterfall and choose **Identify** in the selection bar (or
 Analysis > Identify Selection). The inspector opens, measures every signal
 in the box and compares each one with the library. **Measure** in an open
-inspector does the same. Under each signal's measurements it shows:
+inspector does the same.
+
+The signals are listed one line each, strongest first, with the likely name,
+frequency, 99% width, power and SNR. Click a line to open its measurements
+and matches; this also picks the signal on the plots, and clicking a colored
+signal on the plots opens its line.
+
+The noise is measured on the receiver's signal in the box and around it,
+before the box is cut out: the cut-out's filter removes the noise outside
+the box, and a floor taken there would be far too low. Carriers and other
+signals that are always there are measured on their own, so short clicks
+crossing them do not hide them. Clicks as short as the box can show, at
+irregular times, are listed as one "Impulse noise" line with no frequency.
+Clicks at regular times stay a pulse train with its repetition interval.
+
+**Sensitivity** sets how far a pulse must rise above the noise to be listed
+(13 dB to start with, 10 to 30 dB). Moving it measures again. Steady signals
+are found either way.
+
+An open line shows:
 
 * a headline worded no more strongly than the result: "Likely" for a match,
-  "Possibly" when too little was measured, or "Unknown";
+  "Possibly" when too little was measured, "Impulse noise" for clicks, or
+  "Unknown";
 * the ranked candidates, each opening to its evidence: what agrees, what
   disagrees, what was inconclusive and what was not measured. Fit is given
   as a count of confirmed values, because the score is not a probability;
@@ -227,6 +247,7 @@ sweeps/s one is reported as ambiguous between ROTHR and JORN (both fit
 every measured external; the intro tone would separate them), and a
 25 kHz, 30 sweeps/s sweep is logged as unidentified. A 10 MHz carrier is
 identified as WWV and 533 us pulses at 200 per second as a Digisonde.
+`RegionNoiseTests` checks SNR, width and a steady line among clicks in a cut-out box.
 `SignalMatchingTests` (in `SIGINTUITests`) checks what the inspector shows, and
 `DecodeTrialTests` and `SignalTrialTests` check trial decodes and their reasons.
 

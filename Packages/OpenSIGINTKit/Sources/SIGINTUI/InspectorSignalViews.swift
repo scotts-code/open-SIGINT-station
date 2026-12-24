@@ -158,127 +158,162 @@ enum SignalMarks {
     }
 }
 
-// MARK: Measurement table
+// MARK: Signal list
 
-/// The measurements in their own scrolling pane, grouped by signal with a
-/// colour swatch. Clicking a signal picks it (its rows move to the top and
-/// the plots highlight it); pointing at it highlights it on the plots.
+/// The measured signals in their own scrolling pane, one line each,
+/// strongest first. A line opens to its measurements and likely matches,
+/// and picks the signal on the plots; pointing at it highlights it there.
 struct MeasurementPane: View {
     @Bindable var inspector: InspectorController
 
-    private struct Group: Identifiable {
-        var id: String
-        var signalID: Int?
-        var label: String
-        var rows: [MeasurementRow]
-    }
-
-    private var groups: [Group] {
-        var groups: [Group] = []
-        for row in inspector.orderedMeasurements {
-            if let last = groups.last, last.label == row.signal {
-                groups[groups.count - 1].rows.append(row)
-            } else {
-                groups.append(Group(id: row.signal, signalID: row.signalID, label: row.signal, rows: [row]))
-            }
-        }
-        return groups
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Measurements").font(.headline)
+            HStack(spacing: 10) {
+                Text("Signals").font(.headline)
                 Text(countText).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if inspector.selectedSignalID != nil {
-                    Button("Show All in Order") { inspector.selectedSignalID = nil }
-                        .controlSize(.small)
+                sensitivity
+                Button(inspector.openItems.isEmpty ? "Open All" : "Close All") {
+                    if inspector.openItems.isEmpty { inspector.openAll() } else { inspector.closeAll() }
                 }
+                .controlSize(.small)
+                .disabled(inspector.signalList.isEmpty)
             }
-            HStack(spacing: 12) {
-                Text("Parameter").frame(width: Self.nameWidth, alignment: .leading)
-                Text("Value").frame(width: Self.valueWidth, alignment: .leading)
-                Text("± (1 σ)").frame(width: Self.uncertaintyWidth, alignment: .leading)
-                Text("Note")
-                Spacer(minLength: 0)
+            HStack(spacing: Self.spacing) {
+                Text("Signal").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 34)
+                Text("Frequency").frame(width: Self.frequencyWidth, alignment: .trailing)
+                Text("Width").frame(width: Self.numberWidth, alignment: .trailing)
+                Text("Power").frame(width: Self.numberWidth, alignment: .trailing)
+                Text("SNR").frame(width: Self.snrWidth, alignment: .trailing)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            .padding(.leading, 22)
+            .padding(.horizontal, 4)
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        Color.clear.frame(height: 0).id(Self.topID)
-                        ForEach(groups) { group in
-                            groupView(group)
+                        ForEach(inspector.signalList) { item in
+                            itemView(item).id(item.id)
+                        }
+                        if inspector.signalList.isEmpty {
+                            Text("Nothing stood out from the noise. More sensitivity may find weaker pulses.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 8)
                         }
                     }
                 }
-                .onChange(of: inspector.selectedSignalID) { _, _ in
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.topID, anchor: .top) }
+                .onChange(of: inspector.selectedSignalID) { _, selected in
+                    // A signal picked on the plots may be out of view.
+                    guard let selected, let item = inspector.signalList.first(where: { $0.signalID == selected }) else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(item.id) }
                 }
             }
         }
     }
 
-    private static let topID = "measurements-top"
+    private static let spacing: CGFloat = 12
+    private static let frequencyWidth: CGFloat = 120
+    private static let numberWidth: CGFloat = 90
+    private static let snrWidth: CGFloat = 60
     private static let nameWidth: CGFloat = 170
     private static let valueWidth: CGFloat = 130
     private static let uncertaintyWidth: CGFloat = 110
 
     private var countText: String {
-        let signals = Set(inspector.measurements.compactMap(\.signalID)).count
-        return signals == 0 ? "" : counted(signals, "signal") + "; click one to pick it"
+        let signals = inspector.signalList.filter { $0.signalID != nil }.count
+        return signals == 0 ? "" : counted(signals, "signal") + ", strongest first; click one to open it"
+    }
+
+    private var sensitivity: some View {
+        HStack(spacing: 6) {
+            Text("Sensitivity")
+            Slider(value: Binding(get: { PulseSensitivity.slider(thresholdDB: inspector.pulseThresholdDB) },
+                                  set: { inspector.pulseThresholdDB = PulseSensitivity.thresholdDB(slider: $0) }))
+                .labelsHidden()
+                .frame(width: 120)
+                .accessibilityLabel("Sensitivity")
+                .accessibilityValue(String(format: "pulses %.0f dB above the noise", inspector.pulseThresholdDB))
+            Text(String(format: "%.0f dB", inspector.pulseThresholdDB)).monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 38, alignment: .trailing)
+            Button("Reset") { inspector.pulseThresholdDB = PulseSensitivity.standardDB }
+                .buttonStyle(.borderless)
+                .disabled(inspector.pulseThresholdDB == PulseSensitivity.standardDB)
+        }
+        .font(.caption)
+        .controlSize(.small)
+        .help("How far a pulse must rise above the noise to be listed. Right: weaker pulses, and more false ones. Steady signals are found either way.")
     }
 
     @ViewBuilder
-    private func groupView(_ group: Group) -> some View {
-        let selected = group.signalID != nil && group.signalID == inspector.selectedSignalID
-        let hovered = group.signalID != nil && group.signalID == inspector.hoveredSignalID
-        let tint = group.signalID.map { SignalPalette.color(for: $0) } ?? Color.gray
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                if let id = group.signalID { SignalSwatch(id: id) } else { Color.clear.frame(width: 10, height: 10) }
-                Text(group.label).font(.callout.weight(.semibold))
-                if let matches = group.signalID.flatMap({ inspector.matches[$0] }) {
-                    Text(matches.headline).font(.callout).lineLimit(1).truncationMode(.tail)
-                }
-                if selected { Text("picked").font(.caption2).foregroundStyle(.secondary) }
-                Spacer(minLength: 0)
-            }
-            ForEach(group.rows) { row in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(row.name).frame(width: Self.nameWidth, alignment: .leading)
-                    Text(row.value).monospacedDigit().frame(width: Self.valueWidth, alignment: .leading)
-                    Text(row.uncertainty).monospacedDigit().frame(width: Self.uncertaintyWidth, alignment: .leading)
-                    Text(row.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .font(.caption)
-                .padding(.leading, 18)
-            }
-            if let id = group.signalID, let matches = inspector.matches[id] {
-                SignalMatchesView(matches: matches, signalID: id, inspector: inspector)
-                    .padding(.leading, 18)
-                    .padding(.top, 4)
-            }
+    private func itemView(_ item: SignalListItem) -> some View {
+        let open = inspector.openItems.contains(item.id)
+        let selected = item.signalID != nil && item.signalID == inspector.selectedSignalID
+        let hovered = item.signalID != nil && item.signalID == inspector.hoveredSignalID
+        let tint = item.signalID.map { SignalPalette.color(for: $0) } ?? Color.gray
+        VStack(alignment: .leading, spacing: 4) {
+            Button { inspector.toggle(item) } label: { line(item, open: open) }
+                .buttonStyle(.plain)
+                .accessibilityHint(open ? "Closes the details" : "Opens the details")
+            if open { details(item).padding(.leading, 34).padding(.bottom, 4) }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
         .padding(.horizontal, 4)
         .background(RoundedRectangle(cornerRadius: 5).fill(tint.opacity(selected ? 0.18 : hovered ? 0.1 : 0)))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard let id = group.signalID else { return }
-            inspector.selectedSignalID = inspector.selectedSignalID == id ? nil : id
-        }
         .onHover { inside in
-            guard let id = group.signalID else { return }
+            guard let id = item.signalID else { return }
             if inside {
                 inspector.hoveredSignalID = id
             } else if inspector.hoveredSignalID == id {
                 inspector.hoveredSignalID = nil
+            }
+        }
+    }
+
+    private func line(_ item: SignalListItem, open: Bool) -> some View {
+        HStack(spacing: Self.spacing) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .frame(width: 12)
+                if let id = item.signalID { SignalSwatch(id: id) } else { Color.clear.frame(width: 10, height: 10) }
+                Text(item.label).fontWeight(.semibold).lineLimit(1)
+                if let matches = item.signalID.flatMap({ inspector.matches[$0] }) {
+                    Text(matches.headline).lineLimit(1).truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(item.frequency).frame(width: Self.frequencyWidth, alignment: .trailing)
+            Text(item.width).frame(width: Self.numberWidth, alignment: .trailing)
+            Text(item.power).frame(width: Self.numberWidth, alignment: .trailing)
+            Text(item.snr).frame(width: Self.snrWidth, alignment: .trailing)
+        }
+        .font(.callout)
+        .monospacedDigit()
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func details(_ item: SignalListItem) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(item.rows) { row in
+                HStack(alignment: .firstTextBaseline, spacing: Self.spacing) {
+                    Text(row.name).frame(width: Self.nameWidth, alignment: .leading)
+                    Text(row.value).monospacedDigit().frame(width: Self.valueWidth, alignment: .leading)
+                    Text(row.uncertainty.isEmpty ? "" : "± " + row.uncertainty).monospacedDigit()
+                        .frame(width: Self.uncertaintyWidth, alignment: .leading)
+                        .help("One standard deviation")
+                    Text(row.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption)
+            }
+            if let id = item.signalID, let matches = inspector.matches[id] {
+                SignalMatchesView(matches: matches, signalID: id, inspector: inspector)
+                    .padding(.top, 4)
             }
         }
     }
