@@ -363,8 +363,9 @@ that is cut off or hard to read.
 - [ ] ROTI plot, storm file: median 0.039, 95% below 0.66, highest 24.7 (G18,
   22:17). Quiet file: 0.027, 0.07 or 0.08, 0.4.
 - [ ] Point at a curve: a small label should name the satellite, time and
-  value, with no lag. Click it: the others should fade. Show All Satellites
-  brings them back.
+  value, with no lag. Click it: the others should fade, the satellite's name
+  should appear above the plot, and the list should scroll to its highlighted
+  row. Show All Satellites brings the others back.
 - [ ] Drag the slider under the ROTI plot: the points should change.
 - [ ] Drop a text file on the window: it should say that it is not a RINEX
   observation file.
