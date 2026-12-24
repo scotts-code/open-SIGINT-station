@@ -30,6 +30,9 @@ every day, so a known storm is a good place to start.
 | Waves | The same without changes slower than about an hour: traveling waves, flares, storm structure |
 | ROTI | Rate of TEC index: how unevenly TEC changes within five minutes |
 
+The vertical axis of TEC Change and Waves fits the data. **Vertical axis**
+under the plot sets a fixed range instead, to compare two files on one scale.
+
 If the app's propagation archive covers the file's day, a Kp strip appears
 under the plot. **Export CSV…** saves all three values for every satellite.
 
