@@ -37,6 +37,8 @@ Workspaces/
 *.chain.json
 chain-assignments.json
 level-calibrations.json
+# The station location used for satellite Doppler (SIGINTOrbit)
+station-location.json
 *.sqlite
 *.sqlite3
 *.db

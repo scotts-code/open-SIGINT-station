@@ -29,6 +29,7 @@ struct OpenSIGINTStationApp: App {
             StationCommands(controller: controller)
             MonitorCommands(controller: controller)
             DecoderCommands(controller: controller)
+            IonosphereCommands(controller: controller)
         }
         #endif
 
@@ -38,6 +39,7 @@ struct OpenSIGINTStationApp: App {
         DecoderScene(controller: controller)
         ChirpScene(controller: controller)
         InterferenceScene(controller: controller)
+        IonosphereScene(controller: controller)
         ListenScene(controller: controller)
     }
 }

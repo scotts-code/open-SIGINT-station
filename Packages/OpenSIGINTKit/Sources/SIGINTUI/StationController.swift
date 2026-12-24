@@ -620,6 +620,8 @@ public final class StationController {
     @ObservationIgnored public let chirps: ChirpController
     /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
     @ObservationIgnored public let interference: InterferenceController
+    /// Electron content from GNSS observation files (the Ionosphere window).
+    @ObservationIgnored public let ionosphere = IonosphereController()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
