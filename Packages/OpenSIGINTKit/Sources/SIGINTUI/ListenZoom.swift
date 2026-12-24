@@ -117,8 +117,7 @@ public final class ListenZoomState {
         didSet { defaults.set(folded, forKey: Keys.folded) }
     }
     /// Plain clicks on a display put the VFO on the nearest strong signal
-    /// within a few points (AM, CW, NFM and WFM; SSB carriers are suppressed,
-    /// so SSB clicks land where they fall).
+    /// within a few points, placed for the mode (see `snapShape(for:bandwidth:)`).
     public var snapClicks: Bool {
         didSet { defaults.set(snapClicks, forKey: Keys.snap) }
     }
@@ -223,43 +222,67 @@ extension StationController {
         }
     }
 
-    /// A plain click on a display: moves the VFO there, or onto the nearest
-    /// strong signal within `tolerance` Hz when snapping is on. `spectrum`
-    /// and `span` are what the click was aimed at (the main spectrum or the
-    /// zoom's line).
+    /// A plain click on a display: moves the VFO there, or, when snapping
+    /// is on, onto the signal the click was aimed at, placed the way the
+    /// mode needs (`snapShape`): AM and CW on the carrier, NFM and WFM in
+    /// the middle of the signal, USB and LSB at the suppressed carrier just
+    /// outside the voice. Lands where clicked when nothing there looks like
+    /// such a signal. `spectrum` and `span` are what the click was aimed at
+    /// (the main spectrum or the zoom's line).
     public func clickVFO(at frequency: Double, tolerance: Double, spectrum: [Float]? = nil, span: ClosedRange<Double>? = nil) {
         guard audio.enabled else { return }
-        if listenZoom.snapClicks, Self.snaps(audio.demod.mode),
-           let snapped = PeakSnap.nearest(in: withoutReceiverCenter(spectrum ?? self.spectrum, span: span ?? viewport.span),
-                                          span: span ?? viewport.span, near: frequency, tolerance: tolerance) {
+        if listenZoom.snapClicks,
+           let snapped = SignalSnap.find(snapShape, in: withoutReceiverCenter(spectrum ?? self.spectrum, span: span ?? viewport.span),
+                                         span: span ?? viewport.span, near: frequency, tolerance: tolerance) {
             setVFOInsideCapture(snapped)
         } else {
             setVFOInsideCapture(frequency)
         }
     }
 
-    /// Puts the VFO on the strongest signal within one filter width, from
-    /// the zoom's latest line if there is one, else the main spectrum.
+    /// To peak: puts the VFO on the signal in or beside the passband, placed
+    /// by the mode's shape, from the zoom's latest line if there is one,
+    /// else the main spectrum. Leaves the VFO alone when nothing fits.
     public func snapVFOToSignal() {
         guard audio.enabled else { return }
-        let vfo = audio.demod.vfoFrequency
-        let reach = max(audio.demod.bandwidth, 500)
-        if let row = listenZoom.feed.snapshot().rows.last {
+        let demod = audio.demod
+        let band = demod.mode.passband(bandwidth: demod.bandwidth)
+        // Look around the passband's middle: for SSB that is the voice,
+        // not the suppressed carrier at the VFO.
+        let middle = demod.vfoFrequency + (band.low + band.high) / 2
+        let reach = max(demod.bandwidth, 500)
+        if let row = listenZoom.feed.latest {
             let span = (row.centerFrequency - row.span / 2) ... (row.centerFrequency + row.span / 2)
-            if let snapped = PeakSnap.nearest(in: withoutReceiverCenter(row.powerDB, span: span), span: span, near: vfo,
-                                              tolerance: reach) {
+            if let snapped = SignalSnap.find(snapShape, in: withoutReceiverCenter(row.powerDB, span: span), span: span,
+                                             near: middle, tolerance: reach) {
                 setVFOInsideCapture(snapped)
                 return
             }
         }
-        if let snapped = PeakSnap.nearest(in: peakSearchSpectrum, span: viewport.span, near: vfo, tolerance: reach) {
+        if let snapped = SignalSnap.find(snapShape, in: peakSearchSpectrum, span: viewport.span, near: middle, tolerance: reach) {
             setVFOInsideCapture(snapped)
         }
     }
 
-    /// SSB's carrier is suppressed: the strongest point is speech, not where
-    /// the VFO belongs.
-    static func snaps(_ mode: DemodMode) -> Bool { mode != .usb && mode != .lsb }
+    /// The listening mode's signal shape, for snapping.
+    var snapShape: SignalShape { Self.snapShape(for: audio.demod.mode, bandwidth: audio.demod.bandwidth) }
+
+    /// AM: the carrier. CW: a narrow tone (300 Hz at 10 dB down). NFM and
+    /// WFM: the middle of a signal at least a fifth of the filter wide. USB
+    /// and LSB: 300 Hz outside the voice's edge, where a transmitter's
+    /// audio usually starts above its suppressed carrier.
+    static func snapShape(for mode: DemodMode, bandwidth: Double) -> SignalShape {
+        switch mode {
+        case .am: return .carrier(maximumWidth: nil)
+        case .cw: return .carrier(maximumWidth: 300)
+        case .nfm, .wfm: return .centered(minimumWidth: 0.2 * bandwidth)
+        case .usb: return .upperSideband(carrierOffset: ssbVoiceOffset)
+        case .lsb: return .lowerSideband(carrierOffset: ssbVoiceOffset)
+        }
+    }
+
+    /// Hz between a suppressed carrier and the lowest voice it carries.
+    static let ssbVoiceOffset = 300.0
 
     /// Zooms the main display in around the VFO so the filter is easy to
     /// see and grab; pressed again (still zoomed there), zooms back out.
