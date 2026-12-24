@@ -463,7 +463,7 @@ struct SelectionBar: View {
     let controller: StationController
     let region: WaterfallRegion
     let openInspector: (Int) -> Void
-    static let width: CGFloat = 560
+    static let width: CGFloat = 640
     static let height: CGFloat = 104
 
     var body: some View {
@@ -485,7 +485,10 @@ struct SelectionBar: View {
             HStack(spacing: 8) {
                 Button("Inspect") { openInspector(controller.openInspector(for: region)) }
                     .disabled(!hasIQ)
-                    .help("Opens the region in its own window, zoomed, with measurements and its modulation spectrum.")
+                    .help("Opens the box in an inspector: a zoomed view to look at, measure, slice and save.")
+                Button("Identify") { openInspector(controller.openIdentified(for: region)) }
+                    .disabled(!hasIQ)
+                    .help("Opens the same inspector as Inspect and presses Measure for you: finds the signals in the box and lists what each may be.")
                 Button("Save as SigMF") { Task { await controller.saveSelection() } }
                     .disabled(!hasIQ)
                 Button("Track Sweep") { Task { await controller.trackSweep(region) } }

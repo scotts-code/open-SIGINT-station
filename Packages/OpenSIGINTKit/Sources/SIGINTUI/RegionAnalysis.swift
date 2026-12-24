@@ -132,6 +132,8 @@ public struct ExtractedRegion: Sendable {
     public var startTime: Double
     /// Source sample index of the first sample.
     public var startIndex: Int
+    /// The receiver's noise around the box, measured before it was cut out.
+    public var noise: NoiseReference?
     public var notes: [String]
 
     public var count: Int { samples.count / 2 }
@@ -154,6 +156,8 @@ public struct ExtractedRegion: Sendable {
         centerFrequency = middle
         centerKnown = slice.centerFrequency != nil
         bandwidth = high - low
+        noise = NoiseReference(samples: slice.samples, sampleRate: slice.sampleRate,
+                               band: (low - captureCenter) ... (high - captureCenter))
         startIndex = slice.startIndex
         startTime = timeOfSample(slice.startIndex)
         var notes: [String] = []
@@ -175,7 +179,7 @@ public struct ExtractedRegion: Sendable {
     /// A region from samples already cut to the channel (tests, and
     /// signals that do not come from the IQ buffer).
     init(region: WaterfallRegion, samples: [Float], sampleRate: Double, centerFrequency: Double, centerKnown: Bool,
-         bandwidth: Double, startTime: Double = 0) {
+         bandwidth: Double, startTime: Double = 0, noise: NoiseReference? = nil) {
         self.region = region
         self.samples = samples
         self.sampleRate = sampleRate
@@ -184,6 +188,7 @@ public struct ExtractedRegion: Sendable {
         self.bandwidth = bandwidth
         self.startTime = startTime
         startIndex = 0
+        self.noise = noise
         notes = []
     }
 
@@ -343,9 +348,12 @@ public enum RegionMeasurement {
         return (result.rows, result.notes)
     }
 
-    /// The rows, notes and where each signal sits in the region.
+    /// The rows, notes, where each signal sits in the region, and the
+    /// reports they come from (for matching against known signals).
     public static func measure(_ region: ExtractedRegion, receiver: ReceiverProfile?, settings: ReceiverSettings?,
-                               antenna: AntennaProfile?) -> (rows: [MeasurementRow], notes: [String], signals: [MeasuredSignal]) {
+                               antenna: AntennaProfile?, pulseThresholdDB: Double = PulseSensitivity.standardDB)
+        -> (rows: [MeasurementRow], notes: [String], signals: [MeasuredSignal],
+            reports: [SignalReport]) {
         let profile = receiver ?? ReceiverProfile.conservativeDefault(sampleRate: region.sampleRate)
         var used = settings ?? ReceiverSettings(sampleRate: region.sampleRate, centerFrequencyHz: region.centerFrequency)
         used.sampleRate = region.sampleRate
@@ -356,15 +364,19 @@ public enum RegionMeasurement {
         // full scale: clipping can't be checked here (the Radar Analysis
         // window checks it on the raw samples).
         analyzer.clipLevel = nil
+        analyzer.extractor.thresholdDB = pulseThresholdDB
         // The cut-out is sampled faster than the box is wide: measure only
         // inside the box, not the channel filter's skirts, where the deep
         // stopband turned faint leakage into "signals" 40 dB over its floor.
+        let half = region.bandwidth / 2
+        let noise = region.noise ?? NoiseReference(samples: region.samples, sampleRate: region.sampleRate, band: -half ... half,
+                                                   surroundings: false)
         let result = analyzer.analyze(samples: region.samples, sampleRate: region.sampleRate,
                                       centerFrequency: region.centerKnown ? region.centerFrequency : nil,
-                                      usableBandwidth: min(region.bandwidth, region.sampleRate), accuracy: accuracy)
+                                      usableBandwidth: min(region.bandwidth, region.sampleRate), noise: noise, accuracy: accuracy)
         switch result {
         case let .failure(problem):
-            return ([], ["Could not measure: \(problem)"], [])
+            return ([], ["Could not measure: \(problem)"], [], [])
         case let .success(output):
             var rows: [MeasurementRow] = []
             var signals: [MeasuredSignal] = []
@@ -384,7 +396,7 @@ public enum RegionMeasurement {
             }
             var notes = region.notes + output.notes
             if output.reports.isEmpty { notes.append("No emission stood out from the noise in this region.") }
-            return (rows, notes, signals)
+            return (rows, notes, signals, output.reports)
         }
     }
 
@@ -417,7 +429,7 @@ public enum RegionMeasurement {
             add("−3 dB bandwidth", bandwidth.minus3dB)
         }
         add("Power", report.power)
-        add("SNR", report.snr)
+        add("SNR", report.snr, note: report.family == .continuous ? "over the noise in the signal's own width" : "")
         if let pulses = report.pulses {
             add("Pulse width", pulses.pulseWidth, note: counted(pulses.pulseCount, "pulse") + ", 50% points")
             add("Rise time", pulses.riseTime, note: "10 to 90%")

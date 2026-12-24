@@ -312,14 +312,25 @@ public struct SignatureLibrary: Sendable, Codable, Equatable {
         return library
     }
 
+    /// The files that make up the bundled library.
+    static let bundledFiles = ["signatures-hf", "signatures-vhf-up"]
+
     /// The library that ships with the app: HF and over-the-horizon
-    /// signals seeded from the Signal Identification Wiki, plus time
-    /// signals and amateur digital modes.
+    /// signals, time signals and amateur digital modes, plus US signals
+    /// from VHF to 7 GHz.
     public static func bundled() throws -> SignatureLibrary {
-        guard let url = Bundle.module.url(forResource: "signatures-hf", withExtension: "json") else {
-            throw LoadError.missingResource("signatures-hf.json")
+        var result = SignatureLibrary(name: "open-SIGINT-station signatures", signatures: [])
+        for file in bundledFiles {
+            guard let url = Bundle.module.url(forResource: file, withExtension: "json") else {
+                throw LoadError.missingResource("\(file).json")
+            }
+            let part = try load(from: Data(contentsOf: url))
+            result.summary += (result.summary.isEmpty ? "" : " ") + part.summary
+            result.signatures += part.signatures
         }
-        return try load(from: Data(contentsOf: url))
+        let problems = result.validate()
+        guard problems.isEmpty else { throw LoadError.invalid(problems) }
+        return result
     }
 
     /// Problems that make the library unusable: duplicate identifiers,

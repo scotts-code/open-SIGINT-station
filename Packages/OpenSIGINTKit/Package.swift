@@ -107,7 +107,7 @@ let package = Package(
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTStation", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
-                                           "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper", "SIGINTFrames",
+                                           "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper", "SIGINTFrames", "SIGINTIdentify",
                                            "SIGINTDecode", "SIGINTRadar", "SIGINTMesh", "SIGINTIonosphere"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
@@ -176,7 +176,7 @@ let package = Package(
         // Swift 6.1's Linux Observation library refers to a runtime symbol
         // it does not export; allowing that at link time lets the
         // controller tests run on Linux too.
-        .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTStation", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
+        .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTIdentify", "SIGINTStation", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
                                                    "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis", "SIGINTDetect", "SIGINTIonosphere"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),

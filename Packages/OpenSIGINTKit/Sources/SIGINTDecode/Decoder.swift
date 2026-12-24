@@ -136,19 +136,34 @@ public struct DecoderRegistry: Sendable {
 
     public func run(_ id: String, on input: DecoderInput) -> DecodeOutcome {
         guard let decoder = decoders[id] else { return .unknownDecoder(id) }
-        let decision = policy.check(decoder.descriptor, lowerHz: input.lowerHz, upperHz: input.upperHz)
+        switch clear(decoder.descriptor, input) {
+        case let .refused(outcome):
+            return outcome
+        case let .cleared(clearance):
+            do {
+                return .decoded(try decoder.decode(input, clearance: clearance))
+            } catch {
+                return .failed(String(describing: error))
+            }
+        }
+    }
+
+    enum Clearing {
+        case cleared(DecodeClearance)
+        case refused(DecodeOutcome)
+    }
+
+    /// The checks every run passes first: the privacy policy, then the
+    /// sample rate.
+    func clear(_ descriptor: DecoderDescriptor, _ input: DecoderInput) -> Clearing {
+        let decision = policy.check(descriptor, lowerHz: input.lowerHz, upperHz: input.upperHz)
         guard case .allowed = decision else {
-            if case let .blocked(reasons) = decision { return .blocked(reasons: reasons) }
-            return .blocked(reasons: [])
+            if case let .blocked(reasons) = decision { return .refused(.blocked(reasons: reasons)) }
+            return .refused(.blocked(reasons: []))
         }
-        guard input.block.sampleRate >= decoder.descriptor.minimumSampleRate else {
-            return .failed("\(decoder.descriptor.name) needs at least \(decoder.descriptor.minimumSampleRate) samples/s, got \(input.block.sampleRate)")
+        guard input.block.sampleRate >= descriptor.minimumSampleRate else {
+            return .refused(.failed("\(descriptor.name) needs at least \(descriptor.minimumSampleRate) samples/s, got \(input.block.sampleRate)"))
         }
-        do {
-            let clearance = DecodeClearance(decoderID: id, lowerHz: input.lowerHz, upperHz: input.upperHz)
-            return .decoded(try decoder.decode(input, clearance: clearance))
-        } catch {
-            return .failed(String(describing: error))
-        }
+        return .cleared(DecodeClearance(decoderID: descriptor.id, lowerHz: input.lowerHz, upperHz: input.upperHz))
     }
 }

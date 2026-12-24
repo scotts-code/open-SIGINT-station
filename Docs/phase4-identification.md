@@ -72,6 +72,83 @@ The score shown with each candidate is the geometric mean of
 inside, about 0.05 for a parameter 2 sigma away. Candidates are ranked by
 verdict, then number of informative parameters, then score.
 
+## In the app
+
+Draw a box on the waterfall and choose **Identify** in the selection bar (or
+Analysis > Identify Selection). The inspector opens, measures every signal
+in the box and compares each one with the library. **Measure** in an open
+inspector does the same.
+
+**Inspect** opens the same window without measuring.
+
+The signals are listed one line each, strongest first, with the likely name,
+center frequency, 99% width, power and SNR. Click a column heading to sort by
+it, high to low, and again to turn the order round. Click a line to open its measurements
+and matches; this also picks the signal on the plots, and clicking a colored
+signal on the plots opens its line.
+
+The noise is measured on the receiver's signal in the box and around it,
+before the box is cut out: the cut-out's filter removes the noise outside
+the box, and a floor taken there would be far too low. Carriers and other
+signals that are always there are measured first, on their own, and anything
+else has to rise above them as well as above the noise. So clicks do not hide
+a carrier, and a station whose level swings stays one signal. A carrier's SNR
+is taken in its own width, not in the wider channel it was measured in. Clicks as short as the box can show, at
+irregular times, are listed as one "Impulse noise" line with no frequency.
+Clicks at regular times stay a pulse train with its repetition interval.
+
+**Sensitivity** sets how far a pulse must rise above the noise to be listed
+(13 dB to start with, 10 to 30 dB). Moving it measures again, which can take
+some seconds for a long box; the list says so while it works. Steady signals
+are found either way. Patches too faint to measure are counted in the notes,
+not listed.
+
+An open line shows:
+
+* a headline worded no more strongly than the result: "Likely" for a match,
+  "Possibly" when too little was measured, "Impulse noise" for clicks, or
+  "Unknown". A frequency alone never suggests a name;
+* the ranked candidates, each opening to its evidence: what agrees, what
+  disagrees, what was inconclusive and what was not measured. Fit is given
+  as a count of confirmed values, because the score is not a probability;
+* the closest signals ruled out, and why;
+* an offer to turn on the live decoder when a candidate is FT8 or WSPR.
+  A signature can name a decoder the app does not have (HFDL); those are
+  not offered.
+
+### Trying a decoder
+
+An FT8 or WSPR candidate has a **Try Decode** button. It cuts the signal out
+of the raw capture again, searches only the protocol's own bandwidth around
+the measured frequency, and reads up to one transmission either side of the
+box, so a box over part of a transmission still works. The listening filter
+is not touched. The privacy policy is checked first, as for every decode.
+
+| Result | Judged from |
+|---|---|
+| Decoded | a message passed the decoder's own checks |
+| Too short | less was captured than one transmission |
+| Looks like it, too many errors | the sync pattern is clear, but nothing decoded |
+| Too weak | no clear sync, and the SNR is under what the decoder needs |
+| Probably not this protocol | enough signal, but no sync pattern |
+
+Notes are added when the measured width does not fit the protocol or the
+receiver was overloaded.
+
+The **SNR** is the power integrated over the protocol's bandwidth, less the
+noise, which is the median of a wider strip around it. It is given in
+2500 Hz, the convention for these modes. The **bit error rate** is an
+estimate: the share of received bits that differ from the decoded message.
+Beside it is the rate that SNR alone should give, from the standard formula
+for frequency-shift keying received without carrier phase in steady noise.
+A much higher estimated rate points to interference, fading or mistuning.
+
+When the capture's center frequency is not known, frequency is left out of
+the comparison, because the measured values are only offsets. When no entry
+in the library covers the measured frequency, the result says that instead
+of implying that the signal is odd. That is the usual answer above HF until
+the library grows.
+
 ## The signature library format
 
 A library is a JSON file:
@@ -133,12 +210,22 @@ signature with the same `id` replaces the bundled one.
 
 `Resources/signatures-hf.json` covers the v1 focus (HF, including OTH
 radar): PLUTO II, ROTHR, JORN, the 29B6 Kontayner and its sounder, CODAR,
-Digisonde, chirp sounders, SuperDARN, WWV/WWVH, CHU, FT8, WSPR, HFDL and AM
-broadcasting. Radar figures come from the
+Digisonde, chirp sounders, SuperDARN, WWV/WWVH, FT8, FT4, WSPR, HFDL, DRM and
+AM broadcasting. CHU was removed after it left the air on 2026-06-22.
+Radar figures come from the
 [Signal Identification Wiki](https://www.sigidwiki.com/wiki/Category:Radar)
 as read on 2026-12-09, one source link per signature. The wiki states no
 content license, so only the parameter values are used (facts), never its
 text. Where an entry widens a figure beyond the source, its `note` says so.
+
+`Resources/signatures-vhf-up.json` adds 24 US signals from 88 MHz to 7 GHz:
+broadcast FM and TV, aircraft voice, data and transponders, APRS, AIS, NOAA
+Weather Radio, short-range devices, weather and data satellites, emergency
+beacons, cell towers, Wi-Fi and S-band and L-band radars. They are matched
+only on frequency, bandwidth, pulses and scan, so a match says "this fits",
+not "nothing else could". Aircraft voice and ACARS bursts, for example, have
+about the same width. Cell towers and Wi-Fi are named and measured, never
+decoded. `SignatureLibrary.bundled()` joins both files.
 
 ## The allocation table
 
@@ -167,6 +254,9 @@ sweeps/s one is reported as ambiguous between ROTHR and JORN (both fit
 every measured external; the intro tone would separate them), and a
 25 kHz, 30 sweeps/s sweep is logged as unidentified. A 10 MHz carrier is
 identified as WWV and 533 us pulses at 200 per second as a Digisonde.
+`RegionNoiseTests` checks SNR, width and a steady line among clicks in a cut-out box.
+`SignalMatchingTests` (in `SIGINTUITests`) checks what the inspector shows, and
+`DecodeTrialTests` and `SignalTrialTests` check trial decodes and their reasons.
 
 The synthetic receiver has no frequency error. With a real receiver,
 identifying a time station by its carrier (5 Hz allowed for ionospheric
