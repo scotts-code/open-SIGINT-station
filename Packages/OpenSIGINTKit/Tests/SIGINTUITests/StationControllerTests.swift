@@ -277,6 +277,49 @@ final class StationControllerTests: XCTestCase {
         controller.stopRecording()
     }
 
+    func testListeningFollowsARetuneOutOfAPrivateBand() async throws {
+        let controller = makeController()
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 14.0e6, upperHz: 14.1e6, reason: "test"))
+        try openSimulated(controller)
+        defer { controller.close() }
+        try await wait { controller.captureRate > 0 }
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        controller.tune(to: 14.05e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 14.05e6, "the old VFO is outside the new span")
+        XCTAssertNotNil(controller.listeningBlock)
+        try await wait { controller.captureCenter == 14.05e6 && controller.audioLevelDB <= -200 }
+
+        // Heard again with no toggling.
+        controller.tune(to: 10e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10e6)
+        XCTAssertNil(controller.listeningBlock)
+        try await wait { controller.captureCenter == 10e6 && controller.audioLevelDB > -200 }
+
+        // A VFO still inside the span stays; sliding out moves it along.
+        controller.setVFO(10.2e6)
+        controller.tune(to: 10.1e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10.2e6)
+        let rate = try XCTUnwrap(controller.displayedSettings?.sampleRate)
+        controller.slideTuner(by: 2 * rate)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10.2e6 + 2 * rate, accuracy: 1)
+
+        // Off, the VFO is left alone until Listen is turned on.
+        controller.setAudioEnabled(false)
+        controller.tune(to: 5e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10.2e6 + 2 * rate, accuracy: 1)
+    }
+
+    func testRecordedSpanIsTheWholeCapture() throws {
+        let controller = makeController()
+        XCTAssertNil(controller.recordedSpan)
+        try openSimulated(controller)
+        defer { controller.close() }
+        controller.updateSettings(forChannel: 0) { $0.sampleRate = 2e6 }
+        controller.tune(to: 10e6)
+        XCTAssertEqual(controller.recordedSpan, "9.000 to 11.000 MHz")
+    }
+
     func testListeningWritesAWAVFile() async throws {
         let controller = makeController()
         try openSimulated(controller)

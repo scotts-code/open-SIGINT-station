@@ -190,8 +190,9 @@ private struct StatusBar: View {
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
             if controller.isRecording {
-                Label(String(format: "Recording %.1f s", controller.recordingSeconds), systemImage: "record.circle")
+                Label(String(format: "Rec I/Q %.1f s", controller.recordingSeconds), systemImage: "record.circle")
                     .foregroundStyle(.red)
+                    .help("Recording the I/Q of the whole captured span.")
             }
             #if os(macOS)
             if let saved = controller.savedRecording, !controller.isRecording {
@@ -238,8 +239,9 @@ private struct StatusBar: View {
                         .layoutPriority(1)
                 }
                 if controller.isRecordingAudio {
-                    Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
+                    Label(String(format: "Rec audio %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
                         .foregroundStyle(.red)
+                        .help("Recording what you hear as a WAV file.")
                 }
             }
             TimerStrip(controller: controller)
@@ -1046,6 +1048,9 @@ struct ListenControls: View {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
             }
+            Text("Saves only what you hear: the signal inside the filter.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if let url = controller.lastAudioRecording {
                 Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -1341,17 +1346,24 @@ private struct RecordingSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle("Recording")
-            HStack {
+            SectionTitle(SidebarSection.recording.title)
+            VStack(alignment: .leading, spacing: 6) {
                 if controller.isRecording {
-                    Button("Stop Recording") { controller.stopRecording() }
+                    Button("Stop I/Q Recording") { controller.stopRecording() }
                 } else {
-                    Button("Record") { controller.startRecording() }
-                        .help("Record the raw IQ of the displayed channel as SigMF, with the receiver and antenna profiles.")
-                    Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds))") {
+                    Button("Record I/Q") { controller.startRecording() }
+                        .help("Record the raw I/Q of the displayed channel as SigMF, with the receiver and antenna profiles.")
+                    Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds)) of I/Q") {
                         controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
                     }
+                    .help("Start an I/Q recording with what is already in memory. It keeps recording until you stop it.")
                 }
+            }
+            if let span = controller.recordedSpan {
+                Text("Saves everything the receiver captures, \(span), not only what you hear.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let problem = controller.recordingProblem {
                 Label(problem.message, systemImage: "exclamationmark.triangle.fill")
@@ -1359,10 +1371,10 @@ private struct RecordingSection: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Picker("Keep in memory", selection: $controller.rollingBufferSeconds) {
+            Picker("I/Q kept in memory", selection: $controller.rollingBufferSeconds) {
                 ForEach(HistorySettings.iqChoices, id: \.self) { Text(HistoryFormat.seconds($0)).tag($0) }
             }
-            .help("How much recent IQ is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
+            .help("How much recent I/Q is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
             if let url = controller.lastRecording {
                 Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }

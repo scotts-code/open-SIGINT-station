@@ -59,7 +59,7 @@ struct CarrierActions: View {
 
     var body: some View {
         Button("Listen") { controller.listen(to: carrier) }
-        Button("Save Data (IQ and Picture)") { controller.saveCarrierData(carrier) }
+        Button("Save I/Q and Waterfall Picture") { controller.saveCarrierData(carrier) }
             .disabled(controller.carrierInfo[carrier.id]?.saveRequested == true)
         Button("Analyze in Inspector") {
             if let id = controller.analyze(carrier) { openWindow(id: InspectorScene.windowID, value: id) }
@@ -158,7 +158,7 @@ struct InventorySettingsView: View {
                 .disabled(!controller.historySettings.inventoryEnabled)
                 Divider()
                 Text("Save data automatically").font(.headline)
-                Text("Carriers that match a rule get their raw signal (narrowed to the carrier) and a waterfall picture saved. The log is always kept.")
+                Text("Carriers that match a rule get their raw I/Q (narrowed to the carrier) and a waterfall picture saved. The log is always kept.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ForEach($controller.historySettings.carrierSaveRules) { $rule in
@@ -206,8 +206,8 @@ struct SaveRuleEditor: View {
             }
             CarrierCriteriaFields(criteria: $rule.criteria)
             HStack {
-                Toggle("IQ", isOn: $rule.saveIQ)
-                Toggle("Picture", isOn: $rule.saveImage)
+                Toggle("I/Q", isOn: $rule.saveIQ)
+                Toggle("Waterfall picture", isOn: $rule.saveImage)
             }
             .font(.caption)
         }

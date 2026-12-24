@@ -468,8 +468,8 @@ struct AlertRuleEditor: View {
                 Toggle("Notify", isOn: $rule.notify).help("Posts a macOS notification.")
                 Toggle("Sound", isOn: $rule.playSound).disabled(!rule.notify)
                 if rule.kind == .carrierAppeared {
-                    Toggle("Save data", isOn: $rule.saveData)
-                        .help("Also saves the carrier's raw signal and a waterfall picture, like a save rule.")
+                    Toggle("Save I/Q and picture", isOn: $rule.saveData)
+                        .help("Also saves the carrier's raw I/Q and a waterfall picture, like a save rule.")
                 }
                 Toggle("Only in sessions", isOn: $rule.onlyDuringSessions)
                     .help("Fires only while a scheduled session runs.")

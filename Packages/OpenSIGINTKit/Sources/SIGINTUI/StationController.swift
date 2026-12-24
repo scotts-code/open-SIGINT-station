@@ -824,6 +824,7 @@ public final class StationController {
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
+            keepVFOInTunedSpan()
             start(receiver)
             updateSpeaker()
             applyPendingAnalysisTuning()
@@ -846,6 +847,7 @@ public final class StationController {
             // A refusal was about the old settings.
             if recordingProblem?.endedRecording == false { recordingProblem = nil }
             capture.settingsChanged(channelSettings, antenna: activeAntenna)
+            keepVFOInTunedSpan()
             // A reconfiguration can pause the stream briefly; that gap is not
             // a loss worth reporting.
             capture.resetDropCount()
@@ -866,6 +868,16 @@ public final class StationController {
         } catch {
             errorMessage = error.localizedDescription
             channelSettings = receiver.channelSettings
+        }
+    }
+
+    /// While listening, moves a VFO that the receiver's settings leave
+    /// outside the captured span to its middle: nothing could be heard there.
+    /// The scanner's own steps leave it alone, since the scan comes back.
+    private func keepVFOInTunedSpan() {
+        guard audio.enabled, !scannerIsTuning, let settings = displayedSettings else { return }
+        if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
+            setVFO(settings.centerFrequencyHz)
         }
     }
 
@@ -1143,6 +1155,15 @@ public final class StationController {
         }
     }
 
+    /// The span an I/Q recording covers, such as "868.368 to 870.368 MHz":
+    /// everything the displayed channel captures. Nil with no receiver open.
+    public var recordedSpan: String? {
+        guard receiver != nil, let settings = displayedSettings else { return nil }
+        let half = settings.sampleRate / 2
+        let mhz = { (hertz: Double) -> String in String(format: "%.3f", hertz / 1e6) }
+        return mhz(settings.centerFrequencyHz - half) + " to " + mhz(settings.centerFrequencyHz + half) + " MHz"
+    }
+
     /// Saves the last `seconds` from the rolling buffer and keeps recording.
     public func recordFromBuffer(seconds: Double) {
         guard let context = recordingContext() else { return }
@@ -1292,10 +1313,12 @@ public final class StationController {
            let high = profile.frequencyRanges.map(\.upperHz).max() {
             target = min(max(target, low), high)
         }
+        let vfo = audio.demod.vfoFrequency
         tune(to: target)
         let half = (displayedSettings?.sampleRate ?? 0) / 2
-        if audio.enabled && abs(audio.demod.vfoFrequency - target) >= half {
-            setVFO(audio.demod.vfoFrequency + (target - center))
+        if audio.enabled && displayedSettings?.centerFrequencyHz == target && abs(vfo - target) >= half {
+            let moved = vfo + (target - center)
+            setVFO(abs(moved - target) < half ? moved : target)
         }
     }
 

@@ -14,7 +14,7 @@ import SIGINTSources
 /// One inspector window: a zoomed look at a slice of the spectrum, either
 /// live (the analysis band, as it arrives) or a region cut from the IQ
 /// buffer, with its own FFT size and level range, measurement, the
-/// modulation spectrum and Save as SigMF.
+/// modulation spectrum and Save I/Q.
 @MainActor
 @Observable
 public final class InspectorController: Identifiable {

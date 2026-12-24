@@ -20,7 +20,7 @@ public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
         case .history: return "Signal History"
         case .events: return "Detections"
         case .propagation: return "Propagation"
-        case .recording: return "Recording"
+        case .recording: return "I/Q Recording"
         }
     }
 }
