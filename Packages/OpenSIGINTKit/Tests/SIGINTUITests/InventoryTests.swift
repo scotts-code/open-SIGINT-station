@@ -87,7 +87,9 @@ final class InventoryTests: XCTestCase {
         defer { controller.close() }
         // The simulated 10 MHz standard-frequency carrier.
         func standard() -> TrackedCarrier? { controller.carriers.first { abs($0.centerFrequency - 10e6) < 5e3 } }
-        try await wait { standard() != nil }
+        // The carrier has to stay up a while before it is listed: about 9 s
+        // on the hosted Mac runner with a debug build, so 10 s was too close.
+        try await wait(30) { standard() != nil }
         let carrier = try XCTUnwrap(standard())
         try await wait { controller.carrierInfo[carrier.id]?.estimate != nil }
         let info = try XCTUnwrap(controller.carrierInfo[carrier.id])

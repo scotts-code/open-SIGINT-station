@@ -159,6 +159,9 @@ FORBIDDEN_EXTENSIONS = {
     ".p12", ".pfx", ".pem", ".key", ".cer", ".crt", ".provisionprofile", ".keychain", ".keychain-db",
     ".sqlite", ".sqlite3", ".db", ".env", ".xcuserstate",
 }
+# Files that are never allowed by name, whatever their content: the station
+# location that satellite Doppler uses (SIGINTOrbit StationLocationStore).
+FORBIDDEN_NAMES = {"station-location.json"}
 # Images can show SSIDs, addresses or locations. Only the app's asset catalog
 # may hold them; anything else is reviewed by hand and the path allowed here.
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".heic", ".gif", ".tiff", ".tif", ".bmp", ".webp"}
@@ -335,6 +338,9 @@ def check_file(path, data, all_paths, read, blocklist, report):
     if ext in FORBIDDEN_EXTENSIONS or name == ".env" or name.startswith(".env."):
         report.add(path, f"{ext or name} files may contain real signals, locations, secrets or identifiers and are never committed")
         return
+    if name in FORBIDDEN_NAMES:
+        report.add(path, f"{name} holds the station location and is never committed")
+        return
     if ext in IMAGE_EXTENSIONS and not path.startswith(IMAGE_ALLOWED_PREFIXES):
         report.add(path, "images can show SSIDs, addresses or locations; review by hand, then allow the path in IMAGE_ALLOWED_PREFIXES in Tools/privacy_check.py")
         return
@@ -385,7 +391,7 @@ def check_message(where, message, blocklist, report):
 def forbidden_name(name):
     ext = extension(name)
     base = os.path.basename(name).lower()
-    return (ext in FORBIDDEN_EXTENSIONS or base == ".env" or base.startswith(".env.")
+    return (ext in FORBIDDEN_EXTENSIONS or base == ".env" or base.startswith(".env.") or base in FORBIDDEN_NAMES
             or (ext in IMAGE_EXTENSIONS and not name.startswith(IMAGE_ALLOWED_PREFIXES)))
 
 

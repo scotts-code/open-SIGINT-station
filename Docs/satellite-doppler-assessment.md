@@ -10,7 +10,9 @@ frequency is wrong by kilohertz. The proposal is a new package module,
 shift at the station, and hands that shift to the channels, the waterfall,
 recordings and the identifier.
 
-Nothing here is built yet. The build order is at the end.
+Step 1, the orbit core, is built: see
+[satellite orbits and Doppler](satellite-doppler.md). The build order is at
+the end.
 
 ## How big the shift is
 

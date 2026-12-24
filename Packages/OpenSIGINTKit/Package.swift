@@ -24,6 +24,8 @@ let package = Package(
                 "SIGINTLoRa", "SIGINTMesh", "SIGINTFlipper", "SIGINTMeasure", "SIGINTDetect",
                 "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTDisplay", "SIGINTAudio",
                 "SIGINTPropagation", "SIGINTScan", "SIGINTFrames", "SIGINTRadar", "SIGINTStation",
+                "SIGINTOrbit",
+                "SIGINTIonosphere",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -31,6 +33,8 @@ let package = Package(
         .executable(name: "sigint-synth", targets: ["sigint-synth"]),
         // Receiver check from the command line: Tools/sigint-rx.
         .executable(name: "sigint-rx", targets: ["sigint-rx"]),
+        // Satellite passes and Doppler from the command line: Tools/sigint-orbit.
+        .executable(name: "sigint-orbit", targets: ["sigint-orbit"]),
     ],
     targets: [
         // C++ DSP core behind a C interface. FFTs use Accelerate vDSP on Apple
@@ -104,7 +108,7 @@ let package = Package(
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTStation", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
                                            "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper", "SIGINTFrames",
-                                           "SIGINTDecode", "SIGINTRadar", "SIGINTMesh"]),
+                                           "SIGINTDecode", "SIGINTRadar", "SIGINTMesh", "SIGINTIonosphere"]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -150,6 +154,17 @@ let package = Package(
         // values, fetched only when turned on, cached on disk, and explained
         // in plain language for the timeline. Foundation only.
         .target(name: "SIGINTPropagation", swiftSettings: strictConcurrency),
+        // Satellite orbits: OMM and TLE elements, SGP4/SDP4 (a port of the
+        // Vallado et al. reference code), station geometry, pass prediction
+        // and the Doppler shift at the station. Foundation only, so it builds
+        // and is tested on Linux.
+        .target(name: "SIGINTOrbit", swiftSettings: strictConcurrency),
+        // Command-line passes and Doppler tables: Tools/sigint-orbit.
+        .executableTarget(name: "sigint-orbit", dependencies: ["SIGINTOrbit"], swiftSettings: strictConcurrency),
+        // Ionosphere measurements from navigation satellites: reading GNSS
+        // observation files (RINEX), electron content (TEC) and how unevenly
+        // it changes (ROTI). Foundation only, no receiver needed.
+        .target(name: "SIGINTIonosphere", swiftSettings: strictConcurrency),
         // Command-line front end: Tools/sigint-synth.
         .executableTarget(name: "sigint-synth", dependencies: ["SIGINTSynthesis"], swiftSettings: strictConcurrency),
         // Command-line receiver check: Tools/sigint-rx.
@@ -162,7 +177,7 @@ let package = Package(
         // it does not export; allowing that at link time lets the
         // controller tests run on Linux too.
         .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTStation", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
-                                                   "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis", "SIGINTDetect"],
+                                                   "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis", "SIGINTDetect", "SIGINTIonosphere"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
@@ -185,6 +200,11 @@ let package = Package(
                     dependencies: ["SIGINTRadar", "SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis", "SIGINTCore"],
                     swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTPropagationTests", dependencies: ["SIGINTPropagation"], swiftSettings: strictConcurrency),
+        // The SGP4 verification set (SGP4-VER.TLE, tcppver.out) from Vallado
+        // et al., AIAA 2006-6753, in Resources.
+        .testTarget(name: "SIGINTOrbitTests", dependencies: ["SIGINTOrbit"],
+                    resources: [.copy("Resources")], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTIonosphereTests", dependencies: ["SIGINTIonosphere"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTFramesTests",
                     dependencies: ["SIGINTFrames", "SIGINTDecode", "SIGINTDetect", "SIGINTSynthesis", "SIGINTCore", "SIGINTMeasure"],
                     swiftSettings: strictConcurrency),

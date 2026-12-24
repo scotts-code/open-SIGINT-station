@@ -82,6 +82,8 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
 | (none) | Listen for chirp sounders, and the Chirp Finder window ([chirp finder](chirp-finder.md)) | Analysis ▸ Chirp Finder |
 | ⇧⌘K | Decoders window | Decode |
+| (none) | Open GNSS observation files, and the Ionosphere & GPS window ([electron content](ionosphere-tec.md)) | Ionosphere & GPS |
+| Click | In the Ionosphere & GPS plot: bring that satellite to the front; click an empty part to show all | |
 | Space | Play / pause a recording | |
 
 A recording's SigMF annotations are drawn as thin orange boxes on the
