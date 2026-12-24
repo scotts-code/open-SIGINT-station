@@ -28,6 +28,9 @@ chain.
 | [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | pcap link type and serial output formats | MIT |
 | FIPS 197 and NIST SP 800-38A | AES and counter-mode test vectors | Public domain (US government) |
 | S. Franke, B. Somerville, J. Taylor, "The FT4 and FT8 Communication Protocols", QEX July/August 2020, and [ft8_lib](https://github.com/kgoba/ft8_lib) | FT8 message packing, CRC, symbol layout, Gray map, Costas array, GFSK shaping (`SIGINTDecode/FT8`) | Paper; MIT (code) |
+| International GNSS Service, RINEX 2.11, 3.04 and 4.00 | Observation file layout and carrier frequencies (`SIGINTIonosphere`) | Published specification |
+| Y. Hatanaka, "A compression format and tools for GNSS observation data", 2008 | Compact RINEX (`SIGINTIonosphere`). The test files are synthetic data packed with Hatanaka's RNXCMP program; none of its code is included | Paper |
+| RFC 1951 and RFC 1952 | DEFLATE and gzip (`SIGINTIonosphere/Gzip.swift`) | Published specifications |
 | J. Taylor, WSPR documentation, and A. Talbot (G4JNT), "The WSPR Coding Process" | WSPR source coding, convolutional code polynomials, interleaver, sync vector (`SIGINTDecode/WSPR`) | Published descriptions |
 
 ### Signal parameters in the signature library

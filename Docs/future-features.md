@@ -160,7 +160,7 @@ already. None of them has a driver yet.
 From the [ionospheric monitoring review](ionospheric-monitoring-assessment.md)
 (2026-12-22), which also covers whistlers and says what hardware each step
 needs. These measure the ionosphere here, and appear as new rows on the propagation timeline. Only
-step 4 is built so far; steps in build order.
+step 4 and the file half of step 8 are built so far; steps in build order.
 
 | Step | What it adds | Notes |
 |------|--------------|-------|
@@ -171,7 +171,7 @@ step 4 is built so far; steps in build order.
 | 5. Natural VLF recordings | Opens real (not I/Q) and 24-bit WAV files, a 0 to 10 kHz view with hum removal, and a whistler finder that measures dispersion | No new hardware; can be built any time. |
 | 6. Live VLF audio input | A USB audio interface as a source, with straight-through listening and GPS time marks | Needs an E-field antenna with preamp and a site away from power lines. Shares its Core Audio part with the sound card sources under [Receiver drivers](#receiver-drivers) and [Station tools](#station-tools). |
 | 7. Oblique ionogram | Delay against frequency for a sounder's path | True delay needs the LBE-1421 and a time mark in the samples, to be tested first. |
-| 8. TEC and S4 from a GNSS module | Electron content and signal fading from a dual-frequency receiver board | Needs a ZED-F9P type board and antenna. Raw data reveals the station's position, so only derived values are stored. |
+| 8. TEC and S4 from a GNSS module | Electron content and signal fading from a dual-frequency receiver board | Partly built: TEC change and ROTI from public or your own observation files, see [electron content](ionosphere-tec.md). Still to do: live boards, S4, absolute TEC, and rows on the propagation timeline. Live use needs a ZED-F9P type board and antenna. Raw data reveals the station's position, so only derived values are stored. |
 | 9. GPS scintillation from raw samples | A software GPS receiver on the RSPduo | Last: a learning project. Step 8 gives a better answer for less work. |
 
 ## RF network math and GNU Radio ideas
