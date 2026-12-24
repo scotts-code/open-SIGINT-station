@@ -441,14 +441,21 @@ extension StationController {
         let newestIndex = reference?.sampleIndex
         Task {
             let error = await Task.detached(priority: .utility) { () -> Error? in
+                // Cut with the station's channelizer (half-band stages, then
+                // one short filter): several times less work than the
+                // single long filter used before.
+                let tap = ChannelTap(tuner: pending.channel, centerFrequency: center, bandwidth: max(width * 2, 2_000))
                 guard let slice = capture.slice(channel: pending.channel, range: pending.samples), let sliceCenter = slice.centerFrequency,
-                      let narrow = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: center - sliceCenter,
-                                           bandwidth: max(width * 2, 2_000)) else { return nil }
+                      let narrow = tap.process(IQBlock(samples: slice.samples, sampleRate: slice.sampleRate, centerFrequency: sliceCenter,
+                                                       startIndex: slice.startIndex, channel: pending.channel)),
+                      !narrow.samples.isEmpty else { return nil }
                 do {
                     var context = context
                     context.settings.sampleRate = narrow.sampleRate
                     context.settings.centerFrequencyHz = center
-                    let start = newestTime - Double((newestIndex ?? slice.startIndex) - slice.startIndex) / slice.sampleRate
+                    // The first narrow sample stands for this capture sample
+                    // (the filters' delay before it).
+                    let start = newestTime - Double((newestIndex ?? narrow.captureIndex) - narrow.captureIndex) / slice.sampleRate
                     let recorder = try IQRecorder(baseURL: base, context: context, channel: pending.channel,
                                                   startDate: Date(timeIntervalSinceReferenceDate: start),
                                                   description: "Carrier at \(FrequencyFormatting.string(hertz: center)) (\(pending.label))")
