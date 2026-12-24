@@ -85,8 +85,8 @@ final class IonosphereControllerTests: XCTestCase {
         let tec = try XCTUnwrap(IonospherePlot(result, kind: .tec))
         XCTAssertEqual(tec.lines.map(\.id), ["G07"])
         XCTAssertEqual(tec.lines[0].runs.count, 1)
-        XCTAssertEqual(tec.values, 0 ... 5)
-        XCTAssertEqual(tec.valueTicks, [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5])
+        XCTAssertEqual(tec.values, 0 ... 3)
+        XCTAssertEqual(tec.valueTicks, [0, 0.5, 1, 1.5, 2, 2.5, 3])
         XCTAssertEqual(tec.timeTicks.map { IonosphereTime.clock($0) }.first, "00:00")
         XCTAssertLessThanOrEqual(tec.timeTicks.count, 13)
 
@@ -107,6 +107,36 @@ final class IonosphereControllerTests: XCTestCase {
         XCTAssertEqual(roti.y(0.1), 1 / log10(roti.values.upperBound / 0.01), accuracy: 1e-12)
         XCTAssertTrue(roti.median.isEmpty, "a median needs three satellites")
         XCTAssertNil(IonospherePlot(TECResult(), kind: .tec))
+    }
+
+    func testVerticalRange() async throws {
+        let controller = IonosphereController()
+        await controller.open([try write(rinex(), "aaaa1310.24o")])
+        let result = try XCTUnwrap(controller.selectedFile?.result)
+        let fitted = try XCTUnwrap(IonospherePlot(result, kind: .waves))
+        XCTAssertFalse(fitted.isCut)
+        let set = try XCTUnwrap(IonospherePlot(result, kind: .waves, fullScale: 0.2))
+        XCTAssertEqual(set.values, -0.2 ... 0.2)
+        XCTAssertTrue(set.isCut)
+
+        // A value beyond the range can't be pointed at.
+        let top = try XCTUnwrap(set.lines[0].runs.flatMap { $0 }.max { $0.value < $1.value })
+        XCTAssertGreaterThan(top.value, 0.2)
+        let found = set.nearest(x: set.x(top.time) * 800, y: (1 - set.y(top.value)) * 300, width: 800, height: 300)
+        XCTAssertNotEqual(found?.point, top)
+    }
+
+    func testAxisLeavesLittleEmpty() async {
+        // 2.4 used to give an axis of 5.
+        XCTAssertEqual([2.4, 0.2, 1, 1.1, 7, 9, 130, 488].map(IonospherePlot.fitted), [3, 0.2, 1, 1.5, 8, 10, 150, 500])
+        XCTAssertEqual(IonospherePlot.ticks(-3 ... 3), [-3, -2, -1, 0, 1, 2, 3])
+        for top in [1.0, 1.5, 2, 3, 4, 5, 6, 8, 10, 150] {
+            for range in [0 ... top, -top ... top] {
+                let ticks = IonospherePlot.ticks(range)
+                XCTAssertEqual(ticks.last ?? 0, top, accuracy: 1e-9, "\(range)")
+                XCTAssertTrue((3 ... 11).contains(ticks.count), "\(range): \(ticks)")
+            }
+        }
     }
 
     func testRoundScales() async {

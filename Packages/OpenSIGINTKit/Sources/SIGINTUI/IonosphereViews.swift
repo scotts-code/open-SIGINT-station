@@ -280,7 +280,7 @@ private struct IonosphereFileView: View {
                 #endif
             }
             if let summary = file.result.summary { IonosphereSummaryView(summary: summary) }
-            if let plot = IonospherePlot(file.result, kind: ionosphere.plot), !plot.lines.isEmpty {
+            if let plot = IonospherePlot(file.result, kind: ionosphere.plot, fullScale: ionosphere.fullScales[ionosphere.plot]), !plot.lines.isEmpty {
                 IonospherePlotView(plot: plot, timeSystem: file.observations.timeSystem, selected: ionosphere.selectedSatellite) {
                     ionosphere.selectedSatellite = $0
                 }
@@ -291,6 +291,7 @@ private struct IonosphereFileView: View {
                                        description: Text(empty)).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Text(ionosphere.plot.explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !ionosphere.plot.fullScales.isEmpty { IonosphereRangePicker(ionosphere: ionosphere, result: file.result) }
             if ionosphere.plot == .roti {
                 HStack {
                     Text("Leave out signals below")
@@ -311,6 +312,30 @@ private struct IonosphereFileView: View {
         case .tec: return "No satellite was tracked for five minutes without a break."
         case .waves: return "Waves need at least half an hour without a break."
         case .roti: return "No signal was strong enough, or the file has fewer than one value every 30 seconds."
+        }
+    }
+}
+
+/// The vertical axis: fitted to the data, or a range set by hand.
+private struct IonosphereRangePicker: View {
+    let ionosphere: IonosphereController
+    let result: TECResult
+
+    var body: some View {
+        let kind = ionosphere.plot
+        HStack(spacing: 10) {
+            Picker("Vertical axis", selection: Binding(get: { ionosphere.fullScales[kind] }, set: { ionosphere.fullScales[kind] = $0 })) {
+                Text("Fit to Data").tag(Double?.none)
+                Divider()
+                ForEach(kind.fullScales, id: \.self) { top in
+                    Text((kind == .waves ? "±" : "0 to ") + IonospherePlot.text(value: top) + " " + kind.unit).tag(Double?.some(top))
+                }
+            }
+            .fixedSize()
+            .help("Pick a fixed range to compare files on the same scale, or to look closely at small changes.")
+            if let top = ionosphere.fullScales[kind], IonospherePlot(result, kind: kind, fullScale: top)?.isCut == true {
+                Text("Some values are beyond this range.").font(.callout).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -428,6 +453,13 @@ private struct IonospherePlotView: View {
             context.draw(Text(IonosphereTime.clock(tick)).font(.caption2).foregroundStyle(Color.secondary),
                          at: CGPoint(x: x, y: area.maxY + 10))
         }
+        if plot.kind == .roti {
+            let y = area.maxY - CGFloat(plot.y(TECAnalyzer.disturbedROTI)) * area.height
+            context.draw(Text("0.5").font(.caption2).foregroundStyle(Color.orange), at: CGPoint(x: area.minX - 6, y: y), anchor: .trailing)
+        }
+        // Keeps values beyond a range set by hand off the labels.
+        var context = context
+        context.clip(to: Path(area.insetBy(dx: -3, dy: -3)))
         for line in plot.lines where line.id != selected {
             let color = IonosphereStyle.color(line.satellite.system).opacity(selected == nil ? 0.6 : 0.12)
             draw(line, context, area, color: color, width: 1)
@@ -438,7 +470,6 @@ private struct IonospherePlotView: View {
             limit.move(to: CGPoint(x: area.minX, y: y))
             limit.addLine(to: CGPoint(x: area.maxX, y: y))
             context.stroke(limit, with: .color(Color.orange), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-            context.draw(Text("0.5").font(.caption2).foregroundStyle(Color.orange), at: CGPoint(x: area.minX - 6, y: y), anchor: .trailing)
             var median = Path()
             var last: Double?
             for point in plot.median {

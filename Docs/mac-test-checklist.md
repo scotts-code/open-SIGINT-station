@@ -366,6 +366,8 @@ that is cut off or hard to read.
   value, with no lag. Click it: the others should fade, the satellite's name
   should appear above the plot, and the list should scroll to its highlighted
   row. Show All Satellites brings the others back.
+- [ ] Waves: the curves should fill most of the height. Set Vertical axis to
+  ±1 TECU: the curves should stop at the edge of the plot, clear of the labels.
 - [ ] Drag the slider under the ROTI plot: the points should change.
 - [ ] Drop a text file on the window: it should say that it is not a RINEX
   observation file.
