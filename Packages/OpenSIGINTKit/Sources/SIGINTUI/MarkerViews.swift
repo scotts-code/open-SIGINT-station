@@ -264,7 +264,7 @@ struct PeakSearchMenuItems: View {
         Button("Measure Two Strongest Peaks") { controller.measureTwoStrongestPeaks() }
             .help("Markers on the two strongest signals on screen, with a kept measurement bar between them.")
         Divider()
-        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.waterfall.snapMarkersToPeaks },
+        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.displayChoices.snapMarkersToPeaks },
                                                       set: { controller.setSnapMarkersToPeaks($0) }))
     }
 }
@@ -276,7 +276,7 @@ struct MeasurementBarMenuItems: View {
     var body: some View {
         Button("Keep Measurement Bar") { controller.keepMeasurementBar() }
             .disabled(!canKeep)
-        Toggle("Show Measurement Bar", isOn: Binding(get: { controller.waterfall.showMarkerBar },
+        Toggle("Show Measurement Bar", isOn: Binding(get: { controller.displayChoices.showMarkerBar },
                                                      set: { controller.setShowsMarkerBar($0) }))
         Button("Clear Measurement Bars") { controller.clearMeasurementBars() }
             .disabled(controller.measurementBars.isEmpty)

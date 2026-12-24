@@ -155,6 +155,11 @@ public final class StationController {
 
     // MARK: Display
 
+    /// The display's settings without the level range, for menus. Auto
+    /// range moves `waterfall.scale` many times a second, and a menu that
+    /// reads `waterfall` is rebuilt every time: an open menu then loses its
+    /// highlight and can't be clicked.
+    public private(set) var displayChoices = WaterfallSettings()
     public var waterfall = WaterfallSettings() {
         didSet {
             settingsBox.value = waterfall
@@ -162,6 +167,7 @@ public final class StationController {
             var old = oldValue, new = waterfall
             old.scale = .default
             new.scale = .default
+            if new != displayChoices { displayChoices = new }
             // Every stored line is placed again.
             if new.historyFollowsTuning != old.historyFollowsTuning { displayGeneration += 1 }
             if old != new || (!waterfall.autoScale && waterfall.scale != oldValue.scale) {

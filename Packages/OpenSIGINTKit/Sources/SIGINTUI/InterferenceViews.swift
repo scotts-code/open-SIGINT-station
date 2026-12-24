@@ -138,6 +138,7 @@ private struct CombCard: View {
                 Text(InterferenceFormat.title(item.comb)).font(.headline)
                 Text("\(item.comb.lines.count) of \(item.comb.expectedLines) lines, \(InterferenceFormat.range(item.comb))")
                     .font(.callout).foregroundStyle(.secondary)
+                Button("Zoom to Comb") { controller.zoom(to: item.comb.range) }.controlSize(.small)
                 Spacer()
                 Text(item.isPresent ? String(format: "%.1f dB above the floor", item.heightDB) : "Gone").monospacedDigit()
                 if let change = item.changeDB {
@@ -185,8 +186,62 @@ private struct CombHeightChart: View {
 }
 
 enum CombStyle {
-    static let color = Color.pink
-    static func color(_ item: TrackedComb) -> Color { item.isPresent ? color : .gray }
+    private static let palette: [Color] = [.pink, .orange, .mint, .purple, .yellow]
+    /// Each comb keeps its color on the spectrum and in every list.
+    static func color(_ item: TrackedComb) -> Color { item.isPresent ? palette[item.id % palette.count] : .gray }
+}
+
+/// What a click on a comb shows: what it is, and what can be done with it.
+struct CombDetail: View {
+    let controller: StationController
+    let id: TrackedComb.ID
+    let close: () -> Void
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let interference = controller.interference
+        VStack(alignment: .leading, spacing: 8) {
+            if let item = interference.combs.first(where: { $0.id == id }) {
+                Text(InterferenceFormat.title(item.comb)).font(.headline)
+                Text("\(item.comb.lines.count) of \(item.comb.expectedLines) lines seen, \(InterferenceFormat.range(item.comb))")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let cause = item.causes.first {
+                    Text("\(cause.confidence.name): \(cause.name)").font(.callout)
+                    Text("To check: \(cause.test)").font(.caption).foregroundStyle(.secondary)
+                }
+                Text(item.isPresent ? String(format: "%.1f dB above the floor", item.heightDB) : "Gone").font(.callout).monospacedDigit()
+                if let change = item.changeDB {
+                    Text("\(InterferenceFormat.change(change)) since Set Reference").font(.callout).monospacedDigit()
+                }
+                Divider()
+                HStack {
+                    Button("Zoom to Comb") {
+                        controller.zoom(to: item.comb.range)
+                        close()
+                    }
+                    Button("Set Reference") { interference.setReference() }
+                        .help("Remembers how strong each comb is now, to show what switching things off changes.")
+                }
+                HStack {
+                    Button("Interference Window…") {
+                        UserDefaults.standard.set(InterferenceTab.combs.rawValue, forKey: InterferenceTab.key)
+                        openWindow(id: InterferenceWindow.windowID)
+                        close()
+                    }
+                    Button("Hide Marks") {
+                        interference.settings.showMarks = false
+                        close()
+                    }
+                    .help("Analysis > Interference > Mark Combs on Spectrum brings them back.")
+                }
+            } else {
+                Text("This comb is no longer found.").foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(12)
+        .frame(width: 320, alignment: .leading)
+    }
 }
 
 // MARK: Carrier lists
@@ -195,66 +250,112 @@ enum CombStyle {
 struct CombRow: View {
     let controller: StationController
     let item: TrackedComb
-    @Environment(\.openWindow) private var openWindow
+    @State private var showsDetail = false
 
     var body: some View {
-        let count = controller.interference.carrierCount(of: item)
-        HStack(alignment: .top, spacing: 6) {
-            Circle().fill(CombStyle.color(item)).frame(width: 8, height: 8).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("\(InterferenceFormat.title(item.comb)) (\(count) carrier\(count == 1 ? "" : "s"))").font(.caption)
-                if let cause = item.causes.first {
-                    Text("\(cause.confidence.name): \(cause.name)").font(.caption2).foregroundStyle(.secondary)
+        Button { showsDetail = true } label: {
+            HStack(alignment: .top, spacing: 6) {
+                Circle().fill(CombStyle.color(item)).frame(width: 8, height: 8).padding(.top, 4)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(InterferenceFormat.title(item.comb)) (\(item.comb.lines.count) lines)").font(.caption)
+                    if let cause = item.causes.first {
+                        Text("\(cause.confidence.name): \(cause.name)").font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
+                Spacer(minLength: 4)
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
             }
-            Spacer(minLength: 4)
-            Button {
-                UserDefaults.standard.set(InterferenceTab.combs.rawValue, forKey: InterferenceTab.key)
-                openWindow(id: InterferenceWindow.windowID)
-            } label: { Image(systemName: "info.circle") }
-                .buttonStyle(.borderless)
-                .help("Open the Interference window")
-                .accessibilityLabel("Open the Interference window")
+            .padding(4)
+            .contentShape(Rectangle())
         }
-        .padding(4)
-        .help("Evenly spaced lines from one source, listed as one item. Analysis > Interference has the switch.")
+        .buttonStyle(.plain)
+        .popover(isPresented: $showsDetail) { CombDetail(controller: controller, id: item.id) { showsDetail = false } }
+        .help("Evenly spaced lines from one source, listed as one item. Click for its likely cause and what to do about it.")
     }
 }
 
 // MARK: Marks on the spectrum
 
-/// Ticks along the foot of the spectrum at every line of each comb, with
-/// the comb's name.
+/// Ticks along the foot of the spectrum at every line of each comb, and the
+/// comb's name to click. Each comb keeps its row and color; combs that don't
+/// fit are counted, not drawn over the trace.
 struct CombMarks: View {
     let controller: StationController
+    @State private var selected: TrackedComb.ID?
+    @Environment(\.openWindow) private var openWindow
+
+    private static let rowHeight: CGFloat = 20
+    private static let maximumRows = 4
 
     var body: some View {
         let interference = controller.interference
         if interference.settings.findCombs, interference.settings.showMarks {
-            let combs = interference.combs.filter(\.isPresent)
-            let viewport = controller.viewport
-            let fraction = controller.spectrumFraction
-            Canvas { context, size in
-                let split = size.height * CGFloat(fraction)
-                guard split > 60 else { return }
-                for (row, item) in combs.enumerated() {
-                    // Above the frequency labels, a row for each comb.
-                    draw(item, row: row, context, width: size.width, y: split - 20 - CGFloat(row) * 14, viewport: viewport)
+            let combs = interference.combs.filter { $0.isPresent && isVisible($0) }
+            GeometryReader { geometry in
+                let split = geometry.size.height * CGFloat(controller.spectrumFraction)
+                // At most the lower half of the spectrum, above its labels.
+                let room = Int((split / 2 - 20) / Self.rowHeight)
+                let shown = Array(combs.prefix(max(min(room, Self.maximumRows), 0)))
+                ZStack(alignment: .topLeading) {
+                    Canvas { context, size in
+                        for (row, item) in shown.enumerated() { draw(item, context, width: size.width, y: baseline(row, split)) }
+                    }
+                    .allowsHitTesting(false)
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { row, item in
+                        chip(InterferenceFormat.title(item.comb), color: CombStyle.color(item)) { selected = item.id }
+                            .popover(isPresented: Binding(get: { selected == item.id }, set: { if !$0, selected == item.id { selected = nil } })) {
+                                CombDetail(controller: controller, id: item.id) { selected = nil }
+                            }
+                            .help("Click for the comb's likely cause, to zoom to it or to track it down.")
+                            .offset(x: chipX(item, width: geometry.size.width), y: baseline(row, split) - 17)
+                    }
+                    if combs.count > shown.count, !shown.isEmpty {
+                        chip("\(combs.count - shown.count) more…", color: .gray) {
+                            UserDefaults.standard.set(InterferenceTab.combs.rawValue, forKey: InterferenceTab.key)
+                            openWindow(id: InterferenceWindow.windowID)
+                        }
+                        .help("Lists every comb in the Interference window.")
+                        .offset(x: 44, y: baseline(shown.count, split) - 17)
+                    }
                 }
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
     }
 
-    private func draw(_ item: TrackedComb, row: Int, _ context: GraphicsContext, width: CGFloat, y: CGFloat, viewport: FrequencyViewport) {
+    private func baseline(_ row: Int, _ split: CGFloat) -> CGFloat { split - 20 - CGFloat(row) * Self.rowHeight }
+
+    private func isVisible(_ item: TrackedComb) -> Bool { item.comb.range.overlaps(controller.viewport.visible) }
+
+    /// At the left end of the comb's bar, clear of the level labels and the
+    /// right edge.
+    private func chipX(_ item: TrackedComb, width: CGFloat) -> CGFloat {
+        let start = CGFloat(controller.viewport.fraction(of: item.comb.range.lowerBound)) * width
+        return min(max(start + 4, 44), max(width - 120, 44))
+    }
+
+    private func chip(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.75)))
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(color.opacity(0.8), lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    private func draw(_ item: TrackedComb, _ context: GraphicsContext, width: CGFloat, y: CGFloat) {
+        let viewport = controller.viewport
         let visible = viewport.visible
         let low = max(item.comb.range.lowerBound, visible.lowerBound)
         let high = min(item.comb.range.upperBound, visible.upperBound)
         guard low < high else { return }
         let x0 = CGFloat(viewport.fraction(of: low)) * width
         let x1 = CGFloat(viewport.fraction(of: high)) * width
-        let color = CombStyle.color.opacity(0.85)
         var path = Path()
         path.move(to: CGPoint(x: x0, y: y))
         path.addLine(to: CGPoint(x: x1, y: y))
@@ -267,14 +368,7 @@ struct CombMarks: View {
                 path.addLine(to: CGPoint(x: x, y: y))
             }
         }
-        context.stroke(path, with: .color(color), lineWidth: 1)
-        let label = context.resolve(Text(InterferenceFormat.title(item.comb)).font(.caption2).foregroundColor(.white))
-        let size = label.measure(in: CGSize(width: 200, height: 20))
-        let origin = CGPoint(x: max(x0, 0) + 40, y: y - 6 - size.height / 2)
-        guard x1 - x0 > size.width + 48 else { return }
-        let box = CGRect(x: origin.x - 3, y: origin.y - size.height / 2, width: size.width + 6, height: size.height)
-        context.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(Color.black.opacity(0.7)))
-        context.draw(label, at: origin, anchor: .leading)
+        context.stroke(path, with: .color(CombStyle.color(item).opacity(0.85)), lineWidth: 1)
     }
 }
 #endif

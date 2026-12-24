@@ -377,9 +377,15 @@ use (light or dark), and anything cut off or hard to read.
 
 - [ ] Tune to 103.2 MHz at 2 MS/s with the antenna connected and AGC off.
   Within about 10 seconds pink ticks should appear along the foot of the
-  spectrum, labeled about "8.000 kHz comb".
-- [ ] Sidebar > Detections > Carriers On Now: the comb should be one row, not
-  dozens. The FM stations must still be listed by themselves.
+  spectrum, labeled about "8.00 kHz comb". After five minutes there should
+  still be only that comb, or a few that are really different.
+- [ ] With **Auto range** on and an FM station on screen, open each menu in the
+  menu bar and move down it slowly for 20 seconds. The highlight should stay
+  and every item should click.
+- [ ] Click the comb's name on the spectrum. A popover should show the likely
+  cause. Try Zoom to Comb, then View > Zoom Back.
+- [ ] Sidebar > Detections > Carriers On Now: every comb on the spectrum should
+  be there as one row. The FM stations must still be listed by themselves.
 - [ ] Analysis > Interference > Interference Window…: check the spacing, the
   causes and the level chart. Press Set Reference, then switch off or unplug
   one thing at a time (charger, monitor, hub, LED lights), waiting 10 seconds

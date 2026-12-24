@@ -114,6 +114,25 @@ final class CombFinderTests: XCTestCase {
         XCTAssertEqual(comb.spacing.value, 148_300, accuracy: 60)
     }
 
+    /// A comb near the noise shows only some of its lines. It must be
+    /// reported once at its true spacing, not as many combs at 48, 64 or
+    /// 120 kHz made of lucky subsets (seen on the air at 103.2 MHz).
+    func testWeakCombIsOneComb() throws {
+        for (level, jitter) in [(-99.0, 0.0), (-101, 0), (-103, 0), (-99, 1), (-101, 1), (-101, 2)] {
+            for seed in 1 ... 6 as ClosedRange<UInt64> {
+                var s = TestSpectrum(center: 103.2e6, seed: seed)
+                for f in stride(from: 102.2e6 + 2_310, to: 104.2e6, by: 8_000) {
+                    s.line(f + jitter * TestSpectrum.bin * s.random.nextGaussian(), levelDB: level + 4.5 * s.random.nextGaussian())
+                }
+                s.hump(103.5e6, sigmaHz: 35_000, levelDB: -80)
+                s.hump(102.7e6, sigmaHz: 35_000, levelDB: -88)
+                s.line(104e6, levelDB: -80)
+                let result = CombFinder().find(in: s.spectrum(), range: usable(103.2e6), excluded: [103.1985e6 ... 103.2015e6])
+                XCTAssertEqual(result.combs.map { ($0.spacing.value / 100).rounded() / 10 }, [8.0], "level \(level), jitter \(jitter), seed \(seed)")
+            }
+        }
+    }
+
     func testTwoCombsAreToldApart() throws {
         var scene = fmScene(seed: 4)
         for k in 397 ... 401 { scene.line(Double(k) * 259_213, levelDB: -82) }

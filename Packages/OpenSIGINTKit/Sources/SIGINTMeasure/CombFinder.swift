@@ -127,6 +127,16 @@ public struct SpectralComb: Sendable, Equatable, Codable {
         return abs(nearestLine(to: middle) - other.nearestLine(to: nearestLine(to: middle))) <= toleranceHz
     }
 
+    /// True when most of the other comb's lines sit on this one's grid: a
+    /// subset of the same lines (every sixth of them, say), or the same comb
+    /// measured less well.
+    public func covers(_ other: SpectralComb, toleranceHz: Double) -> Bool {
+        // A tolerance near the spacing would take in anything.
+        let tolerance = min(toleranceHz, spacing.value / 8)
+        let on = other.lines.filter { abs(nearestLine(to: $0.frequency) - $0.frequency) <= tolerance }.count
+        return !other.lines.isEmpty && Double(on) >= 0.7 * Double(other.lines.count)
+    }
+
     private static func median(_ values: [Float]) -> Float {
         guard !values.isEmpty else { return 0 }
         return values.sorted()[values.count / 2]
@@ -140,8 +150,11 @@ public struct CombFinderSettings: Sendable, Equatable, Codable {
     public var thresholdSigma: Float = 5
     public var minimumHeightDB: Float = 1.5
     public var minimumLines = 5
-    /// Share of the expected lines that must be there.
-    public var minimumFilled = 0.6
+    /// Share of the expected lines that must be there. Low, because a comb
+    /// near the noise shows only its stronger lines. The chance test does
+    /// the rest: were much more asked, a weak 8 kHz comb would fail while
+    /// lucky subsets of its lines passed, at 48, 64 or 120 kHz.
+    public var minimumFilled = 0.15
     /// Chance probability (log10, all trials counted) a comb must beat.
     public var maximumLog10Chance = -4.0
     public var maximumCombs = 4
@@ -195,6 +208,16 @@ public struct CombFinder: Sendable {
             let coarse = search(spectrum.decimated(by: factor), range: range, excluded: excluded)
             let tolerance = 2 * spectrum.binWidth * Double(factor)
             for comb in coarse.combs {
+                // Lines that jitter by more than a fine bin or two leave the
+                // fine search with subsets; the coarse one sees them whole.
+                let parts = best.combs.filter { comb.covers($0, toleranceHz: tolerance) }
+                if let surest = parts.map(\.log10Chance).min(), comb.log10Chance < surest,
+                   comb.lines.count > parts.map(\.lines.count).max() ?? 0 {
+                    best.combs.removeAll { parts.contains($0) }
+                    best.combs.append(comb)
+                    best.otherLines.removeAll { abs(comb.nearestLine(to: $0.frequency) - $0.frequency) <= tolerance }
+                    continue
+                }
                 // Every line of a comb already found, or of a multiple or
                 // fraction of it, is on the finer comb's grid.
                 let known = best.combs.contains { fine in
@@ -206,6 +229,10 @@ public struct CombFinder: Sendable {
             }
         }
         best.combs.sort { $0.log10Chance < $1.log10Chance }
+        // What is left on a surer comb's grid belongs to it.
+        var kept: [SpectralComb] = []
+        for comb in best.combs where !kept.contains(where: { $0.covers(comb, toleranceHz: 5 * spectrum.binWidth) }) { kept.append(comb) }
+        best.combs = kept
         return best
     }
 

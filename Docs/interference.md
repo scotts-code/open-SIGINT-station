@@ -31,14 +31,24 @@ Combs**). Every five seconds it:
    them unexplained, so the true one wins;
 5. takes those lines out and looks again, for up to four combs.
 
-A comb needs at least five lines, at least 60 % of the lines its spacing
-predicts, and a chance probability below 1 in 10,000 after counting every
-spacing tried.
+A comb needs at least five lines and a chance probability below 1 in 10,000
+after counting every spacing tried. Near the noise only a comb's stronger
+lines show, so as few as 15 % of the predicted lines will do if the chance
+test is passed.
+
+From one pass to the next, a set of lines that lies on the grid of a comb
+already listed (every sixth line of an 8 kHz comb, say) counts as that comb.
+A comb that is only just sure enough is listed when two passes in a row find
+it, and one not found for a minute is dropped, unless you set a reference.
 
 ### What you see
 
-- Pink ticks along the foot of the spectrum mark a comb's lines.
-- The carrier lists show the comb as **one item**. A carrier is put into a
+- Colored ticks along the foot of the spectrum mark a comb's lines. Each comb
+  keeps its row and color. **Click its name** for the likely cause, to zoom to
+  it, to set a reference or to open the Interference window. At most four
+  rows are drawn, in the lower half of the spectrum; "2 more…" opens the
+  window, which lists them all.
+- The carrier lists show every comb as **one item**. A carrier is put into a
   comb only if it is narrow and most of its power is on the comb's line, so
   a voice signal with a line running through it stays listed by itself.
 - The Interference window lists each comb with its likely causes and its

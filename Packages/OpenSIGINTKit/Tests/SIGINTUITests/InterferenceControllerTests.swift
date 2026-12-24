@@ -3,6 +3,7 @@
 
 #if canImport(Observation)
 import Foundation
+import Observation
 import SIGINTCore
 import SIGINTDetect
 @testable import SIGINTDisplay
@@ -93,6 +94,69 @@ final class InterferenceControllerTests: XCTestCase {
         XCTAssertEqual(comb.spacing.value, 8_000, accuracy: 1)
         XCTAssertEqual(comb.alignment, .shifted, "7.1 MHz is not a multiple of 8 kHz")
         XCTAssertEqual(result.members, [1: comb.anchor, 3: comb.anchor], "the voice signal has a line inside it but is not one")
+    }
+
+    private func comb(_ spacing: Double, from start: Double, count: Int, chance: Double = -30) -> SpectralComb {
+        let lines = (0 ..< count).map { SpectralLine(frequency: start + Double($0) * spacing, levelDB: -90, heightDB: 8) }
+        return SpectralComb(spacing: MeasuredValue(spacing, uncertainty: 1, unit: .hertz), anchor: lines[count / 2].frequency, lines: lines,
+                            expectedLines: count, log10Chance: chance, alignment: .shifted)
+    }
+
+    private func pass(_ combs: [SpectralComb], heights: Int, members: [Int: Double] = [:]) -> InterferenceEngine.LiveResult {
+        var found = CombFinder.Result()
+        found.combs = combs
+        return .init(tuning: .init(center: 103.2e6, sampleRate: 2e6, channel: 0), range: 102.35e6 ... 104.05e6, binWidth: 30.5, found: found,
+                     heights: [Float?](repeating: 5, count: heights), members: members)
+    }
+
+    /// Passes that see different subsets of one comb must not pile up rows.
+    func testSubsetsOfACombStayOneRow() throws {
+        let interference = try station().interference
+        let start = 102.40231e6
+        interference.apply(pass([comb(48_000, from: start, count: 12)], heights: 0), now: 0)
+        let id = try XCTUnwrap(interference.combs.first?.id)
+        interference.apply(pass([comb(64_000, from: start, count: 12)], heights: 1), now: 5)
+        XCTAssertEqual(interference.combs.count, 2, "neither holds the other's lines yet")
+        interference.apply(pass([comb(8_000, from: start, count: 150)], heights: 2), now: 10)
+        XCTAssertEqual(interference.combs.map(\.id), [id])
+        XCTAssertEqual(interference.combs.first?.comb.spacing.value, 8_000)
+        for (k, spacing) in [72_000.0, 120_000, 8_000, 96_000, 40_000].enumerated() {
+            let part = comb(spacing, from: start + 8_000 * Double(k), count: 10)
+            interference.apply(pass([part], heights: 1, members: [7: part.anchor]), now: 15 + 5 * Double(k))
+            XCTAssertEqual(interference.combs.map(\.id), [id], "\(spacing)")
+            XCTAssertEqual(interference.combOfCarrier, [7: id])
+        }
+        XCTAssertEqual(interference.combs.first?.comb.spacing.value ?? 0, 8_000, accuracy: 1)
+        // Its lines still read above the floor, but it isn't found any more.
+        interference.apply(pass([], heights: 1), now: 200)
+        XCTAssertEqual(interference.combs, [])
+    }
+
+    func testAnUnsureCombNeedsASecondPass() throws {
+        let interference = try station().interference
+        let weak = comb(37_000, from: 102.5e6, count: 6, chance: -5)
+        interference.apply(pass([weak], heights: 0), now: 0)
+        XCTAssertEqual(interference.combs, [])
+        interference.apply(pass([], heights: 0), now: 5)
+        interference.apply(pass([weak], heights: 0), now: 10)
+        XCTAssertEqual(interference.combs, [], "seen twice, but not in a row")
+        interference.apply(pass([weak], heights: 0), now: 15)
+        XCTAssertEqual(interference.combs.count, 1)
+    }
+
+    /// Auto range moves the level scale many times a second. The menu bar
+    /// must not depend on it, or open menus lose their highlight.
+    func testAutoRangeDoesNotTouchWhatMenusRead() throws {
+        final class Count: @unchecked Sendable { var value = 0 }
+        let station = try station(), menu = Count(), all = Count()
+        withObservationTracking { _ = station.displayChoices.autoScale } onChange: { menu.value += 1 }
+        withObservationTracking { _ = station.waterfall.autoScale } onChange: { all.value += 1 }
+        for i in 1 ... 20 { station.waterfall.scale.floorDB = -120 + Float(i) }
+        XCTAssertEqual(menu.value, 0)
+        XCTAssertEqual(all.value, 1, "reading waterfall itself does see the scale move")
+        station.waterfall.autoScale.toggle()
+        XCTAssertEqual(menu.value, 1)
+        XCTAssertEqual(station.displayChoices.autoScale, station.waterfall.autoScale)
     }
 
     func testFollowsACombThatFadesAndClearsOnRetune() async throws {

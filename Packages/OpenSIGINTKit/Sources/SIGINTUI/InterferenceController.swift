@@ -57,7 +57,8 @@ public final class InterferenceController {
     public var settings: InterferenceSettings {
         didSet { if settings != oldValue { settingsChanged(from: oldValue) } }
     }
-    /// Combs in the capture, surest first.
+    /// Combs in the capture, in the order they were found, so that rows and
+    /// marks keep their places.
     public private(set) var combs: [TrackedComb] = []
     /// Carriers now listed that are lines of a comb: carrier id to comb id.
     public private(set) var combOfCarrier: [Int: Int] = [:]
@@ -71,6 +72,9 @@ public final class InterferenceController {
 
     /// A comb whose lines average less than this above the floor has gone, dB.
     nonisolated static let goneBelowDB = 0.5
+    /// A comb less sure than this (log10 of the probability that it is
+    /// chance) is listed only when the next pass finds it too.
+    nonisolated static let sureLog10Chance = -12.0
     /// Half width of the receiver's center spike, left out of every search.
     nonisolated static let centerHalfWidth = 1_500.0
 
@@ -81,6 +85,8 @@ public final class InterferenceController {
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var surveyTask: Task<Void, Never>?
     @ObservationIgnored private var nextID = 1
+    /// Combs seen once and not sure enough yet to be listed.
+    @ObservationIgnored private var candidates: [SpectralComb] = []
     @ObservationIgnored private var tuning: InterferenceEngine.Tuning?
     @ObservationIgnored private var stepping = false
     @ObservationIgnored var tick: Duration = .seconds(5)
@@ -140,6 +146,7 @@ public final class InterferenceController {
         if !combOfCarrier.isEmpty { combOfCarrier = [:] }
         if !ownCarriers.isEmpty { ownCarriers = [] }
         if band != nil { band = nil }
+        candidates = []
         tuning = nil
     }
 
@@ -182,13 +189,36 @@ public final class InterferenceController {
             next[i].heights.append(.init(time: now, dB: Double(result.heights[i] ?? 0)))
             next[i].heights.removeAll { now - $0.time > 600 }
         }
+        // Which comb the lines at an anchor belong to, for the carriers below.
+        var owner: [Double: Int] = [:]
+        for item in next { owner[item.comb.anchor] = item.id }
+        var unsure: [SpectralComb] = []
         for comb in result.found.combs {
             let causes = CombCauses.suggest(for: comb)
+            let tolerance = 5 * result.binWidth
+            let parts = next.filter { comb.covers($0.comb, toleranceHz: tolerance) }.map(\.id)
             if let i = next.firstIndex(where: { $0.comb.isSameComb(as: comb, toleranceHz: 3 * result.binWidth) }) {
                 next[i].comb = comb
                 next[i].causes = causes
                 next[i].lastFound = now
+                owner[comb.anchor] = next[i].id
+            } else if let i = next.firstIndex(where: { $0.comb.covers(comb, toleranceHz: tolerance) }) {
+                // Only some of the lines of one already followed.
+                next[i].lastFound = now
+                owner[comb.anchor] = next[i].id
+            } else if let first = parts.first, let i = next.firstIndex(where: { $0.id == first }) {
+                // What was followed was only part of this one.
+                next[i].comb = comb
+                next[i].causes = causes
+                next[i].lastFound = now
+                next.removeAll { parts.dropFirst().contains($0.id) }
+                for (anchor, id) in owner where parts.contains(id) { owner[anchor] = first }
+                owner[comb.anchor] = first
+            } else if comb.log10Chance > Self.sureLog10Chance,
+                      !candidates.contains(where: { $0.covers(comb, toleranceHz: tolerance) || comb.covers($0, toleranceHz: tolerance) }) {
+                unsure.append(comb)
             } else {
+                owner[comb.anchor] = nextID
                 next.append(TrackedComb(id: nextID, comb: comb, causes: causes,
                                         heights: [.init(time: now, dB: Double(result.newHeights[comb.anchor] ?? comb.typicalHeightDB))],
                                         lastFound: now))
@@ -198,15 +228,15 @@ public final class InterferenceController {
                              + "\(cause.confidence.name): \(cause.name)")
             }
         }
-        // One that has gone is kept a minute, or for as long as it is being
+        candidates = unsure
+        // One no longer found is kept a minute, or for as long as it is being
         // compared with a reference (that it went is then the answer).
-        next.removeAll { !$0.isPresent && $0.referenceDB == nil && now - $0.lastFound > 60 }
-        next.sort { $0.comb.log10Chance != $1.comb.log10Chance ? $0.comb.log10Chance < $1.comb.log10Chance : $0.id < $1.id }
+        next.removeAll { $0.referenceDB == nil && now - $0.lastFound > 60 }
         combs = next
 
         var members: [Int: Int] = [:]
         for (carrier, anchor) in result.members {
-            if let comb = next.first(where: { $0.comb.anchor == anchor }) { members[carrier] = comb.id }
+            if let id = owner[anchor], next.contains(where: { $0.id == id }) { members[carrier] = id }
         }
         if members != combOfCarrier { combOfCarrier = members }
         if result.ownCarriers != ownCarriers { ownCarriers = result.ownCarriers }
@@ -221,21 +251,15 @@ public final class InterferenceController {
         for i in combs.indices { combs[i].referenceDB = nil }
     }
 
-    /// The combs whose lines the carrier list shows as one item.
-    public var groupedCombs: [TrackedComb] {
-        guard settings.groupCarriers else { return [] }
-        let used = Set(combOfCarrier.values)
-        return combs.filter { used.contains($0.id) }
-    }
+    /// The combs the carrier lists show, one item each: all of them, also
+    /// those whose lines are too weak to be listed as carriers.
+    public var groupedCombs: [TrackedComb] { settings.groupCarriers ? combs : [] }
 
     /// Carriers to list one by one: all but the lines of a comb.
     public func ungrouped(_ carriers: [TrackedCarrier]) -> [TrackedCarrier] {
         guard settings.groupCarriers, !combOfCarrier.isEmpty else { return carriers }
         return carriers.filter { combOfCarrier[$0.id] == nil }
     }
-
-    /// How many of the carriers on now are lines of a comb.
-    public func carrierCount(of comb: TrackedComb) -> Int { combOfCarrier.values.reduce(0) { $0 + ($1 == comb.id ? 1 : 0) } }
 
     // MARK: Site noise survey
 
@@ -453,7 +477,8 @@ actor InterferenceEngine {
         result.heights = following.map { finder.height(of: $0, in: spectrum, range: range, excluded: excluded) }
         for comb in found.combs { result.newHeights[comb.anchor] = finder.height(of: comb, in: spectrum, range: range, excluded: excluded) }
         for carrier in carriers {
-            if let comb = found.combs.first(where: { CarrierGrouping.isLine(of: $0, carrier: carrier.frequency, spectrum: spectrum) }) {
+            // A comb this pass missed still owns its carriers.
+            if let comb = (found.combs + following).first(where: { CarrierGrouping.isLine(of: $0, carrier: carrier.frequency, spectrum: spectrum) }) {
                 result.members[carrier.id] = comb.anchor
             } else if CarrierGrouping.isMade(of: own, carrier: carrier.frequency, spectrum: spectrum) {
                 result.ownCarriers.insert(carrier.id)
