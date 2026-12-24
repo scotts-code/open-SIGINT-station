@@ -1014,22 +1014,20 @@ private struct WaterfallOverlay: View {
     private func drawFrequencyAxis(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         let grid = Color.white.opacity(0.15)
         let label = Color.white.opacity(0.75)
-        let divisions = 10
-        for i in 0 ... divisions {
-            let fraction = Double(i) / Double(divisions)
-            let x = CGFloat(fraction) * size.width
+        // Room for a label such as "14.1702 MHz" and a gap, points.
+        let labelWidth: CGFloat = 110
+        let half: CGFloat = 36
+        let ticks = FrequencyTicks(visible: controller.viewport.visible, maximumLabels: max(Int(size.width / labelWidth), 1))
+        for tick in ticks.ticks {
+            let x = CGFloat(controller.viewport.fraction(of: tick.frequency)) * size.width
             var line = Path()
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: split))
             context.stroke(line, with: .color(grid), lineWidth: 1)
-            if i % 2 == 0 {
-                let hertz = controller.viewport.frequency(atFraction: fraction)
-                let text = controller.captureCenter == nil
-                    ? FrequencyFormatting.string(hertz: hertz, decimals: 1)
-                    : FrequencyFormatting.string(hertz: hertz, decimals: 3)
-                let anchor: UnitPoint = i == 0 ? .bottomLeading : (i == divisions ? .bottomTrailing : .bottom)
+            // Clear of the level labels on the left and the right edge.
+            if let text = tick.label, x >= half + 30, x <= size.width - half {
                 context.draw(Text(text).font(.caption2.monospacedDigit()).foregroundColor(label),
-                             at: CGPoint(x: x, y: split - 2), anchor: anchor)
+                             at: CGPoint(x: x, y: split - 2), anchor: .bottom)
             }
         }
         var divider = Path()

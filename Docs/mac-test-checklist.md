@@ -59,6 +59,15 @@ whole interface before any hardware is involved.
   ⌥-click three times places markers A, B and C (the chip shows C−B Δf and
   Δt); dragging a marker line moves it and updates the readout; ⌘-scroll and
   pinch zoom at the pointer; ⌘0 or Esc returns to full span; ⌘[ zooms back.
+- [ ] Zoom in on a signal to about 15 kHz across with FFT size 4,096. The
+  spectrum should turn from wide steps into a fine trace within a fraction
+  of a second, new waterfall lines should be sharp, and the caption under
+  the Zoom buttons should read bins of about 10 Hz and "(zoomed)". Keep
+  zooming and panning: no stall, no blank lines, and no "FFT" change mark on
+  the waterfall. ⌘0 goes back to the normal view with unchanged colors.
+- [ ] While zoomed, the frequency labels are evenly spaced round numbers and
+  none covers a dB label. Peak Search puts the marker on the tip of the fine
+  trace.
 - [ ] Open the marker list from the chip: rename a marker, pin it, pick it
   as the reference (Ⓡ), then Clear Markers. The pinned one should stay.
 - [ ] With two markers placed, the map-pin button beside the analysis band

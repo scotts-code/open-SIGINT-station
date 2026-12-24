@@ -420,8 +420,8 @@ extension StationController {
                     }
                 } ?? []).filter { pending.time.contains($0.time) }
                 if let picture = WaterfallPicture.render(lines: lines, frequency: (center - margin) ... (center + margin), width: 400,
-                                                       colorMap: waterfall.colorMap, floorDB: waterfall.scale.floorDB,
-                                                       ceilingDB: waterfall.scale.ceilingDB) {
+                                                       colorMap: waterfall.colorMap, floorDB: coarseScale.floorDB,
+                                                       ceilingDB: coarseScale.ceilingDB) {
                     try WaterfallPicture.png(width: picture.width, height: picture.height, rgb: picture.rgb)
                         .write(to: base.appendingPathExtension("png"))
                 }

@@ -322,8 +322,9 @@ extension StationController {
     /// (the main spectrum or the zoom's line).
     public func clickVFO(at frequency: Double, tolerance: Double, spectrum: [Float]? = nil, span: ClosedRange<Double>? = nil) {
         guard audio.enabled else { return }
+        let shown = snapSpectrum(near: frequency, reach: tolerance)
         if listenZoom.snapClicks,
-           let snapped = SignalSnap.find(snapShape, in: spectrum ?? self.spectrum, span: span ?? viewport.span,
+           let snapped = SignalSnap.find(snapShape, in: spectrum ?? shown.levels, span: span ?? shown.span,
                                          near: frequency, tolerance: tolerance) {
             setVFOInsideCapture(snapped)
         } else {
@@ -349,9 +350,19 @@ extension StationController {
                 return
             }
         }
-        if let snapped = SignalSnap.find(snapShape, in: spectrum, span: viewport.span, near: middle, tolerance: reach) {
+        let shown = snapSpectrum(near: middle, reach: reach)
+        if let snapped = SignalSnap.find(snapShape, in: shown.levels, span: shown.span, near: middle, tolerance: reach) {
             setVFOInsideCapture(snapped)
         }
+    }
+
+    /// The main display's spectrum to look for a signal in: the finer zoomed
+    /// part when it reaches a filter and a half past where the signal may
+    /// be, so a wide signal is seen whole with the noise beside it, else the
+    /// whole capture.
+    private func snapSpectrum(near frequency: Double, reach: Double) -> (levels: [Float], span: ClosedRange<Double>) {
+        let room = reach + 1.5 * audio.demod.bandwidth
+        return finestSpectrum(covering: (frequency - room) ... (frequency + room))
     }
 
     /// The listening mode's signal shape, for snapping.
