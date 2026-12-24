@@ -508,7 +508,8 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
   nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
 - [ ] Click Window on the zoom's header: the zoom and the Listen
-  controls move to a Listen window and leave the main window. Dock (or
+  controls move to a Listen window and leave the main window. Its title bar
+  reads the listening frequency, mode, filter and span, and follows changes. Dock (or
   closing the window) brings them back.
 - [ ] Change the zoom's span, fold it, change its height; relaunch and check
   they are remembered.

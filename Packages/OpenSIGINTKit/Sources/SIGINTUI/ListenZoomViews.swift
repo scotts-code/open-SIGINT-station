@@ -875,8 +875,25 @@ struct ListenWindow: View {
             }
             .background(Color.black)
         }
+        // The title bar runs the window's width: say what is being heard
+        // there instead of leaving it blank.
+        .navigationTitle(title)
         .onAppear { controller.listenZoom.poppedOut = true }
         .onDisappear { controller.listenZoom.poppedOut = false }
+    }
+
+    /// "Listen: 103.500 MHz USB · filter 3.0 kHz · span 250 kHz", with the
+    /// tuner when there are two.
+    private var title: String {
+        let demod = controller.audio.demod
+        var parts = [FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name,
+                     "filter " + FrequencyFormatting.compact(hertz: demod.bandwidth)]
+        let rate = controller.captureRate > 0 ? controller.captureRate : 2_000_000
+        _ = controller.listenZoom.span
+        let span = controller.listenZoom.feed.span(for: demod, sampleRate: rate)
+        parts.append("span " + FrequencyFormatting.compact(hertz: span))
+        if controller.channelSettings.count > 1 { parts.append("Tuner \(controller.displayedChannel + 1)") }
+        return "Listen: " + parts.joined(separator: " · ")
     }
 }
 #endif

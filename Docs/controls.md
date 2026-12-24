@@ -115,7 +115,8 @@ shown: switching tuners puts the VFO back where it was last used on that
 tuner. Fold it to its header line, or drag the grab bar along its top edge
 to change its height (double-click the bar for the default). The Window button
 on its header moves it, with the Listen controls, into a Listen window of
-its own (for a second screen); Dock, or closing that window, brings them
+its own (for a second screen), whose title bar reads what is being heard,
+for example "Listen: 103.500 MHz USB · filter 3 kHz · span 250 kHz"; Dock, or closing that window, brings them
 back.
 
 | Input on the zoom | Does |
