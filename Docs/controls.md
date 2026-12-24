@@ -9,7 +9,7 @@ outline and a badge, and the status bar lists what the mouse does.
 
 | Input | Plain (navigate, listen) | ⇧ Shift (analyze) | ⌥ Option (measure) | ⌘ Command (view) |
 |---|---|---|---|---|
-| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, except in USB/LSB) | | Add a marker (A, B, C…) | |
+| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
 | Drag on waterfall | Slide the tuner (pans a recording) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
 | Drag on spectrum | Slide the tuner | Analysis band (no time limits) | | Pan the view |
@@ -82,6 +82,8 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
 | (none) | Listen for chirp sounders, and the Chirp Finder window ([chirp finder](chirp-finder.md)) | Analysis ▸ Chirp Finder |
 | ⇧⌘K | Decoders window | Decode |
+| (none) | Open GNSS observation files, and the Ionosphere & GPS window ([electron content](ionosphere-tec.md)) | Ionosphere & GPS |
+| Click | In the Ionosphere & GPS plot: bring that satellite to the front; click an empty part to show all | |
 | Space | Play / pause a recording | |
 
 A recording's SigMF annotations are drawn as thin orange boxes on the
@@ -97,8 +99,8 @@ its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
 display has 490 Hz bins). It uses the same colors as the main display: cyan
 passband, orange listening frequency and mode, yellow analysis band. Its
 header reads, left to right: the listening frequency and mode; Tune (step
-down, the step, step up, To peak: onto the strongest signal within one
-filter width); Filter (narrower, the filter
+down, the step, step up, To peak: onto the signal in or beside the passband, placed for the mode as
+clicks are); Filter (narrower, the filter
 width in cyan, wider); Span (a pop-up button). Then Snap clicks, Main: zoom here (zooms the main display in around the
 listening frequency; Main: zoom out undoes it) and Window. The span is only
 how much the zoom shows; the filter is what you hear. Hold the pointer still
@@ -115,7 +117,8 @@ shown: switching tuners puts the VFO back where it was last used on that
 tuner. Fold it to its header line, or drag the grab bar along its top edge
 to change its height (double-click the bar for the default). The Window button
 on its header moves it, with the Listen controls, into a Listen window of
-its own (for a second screen); Dock, or closing that window, brings them
+its own (for a second screen), whose title bar reads what is being heard,
+for example "Listen: 103.500 MHz USB · filter 3 kHz · span 250 kHz"; Dock, or closing that window, brings them
 back.
 
 | Input on the zoom | Does |

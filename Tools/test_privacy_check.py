@@ -172,6 +172,8 @@ results = [
     expect("certificate", run("a.pem", "x"), True),
     expect("database", run("cache.sqlite", "x"), True),
     expect("env file", run(".env", "x"), True),
+    expect("station location file", run("Station/station-location.json", "{}"), True),
+    expect("station location file, any folder", run("station-location.json", '{"heightMeters": 0}'), True),
     expect("env variant", run("config/.env.local", "x"), True),
     expect("png outside assets", run("Docs/shot.png", "x"), True),
     expect("png in assets ok", run("App/Assets.xcassets/AppIcon.appiconset/icon_16x16.png", "x"), False),

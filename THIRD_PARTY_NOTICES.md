@@ -8,6 +8,7 @@ directory.
 | Component | Location | License | Upstream |
 |-----------|----------|---------|----------|
 | FT8/FT4 LDPC (174,91) generator and parity-check tables from [ft8_lib](https://github.com/kgoba/ft8_lib) (`ft8/constants.c`), which took them from WSJT-X | `Packages/OpenSIGINTKit/Sources/SIGINTDecode/FT8/FTXTables.swift` (numbers only; license in `FT8/ThirdParty/ft8_lib-LICENSE.txt`) | MIT | https://github.com/kgoba/ft8_lib |
+| SGP4/SDP4 orbit propagator, a Swift port of `sgp4unit.cpp` (version 2020-07-13) from D. A. Vallado, P. Crawford, R. Hujsak and T. S. Kelso, "Revisiting Spacetrack Report #3", AIAA 2006-6753; `jday`, `days2mdhms` and `gstime` from the same code; and its verification set (`SGP4-VER.TLE`, `tcppver.out`) | `Packages/OpenSIGINTKit/Sources/SIGINTOrbit/SGP4.swift`, `Sources/SIGINTOrbit/Time.swift`, `Tests/SIGINTOrbitTests/Resources/` | [SGP4 Permission Notice](https://spdx.org/licenses/SGP4): no licence, "you may use it for any purpose"; the authors ask that the source be cited, which the file headers do. Nothing in it restricts linking, so the [SDR vendor library exception](LICENSE-EXCEPTION.md) is not affected. | https://celestrak.org/publications/AIAA/2006-6753/ |
 
 ## References consulted, no code included
 
@@ -27,6 +28,9 @@ chain.
 | [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | pcap link type and serial output formats | MIT |
 | FIPS 197 and NIST SP 800-38A | AES and counter-mode test vectors | Public domain (US government) |
 | S. Franke, B. Somerville, J. Taylor, "The FT4 and FT8 Communication Protocols", QEX July/August 2020, and [ft8_lib](https://github.com/kgoba/ft8_lib) | FT8 message packing, CRC, symbol layout, Gray map, Costas array, GFSK shaping (`SIGINTDecode/FT8`) | Paper; MIT (code) |
+| International GNSS Service, RINEX 2.11, 3.04 and 4.00 | Observation file layout and carrier frequencies (`SIGINTIonosphere`) | Published specification |
+| Y. Hatanaka, "A compression format and tools for GNSS observation data", 2008 | Compact RINEX (`SIGINTIonosphere`). The test files are synthetic data packed with Hatanaka's RNXCMP program; none of its code is included | Paper |
+| RFC 1951 and RFC 1952 | DEFLATE and gzip (`SIGINTIonosphere/Gzip.swift`) | Published specifications |
 | J. Taylor, WSPR documentation, and A. Talbot (G4JNT), "The WSPR Coding Process" | WSPR source coding, convolutional code polynomials, interleaver, sync vector (`SIGINTDecode/WSPR`) | Published descriptions |
 
 ### Signal parameters in the signature library
@@ -43,6 +47,12 @@ project.
 | UMass Lowell Center for Atmospheric Research, [Digisonde Portable Sounder](https://ulcar.uml.edu/DPS.htm) | Digisonde pulse width and pulse rates | Facts only |
 | [ZL1BPU, Chirp Sounding](https://www.qsl.net/zl1bpu/IONO/chirps.htm) | Chirp sounder sweep rate | Facts only |
 | FCC 47 CFR 2.106 and ITU Radio Regulations (Article 5, Appendix 27) | Allocation table extract, band limits | Public domain (US government) / facts |
+
+### Test values computed with other tools
+
+| Tool | Used for | License of the tool |
+|------|----------|---------------------|
+| [Skyfield](https://rhodesmill.org/skyfield/) (Brandon Rhodes) | Expected azimuth, elevation, range, range rate and pass times in `SIGINTOrbitTests/GeometryAndPassTests.swift`, computed once by hand; no code copied | MIT |
 
 Because nothing here derives from their code, the
 [SDR vendor library exception](LICENSE-EXCEPTION.md) covers these modules like
