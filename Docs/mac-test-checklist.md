@@ -508,7 +508,8 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
   nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
 - [ ] Click Window on the zoom's header: the zoom and the Listen
-  controls move to a Listen window and leave the main window. Dock (or
+  controls move to a Listen window and leave the main window. Its title bar
+  reads the listening frequency, mode, filter and span, and follows changes. Dock (or
   closing the window) brings them back.
 - [ ] Change the zoom's span, fold it, change its height; relaunch and check
   they are remembered.
@@ -517,6 +518,12 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   button. To peak, Main: zoom here and Window carry text labels. Hold the
   pointer still over each control: a tooltip should show after about a
   second (report if none do).
+- [ ] Narrow the main window: the zoom's header stays on one line, dropping
+  its group labels and button titles to icons (tooltips still work).
+- [ ] To peak and Snap clicks by mode: AM and CW land on the carrier (CW
+  only on a narrow tone); NFM/WFM in the middle of the signal; USB 300 Hz
+  below the voice and LSB 300 Hz above it. Over plain noise To peak does
+  nothing and a click lands where it falls.
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.
 - [ ] Turn listening on and watch the zoom waterfall fill: it scrolls at the
