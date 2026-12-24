@@ -98,11 +98,102 @@ public final class VFOZoomFeed: @unchecked Sendable {
     }
 }
 
+/// Counters behind the Listen Zoom timing readout: what the processing task
+/// and the screen did with the zoom over the last second, so a lag on a Mac
+/// shows where its time goes. Thread-safe: the processing task, the zoom
+/// layer and the readout all write or read it.
+public final class ZoomTiming: @unchecked Sendable {
+    private struct Window {
+        var blocks = 0
+        var droppedBlocks = 0
+        var lines = 0
+        var workSeconds = 0.0
+        var workMax = 0.0
+        var pictures = 0
+        var pictureSeconds = 0.0
+        var pictureMax = 0.0
+        var ageSeconds = 0.0
+        var ages = 0
+        var longestWait = 0.0
+        var swiftUIFrames = 0
+    }
+
+    private let lock = NSLock()
+    private var current = Window()
+    private var started = Date()
+    private var summary = "Timing: measuring…"
+    private var lastAppend: Date?
+
+    public init() {}
+
+    /// One capture block through the listening work: whether blocks were
+    /// skipped just before it, how long the channel, demodulator and zoom
+    /// took, and how many zoom lines it gave.
+    public func block(dropped: Bool, work: Double, lines: Int) {
+        lock.withLock {
+            current.blocks += 1
+            if dropped { current.droppedBlocks += 1 }
+            current.lines += lines
+            current.workSeconds += work
+            current.workMax = max(current.workMax, work)
+            if lines > 0 { lastAppend = Date() }
+        }
+    }
+
+    /// A new picture went to the screen, made in `seconds`.
+    public func picture(seconds: Double) {
+        lock.withLock {
+            current.pictures += 1
+            current.pictureSeconds += seconds
+            current.pictureMax = max(current.pictureMax, seconds)
+            if let lastAppend {
+                current.ageSeconds += Date().timeIntervalSince(lastAppend)
+                current.ages += 1
+            }
+        }
+    }
+
+    /// Time between two ticks of the zoom layer's main-thread timer (1/60 s
+    /// when the main thread is free).
+    public func mainThreadTick(gap: Double) {
+        lock.withLock { current.longestWait = max(current.longestWait, gap) }
+    }
+
+    public func swiftUIFrame() {
+        lock.withLock { current.swiftUIFrames += 1 }
+    }
+
+    /// The readout for the last whole second.
+    public func text(now: Date = Date()) -> String {
+        lock.withLock {
+            let elapsed = now.timeIntervalSince(started)
+            if elapsed >= 1 {
+                let w = current
+                func ms(_ seconds: Double) -> String { String(format: "%.1f", seconds * 1_000) }
+                let perSecond = { (count: Int) in Int((Double(count) / elapsed).rounded()) }
+                summary = "Timing: engine \(perSecond(w.lines)) lines/s, \(w.droppedBlocks) blocks skipped, "
+                    + "work \(ms(w.blocks > 0 ? w.workSeconds / Double(w.blocks) : 0)) ms/block (max \(ms(w.workMax))) · "
+                    + "screen \(perSecond(w.pictures)) pictures/s, \(ms(w.pictures > 0 ? w.pictureSeconds / Double(w.pictures) : 0)) ms "
+                    + "(max \(ms(w.pictureMax))), shown \(ms(w.ages > 0 ? w.ageSeconds / Double(w.ages) : 0)) ms after made, "
+                    + "longest main-thread wait \(ms(w.longestWait)) ms · SwiftUI \(perSecond(w.swiftUIFrames)) frames/s"
+                current = Window()
+                started = now
+            }
+            return summary
+        }
+    }
+}
+
 /// The listening zoom's settings: where it is shown and what it spans.
 @MainActor
 @Observable
 public final class ListenZoomState {
     @ObservationIgnored public let feed = VFOZoomFeed()
+    /// Counters for the timing readout on the zoom.
+    @ObservationIgnored public let timing = ZoomTiming()
+    /// Shows the timing readout on the zoom: an aid for finding where a lag
+    /// comes from, off in normal builds (the counters keep running, cheaply).
+    public static let showsTiming = false
     @ObservationIgnored private let defaults: UserDefaults
 
     /// The span picked by the user, nil for Auto.

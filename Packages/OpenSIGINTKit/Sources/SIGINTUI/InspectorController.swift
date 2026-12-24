@@ -175,12 +175,15 @@ public final class InspectorController: Identifiable {
     /// Takes a stretch of the newest raw signal: cuts the band out, keeps
     /// the samples from `keepFrom` to `keepTo` (the rest only fed the filter)
     /// and adds spectrum lines for them.
-    func process(liveSlice slice: RollingIQBuffer.Slice, keepFrom: Int, keepTo: Int) {
+    /// `cut` takes the samples from the buffer; it runs off the main thread,
+    /// since a live stretch at a high rate is a large copy.
+    func process(liveSlice cut: @escaping @Sendable () -> RollingIQBuffer.Slice?, keepFrom: Int, keepTo: Int) {
         let band = self.band
         let fftSize = self.fftSize
         isWorking = true
         Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) { () -> ([[Float]], Double, Double)? in
+                guard let slice = cut() else { return nil }
                 let center = slice.centerFrequency ?? 0
                 let middle = (band.lowerBound + band.upperBound) / 2
                 guard let channel = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: middle - center,
@@ -333,11 +336,11 @@ public final class InspectorController: Identifiable {
         guard let station, let range = station.capture.sampleRange(channel: station.displayedChannel),
               let newest = station.displayHistory.newest, newest.sampleRate > 0 else { return nil }
         let count = Int(seconds * newest.sampleRate)
-        guard let slice = station.capture.slice(channel: station.displayedChannel,
-                                                range: max(range.upperBound - count, range.lowerBound) ..< range.upperBound)
-        else { return nil }
+        let capture = station.capture, channel = station.displayedChannel
+        let wanted = max(range.upperBound - count, range.lowerBound) ..< range.upperBound
         let band = self.band
         let cut = await Task.detached(priority: .userInitiated) { () -> Channel? in
+            guard let slice = capture.slice(channel: channel, range: wanted) else { return nil }
             let center = slice.centerFrequency ?? 0
             return Channel(from: slice.samples, sampleRate: slice.sampleRate,
                            offset: (band.lowerBound + band.upperBound) / 2 - center, bandwidth: band.upperBound - band.lowerBound)

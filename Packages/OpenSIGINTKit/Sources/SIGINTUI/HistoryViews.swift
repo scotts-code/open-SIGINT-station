@@ -5,6 +5,7 @@
 import SIGINTCore
 import SIGINTDisplay
 import SIGINTSources
+import SIGINTStation
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -133,18 +134,19 @@ struct HistorySection: View {
     private var iqRows: some View {
         let rate = controller.captureRate
         let seconds = controller.historySettings.iqSeconds
-        let bytes = RollingIQBuffer.estimatedBytes(seconds: seconds, sampleRate: rate)
+        let perSample = controller.capture.storage.bytesPerSample
+        let bytes = Int(seconds * rate) * perSample
         let reach = controller.iqReach
         return VStack(alignment: .leading, spacing: 2) {
             Picker("Raw I/Q buffer", selection: $controller.historySettings.iqSeconds) {
                 ForEach(HistorySettings.iqChoices, id: \.self) { value in Text(HistoryFormat.seconds(value)).tag(value) }
             }
             if rate > 0 {
-                Text("About \(formattedBytes(bytes)) at \(FrequencyFormatting.sampleRate(rate)) (\(formattedBytes(Int(4 * rate))) per second)")
+                Text("About \(formattedBytes(bytes)) at \(FrequencyFormatting.sampleRate(rate)) (\(formattedBytes(Int(Double(perSample) * rate))) per second)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if reach < seconds - 0.5 {
-                    Text("Capped by the memory limit at \(HistoryFormat.seconds(reach)).")
+                    Text("Capped at \(HistoryFormat.seconds(reach)) to leave memory for the rest of this Mac.")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }

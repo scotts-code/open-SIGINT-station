@@ -358,7 +358,7 @@ extension StationController {
         guard now - monitor.lastLineCheck >= 1 else { return }
         monitor.lastLineCheck = now
         let power = row.powerDB
-        let trim = Int(Double(power.count) * (1 - carrierTracker.usableFraction) / 2)
+        let trim = Int(Double(power.count) * (1 - carrierUsableFraction) / 2)
         let usable = trim ..< max(power.count - trim, trim)
         guard let floor = LineFloor.floor(power, bins: usable) else { return }
         let occupancy = LineFloor.occupancy(power, floorDB: floor, thresholdDB: Double(historySettings.occupancyThresholdDB),
@@ -431,7 +431,7 @@ extension StationController {
         // Time on the display clock (file playback runs on its own clock).
         let time = displayHistory.newest?.time ?? now.timeIntervalSinceReferenceDate
         let on = Set(carriers.map(\.slotID))
-        let alerts = monitor.engine.slots(Array(carrierTracker.slots.values), onSlots: on, time: time,
+        let alerts = monitor.engine.slots(Array(carrierSlots.values), onSlots: on, time: time,
                                           rules: monitorSettings.rules, sessionActive: !monitorSessions.isEmpty)
         for alert in alerts { raise(alert, rule: monitorSettings.rules.first { $0.id == alert.ruleID }) }
     }

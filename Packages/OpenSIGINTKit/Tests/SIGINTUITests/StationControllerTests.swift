@@ -277,6 +277,44 @@ final class StationControllerTests: XCTestCase {
         controller.stopRecording()
     }
 
+    /// Everything that writes raw signal from the buffer in the background.
+    func testBufferSavesAreRefusedInAPrivateBand() async throws {
+        let controller = makeController()
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 9.99e6, upperHz: 10.01e6, reason: "test"))
+        try openSimulated(controller)
+        defer { controller.close() }
+        try await wait { controller.history.count >= 3 }
+
+        controller.recordFromBuffer(seconds: 0.05)
+        try await wait { controller.recordingStart == nil }
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(controller.recordingProblem?.endedRecording, false)
+        XCTAssertNil(controller.lastRecording)
+        XCTAssertNil(controller.savedRecording)
+        controller.dismissMessages()
+
+        // A carrier in the band keeps its picture only; one beside it, still
+        // inside the capture, is saved whole.
+        let newest = try XCTUnwrap(controller.displayHistory.newest)
+        let range = try XCTUnwrap(controller.capture.sampleRange(channel: 0))
+        func save(_ id: Int, _ frequency: Double) {
+            controller.carrierInfo[id] = CarrierInfo()
+            controller.writeCarrierData(PendingCarrierSave(
+                carrierID: id, channel: 0, session: controller.streamSession, samples: range, sampleRate: newest.sampleRate,
+                frequency: (frequency - 500) ... (frequency + 500), time: (newest.time - 5) ... (newest.time + 1), label: "test",
+                iq: true, image: true))
+        }
+        save(9_001, 10e6)
+        save(9_002, 10.1e6)
+        try await wait { controller.carrierInfo[9_001]?.saved != nil && controller.carrierInfo[9_002]?.saved != nil }
+        let blocked = try XCTUnwrap(controller.carrierInfo[9_001]?.saved)
+        let allowed = try XCTUnwrap(controller.carrierInfo[9_002]?.saved)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: blocked.appendingPathExtension("png").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: blocked.path + ".sigmf-data"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: allowed.path + ".sigmf-data"))
+        XCTAssertTrue(controller.messages.isEmpty, "background saves raise no error")
+    }
+
     func testListeningFollowsARetuneOutOfAPrivateBand() async throws {
         let controller = makeController()
         controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 14.0e6, upperHz: 14.1e6, reason: "test"))
