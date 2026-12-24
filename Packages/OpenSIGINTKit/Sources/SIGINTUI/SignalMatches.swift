@@ -30,6 +30,8 @@ public struct SignalMatches: Sendable, Equatable {
             for match in matches.prefix(Self.shownCandidates) { names.append(Self.name(match)) }
             let more = matches.count - names.count
             return "Likely " + names.joined(separator: " or ") + (more > 0 ? " or \(more) more" : "")
+        case .possible where onlyFrequencyFits:
+            return "Unknown"
         case .possible:
             let more = candidates.count - 1
             return "Possibly " + Self.name(candidates[0]) + (more > 0 ? " or \(more) more" : "")
@@ -45,6 +47,8 @@ public struct SignalMatches: Sendable, Equatable {
             return "One known signal fits the measurements."
         case .ambiguous:
             return "\(matches.count) known signals fit equally well on what was measured."
+        case .possible where onlyFrequencyFits:
+            return "Some known signals are used at this frequency, but nothing else was measured well enough to suggest one."
         case .possible:
             return "Nothing measured rules this out, but too little was measured, or not precisely enough, to call it a match."
         case .unidentified:
@@ -53,6 +57,13 @@ public struct SignalMatches: Sendable, Equatable {
             }
             return "None of the \(librarySize) signals in the library fits what was measured."
         }
+    }
+
+    /// The first candidate has nothing but its frequency going for it: a
+    /// band is full of other things, so that is no reason to name it.
+    var onlyFrequencyFits: Bool {
+        guard let first = identification.candidates.first else { return false }
+        return !first.evidence.contains { $0.outcome == .consistent && $0.informative && $0.parameter != SignatureParameter.centerFrequency.rawValue }
     }
 
     /// Candidates every measured value supports.

@@ -47,6 +47,12 @@ public final class InspectorController: Identifiable {
     public internal(set) var measurements: [MeasurementRow] = []
     /// The measured signals, one line each, strongest first.
     public internal(set) var signalList: [SignalListItem] = []
+    /// Set by clicking a column heading.
+    public var listOrder: SignalListOrder?
+    /// The list as shown.
+    public var sortedSignals: [SignalListItem] { listOrder?.sort(signalList) ?? signalList }
+    /// Signals are being looked for and measured.
+    public private(set) var isMeasuring = false
     /// Lines of the list that are open.
     public internal(set) var openItems: Set<String> = []
     /// The region has been measured, whether or not anything was found.
@@ -58,6 +64,7 @@ public final class InspectorController: Identifiable {
     }
     @ObservationIgnored private(set) var remeasuring: Task<Void, Never>?
     @ObservationIgnored private var measurementNumber = 0
+    @ObservationIgnored private var cancelMeasuring: (() -> Void)?
     /// Where each measured signal sits, for marking it on the plots.
     public internal(set) var signals: [MeasuredSignal] = []
     /// Known signals each measured signal may be, by signal id.
@@ -222,6 +229,9 @@ public final class InspectorController: Identifiable {
     /// Measures again once the slider has rested for a moment.
     private func measureAgainSoon() {
         remeasuring?.cancel()
+        // Shown from the first move of the slider, so a slow measurement
+        // never looks like a slider that does nothing.
+        isMeasuring = true
         remeasuring = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
@@ -316,6 +326,8 @@ public final class InspectorController: Identifiable {
         openItems = []
         hasMeasured = false
         remeasuring?.cancel()
+        cancelMeasuring?()
+        isMeasuring = false
         measurementNumber += 1
         signals = []
         matches = [:]
@@ -374,19 +386,24 @@ public final class InspectorController: Identifiable {
         if source == .live { await snapshot() }
         guard let extracted = extract, let station else { return }
         isWorking = true
+        isMeasuring = true
+        // An older measurement would only hold this one up.
+        cancelMeasuring?()
         measurementNumber += 1
         let number = measurementNumber
         let threshold = pulseThresholdDB
         let receiver = station.receiver?.profile
         let settings = station.displayedSettings
         let antenna = station.activeAntenna
-        let result = await Task.detached(priority: .userInitiated) {
+        let work = Task.detached(priority: .userInitiated) {
             // Measure first; names are only compared with what was measured.
             let measured = RegionMeasurement.measure(extracted, receiver: receiver, settings: settings, antenna: antenna,
                                                      pulseThresholdDB: threshold)
             let matched = Result { try SignalMatching.matches(for: measured.reports, centerKnown: extracted.centerKnown) }
             return (rows: measured.rows, signals: measured.signals, notes: measured.notes, reports: measured.reports, matched: matched)
-        }.value
+        }
+        cancelMeasuring = { work.cancel() }
+        let result = await work.value
         // A later measurement (the slider moved on) replaces this one.
         guard number == measurementNumber else { return }
         show(rows: result.rows, signals: result.signals, reports: result.reports)
@@ -397,6 +414,7 @@ public final class InspectorController: Identifiable {
             matches = [:]
             notes.append("Known signals were not compared: \(error)")
         }
+        isMeasuring = false
         // The coarse display-data track too, for comparison with the IQ result.
         if let region {
             var lines: [HistoryLine] = []

@@ -16,6 +16,8 @@ public struct SignalListItem: Sendable, Equatable, Identifiable {
     public var power: String
     public var snr: String
     public var rows: [MeasurementRow]
+    /// The numbers behind the columns, for sorting.
+    var values: [SignalListColumn: Double] = [:]
 
     /// Shown where a value was not measured; the opened line says why.
     static let missing = "–"
@@ -41,6 +43,12 @@ public struct SignalListItem: Sendable, Equatable, Identifiable {
             items.append(SignalListItem(id: label, signalID: report.id, label: label, frequency: text(report.centerFrequency),
                                         width: text(report.sweep?.span ?? report.bandwidth?.occupied99),
                                         power: text(report.power), snr: text(report.snr), rows: byLabel[label] ?? []))
+            var values: [SignalListColumn: Double] = [.signal: Double(report.id)]
+            values[.frequency] = report.centerFrequency.value?.value
+            values[.width] = (report.sweep?.span ?? report.bandwidth?.occupied99)?.value?.value
+            values[.power] = report.power.value?.value
+            values[.snr] = report.snr.value?.value
+            items[items.count - 1].values = values
         }
         let known = Set(items.map(\.label))
         for row in rows where !known.contains(row.signal) {
@@ -52,6 +60,46 @@ public struct SignalListItem: Sendable, Equatable, Identifiable {
             }
         }
         return items
+    }
+}
+
+/// A column of the signal list.
+public enum SignalListColumn: String, Sendable, CaseIterable {
+    case signal, frequency, width, power, snr
+
+    public var title: String {
+        switch self {
+        case .signal: return "Signal"
+        case .frequency: return "Center frequency"
+        case .width: return "Width (99%)"
+        case .power: return "Power"
+        case .snr: return "SNR"
+        }
+    }
+}
+
+/// How the signal list is sorted. Nil stands for strongest first, with
+/// noise after the signals.
+public struct SignalListOrder: Sendable, Equatable {
+    public var column: SignalListColumn
+    public var ascending: Bool
+
+    /// The order after a click on a heading: high to low first (the signal
+    /// numbers count up first), then the other way round.
+    public static func clicking(_ column: SignalListColumn, from current: SignalListOrder?) -> SignalListOrder {
+        guard let current, current.column == column else { return SignalListOrder(column: column, ascending: column == .signal) }
+        return SignalListOrder(column: column, ascending: !current.ascending)
+    }
+
+    /// Lines without a value in the column stay last either way.
+    public func sort(_ items: [SignalListItem]) -> [SignalListItem] {
+        let valued = items.enumerated().filter { $0.element.values[column] != nil }
+        let rest = items.filter { $0.values[column] == nil }
+        return valued.sorted { a, b in
+            let x = a.element.values[column]!, y = b.element.values[column]!
+            if x == y { return a.offset < b.offset }
+            return ascending ? x < y : x > y
+        }.map(\.element) + rest
     }
 }
 

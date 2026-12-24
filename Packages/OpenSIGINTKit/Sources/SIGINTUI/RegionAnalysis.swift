@@ -429,7 +429,7 @@ public enum RegionMeasurement {
             add("−3 dB bandwidth", bandwidth.minus3dB)
         }
         add("Power", report.power)
-        add("SNR", report.snr)
+        add("SNR", report.snr, note: report.family == .continuous ? "over the noise in the signal's own width" : "")
         if let pulses = report.pulses {
             add("Pulse width", pulses.pulseWidth, note: counted(pulses.pulseCount, "pulse") + ", 50% points")
             add("Rise time", pulses.riseTime, note: "10 to 90%")

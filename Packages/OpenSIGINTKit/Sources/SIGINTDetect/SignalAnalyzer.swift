@@ -136,12 +136,44 @@ public struct SignalAnalyzer: Sendable {
             return .success(Output(reports: [], pulses: [], band: resolved, spectrogram: nil, emissions: [],
                                    notes: notes + ["fewer samples than one \(n)-point frame"]))
         }
-        let detection = detector.detect(spectrogram, noiseDensity: reference?.density)
+        // In a box, signals that are on all the time are measured on their
+        // own, and everything else has to stand out from them as well as
+        // from the noise. Otherwise a station whose level swings breaks up
+        // into hundreds of bursts and sweeps.
+        var steady: [ClosedRange<Int>] = []
+        var detection: EmissionDetector.Result
+        if let reference {
+            let floor = spectrogram.binPower(fromNoiseDensity: reference.density)
+            let background = steadyBackground(spectrogram, noise: floor, halfWidth: context.bandHalfWidth)
+            steady = background.signals
+            var flat = spectrogram
+            for f in 0 ..< flat.frames {
+                for k in 0 ..< flat.fftSize { flat.power[f * flat.fftSize + k] /= Float(background.ratio[k]) }
+            }
+            detection = detector.detect(flat, noiseDensity: reference.density)
+            detection.noise = background.ratio.map { floor * $0 }
+        } else {
+            detection = detector.detect(spectrogram)
+        }
+        /// Mean power of a steady signal, full scale 1.
+        func steadyPower(_ run: ClosedRange<Int>) -> Double { detection.noise[run].reduce(0, +) / Spectrogram.hannENBW }
         // Keep emissions inside the band (a channel's filter skirts can show
         // strong signals just outside it).
         let inBand = detection.emissions.indices.filter { i in
             let f = detection.emissions[i].frequency
             return f.upperBound > -context.bandHalfWidth && f.lowerBound < context.bandHalfWidth
+        }.filter { i in
+            // A steady signal can put all of its power in one bin for a
+            // moment, as FM does when it sweeps by. Only what rises above
+            // its whole power by the pulse threshold is something else.
+            let e = detection.emissions[i]
+            guard let run = steady.first(where: { run in
+                // Its skirts too, where it only passes now and then.
+                let skirt = max(2, run.count / 8)
+                return run.lowerBound - skirt <= e.bins.lowerBound && e.bins.upperBound <= run.upperBound + skirt
+            }) else { return true }
+            let peak = pow(10, e.peakSNRDB / 10) * (detection.noise[e.bins].max() ?? 0)
+            return peak > steadyPower(run) * pow(10, extractor.thresholdDB / 10)
         }
 
         // 3. Sort boxes by shape into candidates.
@@ -176,31 +208,31 @@ public struct SignalAnalyzer: Sendable {
         let candidates = groupByFrequency(narrow, emissions: detection.emissions, bins: spectrogram.fftSize)
         var copies: [PulseCopy] = []
         var perCandidate: [Int] = []
-        // Lines that are there all the time are measured on their own first:
-        // a click crossing one would otherwise open the line's channel up to
-        // the click's width, and the line would sink into the noise.
-        var steady = reference == nil ? [] : steadyRuns(spectrogram, noise: detection.noise, halfWidth: context.bandHalfWidth)
+        var faint = 0
         for (index, group) in candidates.enumerated() {
+            if Task.isCancelled { break }
             var m = measureNarrow(group, detection: detection, spectrogram: spectrogram, work: work,
                                   context: context, sweepLines: sweepLines, accuracy: accuracy)
-            if !steady.isEmpty {
-                let first = group.map { detection.emissions[$0].bins.lowerBound }.min()!
-                let last = group.map { detection.emissions[$0].bins.upperBound }.max()!
-                if m.reports.contains(where: { $0.family == .continuous }) {
-                    steady.removeAll { $0.overlaps(first ... last) }
-                } else if let near = steady.first(where: { $0.overlaps(first ... last) }), last - first < 3 * (near.count + 6) {
-                    // The candidate is the line itself, broken up.
-                    m = NarrowResult()
-                }
+            if reference != nil {
+                // Too faint to measure anything about: say how many there
+                // are, rather than list them as signals.
+                let measured = m.reports.filter { $0.family != .unknown || $0.snr.value != nil }
+                faint += m.reports.count - measured.count
+                m.reports = measured
             }
             reports += m.reports
             copies += m.pulses.map { PulseCopy(pulse: $0, channelCentre: m.channelCentre, channelWidth: m.channelWidth, candidate: index) }
             perCandidate.append(m.pulses.count)
         }
-        for run in steady {
-            if let report = measureSteady(run, detection: detection, spectrogram: spectrogram, work: work, context: context, accuracy: accuracy) {
+        for run in steady where !Task.isCancelled {
+            if let report = measureSteady(run, noiseDensity: reference?.density ?? 0, spectrogram: spectrogram, work: work,
+                                          context: context, accuracy: accuracy) {
                 reports.append(report)
             }
+        }
+        if faint > 0 {
+            notes.append(faint == 1 ? "1 faint patch that never rose far enough above the noise to measure is not listed"
+                         : "\(faint) faint patches that never rose far enough above the noise to measure are not listed")
         }
         let kept = dedupe(copies, sampleRate: workRate)
         // A candidate that kept under a fifth of its pulses (at least ten
@@ -235,13 +267,32 @@ public struct SignalAnalyzer: Sendable {
         if let wide = Channel(from: work, sampleRate: workRate, offset: 0, bandwidth: workRate, decimation: 1) {
             var wideExtractor = extractor
             wideExtractor.minimumSamples = shortPulseMinimumSamples
-            let found = wideExtractor.extract(from: wide, noisePower: nil, frequencyOffset: context.center, timeOffset: context.startTime)
-            let known = allPulses.map(\.timeOfArrival).sorted()
+            // In a box the background is known: the noise and the steady
+            // signals. A quarter of a swinging signal can lie so far under
+            // its mean that a floor taken from the samples is too low.
+            let half = context.bandHalfWidth
+            let known = reference == nil ? nil : (0 ..< spectrogram.fftSize).reduce(0.0) { sum, k in
+                abs(spectrogram.frequency(ofBin: Double(k))) <= half ? sum + detection.noise[k] / Spectrogram.hannENBW : sum
+            }
+            let found = wideExtractor.extract(from: wide, noisePower: known, frequencyOffset: context.center, timeOffset: context.startTime)
+            let measured = allPulses.map(\.timeOfArrival).sorted()
             let short = found.pulses.filter { p in
                 p.pulseWidth < 2 * spectrogram.frameDuration
-                    && !Self.hasTime(near: p.timeOfArrival, within: max(0.25 * p.pulseWidth, 2 / workRate), in: known)
+                    && !Self.hasTime(near: p.timeOfArrival, within: max(0.25 * p.pulseWidth, 2 / workRate), in: measured)
             }
             if short.count >= 3 { allPulses += short }
+        }
+
+        // The box's filter lets a little through from just outside it.
+        if reference != nil {
+            allPulses.removeAll { p in
+                let offset = p.frequency - context.center
+                if abs(offset) > context.bandHalfWidth { return true }
+                // Pieces of a steady signal, as above.
+                let bin = Int((offset / spectrogram.binWidth).rounded()) + spectrogram.fftSize / 2
+                guard let run = steady.first(where: { $0.contains(bin) }) else { return false }
+                return pow(10, p.amplitudeDBFS / 10) < steadyPower(run) * pow(10, extractor.thresholdDB / 10)
+            }
         }
 
         // Sort every pulse from every candidate into emitters together, so
@@ -282,7 +333,8 @@ public struct SignalAnalyzer: Sendable {
             // band's own response is a click that crossed the whole band.
             // Its frequency is chance, so one source of clicks scatters over
             // many groups.
-            if reference != nil, Self.isUnresolved(members, bandwidth: resolved.width), !Self.isRegular(report) {
+            if reference != nil, !Self.isRegular(report),
+               report.family == .impulsive || Self.isUnresolved(members, bandwidth: resolved.width) {
                 clicks += members
             } else {
                 keep(report, members)
@@ -958,53 +1010,162 @@ public struct SignalAnalyzer: Sendable {
         )
     }
 
-    /// Runs of bins whose power stays well above the noise at least four
-    /// fifths of the time: carriers and other steady signals, however many
-    /// short events cross them. For noise, a fifth of the values lie below
-    /// -ln(0.8) of the mean.
-    func steadyRuns(_ s: Spectrogram, noise: [Double], halfWidth: Double) -> [ClosedRange<Int>] {
-        guard s.frames >= 40 else { return [] }
-        var ratio = [Double](repeating: 0, count: s.fftSize)
-        for k in 0 ..< s.fftSize where abs(s.frequency(ofBin: Double(k))) <= halfWidth {
-            var values = (0 ..< s.frames).map { s[$0, k] }
-            values.sort()
-            ratio[k] = Double(values[s.frames / 5]) / -log(0.8) / max(noise[k], 1e-30)
+    /// The background of a box, as a multiple of the noise in each bin, and
+    /// the signals in it that are on at least four fifths of the time.
+    struct SteadyBackground {
+        /// At least 1. For a steady signal its mean level, elsewhere the
+        /// level of the local noise.
+        var ratio: [Double]
+        /// The bins of each steady signal.
+        var signals: [ClosedRange<Int>]
+    }
+
+    /// A steady signal is found where the power stays 6 dB over the noise
+    /// four fifths of the time, however many short events cross it, and then
+    /// followed outward to where its mean level reaches the local noise.
+    func steadyBackground(_ s: Spectrogram, noise: Double, halfWidth: Double) -> SteadyBackground {
+        var result = SteadyBackground(ratio: [Double](repeating: 1, count: s.fftSize), signals: [])
+        let inside = (0 ..< s.fftSize).filter { abs(s.frequency(ofBin: Double($0))) <= halfWidth }
+        guard s.frames >= Self.steadyFrames, noise > 0, let low = inside.first, let high = inside.last else { return result }
+        // Per bin, each scaled to read 1 for noise: the lower fifth, the
+        // mean without the top tenth (so rare clicks don't count), the mean.
+        var lower = result.ratio, trimmed = result.ratio, mean = result.ratio
+        let keep = s.frames - s.frames / 10
+        for k in low ... high {
+            let values = (0 ..< s.frames).map { s[$0, k] }.sorted()
+            lower[k] = Double(values[s.frames / 5]) / -log(0.8) / noise
+            trimmed[k] = Double(values[..<keep].reduce(0, +)) / Double(keep) / Self.trimmedNoiseMean / noise
+            mean[k] = Double(values.reduce(0, +)) / Double(s.frames) / noise
         }
+        func smooth(_ x: [Double], _ reach: Int) -> [Double] {
+            var y = x
+            for k in low ... high {
+                let part = x[max(low, k - reach) ... min(high, k + reach)]
+                y[k] = part.reduce(0, +) / Double(part.count)
+            }
+            return y
+        }
+        let level = smooth(trimmed, 1)
+        let sorted = level[low ... high].sorted()
+        let edge = 2 * min(max(sorted[sorted.count / 10], 1), 2)
+
         var runs: [ClosedRange<Int>] = []
-        var start: Int?
-        for k in 0 ... s.fftSize {
-            let on = k < s.fftSize && ratio[k] >= Self.steadyRatio
-            if on, start == nil { start = k }
-            if !on, let first = start {
-                runs.append(first ... k - 1)
-                start = nil
+        for k in low ... high where lower[k] >= Self.steadyRatio {
+            if let last = runs.last, last.upperBound == k - 1 { runs[runs.count - 1] = last.lowerBound ... k } else { runs.append(k ... k) }
+        }
+        // Outward until the level is down to the noise, or rises again to
+        // four times its lowest: the next signal.
+        func follow(from start: Int, step: Int) -> Int {
+            var lowest = start, k = start
+            while (low ... high).contains(k + step), level[k + step] > edge {
+                k += step
+                if level[k] < level[lowest] { lowest = k }
+                if level[k] > 4 * level[lowest] { return lowest }
+            }
+            return k
+        }
+        for run in runs {
+            let grown = follow(from: run.lowerBound, step: -1) ... follow(from: run.upperBound, step: 1)
+            if let last = result.signals.last, last.upperBound >= grown.lowerBound {
+                result.signals[result.signals.count - 1] = min(last.lowerBound, grown.lowerBound) ... max(last.upperBound, grown.upperBound)
+            } else {
+                result.signals.append(grown)
             }
         }
-        return runs
+        result.signals = joinShoulders(result.signals, level: level)
+        let local = smooth(lower, 3)
+        for k in low ... high { result.ratio[k] = max(local[k], 1) }
+        for run in result.signals {
+            for k in run { result.ratio[k] = max(mean[k], 1) }
+        }
+        return result
+    }
+
+    /// Joins a signal to a much stronger one right beside it when it is only
+    /// a shoulder of it, cut off by a notch that an echo leaves in the
+    /// spectrum: under a tenth of the power, under half the width, and with
+    /// no peak within 6 dB of the other's (a carrier would have one).
+    private func joinShoulders(_ signals: [ClosedRange<Int>], level: [Double]) -> [ClosedRange<Int>] {
+        func power(_ r: ClosedRange<Int>) -> Double { level[r].reduce(0, +) }
+        func isShoulder(_ a: ClosedRange<Int>, of b: ClosedRange<Int>) -> Bool {
+            10 * power(a) < power(b) && 2 * a.count < b.count && 4 * (level[a].max() ?? 0) < (level[b].max() ?? 0)
+        }
+        var joined: [ClosedRange<Int>] = []
+        for next in signals {
+            if let last = joined.last, next.lowerBound - last.upperBound <= 2, isShoulder(next, of: last) || isShoulder(last, of: next) {
+                joined[joined.count - 1] = last.lowerBound ... next.upperBound
+            } else {
+                joined.append(next)
+            }
+        }
+        return joined
     }
 
     /// 6 dB over the noise.
     static let steadyRatio = 4.0
+    /// Frames needed to tell a steady signal from a passing one.
+    static let steadyFrames = 40
+    /// Mean of the lower nine tenths of exponential values of mean 1.
+    static let trimmedNoiseMean = (1 - 0.1 * (1 + log(10))) / 0.9
 
     /// Measures a steady run of bins as one continuous signal.
-    func measureSteady<A: AccuracyModeling>(_ run: ClosedRange<Int>, detection: EmissionDetector.Result, spectrogram s: Spectrogram,
+    func measureSteady<A: AccuracyModeling>(_ run: ClosedRange<Int>, noiseDensity density: Double, spectrogram s: Spectrogram,
                                             work: [Float], context: Context, accuracy: A) -> SignalReport? {
         let low = s.frequency(ofBin: Double(run.lowerBound) - 0.5), high = s.frequency(ofBin: Double(run.upperBound) + 0.5)
         let offset = 0.5 * (low + high)
         let width = min((high - low) + 6 * s.binWidth, max(2 * s.binWidth, 2 * (0.5 * s.sampleRate - abs(offset))))
         guard let channel = Channel(from: work, sampleRate: s.sampleRate, offset: offset, bandwidth: width,
                                     decimation: max(1, Int(s.sampleRate / (2.5 * width)))) else { return nil }
-        let density = Statistics.mean(run.map { s.noiseDensity(fromBinPower: detection.noise[$0]) })
         guard let spectrum = channelSpectrum(channel, noiseDensity: density, center: context.center + offset) else { return nil }
-        return measureContinuous(channel: channel, channelNoise: density * channel.noiseBandwidth, offset: context.center + offset,
-                                 spectrum: spectrum, context: context, occupancy: 1,
-                                 accuracy: accuracy.withSampleRate(channel.sampleRate), frameDuration: s.frameDuration, notes: [])
+        let acc = accuracy.withSampleRate(channel.sampleRate)
+        let report = measureContinuous(channel: channel, channelNoise: density * channel.noiseBandwidth, offset: context.center + offset,
+                                       spectrum: spectrum, context: context, occupancy: 1, accuracy: acc,
+                                       frameDuration: s.frameDuration, notes: [])
+        return lineReport(report, spectrum: spectrum, accuracy: acc, noiseUncertaintyDB: context.noiseUncertaintyDB) ?? report
+    }
+
+    /// The report for a signal that fills only a small part of its channel,
+    /// such as a carrier: its own few bins are measured against the noise
+    /// beside them. Over the whole channel the SNR would say more about the
+    /// channel's width than about the line. Nil for a wider signal.
+    func lineReport(_ report: SignalReport, spectrum: PowerSpectrum, accuracy: some AccuracyModeling, noiseUncertaintyDB: Double) -> SignalReport? {
+        let floor = Statistics.median(spectrum.power)
+        guard floor > 0, spectrum.power.count >= 32, let peak = spectrum.power.indices.max(by: { spectrum.power[$0] < spectrum.power[$1] }),
+              spectrum.power[peak] > 4 * floor else { return nil }
+        let edge = floor * (1 + 4 / Double(max(spectrum.averages, 1)).squareRoot())
+        var first = peak, last = peak
+        while first > 0, spectrum.power[first - 1] > edge { first -= 1 }
+        while last < spectrum.power.count - 1, spectrum.power[last + 1] > edge { last += 1 }
+        guard 4 * (last - first + 1) < spectrum.power.count else { return nil }
+        // Strong sidebands beside a carrier belong to it: not a lone line.
+        let all = spectrum.power.reduce(0) { $0 + max($1 - floor, 0) }
+        let own = spectrum.power[first ... last].reduce(0) { $0 + $1 - floor }
+        let ripple = 0.5 * floor * Double(spectrum.power.count) / Double(max(spectrum.averages, 1)).squareRoot()
+        guard own > 0, all - own < 0.1 * own + 2 * ripple else { return nil }
+
+        let lo = max(0, first - 2), hi = min(spectrum.power.count - 1, last + 2)
+        let part = PowerSpectrum(power: Array(spectrum.power[lo ... hi]), noise: [Double](repeating: floor, count: hi - lo + 1),
+                                 firstFrequency: spectrum.frequency(ofBin: Double(lo)), binWidth: spectrum.binWidth,
+                                 resolutionBandwidth: spectrum.resolutionBandwidth, averages: spectrum.averages)
+        var line = report
+        let bandwidth = bandwidthEstimator.measure(part, accuracy: accuracy)
+        line.bandwidth = bandwidth
+        if let centroid = bandwidth.centroid.value { line.centerFrequency = .measured(centroid) }
+        // A tone adds up to its power times the window's noise bandwidth in
+        // bins; noise reads `floor` in each resolution bandwidth.
+        let power = own / Spectrogram.hannENBW
+        let width = max(bandwidth.occupied99.value?.value ?? spectrum.resolutionBandwidth, spectrum.resolutionBandwidth)
+        let noise = floor * width / spectrum.resolutionBandwidth
+        let u = report.power.value?.standardUncertainty ?? noiseUncertaintyDB
+        line.power = .measured(MeasuredValue(10 * log10(power), uncertainty: u, unit: .dBFS))
+        line.snr = .measured(MeasuredValue(10 * log10(power / noise), uncertainty: quadratureSum(u, noiseUncertaintyDB), unit: .decibels))
+        return line
     }
 
     /// True when the pulses are as short as a band this wide can show them
-    /// (up to 2.5 of its response times), so their own width is unknown.
+    /// (up to 4 of its response times), so their own width is unknown.
     static func isUnresolved(_ pulses: [PulseDescriptor], bandwidth: Double) -> Bool {
-        bandwidth > 0 && Statistics.median(pulses.map(\.pulseWidth)) <= 2.5 / bandwidth
+        bandwidth > 0 && Statistics.median(pulses.map(\.pulseWidth)) <= 4 / bandwidth
     }
 
     /// True for a pulse train with a pattern that chance would not give:
@@ -1012,7 +1173,8 @@ public struct SignalAnalyzer: Sendable {
     static func isRegular(_ report: SignalReport) -> Bool {
         guard let pulses = report.pulses else { return false }
         switch pulses.pri.pattern {
-        case .constant, .stagger, .dwellSwitch, .sliding: return pulses.pulseCount >= 5
+        case .constant: return pulses.pulseCount >= 5
+        case .stagger, .dwellSwitch, .sliding: return pulses.pulseCount >= 12
         case .jitter: return pulses.pulseCount >= 20
         case .irregular: return false
         }

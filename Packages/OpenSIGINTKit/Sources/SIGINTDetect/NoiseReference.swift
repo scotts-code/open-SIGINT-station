@@ -54,17 +54,22 @@ public struct NoiseReference: Sendable, Equatable {
             // The median of an exponential variable is ln 2 times its mean.
             return Statistics.median(column) / log(2)
         }
+        // The receiver's own filter rolls off at both ends of the capture:
+        // no noise to be had there.
+        let quarter = Self.quantile(levels.sorted(), 0.25)
+        let first = levels.firstIndex { $0 >= 0.25 * quarter } ?? 0
+        let last = levels.lastIndex { $0 >= 0.25 * quarter } ?? n - 1
         func bin(_ hertz: Double) -> Int { min(max(Int((hertz / s.binWidth).rounded()) + n / 2, 0), n - 1) }
         let low = bin(band.lowerBound), high = max(bin(band.upperBound), bin(band.lowerBound))
         let inside = levels[low ... high].sorted()
         var pool = inside
         if surroundings {
             let side = max(2 * (high - low + 1), Self.minimumSideBins)
-            pool = levels[max(0, low - side) ... min(n - 1, high + side)].sorted()
+            pool = levels[max(min(first, low), low - side) ... min(max(last, high), high + side)].sorted()
         }
         var level = Self.quantile(pool, 0.25)
         if surroundings {
-            level = min(level, 4 * Self.quantile(levels.sorted(), 0.25))
+            level = min(level, 4 * quarter)
             if inside.count >= Self.minimumBandBins { level = min(level, Self.quantile(inside, 0.25)) }
         }
         guard level > 0 else { return nil }

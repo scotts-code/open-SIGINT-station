@@ -39,6 +39,18 @@ final class SignalListTests: XCTestCase {
         XCTAssertEqual(items.map(\.rows.count).reduce(0, +), rows.count)
     }
 
+    func testHeadingsSortBothWaysWithMissingValuesLast() async {
+        let reports = [report(1, hertz: nil, power: -20), report(2, hertz: 100e6, power: -70), report(3, hertz: 101e6, power: -40),
+                       report(4, hertz: 102e6, power: nil)]
+        let items = SignalListItem.items(reports: reports, rows: [])
+        let first = SignalListOrder.clicking(.frequency, from: nil)
+        XCTAssertEqual(first.sort(items).map(\.signalID), [4, 3, 2, 1])
+        let second = SignalListOrder.clicking(.frequency, from: first)
+        XCTAssertEqual(second.sort(items).map(\.signalID), [2, 3, 4, 1])
+        XCTAssertEqual(SignalListOrder.clicking(.power, from: second).sort(items).map(\.signalID), [1, 3, 2, 4])
+        XCTAssertEqual(SignalListOrder.clicking(.signal, from: second).sort(items).map(\.signalID), [1, 2, 3, 4])
+    }
+
     func testOpenLinesAndThePickFollowTheirSignalWhenMeasuredAgain() async throws {
         let station = StationController()
         let inspector = InspectorController(id: 1, station: station, band: 99e6 ... 103e6)

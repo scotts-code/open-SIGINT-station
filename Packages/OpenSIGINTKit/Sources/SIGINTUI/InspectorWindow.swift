@@ -161,7 +161,7 @@ private struct InspectorContent: View {
         VStack(spacing: 0) {
             toolbar
             Divider()
-            if inspector.tab == .signal && inspector.hasMeasured {
+            if inspector.tab == .signal && (inspector.hasMeasured || inspector.isMeasuring) {
                 // The measurements get their own pane, so scrolling a long
                 // table never pushes the plots out of view. The split view
                 // divider sets how much room each gets.
@@ -267,7 +267,7 @@ private struct InspectorContent: View {
             Button("Listen") { inspector.listen() }
                 .help("Moves the listening frequency and filter to this band and turns audio on.")
             Button("Measure") { Task { await inspector.measure() } }
-                .help("Measures every signal in the region, then lists the known signals that fit each one.")
+                .help("Finds and measures the signals in this box and lists what each may be. Identify in the main window opens an inspector and does this for you.")
             Button("Save as SigMF") { Task { await inspector.save() } }
                 .buttonStyle(.borderedProminent)
         }

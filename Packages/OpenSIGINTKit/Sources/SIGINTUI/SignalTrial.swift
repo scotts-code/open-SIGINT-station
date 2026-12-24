@@ -118,9 +118,10 @@ public struct SignalTrial: Sendable, Equatable {
         var tap: NarrowbandTap?
         var tapCenter: Double?
         var clipped = 0, total = 0
+        let chunk = 1 << 16
         var next = wanted.lowerBound
         while next < wanted.upperBound {
-            let end = min(next + NarrowbandTap.chunkLimit, wanted.upperBound)
+            let end = min(next + chunk, wanted.upperBound)
             defer { next = end }
             guard let slice = read(next ..< end), let captureCenter = slice.centerFrequency else { continue }
             for value in slice.samples where abs(value) >= 0.999 { clipped += 1 }

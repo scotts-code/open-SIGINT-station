@@ -170,7 +170,17 @@ struct MeasurementPane: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 Text("Signals").font(.headline)
-                Text(countText).font(.caption).foregroundStyle(.secondary)
+                if inspector.isMeasuring {
+                    ProgressView().controlSize(.small)
+                    Text(inspector.hasMeasured ? "Measuring again…" : "Measuring…").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(countText).font(.caption).foregroundStyle(.secondary)
+                }
+                if inspector.listOrder != nil {
+                    Button("Strongest First") { inspector.listOrder = nil }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                }
                 Spacer()
                 sensitivity
                 Button(inspector.openItems.isEmpty ? "Open All" : "Close All") {
@@ -179,30 +189,21 @@ struct MeasurementPane: View {
                 .controlSize(.small)
                 .disabled(inspector.signalList.isEmpty)
             }
-            HStack(spacing: Self.spacing) {
-                Text("Signal").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 34)
-                Text("Frequency").frame(width: Self.frequencyWidth, alignment: .trailing)
-                Text("Width").frame(width: Self.numberWidth, alignment: .trailing)
-                Text("Power").frame(width: Self.numberWidth, alignment: .trailing)
-                Text("SNR").frame(width: Self.snrWidth, alignment: .trailing)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 4)
-            Divider()
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(inspector.signalList) { item in
-                            itemView(item).id(item.id)
-                        }
-                        if inspector.signalList.isEmpty {
-                            Text("Nothing stood out from the noise. More sensitivity may find weaker pulses.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 8)
+                    // The headings scroll with the list as a pinned header,
+                    // so a scroll bar shifts both alike.
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+                        Section {
+                            ForEach(inspector.sortedSignals) { item in
+                                itemView(item).id(item.id)
+                            }
+                            if inspector.signalList.isEmpty { emptyText }
+                        } header: {
+                            headings
                         }
                     }
+                    .opacity(inspector.isMeasuring && !inspector.signalList.isEmpty ? 0.5 : 1)
                 }
                 .onChange(of: inspector.selectedSignalID) { _, selected in
                     // A signal picked on the plots may be out of view.
@@ -213,8 +214,57 @@ struct MeasurementPane: View {
         }
     }
 
+    private var emptyText: some View {
+        Text(inspector.isMeasuring ? "Finding and measuring the signals in this box…"
+             : "Nothing stood out from the noise. More sensitivity may find weaker pulses.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 8)
+    }
+
+    private var headings: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: Self.spacing) {
+                heading(.signal, alignment: .leading).padding(.leading, 34).frame(maxWidth: .infinity, alignment: .leading)
+                heading(.frequency, alignment: .trailing).frame(width: Self.frequencyWidth, alignment: .trailing)
+                heading(.width, alignment: .trailing).frame(width: Self.numberWidth, alignment: .trailing)
+                heading(.power, alignment: .trailing).frame(width: Self.numberWidth, alignment: .trailing)
+                heading(.snr, alignment: .trailing).frame(width: Self.snrWidth, alignment: .trailing)
+            }
+            .padding(.horizontal, 4)
+            Divider()
+        }
+        .padding(.top, 2)
+        .background(.background)
+    }
+
+    private func heading(_ column: SignalListColumn, alignment: HorizontalAlignment) -> some View {
+        let order = inspector.listOrder?.column == column ? inspector.listOrder : nil
+        return Button {
+            inspector.listOrder = .clicking(column, from: inspector.listOrder)
+        } label: {
+            // The arrow goes on the inner side, so the text stays over the
+            // edge that its column is aligned to.
+            HStack(spacing: 3) {
+                if alignment == .trailing, let order { arrow(order) }
+                Text(column.title).lineLimit(1)
+                if alignment == .leading, let order { arrow(order) }
+            }
+            .font(.caption.weight(order == nil ? .regular : .semibold))
+            .foregroundStyle(order == nil ? .secondary : .primary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Sorts by \(column.title.lowercased()). Click again to turn the order round.")
+        .accessibilityValue(order.map { $0.ascending ? "sorted, low to high" : "sorted, high to low" } ?? "")
+    }
+
+    private func arrow(_ order: SignalListOrder) -> some View {
+        Image(systemName: order.ascending ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold))
+    }
+
     private static let spacing: CGFloat = 12
-    private static let frequencyWidth: CGFloat = 120
+    private static let frequencyWidth: CGFloat = 125
     private static let numberWidth: CGFloat = 90
     private static let snrWidth: CGFloat = 60
     private static let nameWidth: CGFloat = 170
@@ -223,7 +273,7 @@ struct MeasurementPane: View {
 
     private var countText: String {
         let signals = inspector.signalList.filter { $0.signalID != nil }.count
-        return signals == 0 ? "" : counted(signals, "signal") + ", strongest first; click one to open it"
+        return signals == 0 ? "" : counted(signals, "signal") + (inspector.listOrder == nil ? ", strongest first" : "")
     }
 
     private var sensitivity: some View {

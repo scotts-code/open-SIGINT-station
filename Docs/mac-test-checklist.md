@@ -195,7 +195,11 @@ With the `oth` recording playing:
   scroll into view.
 - [ ] Move the **Sensitivity** slider to the left. After a moment the list
   should update, with fewer or the same number of pulsed signals. **Reset**
-  should bring the first list back.
+  should bring the first list back. While it works, the list should be dimmed
+  with "Measuring again…" and a spinner beside it.
+- [ ] Click each column heading twice. The list should sort high to low, then
+  low to high, with an arrow in the heading, and each heading should line up
+  with its numbers. **Strongest First** should bring back the first order.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.

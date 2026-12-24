@@ -79,28 +79,35 @@ Analysis > Identify Selection). The inspector opens, measures every signal
 in the box and compares each one with the library. **Measure** in an open
 inspector does the same.
 
+**Inspect** opens the same window without measuring.
+
 The signals are listed one line each, strongest first, with the likely name,
-frequency, 99% width, power and SNR. Click a line to open its measurements
+center frequency, 99% width, power and SNR. Click a column heading to sort by
+it, high to low, and again to turn the order round. Click a line to open its measurements
 and matches; this also picks the signal on the plots, and clicking a colored
 signal on the plots opens its line.
 
 The noise is measured on the receiver's signal in the box and around it,
 before the box is cut out: the cut-out's filter removes the noise outside
 the box, and a floor taken there would be far too low. Carriers and other
-signals that are always there are measured on their own, so short clicks
-crossing them do not hide them. Clicks as short as the box can show, at
+signals that are always there are measured first, on their own, and anything
+else has to rise above them as well as above the noise. So clicks do not hide
+a carrier, and a station whose level swings stays one signal. A carrier's SNR
+is taken in its own width, not in the wider channel it was measured in. Clicks as short as the box can show, at
 irregular times, are listed as one "Impulse noise" line with no frequency.
 Clicks at regular times stay a pulse train with its repetition interval.
 
 **Sensitivity** sets how far a pulse must rise above the noise to be listed
-(13 dB to start with, 10 to 30 dB). Moving it measures again. Steady signals
-are found either way.
+(13 dB to start with, 10 to 30 dB). Moving it measures again, which can take
+some seconds for a long box; the list says so while it works. Steady signals
+are found either way. Patches too faint to measure are counted in the notes,
+not listed.
 
 An open line shows:
 
 * a headline worded no more strongly than the result: "Likely" for a match,
   "Possibly" when too little was measured, "Impulse noise" for clicks, or
-  "Unknown";
+  "Unknown". A frequency alone never suggests a name;
 * the ranked candidates, each opening to its evidence: what agrees, what
   disagrees, what was inconclusive and what was not measured. Fit is given
   as a count of confirmed values, because the score is not a probability;

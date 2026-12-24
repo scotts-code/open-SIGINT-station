@@ -76,6 +76,90 @@ final class RegionNoiseTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(report.snr.value).value, 20, accuracy: 3)
     }
 
+    /// A weak station whose signal also arrives by an echo 8 us later, with
+    /// clicks: its level swings by more than 10 dB as the modulation runs
+    /// through the notches. The Mac listed one as 35 signals, some outside
+    /// the box, and measured it 85 kHz wide.
+    private func fadingStation(clicks: Int) -> [Float] {
+        let direct = capture(snrDB: 18, noiseWidth: 150_000, deviation: 30_000)
+        var samples = direct
+        let delay = 16
+        // The same noise without the station: only the station echoes.
+        let noise = capture(snrDB: -200, noiseWidth: 150_000, deviation: 30_000)
+        for i in 2 * delay ..< samples.count { samples[i] += 0.8 * (direct[i - 2 * delay] - noise[i - 2 * delay]) }
+        var generator = SeededGenerator(state: 5)
+        let click = Float((1e-6 * pow(10, 3.0)).squareRoot())
+        for _ in 0 ..< clicks {
+            let start = Int.random(in: 0 ..< samples.count / 2 - 8, using: &generator)
+            for j in 0 ..< 3 { samples[2 * (start + j)] += j == 1 ? -click : click }
+        }
+        return samples
+    }
+
+    func testAFadingStationIsOneSignalInsideItsBox() throws {
+        let extracted = try extract(fadingStation(clicks: 30), low: 186_000, high: 414_000)
+        let measured = RegionMeasurement.measure(extracted, receiver: nil, settings: nil, antenna: nil)
+        let reports = measured.reports
+        let stations = reports.filter { $0.family == .continuous }
+        XCTAssertEqual(stations.count, 1, describe(reports))
+        XCTAssertLessThanOrEqual(reports.count, 2, describe(reports))
+        let width = try XCTUnwrap(stations.first?.bandwidth?.occupied99.value).value
+        XCTAssertGreaterThan(width, 115_000)
+        XCTAssertLessThan(width, 200_000)
+        let band = (captureCenter + 186_000) ... (captureCenter + 414_000)
+        for report in reports {
+            if let hertz = report.centerFrequency.value?.value { XCTAssertTrue(band.contains(hertz), describe([report])) }
+        }
+        XCTAssertLessThan(try XCTUnwrap(stations.first?.snr.value).standardUncertainty, 3)
+        // Less sensitivity never adds anything.
+        let fewer = RegionMeasurement.measure(extracted, receiver: nil, settings: nil, antenna: nil, pulseThresholdDB: 20).reports
+        XCTAssertEqual(fewer.map(\.family), [.continuous], describe(fewer))
+    }
+
+    func testASlopingNoiseFloorWithClicksIsOnlyNoise() throws {
+        // The Mac's background box: the floor rises by about 4 dB across it,
+        // with clicks of many strengths and lengths. It listed 14 signals.
+        let base = capture(snrDB: -100, noiseWidth: 150_000)
+        var generator = SeededGenerator(state: 77)
+        var samples = base
+        // Extra noise, stronger towards the upper edge of the box.
+        let extra = capture(snrDB: 0, noiseWidth: 1, deviation: 0)
+        var re = 0.0, im = 0.0
+        for i in 0 ..< samples.count / 2 {
+            let angle = 2 * .pi * (420_000 * Double(i) / rate).truncatingRemainder(dividingBy: 1)
+            let c = cos(angle), s = sin(angle)
+            let a = Double(extra[(2 * i + 7_777) % samples.count]), b = Double(extra[(2 * i + 7_778) % samples.count])
+            let turned = (0.75 * re + 0.33 * (a * c + b * s), 0.75 * im + 0.33 * (b * c - a * s))
+            (re, im) = turned
+            samples[2 * i] += Float(re * c - im * s)
+            samples[2 * i + 1] += Float(re * s + im * c)
+        }
+        for _ in 0 ..< 150 {
+            let length = Int.random(in: 1 ... 40, using: &generator)
+            let start = Int.random(in: 0 ..< samples.count / 2 - length, using: &generator)
+            let peak = pow(10, Double.random(in: -30 ... -10, using: &generator) / 20) / Double(length).squareRoot()
+            let turn = Double.random(in: 0.7 ... 1.2, using: &generator)
+            for j in 0 ..< length {
+                samples[2 * (start + j)] += Float(peak * cos(turn * Double(j)))
+                samples[2 * (start + j) + 1] += Float(peak * sin(turn * Double(j)))
+            }
+        }
+        let extracted = try extract(samples, low: 200_000, high: 354_000)
+        let reports = RegionMeasurement.measure(extracted, receiver: nil, settings: nil, antenna: nil).reports
+        XCTAssertLessThanOrEqual(reports.count, 2, describe(reports))
+        XCTAssertTrue(reports.allSatisfy { $0.family == .impulsive }, describe(reports))
+    }
+
+    func testALinesSNRAndWidthAreItsOwn() throws {
+        let reports = try measureLineBox(lineAndClicks(lineSNRDB: 5, clickSNRDB: 17, clicks: 20)).reports
+        let line = try XCTUnwrap(reports.first { $0.family == .continuous }, describe(reports))
+        // 5 dB in 1 kHz is 15 dB or more in under 100 Hz.
+        XCTAssertGreaterThan(try XCTUnwrap(line.snr.value).value, 12)
+        XCTAssertLessThan(try XCTUnwrap(line.bandwidth?.occupied99.value).value, 300)
+        XCTAssertEqual(try XCTUnwrap(line.power.value).value, 10 * log10(1e-6 * 1_000 / rate) + 5, accuracy: 1.5)
+        XCTAssertEqual(try XCTUnwrap(line.centerFrequency.value).value, 104_000_000, accuracy: 30)
+    }
+
     func testTheReferenceIsTheReceiversNoise() throws {
         let expected = 10 * log10(1e-6 / rate)
         let samples = capture(snrDB: 20, noiseWidth: 150_000)
