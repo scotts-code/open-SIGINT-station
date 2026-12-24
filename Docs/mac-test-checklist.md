@@ -492,7 +492,7 @@ WWV at 10 MHz and the 20 m band are strong.
   should sit at the center.
 - [ ] Make an antenna profile for the random wire (New Antenna Profile…) and
   assign it to the Hi-Z input.
-- [ ] File > Save Last 30 s of IQ, stop the receiver, and open the new
+- [ ] File > Save Last 30 s of I/Q, stop the receiver, and open the new
   recording (File > Show Recordings in Finder). With the same FFT settings,
   compare it with live: same carrier frequency to the bin, noise floor
   within about 1 dB.
@@ -511,6 +511,31 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Record Audio and play the WAV from `Recordings/Audio`.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
+
+### C2a. No recording or listening in private bands
+
+Any band on the list works; no signal is needed.
+
+- [ ] On tuner 2, tune to 881 MHz and press Record I/Q (⇧⌘R). It should refuse,
+  name the band, and suggest a center frequency, both by the Record I/Q button
+  and in an orange message bar under the status bar. No file should appear.
+- [ ] Fold the I/Q Recording section, press ⇧⌘R, and check the message bar still
+  shows it. The × should close it, and so should retuning.
+- [ ] Turn on Listen there. It should stay silent, with "Private band: no
+  audio" in the status bar and the reason in the Listen section. The
+  waterfall and Listen Zoom should keep running.
+- [ ] Leave Listen on and type 868 MHz in the Receiver's MHz field. The VFO
+  should move there with the receiver, and you should hear noise at once,
+  without switching Listen off and on.
+- [ ] The I/Q Recording section should give the whole span it saves. The
+  Listen section should say Record Audio (WAV) saves only what you hear.
+- [ ] Start an I/Q recording at 860 MHz and 2 MS/s, then tune to 881 MHz. The
+  recording should stop with the reason, and the file should open.
+- [ ] Tune to 868.5 MHz at 2 MS/s with an NFM filter. Listening should work
+  there and go silent above about 868.99 MHz.
+
+**Report:** anything that recorded or made sound in a private band, and
+whether the messages made sense.
 
 ### C2b. Tuning while listening: Listen Zoom and fine tuning
 
@@ -600,7 +625,7 @@ On 40 m or 20 m in the daytime, or a busy part of the HF broadcast bands:
 - [ ] Rename a user on a steady carrier (⋯ in the sidebar), quit, relaunch
   and come back to the same frequency. The carrier should come back as
   **Returning** with the name kept.
-- [ ] Use Save Data (IQ and Picture) on one carrier. A SigMF file and a PNG
+- [ ] Use Save I/Q and Waterfall Picture on one carrier. A SigMF file and a PNG
   should appear in `Recordings/Carriers`.
 
 **Report:** the modulation classes and symbol rates you saw on known signals;

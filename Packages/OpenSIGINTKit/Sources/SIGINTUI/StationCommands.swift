@@ -67,21 +67,21 @@ public struct StationCommands: Commands {
             Toggle("Ask to Save Analysis When Quitting", isOn: $controller.askToSaveAnalysisOnQuit)
             Divider()
             if controller.isRecording {
-                Button("Stop IQ Recording") { controller.stopRecording() }
+                Button("Stop I/Q Recording") { controller.stopRecording() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
             } else {
-                Button("Record IQ") { controller.startRecording() }
+                Button("Record I/Q") { controller.startRecording() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(controller.receiver == nil)
             }
-            Button("Save Last \(Int(controller.rollingBufferSeconds)) s of IQ") {
+            Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds)) of I/Q") {
                 controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
             }
             .disabled(controller.receiver == nil)
             if controller.isRecordingAudio {
                 Button("Stop Audio Recording") { controller.stopAudioRecording() }
             } else {
-                Button("Record Audio") { controller.startAudioRecording() }
+                Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .disabled(!controller.audio.enabled)
             }
             Divider()

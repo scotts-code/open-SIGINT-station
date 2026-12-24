@@ -212,6 +212,8 @@ public extension StationController {
             return nil
         }
         do {
+            // Written with SigMFWriter, not IQRecorder, so checked here.
+            try privacyPolicy.requireRecordable(centerFrequency: slice.centerFrequency, sampleRate: slice.sampleRate)
             var global: [String: JSONValue] = [:]
             SigMFMetadata.declareExtension(in: &global, name: SigMFMetadata.projectNamespace, version: SigMFMetadata.projectNamespaceVersion)
             let emitters = labels.emitters.map(\.name).joined(separator: ", ")

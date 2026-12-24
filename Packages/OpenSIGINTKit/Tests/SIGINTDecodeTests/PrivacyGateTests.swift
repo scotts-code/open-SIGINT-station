@@ -87,4 +87,35 @@ final class PrivacyGateTests: XCTestCase {
         guard case .failed = registry.run("ft8", on: input) else { return XCTFail("expected failure") }
         XCTAssertEqual(d.runs, 0)
     }
+
+    func testRecordingAndListeningBlocksLiftSeparatelyFromDecoding() throws {
+        var p = PrivacyPolicy.usDefault
+        XCTAssertTrue(p.blocksRecording && p.blocksListening, "both are on by default")
+        XCTAssertThrowsError(try p.requireRecordable(centerFrequency: 881e6, sampleRate: 2e6))
+        XCTAssertNotNil(p.listeningBlock(lowerHz: 881e6, upperHz: 881.01e6))
+        XCTAssertNoThrow(try p.requireRecordable(centerFrequency: nil, sampleRate: 2e6))
+
+        p.blocksRecording = false
+        p.blocksListening = false
+        XCTAssertNoThrow(try p.requireRecordable(centerFrequency: 881e6, sampleRate: 2e6))
+        XCTAssertNil(p.listeningBlock(lowerHz: 881e6, upperHz: 881.01e6))
+        let voice = CountingDecoder(id: "fm", modes: ["fm-voice"]).descriptor
+        XCTAssertFalse(p.check(voice, lowerHz: 881e6, upperHz: 881.01e6).isAllowed, "decoding stays blocked")
+        XCTAssertEqual(try PrivacyPolicy.load(from: p.jsonData()), p)
+    }
+
+    func testPolicyFileWithoutTheSwitchesBlocksBoth() throws {
+        let p = try PrivacyPolicy.load(from: Data(#"{"blockedBands": [], "blockedModes": []}"#.utf8))
+        XCTAssertTrue(p.blocksRecording && p.blocksListening)
+    }
+
+    func testSuggestedCenterIsClear() throws {
+        let p = PrivacyPolicy.usDefault
+        for (center, rate) in [(50.1e6, 2e6), (881e6, 8e6), (1_925e6, 10e6), (698e6, 2e6), (930e6, 2.048e6)] {
+            var refusal: PrivacyBlock?
+            do { try p.requireRecordable(centerFrequency: center, sampleRate: rate) } catch { refusal = error as? PrivacyBlock }
+            let clear = try XCTUnwrap(refusal?.clearCenter, "no suggestion at \(center)")
+            XCTAssertNoThrow(try p.requireRecordable(centerFrequency: clear, sampleRate: rate))
+        }
+    }
 }

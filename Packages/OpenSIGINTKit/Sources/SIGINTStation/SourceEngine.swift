@@ -213,7 +213,7 @@ public final class SourceEngine: @unchecked Sendable {
             return
         }
         let held = ring.indexRange
-        let back = min(held.count, Int((bufferSeconds * rate).rounded()))
+        let back = Self.recordable(ring, held: held, back: min(held.count, Int((bufferSeconds * rate).rounded())), policy: context.policy)
         var position = held.upperBound - back
         var context = context
         context.settings.sampleRate = rate
@@ -342,6 +342,22 @@ public final class SourceEngine: @unchecked Sendable {
 
     private func ringRate(channel: Int) -> Double? {
         lock.withLock { ringRates[channel] }
+    }
+
+    /// How far back a recording from the buffer may start: after the last
+    /// stretch tuned to a private band. When the newest samples are in one,
+    /// just the last sample, which the recorder refuses with the reason.
+    private static func recordable(_ ring: SampleRing, held: Range<Int>, back: Int, policy: PrivacyPolicy) -> Int {
+        var start = held.upperBound
+        for segment in ring.segments(in: (held.upperBound - back) ..< held.upperBound).reversed() {
+            do {
+                try policy.requireRecordable(centerFrequency: segment.centerFrequency, sampleRate: segment.sampleRate)
+            } catch {
+                return max(1, held.upperBound - start)
+            }
+            start = segment.startIndex
+        }
+        return back
     }
 
     /// Writes `from ..< to` of a ring to a recorder, in blocks that each sit

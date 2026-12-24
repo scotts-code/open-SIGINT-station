@@ -138,7 +138,7 @@ struct HistorySection: View {
         let bytes = Int(seconds * rate) * perSample
         let reach = controller.iqReach
         return VStack(alignment: .leading, spacing: 2) {
-            Picker("Raw IQ buffer", selection: $controller.historySettings.iqSeconds) {
+            Picker("Raw I/Q buffer", selection: $controller.historySettings.iqSeconds) {
                 ForEach(HistorySettings.iqChoices, id: \.self) { value in Text(HistoryFormat.seconds(value)).tag(value) }
             }
             if rate > 0 {
@@ -156,7 +156,7 @@ struct HistorySection: View {
 
     private var autoSaveRows: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Auto-save raw signal around events", isOn: $controller.historySettings.autoSave)
+            Toggle("Auto-save I/Q around events", isOn: $controller.historySettings.autoSave)
             if controller.historySettings.autoSave {
                 Stepper("Before: \(HistoryFormat.seconds(controller.historySettings.autoSaveBefore))",
                         value: $controller.historySettings.autoSaveBefore, in: 0.5 ... 10, step: 0.5)

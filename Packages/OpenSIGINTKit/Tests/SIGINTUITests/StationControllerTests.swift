@@ -210,6 +210,154 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.channelSettings.isEmpty)
     }
 
+    func testPrivateBandsAreNotRecordedOrHeard() async throws {
+        let controller = makeController()
+        // A made-up band the simulated receiver can tune to.
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 14.0e6, upperHz: 14.1e6, reason: "test"))
+        try openSimulated(controller)
+        try await wait { controller.history.count >= 3 }
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        XCTAssertNil(controller.listeningBlock)
+
+        controller.tune(to: 14.05e6)
+        try await wait { controller.captureCenter == 14.05e6 && controller.history.count >= 3 }
+        controller.startRecording()
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertTrue(controller.errorMessage?.contains("private band") == true, controller.errorMessage ?? "no message")
+        // By the Record button and in the message bar, once, with the center to use.
+        XCTAssertEqual(controller.recordingProblem?.message, controller.errorMessage)
+        XCTAssertEqual(controller.messages.count, 1)
+        XCTAssertTrue(controller.messages.first?.contains("Center on 13.000 MHz") == true, controller.messages.first ?? "no message")
+        controller.dismissMessages()
+        XCTAssertTrue(controller.messages.isEmpty)
+
+        controller.setVFO(14.05e6)
+        XCTAssertNotNil(controller.listeningBlock)
+        controller.startAudioRecording()
+        XCTAssertFalse(controller.isRecordingAudio)
+
+        // Only the filter's width counts when listening: 14.2 MHz is heard
+        // though the capture also covers the private band.
+        controller.setVFO(14.2e6)
+        XCTAssertNil(controller.listeningBlock)
+        controller.close()
+    }
+
+    func testRecordingMessagesClearWhenTheyNoLongerApply() async throws {
+        let controller = makeController()
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 14.0e6, upperHz: 14.1e6, reason: "test"))
+        try openSimulated(controller)
+        defer { controller.close() }
+        try await wait { controller.history.count >= 3 }
+
+        // Refused, then retuned as advised: the refusal goes.
+        controller.tune(to: 14.05e6)
+        controller.startRecording()
+        XCTAssertEqual(controller.recordingProblem?.endedRecording, false)
+        controller.tune(to: 10e6)
+        XCTAssertNil(controller.recordingProblem)
+
+        // A recording stopped by a retune: the reason outlasts more retunes,
+        // as when dragging the tuner, until the next recording starts.
+        try await wait { controller.captureCenter == 10e6 }
+        controller.startRecording()
+        XCTAssertTrue(controller.isRecording)
+        controller.tune(to: 14.05e6)
+        try await wait { !controller.isRecording }
+        controller.tune(to: 10e6)
+        XCTAssertEqual(controller.recordingProblem?.endedRecording, true)
+        XCTAssertEqual(controller.messages.count, 1)
+        // File names go by the second.
+        try await Task.sleep(for: .milliseconds(1_100))
+        try await wait { controller.captureCenter == 10e6 }
+        controller.startRecording()
+        XCTAssertTrue(controller.isRecording, controller.errorMessage ?? "")
+        XCTAssertNil(controller.recordingProblem)
+        controller.stopRecording()
+    }
+
+    /// Everything that writes raw signal from the buffer in the background.
+    func testBufferSavesAreRefusedInAPrivateBand() async throws {
+        let controller = makeController()
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 9.99e6, upperHz: 10.01e6, reason: "test"))
+        try openSimulated(controller)
+        defer { controller.close() }
+        try await wait { controller.history.count >= 3 }
+
+        controller.recordFromBuffer(seconds: 0.05)
+        try await wait { controller.recordingStart == nil }
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(controller.recordingProblem?.endedRecording, false)
+        XCTAssertNil(controller.lastRecording)
+        XCTAssertNil(controller.savedRecording)
+        controller.dismissMessages()
+
+        // A carrier in the band keeps its picture only; one beside it, still
+        // inside the capture, is saved whole.
+        let newest = try XCTUnwrap(controller.displayHistory.newest)
+        let range = try XCTUnwrap(controller.capture.sampleRange(channel: 0))
+        func save(_ id: Int, _ frequency: Double) {
+            controller.carrierInfo[id] = CarrierInfo()
+            controller.writeCarrierData(PendingCarrierSave(
+                carrierID: id, channel: 0, session: controller.streamSession, samples: range, sampleRate: newest.sampleRate,
+                frequency: (frequency - 500) ... (frequency + 500), time: (newest.time - 5) ... (newest.time + 1), label: "test",
+                iq: true, image: true))
+        }
+        save(9_001, 10e6)
+        save(9_002, 10.1e6)
+        try await wait { controller.carrierInfo[9_001]?.saved != nil && controller.carrierInfo[9_002]?.saved != nil }
+        let blocked = try XCTUnwrap(controller.carrierInfo[9_001]?.saved)
+        let allowed = try XCTUnwrap(controller.carrierInfo[9_002]?.saved)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: blocked.appendingPathExtension("png").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: blocked.path + ".sigmf-data"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: allowed.path + ".sigmf-data"))
+        XCTAssertTrue(controller.messages.isEmpty, "background saves raise no error")
+    }
+
+    func testListeningFollowsARetuneOutOfAPrivateBand() async throws {
+        let controller = makeController()
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 14.0e6, upperHz: 14.1e6, reason: "test"))
+        try openSimulated(controller)
+        defer { controller.close() }
+        try await wait { controller.captureRate > 0 }
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        controller.tune(to: 14.05e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 14.05e6, "the old VFO is outside the new span")
+        XCTAssertNotNil(controller.listeningBlock)
+        try await wait { controller.captureCenter == 14.05e6 && controller.audioLevelDB <= -200 }
+
+        // Heard again with no toggling.
+        controller.tune(to: 10e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10e6)
+        XCTAssertNil(controller.listeningBlock)
+        try await wait { controller.captureCenter == 10e6 && controller.audioLevelDB > -200 }
+
+        // A VFO still inside the span stays; sliding out moves it along.
+        controller.setVFO(10.2e6)
+        controller.tune(to: 10.1e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10.2e6)
+        let rate = try XCTUnwrap(controller.displayedSettings?.sampleRate)
+        controller.slideTuner(by: 2 * rate)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10.2e6 + 2 * rate, accuracy: 1)
+
+        // Off, the VFO is left alone until Listen is turned on.
+        controller.setAudioEnabled(false)
+        controller.tune(to: 5e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 10.2e6 + 2 * rate, accuracy: 1)
+    }
+
+    func testRecordedSpanIsTheWholeCapture() throws {
+        let controller = makeController()
+        XCTAssertNil(controller.recordedSpan)
+        try openSimulated(controller)
+        defer { controller.close() }
+        controller.updateSettings(forChannel: 0) { $0.sampleRate = 2e6 }
+        controller.tune(to: 10e6)
+        XCTAssertEqual(controller.recordedSpan, "9.000 to 11.000 MHz")
+    }
+
     func testListeningWritesAWAVFile() async throws {
         let controller = makeController()
         try openSimulated(controller)

@@ -128,10 +128,35 @@ public final class StationController {
     public private(set) var recordingAnnotations: RecordingAnnotations?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     public private(set) var sourceName: String?
-    /// Blocked bands and modes for every decoder, the bits workspace
-    /// included (N-12).
+    /// Blocked bands and modes for decoders (the bits workspace included),
+    /// recording and listening (N-12).
     public var privacyPolicy: PrivacyPolicy = .usDefault
     public internal(set) var errorMessage: String?
+    /// Why the last recording was refused or stopped by itself: shown by the
+    /// Record button until a recording starts or it is dismissed.
+    public private(set) var recordingProblem: RecordingProblem?
+    /// A receiver failure the user has read and closed. The receiver keeps
+    /// reporting it, so it is remembered here rather than shown again.
+    @ObservationIgnored private var dismissedMessage: String?
+
+    public struct RecordingProblem: Equatable, Sendable {
+        public var message: String
+        /// A running recording ended. Unlike a refusal to start, this stays
+        /// true after a retune, so it is not cleared by one.
+        public var endedRecording: Bool
+    }
+
+    /// What the message bar under the status bar shows, newest concern first.
+    public var messages: [String] {
+        let recording = recordingProblem?.message
+        return [recording, errorMessage == recording ? nil : errorMessage].compactMap { $0 }
+    }
+
+    public func dismissMessages() {
+        dismissedMessage = errorMessage
+        errorMessage = nil
+        recordingProblem = nil
+    }
     /// What macOS allowed at the last notification post (Monitoring window).
     public internal(set) var notificationPermission: NotificationPermission = .notAsked
 
@@ -808,10 +833,12 @@ public final class StationController {
             channelSettings = receiver.channelSettings
             sourceName = device.name
             errorMessage = nil
+            dismissedMessage = nil
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
+            keepVFOInTunedSpan()
             start(receiver)
             updateSpeaker()
             applyPendingAnalysisTuning()
@@ -831,7 +858,10 @@ public final class StationController {
             let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
             try receiver.apply(channelSettings)
             errorMessage = nil
+            // A refusal was about the old settings.
+            if recordingProblem?.endedRecording == false { recordingProblem = nil }
             capture.settingsChanged(channelSettings, antenna: activeAntenna)
+            keepVFOInTunedSpan()
             // A reconfiguration can pause the stream briefly; that gap is not
             // a loss worth reporting.
             capture.resetDropCount()
@@ -852,6 +882,16 @@ public final class StationController {
         } catch {
             errorMessage = error.localizedDescription
             channelSettings = receiver.channelSettings
+        }
+    }
+
+    /// While listening, moves a VFO that the receiver's settings leave
+    /// outside the captured span to its middle: nothing could be heard there.
+    /// The scanner's own steps leave it alone, since the scan comes back.
+    private func keepVFOInTunedSpan() {
+        guard audio.enabled, !scannerIsTuning, let settings = displayedSettings else { return }
+        if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
+            setVFO(settings.centerFrequencyHz)
         }
     }
 
@@ -920,6 +960,7 @@ public final class StationController {
         do {
             try receiver.apply(channelSettings)
             errorMessage = nil
+            if recordingProblem?.endedRecording == false { recordingProblem = nil }
         } catch {
             errorMessage = error.localizedDescription
             channelSettings = receiver.channelSettings
@@ -1125,11 +1166,21 @@ public final class StationController {
             try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: nil)
             log("IQ recording started: \(url.lastPathComponent)")
             isRecording = true
+            recordingProblem = nil
             lastRecording = url
             savedRecording = nil
         } catch {
-            errorMessage = error.localizedDescription
+            recordingFailed(error.localizedDescription)
         }
+    }
+
+    /// The span an I/Q recording covers, such as "868.368 to 870.368 MHz":
+    /// everything the displayed channel captures. Nil with no receiver open.
+    public var recordedSpan: String? {
+        guard receiver != nil, let settings = displayedSettings else { return nil }
+        let half = settings.sampleRate / 2
+        let mhz = { (hertz: Double) -> String in String(format: "%.3f", hertz / 1e6) }
+        return mhz(settings.centerFrequencyHz - half) + " to " + mhz(settings.centerFrequencyHz + half) + " MHz"
     }
 
     /// Saves the last `seconds` from the rolling buffer and keeps recording.
@@ -1141,11 +1192,13 @@ public final class StationController {
         do {
             url = try newRecordingURL()
         } catch {
-            errorMessage = error.localizedDescription
+            recordingFailed(error.localizedDescription)
             return
         }
         log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
         isRecording = true
+        recordingProblem = nil
+        let previous = lastRecording
         lastRecording = url
         savedRecording = nil
         let capture = self.capture, channel = displayedChannel
@@ -1160,10 +1213,15 @@ public final class StationController {
             }.value
             guard let self else { return }
             self.recordingStart = nil
-            if let error {
-                self.errorMessage = error.localizedDescription
-                if self.lastRecording == url { self.isRecording = false }
-            }
+            guard let error else { return }
+            // Refused outright, or stopped by a retune while the buffer was
+            // written: then what came before is kept.
+            let kept = Self.recordingFiles(url).contains { FileManager.default.fileExists(atPath: $0.path) }
+            let reason = error.localizedDescription
+            self.recordingFailed(kept ? "Recording stopped: \(reason)" : reason, ended: kept)
+            guard self.lastRecording == url else { return }
+            self.isRecording = false
+            if kept { self.savedRecording = url } else { self.lastRecording = previous }
         }
     }
 
@@ -1191,13 +1249,22 @@ public final class StationController {
         recordingSeconds = 0
     }
 
+    /// Notes a recording that could not start, or that ended by itself.
+    private func recordingFailed(_ message: String, ended: Bool = false) {
+        errorMessage = message
+        recordingProblem = RecordingProblem(message: message, endedRecording: ended)
+        log(ended ? message : "Recording not started: \(message)")
+    }
+
     func recordingContext() -> RecordingContext? {
         guard let receiver, let settings = displayedSettings else {
-            errorMessage = "Recording needs a receiver. To keep part of a recording, use the recording itself."
+            recordingFailed("Recording needs a receiver. To keep part of a recording, use the recording itself.")
             return nil
         }
-        return RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
-                                chain: activeChain, levelCalibration: activeLevelCalibration)
+        var context = RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
+                                       chain: activeChain, levelCalibration: activeLevelCalibration)
+        context.policy = privacyPolicy
+        return context
     }
 
     func newRecordingURL(prefix: String = "rec") throws -> URL {
@@ -1310,10 +1377,12 @@ public final class StationController {
            let high = profile.frequencyRanges.map(\.upperHz).max() {
             target = min(max(target, low), high)
         }
+        let vfo = audio.demod.vfoFrequency
         tune(to: target)
         let half = (displayedSettings?.sampleRate ?? 0) / 2
-        if audio.enabled && abs(audio.demod.vfoFrequency - target) >= half {
-            setVFO(audio.demod.vfoFrequency + (target - center))
+        if audio.enabled && displayedSettings?.centerFrequencyHz == target && abs(vfo - target) >= half {
+            let moved = vfo + (target - center)
+            setVFO(abs(moved - target) < half ? moved : target)
         }
     }
 
@@ -1436,8 +1505,19 @@ public final class StationController {
         if !enabled && isRecordingAudio { stopAudioRecording() }
     }
 
+    /// Why nothing is heard at the VFO because of the privacy policy, or
+    /// nil. A recording with no known frequency is not held back.
+    public var listeningBlock: PrivacyBlock? {
+        guard captureRate == 0 || captureCenter != nil else { return nil }
+        return audio.demod.privacyBlock(privacyPolicy)
+    }
+
     /// Starts writing the audio to a WAV file in Recordings/Audio.
     public func startAudioRecording() {
+        if let block = listeningBlock {
+            errorMessage = block.localizedDescription
+            return
+        }
         do {
             let directory = recordingsDirectory.appendingPathComponent("Audio", isDirectory: true)
             let formatter = DateFormatter()
@@ -1710,6 +1790,7 @@ public final class StationController {
         let audioBox = self.audioBox
         let audioSink = self.audioSink
         let zoomFeed = listenZoom.feed
+        let policy = privacyPolicy
         let zoomTiming = listenZoom.timing
         settingsBox.value = waterfall
         audioBox.value = audio
@@ -1788,7 +1869,7 @@ public final class StationController {
                                                    minimumRate: shape.minimumRate)
                     }
                     guard let chunk = listenChannel?.process(block) else { continue }
-                    let demod = demodulator ?? AudioDemodulator(settings: listening.demod)
+                    let demod = demodulator ?? AudioDemodulator(settings: listening.demod, policy: policy)
                     demodulator = demod
                     demod.update(listening.demod)
                     var audio = demod.process(chunk.block)
@@ -1933,15 +2014,16 @@ public final class StationController {
             let now = !reporting.overloadedChannels.isEmpty
             if overloaded != now { overloaded = now }
         }
-        if let receiver, case .failed(let message) = receiver.state, errorMessage != message {
+        if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }
         let status = capture.status()
         if droppedSamples != status.dropped { droppedSamples = status.dropped }
         if isRecording {
             recordingSeconds = status.recordedSeconds
-            if let problem = status.recorderProblem {
-                errorMessage = problem
+            // While the buffer is being written, the task doing it reports.
+            if recordingStart == nil, let problem = status.recorderProblem {
+                recordingFailed(problem, ended: true)
                 isRecording = false
                 // What was written before the stop is kept.
                 savedRecording = lastRecording

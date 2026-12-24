@@ -427,6 +427,14 @@ extension StationController {
         return (vfo - span / 2) ... (vfo + span / 2)
     }
 
+    /// Puts the VFO back at a remembered frequency, if the span the receiver
+    /// is set to (which the stream may not have reached yet) holds it.
+    func setVFOInTunedSpan(_ frequency: Double) {
+        guard let settings = displayedSettings,
+              abs(frequency - settings.centerFrequencyHz) < settings.sampleRate / 2 else { return }
+        setVFO(frequency)
+    }
+
     /// Moves the VFO, kept inside the capture.
     func setVFOInsideCapture(_ frequency: Double) {
         var target = frequency

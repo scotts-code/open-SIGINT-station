@@ -27,7 +27,7 @@ which the Phase 2 pipeline now does for every signal.
 A rotating radar needs at least three main-beam hits to time its scan, so
 give it at least three scan periods: about 15 seconds for an airport radar
 turning in 4.8 seconds, a minute or more for a slow long-range radar. The
-**Raw IQ buffer** setting in the sidebar's history section has to reach back that far (30 seconds by default).
+**Raw I/Q buffer** setting in the sidebar's history section has to reach back that far (30 seconds by default).
 
 ## The window
 

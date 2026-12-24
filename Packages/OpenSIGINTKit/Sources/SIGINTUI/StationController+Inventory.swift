@@ -403,7 +403,11 @@ extension StationController {
         let base = carrierDataDirectory.appendingPathComponent(String(format: "carrier_%@_%.3fkHz", stamp, center / 1e3))
         let finished: @MainActor (Error?) -> Void = { [weak self] error in
             guard let self else { return }
-            if let error {
+            if let block = error as? PrivacyBlock {
+                // A picture is still saved; the raw signal is not.
+                self.log("Carrier saved without its raw signal. \(block.localizedDescription)")
+                guard pending.image else { return }
+            } else if let error {
                 self.errorMessage = "Could not save carrier data: \(error.localizedDescription)"
                 return
             }

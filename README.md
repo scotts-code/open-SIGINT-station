@@ -45,7 +45,8 @@ These are on by default in every build:
 - **Receive only.** There is no transmit path in the software, and
   transmit-capable hardware is locked to receive.
 - **Privacy blocklist.** A configurable list of bands and modes, such as
-  cellular and cordless phones, is never demodulated or recorded.
+  cellular and cordless phones, is never decoded, recorded or
+  listened to.
 
 You are responsible for following the laws on radio reception where you live.
 

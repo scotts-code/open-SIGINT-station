@@ -6,8 +6,8 @@ clear code and clear explanations matter as much as features.
 ## Ground rules
 
 - **Receive only.** Do not add any transmit capability.
-- **Respect the privacy blocklist.** Nothing may demodulate or record a band
-  or mode on the blocklist, and no change may turn the blocklist off by
+- **Respect the privacy blocklist.** Nothing may decode, record or play
+  audio from a band or mode on the blocklist, and no change may turn the blocklist off by
   default.
 - **Externals first.** Measurements come before identification. A new
   measurement must report its uncertainty, derived from the receiver and
