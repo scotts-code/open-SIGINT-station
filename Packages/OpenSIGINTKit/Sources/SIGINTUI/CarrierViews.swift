@@ -111,6 +111,7 @@ struct CarrierRow: View {
         let rate = CarrierFormat.symbolRate(info)
         if !rate.isEmpty { parts.insert(rate, at: 1) }
         if info?.saved != nil { parts.append("saved") }
+        if controller.interference.ownCarriers.contains(carrier.id) { parts.append("receiver's own") }
         return parts.joined(separator: ", ")
     }
 }
@@ -259,6 +260,7 @@ struct CarrierTableRow: Identifiable {
         symbolRate = info?.estimate?.symbolRate?.value ?? 0
         user = CarrierFormat.user(info)
         status = CarrierFormat.status(carrier, slot: slot)
+            + (controller.interference.ownCarriers.contains(carrier.id) ? ", receiver's own" : "")
         snr = Double(carrier.snrDB)
         duration = carrier.duration
         period = slot?.period ?? 0
@@ -271,7 +273,7 @@ struct CarrierTable: View {
     @State private var selection: CarrierTableRow.ID?
 
     var body: some View {
-        let rows = controller.carriers.map { CarrierTableRow($0, controller: controller) }.sorted(using: sortOrder)
+        let rows = controller.interference.ungrouped(controller.carriers).map { CarrierTableRow($0, controller: controller) }.sorted(using: sortOrder)
         Table(rows, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Frequency", value: \.frequency) { row in
                 HStack(spacing: 4) {

@@ -155,6 +155,11 @@ public final class StationController {
 
     // MARK: Display
 
+    /// The display's settings without the level range, for menus. Auto
+    /// range moves `waterfall.scale` many times a second, and a menu that
+    /// reads `waterfall` is rebuilt every time: an open menu then loses its
+    /// highlight and can't be clicked.
+    public private(set) var displayChoices = WaterfallSettings()
     public var waterfall = WaterfallSettings() {
         didSet {
             settingsBox.value = waterfall
@@ -162,6 +167,7 @@ public final class StationController {
             var old = oldValue, new = waterfall
             old.scale = .default
             new.scale = .default
+            if new != displayChoices { displayChoices = new }
             // Every stored line is placed again.
             if new.historyFollowsTuning != old.historyFollowsTuning { displayGeneration += 1 }
             if old != new || (!waterfall.autoScale && waterfall.scale != oldValue.scale) {
@@ -627,6 +633,8 @@ public final class StationController {
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
+    /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
+    @ObservationIgnored public let interference: InterferenceController
     /// Electron content from GNSS observation files (the Ionosphere window).
     @ObservationIgnored public let ionosphere = IonosphereController()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -680,6 +688,7 @@ public final class StationController {
         radar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
+        interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
@@ -695,6 +704,7 @@ public final class StationController {
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
         decoders.attach(self)
         chirps.attach(self)
+        interference.attach(self)
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the

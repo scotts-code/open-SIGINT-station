@@ -1,0 +1,270 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+@testable import SIGINTMeasure
+import XCTest
+
+/// Builds averaged spectra with exactly known contents.
+struct TestSpectrum {
+    static let bin = 2e6 / 65_536
+    var power: [Double]
+    let lowest: Double
+    var random: SeededGenerator
+    let averages: Int
+
+    init(center: Double, seed: UInt64, floorDB: Double = -100, averages: Int = 64, count: Int = 65_536) {
+        lowest = center - Double(count / 2) * Self.bin
+        power = [Double](repeating: pow(10, floorDB / 10), count: count)
+        random = SeededGenerator(seed: seed)
+        self.averages = averages
+    }
+
+    /// A steady line `height` dB above the floor, spread over `width` bins (standard deviation).
+    mutating func line(_ frequency: Double, levelDB: Double, width: Double = 0.85) {
+        let x = (frequency - lowest) / Self.bin
+        let reach = Int(5 * width) + 2
+        for i in max(Int(x) - reach, 0) ... min(Int(x) + reach, power.count - 1) {
+            let d = (Double(i) - x) / width
+            power[i] += pow(10, levelDB / 10) * exp(-0.5 * d * d)
+        }
+    }
+
+    /// A smooth hump, such as an FM station's average.
+    mutating func hump(_ frequency: Double, sigmaHz: Double, levelDB: Double) {
+        for i in power.indices {
+            let d = (lowest + Double(i) * Self.bin - frequency) / sigmaHz
+            power[i] += pow(10, levelDB / 10) * exp(-0.5 * d * d)
+        }
+    }
+
+    /// With the scatter that `averages` frames leave.
+    mutating func spectrum() -> AveragedSpectrum {
+        let n = Double(averages)
+        var levels = [Float](repeating: 0, count: power.count)
+        for i in power.indices {
+            // Wilson-Hilferty: the mean of n exponential values.
+            let g = 1 - 1 / (9 * n) + random.nextGaussian() / (9 * n).squareRoot()
+            levels[i] = Float(10 * log10(power[i] * max(g * g * g, 1e-6)))
+        }
+        return AveragedSpectrum(levelsDB: levels, lowestFrequency: lowest, binWidth: Self.bin, averages: averages)
+    }
+}
+
+final class CombFinderTests: XCTestCase {
+    private func usable(_ center: Double) -> ClosedRange<Double> { (center - 0.85e6) ... (center + 0.85e6) }
+
+    /// The FM broadcast case: lines 8 kHz apart behind two stations, one
+    /// unrelated line at 104 MHz, and lines of uneven strength.
+    private func fmScene(seed: UInt64, spacing: Double = 8_000, offset: Double = 2_310) -> TestSpectrum {
+        var s = TestSpectrum(center: 103.2e6, seed: seed)
+        var f = 102.2e6 + offset
+        while f < 104.2e6 {
+            s.line(f, levelDB: -96 + 4 * s.random.nextGaussian())
+            f += spacing
+        }
+        s.hump(103.5e6, sigmaHz: 35_000, levelDB: -80)
+        s.hump(102.7e6, sigmaHz: 35_000, levelDB: -92)
+        s.line(104e6, levelDB: -80)
+        s.line(103.2e6, levelDB: -78)
+        return s
+    }
+
+    func testEightKilohertzCombBehindStations() throws {
+        var scene = fmScene(seed: 1)
+        let result = CombFinder().find(in: scene.spectrum(), range: usable(103.2e6), excluded: [103.1985e6 ... 103.2015e6])
+        XCTAssertEqual(result.combs.count, 1)
+        let comb = try XCTUnwrap(result.combs.first)
+        XCTAssertEqual(comb.spacing.value, 8_000, accuracy: 0.2)
+        XCTAssertTrue(comb.spacing.agrees(with: 8_000, k: 4), "\(comb.spacing)")
+        XCTAssertGreaterThan(comb.lines.count, 120)
+        XCTAssertLessThanOrEqual(comb.lines.count, comb.expectedLines)
+        XCTAssertEqual(comb.alignment, .shifted)
+        XCTAssertEqual(comb.nearestLine(to: 103.2e6), 103.20231e6, accuracy: 15)
+        XCTAssertTrue(result.otherLines.contains { abs($0.frequency - 104e6) < 30 })
+        XCTAssertTrue(CombCauses.suggest(for: comb).contains { $0.kind == .usb })
+    }
+
+    /// The 40 m case: seven lines, harmonics 25 to 31 of 259.2 kHz.
+    func testSwitchingSupplyHarmonics() throws {
+        var s = TestSpectrum(center: 7.15e6, seed: 2)
+        let rate = 259_213.0
+        for k in 24 ... 31 { s.line(Double(k) * rate, levelDB: -85 + 3 * s.random.nextGaussian()) }
+        for f in [6.61e6, 7.074e6, 7.33e6, 7.921e6] { s.line(f, levelDB: -90) }
+        let result = CombFinder().find(in: s.spectrum(), range: usable(7.15e6), excluded: [7.1485e6 ... 7.1515e6])
+        XCTAssertEqual(result.combs.count, 1)
+        let comb = try XCTUnwrap(result.combs.first)
+        XCTAssertEqual(comb.spacing.value, rate, accuracy: 10)
+        XCTAssertEqual(comb.lines.count, 6)
+        XCTAssertEqual(comb.alignment, .harmonics)
+        XCTAssertEqual(result.otherLines.count, 4)
+        let cause = try XCTUnwrap(CombCauses.suggest(for: comb).first)
+        XCTAssertEqual(cause.kind, .switchingSupply)
+        XCTAssertEqual(cause.confidence, .likely)
+    }
+
+    /// A supply without a crystal wanders while it is measured: each line is
+    /// smeared over several hundred hertz.
+    func testWanderingSupply() throws {
+        var s = TestSpectrum(center: 7.15e6, seed: 3)
+        for k in 43 ... 54 { s.line(Double(k) * 148_300, levelDB: -92, width: 10) }
+        let result = CombFinder().find(in: s.spectrum(), range: usable(7.15e6))
+        let comb = try XCTUnwrap(result.combs.first)
+        XCTAssertEqual(result.combs.map(\.spacing.value).count, 1, "\(result.combs.map { ($0.spacing.value, $0.anchor, $0.lines.count, $0.expectedLines) })")
+        XCTAssertEqual(comb.spacing.value, 148_300, accuracy: 60)
+    }
+
+    /// A comb near the noise shows only some of its lines. It must be
+    /// reported once at its true spacing, not as many combs at 48, 64 or
+    /// 120 kHz made of lucky subsets (seen on the air at 103.2 MHz).
+    func testWeakCombIsOneComb() throws {
+        for (level, jitter) in [(-99.0, 0.0), (-101, 0), (-103, 0), (-99, 1), (-101, 1), (-101, 2)] {
+            for seed in 1 ... 6 as ClosedRange<UInt64> {
+                var s = TestSpectrum(center: 103.2e6, seed: seed)
+                for f in stride(from: 102.2e6 + 2_310, to: 104.2e6, by: 8_000) {
+                    s.line(f + jitter * TestSpectrum.bin * s.random.nextGaussian(), levelDB: level + 4.5 * s.random.nextGaussian())
+                }
+                s.hump(103.5e6, sigmaHz: 35_000, levelDB: -80)
+                s.hump(102.7e6, sigmaHz: 35_000, levelDB: -88)
+                s.line(104e6, levelDB: -80)
+                let result = CombFinder().find(in: s.spectrum(), range: usable(103.2e6), excluded: [103.1985e6 ... 103.2015e6])
+                XCTAssertEqual(result.combs.map { ($0.spacing.value / 100).rounded() / 10 }, [8.0], "level \(level), jitter \(jitter), seed \(seed)")
+            }
+        }
+    }
+
+    func testTwoCombsAreToldApart() throws {
+        var scene = fmScene(seed: 4)
+        for k in 397 ... 401 { scene.line(Double(k) * 259_213, levelDB: -82) }
+        var f = 102.21e6
+        while f < 104.2e6 { scene.line(f, levelDB: -88); f += 61_065 }
+        let result = CombFinder().find(in: scene.spectrum(), range: usable(103.2e6), excluded: [103.1985e6 ... 103.2015e6])
+        let spacings = result.combs.map(\.spacing.value).sorted()
+        XCTAssertTrue(spacings.contains { abs($0 - 8_000) < 0.5 }, "\(spacings)")
+        XCTAssertTrue(spacings.contains { abs($0 - 61_065) < 5 }, "\(spacings)")
+    }
+
+    func testNoCombInNoiseStationsOrRandomLines() {
+        for seed in 10 ..< 22 as Range<UInt64> {
+            var s = TestSpectrum(center: 103.2e6, seed: seed)
+            s.hump(103.5e6, sigmaHz: 35_000, levelDB: -75)
+            for _ in 0 ..< Int(seed - 10) * 15 {
+                s.line(102.2e6 + 2e6 * s.random.nextUniform(), levelDB: -95 + 15 * s.random.nextUniform())
+            }
+            let result = CombFinder().find(in: s.spectrum(), range: usable(103.2e6))
+            XCTAssertEqual(result.combs.map(\.spacing.value), [], "seed \(seed)")
+        }
+    }
+
+    /// Medium-wave stations are evenly spaced too, and must not be called noise.
+    func testMediumWaveChannelsAreStations() throws {
+        var s = TestSpectrum(center: 1.0e6, seed: 5)
+        for channel in stride(from: 540_000.0, through: 1_700_000, by: 10_000) where s.random.nextUniform() < 0.8 {
+            s.line(channel, levelDB: -90 + 40 * s.random.nextUniform())
+        }
+        let result = CombFinder().find(in: s.spectrum(), range: 535_000 ... 1_700_000)
+        let comb = try XCTUnwrap(result.combs.first)
+        XCTAssertEqual(comb.spacing.value, 10_000, accuracy: 0.5)
+        XCTAssertEqual(CombCauses.suggest(for: comb).first?.kind, .broadcastChannels)
+    }
+
+    /// The level can be followed below the point where lines are found.
+    func testHeightFollowsAFadingComb() throws {
+        var loud = fmScene(seed: 6)
+        let finder = CombFinder()
+        let comb = try XCTUnwrap(finder.find(in: loud.spectrum(), range: usable(103.2e6)).combs.first)
+        var weak = TestSpectrum(center: 103.2e6, seed: 7)
+        for f in comb.predictedLines(in: usable(103.2e6)) { weak.line(f, levelDB: -106) }
+        let weakSpectrum = weak.spectrum()
+        XCTAssertEqual(finder.height(of: comb, in: weakSpectrum) ?? 0, 0.97, accuracy: 0.25)
+        var gone = TestSpectrum(center: 103.2e6, seed: 8)
+        XCTAssertLessThan(finder.height(of: comb, in: gone.spectrum()) ?? 9, 0.2)
+        XCTAssertNil(finder.height(of: comb, in: AveragedSpectrum(levelsDB: weakSpectrum.levelsDB, lowestFrequency: 5e6,
+                                                                  binWidth: TestSpectrum.bin, averages: 64)))
+    }
+
+    func testSpeed() {
+        var scene = fmScene(seed: 9)
+        for _ in 0 ..< 300 { scene.line(102.2e6 + 2e6 * scene.random.nextUniform(), levelDB: -90) }
+        let spectrum = scene.spectrum()
+        let start = Date()
+        _ = CombFinder().find(in: spectrum, range: usable(103.2e6))
+        let seconds = Date().timeIntervalSince(start)
+        print("comb search of 65,536 bins with about 500 lines: \(seconds) s")
+        XCTAssertLessThan(seconds, 20)
+    }
+}
+
+final class SiteNoiseSurveyTests: XCTestCase {
+    private static let center = 103.2e6
+    private func measure(_ s: inout TestSpectrum, conditions: String = "gain 46") -> SiteNoiseMeasurement {
+        SiteNoiseMeasurement(spectrum: s.spectrum(), range: (Self.center - 0.85e6) ... (Self.center + 0.85e6), centerFrequency: Self.center,
+                             sampleRate: 2e6, conditions: conditions, excluded: [(Self.center - 1_500) ... (Self.center + 1_500)])
+    }
+
+    private func receiver(seed: UInt64, floor: Double) -> TestSpectrum {
+        var s = TestSpectrum(center: Self.center, seed: seed, floorDB: floor)
+        s.line(Self.center, levelDB: -90)
+        s.line(102.777e6, levelDB: -92)
+        return s
+    }
+
+    func testSortsReceiverLocalAndAntennaSignals() throws {
+        var without = receiver(seed: 1, floor: -115)
+        var with = receiver(seed: 2, floor: -98)
+        var f = 102.2023e6
+        while f < 104.2e6 { with.line(f, levelDB: -90); f += 8_000 }
+        with.hump(103.5e6, sigmaHz: 35_000, levelDB: -78)
+        with.line(104.0e6, levelDB: -80)
+        let report = try SiteNoiseReport(connected: measure(&with), unplugged: measure(&without))
+        XCTAssertEqual(report.floorRiseDB, 17, accuracy: 0.6)
+        XCTAssertEqual(report.floorVerdict, .externalNoise)
+        XCTAssertEqual(report.localCombs.count, 1)
+        XCTAssertEqual(report.localCombs.first?.spacing.value ?? 0, 8_000, accuracy: 0.5)
+        XCTAssertEqual(report.receiverCombs, [])
+        XCTAssertEqual(report.receiverLines.map { ($0.frequency / 1e3).rounded() }, [102_777])
+        XCTAssertEqual(report.antennaLines.map { ($0.frequency / 1e3).rounded() }, [104_000])
+        XCTAssertEqual(report.wideSignals.count, 1)
+        XCTAssertEqual(report.wideSignals.first?.center ?? 0, 103.5e6, accuracy: 10_000)
+        XCTAssertFalse(report.nothingChanged)
+    }
+
+    func testCombThatStaysIsTheReceivers() throws {
+        var without = receiver(seed: 3, floor: -110), with = receiver(seed: 4, floor: -109.8)
+        for f in stride(from: 102.2023e6, to: 104.2e6, by: 8_000) {
+            with.line(f, levelDB: -100)
+            without.line(f, levelDB: -100)
+        }
+        let report = try SiteNoiseReport(connected: measure(&with), unplugged: measure(&without))
+        XCTAssertEqual(report.localCombs, [])
+        XCTAssertEqual(report.receiverCombs.count, 1)
+        XCTAssertEqual(report.floorVerdict, .receiverLimited)
+        XCTAssertTrue(report.nothingChanged, "the antenna was probably still connected")
+    }
+
+    func testRefusesHalvesThatCannotBeCompared() {
+        var a = receiver(seed: 5, floor: -110), b = receiver(seed: 6, floor: -110)
+        let one = measure(&a), two = measure(&b, conditions: "gain 30")
+        XCTAssertThrowsError(try SiteNoiseReport(connected: one, unplugged: two)) { XCTAssertEqual($0 as? SiteNoiseReport.Problem, .differentConditions) }
+        var moved = two
+        moved.conditions = one.conditions
+        moved.centerFrequency += 1_000
+        XCTAssertThrowsError(try SiteNoiseReport(connected: one, unplugged: moved)) { XCTAssertEqual($0 as? SiteNoiseReport.Problem, .differentTuning) }
+    }
+
+    func testReceiverOwnLinesByTuning() throws {
+        func line(_ f: Double) -> SpectralLine { SpectralLine(frequency: f, levelDB: -90, heightDB: 10) }
+        var own = ReceiverOwnLines()
+        own.learn([line(7.0e6), line(7.2e6)], receiver: "duo", tunedTo: 7.15e6, sampleRate: 2e6)
+        XCTAssertEqual(own.expected(receiver: "duo", tunedTo: 7.15e6, sampleRate: 2e6), [7.0e6, 7.2e6])
+        XCTAssertEqual(own.expected(receiver: "duo", tunedTo: 7.4e6, sampleRate: 2e6), [])
+        XCTAssertEqual(own.expected(receiver: "hackrf", tunedTo: 7.15e6, sampleRate: 2e6), [])
+        // Seen again at another tuning: this one stays put.
+        own.learn([line(7.2e6), line(7.5e6)], receiver: "duo", tunedTo: 7.4e6, sampleRate: 2e6)
+        XCTAssertEqual(own.expected(receiver: "duo", tunedTo: 7.3e6, sampleRate: 2e6), [7.2e6])
+        let copy = try JSONDecoder().decode(ReceiverOwnLines.self, from: JSONEncoder().encode(own))
+        XCTAssertEqual(copy, own)
+        own.learn([], receiver: "duo", tunedTo: 7.15e6, sampleRate: 2e6)
+        XCTAssertEqual(own.expected(receiver: "duo", tunedTo: 7.15e6, sampleRate: 2e6), [])
+    }
+}

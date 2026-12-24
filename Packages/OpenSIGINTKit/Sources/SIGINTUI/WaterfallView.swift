@@ -39,6 +39,7 @@ public struct WaterfallView: View {
             ZStack {
                 MetalWaterfall(controller: controller)
                 WaterfallOverlay(controller: controller)
+                CombMarks(controller: controller)
                 // The divider's drag owns the pointer: no crosshair readout meanwhile.
                 HistoryOverlay(controller: controller, hover: controller.dividerActive ? nil : hover)
             }
