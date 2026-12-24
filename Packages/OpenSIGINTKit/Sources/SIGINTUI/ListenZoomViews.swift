@@ -91,7 +91,20 @@ struct ListenZoomHeader: View {
     private var demod: DemodSettings { controller.audio.demod }
 
     var body: some View {
-        HStack(spacing: 10) {
+        // Labelled when there's room; icons only (tooltips still there)
+        // when the zoom is narrow. Never wraps: each piece keeps one line.
+        ViewThatFits(in: .horizontal) {
+            row(compact: false)
+            row(compact: true)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(.bar)
+    }
+
+    private func row(compact: Bool) -> some View {
+        HStack(spacing: compact ? 6 : 10) {
             if docked {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { state.folded.toggle() }
@@ -103,28 +116,30 @@ struct ListenZoomHeader: View {
             }
             // The Listen window's title already says so; leave the room
             // for the controls there.
-            if docked { Text("Listen Zoom").font(.headline) }
+            if docked && !compact { Text("Listen Zoom").font(.headline).oneLine() }
             Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.orange)
+                .oneLine()
             Spacer(minLength: 8)
-            tuning
+            tuning(compact: compact)
             divider
-            filter
+            filter(compact: compact)
             divider
-            spanPicker
+            spanPicker(compact: compact)
             divider
-            Toggle("Snap clicks", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
+            Toggle(compact ? "Snap" : "Snap clicks", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
                 #if os(macOS)
                 .toggleStyle(.checkbox)
                 #endif
-                .help("Clicks put the VFO on the nearest strong signal within a few points (AM, CW, NFM, WFM). SSB clicks land where they fall, since its carrier is suppressed.")
+                .oneLine()
+                .help("Clicks snap onto the signal you aimed at, placed for the mode: AM and CW on the carrier, NFM and WFM in its middle, USB and LSB at the suppressed carrier just below or above the voice. Where nothing fits, the click lands where it falls.")
             Button {
                 controller.toggleZoomToVFO()
             } label: {
                 Label(controller.isZoomedOnVFO ? "Main: zoom out" : "Main: zoom here",
                       systemImage: controller.isZoomedOnVFO ? "minus.magnifyingglass" : "plus.magnifyingglass")
-                    .labelStyle(.titleAndIcon)
+                    .compactLabel(compact)
             }
             .buttonStyle(.borderless)
             .help(controller.isZoomedOnVFO
@@ -135,7 +150,7 @@ struct ListenZoomHeader: View {
                 Button {
                     openWindow(id: ListenScene.windowID)
                 } label: {
-                    Label("Window", systemImage: "macwindow.on.rectangle").labelStyle(.titleAndIcon)
+                    Label("Window", systemImage: "macwindow.on.rectangle").compactLabel(compact)
                 }
                 .buttonStyle(.borderless)
                 .help("Open the zoom and the Listen controls in their own window, for a second screen.")
@@ -143,16 +158,12 @@ struct ListenZoomHeader: View {
                 Button {
                     dismissWindow(id: ListenScene.windowID)
                 } label: {
-                    Label("Dock", systemImage: "rectangle.bottomhalf.inset.filled")
+                    Label("Dock", systemImage: "rectangle.bottomhalf.inset.filled").compactLabel(compact)
                 }
                 .help("Close this window and put the zoom and the Listen controls back in the main window.")
             }
             #endif
         }
-        .controlSize(.small)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(.bar)
     }
 
     private var divider: some View {
@@ -160,35 +171,37 @@ struct ListenZoomHeader: View {
     }
 
     /// Tune: step down, the step, step up, and snap onto the signal.
-    private var tuning: some View {
+    private func tuning(compact: Bool) -> some View {
         HStack(spacing: 2) {
-            Text("Tune").foregroundStyle(.secondary)
+            if !compact { Text("Tune").foregroundStyle(.secondary).oneLine() }
             Button { controller.stepVFO(by: -1) } label: { Image(systemName: "chevron.left") }
                 .help("Tune down one step (← with the zoom selected, or ⌥⌘←; with ⇧, ten steps).")
             Text(Self.stepText(controller.vfoStep))
                 .font(.caption.monospacedDigit())
+                .oneLine()
                 .frame(minWidth: 44)
                 .help("The fine-tuning step for this mode.")
             Button { controller.stepVFO(by: 1) } label: { Image(systemName: "chevron.right") }
                 .help("Tune up one step (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
             Button { controller.snapVFOToSignal() } label: {
-                Label("To peak", systemImage: "arrow.right.to.line.compact").labelStyle(.titleAndIcon)
+                Label("To peak", systemImage: "arrow.right.to.line.compact").compactLabel(compact)
             }
                 .padding(.leading, 4)
-                .help("Move the listening frequency onto the strongest signal within one filter width (⌥⌘J).")
+                .help("Move the listening frequency onto the signal in or beside the passband, placed for the mode: AM and CW on the carrier, NFM and WFM in its middle, USB and LSB at the suppressed carrier beside the voice. Does nothing if no such signal is there (⌥⌘J).")
         }
         .buttonStyle(.borderless)
     }
 
     /// Filter: narrower, the width (cyan, like the passband), wider.
-    private var filter: some View {
+    private func filter(compact: Bool) -> some View {
         HStack(spacing: 2) {
-            Text("Filter").foregroundStyle(.secondary)
+            if !compact { Text("Filter").foregroundStyle(.secondary).oneLine() }
             Button { controller.stepFilter(by: -1) } label: { Image(systemName: "minus") }
                 .help("Narrower filter (↓ with the zoom selected, or ⌥⌘↓).")
             Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.cyan)
+                .oneLine()
                 .frame(minWidth: 64)
                 .help("The filter width: what you hear, the cyan passband.")
             Button { controller.stepFilter(by: 1) } label: { Image(systemName: "plus") }
@@ -198,9 +211,9 @@ struct ListenZoomHeader: View {
     }
 
     /// Span: how much the zoom shows, a pop-up button.
-    private var spanPicker: some View {
+    private func spanPicker(compact: Bool) -> some View {
         HStack(spacing: 4) {
-            Text("Span").foregroundStyle(.secondary)
+            if !compact { Text("Span").foregroundStyle(.secondary).oneLine() }
             Menu {
                 Button("Auto (fits the filter)") { state.span = nil }
                 Divider()
@@ -208,7 +221,7 @@ struct ListenZoomHeader: View {
                     Button(FrequencyFormatting.compact(hertz: span)) { state.span = span }
                 }
             } label: {
-                Text(spanLabel).monospacedDigit()
+                Text(spanLabel).monospacedDigit().oneLine()
             }
             .menuStyle(.button)
             .fixedSize()
@@ -225,6 +238,21 @@ struct ListenZoomHeader: View {
         let rate = controller.captureRate > 0 ? controller.captureRate : 2_000_000
         let span = controller.listenZoom.feed.span(for: demod, sampleRate: rate)
         return (state.span == nil ? "Auto · " : "") + FrequencyFormatting.compact(hertz: span)
+    }
+}
+
+private extension View {
+    /// One line at its natural width: never wrapped into a letter column.
+    func oneLine() -> some View {
+        lineLimit(1).fixedSize()
+    }
+}
+
+private extension Label where Title == Text, Icon == Image {
+    /// Title and icon, or the icon alone when space is short.
+    @ViewBuilder
+    func compactLabel(_ compact: Bool) -> some View {
+        if compact { labelStyle(.iconOnly) } else { labelStyle(.titleAndIcon).oneLine() }
     }
 }
 
@@ -1108,8 +1136,25 @@ struct ListenWindow: View {
             }
             .background(Color.black)
         }
+        // The title bar runs the window's width: say what is being heard
+        // there instead of leaving it blank.
+        .navigationTitle(title)
         .onAppear { controller.listenZoom.poppedOut = true }
         .onDisappear { controller.listenZoom.poppedOut = false }
+    }
+
+    /// "Listen: 103.500 MHz USB · filter 3.0 kHz · span 250 kHz", with the
+    /// tuner when there are two.
+    private var title: String {
+        let demod = controller.audio.demod
+        var parts = [FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name,
+                     "filter " + FrequencyFormatting.compact(hertz: demod.bandwidth)]
+        let rate = controller.captureRate > 0 ? controller.captureRate : 2_000_000
+        _ = controller.listenZoom.span
+        let span = controller.listenZoom.feed.span(for: demod, sampleRate: rate)
+        parts.append("span " + FrequencyFormatting.compact(hertz: span))
+        if controller.channelSettings.count > 1 { parts.append("Tuner \(controller.displayedChannel + 1)") }
+        return "Listen: " + parts.joined(separator: " · ")
     }
 }
 #endif

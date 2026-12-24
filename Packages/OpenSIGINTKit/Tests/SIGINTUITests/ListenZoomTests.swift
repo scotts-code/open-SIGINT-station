@@ -95,7 +95,7 @@ final class ListenZoomTests: XCTestCase {
         XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_200_000)
     }
 
-    func testClicksSnapToCarriersExceptInSSB() {
+    func testClicksSnapToCarriersAndSSBIgnoresThem() {
         let controller = makeController()
         listening(controller)
         controller.setDemodMode(.am)
@@ -112,6 +112,25 @@ final class ListenZoomTests: XCTestCase {
         controller.setVFO(7_049_000)
         controller.snapVFOToSignal()
         XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_500, accuracy: 1)
+    }
+
+    func testSSBClicksLandBesideTheVoice() {
+        let controller = makeController()
+        var power = [Float](repeating: -100, count: 2_000)
+        for bin in 1_100 ..< 1_103 { power[bin] = -60 } // voice 7.100-7.103 MHz
+        controller.receive(WaterfallRow(powerDB: power, centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 0))
+        controller.listen(at: 7.05e6)
+        controller.setDemodMode(.usb)
+        controller.clickVFO(at: 7_101_500, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_099_700, accuracy: 1, "300 Hz below the voice")
+        controller.setDemodMode(.lsb)
+        controller.clickVFO(at: 7_101_500, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_103_300, accuracy: 1, "300 Hz above it")
+        // To peak looks around the passband's middle and leaves the VFO
+        // alone when nothing is there.
+        controller.setVFO(7_500_000)
+        controller.snapVFOToSignal()
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_500_000)
     }
 
     func testZoomToVFOAndBack() {
