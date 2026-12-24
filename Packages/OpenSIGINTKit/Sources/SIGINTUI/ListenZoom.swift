@@ -191,9 +191,9 @@ public final class ListenZoomState {
     @ObservationIgnored public let feed = VFOZoomFeed()
     /// Counters for the timing readout on the zoom.
     @ObservationIgnored public let timing = ZoomTiming()
-    /// Shows the timing readout on the zoom (a test build aid for finding
-    /// where a lag comes from).
-    public static let showsTiming = true
+    /// Shows the timing readout on the zoom: an aid for finding where a lag
+    /// comes from, off in normal builds (the counters keep running, cheaply).
+    public static let showsTiming = false
     @ObservationIgnored private let defaults: UserDefaults
 
     /// The span picked by the user, nil for Auto.
