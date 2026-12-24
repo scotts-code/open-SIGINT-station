@@ -1,0 +1,11 @@
+#!/bin/sh
+# open-SIGINT-station: satellite passes and Doppler tables.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds and runs the sigint-orbit tool from the OpenSIGINTKit package.
+#   Tools/sigint-orbit station --set LAT,LON,HEIGHT_M
+#   Tools/sigint-orbit passes --elements amateur.json --satellite ISS
+#   Tools/sigint-orbit doppler --elements amateur.json --satellite 25544 --frequency 145.8M
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+exec swift run --quiet --package-path "$root/Packages/OpenSIGINTKit" sigint-orbit "$@"
