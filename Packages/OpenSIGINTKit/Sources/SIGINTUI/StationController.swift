@@ -132,6 +132,31 @@ public final class StationController {
     /// recording and listening (N-12).
     public var privacyPolicy: PrivacyPolicy = .usDefault
     public internal(set) var errorMessage: String?
+    /// Why the last recording was refused or stopped by itself: shown by the
+    /// Record button until a recording starts or it is dismissed.
+    public private(set) var recordingProblem: RecordingProblem?
+    /// A receiver failure the user has read and closed. The receiver keeps
+    /// reporting it, so it is remembered here rather than shown again.
+    @ObservationIgnored private var dismissedMessage: String?
+
+    public struct RecordingProblem: Equatable, Sendable {
+        public var message: String
+        /// A running recording ended. Unlike a refusal to start, this stays
+        /// true after a retune, so it is not cleared by one.
+        public var endedRecording: Bool
+    }
+
+    /// What the message bar under the status bar shows, newest concern first.
+    public var messages: [String] {
+        let recording = recordingProblem?.message
+        return [recording, errorMessage == recording ? nil : errorMessage].compactMap { $0 }
+    }
+
+    public func dismissMessages() {
+        dismissedMessage = errorMessage
+        errorMessage = nil
+        recordingProblem = nil
+    }
     /// What macOS allowed at the last notification post (Monitoring window).
     public internal(set) var notificationPermission: NotificationPermission = .notAsked
 
@@ -794,6 +819,7 @@ public final class StationController {
             channelSettings = receiver.channelSettings
             sourceName = device.name
             errorMessage = nil
+            dismissedMessage = nil
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
@@ -817,6 +843,8 @@ public final class StationController {
             let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
             try receiver.apply(channelSettings)
             errorMessage = nil
+            // A refusal was about the old settings.
+            if recordingProblem?.endedRecording == false { recordingProblem = nil }
             capture.settingsChanged(channelSettings, antenna: activeAntenna)
             // A reconfiguration can pause the stream briefly; that gap is not
             // a loss worth reporting.
@@ -906,6 +934,7 @@ public final class StationController {
         do {
             try receiver.apply(channelSettings)
             errorMessage = nil
+            if recordingProblem?.endedRecording == false { recordingProblem = nil }
         } catch {
             errorMessage = error.localizedDescription
             channelSettings = receiver.channelSettings
@@ -1106,10 +1135,11 @@ public final class StationController {
             try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: nil)
             log("IQ recording started: \(url.lastPathComponent)")
             isRecording = true
+            recordingProblem = nil
             lastRecording = url
             savedRecording = nil
         } catch {
-            errorMessage = error.localizedDescription
+            recordingFailed(error.localizedDescription)
         }
     }
 
@@ -1121,10 +1151,11 @@ public final class StationController {
             try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: seconds)
             log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
             isRecording = true
+            recordingProblem = nil
             lastRecording = url
             savedRecording = nil
         } catch {
-            errorMessage = error.localizedDescription
+            recordingFailed(error.localizedDescription)
         }
     }
 
@@ -1142,9 +1173,16 @@ public final class StationController {
         recordingSeconds = 0
     }
 
+    /// Notes a recording that could not start, or that ended by itself.
+    private func recordingFailed(_ message: String, ended: Bool = false) {
+        errorMessage = message
+        recordingProblem = RecordingProblem(message: message, endedRecording: ended)
+        log(ended ? message : "Recording not started: \(message)")
+    }
+
     func recordingContext() -> RecordingContext? {
         guard let receiver, let settings = displayedSettings else {
-            errorMessage = "Recording needs a receiver. To keep part of a recording, use the recording itself."
+            recordingFailed("Recording needs a receiver. To keep part of a recording, use the recording itself.")
             return nil
         }
         var context = RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
@@ -1814,7 +1852,7 @@ public final class StationController {
             let now = !reporting.overloadedChannels.isEmpty
             if overloaded != now { overloaded = now }
         }
-        if let receiver, case .failed(let message) = receiver.state, errorMessage != message {
+        if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }
         let status = capture.status()
@@ -1822,7 +1860,7 @@ public final class StationController {
         if isRecording {
             recordingSeconds = status.recordedSeconds
             if let problem = status.recorderProblem {
-                errorMessage = problem
+                recordingFailed(problem, ended: true)
                 isRecording = false
                 // What was written before the stop is kept.
                 savedRecording = lastRecording

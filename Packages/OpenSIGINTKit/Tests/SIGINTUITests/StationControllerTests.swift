@@ -225,6 +225,13 @@ final class StationControllerTests: XCTestCase {
         controller.startRecording()
         XCTAssertFalse(controller.isRecording)
         XCTAssertTrue(controller.errorMessage?.contains("private band") == true, controller.errorMessage ?? "no message")
+        // By the Record button and in the message bar, once, with the center to use.
+        XCTAssertEqual(controller.recordingProblem?.message, controller.errorMessage)
+        XCTAssertEqual(controller.messages.count, 1)
+        XCTAssertTrue(controller.messages.first?.contains("Center on 13.000 MHz") == true, controller.messages.first ?? "no message")
+        controller.dismissMessages()
+        XCTAssertTrue(controller.messages.isEmpty)
+
         controller.setVFO(14.05e6)
         XCTAssertNotNil(controller.listeningBlock)
         controller.startAudioRecording()
@@ -235,6 +242,39 @@ final class StationControllerTests: XCTestCase {
         controller.setVFO(14.2e6)
         XCTAssertNil(controller.listeningBlock)
         controller.close()
+    }
+
+    func testRecordingMessagesClearWhenTheyNoLongerApply() async throws {
+        let controller = makeController()
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 14.0e6, upperHz: 14.1e6, reason: "test"))
+        try openSimulated(controller)
+        defer { controller.close() }
+        try await wait { controller.history.count >= 3 }
+
+        // Refused, then retuned as advised: the refusal goes.
+        controller.tune(to: 14.05e6)
+        controller.startRecording()
+        XCTAssertEqual(controller.recordingProblem?.endedRecording, false)
+        controller.tune(to: 10e6)
+        XCTAssertNil(controller.recordingProblem)
+
+        // A recording stopped by a retune: the reason outlasts more retunes,
+        // as when dragging the tuner, until the next recording starts.
+        try await wait { controller.captureCenter == 10e6 }
+        controller.startRecording()
+        XCTAssertTrue(controller.isRecording)
+        controller.tune(to: 14.05e6)
+        try await wait { !controller.isRecording }
+        controller.tune(to: 10e6)
+        XCTAssertEqual(controller.recordingProblem?.endedRecording, true)
+        XCTAssertEqual(controller.messages.count, 1)
+        // File names go by the second.
+        try await Task.sleep(for: .milliseconds(1_100))
+        try await wait { controller.captureCenter == 10e6 }
+        controller.startRecording()
+        XCTAssertTrue(controller.isRecording, controller.errorMessage ?? "")
+        XCTAssertNil(controller.recordingProblem)
+        controller.stopRecording()
     }
 
     func testListeningWritesAWAVFile() async throws {

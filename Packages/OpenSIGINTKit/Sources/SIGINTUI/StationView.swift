@@ -52,6 +52,10 @@ public struct StationView: View {
                 }
                 StatusBar(controller: controller)
                 Divider()
+                if !controller.messages.isEmpty {
+                    MessageBar(controller: controller)
+                    Divider()
+                }
                 if controller.sourceName == nil {
                     emptyState
                 } else {
@@ -132,6 +136,40 @@ public struct StationView: View {
 
 // MARK: Status
 
+/// Errors and refusals in full, on their own line under the status bar: it
+/// is often too full to show them, and the sidebar section they concern may
+/// be folded or scrolled away.
+private struct MessageBar: View {
+    let controller: StationController
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(controller.messages, id: \.self) { message in
+                    Text(message)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            Button {
+                controller.dismissMessages()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Dismiss")
+            .help("Dismiss")
+        }
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.orange.opacity(0.15))
+    }
+}
+
 private struct StatusBar: View {
     let controller: StationController
 
@@ -186,23 +224,23 @@ private struct StatusBar: View {
             }
             Spacer()
             if controller.audio.enabled {
-                Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .truncationMode(.tail)
-                    .layoutPriority(1)
                 if let block = controller.listeningBlock {
+                    // In place of the summary, so the words fit in a full bar.
                     Label("Private band: no audio", systemImage: "hand.raised")
                         .foregroundStyle(.orange)
+                        .fixedSize()
                         .help(block.localizedDescription)
+                } else {
+                    Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
                 }
                 if controller.isRecordingAudio {
                     Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
                         .foregroundStyle(.red)
                 }
-            }
-            if let message = controller.errorMessage {
-                Text(message).foregroundStyle(.red).truncationMode(.tail).help(message)
             }
             TimerStrip(controller: controller)
             if controller.sourceName != nil {
@@ -1314,6 +1352,12 @@ private struct RecordingSection: View {
                         controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
                     }
                 }
+            }
+            if let problem = controller.recordingProblem {
+                Label(problem.message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Picker("Keep in memory", selection: $controller.rollingBufferSeconds) {
                 ForEach(HistorySettings.iqChoices, id: \.self) { Text(HistoryFormat.seconds($0)).tag($0) }

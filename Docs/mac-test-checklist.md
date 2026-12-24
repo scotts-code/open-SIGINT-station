@@ -497,7 +497,10 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 Any band on the list works; no signal is needed.
 
 - [ ] On tuner 2, tune to 881 MHz and press Record (⇧⌘R). It should refuse,
-  name the band, and suggest a center frequency. No file should appear.
+  name the band, and suggest a center frequency, both by the Record button
+  and in an orange message bar under the status bar. No file should appear.
+- [ ] Fold the Recording section, press ⇧⌘R, and check the message bar still
+  shows it. The × should close it, and so should retuning.
 - [ ] Turn on Listen there. It should stay silent, with "Private band: no
   audio" in the status bar and the reason in the Listen section. The
   waterfall and Listen Zoom should keep running.
