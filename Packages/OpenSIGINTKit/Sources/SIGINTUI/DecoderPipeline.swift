@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTCore
+import SIGINTStation
 import SIGINTDecode
 import SIGINTDetect
 
@@ -38,35 +39,29 @@ public struct DecoderTimeBase: Equatable, Sendable {
     }
 }
 
-/// Cuts one band out of a stream of capture blocks, seamlessly: chunks
-/// overlap by the filter's half length, the decimation phase is kept, and
-/// the mixer phase is carried across chunks, so the narrowband signal is
-/// the same as if the whole stream had been filtered at once. Keeps the
-/// last `keepSeconds` of it.
+/// Cuts one band out of a stream of capture blocks, seamlessly, through a
+/// station channel (`ChannelTap`: half-band stages first, then one short
+/// low-pass at the band's width), and keeps the last `keepSeconds` of it.
+/// The first samples, while the filters fill, are left out; narrowband
+/// sample n is at capture index `origin + n * decimation`, the filters'
+/// delay taken out.
 final class NarrowbandTap {
     let inputRate: Double
     let offsetHz: Double
     let bandwidthHz: Double
     let decimation: Int
     let outputRate: Double
-    /// Input samples either side of each chunk; covers the longest filter
-    /// `dsp_channelize` builds (8191 taps).
-    let pad: Int
     let keepSamples: Int
     /// Input index of narrowband sample 0.
     private(set) var origin: Int?
 
-    /// Raw input not yet turned into output, from `inputStart`.
-    private var input: [Float] = []
-    private var inputStart = 0
-    /// Next input index to produce output for.
-    private var consumed = 0
+    private let channel: ChannelTap
+    private var nextInput: Int?
+    /// Channel samples dropped at the start (filters filling).
+    private var prime = 0
     /// Narrowband samples (interleaved) from narrowband index `outputStart`.
     private(set) var output: [Float] = []
     private(set) var outputStart = 0
-
-    /// Most input samples per filter call, to bound memory.
-    static let chunkLimit = 1 << 20
 
     init(inputRate: Double, offsetHz: Double, bandwidthHz: Double, decimation: Int, keepSeconds: Double) {
         self.inputRate = inputRate
@@ -74,8 +69,8 @@ final class NarrowbandTap {
         self.bandwidthHz = bandwidthHz
         self.decimation = max(1, decimation)
         outputRate = inputRate / Double(max(1, decimation))
-        pad = Int((4_096.0 / Double(max(1, decimation))).rounded(.up)) * max(1, decimation)
         keepSamples = Int(keepSeconds * outputRate)
+        channel = ChannelTap(centerFrequency: offsetHz, bandwidth: bandwidthHz, decimation: self.decimation)
     }
 
     /// Narrowband index just past the newest output sample.
@@ -88,58 +83,24 @@ final class NarrowbandTap {
     /// they do not follow on (a gap or overlap), and the tap must be rebuilt.
     @discardableResult
     func append(_ samples: [Float], startIndex: Int) -> Bool {
+        if let nextInput, startIndex != nextInput { return false }
+        nextInput = startIndex + samples.count / 2
+        let block = IQBlock(samples: samples, sampleRate: inputRate, centerFrequency: 0, startIndex: startIndex)
+        guard let part = channel.process(block) else { return true }
         if origin == nil {
-            // The first `pad` samples only prime the filter.
-            origin = startIndex + pad
-            inputStart = startIndex
-            consumed = startIndex + pad
+            // Leave out the samples whose filter span reaches before the
+            // first input (twice the delay covers the longest filter).
+            prime = (2 * channel.delay + decimation - 1) / decimation
+            origin = part.captureIndex + prime * decimation
         }
-        guard startIndex == inputStart + input.count / 2 else { return false }
-        input += samples
-        produce()
-        return true
-    }
-
-    private func produce() {
-        guard let origin else { return }
-        let d = decimation
-        while true {
-            let available = inputStart + input.count / 2 - pad - consumed
-            let steps = min(available, Self.chunkLimit) / d
-            guard steps > 0 else { break }
-            let produceEnd = consumed + steps * d
-            let from = consumed - pad, to = produceEnd + pad
-            let piece = Array(input[(2 * (from - inputStart)) ..< (2 * (to - inputStart))])
-            guard let channel = Channel(from: piece, sampleRate: inputRate, offset: offsetHz, bandwidth: bandwidthHz, decimation: d)
-            else { break }
-            // Output k of the piece is input from + k d; keep those for
-            // consumed ..< produceEnd.
-            let skip = pad / d
-            var kept = Array(channel.samples[(2 * skip) ..< (2 * (skip + steps))])
-            // The filter's mixer starts at phase 0 on each piece: rotate by
-            // the phase the stream had reached at `from`.
-            let w = -2 * Double.pi * offsetHz / inputRate
-            let phase = (w * Double(from - origin)).truncatingRemainder(dividingBy: 2 * Double.pi)
-            let c = Float(cos(phase)), s = Float(sin(phase))
-            for k in 0 ..< steps {
-                let re = kept[2 * k], im = kept[2 * k + 1]
-                kept[2 * k] = re * c - im * s
-                kept[2 * k + 1] = re * s + im * c
-            }
-            output += kept
-            consumed = produceEnd
-            // Keep `pad` samples of history before the next chunk.
-            let drop = (consumed - pad) - inputStart
-            if drop > 0 {
-                input.removeFirst(2 * drop)
-                inputStart += drop
-            }
-        }
+        let skip = max(0, prime - part.startIndex)
+        if skip < part.count { output += part.samples[(2 * skip)...] }
         let excess = output.count / 2 - keepSamples
         if excess > 0 {
             output.removeFirst(2 * excess)
             outputStart += excess
         }
+        return true
     }
 
     /// Narrowband samples `range` (clamped to what is held), with the
