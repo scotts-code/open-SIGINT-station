@@ -39,7 +39,10 @@ final class SelfTestTests: XCTestCase {
         // Short, and forgiving about time: build machines are slow and shared.
         var limits = SelfTestLimits()
         limits.streamSeconds = 0.6
-        limits.rateTolerance = 0.6
+        // The simulated samples are made by this debug build, and a hosted
+        // Mac makes two tuners' worth at a third of real time. So here the
+        // check only shows that samples flow; `testRateRule` has the limit.
+        limits.rateTolerance = 0.95
         limits.settleSeconds = 0.06
         limits.startTimeout = 20
         limits.levelSeconds = 0.05
@@ -125,6 +128,7 @@ final class SelfTestTests: XCTestCase {
     func testWithNothingOnTheAirTheSignalChecksAreNotTested() async throws {
         let controller = try makeController(emitters: [])
         defer { controller.close() }
+        controller.selfTest.limits.carrierSeconds = 0.3
         let report = try await run(controller, [.gain, .frequency])
         XCTAssertEqual(outcomes(report), [.gain: .notTested, .frequency: .notTested], report.text())
     }
@@ -239,6 +243,17 @@ final class SelfTestTests: XCTestCase {
     }
 
     // MARK: Rules
+
+    func testRateRule() async {
+        func ok(_ measured: Double, dropped: Int = 0) -> Bool {
+            SelfTestJudge.rate(measured: measured, wanted: 2e6, dropped: dropped, limits: SelfTestLimits()).ok
+        }
+        XCTAssertTrue(ok(1.99e6))
+        XCTAssertFalse(ok(1.9e6))
+        XCTAssertFalse(ok(2.1e6))
+        XCTAssertFalse(ok(0))
+        XCTAssertFalse(ok(2e6, dropped: 1))
+    }
 
     func testGainRule() async {
         let limits = SelfTestLimits()
