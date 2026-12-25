@@ -1,0 +1,76 @@
+# The self-test
+
+**Receiver > Self-Test…** opens a window that checks the open receiver and
+the app by itself. Press **Run Self-Test** and leave the Mac alone for about
+three minutes. Each check ends as *Passed*, *Failed* or *Not tested*, with
+what was measured under **Measurements**. **Copy Report** puts the results on
+the clipboard as text.
+
+Before you start:
+
+- Connect an antenna if you can. The gain and notch checks need a strong
+  station, and the frequency check needs a standard-frequency station.
+- Keep the main window in view, with Listen Zoom open, and leave the mouse
+  still. The display check looks for a picture that moves by itself.
+
+## What it checks
+
+| Check | What it does | Passes when |
+|-------|--------------|-------------|
+| Streaming | Streams a few seconds at each sample rate | The rate is within 2% and no samples are lost |
+| Both tuners | Runs two tuners on different frequencies | The same, on both |
+| Antenna inputs | Opens each input in turn | Each gives samples that are not silent |
+| Gain control | Finds a strong station and turns the gain down 10 and 20 dB | The station weakens by as much, within 3 dB |
+| Notch filters | Finds the strongest signal in each notch's band and switches the notch on | It drops by at least 60% of the datasheet's figure, or into the noise |
+| Tuning while listening | Jumps between bands, then steps one bandwidth at a time, with Listen on | The waterfall and the sound follow every time |
+| Stop and start | Stops and starts the receiver ten times, half of them by closing it | Samples come back every time |
+| Recording | Records two seconds and reads the file back | The file matches what was received |
+| Frequency accuracy | Measures the carrier of WWV or CHU | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |
+| Display | Counts what the waterfall and Listen Zoom draw | Both keep moving, and the app never stands still for more than a quarter of a second |
+| 30-minute run | Streams with your own settings (tick **Also run for 30 minutes**) | No samples are lost |
+
+*Not tested* is not a fault. It means the check could not say either way: no
+station was strong enough, the station faded, or the receiver does not have
+the part.
+
+Some limits to know about:
+
+- A frequency standard running near the receiver leaks a carrier at 10 MHz
+  that looks the same as WWV.
+- The gain check can't tell a receiver fault from an overload the receiver
+  does not report.
+- The self-test does not listen: it checks that sound is made, not that it
+  sounds right.
+
+## What it leaves alone
+
+- The bias-T, antenna power and the HackRF's RF amplifier stay off during the
+  whole test, even if they were on before.
+- Nothing plays through the speakers.
+- Your settings come back at the end, also when the test is stopped. They are
+  saved to disk before it starts, so they survive a crash too.
+- Detections, the carrier log, alerts and auto-saves pause while it runs. The
+  recording it makes is deleted.
+- It does not tune to the private bands in the app's blocklist.
+
+Retuning by hand, Stop, a recording, a scan or a scheduled session ends the
+test at once and goes on with your own settings.
+
+## Reports
+
+Each run is kept in `Session/Self-Tests` in the app's Application Support
+folder, and the next one is compared with it. A noise level that moved by
+10 dB or a receiver that takes much longer to start is mentioned, but does
+not fail the test. Reports hold the receiver's model, never a serial number,
+the station that was used or where you are.
+
+## In the package tests
+
+`SelfTestTests` runs every check on the simulated receiver, so the test itself
+is tested on every pull request. The simulated receiver follows its gain
+setting and notch switches for this, and has a carrier in the medium-wave and
+FM bands. Faulty stand-ins (a gain control that does nothing, a receiver that
+does not open again) make sure that the checks can fail.
+
+The rules are in `SelfTest.swift` and the checks in `SelfTestController.swift`
+(`SIGINTUI`).

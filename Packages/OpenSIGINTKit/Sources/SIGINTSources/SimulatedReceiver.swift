@@ -50,6 +50,55 @@ public struct SimulatedEmitter: Sendable, Equatable {
         SimulatedEmitter(name: "Sweep", frequencyHz: 9_800_000, levelDBFS: -45,
                          kind: .sweep(spanHz: 600_000, periodSeconds: 2)),
     ]
+
+    /// Strong broadcast carriers in the medium-wave and FM bands, so the
+    /// notch filters have something to take out.
+    public static let broadcastScene: [SimulatedEmitter] = [
+        SimulatedEmitter(name: "Medium-wave carrier", frequencyHz: 1_250_000, levelDBFS: -35),
+        SimulatedEmitter(name: "FM broadcast carrier", frequencyHz: 98_100_000, levelDBFS: -30),
+    ]
+
+    /// What the app's simulated receiver hears.
+    public static let defaultScene: [SimulatedEmitter] = hfScene + broadcastScene
+}
+
+/// The simulated receiver's front end: how its gain setting and switchable
+/// filters change the level of what comes in. Levels in a scene are as heard
+/// at `nominalGainDB` with every filter off.
+public struct SimulatedFrontEnd: Sendable, Equatable {
+    public var filters: [ReceiverFilter]
+    public var nominalGainDB: Double
+    /// The gain setting counts dB taken away, as on the RSPduo.
+    public var gainIsReduction: Bool
+
+    public init(filters: [ReceiverFilter] = [], nominalGainDB: Double = 0, gainIsReduction: Bool = false) {
+        self.filters = filters
+        self.nominalGainDB = nominalGainDB
+        self.gainIsReduction = gainIsReduction
+    }
+
+    /// The front end of `profile`, nominal at the gain the app starts with.
+    public init(profile: ReceiverProfile) {
+        let range = profile.gainControl.manualGainRangeDB
+        let middle = range.map { (($0.minimum + $0.maximum) / 2).rounded() } ?? 0
+        self.init(filters: profile.switchableFilters ?? [],
+                  nominalGainDB: profile.id == ReceiverProfile.hackrfOne.id ? 32 : middle,
+                  gainIsReduction: profile.gainIsReduction)
+    }
+
+    /// Change in dB from the gain setting. AGC counts as nominal.
+    public func gainChangeDB(_ settings: ReceiverSettings) -> Double {
+        guard case .fixed(let gain) = settings.gain, nominalGainDB != 0 else { return 0 }
+        return gainIsReduction ? nominalGainDB - gain : gain - nominalGainDB
+    }
+
+    /// Change in dB for a signal at `frequency`: the gain and every filter
+    /// that is on.
+    public func changeDB(_ settings: ReceiverSettings, atHz frequency: Double) -> Double {
+        var change = gainChangeDB(settings)
+        for filter in filters where filter.isOn(in: settings) { change += filter.asComponent.gainDB(atHz: frequency) }
+        return change
+    }
 }
 
 /// Makes the simulated receiver's samples: deterministic for a seed, one
@@ -61,6 +110,8 @@ public struct SimulatedSignalGenerator: Sendable {
     }
     /// Total noise power across the sampled band, relative to full scale.
     public var noiseDBFS: Double
+    /// Gain and filters; nil keeps every level as given.
+    public var frontEnd: SimulatedFrontEnd?
     public private(set) var channelSettings: [ReceiverSettings]
 
     private var random: SplitMix64
@@ -69,7 +120,9 @@ public struct SimulatedSignalGenerator: Sendable {
     /// Carrier phase of each emitter on each channel, in cycles.
     private var phases: [[Double]]
 
-    public init(emitters: [SimulatedEmitter], channelSettings: [ReceiverSettings], noiseDBFS: Double = -60, seed: UInt64 = 1) {
+    public init(emitters: [SimulatedEmitter], channelSettings: [ReceiverSettings], noiseDBFS: Double = -60, seed: UInt64 = 1,
+                frontEnd: SimulatedFrontEnd? = nil) {
+        self.frontEnd = frontEnd
         self.emitters = emitters
         self.noiseDBFS = noiseDBFS
         self.channelSettings = channelSettings
@@ -106,7 +159,8 @@ public struct SimulatedSignalGenerator: Sendable {
         var samples = [Float](repeating: 0, count: 2 * count)
 
         // Complex Gaussian noise: each of I and Q carries half the power.
-        let sigma = (pow(10, noiseDBFS / 10) / 2).squareRoot()
+        let noise = noiseDBFS + (frontEnd?.gainChangeDB(settings) ?? 0)
+        let sigma = (pow(10, noise / 10) / 2).squareRoot()
         var i = 0
         while i < 2 * count {
             let (a, b) = random.nextGaussianPair()
@@ -121,7 +175,7 @@ public struct SimulatedSignalGenerator: Sendable {
             var span = 0.0
             if case .sweep(let width, _) = emitter.kind { span = width / 2 }
             guard abs(offset) - span < rate / 2 else { continue }
-            let amplitude = pow(10, emitter.levelDBFS / 20)
+            let amplitude = pow(10, (emitter.levelDBFS + (frontEnd?.changeDB(settings, atHz: emitter.frequencyHz) ?? 0)) / 20)
             var phase = phases[channel][index]
             for n in 0 ..< count {
                 let t = Double(start + n) / rate
@@ -181,14 +235,15 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
 
     public init(
         profile: ReceiverProfile = .rspduo, deviceName: String = "Simulated receiver",
-        settings: [ReceiverSettings], emitters: [SimulatedEmitter] = SimulatedEmitter.hfScene,
+        settings: [ReceiverSettings], emitters: [SimulatedEmitter] = SimulatedEmitter.defaultScene,
         noiseDBFS: Double = -60, seed: UInt64 = 1, pacing: Pacing = .realTime
     ) throws {
         try profile.validate(settings)
         self.profile = profile
         self.deviceName = deviceName
         self.pacing = pacing
-        generator = SimulatedSignalGenerator(emitters: emitters, channelSettings: settings, noiseDBFS: noiseDBFS, seed: seed)
+        generator = SimulatedSignalGenerator(emitters: emitters, channelSettings: settings, noiseDBFS: noiseDBFS, seed: seed,
+                                             frontEnd: SimulatedFrontEnd(profile: profile))
         tagger.noteSettings(settings)
     }
 
@@ -293,7 +348,7 @@ public struct SimulatedReceiverDriver: ReceiverDriver {
     public var profile: ReceiverProfile
     public var emitters: [SimulatedEmitter]
 
-    public init(profile: ReceiverProfile = .rspduo, emitters: [SimulatedEmitter] = SimulatedEmitter.hfScene) {
+    public init(profile: ReceiverProfile = .rspduo, emitters: [SimulatedEmitter] = SimulatedEmitter.defaultScene) {
         self.profile = profile
         self.emitters = emitters
     }

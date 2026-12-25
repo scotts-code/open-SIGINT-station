@@ -54,6 +54,10 @@ public struct ReceiverFilter: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension ReceiverProfile {
+    /// Whether the manual gain setting counts dB taken away (the RSPduo's IF
+    /// gain reduction), so a higher number means a weaker signal.
+    public var gainIsReduction: Bool { id == ReceiverProfile.rspduo.id }
+
     /// The receiver's switchable filters that are on with these settings.
     public func activeFilters(for settings: ReceiverSettings) -> [ReceiverFilter] {
         (switchableFilters ?? []).filter { $0.isOn(in: settings) }

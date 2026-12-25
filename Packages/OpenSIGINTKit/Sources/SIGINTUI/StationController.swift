@@ -423,7 +423,7 @@ public final class StationController {
     /// Bands the user saved, shown in the Band menu.
     public private(set) var userBands: [BandPreset] = []
     /// Ids of the bands last picked from the Band menu, newest first.
-    public private(set) var recentBandIDs: [String] = []
+    public internal(set) var recentBandIDs: [String] = []
     /// How many bands the Band menu's Recent list keeps.
     public static let recentBandLimit = 5
 
@@ -629,6 +629,10 @@ public final class StationController {
     @ObservationIgnored public let chirps: ChirpController
     /// Electron content from GNSS observation files (the Ionosphere window).
     @ObservationIgnored public let ionosphere = IonosphereController()
+    /// The Self-Test window (Receiver > Self-Test…).
+    @ObservationIgnored public let selfTest: SelfTestController
+    /// Counts what the displays drew, for the self-test.
+    @ObservationIgnored let displayProbe = DisplayProbe()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -680,6 +684,7 @@ public final class StationController {
         radar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
+        selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         self.recordingsDirectory = recordingsDirectory
@@ -695,6 +700,7 @@ public final class StationController {
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
         decoders.attach(self)
         chirps.attach(self)
+        selfTest.attach(self)
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
@@ -824,6 +830,7 @@ public final class StationController {
     /// effect at once; the display and any recording follow.
     public func applyReceiverSettings() {
         guard let receiver else { return }
+        selfTest.receiverWillChange()
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
@@ -913,6 +920,7 @@ public final class StationController {
     /// need it.
     public func restartReceiver() {
         guard let receiver else { return }
+        selfTest.receiverWillChange()
         noteChange("Receiver restarted: \(Self.describe(channelSettings))")
         stopProcessing()
         capture.resetDropCount()
@@ -997,6 +1005,9 @@ public final class StationController {
         if fileSource.status.isPlaying { fileSource.pause() } else { fileSource.play() }
     }
 
+    /// Audio samples demodulated since launch, and how many were not silence.
+    var audioTotals: (received: Int, audible: Int) { audioSink.totals() }
+
     public func seekFile(toFraction fraction: Double) {
         fileSource?.seek(toFraction: fraction)
     }
@@ -1004,6 +1015,7 @@ public final class StationController {
     /// Stop pressed: closes the source, and the app will not reopen it at
     /// the next launch.
     public func stop() {
+        selfTest.stop(reason: "Stop was pressed.")
         saveSession()
         close()
         savedSource?.autoOpen = false
@@ -1012,6 +1024,7 @@ public final class StationController {
 
     /// Stops the source and releases the receiver.
     public func close() {
+        selfTest.receiverWillClose()
         // A retune still waiting to be logged goes in before the stop.
         if retuneSettleTask != nil {
             retuneSettleTask?.cancel()
@@ -1119,6 +1132,7 @@ public final class StationController {
 
     /// Starts recording the displayed channel now.
     public func startRecording() {
+        selfTest.stop(reason: "a recording was started.")
         guard let context = recordingContext() else { return }
         do {
             let url = try newRecordingURL()
@@ -1136,6 +1150,7 @@ public final class StationController {
     /// The buffered part is written off the main thread (a long buffer is
     /// gigabytes); the recording counts as started straight away.
     public func recordFromBuffer(seconds: Double) {
+        selfTest.stop(reason: "a recording was started.")
         guard let context = recordingContext() else { return }
         let url: URL
         do {
@@ -1350,6 +1365,9 @@ public final class StationController {
     }
 
     public func saveSession() {
+        // The self-test's own settings are not the user's: the file keeps
+        // the settings from before it until they are back.
+        guard !selfTest.isRunning else { return }
         saveCarrierMemory()
         guard let sessionURL else { return }
         if receiver != nil {
@@ -1376,6 +1394,13 @@ public final class StationController {
         } catch {
             // Not worth interrupting the user for; the next change tries again.
         }
+    }
+
+    /// Remembers `settings` as the last ones used with the receiver, open or
+    /// not (the self-test puts back what was there before it).
+    func rememberReceiverSettings(_ settings: [ReceiverSettings], channel: Int) {
+        savedSource?.channelSettings = settings
+        savedSource?.displayedChannel = channel
     }
 
     private func restoreSession() {
@@ -1438,6 +1463,7 @@ public final class StationController {
 
     /// Starts writing the audio to a WAV file in Recordings/Audio.
     public func startAudioRecording() {
+        selfTest.stop(reason: "an audio recording was started.")
         do {
             let directory = recordingsDirectory.appendingPathComponent("Audio", isDirectory: true)
             let formatter = DateFormatter()
@@ -1618,6 +1644,7 @@ public final class StationController {
     /// devices and the SDRplay service do not survive sleep with a stream
     /// running. It is reopened on wake.
     public func systemWillSleep() {
+        selfTest.stop(reason: "the Mac went to sleep.")
         guard let device = openDevice, receiver != nil else {
             log("System going to sleep")
             return
@@ -1664,7 +1691,7 @@ public final class StationController {
 
     func updateSleepBlocker() {
         let streaming = keepAwakeWhileStreaming && receiver != nil
-        sleepBlocker.set(streaming || monitorWantsAwake, reason: "open-SIGINT-station is streaming or monitoring")
+        sleepBlocker.set(streaming || monitorWantsAwake || selfTest.isRunning, reason: "open-SIGINT-station is streaming or monitoring")
     }
 
     /// Stops and restarts the receiver's stream off the main thread, since a
@@ -2046,10 +2073,15 @@ final class AudioSink: @unchecked Sendable {
     private var problem: String?
     private var levelDB = -200.0
     private var open = true
+    private var received = 0
+    private var audible = 0
 
     func receive(_ samples: [Float], toSpeakers: Bool, levelDB: Double, squelchOpen: Bool) {
         if toSpeakers { speakerBuffer.write(samples) }
+        let sounding = samples.reduce(into: 0) { count, sample in if sample != 0 { count += 1 } }
         lock.withLock {
+            received += samples.count
+            audible += sounding
             self.levelDB = levelDB
             open = squelchOpen
             guard let writer else { return }
@@ -2080,6 +2112,11 @@ final class AudioSink: @unchecked Sendable {
 
     func clearSpeakers() {
         speakerBuffer.removeAll()
+    }
+
+    /// Audio samples taken since launch, and how many of them were not silence.
+    func totals() -> (received: Int, audible: Int) {
+        lock.withLock { (received, audible) }
     }
 
     func status() -> Status {

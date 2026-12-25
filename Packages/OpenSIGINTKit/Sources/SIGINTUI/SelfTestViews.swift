@@ -1,0 +1,147 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(SwiftUI) && canImport(MetalKit)
+import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
+
+/// The Self-Test window: starts the test, shows each check as it runs, and
+/// copies the report.
+struct SelfTestWindow: View {
+    static let windowID = "self-test"
+    let controller: StationController
+
+    var body: some View {
+        let test = controller.selfTest
+        VStack(alignment: .leading, spacing: 0) {
+            SelfTestHeader(test: test).padding(12)
+            Divider()
+            List(test.results) { result in
+                SelfTestRow(result: result)
+            }
+            Divider()
+            SelfTestFooter(test: test).padding(12)
+        }
+        .navigationTitle("Self-Test")
+    }
+}
+
+/// What the test does and what it is doing now.
+private struct SelfTestHeader: View {
+    let test: SelfTestController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if test.isRunning {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(test.activity).lineLimit(1)
+                    Spacer()
+                    if let started = test.startedAt {
+                        Text(started, style: .timer).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                Text("Leave the controls and the mouse alone until it finishes. Changing the receiver ends the test.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if let report = test.report {
+                Text(report.headline).font(.headline)
+                if let stopped = report.stopped {
+                    Text("Stopped early: \(stopped)").font(.callout).foregroundStyle(.orange)
+                }
+                ForEach(test.changes, id: \.self) { change in
+                    Text(change).font(.callout).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Checks the receiver and the app by itself, in about three minutes.").font(.headline)
+                Text("""
+                    Keep the main window in view with Listen Zoom open, and connect an antenna if you can: some checks need a \
+                    strong station. Nothing plays through the speakers, the bias-T stays off, and your settings come back at the end.
+                    """)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct SelfTestRow: View {
+    let result: SelfTestResult
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            icon.frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(result.check.title).fontWeight(.medium)
+                    Spacer()
+                    Text(result.outcome.title).font(.callout).foregroundStyle(.secondary)
+                }
+                Text(result.summary.isEmpty ? result.check.purpose : result.summary)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !result.details.isEmpty {
+                    DisclosureGroup("Measurements") {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(result.details, id: \.self) { detail in
+                                Text(detail).font(.caption).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.caption)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("self-test.\(result.check.rawValue)")
+    }
+
+    @ViewBuilder private var icon: some View {
+        switch result.outcome {
+        case .waiting: Image(systemName: "circle").foregroundStyle(.tertiary)
+        case .running: ProgressView().controlSize(.small)
+        case .passed: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        case .notTested: Image(systemName: "minus.circle").foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct SelfTestFooter: View {
+    @Bindable var test: SelfTestController
+
+    var body: some View {
+        let reason = test.isRunning ? nil : test.unavailableReason
+        VStack(alignment: .leading, spacing: 8) {
+            if let reason { Text(reason).font(.callout).foregroundStyle(.secondary) }
+            HStack {
+                Toggle("Also run for 30 minutes", isOn: $test.includeEndurance)
+                    .disabled(test.isRunning)
+                    .help("Adds a last check that streams with your own settings for 30 minutes and looks for lost samples.")
+                Spacer()
+                #if os(macOS)
+                Button("Copy Report") {
+                    guard let report = test.report else { return }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(report.text(changes: test.changes), forType: .string)
+                }
+                .disabled(test.report == nil)
+                .help("Copies the results as text. It holds no serial number, station or location.")
+                #endif
+                if test.isRunning {
+                    Button("Stop Test", role: .cancel) { test.stop() }
+                } else {
+                    Button("Run Self-Test") { test.start() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(reason != nil)
+                }
+            }
+        }
+    }
+}
+#endif

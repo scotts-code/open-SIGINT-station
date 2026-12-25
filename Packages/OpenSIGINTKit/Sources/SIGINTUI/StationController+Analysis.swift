@@ -263,6 +263,13 @@ extension StationController {
         if clamped.upperBound > clamped.lowerBound { viewport.show(clamped) }
     }
 
+    /// Zooms to `range` once the display shows the capture around `center`:
+    /// now, or with the first line of a retune on its way.
+    func showZoom(_ range: ClosedRange<Double>, whenCenteredAt center: Double) {
+        pendingAnalysisView = range
+        if let captureCenter, abs(captureCenter - center) < 1 { applyPendingAnalysisView() }
+    }
+
     /// Tunes to an analysis's frequencies once a receiver is open.
     func applyPendingAnalysisTuning() {
         guard let tuning = pendingAnalysisTuning, receiver != nil else { return }
