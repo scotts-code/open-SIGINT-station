@@ -449,9 +449,6 @@ private struct TuningSection: View {
         VStack(alignment: .leading, spacing: 8) {
             // Same title folded or open, and as the Receiver menu.
             SectionTitle("Receiver")
-            Text("Sources")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
             if hasDualMode {
                 Toggle("Dual tuner", isOn: Binding(get: { isDual }, set: { controller.setDualTuner($0) }))
                     .help("Run both RSPduo tuners at once, 2 MS/s each. Single tuner allows wider sample rates.")
@@ -461,9 +458,13 @@ private struct TuningSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            SourcesList(controller: controller)
-            Divider()
-            // The selected source's settings (the Sources list's inspector).
+            // The tuner list only when there is more than one to pick from;
+            // with one, the controls below are all there is.
+            if controller.sourceRows.count > 1 {
+                SourcesList(controller: controller)
+                Divider()
+            }
+            // The selected tuner's settings (the list's inspector).
             if isDual {
                 Text(controller.sourceTitle(channel) + " settings")
                     .font(.subheadline.weight(.semibold))

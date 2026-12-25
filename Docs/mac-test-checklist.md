@@ -474,11 +474,11 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 
 ### B3c. Sources list
 
-- [ ] The section reads "Receiver" both folded and open. Open, a "Sources"
-  subheading leads the device line ("SDRplay RSPduo · Single tuner") and
-  one row, Receiver. The Detections section also reads "Detections" both
-  ways.
-- [ ] Turn on Dual tuner. There should be two rows, Tuner 1 and Tuner 2,
+- [ ] The section reads "Receiver" both folded and open, with no "Sources"
+  heading or one-row list in it: in single-tuner mode the Dual tuner switch
+  is followed straight by the band and frequency controls. The Detections
+  section also reads "Detections" both ways.
+- [ ] Turn on Dual tuner. A list appears with the device line and two rows, Tuner 1 and Tuner 2,
   each with frequency, rate and input. The selected row is filled, the
   main waterfall shows that tuner, and the controls under the list are
   headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
