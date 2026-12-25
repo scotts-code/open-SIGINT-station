@@ -47,6 +47,8 @@ public enum SelfTestCheck: String, CaseIterable, Codable, Sendable, Identifiable
 
 public enum SelfTestOutcome: String, Codable, Sendable {
     case waiting, running, passed, failed
+    /// It works, but something is off that the user may want to put right.
+    case attention
     /// The check could not say either way (no signal, not on this receiver).
     case notTested
 
@@ -56,6 +58,7 @@ public enum SelfTestOutcome: String, Codable, Sendable {
         case .running: return "Running"
         case .passed: return "Passed"
         case .failed: return "Failed"
+        case .attention: return "Needs a look"
         case .notTested: return "Not tested"
         }
     }
@@ -124,10 +127,11 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
         results.reduce(0) { $0 + ($1.outcome == outcome ? 1 : 0) }
     }
 
-    /// "8 passed, 1 failed, 2 not tested".
+    /// "8 passed, 1 failed, 1 needs a look, 2 not tested".
     public var headline: String {
         var parts: [String] = ["\(count(.passed)) passed"]
         if count(.failed) > 0 { parts.append("\(count(.failed)) failed") }
+        if count(.attention) > 0 { parts.append("\(count(.attention)) \(count(.attention) == 1 ? "needs" : "need") a look") }
         if count(.notTested) > 0 { parts.append("\(count(.notTested)) not tested") }
         return parts.joined(separator: ", ")
     }
@@ -184,6 +188,10 @@ public struct SelfTestLimits: Sendable {
     public var levelSeconds = 0.2
     /// Largest error of a gain step, dB.
     public var gainToleranceDB = 3.0
+    /// Height above the noise a signal needs for the gain check, dB.
+    public var gainSignalDB = 12.0
+    /// The same for the notch check.
+    public var notchSignalDB = 15.0
     /// Share of a notch's datasheet rejection that must be seen.
     public var notchShare = 0.6
     /// Band changes and steps with Listen on.
@@ -211,10 +219,52 @@ enum SelfTestJudge {
         return (abs(error) <= limits.rateTolerance && dropped == 0, text)
     }
 
+    /// Samples per second from when batches of them arrived: the slope of the
+    /// line that fits the arrivals best. Batches come unevenly, so counting
+    /// between two moments would be off by up to a batch.
+    static func sampleRate(_ arrivals: [(seconds: Double, samples: Int)]) -> Double {
+        guard arrivals.count >= 2 else { return 0 }
+        let first = arrivals[0].samples
+        let n = Double(arrivals.count)
+        let meanTime: Double = arrivals.reduce(0.0) { $0 + $1.seconds } / n
+        let meanCount: Double = arrivals.reduce(0.0) { $0 + Double($1.samples - first) } / n
+        var together = 0.0
+        var spread = 0.0
+        for arrival in arrivals {
+            let time: Double = arrival.seconds - meanTime
+            together += time * (Double(arrival.samples - first) - meanCount)
+            spread += time * time
+        }
+        return spread > 0 ? together / spread : 0
+    }
+
+    /// A level read off a spectrum, with the noise in the same width.
+    struct Level {
+        var levelDB: Double
+        var noiseDB: Double
+
+        var aboveNoiseDB: Double { levelDB - noiseDB }
+        /// The signal's own level, with the noise's share taken out.
+        var signalDB: Double {
+            let power: Double = pow(10, levelDB / 10) - pow(10, noiseDB / 10)
+            return 10 * log10(max(power, 1e-30))
+        }
+    }
+
     struct GainStep: Equatable {
         /// Change asked for and seen, dB (negative: weaker).
         var wantedDB: Double
         var measuredDB: Double
+    }
+
+    /// One step of the gain, or nil when the signal went too deep into the
+    /// noise to tell, which a weak one does even with a sound gain control.
+    static func gainStep(wantedDB: Double, from first: Level, to now: Level, limits: SelfTestLimits) -> GainStep? {
+        let visible = now.noiseDB + 6
+        if now.levelDB >= visible { return GainStep(wantedDB: wantedDB, measuredDB: now.signalDB - first.signalDB) }
+        // It should still have been in view, so it dropped too far.
+        guard first.signalDB + wantedDB - limits.gainToleranceDB > visible else { return nil }
+        return GainStep(wantedDB: wantedDB, measuredDB: now.levelDB - first.signalDB)
     }
 
     static func gain(_ steps: [GainStep], returnErrorDB: Double, limits: SelfTestLimits) -> (outcome: SelfTestOutcome, text: String) {
@@ -222,10 +272,13 @@ enum SelfTestJudge {
             return (.notTested, String(format: "The signal used changed by %.1f dB during the check, so the steps say nothing. Try again.",
                                        abs(returnErrorDB)))
         }
+        guard !steps.isEmpty else {
+            return (.notTested, "The signal used went into the noise when the gain was turned down.")
+        }
         let list: String = steps.map { step in String(format: "%.0f dB asked, %.1f dB seen", step.wantedDB, step.measuredDB) }
             .joined(separator: "; ")
         let ok = steps.allSatisfy { abs($0.measuredDB - $0.wantedDB) <= limits.gainToleranceDB }
-        return (ok && !steps.isEmpty ? .passed : .failed, list)
+        return (ok ? .passed : .failed, list)
     }
 
     /// Whether a notch did its job: levels of one signal with it off, on and
@@ -234,28 +287,74 @@ enum SelfTestJudge {
     static func notch(offDB: Double, onDB: Double, againDB: Double, noiseDB: Double, sunk: Bool, rejectionDB: Double,
                       limits: SelfTestLimits) -> (outcome: SelfTestOutcome, text: String) {
         let snr: Double = offDB - noiseDB
-        guard snr >= 20 else {
-            return (.notTested, "no signal strong enough in its band")
+        guard snr >= limits.notchSignalDB else {
+            return (.notTested, String(format: "the strongest signal in its band was %.0f dB above the noise, and %.0f is needed",
+                                       max(snr, 0), limits.notchSignalDB))
         }
-        guard abs(againDB - offDB) <= 6 else {
+        // A signal that sinks into the noise cannot be seen to drop further.
+        let wanted: Double = min(rejectionDB * limits.notchShare, snr - 6)
+        guard abs(againDB - offDB) <= min(6, wanted / 2) else {
             return (.notTested, String(format: "the signal used changed by %.0f dB meanwhile", abs(againDB - offDB)))
         }
         let drop: Double = (offDB + againDB) / 2 - onDB
-        // A signal that sinks into the noise cannot be seen to drop further.
-        let wanted: Double = min(rejectionDB * limits.notchShare, snr - 6)
-        let text = String(format: "took out %.0f dB of the strongest signal (datasheet: at least %.0f dB)", drop, rejectionDB)
-        return (drop >= wanted || (sunk && drop >= 15) ? .passed : .failed, text)
+        var text = String(format: "took out %.0f dB of the strongest signal (datasheet: at least %.0f dB)", drop, rejectionDB)
+        if drop < rejectionDB, sunk || snr - 6 < rejectionDB {
+            text += String(format: ". The signal was only %.0f dB above the noise, so the notch may be deeper than could be seen", snr)
+        }
+        return (drop >= wanted || (sunk && drop >= 10) ? .passed : .failed, text)
     }
 
-    /// `offsetHz` is where the carrier appeared relative to where it should
-    /// be, `correctionPPM` the receiver's known offset.
-    static func frequency(offsetHz: Double, carrierHz: Double, correctionPPM: Double, ratedPPM: Double) -> (ok: Bool, text: String) {
-        let error: Double = offsetHz - correctionPPM * 1e-6 * carrierHz
+    /// One time station: where its carrier appeared.
+    struct Carrier {
+        var hertz: Double
+        /// How far from its place it appeared; positive: too high.
+        var offsetHz: Double
+        /// The same with the receiver tuned elsewhere, if that was tried.
+        var retunedOffsetHz: Double?
+    }
+
+    /// The frequency verdict from one station within the limit, or from up
+    /// to two when the first was outside it. `correctionPPM` is the
+    /// receiver's known offset.
+    static func frequency(_ carriers: [Carrier], correctionPPM: Double, ratedPPM: Double)
+        -> (outcome: SelfTestOutcome, text: String, details: [String]) {
+        guard let first = carriers.first else { return (.notTested, "No standard-frequency station was strong enough.", []) }
+        func error(_ carrier: Carrier) -> Double { carrier.offsetHz - correctionPPM * 1e-6 * carrier.hertz }
+        func ppm(_ carrier: Carrier) -> Double { error(carrier) / carrier.hertz * 1e6 }
         // A hertz for the ionosphere, which shifts a sky-wave carrier a little.
-        let limit: Double = ratedPPM * 1e-6 * carrierHz + 1
-        let ppm: Double = error / carrierHz * 1e6
-        let text = String(format: "%.1f Hz off at %g MHz (%.2f ppm), limit %.1f Hz", abs(error), carrierHz / 1e6, abs(ppm), limit)
-        return (abs(error) <= limit, text)
+        func limit(_ carrier: Carrier) -> Double { ratedPPM * 1e-6 * carrier.hertz + 1 }
+        func isWithin(_ carrier: Carrier) -> Bool { abs(error(carrier)) <= limit(carrier) }
+
+        var details: [String] = carriers.map { carrier in
+            String(format: "%g MHz reads %.1f Hz too %@ (%.2f ppm), limit %.1f Hz", carrier.hertz / 1e6, abs(error(carrier)),
+                   error(carrier) < 0 ? "low" : "high", abs(ppm(carrier)), limit(carrier))
+        }
+        details.append(correctionPPM == 0 ? "No frequency correction is saved for this receiver."
+            : String(format: "The saved correction of %.2f ppm is already taken into account.", correctionPPM))
+        let reading = String(format: "Reads %.2f ppm too %@", abs(ppm(first)), ppm(first) < 0 ? "low" : "high")
+        if isWithin(first) {
+            return (.passed, reading + String(format: " at %g MHz, within the limit.", first.hertz / 1e6), details)
+        }
+        if let retuned = first.retunedOffsetHz, abs(retuned - first.offsetHz) > 3 {
+            details.append(String(format: "Tuned elsewhere, the same station moved by %.1f Hz.", abs(retuned - first.offsetHz)))
+            return (.attention, "The same station reads differently when the receiver is tuned elsewhere. Run the test again.", details)
+        }
+        guard carriers.count > 1 else {
+            return (.attention, reading + String(format: ". Only the signal at %g MHz was found, and it may not be the station. "
+                + "Run the test again at another time of day.", first.hertz / 1e6), details)
+        }
+        let second = carriers[1]
+        // A hertz of path shift on each.
+        let slack: Double = 0.1 + 1e6 / first.hertz + 1e6 / second.hertz
+        guard abs(ppm(first) - ppm(second)) <= slack else {
+            return (.attention, "The two stations found do not agree, so one of them may be another signal. Run the test again.", details)
+        }
+        if abs(ppm(first)) > max(3, 2 * ratedPPM) {
+            return (.failed, reading + ", and a second station agrees. That is far more than the receiver's rating.", details)
+        }
+        let advice = correctionPPM == 0 ? "Calibration > Frequency Reference… can correct it."
+            : "Measure the correction again in Calibration > Frequency Reference…"
+        return (.attention, reading + ", and a second station agrees. \(advice)", details)
     }
 }
 

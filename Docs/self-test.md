@@ -2,8 +2,8 @@
 
 **Receiver > Self-Test…** opens a window that checks the open receiver and
 the app by itself. Press **Run Self-Test** and leave the Mac alone for about
-three minutes. Each check ends as *Passed*, *Failed* or *Not tested*, with
-what was measured under **Measurements**. **Copy Report** puts the results on
+three minutes. Each check ends as *Passed*, *Failed*, *Needs a look* or *Not
+tested*, with what was measured under **Measurements**. **Copy Report** puts the results on
 the clipboard as text.
 
 Before you start:
@@ -20,14 +20,25 @@ Before you start:
 | Streaming | Streams a few seconds at each sample rate | The rate is within 2% and no samples are lost |
 | Both tuners | Runs two tuners on different frequencies | The same, on both |
 | Antenna inputs | Opens each input in turn | Each gives samples that are not silent |
-| Gain control | Finds a strong station and turns the gain down 10 and 20 dB | The station weakens by as much, within 3 dB |
-| Notch filters | Finds the strongest signal in each notch's band and switches the notch on | It drops by at least 60% of the datasheet's figure, or into the noise |
+| Gain control | Finds a strong station and turns the gain down 10 and 20 dB | The station weakens by as much, within 3 dB. It must stand at least 12 dB above the noise |
+| Notch filters | Finds the strongest signal in each notch's band and switches the notch on | It drops by at least 60% of the datasheet's figure, or into the noise. It must stand at least 15 dB above the noise |
 | Tuning while listening | Jumps between bands, then steps one bandwidth at a time, with Listen on | The waterfall and the sound follow every time |
 | Stop and start | Stops and starts the receiver ten times, half of them by closing it | Samples come back every time |
 | Recording | Records two seconds and reads the file back | The file matches what was received |
 | Frequency accuracy | Measures the carrier of WWV or CHU | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |
 | Display | Counts what the waterfall and Listen Zoom draw | Both keep moving, and the app never stands still for more than a quarter of a second |
 | 30-minute run | Streams with your own settings (tick **Also run for 30 minutes**) | No samples are lost |
+
+When the frequency is outside that limit, the check measures the same station
+again with the receiver tuned elsewhere, then looks for a second one:
+
+- A small error that both stations show is *Needs a look*: the receiver
+  works, but its reference is a little off. **Calibration > Frequency
+  Reference…** measures and corrects it.
+- An error of more than 3 ppm (or twice the receiver's rating, if that is
+  more) on both stations is *Failed*.
+- With only one station, or two that disagree, the result is *Needs a look*,
+  since what was measured may not be the station.
 
 *Not tested* is not a fault. It means the check could not say either way: no
 station was strong enough, the station faded, or the receiver does not have
@@ -37,6 +48,8 @@ Some limits to know about:
 
 - A frequency standard running near the receiver leaks a carrier at 10 MHz
   that looks the same as WWV.
+- A notch can only be seen to be as deep as the station is strong. When the
+  noise hides the rest, the measurement says so.
 - The gain check can't tell a receiver fault from an overload the receiver
   does not report.
 - The self-test does not listen: it checks that sound is made, not that it

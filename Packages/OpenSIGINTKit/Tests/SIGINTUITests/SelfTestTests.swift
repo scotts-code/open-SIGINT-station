@@ -263,6 +263,26 @@ final class SelfTestTests: XCTestCase {
         XCTAssertEqual(SelfTestJudge.gain([Step(wantedDB: -10, measuredDB: 9)], returnErrorDB: 0, limits: limits).outcome, .failed)
         // The signal itself faded: no verdict.
         XCTAssertEqual(SelfTestJudge.gain(good, returnErrorDB: -8, limits: limits).outcome, .notTested)
+        XCTAssertEqual(SelfTestJudge.gain([], returnErrorDB: 0, limits: limits).outcome, .notTested)
+    }
+
+    func testGainStepWithAWeakSignal() async throws {
+        let limits = SelfTestLimits()
+        typealias Level = SelfTestJudge.Level
+        /// What is read for a signal and noise of these levels.
+        func level(_ signal: Double, noise: Double) -> Level {
+            Level(levelDB: 10 * log10(pow(10, signal / 10) + pow(10, noise / 10)), noiseDB: noise)
+        }
+        // 17 dB up, with a noise floor that does not follow the gain.
+        let first = level(-50, noise: -67)
+        let step = try XCTUnwrap(SelfTestJudge.gainStep(wantedDB: -10, from: first, to: level(-60, noise: -67), limits: limits))
+        XCTAssertEqual(step.measuredDB, -10, accuracy: 0.01)
+        // 20 dB down it is below that floor: no verdict from this step.
+        XCTAssertNil(SelfTestJudge.gainStep(wantedDB: -20, from: first, to: level(-70, noise: -67), limits: limits))
+        // A strong one has no excuse to vanish.
+        let strong = level(-30, noise: -67)
+        let lost = try XCTUnwrap(SelfTestJudge.gainStep(wantedDB: -10, from: strong, to: level(-90, noise: -67), limits: limits))
+        XCTAssertEqual(SelfTestJudge.gain([lost], returnErrorDB: 0, limits: limits).outcome, .failed)
     }
 
     func testNotchRule() async {
@@ -274,15 +294,61 @@ final class SelfTestTests: XCTestCase {
         // Weak: it can only be seen to sink into the noise.
         XCTAssertEqual(judge(off: -65, on: -86, again: -65), .passed)
         XCTAssertEqual(judge(off: -65, on: -83, again: -65, sunk: true), .passed)
-        XCTAssertEqual(judge(off: -75, on: -90, again: -75), .notTested)
+        XCTAssertEqual(judge(off: -74, on: -85, again: -74, sunk: true), .passed)
+        XCTAssertEqual(judge(off: -74, on: -80, again: -74), .failed)
+        XCTAssertEqual(judge(off: -76, on: -90, again: -76), .notTested)
         XCTAssertEqual(judge(off: -30, on: -78, again: -45), .notTested)
+
+        // The report says when the noise hid how deep the notch is.
+        func text(off: Double, on: Double) -> String {
+            SelfTestJudge.notch(offDB: off, onDB: on, againDB: off, noiseDB: -90, sunk: false, rejectionDB: 50, limits: SelfTestLimits()).text
+        }
+        XCTAssertTrue(text(off: -55, on: -84).contains("only 35 dB above the noise"))
+        XCTAssertFalse(text(off: -20, on: -72).contains("above the noise"))
+        XCTAssertTrue(text(off: -80, on: -90).contains("was 10 dB above the noise, and 15 is needed"))
     }
 
     func testFrequencyRule() async {
-        XCTAssertTrue(SelfTestJudge.frequency(offsetHz: 5.5, carrierHz: 10e6, correctionPPM: 0, ratedPPM: 0.5).ok)
-        XCTAssertFalse(SelfTestJudge.frequency(offsetHz: -7, carrierHz: 10e6, correctionPPM: 0, ratedPPM: 0.5).ok)
+        typealias Carrier = SelfTestJudge.Carrier
+        func judge(_ carriers: [Carrier], correction: Double = 0) -> (outcome: SelfTestOutcome, text: String, details: [String]) {
+            SelfTestJudge.frequency(carriers, correctionPPM: correction, ratedPPM: 0.5)
+        }
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 5.5)]).outcome, .passed)
         // A known offset is taken out first.
-        XCTAssertTrue(SelfTestJudge.frequency(offsetHz: 20, carrierHz: 10e6, correctionPPM: 2, ratedPPM: 0.5).ok)
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 20)], correction: 2).outcome, .passed)
+
+        // A little over, seen on two stations: worth calibrating.
+        let small = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetHz: 10.4), Carrier(hertz: 5e6, offsetHz: 3.3)])
+        XCTAssertEqual(small.outcome, .attention)
+        XCTAssertTrue(small.text.hasPrefix("Reads 0.68 ppm too high, and a second station agrees."), small.text)
+        XCTAssertTrue(small.text.contains("Calibration > Frequency Reference…"), small.text)
+        XCTAssertTrue(judge([Carrier(hertz: 10e6, offsetHz: -9)]).text.contains("too low"))
+
+        // Far off, and confirmed.
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80), Carrier(hertz: 5e6, offsetHz: 40)]).outcome, .failed)
+        // Far off, but nothing to confirm it, or a station that disagrees.
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80)]).outcome, .attention)
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80), Carrier(hertz: 5e6, offsetHz: 0)]).outcome, .attention)
+        // It moves with the tuning, so it is not the reference.
+        let moving = judge([Carrier(hertz: 10e6, offsetHz: 80, retunedOffsetHz: 20), Carrier(hertz: 5e6, offsetHz: 40)])
+        XCTAssertEqual(moving.outcome, .attention)
+        XCTAssertTrue(moving.text.contains("tuned elsewhere"), moving.text)
+    }
+
+    /// The whole check on a receiver that reads every station 1 ppm high,
+    /// then one that reads them 9 ppm high.
+    func testAMissedFrequencyIsCheckedOnASecondStation() async throws {
+        for (ppm, outcome) in [(1.0, SelfTestOutcome.attention), (9.0, .failed)] {
+            let stations = [10e6, 5e6].map { hertz in
+                SimulatedEmitter(name: "Station", frequencyHz: hertz * (1 + ppm * 1e-6), levelDBFS: -40)
+            }
+            let controller = try makeController(emitters: stations)
+            defer { controller.close() }
+            let report = try await run(controller, [.frequency])
+            XCTAssertEqual(outcomes(report), [.frequency: outcome], report.text())
+            let result = try XCTUnwrap(report.results.first)
+            XCTAssertTrue(result.summary.contains("a second station agrees"), report.text())
+        }
     }
 
     func testCarrierOffsetIsFoundToATenthOfAHertz() async throws {
@@ -326,6 +392,18 @@ final class SelfTestTests: XCTestCase {
         XCTAssertEqual(bands, [[50, 40], [30], [30]])
     }
 
+    func testRateIsReadFromUnevenArrivals() async {
+        // 2 MS/s in batches that each come up to 60 ms late.
+        var arrivals: [(seconds: Double, samples: Int)] = []
+        for i in 0 ..< 45 {
+            let late = Double((i * 7) % 5) * 0.015
+            arrivals.append((Double(i) * 0.066 + late, 1_000_000 + i * 132_000))
+        }
+        XCTAssertEqual(SelfTestJudge.sampleRate(arrivals), 2e6, accuracy: 0.005 * 2e6)
+        XCTAssertEqual(SelfTestJudge.sampleRate([]), 0)
+        XCTAssertEqual(SelfTestJudge.sampleRate([(1, 500)]), 0)
+    }
+
     func testReportComparesWithTheLastRunAndNamesNoSerial() async {
         func report(noise: Double, receiver: String = "SDRplay RSPduo") -> SelfTestReport {
             SelfTestReport(date: Date(timeIntervalSince1970: 0), build: "dev", system: "test", receiver: receiver, seconds: 10,
@@ -338,6 +416,9 @@ final class SelfTestTests: XCTestCase {
         XCTAssertEqual(report(noise: -80).changes(since: report(noise: -99, receiver: "Other")), [])
         XCTAssertTrue(report(noise: 0).text().contains("[Not tested] Gain control: No signal."))
         XCTAssertEqual(report(noise: 0).headline, "1 passed, 1 not tested")
+        var small = report(noise: 0)
+        small.results.append(SelfTestResult(.frequency, .attention))
+        XCTAssertEqual(small.headline, "1 passed, 1 needs a look, 1 not tested")
     }
 }
 

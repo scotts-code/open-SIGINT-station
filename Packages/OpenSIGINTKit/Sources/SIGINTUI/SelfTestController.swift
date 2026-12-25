@@ -525,11 +525,12 @@ public final class SelfTestController {
         return found
     }
 
-    private func level(of signal: FoundSignal, with settings: ReceiverSettings) async throws -> (levelDB: Double, noiseDB: Double) {
+    private func level(of signal: FoundSignal, with settings: ReceiverSettings) async throws -> SelfTestJudge.Level {
         try apply([settings])
         try await settle()
         let spectrum = try await spectrum()
-        return (spectrum.levelDB(at: signal.frequency, width: signal.width), spectrum.noiseDB(width: signal.width))
+        return SelfTestJudge.Level(levelDB: spectrum.levelDB(at: signal.frequency, width: signal.width),
+                                   noiseDB: spectrum.noiseDB(width: signal.width))
     }
 
     private var isSimulated: Bool { station?.openDevice?.driverName == SimulatedReceiverDriver().name }
@@ -550,11 +551,22 @@ public final class SelfTestController {
         try await settle()
         station.capture.resetDropCount()
         let start = ContinuousClock.now
-        let before = channels.map { station.capture.sampleRange(channel: $0)?.upperBound ?? 0 }
-        try await pause(limits.streamSeconds)
-        let after = channels.map { station.capture.sampleRange(channel: $0)?.upperBound ?? 0 }
-        let elapsed = Self.seconds(since: start)
-        return channels.indices.map { (channels[$0], Double(after[$0] - before[$0]) / elapsed) }
+        var newest = channels.map { station.capture.sampleRange(channel: $0)?.upperBound ?? 0 }
+        var arrivals: [[(seconds: Double, samples: Int)]] = channels.map { _ in [] }
+        while true {
+            try await pause(0.005)
+            let now = Self.seconds(since: start)
+            for i in channels.indices {
+                let end = station.capture.sampleRange(channel: channels[i])?.upperBound ?? 0
+                guard end != newest[i] else { continue }
+                newest[i] = end
+                arrivals[i].append((now, end))
+            }
+            // A slow machine gets longer, to see a few batches at least.
+            let enough = arrivals.allSatisfy { $0.count >= 4 }
+            if now >= limits.streamSeconds, enough || now >= limits.streamSeconds + limits.startTimeout { break }
+        }
+        return channels.indices.map { (channels[$0], SelfTestJudge.sampleRate(arrivals[$0])) }
     }
 
     private func checkStreaming() async throws -> SelfTestResult {
@@ -658,25 +670,29 @@ public final class SelfTestController {
         let fm = input?.range.contains(108e6) ?? false
         let found = fm ? try await findSignal(from: 88e6, to: 108e6, width: 200e3, input: input, profile: profile)
             : try await findSignal(from: 9.4e6, to: 10.1e6, width: 10e3, input: input, profile: profile)
-        guard var signal = found else { throw NotTested(reason: "The band used is too strong at every setting.") }
+        guard let signal = found else { throw NotTested(reason: "The band used is too strong at every setting.") }
         guard case .fixed(let start) = signal.settings.gain else { throw NotTested(reason: "The gain is automatic.") }
         activity = "Stepping the gain"
         let first = try await level(of: signal, with: signal.settings)
-        let snr = first.levelDB - min(first.noiseDB, signal.noiseDB)
-        guard snr >= 30 else {
-            throw NotTested(reason: String(format: "No signal strong enough: the best was %.0f dB above the noise, and 30 is needed. "
-                + "Is an antenna connected?", snr))
+        guard first.aboveNoiseDB >= limits.gainSignalDB else {
+            throw NotTested(reason: String(format: "No signal strong enough: the best was %.0f dB above the noise, and %.0f is needed. "
+                + "Is an antenna connected?", max(first.aboveNoiseDB, 0), limits.gainSignalDB))
         }
         var steps: [SelfTestJudge.GainStep] = []
-        let original = signal.settings
+        var details = [String(format: "The signal used was %.0f dB above the noise.", first.aboveNoiseDB)]
         for wanted in [-10.0, -20.0] {
-            signal.settings.gain = .fixed(dB: profile.gainIsReduction ? start - wanted : start + wanted)
-            let now = try await level(of: signal, with: signal.settings)
-            steps.append(SelfTestJudge.GainStep(wantedDB: wanted, measuredDB: now.levelDB - first.levelDB))
+            var settings = signal.settings
+            settings.gain = .fixed(dB: profile.gainIsReduction ? start - wanted : start + wanted)
+            let now = try await level(of: signal, with: settings)
+            if let step = SelfTestJudge.gainStep(wantedDB: wanted, from: first, to: now, limits: limits) {
+                steps.append(step)
+            } else {
+                details.append(String(format: "At %.0f dB the signal was too deep in the noise to measure.", wanted))
+            }
         }
-        let again = try await level(of: signal, with: original)
-        let verdict = SelfTestJudge.gain(steps, returnErrorDB: again.levelDB - first.levelDB, limits: limits)
-        return SelfTestResult(.gain, verdict.outcome, verdict.text)
+        let again = try await level(of: signal, with: signal.settings)
+        let verdict = SelfTestJudge.gain(steps, returnErrorDB: again.signalDB - first.signalDB, limits: limits)
+        return SelfTestResult(.gain, verdict.outcome, verdict.text, details: details)
     }
 
     /// The parts of a filter worth checking: the deepest stopband of each
@@ -960,8 +976,13 @@ public final class SelfTestController {
         for hertz in [10e6, 5e6, 15e6] + KnownReferenceSignal.standards.map(\.frequencyHz) where !carriers.contains(hertz) {
             carriers.append(hertz)
         }
-        for input in inputs {
-            for carrier in carriers {
+        let caution = "A frequency standard running near the receiver can look the same as the station."
+        var heard: [SelfTestJudge.Carrier] = []
+        func verdict() -> (outcome: SelfTestOutcome, text: String, details: [String]) {
+            SelfTestJudge.frequency(heard, correctionPPM: reference.offsetPPM, ratedPPM: reference.ratedAccuracyPPM)
+        }
+        stations: for input in inputs {
+            for carrier in carriers where !heard.contains(where: { $0.hertz == carrier }) {
                 activity = String(format: "Looking for a time station at %g MHz", carrier / 1e6)
                 // Off to one side, clear of the receiver's own center spike.
                 try apply([Self.settings(profile: profile, input: input, center: carrier - 150e3)])
@@ -970,14 +991,24 @@ public final class SelfTestController {
                 guard try await carrierOffset(carrier, seconds: min(0.6, limits.carrierSeconds), searchHz: search) != nil else { continue }
                 activity = String(format: "Measuring %g MHz", carrier / 1e6)
                 guard let offset = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search) else { continue }
-                let verdict = SelfTestJudge.frequency(offsetHz: offset, carrierHz: carrier, correctionPPM: reference.offsetPPM,
-                                                      ratedPPM: reference.ratedAccuracyPPM)
+                heard.append(SelfTestJudge.Carrier(hertz: carrier, offsetHz: offset))
+                if heard.count > 1 { break stations }
                 metrics.append(SelfTestMetric("The frequency error", offset / carrier * 1e6, unit: "ppm", notable: 0.2))
-                let caution = "A frequency standard running near the receiver can look the same as the station."
-                return SelfTestResult(.frequency, verdict.ok ? .passed : .failed, verdict.text, details: [caution])
+                if verdict().outcome == .passed { break stations }
+                // Outside the limit. An error of the reference stays the same
+                // wherever the receiver is tuned, and every station has it:
+                // measure this one from another center, then find a second.
+                activity = String(format: "Measuring %g MHz again", carrier / 1e6)
+                try apply([Self.settings(profile: profile, input: input, center: carrier + 170e3)])
+                try await settle()
+                heard[0].retunedOffsetHz = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search)
             }
         }
-        throw NotTested(reason: "No standard-frequency station was strong enough now. Try another time of day.")
+        guard !heard.isEmpty else {
+            throw NotTested(reason: "No standard-frequency station was strong enough now. Try another time of day.")
+        }
+        let final = verdict()
+        return SelfTestResult(.frequency, final.outcome, final.text, details: final.details + [caution])
     }
 
     /// Where the carrier at `hertz` appears, relative to where it belongs;

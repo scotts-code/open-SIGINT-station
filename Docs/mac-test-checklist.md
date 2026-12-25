@@ -430,6 +430,8 @@ C3. See [the self-test](self-test.md).
 - [ ] No sound should come from the speakers while it runs.
 - [ ] When it finishes, the frequency, gain, notch switches and Listen should
   be as they were.
+- [ ] If Frequency accuracy says *Needs a look*, do step C7 and run the test
+  again: it should pass with the correction saved.
 - [ ] Run it again and retune by hand in the middle: the test should stop at
   once, and your settings from before it should be back.
 

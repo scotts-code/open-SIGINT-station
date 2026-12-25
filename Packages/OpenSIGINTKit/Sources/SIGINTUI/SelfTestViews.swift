@@ -107,6 +107,7 @@ private struct SelfTestRow: View {
         case .running: ProgressView().controlSize(.small)
         case .passed: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        case .attention: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
         case .notTested: Image(systemName: "minus.circle").foregroundStyle(.secondary)
         }
     }
