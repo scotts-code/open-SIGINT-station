@@ -71,6 +71,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Listen |
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
+| ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
 | ⌥⌘J | Snap the listening frequency to the nearest signal | Listen |
 | ⌥⌘Z | Zoom the display to the listening frequency, and back out | Listen |
 | ⌥⌘B | Zoom to the analysis band | Analysis |
