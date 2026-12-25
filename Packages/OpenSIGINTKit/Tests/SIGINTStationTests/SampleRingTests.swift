@@ -217,12 +217,18 @@ final class SampleRingTests: XCTestCase {
     /// A driver thread writing while a lossless reader keeps up: every
     /// sample arrives once and in order.
     func testConcurrentWriterAndReader() throws {
-        let ring = SampleRing(storage: .int16, capacity: 1 << 16)
+        let capacity = 1 << 16
+        let ring = SampleRing(storage: .int16, capacity: capacity)
         let reader = ring.makeReader(start: .newest, policy: .lossless)
         let blocks = 400
         let size = 1_000
+        // The writer stays less than a ring behind the reader, so a slow
+        // runner (sanitizers) that pauses the reader doesn't make it overrun:
+        // overruns are tested elsewhere, this tests reading while writing.
+        let progress = ReadProgress()
         let writer = Thread {
             for k in 0 ..< blocks {
+                while (k + 1) * size - progress.value > capacity - size { usleep(50) }
                 ring.append(Self.block(start: k * size, count: size))
                 if k % 8 == 0 { usleep(200) }
             }
@@ -241,8 +247,19 @@ final class SampleRingTests: XCTestCase {
                 break
             }
             next = got.range.upperBound
+            progress.value = next
         }
         XCTAssertEqual(next, blocks * size)
+    }
+
+    /// How far the reader has got, shared with the writer thread.
+    private final class ReadProgress: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = 0
+        var value: Int {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
     }
 
     /// Throughput in this build: writing 16-bit storage and reading it back
