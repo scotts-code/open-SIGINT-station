@@ -28,6 +28,8 @@ public struct RadarMenuItems: View {
             Task { await controller.analyzeRecentAsRadar() }
         }
         .disabled(!controller.canAnalyzeRecentAsRadar)
+        Button("Stop Radar Analysis") { controller.radar.stop() }
+            .disabled(!controller.radar.isWorking)
         Divider()
         Button("Save Pulse Table and Reports") { _ = controller.exportRadarAnalysis() }
             .disabled(controller.radar.analysis == nil)
@@ -90,6 +92,8 @@ struct RadarWindow: View {
                 RadarEmptyState(workspace: workspace)
             }
         }
+        .onAppear { workspace.windowOpened() }
+        .onDisappear { workspace.windowClosed() }
     }
 }
 
@@ -107,9 +111,21 @@ private struct RadarHeader: View {
                 } else if let analysis = workspace.analysis {
                     Text(summary(analysis)).font(.caption).foregroundStyle(.secondary)
                 }
+                if let analysis = workspace.analysis, analysis.unmeasuredFrequencies > 0 {
+                    Text("\(analysis.unmeasuredFrequencies) weaker signal(s) not measured: too many for one analysis. Use a shorter or narrower selection.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
             Spacer()
-            if workspace.isWorking { ProgressView().controlSize(.small) }
+            if workspace.isWorking {
+                ProgressView().controlSize(.small)
+                if let started = workspace.workStarted {
+                    Text(started, style: .timer).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Button("Stop") { workspace.stop() }
+                    .keyboardShortcut(.cancelAction)
+                    .help("Stop this analysis and free its memory. Earlier results stay.")
+            }
             Button("Analyze Selection") { Task { await controller.analyzeSelectionAsRadar() } }
                 .disabled(!controller.canAnalyzeSelectionAsRadar)
                 .help("Analyze the box drawn on the waterfall: its band and its time, from the raw signal buffer.")
@@ -145,7 +161,8 @@ private struct RadarEmptyState: View {
         VStack(spacing: 8) {
             Spacer()
             Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 36)).foregroundStyle(.secondary)
-            Text("Draw a box around a radar on the waterfall and choose Analyze Selection, or analyze the most recent signal.")
+            Text(workspace.isWorking ? "Analyzing. A crowded band can take a minute or so."
+                : "Draw a box around a radar on the waterfall and choose Analyze Selection, or analyze the most recent signal.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 420)

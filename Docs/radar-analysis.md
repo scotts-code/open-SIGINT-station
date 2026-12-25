@@ -22,7 +22,19 @@ which the Phase 2 pipeline now does for every signal.
 | Analyze Selection as Radar (⌥⌘A) | Radar and Analysis menus, and the window | The box drawn on the waterfall: its band and its time, from the raw signal buffer |
 | Analyze Recent Signal as Radar | Radar menu, and **Analyze Recent** in the window | The newest 1 to 60 seconds of raw signal (10 by default), in the analysis band, or the whole capture when the band is automatic |
 | Save Pulse Table and Reports | Radar menu, and **Save** in the window | Writes `radar_<time>_<frequency>.csv` (one row per pulse) and `.json` (the emitter reports) to the recordings folder |
+| Stop Radar Analysis | Radar menu, and **Stop** (Esc) in the window | Ends the running analysis. Closing the window does too |
 | Clear Radar Results | Radar menu | Empties the window |
+
+### Crowded bands
+
+Each frequency where energy stands out is filtered from the whole selection
+and measured on its own. Impulse noise, or the comb of lines from a switching
+supply, can make hundreds of them. The analysis therefore has a limit on how
+much signal it filters (`AnalysisBudget`: 1 billion samples in all, which takes
+up to about a minute). It measures the strongest first and
+always at least 12. If it reaches the limit, the window says in orange how
+many weaker signals were not measured. Use a shorter or narrower selection to
+measure them.
 
 A rotating radar needs at least three main-beam hits to time its scan, so
 give it at least three scan periods: about 15 seconds for an airport radar
@@ -283,7 +295,11 @@ samples on from its end; the score wraps them back.
 * `SIGINTUITests/RadarWorkspaceTests` drives the window's controller with
   the simulated receiver. It finds the 20 ms pulsed signal at 10.45 MHz in
   the last second of the analysis band, and saves the pulse table and the
-  reports.
+  reports. It also checks that Stop, and closing the last window, end a
+  running analysis.
+* `SIGINTDetectTests/AnalysisBudgetTests` checks that a comb of 30 carriers
+  is measured in full by default. With the limit reached, only the strongest
+  are measured and the notes say how many are missing.
 
 ## Still to do
 
