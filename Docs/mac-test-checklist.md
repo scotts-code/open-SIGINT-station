@@ -290,6 +290,15 @@ the frames.
   carriers, NEXRAD, marine radar). NEXRAD should be reported as a volume
   scan.
 
+- [ ] With a noisy or crowded band on screen, ⇧-drag a box over a wide,
+  random stretch a few seconds long and choose Analyze Selection as Radar.
+  A clock counts beside the spinner, and it should finish within a minute
+  or so. If some signals were left out, an orange line says how many.
+- [ ] Run it again and press **Stop** (or Esc): the spinner goes at once and
+  the header says it was stopped. Run it once more and close the window:
+  in Xcode's debug navigator, CPU and memory should fall back within a few
+  seconds.
+
 **Report:** a screenshot of the Summary tab for each scene; any plot that is
 empty or unreadable.
 

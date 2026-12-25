@@ -41,6 +41,10 @@ let package = Package(
         // platforms and a portable radix-2 FFT elsewhere.
         .target(
             name: "CDSPCore",
+            // Optimized in debug builds too: unoptimized, the signal
+            // processing runs about 18 times slower, and the app is mostly
+            // run from Xcode, which makes debug builds.
+            cxxSettings: [.unsafeFlags(["-O2"], .when(configuration: .debug))],
             linkerSettings: [
                 .linkedFramework("Accelerate", .when(platforms: [.macOS, .iOS])),
             ]
