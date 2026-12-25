@@ -21,6 +21,7 @@ public struct StationCommands: Commands {
 
     public var body: some Commands {
         aboutItem
+        resetItem
         fileMenu
         viewMenu
         receiverMenu
@@ -46,6 +47,15 @@ public struct StationCommands: Commands {
                     .credits: NSAttributedString(string: credits, attributes: [.font: NSFont.systemFont(ofSize: 11)]),
                 ])
             }
+        }
+    }
+
+    // MARK: Reset
+
+    /// In the app menu, where a Mac app's settings are.
+    private var resetItem: some Commands {
+        CommandGroup(after: .appSettings) {
+            Button("Reset Settings to Defaults…") { controller.showingResetSettings = true }
         }
     }
 
@@ -187,6 +197,9 @@ public struct StationCommands: Commands {
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                 Button("Wider Filter") { controller.stepFilter(by: 1) }
                     .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Button("Reset Filter to \(controller.defaultFilterText)") { controller.resetFilterWidth() }
+                    .keyboardShortcut("0", modifiers: [.command, .option])
+                    .disabled(controller.isFilterAtDefault)
                 Button("Snap to Nearest Signal") { controller.snapVFOToSignal() }
                     .keyboardShortcut("j", modifiers: [.command, .option])
                 Toggle("Snap Clicks to Signals", isOn: Binding(

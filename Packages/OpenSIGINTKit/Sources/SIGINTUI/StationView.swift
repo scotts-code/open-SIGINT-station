@@ -100,6 +100,7 @@ public struct StationView: View {
         .sheet(isPresented: $controller.showingOpenAnalysis) {
             OpenAnalysisPanel(controller: controller) { controller.showingOpenAnalysis = false }
         }
+        .sheet(isPresented: $controller.showingResetSettings) { ResetSettingsSheet(controller: controller) }
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
@@ -467,6 +468,7 @@ private struct TuningSection: View {
                 InputSelector(controller: controller, channel: channel, isDual: isDual, isHackRF: isHackRF)
                 if !isDual { sampleRatePicker }
                 gainControls
+                AreaResetButton(controller: controller, area: .receiver, title: "Reset Gain and Filters")
                 ForEach(issues, id: \.self) { issue in
                     Text(issue).font(.caption).foregroundStyle(.orange)
                 }
@@ -883,6 +885,7 @@ struct ListenControls: View {
             HStack {
                 SectionTitle("Listen")
                 Spacer()
+                if controller.audio.enabled { AreaResetButton(controller: controller, area: .listen) }
                 Toggle("On", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
                     .toggleStyle(.switch)
                     .labelsHidden()
@@ -941,10 +944,13 @@ struct ListenControls: View {
     }
 
     private var filterRow: some View {
-        NumberSlider(title: "Filter", value: Binding(get: { demod.bandwidth }, set: { controller.setFilterWidth($0) }),
-                     range: demod.mode.bandwidthRange, logarithmic: true,
-                     display: { FrequencyFormatting.string(hertz: $0, decimals: 1) },
-                     help: "Width of the channel filter. Narrower cuts noise and neighbors; too narrow muffles the signal. Typical: AM 6–10 kHz, SSB 2.4–3 kHz, CW 200–500 Hz, NFM 12.5 kHz, WFM 180 kHz. Type 2.7k for 2.7 kHz.")
+        HStack(spacing: 4) {
+            NumberSlider(title: "Filter", value: Binding(get: { demod.bandwidth }, set: { controller.setFilterWidth($0) }),
+                         range: demod.mode.bandwidthRange, logarithmic: true,
+                         display: { FrequencyFormatting.string(hertz: $0, decimals: 1) },
+                         help: "Width of the channel filter. Narrower cuts noise and neighbors; too narrow muffles the signal. Typical: AM 6–10 kHz, SSB 2.4–3 kHz, CW 200–500 Hz, NFM 12.5 kHz, WFM 180 kHz. Type 2.7k for 2.7 kHz.")
+            FilterResetButton(controller: controller)
+        }
     }
 
     /// Two significant figures, so the slider lands on tidy widths.
@@ -1125,7 +1131,11 @@ private struct DisplaySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle("Display")
+            HStack {
+                SectionTitle("Display")
+                Spacer()
+                AreaResetButton(controller: controller, area: .display)
+            }
             Picker("FFT size", selection: $controller.waterfall.fftSize) {
                 ForEach(SpectrumAnalyzer.supportedSizes, id: \.self) { Text("\($0)").tag($0) }
             }

@@ -563,6 +563,26 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 **Report:** whether tuning a narrow signal is now easy at full span; the
 zoom's frame rate and CPU use (Activity Monitor) while listening.
 
+### C2c. Reset to defaults
+
+- [ ] Listen in NFM and drag the filter to about 25 kHz. The curved arrow
+  beside the Filter slider lights up; click it: the filter is 12.5 kHz and the
+  frequency has not moved. Try the arrow in the Listen Zoom's header and
+  ⌥⌘0 the same way, and in WFM (180 kHz).
+- [ ] Narrow the USB filter, switch to AM and back: USB keeps the narrow
+  width. Reset it, switch away and back: it stays at 2.7 kHz.
+- [ ] Change the FFT size and colors: Reset shows on the Display heading, and
+  its tooltip lists both. Click it: both go back and Reset disappears. Check
+  the Listen heading, the gain controls and the two gear popovers under
+  Detections too.
+- [ ] Change a few settings in different sections, then app menu > Reset
+  Settings to Defaults…: each is listed with its value now and its default.
+  Reset one, then Reset All. Frequency, mode, volume, antenna input, sample
+  rate and bias-T have not changed.
+
+**Report:** any setting you expected in the list that was missing, and
+whether the sidebar's Filter row still fits.
+
 ### C3. Band navigation, timers and the system log (PR 13)
 
 - [ ] Receiver > Band (and the Band menu in the sidebar's Receiver section):

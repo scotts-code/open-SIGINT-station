@@ -206,6 +206,7 @@ struct ListenZoomHeader: View {
                 .help("The filter width: what you hear, the cyan passband.")
             Button { controller.stepFilter(by: 1) } label: { Image(systemName: "plus") }
                 .help("Wider filter (↑ with the zoom selected, or ⌥⌘↑).")
+            FilterResetButton(controller: controller)
         }
         .buttonStyle(.borderless)
     }
