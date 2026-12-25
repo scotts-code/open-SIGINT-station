@@ -474,13 +474,50 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 
 ### B3c. Sources list
 
-- [ ] Sidebar > Receiver now starts with "Sources": the device line
-  ("SDRplay RSPduo · Single tuner") and one row, Receiver.
-- [ ] Turn on Dual tuner. There should be two rows, Tuner 1 and Tuner 2,
+- [ ] The section reads "Receiver" both folded and open, with no "Sources"
+  heading or one-row list in it: in single-tuner mode the Dual tuner switch
+  is followed straight by the band and frequency controls. The Detections
+  section also reads "Detections" both ways.
+- [ ] Turn on Dual tuner. A list appears with the device line and two rows, Tuner 1 and Tuner 2,
   each with frequency, rate and input. The selected row is filled, the
   main waterfall shows that tuner, and the controls under the list are
-  titled with it and set it up.
+  headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
 - [ ] Click the other row: the main waterfall switches to that tuner.
+- [ ] Press Record, stop, wait a few seconds, record again. The grey line
+  under the buttons reads "Recording since …" while recording, then "Last
+  saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each
+  recording. Hover over it for the file name. Record Audio's line does the
+  same.
+
+### B3d. Receiver center spike
+
+With the RSPduo in single-tuner mode (antenna connected or not):
+
+- [ ] A faint dashed grey band runs down the middle of the spectrum and
+  waterfall, with a small "receiver center" caption beside it, over the
+  spike. Turn on Dual tuner: the mark goes away (that mode has no center
+  spike). The simulated receiver shows no mark either.
+- [ ] Turn on Detections and the carrier list (Detections window) and let
+  them run a minute: the center spike never shows as a detection or a
+  carrier. A real signal elsewhere still does.
+- [ ] Place a marker near the center and press Peak Search, Next Peak and
+  To peak in the Listen Zoom header: none of them land on the spike.
+- [ ] Turn on Listen and put the VFO on the center (Listen Here on it). An
+  orange note under the VFO says you are listening on the receiver center,
+  with a Move Receiver Away button. Press it: the receiver retunes 50 kHz
+  lower, the VFO stays on the same frequency, the note goes away and the
+  System Log says what happened.
+
+### B3e. Notch warning
+
+- [ ] On Tuner 1 50 ohm, tick "MW and FM broadcast notch" and tune to an FM
+  station (for example 103.5 MHz). An orange note under the frequency says
+  the frequency is inside the MW and FM broadcast notch, which cuts it by
+  50 dB or more, with a Turn Off button. Press it: the notch unticks, the
+  station gets stronger, and the note goes away.
+- [ ] Tune to 14 MHz with the notch on: no note. With the receiver at 14
+  MHz but listening (Listen Here) inside the notch, the note shows under
+  the VFO instead.
 
 ---
 

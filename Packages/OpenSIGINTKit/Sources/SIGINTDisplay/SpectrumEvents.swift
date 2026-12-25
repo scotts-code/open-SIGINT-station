@@ -78,6 +78,9 @@ public struct SpectrumEventDetector: Sendable {
     /// roll-off at both edges) is ignored, so the falling floor there is
     /// not marked as carriers or impulses.
     public var usableFraction: Double = 0.9
+    /// The receiver's center spike (`ReceiverCenter`), absolute hertz: read
+    /// as noise, so it is never marked. Nil for receivers without one.
+    public var centerExclusion: ClosedRange<Double>?
     /// Background zones (absolute frequencies, hertz). When set, impulses are
     /// judged on the median of the zones' bins alone, so strong signals
     /// elsewhere in the band cannot mask a small broadband rise.
@@ -123,6 +126,9 @@ public struct SpectrumEventDetector: Sendable {
                                  channel: Int, centerFrequency: Double?, sampleRate: Double,
                                  linesPerSecond: Double) -> [SpectrumEvent] {
         guard !powerDB.isEmpty, sampleRate > 0 else { return [] }
+        let powerDB = centerExclusion.map {
+            ReceiverCenter.masked(powerDB, span: ReceiverCenter.span(center: centerFrequency, sampleRate: sampleRate), zone: $0)
+        } ?? powerDB
         var changed: [SpectrumEvent] = []
         if axis.0 != centerFrequency || axis.1 != sampleRate || axis.2 != channel {
             changed += closeAll(time: time, line: line - 1, sampleIndex: sampleIndex - samplesPerLine)

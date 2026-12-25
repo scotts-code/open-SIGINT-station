@@ -130,6 +130,9 @@ public struct CarrierTracker: Sendable {
     public var columns = 1_024
     /// Share of the span inside the receiver's filters; the edges are ignored.
     public var usableFraction: Double = 0.9
+    /// The receiver's center spike (`ReceiverCenter`), absolute hertz: read
+    /// as noise, so it never becomes a carrier. Nil for receivers without one.
+    public var centerExclusion: ClosedRange<Double>?
 
     public private(set) var current: [TrackedCarrier] = []
     public private(set) var slots: [Int: CarrierSlot] = [:]
@@ -213,6 +216,9 @@ public struct CarrierTracker: Sendable {
     /// Takes one spectrum line (dB, lowest frequency first).
     public mutating func process(_ powerDB: [Float], time: Double, centerFrequency: Double?, sampleRate: Double) -> [CarrierChange] {
         guard !powerDB.isEmpty, sampleRate > 0 else { return [] }
+        let powerDB = centerExclusion.map {
+            ReceiverCenter.masked(powerDB, span: ReceiverCenter.span(center: centerFrequency, sampleRate: sampleRate), zone: $0)
+        } ?? powerDB
         var changes: [CarrierChange] = []
         if axis.0 != centerFrequency || axis.1 != sampleRate {
             changes += endAll(time: time)

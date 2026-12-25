@@ -106,7 +106,8 @@ extension StationController {
         }
         let line = LineAnalysis.Line(powerDB: powerDB, number: 0, time: time, sampleIndex: 0, channel: displayedChannel,
                                      centerFrequency: centerFrequency, sampleRate: sampleRate, linesPerSecond: 0,
-                                     usableFraction: usable, detect: false, inventory: true)
+                                     usableFraction: usable, detect: false, inventory: true,
+                                     centerExclusion: receiverCenterZone(at: centerFrequency))
         lineAnalysis.submit(line) {}
         settleLineAnalysis()
     }

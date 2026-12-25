@@ -313,7 +313,7 @@ extension StationController {
         let job = LineAnalysis.Line(powerDB: row.powerDB, number: number, time: time, sampleIndex: row.sampleIndex,
                                     channel: displayedChannel, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
                                     linesPerSecond: waterfall.rowsPerSecond, usableFraction: usable, detect: detect,
-                                    inventory: inventory)
+                                    inventory: inventory, centerExclusion: receiverCenterZone(at: row.centerFrequency))
         lineAnalysis.submit(job) { [weak self] in
             Task { @MainActor [weak self] in self?.takeAnalysisResults() }
         }
