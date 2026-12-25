@@ -18,6 +18,16 @@ public enum IonospherePlotKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Vertical ranges to choose from, by the highest value. ROTI's
+    /// logarithmic scale always fits.
+    public var fullScales: [Double] {
+        switch self {
+        case .tec: return [5, 10, 20, 50, 100, 200, 500]
+        case .waves: return [0.2, 0.5, 1, 2, 3, 5, 10, 20, 50]
+        case .roti: return []
+        }
+    }
+
     public var unit: String { self == .roti ? "TECU/min" : "TECU" }
 
     public var explanation: String {
@@ -61,8 +71,11 @@ struct IonospherePlot: Sendable {
     let time: ClosedRange<Double>
     let values: ClosedRange<Double>
     let valueTicks: [Double]
+    /// Some values lie beyond a range set by hand.
+    let isCut: Bool
 
-    init?(_ result: TECResult, kind: IonospherePlotKind) {
+    /// - Parameter fullScale: the highest value shown; nil fits the data.
+    init?(_ result: TECResult, kind: IonospherePlotKind, fullScale: Double? = nil) {
         guard let range = result.timeRange else { return nil }
         self.kind = kind
         time = range.lowerBound ... max(range.upperBound, range.lowerBound + 60)
@@ -72,12 +85,12 @@ struct IonospherePlot: Sendable {
         let all = lines.flatMap { line in line.runs.flatMap { run in run.map(\.value) } }
         switch kind {
         case .tec:
-            let top = Self.ceiling(max(all.max() ?? 0, 1))
+            let top = fullScale ?? Self.fitted(max(all.max() ?? 0, 1))
             values = 0 ... top
             valueTicks = Self.ticks(0 ... top)
         case .waves:
             // Symmetric, so that zero stays in the middle.
-            let top = Self.ceiling(max(all.map(abs).max() ?? 0, 0.5))
+            let top = fullScale ?? Self.fitted(max(all.map(abs).max() ?? 0, 0.2))
             values = -top ... top
             valueTicks = Self.ticks(-top ... top)
         case .roti:
@@ -92,6 +105,8 @@ struct IonospherePlot: Sendable {
             }
             valueTicks = ticks
         }
+        let shown = values
+        isCut = kind != .roti && all.contains { !shown.contains($0) }
     }
 
     private static func runs(_ satellite: SatelliteTEC, kind: IonospherePlotKind) -> [[Point]] {
@@ -143,9 +158,21 @@ struct IonospherePlot: Sendable {
         return 10 * power
     }
 
-    /// Four to ten round values.
+    /// The next round value for the end of an axis, in finer steps than
+    /// `ceiling` so that little of the plot is left empty.
+    static func fitted(_ value: Double) -> Double {
+        guard value > 0, value.isFinite else { return 1 }
+        let power = pow(10, log10(value).rounded(.down))
+        for factor in [1.0, 1.5, 2, 3, 4, 5, 6, 8] where value <= factor * power * 1.000_001 { return factor * power }
+        return 10 * power
+    }
+
+    /// Three to eleven round values, one of them at the top end when a round
+    /// step allows it.
     static func ticks(_ range: ClosedRange<Double>) -> [Double] {
-        let step = ceiling((range.upperBound - range.lowerBound) / 10)
+        let smallest = ceiling((range.upperBound - range.lowerBound) / 10)
+        let steps = [smallest, ceiling(smallest * 1.5), ceiling(smallest * 3)]
+        let step = steps.first { abs((range.upperBound / $0).rounded() - range.upperBound / $0) < 1e-6 } ?? smallest
         let first = Int((range.lowerBound / step).rounded(.up)), last = Int((range.upperBound / step + 1e-6).rounded(.down))
         return (first ... max(first, last)).map { Double($0) * step }
     }
@@ -184,6 +211,11 @@ struct IonospherePlot: Sendable {
                     if run[middle].time < from { low = middle + 1 } else { high = middle }
                 }
                 while low < run.count, run[low].time <= to {
+                    // Values cut off by the range are not drawn.
+                    guard kind == .roti || values.contains(run[low].value) else {
+                        low += 1
+                        continue
+                    }
                     let dx = self.x(run[low].time) * width - x, dy = (1 - self.y(run[low].value)) * height - y
                     let distance = dx * dx + dy * dy
                     if distance < best {
