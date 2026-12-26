@@ -30,6 +30,8 @@ public final class RadarWorkspace {
     public var plotKind: RadarPlotKind = .amplitude
     /// Seconds of the newest raw signal that Analyze Recent Signal takes.
     public var recentSeconds: Double = 10
+    /// Where the analyzed signal came from, for the exported files.
+    @ObservationIgnored var exportContext: RadarExportContext?
     /// The last pulse table written by Export.
     public internal(set) var lastExport: URL?
 
@@ -94,6 +96,7 @@ public final class RadarWorkspace {
         selectedEmitterID = nil
         sourceDescription = ""
         startTime = nil
+        exportContext = nil
         problem = nil
     }
 }
@@ -151,16 +154,22 @@ public extension StationController {
                                description: String(format: "Last %.1f s of %@", slice.duration, what))
     }
 
-    /// Writes the pulse table (CSV) and the emitter reports (JSON) next to
-    /// the recordings, and returns the CSV's URL.
+    /// Writes three files next to the recordings, and returns the CSV's URL:
+    /// the pulse table (`.csv`), what its columns refer to (`.json`), and one
+    /// observation per emitter (`.observations.json`). The formats are in
+    /// `Docs/signal-characteristics-format.md`.
     @discardableResult
     func exportRadarAnalysis() -> URL? {
         guard let analysis = radar.analysis else { return nil }
         do {
             let base = try newRecordingURL(prefix: "radar")
             let csv = base.appendingPathExtension("csv")
-            try analysis.pulseTableCSV().write(to: csv, atomically: true, encoding: .utf8)
-            try analysis.reportsJSON().write(to: base.appendingPathExtension("json"))
+            let context = radar.exportContext ?? RadarExportContext(frequencyIsAbsolute: radar.captureCenter != nil)
+            let table = analysis.pulseTable(name: csv.lastPathComponent, context: context)
+            try table.csv().write(to: csv, atomically: true, encoding: .utf8)
+            try table.description.jsonData().write(to: base.appendingPathExtension("json"), options: .atomic)
+            try analysis.observations(context: context).jsonData()
+                .write(to: base.appendingPathExtension("observations.json"), options: .atomic)
             radar.lastExport = csv
             log("Radar pulse table saved: \(csv.lastPathComponent)")
             return csv
@@ -168,6 +177,48 @@ public extension StationController {
             errorMessage = "Could not save the radar results: \(error.localizedDescription)"
             return nil
         }
+    }
+
+    /// Where an analyzed slice came from, as things stand now: its clock
+    /// time, recording, receiver model and level calibration.
+    internal func radarExportContext(for analysis: RadarAnalysis, slice: RollingIQBuffer.Slice) -> RadarExportContext {
+        var start: RecordTime?
+        var recording: RecordingReference?
+        if let file = fileSource?.recording {
+            // A looping recording counts its samples on from the end: wrap.
+            let first = slice.startIndex % max(file.sampleCount, 1)
+            recording = RecordingReference(file: file.metadataURL.lastPathComponent, sampleStart: first,
+                                           sampleCount: slice.samples.count / 2)
+            start = FileSource.recordingAnchor(startDate: file.metadata.startDate, sampleRate: file.sampleRate)
+                .map { RecordTime(ofSample: first, anchor: $0) }
+        } else {
+            start = capture.timeAnchor(channel: slice.channel, near: slice.startIndex)
+                .map { RecordTime(ofSample: slice.startIndex, anchor: $0) }
+        }
+        let profile = receiver?.profile ?? activeProfile
+        return RadarExportContext(start: start, recording: recording, receiver: profile.map { $0.model ?? $0.name },
+                                  level: radarLevelReference(band: analysis.band),
+                                  frequencyIsAbsolute: slice.centerFrequency != nil, emitters: analysis.emitters)
+    }
+
+    /// The level calibration over a band, copied so that it still holds
+    /// after the receiver's settings change. Nil without a calibration.
+    private func radarLevelReference(band: ClosedRange<Double>) -> LevelReference? {
+        let steps = 64
+        let width = band.upperBound - band.lowerBound
+        var points: [FrequencyPoint] = []
+        for i in 0 ... steps {
+            let frequency = band.lowerBound + width * Double(i) / Double(steps)
+            guard let offset = calibratedLevelOffset(atHz: frequency) else { return nil }
+            points.append(FrequencyPoint(frequencyHz: frequency, value: offset))
+        }
+        let table = points
+        // The same choice of calibration as calibratedLevelOffset makes.
+        let middle = band.lowerBound + width / 2
+        let isMenuCalibration = calibratedAccuracy?.dBm(fromDBFS: 0, atHz: middle, at: levelPlane) != nil
+        let uncertainty = isMenuCalibration ? activeLevelCalibration?.uncertaintyDB
+            : receiver?.profile.calibration?.amplitudeUncertaintyDB
+        return LevelReference(plane: levelPlane.rawValue, uncertainty: uncertainty) { table.interpolated(atHz: $0) }
     }
 
     // MARK: Labels
@@ -276,6 +327,7 @@ public extension StationController {
             workspace.sourceDescription = description
             workspace.startTime = timeOfSample(slice.startIndex)
             workspace.captureCenter = slice.centerFrequency
+            workspace.exportContext = radarExportContext(for: analysis, slice: slice)
             if workspace.selectedEmitterID.flatMap({ analysis.emitter(id: $0) }) == nil {
                 workspace.selectedEmitterID = analysis.emitters.first?.id
             }

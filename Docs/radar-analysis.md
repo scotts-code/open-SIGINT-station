@@ -21,7 +21,7 @@ which the Phase 2 pipeline now does for every signal.
 | Radar Analysis Window (⌥⌘R) | Radar menu | Opens the window |
 | Analyze Selection as Radar (⌥⌘A) | Radar and Analysis menus, and the window | The box drawn on the waterfall: its band and its time, from the raw signal buffer |
 | Analyze Recent Signal as Radar | Radar menu, and **Analyze Recent** in the window | The newest 1 to 60 seconds of raw signal (10 by default), in the analysis band, or the whole capture when the band is automatic |
-| Save Pulse Table and Reports | Radar menu, and **Save** in the window | Writes `radar_<time>_<frequency>.csv` (one row per pulse) and `.json` (the emitter reports) to the recordings folder |
+| Save Pulse Table and Reports | Radar menu, and **Save** in the window | Writes the pulse table (`.csv`, with a `.json` that says what its columns refer to) and one observation per emitter (`.observations.json`) to the recordings folder, in the [signal characteristics format](signal-characteristics-format.md) |
 | Clear Radar Results | Radar menu | Empties the window |
 
 A rotating radar needs at least three main-beam hits to time its scan, so
@@ -252,7 +252,7 @@ samples on from its end; the score wraps them back.
 | `Sources/SIGINTRadar/RadarAnalysis.swift` | `RadarAnalyzer` (runs `SignalAnalyzer`, sorts reports into pulsed and swept emitters), `RadarEmitter`, `RadarAnalysis` |
 | `Sources/SIGINTRadar/DerivedRadarParameters.swift` | The formulas above |
 | `Sources/SIGINTRadar/RadarPlots.swift` | Plot data: scatter points, intervals, CDIF/SDIF bins with the threshold |
-| `Sources/SIGINTRadar/RadarExport.swift` | Pulse table CSV and report JSON |
+| `Sources/SIGINTRadar/RadarExport.swift` | The pulse table and one observation per emitter |
 | `Sources/SIGINTRadar/IntrapulseAnalysis.swift` | `IntrapulseAnalyzer`: per-pulse models, verdicts, plot traces |
 | `Sources/SIGINTRadar/RadarLabels.swift` | `RadarLabelSet` (draft, edit, SigMF annotations both ways) and `RadarLabelScore` |
 | `Sources/SIGINTCore/RadarCodes.swift` | `PhaseCode` (Barker, Frank, P1 to P4), `CostasArray` |
@@ -280,6 +280,9 @@ samples on from its end; the score wraps them back.
 * `SIGINTRadarTests/RadarPlotsTests` checks the PRI sequence of a
   3-position stagger, the clipped marks, and SDIF bars above threshold at
   the stagger levels.
+* `SIGINTRadarTests/RadarExportTests` checks the pulse table and the
+  observations against the analysis they came from, and the per-pulse
+  uncertainties against the synthetic truth.
 * `SIGINTUITests/RadarWorkspaceTests` drives the window's controller with
   the simulated receiver. It finds the 20 ms pulsed signal at 10.45 MHz in
   the last second of the analysis band, and saves the pulse table and the

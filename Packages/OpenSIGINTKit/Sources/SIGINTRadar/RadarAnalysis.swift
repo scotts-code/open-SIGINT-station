@@ -49,6 +49,9 @@ public struct RadarAnalysis: Sendable, Equatable {
     /// Every pulse found, in time order, including pulses that did not
     /// join an emitter.
     public var pulses: [PulseDescriptor]
+    /// Standard uncertainties of each of `pulses`, in the same order; empty
+    /// when they were not worked out.
+    public var pulseUncertainties: [PulseUncertainty] = []
     /// Reports that are not radar-like (continuous carriers, bursts,
     /// impulses), kept so the window can say what else was there.
     public var otherReports: [SignalReport]
@@ -111,6 +114,8 @@ public struct RadarAnalyzer: Sendable {
         case let .success(output):
             var analysis = Self.radarAnalysis(from: output, sampleRate: sampleRate, clippingChecked: analyzer.clipLevel != nil,
                                               propagationSpeed: propagationSpeed)
+            analysis.pulseUncertainties = PulseUncertainty.all(analysis.pulses, accuracy: accuracy,
+                                                               edgeBias: analyzer.edgeInterpolationBias)
             if let intrapulseAnalyzer {
                 for i in analysis.emitters.indices where analysis.emitters[i].kind == .pulsed {
                     analysis.emitters[i].intrapulse = intrapulseAnalyzer.analyze(
