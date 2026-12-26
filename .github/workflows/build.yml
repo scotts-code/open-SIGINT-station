@@ -110,7 +110,9 @@ jobs:
     # on Linux keeps it that way. The SwiftUI views are compiled out there.
     runs-on: ubuntu-24.04
     container: swift:6.1-noble
-    timeout-minutes: 20
+    # Some hosted machines take twice as long as others (9 or 17 minutes for
+    # the same tests), so the limit leaves room for a slow one.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 

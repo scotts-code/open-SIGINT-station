@@ -305,6 +305,9 @@ extension StationController {
         // While a scan waits for the tuner to settle, the lines are not
         // worth detecting in.
         if scanIsSettling { return }
+        // What the self-test tunes across is not worth remembering, saving
+        // or raising an alert for.
+        if selfTest.isRunning { return }
         let detect = historySettings.detectionEnabled
         let inventory = historySettings.inventoryEnabled
         guard detect || inventory else { return }

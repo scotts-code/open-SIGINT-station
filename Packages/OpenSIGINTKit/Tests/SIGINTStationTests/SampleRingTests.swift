@@ -215,14 +215,20 @@ final class SampleRingTests: XCTestCase {
     }
 
     /// A driver thread writing while a lossless reader keeps up: every
-    /// sample arrives once and in order.
+    /// sample arrives once and in order. The writer holds off while the
+    /// reader is half a ring behind: on a busy machine the reader's thread
+    /// can be kept waiting for longer than the ring lasts, and losing
+    /// samples is then right (the overrun tests cover it).
     func testConcurrentWriterAndReader() throws {
         let ring = SampleRing(storage: .int16, capacity: 1 << 16)
         let reader = ring.makeReader(start: .newest, policy: .lossless)
         let blocks = 400
         let size = 1_000
+        let done = ReadCount()
+        let deadline = Date().addingTimeInterval(20)
         let writer = Thread {
             for k in 0 ..< blocks {
+                while k * size - done.value > ring.capacity / 2, Date() < deadline { usleep(50) }
                 ring.append(Self.block(start: k * size, count: size))
                 if k % 8 == 0 { usleep(200) }
             }
@@ -230,7 +236,6 @@ final class SampleRingTests: XCTestCase {
         writer.start()
         var out = [Float](repeating: 0, count: 2 * 4_096)
         var next = 0
-        let deadline = Date().addingTimeInterval(20)
         while next < blocks * size, Date() < deadline {
             let got = try out.withUnsafeMutableBufferPointer { try reader.read(into: $0) }
             if got.count == 0 { usleep(100); continue }
@@ -241,8 +246,19 @@ final class SampleRingTests: XCTestCase {
                 break
             }
             next = got.range.upperBound
+            done.value = next
         }
         XCTAssertEqual(next, blocks * size)
+    }
+
+    /// How far the reading thread has come, for the writing thread.
+    private final class ReadCount: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var value: Int {
+            get { lock.withLock { count } }
+            set { lock.withLock { count = newValue } }
+        }
     }
 
     /// Throughput in this build: writing 16-bit storage and reading it back

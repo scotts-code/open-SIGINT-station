@@ -23,6 +23,8 @@ public final class StationAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // An analysis saved now must hold the user's tuning, not the test's.
+        controller?.selfTest.stop(reason: "the app was quitting.")
         guard let controller, controller.askToSaveAnalysisOnQuit, controller.hasAnalysisWorthSaving else { return .terminateNow }
         if panel != nil { return .terminateLater }
         controller.refreshAnalyses()

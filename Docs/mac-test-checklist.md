@@ -418,6 +418,25 @@ fits on screen.
 **Report:** the sample rate printed for 2, 6 and 10 MS/s and any gaps; the
 `list` output (leave out the serial number).
 
+### B1b. Self-Test
+
+Runs by itself for about three minutes and covers much of B2, B3 and C1 to
+C3. See [the self-test](self-test.md).
+
+- [ ] Open the RSPduo with an antenna on it, turn on Listen so that Listen
+  Zoom shows, and note your frequency, gain and notch switches.
+- [ ] Choose Receiver > Self-Test… and press Run Self-Test. Keep the main
+  window partly in view and leave the mouse still.
+- [ ] No sound should come from the speakers while it runs.
+- [ ] When it finishes, the frequency, gain, notch switches and Listen should
+  be as they were.
+- [ ] If Frequency accuracy says *Needs a look*, do step C7 and run the test
+  again: it should pass with the correction saved.
+- [ ] Run it again and retune by hand in the middle: the test should stop at
+  once, and your settings from before it should be back.
+
+**Report:** press Copy Report and paste it.
+
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
 - [ ] Choose the RSPduo in the Source pull-down. Hi-Z input, 10 MHz, 2 MS/s,
@@ -787,6 +806,7 @@ Copy this into a reply:
 
 ```
 Build (About):
+Self-Test (paste Copy Report):
 A: notes per step, frame rate at FFT 65536 / 60 lines/s:
 B: sigint-rx rates at 2/6/10 MS/s, gaps:
    unplug / sleep recovery:
