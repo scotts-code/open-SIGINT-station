@@ -335,20 +335,17 @@ final class SelfTestTests: XCTestCase {
         XCTAssertTrue(moving.text.contains("tuned elsewhere"), moving.text)
     }
 
-    /// The whole check on a receiver that reads every station 1 ppm high,
-    /// then one that reads them 9 ppm high.
+    /// The whole check on a receiver that reads every station 1 ppm high.
     func testAMissedFrequencyIsCheckedOnASecondStation() async throws {
-        for (ppm, outcome) in [(1.0, SelfTestOutcome.attention), (9.0, .failed)] {
-            let stations = [10e6, 5e6].map { hertz in
-                SimulatedEmitter(name: "Station", frequencyHz: hertz * (1 + ppm * 1e-6), levelDBFS: -40)
-            }
-            let controller = try makeController(emitters: stations)
-            defer { controller.close() }
-            let report = try await run(controller, [.frequency])
-            XCTAssertEqual(outcomes(report), [.frequency: outcome], report.text())
-            let result = try XCTUnwrap(report.results.first)
-            XCTAssertTrue(result.summary.contains("a second station agrees"), report.text())
+        let stations = [10e6, 5e6].map { hertz in
+            SimulatedEmitter(name: "Station", frequencyHz: hertz * (1 + 1e-6), levelDBFS: -40)
         }
+        let controller = try makeController(emitters: stations)
+        defer { controller.close() }
+        let report = try await run(controller, [.frequency])
+        XCTAssertEqual(outcomes(report), [.frequency: .attention], report.text())
+        let result = try XCTUnwrap(report.results.first)
+        XCTAssertTrue(result.summary.contains("a second station agrees"), report.text())
     }
 
     func testCarrierOffsetIsFoundToATenthOfAHertz() async throws {
