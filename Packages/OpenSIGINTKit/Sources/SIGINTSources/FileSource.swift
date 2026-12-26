@@ -137,7 +137,7 @@ public final class FileSource: SignalSource, @unchecked Sendable {
 
     /// The time anchor a recording's metadata gives: sample 0 at its start
     /// date. nil when the recording has no `core:datetime`.
-    static func recordingAnchor(startDate: Date?, sampleRate: Double) -> TimeAnchor? {
+    public static func recordingAnchor(startDate: Date?, sampleRate: Double) -> TimeAnchor? {
         guard let startDate else { return nil }
         return TimeAnchor(sampleIndex: 0, time: startDate.timeIntervalSince1970, sampleRate: sampleRate,
                           uncertainty: recordingTimeUncertainty, source: .recording)

@@ -6,7 +6,7 @@ import Foundation
 extension SigMFMetadata {
     /// The SigMF extension namespace for this project's own fields:
     /// receiver and antenna profiles, receiver settings and synthetic ground
-    /// truth. Field names are `oss:<name>`.
+    /// truth. Field names are `oss:<name>`, defined in `Docs/oss.sigmf-ext.md`.
     public static let projectNamespace = "oss"
     /// Version of the `oss` namespace's field layout.
     public static let projectNamespaceVersion = "0.1.0"

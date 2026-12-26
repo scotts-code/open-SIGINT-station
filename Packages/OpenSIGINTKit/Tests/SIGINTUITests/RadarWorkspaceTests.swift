@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTCore
 import SIGINTDetect
+import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTRadar
 @testable import SIGINTSources
@@ -86,9 +87,22 @@ final class RadarWorkspaceTests: XCTestCase {
 
         let csv = try XCTUnwrap(controller.exportRadarAnalysis())
         let text = try String(contentsOf: csv, encoding: .utf8)
-        XCTAssertTrue(text.hasPrefix("emitter,toa_s,pw_s"))
+        XCTAssertTrue(text.hasPrefix("pulse_id,emitter_id,toa_s,pw_s"))
         XCTAssertGreaterThan(text.split(separator: "\n").count, 10)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: csv.deletingPathExtension().appendingPathExtension("json").path))
+        let base = csv.deletingPathExtension()
+        let table = try JSONDecoder().decode(PulseTableDescription.self,
+                                             from: Data(contentsOf: base.appendingPathExtension("json")))
+        XCTAssertEqual(table.table, csv.lastPathComponent)
+        XCTAssertNil(table.recording, "a live signal has no recording")
+        let start = try XCTUnwrap(table.start)
+        XCTAssertEqual(start.source, .hostClock)
+        XCTAssertEqual(Double(start.wholeSeconds), Date().timeIntervalSince1970, accuracy: 120)
+        let observations = try JSONDecoder().decode([SignalObservation].self,
+                                                    from: Data(contentsOf: base.appendingPathExtension("observations.json")))
+        XCTAssertEqual(observations.count, analysis.emitters.count)
+        let observed = try XCTUnwrap(observations.first { $0.emitterID == pulsed.id })
+        XCTAssertEqual(observed.characteristics[.pri]?.number ?? 0, 0.02, accuracy: 0.0005)
+        XCTAssertEqual(table.levelPlane, nil, "the simulated receiver has no level calibration")
         XCTAssertEqual(controller.radar.lastExport, csv)
 
         controller.radar.clear()
@@ -142,6 +156,18 @@ final class RadarWorkspaceTests: XCTestCase {
         XCTAssertEqual(row.found, row.labeled, "the analysis the labels came from finds every labeled pulse")
         XCTAssertEqual(score.knownFalsePulses, 1, "the rejected pulse is still detected")
         XCTAssertEqual(row.intrapulseAgrees, true)
+
+        // An export names the recording and counts from its own samples and
+        // start time, also after it looped.
+        var looped = try XCTUnwrap(radar.analyzedSlice)
+        looped.startIndex = recording.sampleCount + 1000
+        let context = controller.radarExportContext(for: analysis, slice: looped)
+        XCTAssertEqual(context.recording?.file, url.lastPathComponent)
+        XCTAssertEqual(context.recording?.sampleStart, 1000)
+        let recorded = try XCTUnwrap(recording.metadata.startDate).timeIntervalSince1970
+        let start = try XCTUnwrap(context.start)
+        XCTAssertEqual(start.source, .recording)
+        XCTAssertEqual(Double(start.wholeSeconds) - recorded + start.fraction, 1000 / scene.sampleRate, accuracy: 1e-6)
     }
 }
 #endif
