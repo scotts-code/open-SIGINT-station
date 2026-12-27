@@ -100,7 +100,10 @@ struct ListenZoomHeader: View {
         .controlSize(.small)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(.bar)
+        // Only behind the header itself: a ShapeStyle background otherwise
+        // runs up under the Listen window's title bar, splitting it into
+        // the sidebar's colour and this grey.
+        .background(.bar, ignoresSafeAreaEdges: [])
     }
 
     private func row(compact: Bool) -> some View {
