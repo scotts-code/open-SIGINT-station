@@ -185,6 +185,32 @@ final class SaveFolderTests: XCTestCase {
         XCTAssertEqual(try controller.newRecordingURL().deletingLastPathComponent().path, chosen.appendingPathComponent("Recordings").path)
     }
 
+    func testRadarResultsMoveTogether() async throws {
+        let controller = makeController()
+        controller.saveFolder.asksAtFirstSave = true
+        let names = ["radar_1_10450kHz.csv", "radar_1_10450kHz.json", "radar_1_10450kHz.observations.json"]
+        for name in names + ["radar_0_10450kHz.csv"] { try write(name, to: library.appendingPathComponent(name)) }
+        let csv = library.appendingPathComponent(names[0])
+        controller.radar.lastExport = csv
+        controller.offerSaveFolder(for: csv)
+        let chosen = home.appendingPathComponent("Files", isDirectory: true)
+        try await controller.chooseSaveFolder(chosen)
+        let recordings = chosen.appendingPathComponent("Recordings")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: recordings.path).sorted(), names)
+        XCTAssertEqual(controller.radar.lastExport?.path, recordings.appendingPathComponent(names[0]).path)
+        XCTAssertTrue(exists(library.appendingPathComponent("radar_0_10450kHz.csv")))
+    }
+
+    func testResetToDefaultsLeavesTheSaveFolderAlone() async throws {
+        let controller = makeController()
+        let chosen = home.appendingPathComponent("Files", isDirectory: true)
+        try await controller.chooseSaveFolder(chosen)
+        controller.historySettings.carrierStorageLimitMB = 500
+        for area in SettingArea.allCases { controller.resetToDefaults(area) }
+        XCTAssertEqual(controller.saveFolder.chosen?.path, chosen.path)
+        XCTAssertEqual(controller.recordingsDirectory.path, chosen.appendingPathComponent("Recordings").path)
+    }
+
     func testScheduledRecordingNeverAsks() async throws {
         let controller = makeController()
         controller.saveFolder.asksAtFirstSave = true

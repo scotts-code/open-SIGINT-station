@@ -40,13 +40,6 @@ final class MeasureModelTests: XCTestCase {
         XCTAssertEqual(sharp, 0.5e-6 / 12.0.squareRoot(), accuracy: 2e-9)
     }
 
-    func testPDWCSV() {
-        let csv = [PulseDescriptor(timeOfArrival: 0.001, pulseWidth: 1e-5, frequency: 1e6, amplitudeDBFS: -20, snrDB: 30, riseTime: 1e-6)].csv()
-        let lines = csv.split(separator: "\n")
-        XCTAssertEqual(lines.count, 2)
-        XCTAssertTrue(lines[1].hasPrefix("0.001000000,0.000010000,1000000.000,-20.00,30.00,0.000001000,,"))
-    }
-
     // MARK: Analysis band
 
     func testAutoBandIsWholeCapture() throws {

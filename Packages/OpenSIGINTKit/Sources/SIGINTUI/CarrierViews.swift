@@ -156,6 +156,7 @@ struct InventorySettingsView: View {
                     }
                 }
                 .disabled(!controller.historySettings.inventoryEnabled)
+                AreaResetButton(controller: controller, area: .carriers, title: "Reset Tracking to Defaults")
                 Divider()
                 Text("Save data automatically").font(.headline)
                 Text("Carriers that match a rule get their raw signal (narrowed to the carrier) and a waterfall picture saved. The log is always kept.")

@@ -283,8 +283,8 @@ the frames.
   delta-TOA, CDIF and SDIF. Pulses tab: the pulse table.
 - [ ] ⇧-drag a box over one radar and use Radar > Analyze Selection as Radar
   (⌥⌘A).
-- [ ] Radar > Save Pulse Table and Reports: a `.csv` and a `.json` should
-  appear in the recordings folder. Radar > Clear Radar Results empties the
+- [ ] Radar > Save Pulse Table and Reports: a `.csv`, a `.json` and an
+  `.observations.json` should appear in the recordings folder. Radar > Clear Radar Results empties the
   window.
 - [ ] Repeat with `synthetic_sband.sigmf-meta` (airport radar on two
   carriers, NEXRAD, marine radar). NEXRAD should be reported as a volume
@@ -401,6 +401,9 @@ use (light or dark), and anything cut off or hard to read.
   included, should come back, with the inspector window open.
 - [ ] File > Open Analysis… (⇧⌘O): your named analysis should be listed with
   tiles for what it holds. Open it with only Markers ticked.
+- [ ] Save an analysis from the quit panel and relaunch. Press **No Thanks**
+  in the bar, quit with nothing open to save, and relaunch: the bar should
+  stay away. File > Restore Last Analysis should still open that analysis.
 - [ ] File > Ask to Save Analysis When Quitting off, then quit: no panel.
 
 **Report:** anything missing after Continue or Open; whether the quit panel
@@ -450,6 +453,25 @@ were recognized; what happened with the disk ejected.
 
 **Report:** the sample rate printed for 2, 6 and 10 MS/s and any gaps; the
 `list` output (leave out the serial number).
+
+### B1b. Self-Test
+
+Runs by itself for about three minutes and covers much of B2, B3 and C1 to
+C3. See [the self-test](self-test.md).
+
+- [ ] Open the RSPduo with an antenna on it, turn on Listen so that Listen
+  Zoom shows, and note your frequency, gain and notch switches.
+- [ ] Choose Receiver > Self-Test… and press Run Self-Test. Keep the main
+  window partly in view and leave the mouse still.
+- [ ] No sound should come from the speakers while it runs.
+- [ ] When it finishes, the frequency, gain, notch switches and Listen should
+  be as they were.
+- [ ] If Frequency accuracy says *Needs a look*, do step C7 and run the test
+  again: it should pass with the correction saved.
+- [ ] Run it again and retune by hand in the middle: the test should stop at
+  once, and your settings from before it should be back.
+
+**Report:** press Copy Report and paste it.
 
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
@@ -636,6 +658,26 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 **Report:** whether tuning a narrow signal is now easy at full span; the
 zoom's frame rate and CPU use (Activity Monitor) while listening.
+
+### C2c. Reset to defaults
+
+- [ ] Listen in NFM and drag the filter to about 25 kHz. The curved arrow
+  beside the Filter slider lights up; click it: the filter is 12.5 kHz and the
+  frequency has not moved. Try the arrow in the Listen Zoom's header and
+  ⌥⌘0 the same way, and in WFM (180 kHz).
+- [ ] Narrow the USB filter, switch to AM and back: USB keeps the narrow
+  width. Reset it, switch away and back: it stays at 2.7 kHz.
+- [ ] Change the FFT size and colors: Reset shows on the Display heading, and
+  its tooltip lists both. Click it: both go back and Reset disappears. Check
+  the Listen heading, the gain controls and the two gear popovers under
+  Detections too.
+- [ ] Change a few settings in different sections, then app menu > Reset
+  Settings to Defaults…: each is listed with its value now and its default.
+  Reset one, then Reset All. Frequency, mode, volume, antenna input, sample
+  rate and bias-T have not changed.
+
+**Report:** any setting you expected in the list that was missing, and
+whether the sidebar's Filter row still fits.
 
 ### C3. Band navigation, timers and the system log (PR 13)
 
@@ -861,6 +903,7 @@ Copy this into a reply:
 
 ```
 Build (About):
+Self-Test (paste Copy Report):
 A: notes per step, frame rate at FFT 65536 / 60 lines/s:
 B: sigint-rx rates at 2/6/10 MS/s, gaps:
    unplug / sleep recovery:
