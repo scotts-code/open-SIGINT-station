@@ -248,7 +248,9 @@ public final class StationController {
     public internal(set) var lastRecording: URL?
     /// The IQ recording just saved, for the note in the status bar (with
     /// Show in Finder) until it is dismissed or another recording starts.
-    public var savedRecording: URL?
+    public var savedRecording: URL? {
+        didSet { if let savedRecording { offerSaveFolder(for: savedRecording) } }
+    }
     /// A recording from the buffer still writing out the buffered part.
     @ObservationIgnored var recordingStart: Task<Void, Never>?
 
@@ -397,8 +399,6 @@ public final class StationController {
     /// The marker list popover (the marker chip and the Analysis menu).
     public var showingMarkerList = false
     // Saved analyses (StationController+Analysis).
-    /// The Analyses folder; nil when nothing is saved to disk (tests without a session file).
-    @ObservationIgnored let analysisLibrary: AnalysisLibrary?
     /// Saved analyses, newest first.
     public internal(set) var analyses: [AnalysisSummary] = []
     /// Show the save panel when quitting with something worth saving.
@@ -417,6 +417,9 @@ public final class StationController {
     @ObservationIgnored public var quitSnapshotNeeded = true
     public var showingSaveAnalysis = false
     public var showingOpenAnalysis = false
+    /// The Save Folder sheet (File > Save Folder…, and after the first save).
+    public var showingSaveFolder = false
+    @ObservationIgnored var saveFolderProblemReported = false
     /// Zoom and tuning from an analysis, waiting for a capture they fit.
     @ObservationIgnored var pendingAnalysisView: ClosedRange<Double>?
     @ObservationIgnored var pendingAnalysisTuning: AnalysisSession.Tuning?
@@ -576,7 +579,7 @@ public final class StationController {
     public private(set) var squelchOpen = true
     public private(set) var isRecordingAudio = false
     public private(set) var audioRecordingSeconds: Double = 0
-    public private(set) var lastAudioRecording: URL?
+    public internal(set) var lastAudioRecording: URL?
 
     // MARK: Status
 
@@ -591,7 +594,8 @@ public final class StationController {
 
     @ObservationIgnored public let drivers: [any ReceiverDriver]
     @ObservationIgnored public let profileStore: ProfileStore
-    @ObservationIgnored public let recordingsDirectory: URL
+    /// Where recordings, reports and saved analyses go.
+    @ObservationIgnored public let saveFolder: SaveFolder
     @ObservationIgnored private let settingsBox = LockedBox(WaterfallSettings())
     @ObservationIgnored private let channelBox = LockedBox(0)
     @ObservationIgnored let capture: SourceEngine
@@ -654,16 +658,14 @@ public final class StationController {
     ///   - drivers: receiver drivers to offer, the SDRplay and HackRF
     ///     drivers and the simulated receiver by default.
     ///   - profileDirectory: where receiver and antenna profiles are kept.
-    ///   - recordingsDirectory: where recordings go.
+    ///   - recordingsDirectory: where recordings go until the user picks a
+    ///     save folder.
     public init(drivers: [any ReceiverDriver] = [SDRplayDriver(), HackRFDriver(), SimulatedReceiverDriver()],
                 profileDirectory: URL = StationController.defaultDirectory("Profiles"),
                 recordingsDirectory: URL = StationController.defaultDirectory("Recordings"),
                 historyRows: Int = 1_024,
                 sessionURL: URL? = StationController.defaultDirectory("Session").appendingPathComponent("session.json")) {
         self.sessionURL = sessionURL
-        analysisLibrary = sessionURL.map {
-            AnalysisLibrary(directory: $0.deletingLastPathComponent().appendingPathComponent("Analyses", isDirectory: true))
-        }
         let stamp = EventLog.fileStamp(Date())
         events = EventLog(fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("Logs", isDirectory: true)
             .appendingPathComponent("events_\(stamp).log"))
@@ -682,7 +684,8 @@ public final class StationController {
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
-        self.recordingsDirectory = recordingsDirectory
+        saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
+                                fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("save-folder.json"))
         history = WaterfallHistory(capacity: historyRows)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
         settingsBox.value = waterfall
@@ -1201,6 +1204,7 @@ public final class StationController {
     }
 
     func newRecordingURL(prefix: String = "rec") throws -> URL {
+        checkSaveFolder()
         try FileManager.default.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1439,6 +1443,7 @@ public final class StationController {
     /// Starts writing the audio to a WAV file in Recordings/Audio.
     public func startAudioRecording() {
         do {
+            checkSaveFolder()
             let directory = recordingsDirectory.appendingPathComponent("Audio", isDirectory: true)
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1468,7 +1473,10 @@ public final class StationController {
         } catch {
             errorMessage = error.localizedDescription
         }
-        if isRecordingAudio { log(String(format: "Audio recording stopped after %.1f s", audioRecordingSeconds)) }
+        if isRecordingAudio {
+            log(String(format: "Audio recording stopped after %.1f s", audioRecordingSeconds))
+            if let lastAudioRecording { offerSaveFolder(for: lastAudioRecording) }
+        }
         isRecordingAudio = false
         audioRecordingSeconds = 0
     }
@@ -1945,6 +1953,7 @@ public final class StationController {
                 isRecording = false
                 // What was written before the stop is kept.
                 savedRecording = lastRecording
+                resumeSessionRecording()
             }
         }
         if let fileSource {

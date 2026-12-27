@@ -70,6 +70,9 @@ public struct StationView: View {
         .onAppear {
             let controller = controller
             controller.scanReceiversInBackground { controller.reopenLastReceiver() }
+            #if os(macOS)
+            controller.saveFolder.asksAtFirstSave = true
+            #endif
         }
         #if os(macOS)
         // Release the receiver on quit, so the SDRplay service does not keep
@@ -94,7 +97,12 @@ public struct StationView: View {
             controller.screensDidWake()
         }
         #endif
-        .sheet(isPresented: $controller.showingSaveAnalysis) {
+        #if os(macOS)
+        .sheet(isPresented: $controller.showingSaveFolder, onDismiss: { controller.decideSaveFolderLater() }) {
+            SaveFolderSheet(controller: controller)
+        }
+        #endif
+        .sheet(isPresented: $controller.showingSaveAnalysis, onDismiss: { controller.askWaitingSaveFolderQuestion() }) {
             SaveAnalysisPanel(controller: controller, mode: .menu) { _ in controller.showingSaveAnalysis = false }
         }
         .sheet(isPresented: $controller.showingOpenAnalysis) {

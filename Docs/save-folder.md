@@ -1,0 +1,63 @@
+# Save folder
+
+The first time you save something, the app asks where your files should go. It
+saves first and asks afterwards, so the question never delays a recording. Pick
+a folder and the file you just saved moves there; everything you save later
+follows. Change it at any time with File > Save Folder….
+
+## What goes where
+
+| In your save folder | |
+|---|---|
+| `Recordings` | I/Q recordings, saved regions, auto-saved events, radar results |
+| `Recordings/Audio` | Audio recordings |
+| `Recordings/Carriers` | Saved carrier data |
+| `Recordings/Reports` | Monitoring reports |
+| `Analyses` | Saved analyses |
+
+These stay in `~/Library/Application Support/open-SIGINT-station`, because the
+app needs them at every launch, whether or not a disk is connected:
+
+- settings, and what was open last time (including "Last session (not saved)")
+- receiver and antenna profiles and calibrations, which can hold serial numbers
+- logs, the carrier history, scan results and background surveys
+
+## Files you already have
+
+Nothing already saved is moved or deleted when you choose or change the folder.
+The one exception is the file the question is about. File > Save Folder… >
+Show Older Files in Library opens the old place. Saved analyses are listed from
+both places, and saving over an older one replaces it where it is.
+
+The disk limit for saved carrier data (Carriers section) deletes the oldest
+files in `Recordings/Carriers` of the folder in use. It only touches files
+whose names start with `carrier_`.
+
+## When the folder isn't there
+
+If the folder is on a disk that isn't connected, has been deleted, or can't be
+written, files go to the app's folder in Library and a message says so. The app
+looks again before each save, so it goes back to your folder by itself. It never
+makes a missing folder again. Files saved meanwhile stay in Library. If you
+rename or move the folder in Finder, the app follows it.
+
+## Scheduled recording
+
+A scheduled session never asks anything. With no folder chosen it records in
+Library. With the folder away it does the same, and the session's report says so. If the
+disk goes away during a scheduled recording, a new recording starts in Library.
+A recording you started by hand stops with a message instead.
+
+## Folders that sync to the internet
+
+The app warns before it uses a folder that iCloud Drive, Dropbox, Google Drive,
+OneDrive, Box or a similar service copies to the internet, and uses it only if
+you say so. That includes Desktop and Documents when iCloud syncs them. If the
+folder starts syncing later, the app stops saving there until you choose it
+again. It recognizes services by where they keep their folders, so it can miss
+one you have set up in an unusual place.
+
+It also warns about a folder inside a Git repository, where a recording could be
+published by mistake.
+
+The choice is kept in `Session/save-folder.json`.

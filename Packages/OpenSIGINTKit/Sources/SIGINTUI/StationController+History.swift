@@ -710,6 +710,7 @@ extension StationController {
             let url = try newRecordingURL(prefix: "region")
             try extracted.save(baseURL: url, context: regionContext(sampleRate: extracted.region.sampleRate))
             lastRecording = url
+            offerSaveFolder(for: url)
             return url
         } catch {
             errorMessage = "Could not save the region: \(error.localizedDescription)"

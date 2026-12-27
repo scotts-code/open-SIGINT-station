@@ -88,8 +88,10 @@ public struct StationCommands: Commands {
             Button("Export Wi-Fi Capture for Wireshark…") { WiFiExport.run() }
             Divider()
             Button("Show Recordings in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([StationController.defaultDirectory("Recordings")])
+                controller.checkSaveFolder()
+                MonitorWindow.reveal(controller.recordingsDirectory)
             }
+            Button("Save Folder…") { controller.showingSaveFolder = true }
         }
     }
 

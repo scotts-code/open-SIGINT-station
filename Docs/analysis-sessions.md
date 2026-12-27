@@ -57,8 +57,10 @@ without saving. The next quit replaces that file.
 
 ## Files
 
-Analyses are in `~/Library/Application Support/open-SIGINT-station/Session/Analyses/`,
-one `<name>.analysis.json` per analysis. In a file name, any character other
+Analyses are in the `Analyses` folder of your [save folder](save-folder.md), or in
+`~/Library/Application Support/open-SIGINT-station/Session/Analyses/` when you
+haven't chosen one, one `<name>.analysis.json` per analysis. Both places are
+listed; `last-session.analysis.json` is always in Library. In a file name, any character other
 than a letter, digit, space, dash or underscore becomes `_`.
 
 Each file is UTF-8 JSON with sorted keys and ISO 8601 dates:

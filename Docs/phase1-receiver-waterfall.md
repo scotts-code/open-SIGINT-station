@@ -39,8 +39,8 @@ on Apple platforms.
 - **Antenna.** Choose the antenna on the input in use, or create one. The
   choice is remembered per receiver input and written into recordings.
 - **Recording.** Record starts now; Save Last N s writes what the rolling
-  buffer holds and keeps recording. Recordings go to
-  `~/Library/Application Support/open-SIGINT-station/Recordings` with the
+  buffer holds and keeps recording. Recordings go to the
+  [save folder](save-folder.md) with the
   receiver profile, settings and antenna in the metadata. The serial number
   and antenna site are left out.
 

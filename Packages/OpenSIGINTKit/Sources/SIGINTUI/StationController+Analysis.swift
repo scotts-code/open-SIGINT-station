@@ -114,10 +114,12 @@ extension StationController {
     /// name. Returns the file.
     @discardableResult
     public func saveAnalysis(name: String, elements: Set<AnalysisElement>, notes: String? = nil) throws -> URL {
+        checkSaveFolder()
         guard let analysisLibrary else { throw CocoaError(.fileNoSuchFile) }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let session = captureAnalysis(name: trimmed.isEmpty ? "Untitled" : trimmed, elements: elements, notes: notes)
         let url = try analysisLibrary.save(session)
+        offerSaveFolder(for: url)
         currentAnalysisName = session.name
         currentAnalysisNotes = session.notes
         lastAnalysisFile = url.lastPathComponent
@@ -180,6 +182,7 @@ extension StationController {
     }
 
     public func refreshAnalyses() {
+        checkSaveFolder()
         analyses = analysisLibrary?.list() ?? []
     }
 
