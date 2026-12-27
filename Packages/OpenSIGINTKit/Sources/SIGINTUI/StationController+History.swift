@@ -310,6 +310,9 @@ extension StationController {
         // While a scan waits for the tuner to settle, the lines are not
         // worth detecting in.
         if scanIsSettling { return }
+        // What the self-test tunes across is not worth remembering, saving
+        // or raising an alert for.
+        if selfTest.isRunning { return }
         let detect = historySettings.detectionEnabled
         let inventory = historySettings.inventoryEnabled
         guard detect || inventory else { return }
@@ -318,7 +321,7 @@ extension StationController {
         let job = LineAnalysis.Line(powerDB: row.powerDB, number: number, time: time, sampleIndex: row.sampleIndex,
                                     channel: displayedChannel, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
                                     linesPerSecond: waterfall.rowsPerSecond, usableFraction: usable, detect: detect,
-                                    inventory: inventory)
+                                    inventory: inventory, centerExclusion: receiverCenterZone(at: row.centerFrequency))
         lineAnalysis.submit(job) { [weak self] in
             Task { @MainActor [weak self] in self?.takeAnalysisResults() }
         }

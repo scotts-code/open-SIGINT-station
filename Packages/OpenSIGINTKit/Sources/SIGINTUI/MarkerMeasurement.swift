@@ -197,13 +197,15 @@ extension StationController {
     }
 
     // MARK: Peak search
+    // All read `peakSearchSpectrum(covering:)`: the receiver's center spike never
+    // counts as a peak.
 
     /// Where a ⌥-click at `frequency` puts a marker: on the strongest
     /// signal within `tolerance` Hz when Snap Markers to Peaks is on and one
     /// stands 10 dB over the noise there, else where clicked.
     public func markerFrequency(near frequency: Double, tolerance: Double) -> Double {
         guard waterfall.snapMarkersToPeaks, !spectrum.isEmpty else { return frequency }
-        let shown = finestSpectrum(covering: (frequency - tolerance) ... (frequency + tolerance))
+        let shown = peakSearchSpectrum(covering: (frequency - tolerance) ... (frequency + tolerance))
         return PeakSnap.nearest(in: shown.levels, span: shown.span, near: frequency, tolerance: tolerance) ?? frequency
     }
 
@@ -219,7 +221,7 @@ extension StationController {
     /// peak stands 10 dB over the noise.
     @discardableResult
     public func markerToHighestPeak() -> Bool {
-        let (spectrum, span) = finestSpectrum(covering: viewport.visible)
+        let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
         guard let peak = SpectrumPeaks.highest(in: spectrum, span: span, within: viewport.visible) else { return false }
         if let id = searchMarkerID {
             moveMarker(id: id, to: peak)
@@ -234,7 +236,7 @@ extension StationController {
     @discardableResult
     public func markerToNextPeak(_ direction: SpectrumPeaks.Direction) -> Bool {
         guard let id = searchMarkerID, let current = marker(id: id) else { return markerToHighestPeak() }
-        let (spectrum, span) = finestSpectrum(covering: viewport.visible)
+        let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
         guard let peak = SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency,
                                             direction: direction, within: viewport.visible) else { return false }
         moveMarker(id: id, to: peak)
@@ -248,7 +250,7 @@ extension StationController {
     public func addMarkerAtNextPeak() -> Bool {
         guard let id = searchMarkerID, let current = marker(id: id) else { return markerToHighestPeak() }
         let visible = viewport.visible
-        let (spectrum, span) = finestSpectrum(covering: visible)
+        let (spectrum, span) = peakSearchSpectrum(covering: visible)
         guard let peak = SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency, direction: .right, within: visible)
             ?? SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency, direction: .left, within: visible)
         else { return false }
@@ -262,7 +264,7 @@ extension StationController {
     /// not two peaks.
     @discardableResult
     public func measureTwoStrongestPeaks() -> Bool {
-        let (spectrum, span) = finestSpectrum(covering: viewport.visible)
+        let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
         let peaks = SpectrumPeaks.peaks(in: spectrum, span: span, within: viewport.visible)
         guard peaks.count >= 2 else { return false }
         let strongest = peaks.sorted { (spectrumLevel(at: $0) ?? -.infinity) > (spectrumLevel(at: $1) ?? -.infinity) }

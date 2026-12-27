@@ -54,6 +54,10 @@ public struct ReceiverFilter: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension ReceiverProfile {
+    /// Whether the manual gain setting counts dB taken away (the RSPduo's IF
+    /// gain reduction), so a higher number means a weaker signal.
+    public var gainIsReduction: Bool { id == ReceiverProfile.rspduo.id }
+
     /// The receiver's switchable filters that are on with these settings.
     public func activeFilters(for settings: ReceiverSettings) -> [ReceiverFilter] {
         (switchableFilters ?? []).filter { $0.isOn(in: settings) }
@@ -114,4 +118,30 @@ extension ReceiverFilter {
             notes: "RSPduo datasheet v0.5, Hi-Z port."
         ),
     ]
+}
+
+/// A switched-on filter that cuts a frequency: what a notch warning names.
+public struct NotchHit: Sendable, Equatable {
+    public var filter: ReceiverFilter
+    public var stopband: Stopband
+}
+
+extension ReceiverFilter {
+    /// The deepest of its stopbands that covers `frequency`, if any.
+    public func deepestStopband(covering frequency: Double) -> Stopband? {
+        stopbands.filter { $0.range.contains(frequency) }.max { $0.rejectionDB < $1.rejectionDB }
+    }
+
+    /// Below this a stopband is only a skirt (the FM notch costs 2 m about
+    /// 3 dB), not worth a warning.
+    public static let warningRejectionDB = 10.0
+
+    /// The filter among `filters` that is on with `settings` and cuts
+    /// `frequency` by at least `warningRejectionDB`, the deepest first.
+    public static func notch(covering frequency: Double, filters: [ReceiverFilter], settings: ReceiverSettings) -> NotchHit? {
+        filters.filter { $0.isOn(in: settings) }
+            .compactMap { filter in filter.deepestStopband(covering: frequency).map { NotchHit(filter: filter, stopband: $0) } }
+            .filter { $0.stopband.rejectionDB >= warningRejectionDB }
+            .max { $0.stopband.rejectionDB < $1.stopband.rejectionDB }
+    }
 }

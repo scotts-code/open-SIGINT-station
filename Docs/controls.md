@@ -71,6 +71,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Listen |
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
+| ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
 | ⌥⌘J | Snap the listening frequency to the nearest signal | Listen |
 | ⌥⌘Z | Zoom the display to the listening frequency, and back out | Listen |
 | ⌥⌘B | Zoom to the analysis band | Analysis |
@@ -104,7 +105,8 @@ caption under the Zoom buttons shows the bin width and resolution bandwidth
 - Finer bins need longer samples (up to 0.2 s), so very short signals blur
   in time when zoomed far in.
 - Peak Search, marker snapping, marker levels and the pointer readout use the
-  finer spectrum where it is shown.
+  finer spectrum where it is shown. The receiver's own center spike is left
+  out of peak searches and snapping, zoomed or not.
 - The FFT size setting, detections, the carrier list and scans stay as they
   are: they work on the whole capture.
 - To have zooming only enlarge, turn off Display, "Finer detail when zoomed".

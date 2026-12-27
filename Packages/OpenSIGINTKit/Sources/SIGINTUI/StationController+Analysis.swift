@@ -159,6 +159,22 @@ extension StationController {
     /// quit snapshot when that is newer (the user quit without saving).
     public var analysisToContinue: AnalysisSummary? { analyses.first }
 
+    /// The analysis the bar offers at launch: `analysisToContinue`, unless the
+    /// user already declined it. An older one is not offered in its place.
+    var analysisToOffer: AnalysisSummary? {
+        guard let last = analysisToContinue, declinedAnalysis?.matches(last) != true else { return nil }
+        return last
+    }
+
+    /// Closes the bar and stops offering this analysis at launch. It stays in
+    /// the library, and saving it again makes it worth offering again.
+    public func declineContinueAnalysis() {
+        guard let offer = continueAnalysisOffer else { return }
+        declinedAnalysis = DeclinedAnalysis(offer)
+        continueAnalysisOffer = nil
+        scheduleSave()
+    }
+
     /// Opens `analysisToContinue`; returns the inspectors it reopened.
     @discardableResult
     public func restoreLastAnalysis() -> [Int] {
@@ -261,6 +277,13 @@ extension StationController {
         pendingAnalysisView = nil
         let clamped = max(range.lowerBound, span.lowerBound) ... min(range.upperBound, span.upperBound)
         if clamped.upperBound > clamped.lowerBound { viewport.show(clamped) }
+    }
+
+    /// Zooms to `range` once the display shows the capture around `center`:
+    /// now, or with the first line of a retune on its way.
+    func showZoom(_ range: ClosedRange<Double>, whenCenteredAt center: Double) {
+        pendingAnalysisView = range
+        if let captureCenter, abs(captureCenter - center) < 1 { applyPendingAnalysisView() }
     }
 
     /// Tunes to an analysis's frequencies once a receiver is open.
