@@ -121,6 +121,19 @@ struct ListenZoomHeader: View {
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.orange)
                 .oneLine()
+            // The full note and its button stay with the Listen controls;
+            // this only makes sure it is seen.
+            if let alert = controller.listenAlert {
+                Label("Check Listen", systemImage: "exclamationmark.triangle.fill")
+                    .compactLabel(compact)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.orange))
+                    .oneLine()
+                    .help(alert)
+            }
             Spacer(minLength: 8)
             tuning(compact: compact)
             divider

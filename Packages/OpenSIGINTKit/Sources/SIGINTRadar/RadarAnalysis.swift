@@ -49,6 +49,9 @@ public struct RadarAnalysis: Sendable, Equatable {
     /// Every pulse found, in time order, including pulses that did not
     /// join an emitter.
     public var pulses: [PulseDescriptor]
+    /// Standard uncertainties of each of `pulses`, in the same order; empty
+    /// when they were not worked out.
+    public var pulseUncertainties: [PulseUncertainty] = []
     /// Reports that are not radar-like (continuous carriers, bursts,
     /// impulses), kept so the window can say what else was there.
     public var otherReports: [SignalReport]
@@ -60,6 +63,9 @@ public struct RadarAnalysis: Sendable, Equatable {
     /// Whether clipping could be checked (raw receiver samples were given).
     public var clippingChecked: Bool
     public var notes: [String]
+    /// Frequencies with energy that were not measured, because there were
+    /// more than the analysis takes on (0: everything was measured).
+    public var unmeasuredFrequencies = 0
 
     public init(emitters: [RadarEmitter], pulses: [PulseDescriptor], otherReports: [SignalReport], band: ClosedRange<Double>,
                 time: ClosedRange<Double>, sampleRate: Double, clippingChecked: Bool, notes: [String]) {
@@ -111,8 +117,11 @@ public struct RadarAnalyzer: Sendable {
         case let .success(output):
             var analysis = Self.radarAnalysis(from: output, sampleRate: sampleRate, clippingChecked: analyzer.clipLevel != nil,
                                               propagationSpeed: propagationSpeed)
+            analysis.pulseUncertainties = PulseUncertainty.all(analysis.pulses, accuracy: accuracy,
+                                                               edgeBias: analyzer.edgeInterpolationBias)
             if let intrapulseAnalyzer {
                 for i in analysis.emitters.indices where analysis.emitters[i].kind == .pulsed {
+                    if Task.isCancelled { break }
                     analysis.emitters[i].intrapulse = intrapulseAnalyzer.analyze(
                         pulses: analysis.emitters[i].pulses, samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency)
                 }
@@ -139,7 +148,9 @@ public struct RadarAnalyzer: Sendable {
         let end = Double(output.band.samples.upperBound) / sampleRate
         var notes = output.notes
         if emitters.isEmpty {
-            notes.append(output.reports.isEmpty ? "Nothing stood out from the noise." : "No pulse train or sweep was found: nothing here looks like radar.")
+            notes.append(output.reports.isEmpty ? "Nothing stood out from the noise."
+                : output.unmeasuredCandidates > 0 ? "No pulse train or sweep was found among the signals that were measured."
+                : "No pulse train or sweep was found: nothing here looks like radar.")
         }
         let clipped = output.pulses.filter { $0.clipped == true }.count
         if clipped > 0 {
@@ -148,8 +159,10 @@ public struct RadarAnalyzer: Sendable {
         if !clippingChecked {
             notes.append("Clipping was not checked: it needs the receiver's raw samples.")
         }
-        return RadarAnalysis(emitters: emitters, pulses: output.pulses, otherReports: others, band: output.band.frequencies,
-                             time: start ... max(end, start), sampleRate: sampleRate, clippingChecked: clippingChecked, notes: notes)
+        var analysis = RadarAnalysis(emitters: emitters, pulses: output.pulses, otherReports: others, band: output.band.frequencies,
+                                     time: start ... max(end, start), sampleRate: sampleRate, clippingChecked: clippingChecked, notes: notes)
+        analysis.unmeasuredFrequencies = output.unmeasuredCandidates
+        return analysis
     }
 
     /// Pulsed when the report has a pulse train of 3 or more pulses with a
