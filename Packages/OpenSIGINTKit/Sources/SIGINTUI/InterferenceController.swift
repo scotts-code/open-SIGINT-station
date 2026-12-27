@@ -76,7 +76,7 @@ public final class InterferenceController {
     /// chance) is listed only when the next pass finds it too.
     nonisolated static let sureLog10Chance = -12.0
     /// Half width of the receiver's center spike, left out of every search.
-    nonisolated static let centerHalfWidth = 1_500.0
+    nonisolated static let centerHalfWidth = ReceiverCenter.halfWidthHz
 
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored private let settingsURL: URL?

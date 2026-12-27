@@ -144,6 +144,55 @@ final class InterferenceControllerTests: XCTestCase {
         XCTAssertEqual(interference.combs.count, 1)
     }
 
+    /// Everything the menu bar reads, group by group. Add what a new menu
+    /// item reads here: a value that follows the live signal would rebuild
+    /// open menus and close their submenus.
+    private func menuReads(_ s: StationController) -> [(String, @MainActor () -> Void)] {
+        [
+            ("File", { _ = (s.analysisToContinue?.name, s.askToSaveAnalysisOnQuit, s.isRecording, s.receiver == nil, s.isRecordingAudio) }),
+            ("View", { _ = (s.canZoomBack, s.isZoomed, s.displayChoices.autoScale, s.displayChoices.showPeakHold) }),
+            ("Receiver", { _ = (s.catalog.count, s.sourceName, s.needsManualRestart, s.keepAwakeWhileStreaming, s.rollingBufferSeconds) }),
+            ("Band", { for group in BandPlan.groups { for band in BandPlan.presets(in: group) { _ = s.canTune(band) } } }),
+            ("Listen", { _ = (s.audio.enabled, s.audio.muted, s.audio.demod.mode, s.isZoomedOnVFO, s.defaultFilterText, s.isFilterAtDefault) }),
+            ("Listen Zoom", { _ = (s.listenZoom.snapClicks, s.listenZoom.folded, s.listenZoom.poppedOut) }),
+            ("Analysis", { _ = (s.analysisBand.mode, s.selection == nil, s.markers.count, s.markerRange, s.canAnalyzeSelectionAsRadar) }),
+            ("Peak Search", { _ = s.displayChoices.snapMarkersToPeaks }),
+            ("Measurement Bar", { _ = (s.markerPair, s.displayChoices.showMarkerBar, s.measurementBars.isEmpty) }),
+            ("Detection", { _ = s.historySettings }),
+            ("Propagation", { _ = s.propagation.settings }),
+            ("Scan", { _ = (s.scanStatus.isRunning, s.scanUnavailableReason, s.displayedSettings == nil) }),
+            ("Chirp Finder", { _ = (s.chirps.settings, s.chirps.isSearchingRecording) }),
+            ("Interference", { _ = s.interference.settings }),
+            ("Radar", { _ = (s.canAnalyzeRecentAsRadar, s.radar.isWorking, s.radar.analysis == nil, s.radar.canSaveClip) }),
+            ("Calibration", { _ = (s.shadeStopbands, s.levelPlane) }),
+            ("Monitor", { _ = (s.monitorSettings, s.monitorSessions.isEmpty, s.lastSummaryURL) }),
+            ("Decode", { _ = (s.decoders.settings, s.decoders.selectionDecoders.count, s.decoders.isDecodingRecording) }),
+        ]
+    }
+
+    func testLiveSignalDoesNotRebuildMenus() async throws {
+        final class Changed: @unchecked Sendable { var groups: Set<String> = [] }
+        let station = try station()
+        station.scanReceivers()
+        station.open(try XCTUnwrap(station.catalog.flatMap(\.devices).first))
+        defer { station.close() }
+        for _ in 0 ..< 200 where station.spectrum.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(station.spectrum.isEmpty)
+        station.setAudioEnabled(true)
+        station.addMarkerAtNextPeak()
+        station.addMarkerAtNextPeak()
+        try await Task.sleep(for: .seconds(1))
+        let changed = Changed()
+        for (name, read) in menuReads(station) {
+            withObservationTracking { read() } onChange: { changed.groups.insert(name) }
+        }
+        for i in 0 ..< 90 {
+            station.waterfall.scale.floorDB = -120 + Float(i % 7)
+            try await Task.sleep(for: .milliseconds(33))
+        }
+        XCTAssertEqual(changed.groups, [])
+    }
+
     /// Auto range moves the level scale many times a second. The menu bar
     /// must not depend on it, or open menus lose their highlight.
     func testAutoRangeDoesNotTouchWhatMenusRead() throws {

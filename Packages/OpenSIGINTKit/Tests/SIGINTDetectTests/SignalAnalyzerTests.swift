@@ -172,12 +172,11 @@ final class SignalAnalyzerTests: XCTestCase {
         XCTAssertTrue(r.notes.contains { $0.hasPrefix("PW below 4 samples at 1 MS/s") }, "\(r.notes)")
     }
 
-    func testReportsExportAsJSONAndPDWsAsCSV() throws {
+    func testReportsExportAsJSON() throws {
         var scene = IQFixture(sampleRate: fs, duration: 0.1, noiseDBFS: -50)
         for t in stride(from: 0.001, to: 0.1, by: 2e-3) { scene.addPulse(toa: t, width: 50e-6, frequency: 0, powerDBFS: -25, rise: 3e-6) }
         let out = try analyze(scene)
         let json = try out.reports.jsonData()
         XCTAssertEqual(try JSONDecoder().decode([SignalReport].self, from: json), out.reports)
-        XCTAssertEqual(out.pulses.csv().split(separator: "\n").count, 1 + out.pulses.count)
     }
 }

@@ -119,6 +119,26 @@ static atomic_int active_sessions;
 static atomic_int needs_reset;
 /// 1 when Close succeeded and the following Open failed.
 static int service_closed;
+/// Set when the SDRplay service itself has stopped answering: a call came
+/// back with ServiceNotResponding (the API logs "WaitForResponse for device
+/// command N timed out - suspect Service problem"), the receiver reported a
+/// failure, or a stream stopped after its samples had stopped without the
+/// receiver being unplugged. Closing and reopening the API does not cure
+/// this: GetDevices then writes far past the list it is given (the device
+/// count came back as text from the serial number) and crashed in memmove.
+/// So from then on this run of the app makes no more calls that reach the
+/// service, and reports what to do instead.
+static atomic_int service_broken;
+
+static const char *service_broken_message =
+    "The SDRplay service stopped responding. To keep the SDRplay library from crashing the app, it is not used "
+    "again until the app restarts. Quit the app, unplug the receiver, restart the service (in Terminal: sudo "
+    "killall sdrplay_apiService) or restart the Mac, then plug the receiver in and open the app again.";
+
+/// Notes a result that shows the service has stopped answering.
+static void note_service(int err) {
+    if (err == sdrplay_api_ServiceNotResponding) atomic_store(&service_broken, 1);
+}
 
 static int64_t now_ns(void) {
     struct timespec t;
@@ -133,6 +153,7 @@ static const int64_t stall_ns = 2000000000;
 int oss_sdrplay_compiled_with_api(void) { return 1; }
 
 static void set_api_error(char *error, int length, const char *what, sdrplay_api_ErrT err) {
+    note_service(err);
     char message[512];
     const char *reason = api.GetErrorString ? api.GetErrorString(err) : "unknown error";
     snprintf(message, sizeof message, "%s failed: %s", what, reason ? reason : "unknown error");
@@ -155,6 +176,18 @@ static sdrplay_api_ErrT reopen_locked(void) {
 /// Reopens the API first if the service connection looks broken and no
 /// session is using it. Returns 0, or -1 with a message.
 static int reset_if_needed(char *error, int error_length) {
+    if (atomic_load(&service_broken)) {
+        // Close once, when nothing uses the API, so the service can let go
+        // of the receiver; then refuse.
+        pthread_mutex_lock(&api_mutex);
+        if (!service_closed && atomic_load(&active_sessions) == 0) {
+            api.Close();
+            service_closed = 1;
+        }
+        pthread_mutex_unlock(&api_mutex);
+        set_error(error, error_length, service_broken_message);
+        return -1;
+    }
     if (!atomic_load(&needs_reset) && !service_closed) return 0;
     pthread_mutex_lock(&api_mutex);
     sdrplay_api_ErrT err = sdrplay_api_Success;
@@ -251,6 +284,10 @@ int oss_sdrplay_reset(char *error, int error_length) {
         set_error(error, error_length, "The SDRplay API is not loaded.");
         return -1;
     }
+    if (atomic_load(&service_broken)) {
+        pthread_mutex_unlock(&api_mutex);
+        return reset_if_needed(error, error_length);
+    }
     sdrplay_api_ErrT err = reopen_locked();
     pthread_mutex_unlock(&api_mutex);
     if (err != sdrplay_api_Success) {
@@ -308,6 +345,9 @@ struct oss_sdrplay_session {
     atomic_int stopping;
     /// When samples last arrived (or the session started), from now_ns().
     _Atomic int64_t last_samples_ns;
+    /// Set when the API said the receiver was unplugged: a stall then is
+    /// the unplug, not a sick service.
+    atomic_int removed;
 };
 
 /// Nonzero while this thread is inside one of the API's callbacks. The API's
@@ -381,7 +421,7 @@ static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT
     case sdrplay_api_PowerOverloadChange: {
         int detected = params->powerOverloadParams.powerOverloadChangeType == sdrplay_api_Overload_Detected;
         // The API holds further overload messages until this one is acknowledged.
-        api.Update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck, sdrplay_api_Update_Ext1_None);
+        note_service(api.Update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck, sdrplay_api_Update_Ext1_None));
         session->on_event(session->context, OSS_SDRPLAY_EVENT_OVERLOAD, channel, detected);
         break;
     }
@@ -389,10 +429,12 @@ static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT
         session->on_event(session->context, OSS_SDRPLAY_EVENT_GAIN_CHANGED, channel, (int)params->gainParams.gRdB);
         break;
     case sdrplay_api_DeviceRemoved:
+        atomic_store(&session->removed, 1);
         atomic_store(&needs_reset, 1);
         session->on_event(session->context, OSS_SDRPLAY_EVENT_DEVICE_REMOVED, channel, 0);
         break;
     case sdrplay_api_DeviceFailure:
+        atomic_store(&service_broken, 1);
         atomic_store(&needs_reset, 1);
         session->on_event(session->context, OSS_SDRPLAY_EVENT_DEVICE_FAILURE, channel, 0);
         break;
@@ -574,6 +616,10 @@ fail_free:
 }
 
 int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *config, char *error, int error_length) {
+    if (atomic_load(&service_broken)) {
+        set_error(error, error_length, service_broken_message);
+        return -1;
+    }
     const oss_sdrplay_config *old = &session->config;
     if (config->mode != old->mode || config->sample_rate_hz != old->sample_rate_hz ||
         config->bandwidth_khz != old->bandwidth_khz || config->block_samples != old->block_samples) {
@@ -619,9 +665,9 @@ static void teardown(struct oss_sdrplay_session *session) {
     // Uninit returns once the API's streaming thread has stopped. After an
     // unplug the API has already ended its own threads, and the
     // specification still asks for Uninit and ReleaseDevice.
-    api.Uninit(session->device.dev);
+    note_service(api.Uninit(session->device.dev));
     api.LockDeviceApi();
-    api.ReleaseDevice(&session->device);
+    note_service(api.ReleaseDevice(&session->device));
     api.UnlockDeviceApi();
     free(session->buffer[0]);
     free(session->buffer[1]);
@@ -638,7 +684,10 @@ void oss_sdrplay_stop(oss_sdrplay_session *session) {
     if (!session) return;
     // From here on no callback reaches the app.
     atomic_store(&session->stopping, 1);
-    if (now_ns() - atomic_load(&session->last_samples_ns) > stall_ns) atomic_store(&needs_reset, 1);
+    if (now_ns() - atomic_load(&session->last_samples_ns) > stall_ns) {
+        atomic_store(&needs_reset, 1);
+        if (!atomic_load(&session->removed)) atomic_store(&service_broken, 1);
+    }
     if (in_api_callback) {
         // Called from inside one of the API's callbacks (for example the app
         // stopping when told the receiver was unplugged). Tearing down here
