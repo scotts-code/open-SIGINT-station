@@ -380,6 +380,8 @@ public final class StationController {
     }
     /// The Open Recording file panel (the sidebar button and File menu).
     public var showingImporter = false
+    /// The Reset Settings to Defaults sheet is up.
+    public var showingResetSettings = false
 
     /// Modifier keys held over the display (drives the status-bar legend).
     public var heldModifiers: PointerModifiers = []
