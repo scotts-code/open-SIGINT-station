@@ -401,6 +401,9 @@ use (light or dark), and anything cut off or hard to read.
   included, should come back, with the inspector window open.
 - [ ] File > Open Analysis… (⇧⌘O): your named analysis should be listed with
   tiles for what it holds. Open it with only Markers ticked.
+- [ ] Save an analysis from the quit panel and relaunch. Press **No Thanks**
+  in the bar, quit with nothing open to save, and relaunch: the bar should
+  stay away. File > Restore Last Analysis should still open that analysis.
 - [ ] File > Ask to Save Analysis When Quitting off, then quit: no panel.
 
 **Report:** anything missing after Continue or Open; whether the quit panel

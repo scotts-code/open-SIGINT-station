@@ -159,6 +159,22 @@ extension StationController {
     /// quit snapshot when that is newer (the user quit without saving).
     public var analysisToContinue: AnalysisSummary? { analyses.first }
 
+    /// The analysis the bar offers at launch: `analysisToContinue`, unless the
+    /// user already declined it. An older one is not offered in its place.
+    var analysisToOffer: AnalysisSummary? {
+        guard let last = analysisToContinue, declinedAnalysis?.matches(last) != true else { return nil }
+        return last
+    }
+
+    /// Closes the bar and stops offering this analysis at launch. It stays in
+    /// the library, and saving it again makes it worth offering again.
+    public func declineContinueAnalysis() {
+        guard let offer = continueAnalysisOffer else { return }
+        declinedAnalysis = DeclinedAnalysis(offer)
+        continueAnalysisOffer = nil
+        scheduleSave()
+    }
+
     /// Opens `analysisToContinue`; returns the inspectors it reopened.
     @discardableResult
     public func restoreLastAnalysis() -> [Int] {

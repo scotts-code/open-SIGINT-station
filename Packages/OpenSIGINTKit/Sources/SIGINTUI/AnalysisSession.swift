@@ -332,6 +332,21 @@ public struct AnalysisSummary: Identifiable, Equatable, Sendable {
     public var id: URL { url }
 }
 
+/// One saved state of an analysis file that the user declined to continue.
+struct DeclinedAnalysis: Codable, Equatable, Sendable {
+    var file: String
+    var modified: Date
+
+    init(_ summary: AnalysisSummary) {
+        file = summary.url.lastPathComponent
+        modified = summary.modified
+    }
+
+    func matches(_ summary: AnalysisSummary) -> Bool {
+        self == DeclinedAnalysis(summary)
+    }
+}
+
 /// The folder of saved analyses: one `<name>.analysis.json` per analysis,
 /// plus `last-session.analysis.json`, kept automatically at quit.
 public struct AnalysisLibrary: Sendable {

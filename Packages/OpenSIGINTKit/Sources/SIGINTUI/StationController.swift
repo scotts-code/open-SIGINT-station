@@ -411,6 +411,8 @@ public final class StationController {
     public internal(set) var lastAnalysisFile: String?
     /// The analysis offered by the "Continue" bar at launch; nil once used or dismissed.
     public var continueAnalysisOffer: AnalysisSummary?
+    /// The analysis the user declined to continue, so launch stops offering it.
+    var declinedAnalysis: DeclinedAnalysis?
     /// Name of the analysis in use (saved or opened), the save panel's default.
     public internal(set) var currentAnalysisName: String?
     /// Notes of the analysis in use.
@@ -696,7 +698,7 @@ public final class StationController {
         refreshAntennas()
         restoreSession()
         refreshAnalyses()
-        continueAnalysisOffer = analysisToContinue
+        continueAnalysisOffer = analysisToOffer
         restoreMonitoring()
         log("Session started: open-SIGINT-station " + AppVersion.current.text)
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
@@ -1389,6 +1391,7 @@ public final class StationController {
         state.history = history
         state.askToSaveAnalysisOnQuit = askToSaveAnalysisOnQuit
         state.lastAnalysis = lastAnalysisFile
+        state.declinedAnalysis = declinedAnalysis
         state.recentBands = recentBandIDs
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1432,6 +1435,7 @@ public final class StationController {
         if let saved = state.collapsedSections { collapsedSections = Set(saved.compactMap(SidebarSection.init(rawValue:))) }
         if let saved = state.askToSaveAnalysisOnQuit { askToSaveAnalysisOnQuit = saved }
         lastAnalysisFile = state.lastAnalysis
+        declinedAnalysis = state.declinedAnalysis
     }
 
     // MARK: Audio
@@ -2018,6 +2022,8 @@ struct SessionState: Codable {
     var askToSaveAnalysisOnQuit: Bool?
     /// File name of the analysis saved or opened last, in the Analyses folder.
     var lastAnalysis: String?
+    /// The analysis the user declined to continue at launch.
+    var declinedAnalysis: DeclinedAnalysis?
     /// Band ids for the Band menu's Recent list, newest first.
     var recentBands: [String]?
 
@@ -2051,6 +2057,7 @@ struct SessionState: Codable {
         collapsedSections = try? c.decodeIfPresent([String].self, forKey: .collapsedSections)
         askToSaveAnalysisOnQuit = try? c.decodeIfPresent(Bool.self, forKey: .askToSaveAnalysisOnQuit)
         lastAnalysis = try? c.decodeIfPresent(String.self, forKey: .lastAnalysis)
+        declinedAnalysis = try? c.decodeIfPresent(DeclinedAnalysis.self, forKey: .declinedAnalysis)
         recentBands = try? c.decodeIfPresent([String].self, forKey: .recentBands)
     }
 }
