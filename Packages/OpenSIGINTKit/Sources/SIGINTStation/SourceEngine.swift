@@ -160,6 +160,14 @@ public final class SourceEngine: @unchecked Sendable {
         return range
     }
 
+    /// The time anchor that best ties a sample to clock time: the newest at
+    /// or before it, or else the newest held on that tuner. Nil when the
+    /// stream carries no clock time.
+    public func timeAnchor(channel: Int, near index: Int) -> TimeAnchor? {
+        guard let ring = ring(channel: channel) else { return nil }
+        return ring.timeAnchor(atOrBefore: index) ?? ring.timeAnchor(atOrBefore: ring.indexRange.upperBound)
+    }
+
     /// Samples `range` of a tuner, as far as they are still buffered and on
     /// the newest tuning. Nil when none of the range is held.
     public func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {

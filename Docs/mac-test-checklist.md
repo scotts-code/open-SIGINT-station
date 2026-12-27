@@ -283,12 +283,21 @@ the frames.
   delta-TOA, CDIF and SDIF. Pulses tab: the pulse table.
 - [ ] ⇧-drag a box over one radar and use Radar > Analyze Selection as Radar
   (⌥⌘A).
-- [ ] Radar > Save Pulse Table and Reports: a `.csv` and a `.json` should
-  appear in the recordings folder. Radar > Clear Radar Results empties the
+- [ ] Radar > Save Pulse Table and Reports: a `.csv`, a `.json` and an
+  `.observations.json` should appear in the recordings folder. Radar > Clear Radar Results empties the
   window.
 - [ ] Repeat with `synthetic_sband.sigmf-meta` (airport radar on two
   carriers, NEXRAD, marine radar). NEXRAD should be reported as a volume
   scan.
+
+- [ ] With a noisy or crowded band on screen, ⇧-drag a box over a wide,
+  random stretch a few seconds long and choose Analyze Selection as Radar.
+  A clock counts beside the spinner, and it should finish within a minute
+  or so. If some signals were left out, an orange line says how many.
+- [ ] Run it again and press **Stop** (or Esc): the spinner goes at once and
+  the header says it was stopped. Run it once more and close the window:
+  in Xcode's debug navigator, CPU and memory should fall back within a few
+  seconds.
 
 **Report:** a screenshot of the Summary tab for each scene; any plot that is
 empty or unreadable.
@@ -363,8 +372,11 @@ that is cut off or hard to read.
 - [ ] ROTI plot, storm file: median 0.039, 95% below 0.66, highest 24.7 (G18,
   22:17). Quiet file: 0.027, 0.07 or 0.08, 0.4.
 - [ ] Point at a curve: a small label should name the satellite, time and
-  value, with no lag. Click it: the others should fade. Show All Satellites
-  brings them back.
+  value, with no lag. Click it: the others should fade, the satellite's name
+  should appear above the plot, and the list should scroll to its highlighted
+  row. Show All Satellites brings the others back.
+- [ ] Waves: the curves should fill most of the height. Set Vertical axis to
+  ±1 TECU: the curves should stop at the edge of the plot, clear of the labels.
 - [ ] Drag the slider under the ROTI plot: the points should change.
 - [ ] Drop a text file on the window: it should say that it is not a RINEX
   observation file.
@@ -389,6 +401,9 @@ use (light or dark), and anything cut off or hard to read.
   included, should come back, with the inspector window open.
 - [ ] File > Open Analysis… (⇧⌘O): your named analysis should be listed with
   tiles for what it holds. Open it with only Markers ticked.
+- [ ] Save an analysis from the quit panel and relaunch. Press **No Thanks**
+  in the bar, quit with nothing open to save, and relaunch: the bar should
+  stay away. File > Restore Last Analysis should still open that analysis.
 - [ ] File > Ask to Save Analysis When Quitting off, then quit: no panel.
 
 **Report:** anything missing after Continue or Open; whether the quit panel
@@ -414,6 +429,25 @@ fits on screen.
 
 **Report:** the sample rate printed for 2, 6 and 10 MS/s and any gaps; the
 `list` output (leave out the serial number).
+
+### B1b. Self-Test
+
+Runs by itself for about three minutes and covers much of B2, B3 and C1 to
+C3. See [the self-test](self-test.md).
+
+- [ ] Open the RSPduo with an antenna on it, turn on Listen so that Listen
+  Zoom shows, and note your frequency, gain and notch switches.
+- [ ] Choose Receiver > Self-Test… and press Run Self-Test. Keep the main
+  window partly in view and leave the mouse still.
+- [ ] No sound should come from the speakers while it runs.
+- [ ] When it finishes, the frequency, gain, notch switches and Listen should
+  be as they were.
+- [ ] If Frequency accuracy says *Needs a look*, do step C7 and run the test
+  again: it should pass with the correction saved.
+- [ ] Run it again and retune by hand in the middle: the test should stop at
+  once, and your settings from before it should be back.
+
+**Report:** press Copy Report and paste it.
 
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
@@ -471,13 +505,54 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 
 ### B3c. Sources list
 
-- [ ] Sidebar > Receiver now starts with "Sources": the device line
-  ("SDRplay RSPduo · Single tuner") and one row, Receiver.
-- [ ] Turn on Dual tuner. There should be two rows, Tuner 1 and Tuner 2,
+- [ ] The section reads "Receiver" both folded and open, with no "Sources"
+  heading or one-row list in it: in single-tuner mode the Dual tuner switch
+  is followed straight by the band and frequency controls. The Detections
+  section also reads "Detections" both ways.
+- [ ] Turn on Dual tuner. A list appears with the device line and two rows, Tuner 1 and Tuner 2,
   each with frequency, rate and input. The selected row is filled, the
   main waterfall shows that tuner, and the controls under the list are
-  titled with it and set it up.
+  headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
 - [ ] Click the other row: the main waterfall switches to that tuner.
+- [ ] Press Record I/Q, stop, wait a few seconds, record again. The grey line
+  under the buttons reads "Recording since …" while recording, then "Last
+  saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each
+  recording. Hover over it for the file name. Record Audio's line does the
+  same.
+
+### B3d. Receiver center spike
+
+With the RSPduo in single-tuner mode (antenna connected or not):
+
+- [ ] A faint dashed grey band runs down the middle of the spectrum and
+  waterfall, with a small "receiver center" caption beside it, over the
+  spike. Turn on Dual tuner: the mark goes away (that mode has no center
+  spike). The simulated receiver shows no mark either.
+- [ ] Turn on Detections and the carrier list (Detections window) and let
+  them run a minute: the center spike never shows as a detection or a
+  carrier. A real signal elsewhere still does.
+- [ ] Place a marker near the center and press Peak Search, Next Peak and
+  To peak in the Listen Zoom header: none of them land on the spike.
+- [ ] Turn on Listen and put the VFO on the center (Listen Here on it). An
+  orange note under the VFO says you are listening on the receiver center,
+  with a Move Receiver Away button, and an orange "Check Listen" badge
+  shows in the Listen Zoom header (and in the Listen window). Press the
+  button: the receiver retunes at least 125 kHz lower (more for a filter
+  wider than 240 kHz), the VFO stays on the same frequency, the grey center
+  band is outside the cyan passband even in WFM, the note and badge go
+  away, and the System Log says what happened.
+
+### B3e. Notch warning
+
+- [ ] On Tuner 1 50 ohm, tick "MW and FM broadcast notch" and tune to an FM
+  station (for example 103.5 MHz). An orange note under the frequency says
+  the frequency is inside the MW and FM broadcast notch, which cuts it by
+  50 dB or more, with a Turn Off button. While listening there, the Listen
+  Zoom header shows the "Check Listen" badge too. Press it: the notch unticks, the
+  station gets stronger, and the note goes away.
+- [ ] Tune to 14 MHz with the notch on: no note. With the receiver at 14
+  MHz but listening (Listen Here) inside the notch, the note shows under
+  the VFO instead.
 
 ---
 
@@ -584,6 +659,26 @@ whether the messages made sense.
 
 **Report:** whether tuning a narrow signal is now easy at full span; the
 zoom's frame rate and CPU use (Activity Monitor) while listening.
+
+### C2c. Reset to defaults
+
+- [ ] Listen in NFM and drag the filter to about 25 kHz. The curved arrow
+  beside the Filter slider lights up; click it: the filter is 12.5 kHz and the
+  frequency has not moved. Try the arrow in the Listen Zoom's header and
+  ⌥⌘0 the same way, and in WFM (180 kHz).
+- [ ] Narrow the USB filter, switch to AM and back: USB keeps the narrow
+  width. Reset it, switch away and back: it stays at 2.7 kHz.
+- [ ] Change the FFT size and colors: Reset shows on the Display heading, and
+  its tooltip lists both. Click it: both go back and Reset disappears. Check
+  the Listen heading, the gain controls and the two gear popovers under
+  Detections too.
+- [ ] Change a few settings in different sections, then app menu > Reset
+  Settings to Defaults…: each is listed with its value now and its default.
+  Reset one, then Reset All. Frequency, mode, volume, antenna input, sample
+  rate and bias-T have not changed.
+
+**Report:** any setting you expected in the list that was missing, and
+whether the sidebar's Filter row still fits.
 
 ### C3. Band navigation, timers and the system log (PR 13)
 
@@ -809,6 +904,7 @@ Copy this into a reply:
 
 ```
 Build (About):
+Self-Test (paste Copy Report):
 A: notes per step, frame rate at FFT 65536 / 60 lines/s:
 B: sigint-rx rates at 2/6/10 MS/s, gaps:
    unplug / sleep recovery:

@@ -294,7 +294,10 @@ struct ContinueAnalysisBar: View {
                 .lineLimit(1)
             Text(offer.modified.formatted(date: .abbreviated, time: .shortened))
                 .foregroundStyle(.secondary)
-            Spacer()
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            // The buttons keep their full width; in a narrow window the text
+            // is cut short instead.
             Button("Continue") {
                 do {
                     let opened = try controller.openAnalysis(url: offer.url)
@@ -303,17 +306,15 @@ struct ContinueAnalysisBar: View {
                     controller.continueAnalysisOffer = nil
                 }
             }
+            .fixedSize()
             Button("Choose…") {
                 controller.continueAnalysisOffer = nil
                 controller.showingOpenAnalysis = true
             }
-            Button {
-                controller.continueAnalysisOffer = nil
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.borderless)
-            .help("Start fresh. File > Restore Last Analysis still brings it back.")
+            .fixedSize()
+            Button("No Thanks") { controller.declineContinueAnalysis() }
+                .fixedSize()
+                .help("Start fresh, and don't offer this one again. It is not deleted: File > Restore Last Analysis still opens it.")
         }
         .font(.callout)
         .padding(.horizontal, 10)

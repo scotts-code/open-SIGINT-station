@@ -220,6 +220,7 @@ extension StationController {
 
     /// Starts scanning the plan.
     public func startScan() {
+        selfTest.stop(reason: "a scan was started.")
         if scanStatus.isRunning { stopScan(reason: nil, returnToStart: false) }
         if let reason = scanUnavailableReason {
             scanStatus.message = reason
@@ -324,7 +325,7 @@ extension StationController {
     public func tune(toScanHit hit: ScanHit) {
         stopScan(reason: "Stopped to look at a carrier.", returnToStart: false)
         tune(to: hit.centerHz)
-        if audio.enabled { setVFO(hit.centerHz) }
+        if audio.enabled { setVFOInTunedSpan(hit.centerHz) }
     }
 
     // MARK: Lines in

@@ -111,6 +111,35 @@ final class AnalysisSessionTests: XCTestCase {
         XCTAssertEqual(before, after)
     }
 
+    func testDeclinedAnalysisIsNotOfferedAgainUntilSavedAgain() async throws {
+        let first = makeController()
+        setUpAnalysis(first)
+        try first.saveAnalysis(name: "Older", elements: [.markers])
+        let url = try first.saveAnalysis(name: "Declined", elements: [.markers])
+        let library = AnalysisLibrary(directory: url.deletingLastPathComponent())
+        var saved = try library.load(url)
+        saved.modified = Date(timeIntervalSinceNow: 60)
+        try library.save(saved)
+
+        let second = makeController()
+        XCTAssertEqual(second.continueAnalysisOffer?.name, "Declined")
+        second.declineContinueAnalysis()
+        XCTAssertNil(second.continueAnalysisOffer)
+        second.saveSession()
+
+        // Not offered at the next launch, nor is the older one, but the menu still has it.
+        let third = makeController()
+        XCTAssertNil(third.continueAnalysisOffer)
+        XCTAssertEqual(third.analysisToContinue?.name, "Declined")
+        third.saveSession()
+        XCTAssertNil(makeController().continueAnalysisOffer)
+
+        // A newer save of it is new work, so it is offered.
+        saved.modified = Date(timeIntervalSinceNow: 120)
+        try library.save(saved)
+        XCTAssertEqual(makeController().continueAnalysisOffer?.name, "Declined")
+    }
+
     func testDeleteRemovesTheFileAndTheOffer() async throws {
         let controller = makeController()
         setUpAnalysis(controller)

@@ -82,6 +82,17 @@ public struct InspectorScene: Scene {
         .defaultSize(width: 980, height: 760)
         #endif
 
+        // Receiver > Self-Test…, here for the same reason.
+        WindowGroup("Self-Test", id: SelfTestWindow.windowID) {
+            SelfTestWindow(controller: controller)
+                #if os(macOS)
+                .frame(minWidth: 520, minHeight: 460)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 620, height: 720)
+        #endif
+
         // The event log, in its own window so the station stays usable
         // while it is open.
         WindowGroup("System Log", id: EventLogWindow.windowID) {

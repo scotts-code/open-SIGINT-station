@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTCore
 import SIGINTDetect
+import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTRadar
 @testable import SIGINTSources
@@ -86,13 +87,79 @@ final class RadarWorkspaceTests: XCTestCase {
 
         let csv = try XCTUnwrap(controller.exportRadarAnalysis())
         let text = try String(contentsOf: csv, encoding: .utf8)
-        XCTAssertTrue(text.hasPrefix("emitter,toa_s,pw_s"))
+        XCTAssertTrue(text.hasPrefix("pulse_id,emitter_id,toa_s,pw_s"))
         XCTAssertGreaterThan(text.split(separator: "\n").count, 10)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: csv.deletingPathExtension().appendingPathExtension("json").path))
+        let base = csv.deletingPathExtension()
+        let table = try JSONDecoder().decode(PulseTableDescription.self,
+                                             from: Data(contentsOf: base.appendingPathExtension("json")))
+        XCTAssertEqual(table.table, csv.lastPathComponent)
+        XCTAssertNil(table.recording, "a live signal has no recording")
+        let start = try XCTUnwrap(table.start)
+        XCTAssertEqual(start.source, .hostClock)
+        XCTAssertEqual(Double(start.wholeSeconds), Date().timeIntervalSince1970, accuracy: 120)
+        let observations = try JSONDecoder().decode([SignalObservation].self,
+                                                    from: Data(contentsOf: base.appendingPathExtension("observations.json")))
+        XCTAssertEqual(observations.count, analysis.emitters.count)
+        let observed = try XCTUnwrap(observations.first { $0.emitterID == pulsed.id })
+        XCTAssertEqual(observed.characteristics[.pri]?.number ?? 0, 0.02, accuracy: 0.0005)
+        XCTAssertEqual(table.levelPlane, nil, "the simulated receiver has no level calibration")
         XCTAssertEqual(controller.radar.lastExport, csv)
 
         controller.radar.clear()
         XCTAssertNil(controller.radar.analysis)
+    }
+
+    /// Work that only ends when it is stopped, and what it returns then.
+    private nonisolated static func endless() -> Result<RadarAnalysis, AnalysisBand.Problem> {
+        let deadline = Date().addingTimeInterval(30)
+        while !Task.isCancelled, Date() < deadline { usleep(1000) }
+        return Task.isCancelled ? .failure(.emptyBand) : .failure(.emptyTimeWindow)
+    }
+
+    func testStopEndsARunningAnalysis() async throws {
+        let radar = makeController().radar
+        let running = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        XCTAssertNotNil(radar.workStarted)
+        radar.stop()
+        XCTAssertFalse(radar.isWorking, "the window is free at once")
+        XCTAssertNil(radar.workStarted)
+        XCTAssertEqual(radar.problem, "Stopped before it finished.")
+        let result = await running.value
+        XCTAssertNil(result, "a stopped analysis publishes nothing")
+    }
+
+    func testAStoppedAnalysisDoesNotDisturbTheNextOne() async throws {
+        let radar = makeController().radar
+        let first = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        radar.stop()
+        let second = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        let stopped = await first.value
+        XCTAssertNil(stopped)
+        XCTAssertTrue(radar.isWorking, "the first one ending late leaves the second running")
+        XCTAssertNil(radar.problem)
+        radar.stop()
+        let alsoStopped = await second.value
+        XCTAssertNil(alsoStopped)
+        let finished = await radar.run { .failure(.emptyBand) }
+        XCTAssertNotNil(finished)
+        XCTAssertFalse(radar.isWorking)
+    }
+
+    func testClosingTheLastWindowStopsTheAnalysis() async throws {
+        let radar = makeController().radar
+        radar.windowOpened()
+        radar.windowOpened()
+        let running = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        radar.windowClosed()
+        XCTAssertTrue(radar.isWorking, "another radar window is still open")
+        radar.windowClosed()
+        XCTAssertFalse(radar.isWorking)
+        let result = await running.value
+        XCTAssertNil(result)
     }
 
     /// Label an analysis, save it as a clip, open the clip and score the
@@ -142,6 +209,23 @@ final class RadarWorkspaceTests: XCTestCase {
         XCTAssertEqual(row.found, row.labeled, "the analysis the labels came from finds every labeled pulse")
         XCTAssertEqual(score.knownFalsePulses, 1, "the rejected pulse is still detected")
         XCTAssertEqual(row.intrapulseAgrees, true)
+
+        // An export names the recording and counts from its own samples and
+        // start time, also after it looped.
+        var looped = try XCTUnwrap(radar.analyzedSlice)
+        looped.startIndex = recording.sampleCount + 1000
+        let context = controller.radarExportContext(for: analysis, slice: looped)
+        XCTAssertEqual(context.recording?.file, url.lastPathComponent)
+        XCTAssertEqual(context.recording?.start, 1000)
+        let recorded = try XCTUnwrap(recording.metadata.startDate).timeIntervalSince1970
+        let start = try XCTUnwrap(context.start)
+        XCTAssertEqual(start.source, .recording)
+        XCTAssertEqual(Double(start.wholeSeconds) - recorded + start.fraction, 1000 / scene.sampleRate, accuracy: 1e-6)
+
+        // The file name has the signal's frequency, though no receiver is open.
+        radar.captureCenter = scene.centerFrequencyHz
+        let csv = try XCTUnwrap(controller.exportRadarAnalysis())
+        XCTAssertTrue(csv.lastPathComponent.hasSuffix(String(format: "_%.0fkHz.csv", scene.centerFrequencyHz / 1e3)), csv.lastPathComponent)
     }
 }
 #endif

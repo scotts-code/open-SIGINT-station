@@ -18,6 +18,15 @@ import SIGINTSources
 public final class RadarWorkspace {
     public internal(set) var analysis: RadarAnalysis?
     public internal(set) var isWorking = false
+    /// When the running analysis started, for the elapsed time shown.
+    public internal(set) var workStarted: Date?
+    /// The running analysis, so it can be stopped.
+    @ObservationIgnored private var job: Task<Result<RadarAnalysis, AnalysisBand.Problem>, Never>?
+    /// Counts analyses, so that a stopped one that ends late is told apart
+    /// from the one started after it.
+    @ObservationIgnored private var jobNumber = 0
+    /// Radar Analysis windows on screen.
+    @ObservationIgnored private var openWindows = 0
     /// What was analyzed, in words ("Selection: 1.2 MHz around 1.030 GHz, 4.8 s").
     public internal(set) var sourceDescription = ""
     /// Wall-clock time of the first analyzed sample (seconds since 2001-01-01).
@@ -30,6 +39,8 @@ public final class RadarWorkspace {
     public var plotKind: RadarPlotKind = .amplitude
     /// Seconds of the newest raw signal that Analyze Recent Signal takes.
     public var recentSeconds: Double = 10
+    /// Where the analyzed signal came from, for the exported files.
+    @ObservationIgnored var exportContext: RadarExportContext?
     /// The last pulse table written by Export.
     public internal(set) var lastExport: URL?
 
@@ -55,6 +66,49 @@ public final class RadarWorkspace {
     static let clipLimit = 64_000_000
 
     init() {}
+
+    /// Runs one analysis off the main thread, replacing one still running.
+    /// Returns nil when it was stopped.
+    func run(_ work: @escaping @Sendable () -> Result<RadarAnalysis, AnalysisBand.Problem>) async
+        -> Result<RadarAnalysis, AnalysisBand.Problem>? {
+        job?.cancel()
+        jobNumber += 1
+        let number = jobNumber
+        isWorking = true
+        workStarted = Date()
+        problem = nil
+        let task = Task.detached(priority: .userInitiated, operation: work)
+        job = task
+        let result = await task.value
+        guard number == jobNumber, !task.isCancelled else { return nil }
+        finishJob()
+        return result
+    }
+
+    /// Stops the running analysis. The window is free again at once; the
+    /// work ends, and its memory goes, at its next check (a second or so).
+    /// The results of the analysis before it stay.
+    public func stop() {
+        guard isWorking else { return }
+        job?.cancel()
+        finishJob()
+        problem = "Stopped before it finished."
+    }
+
+    private func finishJob() {
+        job = nil
+        isWorking = false
+        workStarted = nil
+    }
+
+    func windowOpened() { openWindows += 1 }
+
+    /// Closing the last Radar Analysis window stops the analysis: nobody is
+    /// waiting for it.
+    func windowClosed() {
+        openWindows = max(0, openWindows - 1)
+        if openWindows == 0 { stop() }
+    }
 
     /// True when the analyzed samples are kept and can be saved as a clip.
     public var canSaveClip: Bool { labels != nil && analyzedSlice != nil }
@@ -94,6 +148,7 @@ public final class RadarWorkspace {
         selectedEmitterID = nil
         sourceDescription = ""
         startTime = nil
+        exportContext = nil
         problem = nil
     }
 }
@@ -151,16 +206,22 @@ public extension StationController {
                                description: String(format: "Last %.1f s of %@", slice.duration, what))
     }
 
-    /// Writes the pulse table (CSV) and the emitter reports (JSON) next to
-    /// the recordings, and returns the CSV's URL.
+    /// Writes three files next to the recordings, and returns the CSV's URL:
+    /// the pulse table (`.csv`), what its columns refer to (`.json`), and one
+    /// observation per emitter (`.observations.json`). The formats are in
+    /// `Docs/signal-characteristics-format.md`.
     @discardableResult
     func exportRadarAnalysis() -> URL? {
         guard let analysis = radar.analysis else { return nil }
         do {
-            let base = try newRecordingURL(prefix: "radar")
+            let base = try newRecordingURL(prefix: "radar", centerFrequency: radar.captureCenter)
             let csv = base.appendingPathExtension("csv")
-            try analysis.pulseTableCSV().write(to: csv, atomically: true, encoding: .utf8)
-            try analysis.reportsJSON().write(to: base.appendingPathExtension("json"))
+            let context = radar.exportContext ?? RadarExportContext(frequencyIsAbsolute: radar.captureCenter != nil)
+            let table = analysis.pulseTable(name: csv.lastPathComponent, context: context)
+            try table.csv().write(to: csv, atomically: true, encoding: .utf8)
+            try table.description.jsonData().write(to: base.appendingPathExtension("json"), options: .atomic)
+            try analysis.observations(context: context).jsonData()
+                .write(to: base.appendingPathExtension("observations.json"), options: .atomic)
             radar.lastExport = csv
             log("Radar pulse table saved: \(csv.lastPathComponent)")
             return csv
@@ -168,6 +229,47 @@ public extension StationController {
             errorMessage = "Could not save the radar results: \(error.localizedDescription)"
             return nil
         }
+    }
+
+    /// Where an analyzed slice came from, as things stand now: its clock
+    /// time, recording, receiver model and level calibration.
+    internal func radarExportContext(for analysis: RadarAnalysis, slice: RollingIQBuffer.Slice) -> RadarExportContext {
+        var start: RecordTime?
+        var recording: RecordingPlayback?
+        if let file = fileSource?.recording {
+            let playback = RecordingPlayback(file: file.metadataURL.lastPathComponent, fileSamples: file.sampleCount,
+                                             startIndex: slice.startIndex, count: slice.samples.count / 2)
+            recording = playback
+            start = FileSource.recordingAnchor(startDate: file.metadata.startDate, sampleRate: file.sampleRate)
+                .map { RecordTime(ofSample: playback.start, anchor: $0) }
+        } else {
+            start = capture.timeAnchor(channel: slice.channel, near: slice.startIndex)
+                .map { RecordTime(ofSample: slice.startIndex, anchor: $0) }
+        }
+        let profile = receiver?.profile ?? activeProfile
+        return RadarExportContext(start: start, recording: recording, receiver: profile.map { $0.model ?? $0.name },
+                                  level: radarLevelReference(band: analysis.band),
+                                  frequencyIsAbsolute: slice.centerFrequency != nil, emitters: analysis.emitters)
+    }
+
+    /// The level calibration over a band, copied so that it still holds
+    /// after the receiver's settings change. Nil without a calibration.
+    private func radarLevelReference(band: ClosedRange<Double>) -> LevelReference? {
+        let steps = 64
+        let width = band.upperBound - band.lowerBound
+        var points: [FrequencyPoint] = []
+        for i in 0 ... steps {
+            let frequency = band.lowerBound + width * Double(i) / Double(steps)
+            guard let offset = calibratedLevelOffset(atHz: frequency) else { return nil }
+            points.append(FrequencyPoint(frequencyHz: frequency, value: offset))
+        }
+        let table = points
+        // The same choice of calibration as calibratedLevelOffset makes.
+        let middle = band.lowerBound + width / 2
+        let isMenuCalibration = calibratedAccuracy?.dBm(fromDBFS: 0, atHz: middle, at: levelPlane) != nil
+        let uncertainty = isMenuCalibration ? activeLevelCalibration?.uncertaintyDB
+            : receiver?.profile.calibration?.amplitudeUncertaintyDB
+        return LevelReference(plane: levelPlane.rawValue, uncertainty: uncertainty) { table.interpolated(atHz: $0) }
     }
 
     // MARK: Labels
@@ -242,9 +344,6 @@ public extension StationController {
     /// Runs the radar analysis off the main thread and publishes it.
     internal func runRadarAnalysis(slice: RollingIQBuffer.Slice, band: AnalysisBand, description: String) async {
         let workspace = radar
-        workspace.isWorking = true
-        workspace.problem = nil
-        defer { workspace.isWorking = false }
         let profile = receiver?.profile ?? activeProfile ?? ReceiverProfile.conservativeDefault(sampleRate: slice.sampleRate)
         var settings = displayedSettings ?? ReceiverSettings(sampleRate: slice.sampleRate, centerFrequencyHz: slice.centerFrequency ?? 0)
         settings.sampleRate = slice.sampleRate
@@ -259,10 +358,11 @@ public extension StationController {
         if slice.missingSamples > 0 { notes.append("\(slice.missingSamples) samples the receiver dropped are zeros: pulses there are missing.") }
         if slice.retuned { notes.append("The receiver was retuned: only the part after the retune is used.") }
         if overloaded { notes.append("The receiver reports an overload now: pulse levels and the scan fit may be wrong. Raise the gain reduction.") }
-        let result = await Task.detached(priority: .userInitiated) {
+        let result = await workspace.run {
             RadarAnalyzer().analyze(samples: slice.samples, sampleRate: slice.sampleRate, centerFrequency: slice.centerFrequency,
                                     band: band, usableBandwidth: usable, accuracy: accuracy)
-        }.value
+        }
+        guard let result else { return }
         switch result {
         case let .failure(problem):
             workspace.problem = "Could not analyze: \(problem)"
@@ -278,6 +378,7 @@ public extension StationController {
             workspace.sourceDescription = description
             workspace.startTime = timeOfSample(slice.startIndex)
             workspace.captureCenter = slice.centerFrequency
+            workspace.exportContext = radarExportContext(for: analysis, slice: slice)
             if workspace.selectedEmitterID.flatMap({ analysis.emitter(id: $0) }) == nil {
                 workspace.selectedEmitterID = analysis.emitters.first?.id
             }
