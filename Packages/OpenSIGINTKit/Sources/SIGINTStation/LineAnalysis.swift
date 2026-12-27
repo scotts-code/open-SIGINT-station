@@ -25,11 +25,15 @@ public final class LineAnalysis: @unchecked Sendable {
         public var linesPerSecond: Double
         /// Clean fraction of the capture (receiver profile), if known.
         public var usableFraction: Double?
+        /// The receiver's center spike (`ReceiverCenter`), absolute hertz,
+        /// read as noise by the detector and tracker; nil for none.
+        public var centerExclusion: ClosedRange<Double>?
         public var detect: Bool
         public var inventory: Bool
 
         public init(powerDB: [Float], number: Int, time: Double, sampleIndex: Int, channel: Int, centerFrequency: Double?,
-                    sampleRate: Double, linesPerSecond: Double, usableFraction: Double?, detect: Bool, inventory: Bool) {
+                    sampleRate: Double, linesPerSecond: Double, usableFraction: Double?, detect: Bool, inventory: Bool,
+                    centerExclusion: ClosedRange<Double>? = nil) {
             self.powerDB = powerDB
             self.number = number
             self.time = time
@@ -39,6 +43,7 @@ public final class LineAnalysis: @unchecked Sendable {
             self.sampleRate = sampleRate
             self.linesPerSecond = linesPerSecond
             self.usableFraction = usableFraction
+            self.centerExclusion = centerExclusion
             self.detect = detect
             self.inventory = inventory
         }
@@ -111,6 +116,7 @@ public final class LineAnalysis: @unchecked Sendable {
                             events: [], carrierChanges: [], carriers: nil, slots: nil)
         if line.inventory {
             if let fraction = line.usableFraction { tracker.usableFraction = fraction }
+            tracker.centerExclusion = line.centerExclusion
             result.carrierChanges = tracker.process(line.powerDB, time: line.time, centerFrequency: line.centerFrequency,
                                                     sampleRate: line.sampleRate)
             inventoryTick += 1
@@ -121,6 +127,7 @@ public final class LineAnalysis: @unchecked Sendable {
         }
         if line.detect {
             if let fraction = line.usableFraction { detector.usableFraction = fraction }
+            detector.centerExclusion = line.centerExclusion
             result.events = detector.process(line.powerDB, line: line.number, time: line.time, sampleIndex: line.sampleIndex,
                                              samplesPerLine: line.powerDB.count, channel: line.channel,
                                              centerFrequency: line.centerFrequency, sampleRate: line.sampleRate,

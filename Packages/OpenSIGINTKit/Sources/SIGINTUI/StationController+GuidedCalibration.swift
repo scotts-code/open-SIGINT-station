@@ -57,6 +57,7 @@ extension StationController {
     /// Starts a guided level calibration. Needs a receiver streaming at a
     /// fixed gain (the IF gain reduction for the RSPduo).
     public func startGuidedLevelCalibration(_ plan: GuidedLevelPlan) {
+        selfTest.stop(reason: "a guided calibration was started.")
         guard receiver != nil, let settings = displayedSettings else {
             errorMessage = "Start the receiver first."
             return
@@ -178,6 +179,7 @@ extension StationController {
     /// Starts a passband measurement: the source stays at `frequencyHz` and
     /// the app retunes so the tone visits offsets across the band.
     public func startPassbandMeasurement(frequencyHz: Double, sourceDBm: Double) {
+        selfTest.stop(reason: "a guided calibration was started.")
         guard receiver != nil, let settings = displayedSettings else {
             errorMessage = "Start the receiver first."
             return

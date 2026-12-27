@@ -1,0 +1,489 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import SIGINTAudio
+import SIGINTCore
+import SIGINTDecode
+import SIGINTProfiles
+import SIGINTSources
+@testable import SIGINTUI
+import XCTest
+
+/// The self-test's rules, and whole runs of it on the simulated receiver.
+@MainActor
+final class SelfTestTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func makeController(emitters: [SimulatedEmitter] = SimulatedEmitter.defaultScene,
+                                driver: (any ReceiverDriver)? = nil) throws -> StationController {
+        let controller = StationController(drivers: [driver ?? SimulatedReceiverDriver(emitters: emitters)],
+                                           profileDirectory: directory.appendingPathComponent("Profiles"),
+                                           recordingsDirectory: directory.appendingPathComponent("Recordings"),
+                                           historyRows: 64,
+                                           sessionURL: directory.appendingPathComponent("session.json"))
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        XCTAssertNil(controller.errorMessage)
+        // Short, and forgiving about time: build machines are slow and shared.
+        var limits = SelfTestLimits()
+        limits.streamSeconds = 0.6
+        // The simulated samples are made by this debug build, and a hosted
+        // Mac makes two tuners' worth at a third of real time. So here the
+        // check only shows that samples flow; `testRateRule` has the limit.
+        limits.rateTolerance = 0.95
+        limits.settleSeconds = 0.06
+        limits.startTimeout = 20
+        limits.levelSeconds = 0.05
+        limits.bandJumps = 4
+        limits.bandSteps = 2
+        limits.restarts = 4
+        limits.recordingSeconds = 0.5
+        limits.carrierSeconds = 1
+        limits.displaySeconds = 0.5
+        limits.longestPause = 5
+        limits.enduranceSeconds = 1
+        controller.selfTest.limits = limits
+        return controller
+    }
+
+    private func wait(_ timeout: Double = 20, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return XCTFail("timed out") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private func run(_ controller: StationController, _ checks: [SelfTestCheck]) async throws -> SelfTestReport {
+        controller.selfTest.chosenChecks = checks
+        XCTAssertNil(controller.selfTest.unavailableReason)
+        controller.selfTest.start()
+        XCTAssertTrue(controller.selfTest.isRunning)
+        try await wait(120) { !controller.selfTest.isRunning }
+        return try XCTUnwrap(controller.selfTest.report)
+    }
+
+    private func outcomes(_ report: SelfTestReport) -> [SelfTestCheck: SelfTestOutcome] {
+        Dictionary(uniqueKeysWithValues: report.results.map { ($0.check, $0.outcome) })
+    }
+
+    // MARK: Whole runs
+
+    func testEveryCheckOnTheSimulatedReceiver() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        try await wait { controller.captureCenter != nil }
+        // Settings of the user's own, a bias-T among them, to find again.
+        controller.updateSettings(forChannel: 0) {
+            $0.centerFrequencyHz = 7.1e6
+            $0.gain = .fixed(dB: 45)
+            $0.driverOptions = ["sdrplay.amNotch": 1, "sdrplay.biasT": 1]
+        }
+        controller.audio.volume = 0.3
+        controller.setDemodMode(.lsb)
+        let settings = controller.channelSettings, audio = controller.audio
+        let logged = controller.recentCarrierRecords.count
+
+        let report = try await run(controller, SelfTestCheck.allCases)
+        let text = report.text()
+        var wanted: [SelfTestCheck: SelfTestOutcome] = [:]
+        for check in SelfTestCheck.allCases { wanted[check] = .passed }
+        wanted[.display] = .notTested  // no window here
+        XCTAssertEqual(outcomes(report), wanted, text)
+        XCTAssertNil(report.stopped)
+        XCTAssertFalse(report.metrics.isEmpty)
+        // The filters with a station in their band were seen to work; there
+        // is none for the DAB notch.
+        let notches = try XCTUnwrap(report.results.first { $0.check == .notches })
+        XCTAssertEqual(notches.summary, "3 of 4 notches work. 1 could not be checked.", text)
+
+        XCTAssertEqual(controller.channelSettings, settings)
+        XCTAssertEqual(controller.receiver?.channelSettings, settings)
+        XCTAssertEqual(controller.audio, audio)
+        XCTAssertEqual(controller.displayedChannel, 0)
+        XCTAssertTrue(controller.recentBandIDs.isEmpty)
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertNil(controller.savedRecording)
+        XCTAssertEqual(controller.recentCarrierRecords.count, logged)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("Recordings").path))
+        try await wait { controller.captureCenter == 7.1e6 }
+
+        // The report was kept, and a second run is compared with it.
+        let kept = try FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("Self-Tests").path)
+        XCTAssertEqual(kept.count, 1)
+    }
+
+    func testWithNothingOnTheAirTheSignalChecksAreNotTested() async throws {
+        let controller = try makeController(emitters: [])
+        defer { controller.close() }
+        controller.selfTest.limits.carrierSeconds = 0.3
+        let report = try await run(controller, [.gain, .frequency])
+        XCTAssertEqual(outcomes(report), [.gain: .notTested, .frequency: .notTested], report.text())
+    }
+
+    /// A receiver whose notches and gain do nothing must fail those checks.
+    func testADeafGainControlAndDeadNotchesFail() async throws {
+        let controller = try makeController(driver: BrokenDriver(kind: .ignoresGainAndNotches))
+        defer { controller.close() }
+        let report = try await run(controller, [.gain, .notches])
+        XCTAssertEqual(outcomes(report), [.gain: .failed, .notches: .failed], report.text())
+    }
+
+    func testAReceiverThatDoesNotOpenAgainFailsAndEndsTheRun() async throws {
+        let driver = BrokenDriver(kind: .opensOnce)
+        let controller = try makeController(driver: driver)
+        defer { controller.close() }
+        let report = try await run(controller, [.restarts, .recording])
+        XCTAssertEqual(outcomes(report), [.restarts: .failed, .recording: .notTested], report.text())
+        XCTAssertNotNil(report.stopped)
+        XCTAssertNil(controller.receiver)
+    }
+
+    /// The bias-T, antenna power and the RF amplifier are never asked for,
+    /// not even when the user's own settings have them on.
+    func testAntennaPowerStaysOff() async throws {
+        let driver = BrokenDriver(kind: .none)
+        let controller = try makeController(driver: driver)
+        defer { controller.close() }
+        controller.updateSettings(forChannel: 0) { $0.driverOptions = ["sdrplay.biasT": 1] }
+        controller.selfTest.chosenChecks = [.dualTuner, .inputs, .restarts, .endurance]
+        controller.selfTest.start()
+        try await wait { controller.selfTest.results.first?.outcome == .running && controller.channelSettings.count == 2 }
+        driver.log.clear()
+        try await wait(120) { controller.selfTest.results.last?.outcome != .waiting }
+        try await wait { controller.channelSettings.first?.centerFrequencyHz == 10e6 && !controller.selfTest.activity.isEmpty }
+        for settings in driver.log.settings {
+            for name in SelfTestController.forbiddenOptions { XCTAssertNil(settings.driverOptions?[name]) }
+        }
+        XCTAssertFalse(driver.log.settings.isEmpty)
+        try await wait { !controller.selfTest.isRunning }
+        XCTAssertEqual(controller.channelSettings.first?.driverOptions, ["sdrplay.biasT": 1])
+    }
+
+    // MARK: Ending early
+
+    func testTuningByHandEndsTheTestAndKeepsTheUsersSettings() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        let settings = controller.channelSettings
+        controller.selfTest.chosenChecks = [.dualTuner, .tuning]
+        controller.selfTest.start()
+        try await wait { controller.channelSettings.count == 2 }
+        controller.tune(to: 14.1e6)
+        XCTAssertFalse(controller.selfTest.isRunning)
+        XCTAssertEqual(controller.selfTest.report?.stopped, "the receiver was changed by hand.")
+        XCTAssertEqual(controller.selfTest.results.map(\.outcome), [.notTested, .notTested])
+        XCTAssertEqual(controller.channelSettings, settings)
+        // Nothing of the test is left running to change them again.
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(controller.channelSettings, settings)
+        XCTAssertFalse(controller.audio.enabled)
+    }
+
+    func testStopKeepsTheUsersSettingsForNextTime() async throws {
+        let controller = try makeController()
+        let settings = controller.channelSettings
+        controller.selfTest.chosenChecks = [.restarts, .inputs]
+        controller.selfTest.start()
+        try await wait { controller.selfTest.results.last?.outcome == .running }
+        // While it runs the session file holds the user's settings.
+        controller.saveSession()
+        XCTAssertEqual(try savedSettings(), settings)
+        controller.stop()
+        XCTAssertFalse(controller.selfTest.isRunning)
+        XCTAssertNil(controller.receiver)
+        XCTAssertEqual(try savedSettings(), settings)
+    }
+
+    private func savedSettings() throws -> [ReceiverSettings]? {
+        let data = try Data(contentsOf: directory.appendingPathComponent("session.json"))
+        return try JSONDecoder().decode(SessionState.self, from: data).source?.channelSettings
+    }
+
+    func testARecordingEndsTheTestAndIsNotTouchedByIt() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        controller.selfTest.limits.recordingSeconds = 5
+        controller.selfTest.chosenChecks = [.recording]
+        controller.selfTest.start()
+        try await wait { controller.capture.status().recordedSeconds > 0 }
+        controller.startRecording()
+        XCTAssertFalse(controller.selfTest.isRunning)
+        XCTAssertTrue(controller.isRecording)
+        try await wait { controller.recordingSeconds > 0.3 }
+        controller.stopRecording()
+        XCTAssertNil(controller.errorMessage)
+        let url = try XCTUnwrap(controller.savedRecording)
+        XCTAssertTrue(StationController.recordingFiles(url).allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    func testRefusesToStartWithoutAReceiverOrWhileRecording() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        try await wait { controller.captureCenter != nil }
+        controller.startRecording()
+        XCTAssertNotNil(controller.selfTest.unavailableReason)
+        controller.selfTest.start()
+        XCTAssertFalse(controller.selfTest.isRunning)
+        XCTAssertTrue(controller.isRecording)
+        controller.close()
+        XCTAssertNotNil(controller.selfTest.unavailableReason)
+    }
+
+    // MARK: Rules
+
+    func testRateRule() async {
+        func ok(_ measured: Double, dropped: Int = 0) -> Bool {
+            SelfTestJudge.rate(measured: measured, wanted: 2e6, dropped: dropped, limits: SelfTestLimits()).ok
+        }
+        XCTAssertTrue(ok(1.99e6))
+        XCTAssertFalse(ok(1.9e6))
+        XCTAssertFalse(ok(2.1e6))
+        XCTAssertFalse(ok(0))
+        XCTAssertFalse(ok(2e6, dropped: 1))
+    }
+
+    func testGainRule() async {
+        let limits = SelfTestLimits()
+        typealias Step = SelfTestJudge.GainStep
+        let good = [Step(wantedDB: -10, measuredDB: -9.2), Step(wantedDB: -20, measuredDB: -21)]
+        XCTAssertEqual(SelfTestJudge.gain(good, returnErrorDB: 0.5, limits: limits).outcome, .passed)
+        XCTAssertEqual(SelfTestJudge.gain([Step(wantedDB: -10, measuredDB: 9)], returnErrorDB: 0, limits: limits).outcome, .failed)
+        // The signal itself faded: no verdict.
+        XCTAssertEqual(SelfTestJudge.gain(good, returnErrorDB: -8, limits: limits).outcome, .notTested)
+        XCTAssertEqual(SelfTestJudge.gain([], returnErrorDB: 0, limits: limits).outcome, .notTested)
+    }
+
+    func testGainStepWithAWeakSignal() async throws {
+        let limits = SelfTestLimits()
+        typealias Level = SelfTestJudge.Level
+        /// What is read for a signal and noise of these levels.
+        func level(_ signal: Double, noise: Double) -> Level {
+            Level(levelDB: 10 * log10(pow(10, signal / 10) + pow(10, noise / 10)), noiseDB: noise)
+        }
+        // 17 dB up, with a noise floor that does not follow the gain.
+        let first = level(-50, noise: -67)
+        let step = try XCTUnwrap(SelfTestJudge.gainStep(wantedDB: -10, from: first, to: level(-60, noise: -67), limits: limits))
+        XCTAssertEqual(step.measuredDB, -10, accuracy: 0.01)
+        // 20 dB down it is below that floor: no verdict from this step.
+        XCTAssertNil(SelfTestJudge.gainStep(wantedDB: -20, from: first, to: level(-70, noise: -67), limits: limits))
+        // A strong one has no excuse to vanish.
+        let strong = level(-30, noise: -67)
+        let lost = try XCTUnwrap(SelfTestJudge.gainStep(wantedDB: -10, from: strong, to: level(-90, noise: -67), limits: limits))
+        XCTAssertEqual(SelfTestJudge.gain([lost], returnErrorDB: 0, limits: limits).outcome, .failed)
+    }
+
+    func testNotchRule() async {
+        func judge(off: Double, on: Double, again: Double, sunk: Bool = false) -> SelfTestOutcome {
+            SelfTestJudge.notch(offDB: off, onDB: on, againDB: again, noiseDB: -90, sunk: sunk, rejectionDB: 50, limits: SelfTestLimits()).outcome
+        }
+        XCTAssertEqual(judge(off: -30, on: -78, again: -31), .passed)
+        XCTAssertEqual(judge(off: -30, on: -40, again: -30), .failed)
+        // Weak: it can only be seen to sink into the noise.
+        XCTAssertEqual(judge(off: -65, on: -86, again: -65), .passed)
+        XCTAssertEqual(judge(off: -65, on: -83, again: -65, sunk: true), .passed)
+        XCTAssertEqual(judge(off: -74, on: -85, again: -74, sunk: true), .passed)
+        XCTAssertEqual(judge(off: -74, on: -80, again: -74), .failed)
+        XCTAssertEqual(judge(off: -76, on: -90, again: -76), .notTested)
+        XCTAssertEqual(judge(off: -30, on: -78, again: -45), .notTested)
+
+        // The report says when the noise hid how deep the notch is.
+        func text(off: Double, on: Double) -> String {
+            SelfTestJudge.notch(offDB: off, onDB: on, againDB: off, noiseDB: -90, sunk: false, rejectionDB: 50, limits: SelfTestLimits()).text
+        }
+        XCTAssertTrue(text(off: -55, on: -84).contains("only 35 dB above the noise"))
+        XCTAssertFalse(text(off: -20, on: -72).contains("above the noise"))
+        XCTAssertTrue(text(off: -80, on: -90).contains("was 10 dB above the noise, and 15 is needed"))
+    }
+
+    func testFrequencyRule() async {
+        typealias Carrier = SelfTestJudge.Carrier
+        func judge(_ carriers: [Carrier], correction: Double = 0) -> (outcome: SelfTestOutcome, text: String, details: [String]) {
+            SelfTestJudge.frequency(carriers, correctionPPM: correction, ratedPPM: 0.5)
+        }
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 5.5)]).outcome, .passed)
+        // A known offset is taken out first.
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 20)], correction: 2).outcome, .passed)
+
+        // A little over, seen on two stations: worth calibrating.
+        let small = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetHz: 10.4), Carrier(hertz: 5e6, offsetHz: 3.3)])
+        XCTAssertEqual(small.outcome, .attention)
+        XCTAssertTrue(small.text.hasPrefix("Reads 0.68 ppm too high, and a second station agrees."), small.text)
+        XCTAssertTrue(small.text.contains("Calibration > Frequency Reference…"), small.text)
+        XCTAssertTrue(judge([Carrier(hertz: 10e6, offsetHz: -9)]).text.contains("too low"))
+
+        // Far off, and confirmed.
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80), Carrier(hertz: 5e6, offsetHz: 40)]).outcome, .failed)
+        // Far off, but nothing to confirm it, or a station that disagrees.
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80)]).outcome, .attention)
+        XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80), Carrier(hertz: 5e6, offsetHz: 0)]).outcome, .attention)
+        // It moves with the tuning, so it is not the reference.
+        let moving = judge([Carrier(hertz: 10e6, offsetHz: 80, retunedOffsetHz: 20), Carrier(hertz: 5e6, offsetHz: 40)])
+        XCTAssertEqual(moving.outcome, .attention)
+        XCTAssertTrue(moving.text.contains("tuned elsewhere"), moving.text)
+    }
+
+    /// The whole check on a receiver that reads every station 1 ppm high.
+    func testAMissedFrequencyIsCheckedOnASecondStation() async throws {
+        let stations = [10e6, 5e6].map { hertz in
+            SimulatedEmitter(name: "Station", frequencyHz: hertz * (1 + 1e-6), levelDBFS: -40)
+        }
+        let controller = try makeController(emitters: stations)
+        defer { controller.close() }
+        let report = try await run(controller, [.frequency])
+        XCTAssertEqual(outcomes(report), [.frequency: .attention], report.text())
+        let result = try XCTUnwrap(report.results.first)
+        XCTAssertTrue(result.summary.contains("a second station agrees"), report.text())
+    }
+
+    func testCarrierOffsetIsFoundToATenthOfAHertz() async throws {
+        let settings = ReceiverSettings(sampleRate: 2e6, centerFrequencyHz: 9.85e6)
+        var generator = SimulatedSignalGenerator(emitters: [SimulatedEmitter(name: "Carrier", frequencyHz: 10e6 + 3.3, levelDBFS: -50)],
+                                                 channelSettings: [settings])
+        let block = generator.nextBlocks(count: 4_000_000)[0]
+        let slice = RollingIQBuffer.Slice(samples: block.samples, sampleRate: 2e6, centerFrequency: 9.85e6, startIndex: 0, channel: 0,
+                                          missingSamples: 0, tooOldSamples: 0, retuned: false)
+        let offset = try XCTUnwrap(SelfTestController.carrierOffset(10e6, in: slice, searchHz: 200))
+        XCTAssertEqual(offset, 3.3, accuracy: 0.1)
+        // Nothing there: no carrier is made up.
+        XCTAssertNil(SelfTestController.carrierOffset(9.9e6, in: slice, searchHz: 200))
+    }
+
+    func testDisplayRuleCatchesAFrozenZoom() async {
+        typealias Reading = SelfTestController.DisplayReading
+        let limits = SelfTestLimits()
+        let good = Reading(linesWanted: 30, waterfall: 29, zoomWaterfall: 30, zoomSpectrum: 30, longestPause: 0.05, dropped: 0)
+        XCTAssertEqual(good.result(limits: limits).outcome, .passed)
+        for change in [{ $0.waterfall = 0 }, { $0.zoomSpectrum = 0 }, { $0.zoomWaterfall = 1 }, { $0.longestPause = 0.6 },
+                       { $0.dropped = 10 }] as [(inout Reading) -> Void] {
+            var bad = good
+            change(&bad)
+            XCTAssertEqual(bad.result(limits: limits).outcome, .failed)
+        }
+    }
+
+    func testJumpsStayOutOfPrivateBands() async {
+        let input = ReceiverProfile.rspduo.inputs.first
+        let bands = SelfTestController.jumpBands(count: 100, input: input, rate: 2e6, policy: .usDefault)
+        XCTAssertGreaterThan(bands.count, 16)
+        for band in bands {
+            let center = BandPlan.tuningCenter(for: band, usableWidth: 1.6e6, captureWidth: 2e6)
+            XCTAssertTrue(PrivacyPolicy.usDefault.checkRecording(lowerHz: center - 1e6, upperHz: center + 1e6).isAllowed, band.name)
+        }
+    }
+
+    func testNotchBandsLeaveOutTheEdges() async {
+        let bands = ReceiverFilter.rspduoNotches.map { SelfTestController.testBands(of: $0).map(\.rejectionDB) }
+        XCTAssertEqual(bands, [[50, 40], [30], [30]])
+    }
+
+    func testRateIsReadFromUnevenArrivals() async {
+        // 2 MS/s in batches that each come up to 60 ms late.
+        var arrivals: [(seconds: Double, samples: Int)] = []
+        for i in 0 ..< 45 {
+            let late = Double((i * 7) % 5) * 0.015
+            arrivals.append((Double(i) * 0.066 + late, 1_000_000 + i * 132_000))
+        }
+        XCTAssertEqual(SelfTestJudge.sampleRate(arrivals), 2e6, accuracy: 0.005 * 2e6)
+        XCTAssertEqual(SelfTestJudge.sampleRate([]), 0)
+        XCTAssertEqual(SelfTestJudge.sampleRate([(1, 500)]), 0)
+    }
+
+    func testReportComparesWithTheLastRunAndNamesNoSerial() async {
+        func report(noise: Double, receiver: String = "SDRplay RSPduo") -> SelfTestReport {
+            SelfTestReport(date: Date(timeIntervalSince1970: 0), build: "dev", system: "test", receiver: receiver, seconds: 10,
+                           results: [SelfTestResult(.streaming, .passed, "Fine."), SelfTestResult(.gain, .notTested, "No signal.")],
+                           metrics: [SelfTestMetric("Noise on A", noise, unit: "dB", notable: 6)])
+        }
+        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -90)),
+                       ["Noise on A is up 10.0 dB since the last run (-80.0, was -90.0)."])
+        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -83)), [])
+        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -99, receiver: "Other")), [])
+        XCTAssertTrue(report(noise: 0).text().contains("[Not tested] Gain control: No signal."))
+        XCTAssertEqual(report(noise: 0).headline, "1 passed, 1 not tested")
+        var small = report(noise: 0)
+        small.results.append(SelfTestResult(.frequency, .attention))
+        XCTAssertEqual(small.headline, "1 passed, 1 needs a look, 1 not tested")
+    }
+}
+
+/// A simulated receiver with a fault.
+private struct BrokenDriver: ReceiverDriver {
+    enum Kind { case none, ignoresGainAndNotches, opensOnce }
+
+    /// Every setting asked for, and how often it was opened.
+    final class Log: @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [ReceiverSettings] = []
+        private var opens = 0
+        var settings: [ReceiverSettings] { lock.withLock { asked } }
+        func note(_ settings: [ReceiverSettings]) { lock.withLock { asked += settings } }
+        func clear() { lock.withLock { asked = [] } }
+        func opened() -> Int { lock.withLock { opens += 1; return opens } }
+    }
+
+    let name = "Simulated"
+    var kind: Kind
+    let log = Log()
+    var unavailableReason: String? { nil }
+
+    func devices() throws -> [ReceiverDeviceInfo] { try SimulatedReceiverDriver().devices() }
+
+    func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
+        if log.opened() > 1 && kind == .opensOnce { throw ReceiverError.deviceNotFound(device.name) }
+        log.note(settings)
+        return try BrokenReceiver(inner: SimulatedReceiver(settings: settings), kind: kind, log: log)
+    }
+}
+
+private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
+    let inner: SimulatedReceiver
+    let kind: BrokenDriver.Kind
+    let log: BrokenDriver.Log
+    private let lock = NSLock()
+    private var shown: [ReceiverSettings]
+
+    init(inner: SimulatedReceiver, kind: BrokenDriver.Kind, log: BrokenDriver.Log) throws {
+        self.inner = inner
+        self.kind = kind
+        self.log = log
+        shown = inner.channelSettings
+        try apply(shown)
+    }
+
+    var profile: ReceiverProfile { inner.profile }
+    var deviceName: String { inner.deviceName }
+    var info: SignalSourceInfo { inner.info }
+    var state: ReceiverState { inner.state }
+    var channelSettings: [ReceiverSettings] { lock.withLock { shown } }
+
+    func apply(_ settings: [ReceiverSettings]) throws {
+        log.note(settings)
+        var real = settings
+        if kind == .ignoresGainAndNotches {
+            for i in real.indices {
+                real[i].gain = .fixed(dB: 40)
+                real[i].driverOptions = nil
+            }
+        }
+        try inner.apply(real)
+        lock.withLock { shown = settings }
+    }
+
+    func makeBlockStream() -> AsyncStream<IQBlock> { inner.makeBlockStream() }
+    func stop() { inner.stop() }
+    func close() { inner.close() }
+}
+#endif

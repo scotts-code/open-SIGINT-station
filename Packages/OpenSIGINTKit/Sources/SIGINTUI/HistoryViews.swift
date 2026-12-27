@@ -349,7 +349,8 @@ struct EventsSection: View {
         let events = Array(all.prefix(Self.sidebarRows))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Events").font(.headline)
+                // Same title as the folded section header.
+                Text("Detections").font(.headline)
                 Text("(\(controller.shownEvents.count))").foregroundStyle(.secondary)
                 if !controller.historySettings.detectionEnabled {
                     Text("detection off").font(.caption).foregroundStyle(.orange)
