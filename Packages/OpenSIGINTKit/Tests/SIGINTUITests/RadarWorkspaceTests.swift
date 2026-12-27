@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTCore
 import SIGINTDetect
+import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTRadar
 @testable import SIGINTSources
@@ -93,6 +94,59 @@ final class RadarWorkspaceTests: XCTestCase {
 
         controller.radar.clear()
         XCTAssertNil(controller.radar.analysis)
+    }
+
+    /// Work that only ends when it is stopped, and what it returns then.
+    private nonisolated static func endless() -> Result<RadarAnalysis, AnalysisBand.Problem> {
+        let deadline = Date().addingTimeInterval(30)
+        while !Task.isCancelled, Date() < deadline { usleep(1000) }
+        return Task.isCancelled ? .failure(.emptyBand) : .failure(.emptyTimeWindow)
+    }
+
+    func testStopEndsARunningAnalysis() async throws {
+        let radar = makeController().radar
+        let running = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        XCTAssertNotNil(radar.workStarted)
+        radar.stop()
+        XCTAssertFalse(radar.isWorking, "the window is free at once")
+        XCTAssertNil(radar.workStarted)
+        XCTAssertEqual(radar.problem, "Stopped before it finished.")
+        let result = await running.value
+        XCTAssertNil(result, "a stopped analysis publishes nothing")
+    }
+
+    func testAStoppedAnalysisDoesNotDisturbTheNextOne() async throws {
+        let radar = makeController().radar
+        let first = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        radar.stop()
+        let second = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        let stopped = await first.value
+        XCTAssertNil(stopped)
+        XCTAssertTrue(radar.isWorking, "the first one ending late leaves the second running")
+        XCTAssertNil(radar.problem)
+        radar.stop()
+        let alsoStopped = await second.value
+        XCTAssertNil(alsoStopped)
+        let finished = await radar.run { .failure(.emptyBand) }
+        XCTAssertNotNil(finished)
+        XCTAssertFalse(radar.isWorking)
+    }
+
+    func testClosingTheLastWindowStopsTheAnalysis() async throws {
+        let radar = makeController().radar
+        radar.windowOpened()
+        radar.windowOpened()
+        let running = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        radar.windowClosed()
+        XCTAssertTrue(radar.isWorking, "another radar window is still open")
+        radar.windowClosed()
+        XCTAssertFalse(radar.isWorking)
+        let result = await running.value
+        XCTAssertNil(result)
     }
 
     /// Label an analysis, save it as a clip, open the clip and score the
