@@ -219,7 +219,9 @@ final class SaveFolderTests: XCTestCase {
         let chosen = home.appendingPathComponent("Files", isDirectory: true)
         try await controller.chooseSaveFolder(chosen)
         XCTAssertFalse(exists(url))
-        XCTAssertEqual(controller.analyses.map(\.url.path), [chosen.appendingPathComponent("Analyses/First.analysis.json").path])
+        // A folder listing on the Mac says /private/var for /var.
+        XCTAssertEqual(controller.analyses.map { $0.url.resolvingSymlinksInPath().path },
+                       [chosen.appendingPathComponent("Analyses/First.analysis.json").resolvingSymlinksInPath().path])
     }
 
     func testRecordingGoesToLibraryWhileTheFolderIsAway() async throws {
