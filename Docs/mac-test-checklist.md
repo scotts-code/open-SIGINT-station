@@ -504,16 +504,20 @@ With the RSPduo in single-tuner mode (antenna connected or not):
   To peak in the Listen Zoom header: none of them land on the spike.
 - [ ] Turn on Listen and put the VFO on the center (Listen Here on it). An
   orange note under the VFO says you are listening on the receiver center,
-  with a Move Receiver Away button. Press it: the receiver retunes 50 kHz
-  lower, the VFO stays on the same frequency, the note goes away and the
-  System Log says what happened.
+  with a Move Receiver Away button, and an orange "Check Listen" badge
+  shows in the Listen Zoom header (and in the Listen window). Press the
+  button: the receiver retunes at least 125 kHz lower (more for a filter
+  wider than 240 kHz), the VFO stays on the same frequency, the grey center
+  band is outside the cyan passband even in WFM, the note and badge go
+  away, and the System Log says what happened.
 
 ### B3e. Notch warning
 
 - [ ] On Tuner 1 50 ohm, tick "MW and FM broadcast notch" and tune to an FM
   station (for example 103.5 MHz). An orange note under the frequency says
   the frequency is inside the MW and FM broadcast notch, which cuts it by
-  50 dB or more, with a Turn Off button. Press it: the notch unticks, the
+  50 dB or more, with a Turn Off button. While listening there, the Listen
+  Zoom header shows the "Check Listen" badge too. Press it: the notch unticks, the
   station gets stronger, and the note goes away.
 - [ ] Tune to 14 MHz with the notch on: no note. With the receiver at 14
   MHz but listening (Listen Here) inside the notch, the note shows under

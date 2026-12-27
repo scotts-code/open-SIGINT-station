@@ -39,7 +39,9 @@ final class ReceiverCenterControllerTests: XCTestCase {
         controller.setVFO(center)
         controller.moveReceiverAwayFromVFO()
         XCTAssertEqual(controller.audio.demod.vfoFrequency, center, accuracy: 1)
-        let offset = StationController.receiverCenterOffset(sampleRate: try XCTUnwrap(controller.displayedSettings?.sampleRate))
+        let demod = controller.audio.demod
+        let offset = StationController.receiverCenterOffset(passband: demod.mode.passband(bandwidth: demod.bandwidth),
+                                                            sampleRate: try XCTUnwrap(controller.displayedSettings?.sampleRate))
         XCTAssertEqual(try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz), center - offset, accuracy: 1)
     }
 
@@ -53,9 +55,14 @@ final class ReceiverCenterControllerTests: XCTestCase {
         XCTAssertFalse(StationController.hasCenterSpike(profileID: rspduo, modeName: nil, isHardware: false))
     }
 
-    func testMoveAwayOffsetStaysInsideTheCapture() async {
-        XCTAssertEqual(StationController.receiverCenterOffset(sampleRate: 2e6), 50e3)
-        XCTAssertEqual(StationController.receiverCenterOffset(sampleRate: 250e3), 31_250)
+    func testMoveAwayOffsetClearsTheFilter() async {
+        // A 200 kHz WFM filter: half is 100 kHz, plus the zone and a margin.
+        XCTAssertEqual(StationController.receiverCenterOffset(passband: (-100e3, 100e3), sampleRate: 2e6), 125e3)
+        XCTAssertEqual(StationController.receiverCenterOffset(passband: (-150e3, 150e3), sampleRate: 2e6), 156_500)
+        // Narrow filters still move at least 125 kHz.
+        XCTAssertEqual(StationController.receiverCenterOffset(passband: (-6_250, 6_250), sampleRate: 2e6), 125e3)
+        // Never past 40% of the rate, so the VFO stays in the clean span.
+        XCTAssertEqual(StationController.receiverCenterOffset(passband: (-100e3, 100e3), sampleRate: 250e3), 100e3)
     }
 }
 #endif

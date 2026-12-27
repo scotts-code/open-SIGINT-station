@@ -64,21 +64,39 @@ extension StationController {
         return low <= zone.upperBound && high >= zone.lowerBound
     }
 
-    /// How far Move Receiver Away puts the center from the VFO: 50 kHz,
-    /// or less at low sample rates so the VFO stays well inside the capture.
-    public nonisolated static func receiverCenterOffset(sampleRate: Double) -> Double {
-        min(50e3, sampleRate / 8)
+    /// How far Move Receiver Away puts the center below the VFO: far enough
+    /// that the whole center zone clears the listening filter's lower edge
+    /// with 5 kHz to spare, and at least 125 kHz (more than half a 200 kHz
+    /// broadcast FM signal, so a station centred on the VFO is cleared too).
+    /// Never more than 40% of the sample rate, so the VFO stays inside the
+    /// receiver's clean span.
+    public nonisolated static func receiverCenterOffset(passband: (low: Double, high: Double), sampleRate: Double) -> Double {
+        let clearFilter = max(-passband.low, 0) + ReceiverCenter.halfWidthHz + 5e3
+        return min(max(clearFilter, 125e3), 0.4 * sampleRate)
     }
 
     /// Retunes the receiver so its center sits below the listening
-    /// frequency, which stays where it is.
+    /// frequency, clear of the listening filter; the VFO stays where it is.
     public func moveReceiverAwayFromVFO() {
         guard audio.enabled, let settings = displayedSettings else { return }
-        let vfo = audio.demod.vfoFrequency
-        let offset = Self.receiverCenterOffset(sampleRate: settings.sampleRate)
+        let demod = audio.demod
+        let vfo = demod.vfoFrequency
+        let offset = Self.receiverCenterOffset(passband: demod.mode.passband(bandwidth: demod.bandwidth), sampleRate: settings.sampleRate)
         tune(to: vfo - offset)
         setVFO(vfo)
-        log("Receiver moved \(FrequencyFormatting.compact(hertz: offset)) below the listening frequency, off its center spike")
+        var note = "Receiver moved \(FrequencyFormatting.compact(hertz: offset)) below the listening frequency, off its center spike"
+        if listeningOnReceiverCenter { note += "; at this sample rate the filter still reaches it" }
+        log(note)
+    }
+
+    /// What the Listen Zoom header's alert says, if the listening frequency
+    /// has a problem: on the receiver center, or inside a notch that is on.
+    public var listenAlert: String? {
+        if listeningOnReceiverCenter { return "Listening on the receiver center spike. See Listen in the sidebar: Move Receiver Away." }
+        if let hit = notchAtVFO {
+            return "The listening frequency is inside the \(hit.filter.name), which is on. See Listen in the sidebar: Turn Off."
+        }
+        return nil
     }
 }
 #endif
