@@ -75,6 +75,7 @@ public struct StationView: View {
         // Release the receiver on quit, so the SDRplay service does not keep
         // it reserved for a process that is gone.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            controller.selfTest.stop(reason: "the app quit.", closing: true)
             controller.saveQuitSnapshot()
             controller.saveSession()
             controller.close()

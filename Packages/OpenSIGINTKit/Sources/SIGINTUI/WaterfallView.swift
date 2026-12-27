@@ -144,6 +144,7 @@ private func configure(_ view: MTKView, coordinator: Coordinator, controller: St
     coordinator.renderer = WaterfallRenderer(view: view, controller: controller)
     view.delegate = coordinator.renderer
     #if os(macOS)
+    controller.displayProbe.isOnScreen = { [weak view] in view?.window?.occlusionState.contains(.visible) ?? false }
     coordinator.watchWake(of: view)
     #endif
 }

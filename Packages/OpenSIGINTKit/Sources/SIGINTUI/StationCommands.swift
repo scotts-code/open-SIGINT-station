@@ -153,6 +153,7 @@ public struct StationCommands: Commands {
                 .keyboardShortcut(.rightArrow, modifiers: .command)
                 .disabled(controller.receiver == nil)
             Divider()
+            Button("Self-Test…") { openWindow(id: SelfTestWindow.windowID) }
             Toggle("Keep Mac Awake While Streaming", isOn: $controller.keepAwakeWhileStreaming)
         }
     }
