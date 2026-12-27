@@ -36,6 +36,12 @@ extension StationController {
         }
     }
 
+    /// The recordings folder, after looking again whether the save folder is there.
+    func checkedRecordingsDirectory() -> URL {
+        checkSaveFolder()
+        return recordingsDirectory
+    }
+
     /// Asks where files should go, once something the user asked for has
     /// been saved. `file` is a file, or a recording's base name.
     func offerSaveFolder(for file: URL) {

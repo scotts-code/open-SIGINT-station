@@ -1204,8 +1204,7 @@ public final class StationController {
     }
 
     func newRecordingURL(prefix: String = "rec") throws -> URL {
-        checkSaveFolder()
-        try FileManager.default.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: checkedRecordingsDirectory(), withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
