@@ -31,6 +31,8 @@ public final class RadarWorkspace {
     public internal(set) var sourceDescription = ""
     /// Wall-clock time of the first analyzed sample (seconds since 2001-01-01).
     public internal(set) var startTime: Double?
+    /// What the running or last refused request asked for, in words.
+    public internal(set) var requestDescription = ""
     /// Radio frequency of the capture center when the analysis ran.
     public internal(set) var captureCenter: Double?
     /// Why the last request could not run, if it couldn't.
@@ -110,6 +112,17 @@ public final class RadarWorkspace {
         if openWindows == 0 { stop() }
     }
 
+    /// True when the results shown are from an earlier request than the
+    /// latest one, which is still running, was stopped or could not run.
+    public var showsEarlierResults: Bool { analysis != nil && (isWorking || problem != nil) }
+
+    /// The header's title.
+    public var title: String {
+        if showsEarlierResults { return "Earlier result: " + sourceDescription }
+        if isWorking, !requestDescription.isEmpty { return "Analyzing: " + requestDescription }
+        return sourceDescription.isEmpty ? "No radar analysis yet" : sourceDescription
+    }
+
     /// True when the analyzed samples are kept and can be saved as a clip.
     public var canSaveClip: Bool { labels != nil && analyzedSlice != nil }
 
@@ -147,6 +160,7 @@ public final class RadarWorkspace {
         intrapulsePulse = nil
         selectedEmitterID = nil
         sourceDescription = ""
+        requestDescription = ""
         startTime = nil
         exportContext = nil
         problem = nil
@@ -158,7 +172,7 @@ public extension StationController {
     var canAnalyzeSelectionAsRadar: Bool { selection != nil && !radar.isWorking }
 
     /// True when raw signal is flowing or buffered.
-    var canAnalyzeRecentAsRadar: Bool { bufferedSamples != nil && !radar.isWorking }
+    var canAnalyzeRecentAsRadar: Bool { hasRawSignal && !radar.isWorking }
 
     /// Analyzes the box drawn on the waterfall as radar: its band and its
     /// time, from the raw signal buffer.
@@ -169,7 +183,7 @@ public extension StationController {
         }
         guard coverage(of: region).state != .displayOnly,
               let slice = await sliceOffMain(channel: region.channel, range: region.samples) else {
-            radar.problem = coverage(of: region).summary
+            radar.problem = noRawSignalReason(region)
             return
         }
         let band = AnalysisBand(mode: .manual(lower: region.frequency.lowerBound, upper: region.frequency.upperBound))
@@ -178,6 +192,15 @@ public extension StationController {
                                  FrequencyFormatting.string(hertz: (region.frequency.lowerBound + region.frequency.upperBound) / 2, decimals: 3),
                                  slice.duration)
         await runRadarAnalysis(slice: slice, band: band, description: description)
+    }
+
+    /// Why a box has no raw signal to analyze, and what to do about it.
+    internal func noRawSignalReason(_ region: WaterfallRegion) -> String {
+        let restarted = displayHistory.line(number: region.lines.upperBound).map { $0.session != streamSession } ?? false
+        let why = restarted
+            ? "The signal has started over since this part of the waterfall (a recording looped, or the source restarted), and its raw signal went with it."
+            : "This box is older than the raw signal buffer."
+        return why + " Only the display data is left, and radar analysis needs the raw signal. Draw a box on newer signal, near the top of the waterfall."
     }
 
     /// Analyzes the newest `radar.recentSeconds` of raw signal as radar, in
@@ -342,6 +365,7 @@ public extension StationController {
     /// Runs the radar analysis off the main thread and publishes it.
     internal func runRadarAnalysis(slice: RollingIQBuffer.Slice, band: AnalysisBand, description: String) async {
         let workspace = radar
+        workspace.requestDescription = description
         let profile = receiver?.profile ?? activeProfile ?? ReceiverProfile.conservativeDefault(sampleRate: slice.sampleRate)
         var settings = displayedSettings ?? ReceiverSettings(sampleRate: slice.sampleRate, centerFrequencyHz: slice.centerFrequency ?? 0)
         settings.sampleRate = slice.sampleRate

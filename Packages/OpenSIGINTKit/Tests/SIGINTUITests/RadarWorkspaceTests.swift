@@ -109,6 +109,67 @@ final class RadarWorkspaceTests: XCTestCase {
         XCTAssertNil(controller.radar.analysis)
     }
 
+    /// A box from before a recording looped has no raw signal left. The
+    /// window must say that, not ask for a box that is there.
+    func testABoxFromBeforeTheRecordingLoopedSaysWhy() async throws {
+        var metadata = SigMFMetadata()
+        metadata.version = SigMFMetadata.specVersion
+        metadata.datatypeString = "cf32_le"
+        metadata.sampleRate = 48_000
+        metadata.captures = [["core:sample_start": .int(0), "core:frequency": .double(10e6)]]
+        let base = directory.appendingPathComponent("loop")
+        try metadata.encoded().write(to: base.appendingPathExtension("sigmf-meta"))
+        let samples = [Float](repeating: 0.1, count: 2 * 9_600)
+        try samples.withUnsafeBytes { try Data($0).write(to: base.appendingPathExtension("sigmf-data")) }
+        let controller = makeController()
+        defer { controller.close() }
+        controller.openRecording(url: base.appendingPathExtension("sigmf-meta"))
+        XCTAssertNil(controller.errorMessage)
+        controller.fileSource?.loops = true
+
+        let deadline = Date().addingTimeInterval(20)
+        while controller.displayHistory.count < 1 {
+            guard Date() < deadline else { return XCTFail("no lines arrived") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(controller.hasRawSignal)
+        XCTAssertTrue(controller.canAnalyzeRecentAsRadar, "without a selection")
+        let line = try XCTUnwrap(controller.displayHistory.newestNumber)
+        controller.selectRegion(fromLine: line, toLine: line, frequencies: 9.99e6, 10.01e6)
+        let session = try XCTUnwrap(controller.displayHistory.line(number: line)).session
+        while controller.streamSession == session {
+            guard Date() < deadline else { return XCTFail("the recording did not loop") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard controller.displayHistory.line(number: line) != nil else { return XCTFail("the line has left the history") }
+        XCTAssertTrue(controller.canAnalyzeSelectionAsRadar, "the box is still there")
+        await controller.analyzeSelectionAsRadar()
+        let problem = try XCTUnwrap(controller.radar.problem)
+        XCTAssertTrue(problem.contains("started over"), problem)
+        XCTAssertTrue(problem.contains("newer signal"), problem)
+        controller.close()
+        XCTAssertFalse(controller.hasRawSignal)
+        XCTAssertFalse(controller.canAnalyzeRecentAsRadar)
+    }
+
+    func testResultsOfAnEarlierRequestAreLabeled() async throws {
+        let radar = makeController().radar
+        XCTAssertEqual(radar.title, "No radar analysis yet")
+        radar.analysis = RadarAnalysis(emitters: [], pulses: [], otherReports: [], band: 0 ... 1, time: 0 ... 1, sampleRate: 1,
+                                       clippingChecked: false, notes: [])
+        radar.sourceDescription = "Selection: A"
+        XCTAssertEqual(radar.title, "Selection: A")
+        radar.requestDescription = "Selection: B"
+        let running = Task { await radar.run { Self.endless() } }
+        while !radar.isWorking { await Task.yield() }
+        XCTAssertEqual(radar.title, "Earlier result: Selection: A")
+        radar.stop()
+        _ = await running.value
+        XCTAssertEqual(radar.title, "Earlier result: Selection: A")
+        radar.clear()
+        XCTAssertEqual(radar.title, "No radar analysis yet")
+    }
+
     /// Work that only ends when it is stopped, and what it returns then.
     private nonisolated static func endless() -> Result<RadarAnalysis, AnalysisBand.Problem> {
         let deadline = Date().addingTimeInterval(30)

@@ -298,6 +298,16 @@ the frames.
   the header says it was stopped. Run it once more and close the window:
   in Xcode's debug navigator, CPU and memory should fall back within a few
   seconds.
+- [ ] Play `synthetic_radar.sigmf-meta` and, before drawing any box, open the
+  Radar menu: Analyze Recent Signal as Radar should be available.
+- [ ] ⇧-drag a box from about 99.22 to 100.07 MHz, a second or so long, and
+  choose Analyze Selection as Radar. Exactly two radars should be listed:
+  99.4 MHz (20 µs, constant) and 99.8 MHz (10 µs, stagger). An orange line
+  says that pulses from outside the band were left out.
+- [ ] Draw a box, wait for the recording to loop, and analyze the box. The
+  window should say that the signal has started over, not ask for a box.
+- [ ] With results showing, start another analysis and press **Stop**: the
+  title should start with "Earlier result".
 
 **Report:** a screenshot of the Summary tab for each scene; any plot that is
 empty or unreadable.
