@@ -1215,13 +1215,15 @@ public final class StationController {
                                 chain: activeChain, levelCalibration: activeLevelCalibration)
     }
 
-    func newRecordingURL(prefix: String = "rec") throws -> URL {
+    /// `centerFrequency` names the signal when it isn't the displayed
+    /// receiver's, such as one from a recording.
+    func newRecordingURL(prefix: String = "rec", centerFrequency: Double? = nil) throws -> URL {
         try FileManager.default.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        let frequency = displayedSettings.map { String(format: "%.0fkHz", $0.centerFrequencyHz / 1e3) } ?? "unknown"
+        let frequency = (centerFrequency ?? displayedSettings?.centerFrequencyHz).map { String(format: "%.0fkHz", $0 / 1e3) } ?? "unknown"
         let base = "\(prefix)_\(formatter.string(from: Date()))_\(frequency)"
         // Names go by the second: a second recording in the same second
         // gets its own name rather than writing over the first.
