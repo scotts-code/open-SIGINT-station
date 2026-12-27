@@ -53,6 +53,20 @@ final class LineAnalysisTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(results.filter { $0.carriers != nil }.count, 60 / LineAnalysis.refreshInterval)
     }
 
+    func testReceiverCenterIsNotListedOrDetected() {
+        // The test carrier sits at the 10 MHz centre, like a zero-IF spike.
+        let analysis = LineAnalysis()
+        for n in 0 ..< 100 {
+            var job = Self.job(n, on: n >= 40)
+            job.centerExclusion = ReceiverCenter.zone(center: 10e6)
+            analysis.submit(job) {}
+        }
+        let current = analysis.withState { _, tracker in tracker.current }
+        let results = analysis.takeResults()
+        XCTAssertTrue(current.isEmpty)
+        XCTAssertTrue(results.allSatisfy(\.events.isEmpty))
+    }
+
     func testDetectorFindsACarrierThatComesOn() {
         // Quiet through the detector's warm-up, then a carrier comes on.
         let analysis = LineAnalysis()
