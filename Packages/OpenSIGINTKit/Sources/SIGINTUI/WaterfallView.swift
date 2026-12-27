@@ -407,6 +407,7 @@ private struct WaterfallOverlay: View {
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
                     drawStopbands(context, size: canvasSize, split: split)
+                    drawReceiverCenter(context, size: canvasSize, split: split)
                     drawBand(context, size: canvasSize)
                     drawListenZoomSpan(context, size: canvasSize, split: split)
                     drawVFO(context, size: canvasSize)
@@ -990,6 +991,31 @@ private struct WaterfallOverlay: View {
                 context.draw(text, at: CGPoint(x: box.midX, y: min(46, split / 2)), anchor: .center)
             }
         }
+    }
+
+    /// The receiver's own center spike (zero-IF receivers): a faint dashed
+    /// band, at least 3 points wide, with a "receiver center" caption low in
+    /// the spectrum so nobody takes it for a signal.
+    private func drawReceiverCenter(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        guard let zone = controller.receiverCenterZone, split > 20 else { return }
+        let x0 = CGFloat(controller.viewport.fraction(of: zone.lowerBound)) * size.width
+        let x1 = CGFloat(controller.viewport.fraction(of: zone.upperBound)) * size.width
+        guard x1 > 0, x0 < size.width else { return }
+        let middle = (x0 + x1) / 2
+        let width = max(x1 - x0, 3)
+        let box = CGRect(x: middle - width / 2, y: 0, width: width, height: size.height)
+        let color = Color.gray
+        context.fill(Path(box), with: .color(color.opacity(0.10)))
+        for x in [box.minX, box.maxX] {
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 0))
+            line.addLine(to: CGPoint(x: x, y: size.height))
+            context.stroke(line, with: .color(color.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+        }
+        let text: Text = Text("receiver center")
+            .font(.caption2)
+            .foregroundColor(Color.white.opacity(0.65))
+        context.draw(text, at: CGPoint(x: middle + width / 2 + 4, y: max(split - 12, 12)), anchor: .leading)
     }
 
     private func drawBand(_ context: GraphicsContext, size: CGSize) {
