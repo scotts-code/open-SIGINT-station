@@ -18,6 +18,15 @@ import SIGINTSources
 public final class RadarWorkspace {
     public internal(set) var analysis: RadarAnalysis?
     public internal(set) var isWorking = false
+    /// When the running analysis started, for the elapsed time shown.
+    public internal(set) var workStarted: Date?
+    /// The running analysis, so it can be stopped.
+    @ObservationIgnored private var job: Task<Result<RadarAnalysis, AnalysisBand.Problem>, Never>?
+    /// Counts analyses, so that a stopped one that ends late is told apart
+    /// from the one started after it.
+    @ObservationIgnored private var jobNumber = 0
+    /// Radar Analysis windows on screen.
+    @ObservationIgnored private var openWindows = 0
     /// What was analyzed, in words ("Selection: 1.2 MHz around 1.030 GHz, 4.8 s").
     public internal(set) var sourceDescription = ""
     /// Wall-clock time of the first analyzed sample (seconds since 2001-01-01).
@@ -55,6 +64,49 @@ public final class RadarWorkspace {
     static let clipLimit = 64_000_000
 
     init() {}
+
+    /// Runs one analysis off the main thread, replacing one still running.
+    /// Returns nil when it was stopped.
+    func run(_ work: @escaping @Sendable () -> Result<RadarAnalysis, AnalysisBand.Problem>) async
+        -> Result<RadarAnalysis, AnalysisBand.Problem>? {
+        job?.cancel()
+        jobNumber += 1
+        let number = jobNumber
+        isWorking = true
+        workStarted = Date()
+        problem = nil
+        let task = Task.detached(priority: .userInitiated, operation: work)
+        job = task
+        let result = await task.value
+        guard number == jobNumber, !task.isCancelled else { return nil }
+        finishJob()
+        return result
+    }
+
+    /// Stops the running analysis. The window is free again at once; the
+    /// work ends, and its memory goes, at its next check (a second or so).
+    /// The results of the analysis before it stay.
+    public func stop() {
+        guard isWorking else { return }
+        job?.cancel()
+        finishJob()
+        problem = "Stopped before it finished."
+    }
+
+    private func finishJob() {
+        job = nil
+        isWorking = false
+        workStarted = nil
+    }
+
+    func windowOpened() { openWindows += 1 }
+
+    /// Closing the last Radar Analysis window stops the analysis: nobody is
+    /// waiting for it.
+    func windowClosed() {
+        openWindows = max(0, openWindows - 1)
+        if openWindows == 0 { stop() }
+    }
 
     /// True when the analyzed samples are kept and can be saved as a clip.
     public var canSaveClip: Bool { labels != nil && analyzedSlice != nil }
@@ -240,9 +292,6 @@ public extension StationController {
     /// Runs the radar analysis off the main thread and publishes it.
     internal func runRadarAnalysis(slice: RollingIQBuffer.Slice, band: AnalysisBand, description: String) async {
         let workspace = radar
-        workspace.isWorking = true
-        workspace.problem = nil
-        defer { workspace.isWorking = false }
         let profile = receiver?.profile ?? activeProfile ?? ReceiverProfile.conservativeDefault(sampleRate: slice.sampleRate)
         var settings = displayedSettings ?? ReceiverSettings(sampleRate: slice.sampleRate, centerFrequencyHz: slice.centerFrequency ?? 0)
         settings.sampleRate = slice.sampleRate
@@ -257,10 +306,11 @@ public extension StationController {
         if slice.missingSamples > 0 { notes.append("\(slice.missingSamples) samples the receiver dropped are zeros: pulses there are missing.") }
         if slice.retuned { notes.append("The receiver was retuned: only the part after the retune is used.") }
         if overloaded { notes.append("The receiver reports an overload now: pulse levels and the scan fit may be wrong. Raise the gain reduction.") }
-        let result = await Task.detached(priority: .userInitiated) {
+        let result = await workspace.run {
             RadarAnalyzer().analyze(samples: slice.samples, sampleRate: slice.sampleRate, centerFrequency: slice.centerFrequency,
                                     band: band, usableBandwidth: usable, accuracy: accuracy)
-        }.value
+        }
+        guard let result else { return }
         switch result {
         case let .failure(problem):
             workspace.problem = "Could not analyze: \(problem)"
