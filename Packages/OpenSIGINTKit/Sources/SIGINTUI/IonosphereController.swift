@@ -30,6 +30,9 @@ public final class IonosphereController {
     /// The satellite drawn in front, by name such as G18.
     public var selectedSatellite: String?
     public var plot = IonospherePlotKind.tec
+    /// Vertical ranges set by hand, by plot. Without one the axis fits the
+    /// data; the same range on two files makes them comparable.
+    public var fullScales: [IonospherePlotKind: Double] = [:]
     /// Weaker signals are left out of ROTI, in dB-Hz.
     public var minimumSignal = 38.0 {
         didSet { if minimumSignal != oldValue { analyzeAgain() } }

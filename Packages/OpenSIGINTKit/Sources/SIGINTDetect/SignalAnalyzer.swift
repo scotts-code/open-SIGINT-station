@@ -72,6 +72,9 @@ public struct SignalAnalyzer: Sendable {
     public var clipLevel: Float? = 0.99
     public var clippedSamples = 2
 
+    /// The most work to spend on measuring candidates one by one.
+    public var budget = AnalysisBudget()
+
     public init() {}
 
     public struct Output: Sendable {
@@ -84,6 +87,9 @@ public struct SignalAnalyzer: Sendable {
         public var spectrogram: Spectrogram?
         public var emissions: [Emission]
         public var notes: [String]
+        /// Frequencies with energy that were left unmeasured because the
+        /// budget ran out (the notes say so too).
+        public var unmeasuredCandidates = 0
     }
 
     /// - Parameter noise: the noise level, when `samples` are already a
@@ -206,13 +212,31 @@ public struct SignalAnalyzer: Sendable {
         // the same pulse is found more than once; keep the copy measured
         // nearest the center of its own channel (the least filtered one).
         let candidates = groupByFrequency(narrow, emissions: detection.emissions, bins: spectrogram.fftSize)
+        let results = budget.run(strengths: candidates.map { $0.reduce(0) { $0 + detection.emissions[$1].energy } },
+                                 samples: work.count / 2) { index in
+            var passes = 0
+            let result = measureNarrow(candidates[index], detection: detection, spectrogram: spectrogram, work: work,
+                                       context: context, sweepLines: sweepLines, accuracy: accuracy, passes: &passes)
+            return (result, passes)
+        }
+        func stopped() -> Result<Output, AnalysisBand.Problem> {
+            .success(Output(reports: [], pulses: [], band: resolved, spectrogram: nil, emissions: [],
+                            notes: notes + ["stopped before it finished"]))
+        }
+        if Task.isCancelled { return stopped() }
+        let unmeasured = results.filter { $0 == nil }.count
+        if unmeasured > 0 { notes.append(AnalysisBudget.note(skipped: unmeasured, total: candidates.count)) }
+        if detection.emissions.count >= detector.maximumEmissions {
+            notes.append("More than \(detector.maximumEmissions) separate patches of energy were found. Only the strongest \(detector.maximumEmissions) were used.")
+        }
         var copies: [PulseCopy] = []
         var perCandidate: [Int] = []
         var faint = 0
-        for (index, group) in candidates.enumerated() {
-            if Task.isCancelled { break }
-            var m = measureNarrow(group, detection: detection, spectrogram: spectrogram, work: work,
-                                  context: context, sweepLines: sweepLines, accuracy: accuracy)
+        for (index, result) in results.enumerated() {
+            guard var m = result else {
+                perCandidate.append(0)
+                continue
+            }
             if reference != nil {
                 // Too faint to measure anything about: say how many there
                 // are, rather than list them as signals.
@@ -281,6 +305,7 @@ public struct SignalAnalyzer: Sendable {
                     && !Self.hasTime(near: p.timeOfArrival, within: max(0.25 * p.pulseWidth, 2 / workRate), in: measured)
             }
             if short.count >= 3 { allPulses += short }
+            if found.overflow > 0 { notes.append("\(found.overflow) short pulses beyond the PDW buffer were not measured") }
         }
 
         // The box's filter lets a little through from just outside it.
@@ -304,6 +329,7 @@ public struct SignalAnalyzer: Sendable {
                                                       minimumCount: clippedSamples)
             }
         }
+        if Task.isCancelled { return stopped() }
         let whole = allPulses.filter { !$0.truncated }
         let grouped = foldStragglers(grouper.group(whole, accuracy: accuracyAtWork), pulses: whole)
         let (emitters, imageNotes) = foldImages(grouped, pulses: whole)
@@ -369,7 +395,8 @@ public struct SignalAnalyzer: Sendable {
         }
         allPulses.sort { $0.timeOfArrival < $1.timeOfArrival }
         return .success(Output(reports: reports, pulses: allPulses, emitterPulses: emitterPulses, band: resolved,
-                               spectrogram: spectrogram, emissions: detection.emissions, notes: notes))
+                               spectrogram: spectrogram, emissions: detection.emissions, notes: notes,
+                               unmeasuredCandidates: unmeasured))
     }
 
     /// True when `level` of full scale is reached, in I or Q, at
@@ -527,7 +554,7 @@ public struct SignalAnalyzer: Sendable {
 
     func measureNarrow<A: AccuracyModeling>(_ group: [Int], detection: EmissionDetector.Result, spectrogram s: Spectrogram,
                                             work: [Float], context: Context,
-                                            sweepLines: [SweepLine], accuracy: A) -> NarrowResult {
+                                            sweepLines: [SweepLine], accuracy: A, passes: inout Int) -> NarrowResult {
         let emissions = group.map { detection.emissions[$0] }
         let binLo = emissions.map(\.bins.lowerBound).min()!
         let binHi = emissions.map(\.bins.upperBound).max()!
@@ -551,6 +578,8 @@ public struct SignalAnalyzer: Sendable {
         // off-center signal towards it. A chirped pulse also needs its
         // sweep (chirp rate times width) on top of 8 / PW.
         for _ in 0 ..< 6 {
+            if Task.isCancelled { return NarrowResult() }
+            passes += 1
             // Keep the channel inside the working band: past its edge the
             // channelizer would fold in signals from the other side.
             channelWidth = min(channelWidth, max(2 * s.binWidth, 2 * (0.5 * s.sampleRate - abs(channelOffset))))

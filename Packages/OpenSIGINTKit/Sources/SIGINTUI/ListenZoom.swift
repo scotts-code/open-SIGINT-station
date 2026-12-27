@@ -118,8 +118,15 @@ public final class ZoomTiming: @unchecked Sendable {
         var swiftUIFrames = 0
     }
 
+    /// Pictures and SwiftUI frames since launch, for the self-test.
+    public struct Totals: Sendable, Equatable {
+        public var pictures = 0
+        public var swiftUIFrames = 0
+    }
+
     private let lock = NSLock()
     private var current = Window()
+    private var sum = Totals()
     private var started = Date()
     private var summary = "Timing: measuring…"
     private var lastAppend: Date?
@@ -144,6 +151,7 @@ public final class ZoomTiming: @unchecked Sendable {
     public func picture(seconds: Double) {
         lock.withLock {
             current.pictures += 1
+            sum.pictures += 1
             current.pictureSeconds += seconds
             current.pictureMax = max(current.pictureMax, seconds)
             if let lastAppend {
@@ -160,8 +168,13 @@ public final class ZoomTiming: @unchecked Sendable {
     }
 
     public func swiftUIFrame() {
-        lock.withLock { current.swiftUIFrames += 1 }
+        lock.withLock {
+            current.swiftUIFrames += 1
+            sum.swiftUIFrames += 1
+        }
     }
+
+    public var totals: Totals { lock.withLock { sum } }
 
     /// The readout for the last whole second.
     public func text(now: Date = Date()) -> String {
@@ -323,8 +336,8 @@ extension StationController {
     public func clickVFO(at frequency: Double, tolerance: Double, spectrum: [Float]? = nil, span: ClosedRange<Double>? = nil) {
         guard audio.enabled else { return }
         if listenZoom.snapClicks,
-           let snapped = SignalSnap.find(snapShape, in: spectrum ?? self.spectrum, span: span ?? viewport.span,
-                                         near: frequency, tolerance: tolerance) {
+           let snapped = SignalSnap.find(snapShape, in: withoutReceiverCenter(spectrum ?? self.spectrum, span: span ?? viewport.span),
+                                         span: span ?? viewport.span, near: frequency, tolerance: tolerance) {
             setVFOInsideCapture(snapped)
         } else {
             setVFOInsideCapture(frequency)
@@ -344,12 +357,13 @@ extension StationController {
         let reach = max(demod.bandwidth, 500)
         if let row = listenZoom.feed.latest {
             let span = (row.centerFrequency - row.span / 2) ... (row.centerFrequency + row.span / 2)
-            if let snapped = SignalSnap.find(snapShape, in: row.powerDB, span: span, near: middle, tolerance: reach) {
+            if let snapped = SignalSnap.find(snapShape, in: withoutReceiverCenter(row.powerDB, span: span), span: span,
+                                             near: middle, tolerance: reach) {
                 setVFOInsideCapture(snapped)
                 return
             }
         }
-        if let snapped = SignalSnap.find(snapShape, in: spectrum, span: viewport.span, near: middle, tolerance: reach) {
+        if let snapped = SignalSnap.find(snapShape, in: peakSearchSpectrum, span: viewport.span, near: middle, tolerance: reach) {
             setVFOInsideCapture(snapped)
         }
     }

@@ -96,7 +96,10 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         let snapshot = MainActor.assumeIsolated { Snapshot(controller) }
         let size = view.drawableSize
         guard size.width > 1, size.height > 1 else { return }
+        let before = newestWritten
         updateTextures(snapshot, width: Int(size.width))
+        let showsNewLine = newestWritten != before && newestWritten != .min
+        MainActor.assumeIsolated { controller.displayProbe.frame(showsNewLine: showsNewLine) }
 
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let buffer = queue.makeCommandBuffer(),

@@ -49,6 +49,9 @@ final class InventoryTests: XCTestCase {
         XCTAssertNil(controller.savedRecording)
         try await Task.sleep(for: .milliseconds(200))
         controller.stopRecording()
+        // The note comes once the buffered second is written out, which a
+        // busy machine may still be doing.
+        try await wait { controller.savedRecording != nil }
         let saved = try XCTUnwrap(controller.savedRecording)
         XCTAssertEqual(saved, controller.lastRecording)
         for file in StationController.recordingFiles(saved) {
