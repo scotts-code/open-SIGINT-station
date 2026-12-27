@@ -163,11 +163,16 @@ final class RadarWorkspaceTests: XCTestCase {
         looped.startIndex = recording.sampleCount + 1000
         let context = controller.radarExportContext(for: analysis, slice: looped)
         XCTAssertEqual(context.recording?.file, url.lastPathComponent)
-        XCTAssertEqual(context.recording?.sampleStart, 1000)
+        XCTAssertEqual(context.recording?.start, 1000)
         let recorded = try XCTUnwrap(recording.metadata.startDate).timeIntervalSince1970
         let start = try XCTUnwrap(context.start)
         XCTAssertEqual(start.source, .recording)
         XCTAssertEqual(Double(start.wholeSeconds) - recorded + start.fraction, 1000 / scene.sampleRate, accuracy: 1e-6)
+
+        // The file name has the signal's frequency, though no receiver is open.
+        radar.captureCenter = scene.centerFrequencyHz
+        let csv = try XCTUnwrap(controller.exportRadarAnalysis())
+        XCTAssertTrue(csv.lastPathComponent.hasSuffix(String(format: "_%.0fkHz.csv", scene.centerFrequencyHz / 1e3)), csv.lastPathComponent)
     }
 }
 #endif

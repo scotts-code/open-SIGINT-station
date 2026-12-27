@@ -101,7 +101,7 @@ values here are made up:
 | Field | Meaning |
 |---|---|
 | `id` | Identifies this observation. Exporting the same analysis twice gives the same id |
-| `recording` | The SigMF file and samples it was measured in. Left out for live signals |
+| `recording` | The SigMF file and samples it was measured in. Gives the whole file when playback looped over its end. Left out for live signals |
 | `start` | When the signal was first seen (see [Time](#time)). Left out when unknown |
 | `observed_s` | From the first to the last sight of the signal |
 | `family` | Shape alone: `continuous`, `pulsed`, `burst`, `swept`, `impulsive` or `unknown` |

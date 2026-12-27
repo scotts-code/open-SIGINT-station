@@ -13,7 +13,7 @@ public struct RadarExportContext: Sendable {
     /// Clock time of the first analyzed sample, when known.
     public var start: RecordTime?
     /// The analyzed samples in a recording; nil for live signals.
-    public var recording: RecordingReference?
+    public var recording: RecordingPlayback?
     /// The receiver's model, never a serial number.
     public var receiver: String?
     public var level: LevelReference?
@@ -23,7 +23,7 @@ public struct RadarExportContext: Sendable {
     /// same observations and not new ones.
     var observationIDs: [Int: UUID] = [:]
 
-    public init(start: RecordTime? = nil, recording: RecordingReference? = nil, receiver: String? = nil,
+    public init(start: RecordTime? = nil, recording: RecordingPlayback? = nil, receiver: String? = nil,
                 level: LevelReference? = nil, frequencyIsAbsolute: Bool = true, emitters: [RadarEmitter] = []) {
         self.start = start
         self.recording = recording
@@ -69,7 +69,7 @@ public extension RadarAnalysis {
         let calibrated = rows.contains { $0.levelDBm != nil }
         let description = PulseTableDescription(
             table: name, start: context.start, sampleRate: sampleRate, frequencyIsAbsolute: context.frequencyIsAbsolute,
-            receiver: context.receiver, recording: context.recording, levelPlane: calibrated ? context.level?.plane : nil,
+            receiver: context.receiver, recording: context.recording?.reference(), levelPlane: calibrated ? context.level?.plane : nil,
             levelCalibrationUncertainty: calibrated ? context.level?.uncertainty : nil, notes: notes.isEmpty ? nil : notes)
         return PulseTable(rows: rows, description: description)
     }
@@ -78,11 +78,9 @@ public extension RadarAnalysis {
     func observations(context: RadarExportContext) -> [SignalObservation] {
         emitters.map { emitter in
             let report = emitter.report
-            var recording = context.recording
-            if let whole = recording {
-                recording?.sampleStart = whole.sampleStart + Int((report.firstSeen * sampleRate).rounded(.down))
-                recording?.sampleCount = max(1, Int(((report.lastSeen - report.firstSeen) * sampleRate).rounded(.up)))
-            }
+            let offset = max(0, Int((report.firstSeen * sampleRate).rounded(.down)))
+            let count = Int(((report.lastSeen - report.firstSeen) * sampleRate).rounded(.up))
+            let recording = context.recording?.reference(offset: offset, count: count)
             var observation = SignalObservation(id: context.observationIDs[emitter.id] ?? UUID(), report: report,
                                                 recording: recording, start: context.start, level: context.level)
             observation.emitterID = emitter.id

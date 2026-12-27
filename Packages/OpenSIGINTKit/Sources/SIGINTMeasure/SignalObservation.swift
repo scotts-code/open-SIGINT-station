@@ -64,6 +64,39 @@ public struct RecordingReference: Sendable, Codable, Equatable {
     }
 }
 
+/// Samples analyzed while a recording played. Playback can loop, so they may
+/// run past the end of the file and on from its start.
+public struct RecordingPlayback: Sendable, Equatable {
+    /// File name of the SigMF metadata, without its folder.
+    public var file: String
+    /// Samples in the whole file.
+    public var fileSamples: Int
+    /// The first analyzed sample, within the file.
+    public var start: Int
+    /// Samples analyzed, which can be more than the file holds.
+    public var count: Int
+
+    /// `startIndex` may count on past the end of a file that looped.
+    public init(file: String, fileSamples: Int, startIndex: Int, count: Int) {
+        self.file = file
+        self.fileSamples = max(fileSamples, 1)
+        start = startIndex % self.fileSamples
+        self.count = count
+    }
+
+    /// Where a stretch of the analyzed samples is in the file; all of them
+    /// by default. A stretch that runs over the file's end is not one range
+    /// of it, so it gives the whole file.
+    public func reference(offset: Int = 0, count: Int? = nil) -> RecordingReference {
+        let first = (start + offset) % fileSamples
+        let length = max(1, count ?? self.count)
+        guard first + length <= fileSamples else {
+            return RecordingReference(file: file, sampleStart: 0, sampleCount: fileSamples)
+        }
+        return RecordingReference(file: file, sampleStart: first, sampleCount: length)
+    }
+}
+
 /// How levels in dBFS become dBm, when a level calibration applied.
 public struct LevelReference: Sendable {
     /// dB to add at a frequency; nil where the calibration says nothing.

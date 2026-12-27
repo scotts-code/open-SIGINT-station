@@ -162,7 +162,7 @@ public extension StationController {
     func exportRadarAnalysis() -> URL? {
         guard let analysis = radar.analysis else { return nil }
         do {
-            let base = try newRecordingURL(prefix: "radar")
+            let base = try newRecordingURL(prefix: "radar", centerFrequency: radar.captureCenter)
             let csv = base.appendingPathExtension("csv")
             let context = radar.exportContext ?? RadarExportContext(frequencyIsAbsolute: radar.captureCenter != nil)
             let table = analysis.pulseTable(name: csv.lastPathComponent, context: context)
@@ -183,14 +183,13 @@ public extension StationController {
     /// time, recording, receiver model and level calibration.
     internal func radarExportContext(for analysis: RadarAnalysis, slice: RollingIQBuffer.Slice) -> RadarExportContext {
         var start: RecordTime?
-        var recording: RecordingReference?
+        var recording: RecordingPlayback?
         if let file = fileSource?.recording {
-            // A looping recording counts its samples on from the end: wrap.
-            let first = slice.startIndex % max(file.sampleCount, 1)
-            recording = RecordingReference(file: file.metadataURL.lastPathComponent, sampleStart: first,
-                                           sampleCount: slice.samples.count / 2)
+            let playback = RecordingPlayback(file: file.metadataURL.lastPathComponent, fileSamples: file.sampleCount,
+                                             startIndex: slice.startIndex, count: slice.samples.count / 2)
+            recording = playback
             start = FileSource.recordingAnchor(startDate: file.metadata.startDate, sampleRate: file.sampleRate)
-                .map { RecordTime(ofSample: first, anchor: $0) }
+                .map { RecordTime(ofSample: playback.start, anchor: $0) }
         } else {
             start = capture.timeAnchor(channel: slice.channel, near: slice.startIndex)
                 .map { RecordTime(ofSample: slice.startIndex, anchor: $0) }

@@ -94,6 +94,23 @@ final class SignalFormatTests: XCTestCase {
         XCTAssertEqual(c.uncertainty, 0.02)
     }
 
+    // MARK: Recording
+
+    func testRecordingReferenceStaysWithinALoopingFile() {
+        func playback(start: Int, count: Int) -> RecordingPlayback {
+            RecordingPlayback(file: "a.sigmf-meta", fileSamples: 1000, startIndex: start, count: count)
+        }
+        func reference(_ start: Int, _ count: Int) -> RecordingReference {
+            RecordingReference(file: "a.sigmf-meta", sampleStart: start, sampleCount: count)
+        }
+        XCTAssertEqual(playback(start: 100, count: 900).reference(), reference(100, 900))
+        XCTAssertEqual(playback(start: 3100, count: 200).reference(), reference(100, 200), "the third time round")
+        XCTAssertEqual(playback(start: 0, count: 5000).reference(), reference(0, 1000), "longer than the file")
+        XCTAssertEqual(playback(start: 900, count: 200).reference(), reference(0, 1000), "over the end")
+        XCTAssertEqual(playback(start: 900, count: 500).reference(offset: 150, count: 50), reference(50, 50),
+                       "a signal seen after the loop")
+    }
+
     // MARK: Observation
 
     private func staggeredReport() -> SignalReport {

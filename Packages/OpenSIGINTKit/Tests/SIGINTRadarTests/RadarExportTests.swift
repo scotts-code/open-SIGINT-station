@@ -67,7 +67,7 @@ final class RadarExportTests: XCTestCase {
     func testCalibratedLevelsAndTheRecordingReference() throws {
         let (_, analysis) = try RadarAnalyzerTests.radarScene()
         let start = RecordTime(wholeSeconds: 1_782_400_000, fraction: 0.5, uncertainty: 1, source: .recording)
-        let recording = RecordingReference(file: "example.sigmf-meta", sampleStart: 1000, sampleCount: 4_000_000)
+        let recording = RecordingPlayback(file: "example.sigmf-meta", fileSamples: 5_000_000, startIndex: 1000, count: 4_000_000)
         let level = LevelReference(plane: "receiverInput", uncertainty: 1) { _ in -40 }
         let context = RadarExportContext(start: start, recording: recording, receiver: "RSPduo", level: level, emitters: analysis.emitters)
         let table = analysis.pulseTable(name: "radar.csv", context: context)

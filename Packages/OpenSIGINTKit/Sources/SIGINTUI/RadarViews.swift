@@ -121,7 +121,7 @@ private struct RadarHeader: View {
                 .help("Analyze the newest raw signal in the analysis band, or the whole capture when the band is automatic.")
             Button("Save") { _ = controller.exportRadarAnalysis() }
                 .disabled(workspace.analysis == nil)
-                .help("Save the pulse table (CSV) and the emitter reports (JSON) in the recordings folder.")
+                .help("Save three files in the recordings folder: the pulse table (.csv), what its columns refer to (.json), and one observation per emitter (.observations.json).")
         }
         .padding(10)
     }
