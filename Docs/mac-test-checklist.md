@@ -283,8 +283,8 @@ the frames.
   delta-TOA, CDIF and SDIF. Pulses tab: the pulse table.
 - [ ] ⇧-drag a box over one radar and use Radar > Analyze Selection as Radar
   (⌥⌘A).
-- [ ] Radar > Save Pulse Table and Reports: a `.csv` and a `.json` should
-  appear in the recordings folder. Radar > Clear Radar Results empties the
+- [ ] Radar > Save Pulse Table and Reports: a `.csv`, a `.json` and an
+  `.observations.json` should appear in the recordings folder. Radar > Clear Radar Results empties the
   window.
 - [ ] Repeat with `synthetic_sband.sigmf-meta` (airport radar on two
   carriers, NEXRAD, marine radar). NEXRAD should be reported as a volume

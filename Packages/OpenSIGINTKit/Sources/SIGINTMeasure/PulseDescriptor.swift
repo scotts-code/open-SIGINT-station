@@ -54,28 +54,9 @@ public struct PulseDescriptor: Sendable, Codable, Equatable {
         self.sampleRate = sampleRate
         self.clipped = clipped
     }
-}
 
-public extension Array where Element == PulseDescriptor {
-    /// CSV with a header row, one pulse per line (requirement A-10). Times in
-    /// seconds, frequencies in hertz; empty fields where not measured.
-    func csv() -> String {
-        var lines = ["toa_s,pw_s,frequency_hz,amplitude_dbfs,snr_db,rise_s,fall_s,chirp_hz_per_s,frequency_residual_hz,truncated"]
-        for p in self {
-            let fields: [String] = [
-                String(format: "%.9f", p.timeOfArrival),
-                String(format: "%.9f", p.pulseWidth),
-                String(format: "%.3f", p.frequency),
-                String(format: "%.2f", p.amplitudeDBFS),
-                String(format: "%.2f", p.snrDB),
-                p.riseTime.map { String(format: "%.9f", $0) } ?? "",
-                p.fallTime.map { String(format: "%.9f", $0) } ?? "",
-                String(format: "%.1f", p.chirpRate),
-                String(format: "%.1f", p.frequencyResidual),
-                p.truncated ? "1" : "0",
-            ]
-            lines.append(fields.joined(separator: ","))
-        }
-        return lines.joined(separator: "\n") + "\n"
-    }
+    /// Whether the slope and scatter of the frequency inside the pulse were
+    /// measured. A pulse too short for the fit has 0 for both, which a real
+    /// fit to noisy samples never gives.
+    public var hasFrequencyFit: Bool { chirpRate != 0 || frequencyResidual != 0 }
 }
