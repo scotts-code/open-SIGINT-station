@@ -28,7 +28,7 @@ public enum DStarModulator {
                 while !left.isEmpty, blocks.count < 10 {
                     let part = Array(left.prefix(5))
                     left = left.dropFirst(5)
-                    blocks.append([0x30 + UInt8(part.count)] + part + [UInt8](repeating: DStarCodec.filler, count: 5 - part.count))
+                    blocks.append(DStarCodec.block(type: 0x30, part))
                 }
             } else if repeatsHeader {
                 blocks = DStarCodec.headerBlocks(header)

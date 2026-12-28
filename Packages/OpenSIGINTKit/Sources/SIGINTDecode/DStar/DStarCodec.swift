@@ -75,7 +75,12 @@ public enum DStarCodec {
     }
 
     static func unpack(_ bytes: [UInt8]) -> [UInt8] {
-        bytes.flatMap { b in (0 ..< 8).map { i in (b >> UInt8(i)) & 1 } }
+        var out: [UInt8] = []
+        out.reserveCapacity(8 * bytes.count)
+        for byte in bytes {
+            for i: UInt8 in 0 ..< 8 { out.append((byte >> i) & 1) }
+        }
+        return out
     }
 
     static func pack(_ bits: ArraySlice<UInt8>) -> [UInt8] {
@@ -118,7 +123,8 @@ public enum DStarCodec {
         let decoded = viterbi(coded)
         guard let header = DStarHeader(bytes: pack(decoded[0 ..< 8 * headerBytes])) else { return nil }
         let again = convolve(decoded)
-        let wrong = zip(again, coded).reduce(0) { n, pair in n + ((pair.0 == 1) != (pair.1 > 0) ? 1 : 0) }
+        var wrong = 0
+        for i in 0 ..< headerBits where (again[i] == 1) != (coded[i] > 0) { wrong += 1 }
         return (header, Double(wrong) / Double(headerBits))
     }
 
@@ -166,16 +172,31 @@ public enum DStarCodec {
     static func messageBlocks(_ text: String) -> [[UInt8]] {
         var chars = Array(text.utf8.prefix(20))
         chars += [UInt8](repeating: 0x20, count: 20 - chars.count)
-        return (0 ..< 4).map { i in [0x40 + UInt8(i)] + chars[(5 * i) ..< (5 * i + 5)] }
+        var blocks: [[UInt8]] = []
+        for i in 0 ..< 4 {
+            var block: [UInt8] = [0x40 + UInt8(i)]
+            block += chars[(5 * i) ..< (5 * i + 5)]
+            blocks.append(block)
+        }
+        return blocks
     }
 
     /// The blocks that repeat the header for receivers that missed the start.
     static func headerBlocks(_ header: DStarHeader) -> [[UInt8]] {
         let bytes = header.bytes
-        return stride(from: 0, to: bytes.count, by: 5).map { i in
-            let part = Array(bytes[i ..< min(i + 5, bytes.count)])
-            return [0x50 + UInt8(part.count)] + part + [UInt8](repeating: filler, count: 5 - part.count)
+        var blocks: [[UInt8]] = []
+        for i in stride(from: 0, to: bytes.count, by: 5) {
+            blocks.append(block(type: 0x50, Array(bytes[i ..< min(i + 5, bytes.count)])))
         }
+        return blocks
+    }
+
+    /// Up to 5 bytes behind a type byte that also gives their count.
+    static func block(type: UInt8, _ part: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = [type + UInt8(part.count)]
+        out += part
+        out += [UInt8](repeating: filler, count: 5 - part.count)
+        return out
     }
 
     /// The header repeated in one superframe's blocks, if it is all there

@@ -20,7 +20,13 @@ final class DStarTests: XCTestCase {
             return (Double(state >> 11) + 0.5) / 9_007_199_254_740_992
         }
         let sigma = (power / 2).squareRoot()
-        return (0 ..< 2 * count).map { _ in Float(sigma * (-2 * log(uniform())).squareRoot() * cos(2 * .pi * uniform())) }
+        var out = [Float](repeating: 0, count: 2 * count)
+        for i in out.indices {
+            let radius: Double = (-2 * log(uniform())).squareRoot()
+            let angle: Double = 2 * Double.pi * uniform()
+            out[i] = Float(sigma * radius * cos(angle))
+        }
+        return out
     }
 
     /// Signal-to-noise ratio is in 6.25 kHz.
