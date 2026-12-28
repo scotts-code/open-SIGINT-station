@@ -11,13 +11,13 @@ outline and a badge, and the status bar lists what the mouse does.
 |---|---|---|---|---|
 | Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
-| Drag on waterfall | Slide the tuner (pans a recording) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
-| Drag on spectrum | Slide the tuner | Analysis band (no time limits) | | Pan the view |
+| Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
+| Drag on spectrum | The same | Analysis band (no time limits) | | Pan the view |
 | Drag a band edge | | Move it | | |
 | Drag the cyan passband | Move the listening frequency with it | | | |
 | Drag the filter edge | Change the listening filter width (the grips at the top of the display show where; a narrow filter gets an 8-point grab zone each side whatever the zoom) | | | |
 | Drag a marker line | Move the marker | | Move the marker | |
-| Scroll sideways | Slide the tuner | | | |
+| Scroll sideways | The same (⇧ with a mouse wheel) | | | |
 | Scroll up/down | Scroll back through the waterfall history | | Fine-tune the listening frequency one step a notch | Zoom at the pointer |
 | Pinch | Zoom at the pointer | | | |
 | Right-click (or Control-click) | Menu: Listen Here, Tune Here, Zoom In Here, Full Span, markers, Copy Frequency | | | |
@@ -27,16 +27,29 @@ outline and a badge, and the status bar lists what the mouse does.
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the
 next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
 
-- **Readout.** The pink chip at the bottom left compares two markers: the
-  newest (or last moved) against the one placed before it, unless you pick a
-  reference marker (Ⓡ in the marker list). It shows Δf, plus Δt (both on the
-  waterfall) or ΔdB (both on the spectrum).
-- **Marker list.** The chip's list button, Analysis > Marker List…, or the
+- **Readout.** The dark chip at the bottom left of the spectrum
+  compares two markers: the newest (or last moved) against the one placed
+  before it, unless you pick a reference marker (Ⓡ in the marker list). It
+  shows Δf, plus Δt (both on the waterfall) or Δpk, the difference between
+  the two signals' peaks (both on the spectrum), or it says which marker has
+  no signal. Levels are averaged over the last second and refreshed twice a
+  second, the same reading in the chip, the bar and the list. "No signal"
+  comes or goes only once the change has lasted 1.5 seconds. The diamonds on
+  the trace move with every line.
+- **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
-  reference, tune, listen or zoom there, delete it.
-- **Pinned markers.** The pin protects a marker from Clear Markers and the
-  chip's ⓧ. Markers are not kept between launches on their own; a saved
-  analysis carries them.
+  reference, tune, listen or zoom there, delete it. The list stays open while
+  you work on the display or in another app; close it with its ⓧ, Esc, or another
+  click on the chip.
+- **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
+  clears. Clear Other Markers leaves the two being measured, those with a
+  kept measurement bar, and locked ones. Clear All Markers leaves only locked
+  ones. Undo Clear Markers in the same places, or ⌘Z, brings them back.
+- **Locked markers.** The padlock in the marker list locks a marker: it can't
+  be dragged, renamed, retyped, deleted or cleared until you unlock it. Its
+  line is solid instead of dashed. Peak Search leaves it and places a new
+  marker, measured from it. Markers are not kept between launches on their
+  own; a saved analysis carries them.
 - **Use a marker anywhere.** Frequency fields and band edges have a
   marker button (map pin) that fills them from a marker: the tuning and
   VFO fields, the analysis band, antenna ranges, the Scan window's ranges
@@ -96,6 +109,36 @@ the smallest one under the pointer is meant. Annotations too close together to
 tell apart (one per radar pulse, say) share one box, or the box of the whole
 signal where the recording has one. Turn them off with
 Analysis → Detection → Show Recording Annotations on Waterfall.
+
+## Moving a zoomed view
+
+While zoomed in, a plain drag or a sideways scroll moves the view inside what
+the receiver already captures, without retuning. Pushing on past the edge
+slides the receiver along. The edge is that of the clean part of the capture
+(about 1.6 MHz of 2 MHz), not the outer strip where the receiver's filter
+fades signals out; ⌘-drag still reaches that strip and never retunes. At full
+span there is nothing to move, so dragging and scrolling retune as before. A
+recording's view stops at its edge.
+
+## Finer detail when zoomed
+
+Zooming in on the main display sharpens it by itself: once the part on
+screen holds fewer than about 800 FFT bins, that part gets its own finer
+analysis, as a larger FFT size would give, and zooming out goes back. The
+caption under the Zoom buttons shows the bin width and resolution bandwidth
+(RBW) now on screen, with "(zoomed)" while the finer analysis is showing.
+
+- New lines arrive sharp from about 0.2 s after a zoom at the latest. Lines
+  already on screen keep the detail they were made with.
+- Finer bins need longer samples (up to 0.2 s), so very short signals blur
+  in time when zoomed far in.
+- Peak Search, marker snapping, marker levels and the pointer readout use the
+  finer spectrum where it is shown. Peak Search looks only at the part of
+  the spectrum on screen. The receiver's own center spike is left
+  out of peak searches and snapping, zoomed or not.
+- The FFT size setting, detections, the carrier list and scans stay as they
+  are: they work on the whole capture.
+- To have zooming only enlarge, turn off Display, "Finer detail when zoomed".
 
 ## Listen Zoom
 

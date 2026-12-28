@@ -55,29 +55,63 @@ whole interface before any hardware is involved.
 - [ ] Hold each modifier over the display: ⇧ (analyze), ⌥ (measure), ⌘
   (view). Each should give a colored outline, a badge, and a status-bar
   line saying what the mouse does.
-- [ ] Plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
+- [ ] At full span, plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
   ⌥-click three times places markers A, B and C (the chip shows C−B Δf and
   Δt); dragging a marker line moves it and updates the readout; ⌘-scroll and
   pinch zoom at the pointer; ⌘0 or Esc returns to full span; ⌘[ zooms back.
-- [ ] Open the marker list from the chip: rename a marker, pin it, pick it
-  as the reference (Ⓡ), then Clear Markers. The pinned one should stay.
+- [ ] Zoom in on a signal to about 15 kHz across with FFT size 4,096. The
+  spectrum should turn from wide steps into a fine trace within a fraction
+  of a second, new waterfall lines should be sharp, and the caption under
+  the Zoom buttons should read bins of about 10 Hz and "(zoomed)". Keep
+  zooming and panning: no stall, no blank lines, and no "FFT" change mark on
+  the waterfall. ⌘0 goes back to the normal view with unchanged colors.
+- [ ] While zoomed, scroll sideways and drag: the view moves smoothly, the MHz
+  field keeps its value and no "retuned" mark appears. Keep going past the
+  edge: the receiver follows. At full span both retune at once.
+- [ ] Make the window narrow while listening: the status bar drops the key
+  hint first, then the timers, the clock and the listening summary, each
+  whole. The receiver's name and "Overload" (raise the gain to see it) stay
+  readable, and nothing moves when Overload comes and goes.
+- [ ] While zoomed, the frequency labels are evenly spaced round numbers and
+  none covers a dB label. Peak Search puts the marker on the tip of the fine
+  trace.
+- [ ] On the RSPduo (single tuner), zoom in around the dashed "receiver
+  center" mark: Peak Search never lands on the spike inside it, and its
+  caption stays above the frequency labels at every zoom.
+- [ ] The marker chip sits at the bottom left of the spectrum, above the
+  frequency labels, and its list opens down over the waterfall. Rename a
+  marker and pick a reference (Ⓡ).
+- [ ] With the marker list open, switch to another app and back, then add and
+  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a click
+  in the list) and a click on the chip each close it. While a marker's level
+  comes and goes, neither the chip's buttons nor the open list move.
+- [ ] Measure to a weak line, barely over the noise: the numbers change about
+  twice a second and can be read, don't flicker to "no signal", and are the
+  same in the chip, on the bar and in the list.
+- [ ] Lock a marker (padlock): its line can't be dragged, and its name,
+  frequency and Delete are grey until you unlock it. Clear Others leaves it
+  and the two in the readout; Clear All but Locked leaves only it. Undo Clear
+  and ⌘Z bring the rest back.
 - [ ] With two markers placed, the map-pin button beside the analysis band
   fields sets the band; in the Scan window, Add > Between Markers adds a
   range; right-click > Use Markers > Select on Screen makes a selection.
 - [ ] Peak search and the measurement bar (PR for delta markers): with two
   or more signals on screen, Analysis > Peak Search > Marker to Highest Peak
-  (⇧⌘P) puts a marker on the strongest; ⌃⌘← and ⌃⌘→ step it to the next
+  on Screen (⇧⌘P) puts a marker on the strongest you can see; ⌃⌘← and ⌃⌘→ step it to the next
   peak left and right, skipping the ripples on one wide signal. ⌥-click a
   few points beside a carrier: the marker should land on its peak (turn
   Snap Markers to Peaks off and it lands where clicked).
-- [ ] With two markers, a dashed bar should join them over the stronger
-  signal, labelled B−A Δf, Δpk and Δavg, with a diamond on each peak, a
+- [ ] With two markers, a dashed bar should join them near the top of the
+  spectrum, labelled B−A Δf, Δpk and Δavg; the text holds still while the
+  levels change, and a marker on plain noise reads "no signal". The bar,
+  the chip and the marker list give the same Δpk. Zoom until one marker is off screen: the bar ends in an
+  arrow, with "A is off screen at …" by it. There is a diamond on each peak, a
   dashed line at each signal's average level, and "pk … avg …" at each
   end. Keep Measurement Bar (right-click or the marker list) makes it solid
   and it stays while a third marker is compared; dragging its markers moves
-  it; deleting one removes it. Peak Search > Measure Two Strongest Peaks
-  does it in one go. Check the levels match the trace, and read dBm when a
-  level calibration is active.
+  it; deleting one removes it. Peak Search > Measure Two Strongest
+  Peaks on Screen does it in one go. Check the levels match the trace, and
+  read dBm when a level calibration is active.
 - [ ] Save an analysis with Markers ticked and reopen it: kept bars should
   come back between the same marker names.
 - [ ] Right-click the spectrum: Listen Here, Tune Here, Zoom In Here, Full
@@ -449,7 +483,7 @@ carrier list.
 
 ### A12. Saved analyses (PR 54)
 
-- [ ] Open a recording, ⌥-click three markers, rename one and pin it, set a
+- [ ] Open a recording, ⌥-click three markers, rename one and lock it, set a
   manual analysis band, add a background zone, zoom in, and open a live
   inspector.
 - [ ] File > Save Analysis… (⌘S). Each element should have a tile with a
@@ -833,7 +867,7 @@ whether the sidebar's Filter row still fits.
   none of its bands can be tuned. With the RSPduo (1 kHz to 2 GHz) every
   band is enabled.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
-  sideways.
+  sideways at full span.
 - [ ] Check the Stream and Since change timers reset when they should.
 - [ ] Open the system log from the timer menu and with ⌥⌘L. It should open
   as a separate window you can move and resize, and the main window should

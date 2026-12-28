@@ -21,7 +21,8 @@ public struct MeasurementBar: Identifiable, Equatable, Codable, Sendable {
     }
 }
 
-/// A delta measurement between two markers, read live off the spectrum.
+/// A delta measurement between two markers, read off the last second of the
+/// spectrum about twice a second (MarkerReading).
 public struct MarkerMeasurement: Equatable, Sendable {
     public var from: MeasureMarker
     public var to: MeasureMarker
@@ -73,6 +74,59 @@ public struct MarkerMeasurement: Equatable, Sendable {
         return title + "  " + parts.joined(separator: " · ")
     }
 
+    /// `headline` for the bar on the display, with numbers of a fixed width,
+    /// so the text holds still while the levels change. Without a signal at
+    /// a marker it says so instead of the levels.
+    public var barHeadline: String { barHeadline(levels: missingSignalNote ?? Self.deltas(deltaPeakDB ?? 0, deltaAverageDB ?? 0)) }
+
+    /// `barHeadline` with levels in it, whether or not there are any now: its
+    /// width places the text, so the start doesn't move when a signal comes
+    /// or goes.
+    public var barHeadlineWithLevels: String { barHeadline(levels: Self.deltas(0, 0)) }
+
+    private func barHeadline(levels: String) -> String {
+        var parts = ["Δf " + (deltaHz < 0 ? "−" : "+") + FrequencyFormatting.string(hertz: abs(deltaHz), decimals: 3)]
+        if let dt = deltaTime {
+            parts.append(abs(dt) < 1 ? String(format: "Δt %.1f ms", abs(dt) * 1_000) : String(format: "Δt %.3f s", abs(dt)))
+        }
+        parts.append(levels)
+        return title + "  " + parts.joined(separator: " · ")
+    }
+
+    private static func deltas(_ peak: Double, _ average: Double) -> String {
+        "Δpk " + steady(peak, signed: true) + " dB · Δavg " + steady(average, signed: true) + " dB"
+    }
+
+    /// "no signal at A or C" when nothing at a marker stands over the noise,
+    /// nil when both have a signal.
+    public var missingSignalNote: String? {
+        let missing = [(from, fromSignal), (to, toSignal)].filter { $0.1 == nil }.map { $0.0.name }
+        return missing.isEmpty ? nil : "no signal at " + missing.joined(separator: " or ")
+    }
+
+    /// One marker's levels under its end of the bar, "B pk −69.9 avg −71.2",
+    /// as steady as `barHeadline`, or "B: no signal". For a marker
+    /// `offScreen` it says so, and where it is.
+    public func barLevels(for marker: MeasureMarker, offScreen: Bool = false) -> String {
+        let isFrom = marker.id == from.id
+        var levels = "no signal"
+        if let peak = isFrom ? fromPeak : toPeak, let average = isFrom ? fromAverage : toAverage {
+            levels = "pk " + Self.steady(peak, signed: false) + " avg " + Self.steady(average, signed: false)
+        }
+        if offScreen {
+            return marker.name + " is off screen at " + FrequencyFormatting.string(hertz: marker.frequency, decimals: 3) + ", " + levels
+        }
+        return marker.name + (levels == "no signal" ? ": " : " ") + levels
+    }
+
+    /// A level padded with spaces as wide as a digit to 5 characters, as in
+    /// "−69.9": a level past 100 dB takes one more.
+    static func steady(_ value: Double, signed: Bool) -> String {
+        let sign = value < 0 ? "−" : (signed ? "+" : "")
+        let text = sign + String(format: "%.1f", abs(value))
+        return String(repeating: "\u{2007}", count: max(5 - text.count, 0)) + text
+    }
+
     /// One marker's levels: "A pk −42.1 · avg −55.3 dBFS over 2.4 kHz",
     /// or "A no signal over the noise".
     public func detail(for marker: MeasureMarker) -> String {
@@ -106,36 +160,37 @@ public struct MarkerMeasurement: Equatable, Sendable {
 extension StationController {
     // MARK: Measurement bars
 
-    /// The live measurement between two markers, or nil when either is gone
-    /// or there is no spectrum.
+    /// The measurement between two markers, or nil when either is gone. All
+    /// text about the two is made from this, so it all says the same.
     public func measurement(from fromID: UUID, to toID: UUID) -> MarkerMeasurement? {
         guard fromID != toID, let from = marker(id: fromID), let to = marker(id: toID) else { return nil }
-        let span = viewport.span
-        let enbw = waterfall.window.enbwBins(size: waterfall.fftSize)
-        let count = max(spectrum.count, 1)
-        let binWidth = (span.upperBound - span.lowerBound) / Double(count)
-        // Look for each marker's signal within a few bins, or 1/400 of the
-        // span when that is wider: a marker dropped by eye on a narrow peak
-        // lands a little off it.
-        let tolerance = max(3 * binWidth, (span.upperBound - span.lowerBound) / 400)
-        let fromSignal = spectrum.isEmpty ? nil
-            : SpectrumLevels.signal(near: from.frequency, tolerance: tolerance, in: spectrum, span: span, enbwBins: enbw)
-        let toSignal = spectrum.isEmpty ? nil
-            : SpectrumLevels.signal(near: to.frequency, tolerance: tolerance, in: spectrum, span: span, enbwBins: enbw)
+        let reading = reading(from, to)
         let low = min(from.frequency, to.frequency), high = max(from.frequency, to.frequency)
-        let between = spectrum.isEmpty || high <= low ? nil
-            : SpectrumLevels.band(low ... high, in: spectrum, span: span, enbwBins: enbw)
         // dBm only when every level can be referred to the chosen plane.
         let offsets = [from.frequency, to.frequency, (low + high) / 2].map { calibratedLevelOffset(atHz: $0) }
         let calibrated = offsets.allSatisfy { $0 != nil }
-        return MarkerMeasurement(from: from, to: to, fromSignal: fromSignal, toSignal: toSignal, between: between,
+        return MarkerMeasurement(from: from, to: to, fromSignal: reading.signals[from.id], toSignal: reading.signals[to.id],
+                                 between: reading.between,
                                  unit: calibrated ? "dBm" : "dBFS",
                                  fromOffsetDB: calibrated ? offsets[0]! : 0,
                                  toOffsetDB: calibrated ? offsets[1]! : 0,
                                  betweenOffsetDB: calibrated ? offsets[2]! : 0)
     }
 
-    /// The readout pair's live measurement.
+    /// The signals to mark on the trace for `measurement`, from the latest
+    /// line, so the marks move with the trace. Only signals the text has,
+    /// and from the text's reading when the latest line has lost one.
+    public func signalMarks(for measurement: MarkerMeasurement) -> [SpectrumLevels] {
+        let from = measurement.from.frequency, to = measurement.to.frequency
+        let (levels, span) = finestSpectrum(covering: min(from, to) ... max(from, to))
+        let enbw = waterfall.window.enbwBins(size: waterfall.fftSize)
+        return [(from, measurement.fromSignal), (to, measurement.toSignal)].compactMap { frequency, shown in
+            guard let shown else { return nil }
+            return MarkerReading.signal(at: frequency, over: MarkerReading.leaveDB, in: levels, span: span, enbwBins: enbw) ?? shown
+        }
+    }
+
+    /// The readout pair's measurement.
     public var pairMeasurement: MarkerMeasurement? {
         guard let pair = markerPair else { return nil }
         return measurement(from: pair.reference.id, to: pair.other.id)
@@ -197,7 +252,7 @@ extension StationController {
     }
 
     // MARK: Peak search
-    // All read `peakSearchSpectrum`: the receiver's center spike never
+    // All read `peakSearchSpectrum(covering:)`: the receiver's center spike never
     // counts as a peak.
 
     /// Where a ⌥-click at `frequency` puts a marker: on the strongest
@@ -205,7 +260,8 @@ extension StationController {
     /// stands 10 dB over the noise there, else where clicked.
     public func markerFrequency(near frequency: Double, tolerance: Double) -> Double {
         guard waterfall.snapMarkersToPeaks, !spectrum.isEmpty else { return frequency }
-        return PeakSnap.nearest(in: peakSearchSpectrum, span: viewport.span, near: frequency, tolerance: tolerance) ?? frequency
+        let shown = peakSearchSpectrum(covering: (frequency - tolerance) ... (frequency + tolerance))
+        return PeakSnap.nearest(in: shown.levels, span: shown.span, near: frequency, tolerance: tolerance) ?? frequency
     }
 
     public func setSnapMarkersToPeaks(_ on: Bool) {
@@ -216,27 +272,35 @@ extension StationController {
     var searchMarkerID: UUID? { activeMarkerID.flatMap(marker(id:))?.id ?? markers.last?.id }
 
     /// Peak Search: moves the active marker to the strongest peak on screen,
-    /// or places a marker there when there is none. Returns false when no
+    /// or places a marker there when there is none or it is locked. Returns false when no
     /// peak stands 10 dB over the noise.
     @discardableResult
     public func markerToHighestPeak() -> Bool {
-        guard let peak = SpectrumPeaks.highest(in: peakSearchSpectrum, span: viewport.span, within: viewport.visible) else { return false }
-        if let id = searchMarkerID {
+        let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
+        guard let peak = SpectrumPeaks.highest(in: spectrum, span: span, within: viewport.visible) else { return false }
+        moveSearchMarker(to: peak)
+        return true
+    }
+
+    /// Moves the active marker to `peak`. A locked one stays, and a new
+    /// marker goes there, measured from it.
+    private func moveSearchMarker(to peak: Double) {
+        if let id = searchMarkerID, marker(id: id)?.locked == false {
             moveMarker(id: id, to: peak)
         } else {
             placeSpectrumMarker(frequency: peak)
         }
-        return true
     }
 
     /// Next Peak Left / Right: moves the active marker to the next peak on
     /// screen that way (Peak Search when there is no marker).
     @discardableResult
     public func markerToNextPeak(_ direction: SpectrumPeaks.Direction) -> Bool {
-        guard let id = searchMarkerID, let current = marker(id: id) else { return markerToHighestPeak() }
-        guard let peak = SpectrumPeaks.next(in: peakSearchSpectrum, span: viewport.span, from: current.frequency,
+        guard let current = searchMarkerID.flatMap(marker(id:)) else { return markerToHighestPeak() }
+        let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
+        guard let peak = SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency,
                                             direction: direction, within: viewport.visible) else { return false }
-        moveMarker(id: id, to: peak)
+        moveSearchMarker(to: peak)
         return true
     }
 
@@ -246,7 +310,8 @@ extension StationController {
     @discardableResult
     public func addMarkerAtNextPeak() -> Bool {
         guard let id = searchMarkerID, let current = marker(id: id) else { return markerToHighestPeak() }
-        let span = viewport.span, visible = viewport.visible, spectrum = peakSearchSpectrum
+        let visible = viewport.visible
+        let (spectrum, span) = peakSearchSpectrum(covering: visible)
         guard let peak = SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency, direction: .right, within: visible)
             ?? SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency, direction: .left, within: visible)
         else { return false }
@@ -260,8 +325,8 @@ extension StationController {
     /// not two peaks.
     @discardableResult
     public func measureTwoStrongestPeaks() -> Bool {
-        let span = viewport.span
-        let peaks = SpectrumPeaks.peaks(in: peakSearchSpectrum, span: span, within: viewport.visible)
+        let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
+        let peaks = SpectrumPeaks.peaks(in: spectrum, span: span, within: viewport.visible)
         guard peaks.count >= 2 else { return false }
         let strongest = peaks.sorted { (spectrumLevel(at: $0) ?? -.infinity) > (spectrumLevel(at: $1) ?? -.infinity) }
         let two = strongest.prefix(2).sorted()

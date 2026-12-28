@@ -33,6 +33,17 @@ final class ReceiverCenterTests: XCTestCase {
         XCTAssertEqual(masked[32], -100)
     }
 
+    func testCaptionStaysOnTheDisplayAndClearOfTheLevelLabels() {
+        func start(_ zone: ClosedRange<Double>, width: Double = 600) -> Double? {
+            ReceiverCenter.captionStart(zone: zone, captionWidth: 70, displayWidth: width)
+        }
+        XCTAssertEqual(start(300 ... 330), 334, "right of the zone")
+        XCTAssertEqual(start(500 ... 580), 426, "no room on the right: left of it")
+        XCTAssertEqual(start(-900 ... 900), 40, "the zone fills the display: inside it")
+        XCTAssertEqual(start(-20 ... 5), 40, "clear of the level labels")
+        XCTAssertNil(start(20 ... 50, width: 100))
+    }
+
     func testZoneOffTheSpanChangesNothing() {
         let line = lineWithSpike()
         XCTAssertEqual(ReceiverCenter.masked(line, span: 9e6 ... 11e6, zone: ReceiverCenter.zone(center: 20e6)), line)

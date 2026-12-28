@@ -573,7 +573,11 @@ struct IntensityTraceStrip: View {
             .font(.caption2)
             .foregroundStyle(Color.white.opacity(0.85))
         }
-        .menuStyle(.borderlessButton)
+        // The borderless style draws its label in the system's text color,
+        // black on this dark strip in light appearance; a plain button keeps
+        // the label's own.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .padding(.leading, 4)
