@@ -55,7 +55,7 @@ whole interface before any hardware is involved.
 - [ ] Hold each modifier over the display: ⇧ (analyze), ⌥ (measure), ⌘
   (view). Each should give a colored outline, a badge, and a status-bar
   line saying what the mouse does.
-- [ ] Plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
+- [ ] At full span, plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
   ⌥-click three times places markers A, B and C (the chip shows C−B Δf and
   Δt); dragging a marker line moves it and updates the readout; ⌘-scroll and
   pinch zoom at the pointer; ⌘0 or Esc returns to full span; ⌘[ zooms back.
@@ -65,11 +65,15 @@ whole interface before any hardware is involved.
   the Zoom buttons should read bins of about 10 Hz and "(zoomed)". Keep
   zooming and panning: no stall, no blank lines, and no "FFT" change mark on
   the waterfall. ⌘0 goes back to the normal view with unchanged colors.
+- [ ] While zoomed, scroll sideways and drag: the view moves smoothly, the MHz
+  field keeps its value and no "retuned" mark appears. Keep going past the
+  edge: the receiver follows. At full span both retune at once.
 - [ ] While zoomed, the frequency labels are evenly spaced round numbers and
   none covers a dB label. Peak Search puts the marker on the tip of the fine
   trace.
 - [ ] On the RSPduo (single tuner), zoom in around the dashed "receiver
-  center" mark: Peak Search never lands on the spike inside it.
+  center" mark: Peak Search never lands on the spike inside it, and its
+  caption stays above the frequency labels at every zoom.
 - [ ] Open the marker list from the chip: rename a marker, pin it, pick it
   as the reference (Ⓡ), then Clear Markers. The pinned one should stay.
 - [ ] With two markers placed, the map-pin button beside the analysis band
@@ -681,7 +685,7 @@ whether the sidebar's Filter row still fits.
   none of its bands can be tuned. With the RSPduo (1 kHz to 2 GHz) every
   band is enabled.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
-  sideways.
+  sideways at full span.
 - [ ] Check the Stream and Since change timers reset when they should.
 - [ ] Open the system log from the timer menu and with ⌥⌘L. It should open
   as a separate window you can move and resize, and the main window should

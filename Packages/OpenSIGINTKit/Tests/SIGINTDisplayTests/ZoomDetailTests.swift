@@ -109,6 +109,33 @@ final class ZoomDetailTests: XCTestCase {
     }
 }
 
+final class ViewSlideTests: XCTestCase {
+    /// 10 kHz on screen of a 2 MHz capture at 7 MHz, 1.6 MHz of it clean.
+    private func slide(to target: Double, offset: Double = 0, width: Double = 10e3) -> ViewSlide {
+        ViewSlide(target: target, receiverCenter: 7e6, viewOffset: offset, viewWidth: width, usableWidth: 1.6e6)
+    }
+
+    func testAZoomedViewMovesInsideTheCaptureThenTakesTheReceiverAlong() {
+        XCTAssertEqual(slide(to: 7.2e6).receiverCenter, 7e6)
+        XCTAssertEqual(slide(to: 7.2e6).viewOffset, 200e3, accuracy: 1e-6)
+        XCTAssertEqual(slide(to: 7.8e6).viewOffset, 795e3, accuracy: 1e-6)
+        XCTAssertEqual(slide(to: 7.8e6).receiverCenter, 7.005e6, accuracy: 1e-6)
+        XCTAssertEqual(slide(to: 6.2e6).receiverCenter, 6.995e6, accuracy: 1e-6)
+    }
+
+    func testFullSpanRetunesAtOnce() {
+        XCTAssertEqual(slide(to: 7.01e6, width: 2e6).receiverCenter, 7.01e6)
+        XCTAssertEqual(slide(to: 7.01e6, width: 2e6).viewOffset, 0)
+    }
+
+    /// A view panned into the outer strip isn't pulled back, and can move in.
+    func testAViewPastTheCleanPartStaysOrMovesIn() {
+        XCTAssertEqual(slide(to: 7.9e6, offset: 900e3).receiverCenter, 7e6)
+        XCTAssertEqual(slide(to: 7.85e6, offset: 900e3).receiverCenter, 7e6)
+        XCTAssertEqual(slide(to: 7.95e6, offset: 900e3).receiverCenter, 7.05e6, accuracy: 1e-6)
+    }
+}
+
 final class FrequencyTicksTests: XCTestCase {
     func testLabelsAreEvenAndExactWhenZoomedIn() {
         // The view from Scott's report: labels read 14.171, 14.174, 14.176.

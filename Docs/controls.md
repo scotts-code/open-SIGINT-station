@@ -11,13 +11,13 @@ outline and a badge, and the status bar lists what the mouse does.
 |---|---|---|---|---|
 | Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
-| Drag on waterfall | Slide the tuner (pans a recording) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
-| Drag on spectrum | Slide the tuner | Analysis band (no time limits) | | Pan the view |
+| Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
+| Drag on spectrum | The same | Analysis band (no time limits) | | Pan the view |
 | Drag a band edge | | Move it | | |
 | Drag the cyan passband | Move the listening frequency with it | | | |
 | Drag the filter edge | Change the listening filter width (the grips at the top of the display show where; a narrow filter gets an 8-point grab zone each side whatever the zoom) | | | |
 | Drag a marker line | Move the marker | | Move the marker | |
-| Scroll sideways | Slide the tuner | | | |
+| Scroll sideways | The same (⇧ with a mouse wheel) | | | |
 | Scroll up/down | Scroll back through the waterfall history | | Fine-tune the listening frequency one step a notch | Zoom at the pointer |
 | Pinch | Zoom at the pointer | | | |
 | Right-click (or Control-click) | Menu: Listen Here, Tune Here, Zoom In Here, Full Span, markers, Copy Frequency | | | |
@@ -91,6 +91,16 @@ A recording's SigMF annotations are drawn as thin orange boxes on the
 waterfall, with their label; hold the pointer over one for its comment and
 frequency edges. Turn them off with Analysis → Detection → Show Recording Annotations on
 Waterfall.
+
+## Moving a zoomed view
+
+While zoomed in, a plain drag or a sideways scroll moves the view inside what
+the receiver already captures, without retuning. Pushing on past the edge
+slides the receiver along. The edge is that of the clean part of the capture
+(about 1.6 MHz of 2 MHz), not the outer strip where the receiver's filter
+fades signals out; ⌘-drag still reaches that strip and never retunes. At full
+span there is nothing to move, so dragging and scrolling retune as before. A
+recording's view stops at its edge.
 
 ## Finer detail when zoomed
 

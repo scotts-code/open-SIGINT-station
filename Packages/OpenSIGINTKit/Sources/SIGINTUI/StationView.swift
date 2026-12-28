@@ -842,7 +842,7 @@ private struct BandControls: View {
                     Label("Up " + stepText, systemImage: "chevron.right").labelStyle(.titleAndIcon)
                 }
             }
-            .help("Step the receiver by its usable bandwidth, so steps tile the spectrum without gaps (⌘← and ⌘→). You can also drag on the display, or scroll sideways (Shift with a mouse wheel).")
+            .help("Step the receiver by its usable bandwidth, so steps tile the spectrum without gaps (⌘← and ⌘→). You can also drag on the display, or scroll sideways (Shift with a mouse wheel); while zoomed in, that moves the view first and the receiver only past the edge.")
         }
         .alert("Save Current as Band", isPresented: $naming) {
             TextField("Name", text: $newName)

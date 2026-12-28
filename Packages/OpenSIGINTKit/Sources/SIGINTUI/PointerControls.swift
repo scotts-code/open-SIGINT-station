@@ -62,7 +62,7 @@ public enum PointerSet: String, CaseIterable, Sendable {
     public var legend: String {
         switch self {
         case .navigate:
-            return "Click: listen · Drag or scroll sideways: slide tuner · Double-click spectrum: tune · Right-click: menu"
+            return "Click: listen · Drag or scroll sideways: move the zoomed view, slide the tuner past its edge · Double-click spectrum: tune · Right-click: menu"
         case .analyze:
             return "⇧ Drag on waterfall: time × frequency box (sets the band) · on spectrum: band only · at a band edge: move it"
         case .measure:

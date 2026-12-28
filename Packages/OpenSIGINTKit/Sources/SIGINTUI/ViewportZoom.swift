@@ -100,6 +100,45 @@ extension StationController {
         return String(format: "%.\(decimals)f–%.\(decimals)f MHz", low, high)
     }
 
+    // MARK: Sliding sideways
+
+    /// The middle of the view, counted from the receiver's center as set.
+    /// The display follows a retune a moment later, so this, not the
+    /// viewport, is where the view is going.
+    public var slideCenter: Double {
+        (displayedSettings?.centerFrequencyHz ?? captureMiddle) + viewOffset
+    }
+
+    private var captureMiddle: Double { (viewport.span.lowerBound + viewport.span.upperBound) / 2 }
+    private var viewOffset: Double { (viewport.visible.lowerBound + viewport.visible.upperBound) / 2 - captureMiddle }
+
+    private func slide(to target: Double, from center: Double) -> ViewSlide {
+        ViewSlide(target: target, receiverCenter: center, viewOffset: viewOffset,
+                  viewWidth: viewport.visibleWidth, usableWidth: min(usableWidth, viewport.spanWidth))
+    }
+
+    /// Whether moving the middle of the view to `target` retunes the
+    /// receiver.
+    public func slideRetunes(to target: Double) -> Bool {
+        guard receiver != nil, let center = displayedSettings?.centerFrequencyHz else { return false }
+        return slide(to: target, from: center).receiverCenter != center
+    }
+
+    /// Moves the middle of the view to `target`, as a plain drag or a
+    /// sideways scroll does: a zoomed view moves inside the capture first,
+    /// and the receiver follows only past its edge. A recording's view stops
+    /// at the edge.
+    public func slideView(to target: Double) {
+        guard receiver != nil, let center = displayedSettings?.centerFrequencyHz else {
+            viewport.pan(by: target - (captureMiddle + viewOffset))
+            return
+        }
+        let slide = slide(to: target, from: center)
+        let shift = slide.viewOffset - viewOffset
+        if shift != 0 { viewport.pan(by: shift) }
+        if slide.receiverCenter != center { slideTuner(by: slide.receiverCenter - center) }
+    }
+
     private func apply(_ view: FrequencyViewport, now: Date, coalesce: Bool = true) {
         guard view.visible != viewport.visible else { return }
         if !coalesce || now.timeIntervalSince(lastZoomRecord) > Self.zoomCoalesceSeconds {

@@ -17,7 +17,8 @@ import UIKit
 ///
 /// Pointer commands come in sets chosen by a modifier key (`PointerSet`):
 /// plain clicks and drags navigate and listen (click moves the audio VFO,
-/// drag or sideways scroll slides the tuner, double-click on the spectrum
+/// drag or sideways scroll moves a zoomed view inside the capture and slides
+/// the tuner past its edge or at full span, double-click on the spectrum
 /// retunes there, drag the filter's edge to change its width); ⇧ draws or
 /// adjusts the analysis band (A-02); ⌥ places measurement markers; ⌘ works
 /// the view (scroll or pinch zooms at the pointer, drag pans). Right-click
@@ -160,6 +161,9 @@ private func configure(_ view: MTKView, coordinator: Coordinator, controller: St
 private struct ScrollWheelCatcher: NSViewRepresentable {
     /// Called with the scroll distance in points; returns true if it was used.
     let onScroll: @MainActor (CGFloat) -> Bool
+    /// Milliseconds to gather scrolling for before reporting it: a frame
+    /// while it only moves the view, longer while it retunes the receiver.
+    let scrollDelay: @MainActor (CGFloat) -> Int
     /// Called for vertical scrolling with ⌘ held: a zoom factor (above 1 zooms
     /// in) and the pointer's horizontal position, 0 at the left edge.
     let onZoom: @MainActor (Double, Double) -> Void
@@ -185,6 +189,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
 
     private func update(_ view: CatcherView) {
         view.onScroll = onScroll
+        view.scrollDelay = scrollDelay
         view.onZoom = onZoom
         view.onModifiers = onModifiers
         view.onRightClick = onRightClick
@@ -193,6 +198,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
 
     final class CatcherView: NSView {
         var onScroll: (@MainActor (CGFloat) -> Bool)?
+        var scrollDelay: (@MainActor (CGFloat) -> Int)?
         var onZoom: (@MainActor (Double, Double) -> Void)?
         var onModifiers: (@MainActor (PointerModifiers) -> Void)?
         var onRightClick: (@MainActor (CGPoint) -> Void)?
@@ -281,13 +287,15 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
         }
 
         private func add(_ delta: CGFloat) -> Bool {
-            // A zero scroll asks whether scrolling is wanted now (a receiver is open).
+            // A zero scroll asks whether scrolling is wanted now (a receiver
+            // is open, or a recording is zoomed).
             guard let onScroll, onScroll(0) else { return false }
             pending += delta
             if !scheduled {
                 scheduled = true
+                let delay = scrollDelay?(pending) ?? 50
                 Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(50))
+                    try? await Task.sleep(for: .milliseconds(delay))
                     guard let self else { return }
                     self.scheduled = false
                     let amount = self.pending
@@ -381,7 +389,7 @@ private struct WaterfallOverlay: View {
     @State private var draggedEdge: Edge?
     @State private var panStart: FrequencyViewport?
     @State private var zoomStart: FrequencyViewport?
-    @State private var tuneDrag: (center: Double, span: Double)?
+    @State private var tuneDrag: Double?
     @State private var lastTuneSent = Date.distantPast
     @State private var dragAction: DragAction?
     /// When the passband or a filter edge was grabbed: the VFO, the filter
@@ -470,9 +478,11 @@ private struct WaterfallOverlay: View {
             .coordinateSpace(name: Self.space)
             #if os(macOS)
             .background(ScrollWheelCatcher(onScroll: { delta in
-                guard controller.receiver != nil else { return false }
-                controller.slideTuner(by: -Double(delta / max(size.width, 1)) * controller.viewport.visibleWidth)
+                guard controller.receiver != nil || controller.isZoomed else { return false }
+                if delta != 0 { controller.slideView(to: slideTarget(from: controller.slideCenter, moved: delta, width: size.width)) }
                 return true
+            }, scrollDelay: { delta in
+                controller.slideRetunes(to: slideTarget(from: controller.slideCenter, moved: delta, width: size.width)) ? 50 : 16
             }, onZoom: { factor, fraction in
                 let anchor = controller.viewport.frequency(atFraction: fraction)
                 controller.zoom(by: factor, around: anchor)
@@ -684,18 +694,25 @@ private struct WaterfallOverlay: View {
 
     // MARK: Tuning
 
-    /// Grab-and-drag tuning: the spectrum follows the pointer. Retunes at most
-    /// 20 times a second while dragging.
-    private func slideTuner(translation: CGFloat, width: CGFloat, final: Bool) {
-        guard let center = controller.displayedSettings?.centerFrequencyHz else { return }
-        if tuneDrag == nil { tuneDrag = (center, controller.viewport.visibleWidth) }
-        guard let start = tuneDrag else { return }
-        let target = start.center - Double(translation / max(width, 1)) * start.span
-        let now = Date()
-        guard final || now.timeIntervalSince(lastTuneSent) > 0.05 else { return }
-        lastTuneSent = now
-        controller.slideTuner(by: target - center)
+    /// Where the middle of the view goes when the display is moved `moved`
+    /// points to the right.
+    private func slideTarget(from center: Double, moved: CGFloat, width: CGFloat) -> Double {
+        center - Double(moved / max(width, 1)) * controller.viewport.visibleWidth
+    }
 
+    /// Grab-and-drag: the spectrum follows the pointer. A zoomed view moves
+    /// inside the capture; past its edge, and at full span, the receiver is
+    /// retuned, at most 20 times a second while dragging.
+    private func slideTuner(translation: CGFloat, width: CGFloat, final: Bool) {
+        if tuneDrag == nil { tuneDrag = controller.slideCenter }
+        guard let start = tuneDrag else { return }
+        let target = slideTarget(from: start, moved: translation, width: width)
+        if controller.slideRetunes(to: target) {
+            let now = Date()
+            guard final || now.timeIntervalSince(lastTuneSent) > 0.05 else { return }
+            lastTuneSent = now
+        }
+        controller.slideView(to: target)
     }
 
     // MARK: Box selection and scrolling
@@ -996,7 +1013,8 @@ private struct WaterfallOverlay: View {
 
     /// The receiver's own center spike (zero-IF receivers): a faint dashed
     /// band, at least 3 points wide, with a "receiver center" caption low in
-    /// the spectrum so nobody takes it for a signal.
+    /// the spectrum, above the frequency labels, so nobody takes it for a
+    /// signal.
     private func drawReceiverCenter(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let zone = controller.receiverCenterZone, split > 20 else { return }
         let x0 = CGFloat(controller.viewport.fraction(of: zone.lowerBound)) * size.width
@@ -1016,7 +1034,14 @@ private struct WaterfallOverlay: View {
         let text: Text = Text("receiver center")
             .font(.caption2)
             .foregroundColor(Color.white.opacity(0.65))
-        context.draw(text, at: CGPoint(x: middle + width / 2 + 4, y: max(split - 12, 12)), anchor: .leading)
+        let caption = context.resolve(text)
+        let captionSize = caption.measure(in: size)
+        // The frequency labels stand on the divider, as tall as this caption.
+        let y = split - 2 - captionSize.height - 4 - captionSize.height / 2
+        guard y > captionSize.height / 2,
+              let x = ReceiverCenter.captionStart(zone: Double(box.minX) ... Double(box.maxX), captionWidth: Double(captionSize.width),
+                                                  displayWidth: Double(size.width)) else { return }
+        context.draw(caption, at: CGPoint(x: x, y: y), anchor: .leading)
     }
 
     private func drawBand(_ context: GraphicsContext, size: CGSize) {

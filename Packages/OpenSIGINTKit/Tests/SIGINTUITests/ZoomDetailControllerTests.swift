@@ -98,6 +98,51 @@ final class ZoomDetailControllerTests: XCTestCase {
         try await wait { controller.spectrumDetail == nil }
     }
 
+    /// Dragging or scrolling a zoomed view leaves the receiver alone until
+    /// the edge of the clean capture, then takes it along.
+    func testSlidingAZoomedViewRetunesOnlyPastTheEdge() async throws {
+        let controller = makeController()
+        controller.scanReceivers()
+        controller.open(try XCTUnwrap(controller.catalog.first?.devices.first))
+        defer { controller.close() }
+        func wait(_ condition: () -> Bool) async throws {
+            for _ in 0 ..< 600 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(condition())
+        }
+        try await wait { controller.captureRate > 0 && !controller.spectrum.isEmpty }
+        let center = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
+        XCTAssertTrue(controller.slideRetunes(to: center + 1_000), "at full span")
+
+        controller.zoom(to: (center - 5_000) ... (center + 5_000))
+        XCTAssertFalse(controller.slideRetunes(to: center + 100_000))
+        controller.slideView(to: center + 100_000)
+        XCTAssertEqual(controller.displayedSettings?.centerFrequencyHz, center)
+        XCTAssertEqual(controller.viewport.frequency(atFraction: 0.5), center + 100_000, accuracy: 1)
+
+        let edge = controller.usableWidth / 2 - 5_000
+        let target = center + edge + 20_000
+        XCTAssertTrue(controller.slideRetunes(to: target))
+        controller.slideView(to: target)
+        XCTAssertEqual(try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz), center + 20_000, accuracy: 1)
+        XCTAssertEqual(controller.slideCenter, target, accuracy: 1, "before the display has followed")
+        try await wait { abs(controller.viewport.frequency(atFraction: 0.5) - target) < 1 }
+        // Back the other way: the view moves, the receiver stays.
+        controller.slideView(to: center)
+        XCTAssertEqual(try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz), center + 20_000, accuracy: 1)
+        XCTAssertEqual(controller.viewport.visibleWidth, 10_000, accuracy: 1)
+    }
+
+    /// Without a receiver (a recording) the view stops at the edge.
+    func testSlidingARecordingsViewStopsAtTheEdge() async {
+        let controller = makeController()
+        controller.receive(row(1, detail: false))
+        controller.zoom(to: 7.001e6 ... 7.009e6)
+        controller.slideView(to: 7.2e6)
+        XCTAssertEqual(controller.viewport.frequency(atFraction: 0.5), 7.2e6, accuracy: 1)
+        controller.slideView(to: 9e6)
+        XCTAssertEqual(controller.viewport.visible.upperBound, 7.5e6, accuracy: 1)
+    }
+
     func testSettingIsOnByDefaultAndSurvivesOldFiles() async throws {
         XCTAssertTrue(try JSONDecoder().decode(WaterfallSettings.self, from: Data("{}".utf8)).zoomDetail)
         var settings = WaterfallSettings()
