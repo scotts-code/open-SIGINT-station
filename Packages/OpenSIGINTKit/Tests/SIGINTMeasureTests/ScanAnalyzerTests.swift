@@ -75,7 +75,7 @@ final class ScanAnalyzerTests: XCTestCase {
     func testRepeatedNoiseIsNoConicalScan() {
         var g = SeededGenerator(seed: 7)
         let once = (0 ..< 2_000).map { _ in g.nextGaussian() }
-        let amplitudes = once + once + once.prefix(400)
+        let amplitudes: [Double] = once + once + Array(once.prefix(400))
         let times = amplitudes.indices.map { Double($0) * 1e-3 }
         let s = analyzer.analyze(times: times, amplitudesDB: amplitudes, observation: 0 ... 4.4, amplitudeNoiseDB: 0.3,
                                        accuracy: limits)
