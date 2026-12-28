@@ -471,6 +471,31 @@ carrier list.
 **Report:** anything missing after Continue or Open; whether the quit panel
 fits on screen.
 
+### A13. Save folder
+
+- [ ] Open the simulated receiver, Record for a few seconds, then stop. A
+  sheet should ask where your files should go. Press **Decide Later**: the
+  sheet should say where the file is, in Library, with Show in Finder.
+- [ ] Record and stop again. This time press **Use "SIGINT Station" in Your
+  Home Folder**. The sheet should say where the file is. Press Show in
+  Finder: this recording's two files should be in `SIGINT Station/Recordings`. Earlier recordings should
+  still be in Library (File > Save Folder… > Show Older Files in Library).
+- [ ] Record once more: no question. The Recordings heading in the sidebar
+  should say "3 this session" and a size, open or folded.
+- [ ] File > Save Analysis… (⌘S), then look in `SIGINT Station/Analyses`. Your
+  older analyses should still be listed in File > Open Analysis….
+- [ ] In Finder, rename `SIGINT Station`, then record again. The app should
+  follow the renamed folder.
+- [ ] File > Save Folder… > Choose Another Folder…, and pick a folder in iCloud
+  Drive (and in Documents, if iCloud syncs yours). A warning should say that
+  the folder is copied to the internet. Press Choose a Different Folder.
+- [ ] If you have a USB disk: choose a folder on it, eject it, and record. The
+  recording should work, go to Library, and a red message should say so. Plug
+  it back in and record: that one should go to the disk.
+
+**Report:** whether the question came at a good moment; whether iCloud folders
+were recognized; what happened with the disk ejected.
+
 ---
 
 ## Part B: RSPduo on the bench, no antenna (about 20 minutes)

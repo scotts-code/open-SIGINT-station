@@ -354,10 +354,14 @@ public struct AnalysisLibrary: Sendable {
     public static let automaticFileName = "last-session" + suffix
     public static let automaticName = "Last session (not saved)"
 
+    /// The app's folder in Library. The automatic file is always here.
     public let directory: URL
+    /// The Analyses folder in the user's save folder, when there is one.
+    public let userDirectory: URL?
 
-    public init(directory: URL) {
+    public init(directory: URL, userDirectory: URL? = nil) {
         self.directory = directory
+        self.userDirectory = userDirectory
     }
 
     /// A file name for `name`: letters, digits, spaces, dashes and
@@ -370,8 +374,15 @@ public struct AnalysisLibrary: Sendable {
         return String(cleaned.prefix(100)) + suffix
     }
 
+    /// Where an analysis of that name is, or would be saved. One saved in
+    /// Library before the save folder was chosen is replaced there, so there
+    /// are never two of it.
     public func url(for name: String) -> URL {
-        directory.appendingPathComponent(Self.fileName(for: name))
+        let file = Self.fileName(for: name)
+        let library = directory.appendingPathComponent(file)
+        guard let user = userDirectory?.appendingPathComponent(file) else { return library }
+        let files = FileManager.default
+        return !files.fileExists(atPath: user.path) && files.fileExists(atPath: library.path) ? library : user
     }
 
     public var automaticURL: URL { directory.appendingPathComponent(Self.automaticFileName) }
@@ -379,8 +390,8 @@ public struct AnalysisLibrary: Sendable {
     /// Writes `session` to its name's file (or the automatic file), replacing it.
     @discardableResult
     public func save(_ session: AnalysisSession) throws -> URL {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = session.automatic == true ? automaticURL : url(for: session.name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try AnalysisSession.encoder().encode(session).write(to: url, options: .atomic)
         return url
     }
@@ -395,8 +406,8 @@ public struct AnalysisLibrary: Sendable {
 
     /// Every readable analysis, newest first.
     public func list() -> [AnalysisSummary] {
-        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
-            return []
+        let files = [directory, userDirectory].compactMap { $0 }.flatMap {
+            (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? []
         }
         return files.filter { $0.lastPathComponent.hasSuffix(Self.suffix) }
             .compactMap { url -> AnalysisSummary? in
