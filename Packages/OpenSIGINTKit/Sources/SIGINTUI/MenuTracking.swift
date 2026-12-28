@@ -13,20 +13,21 @@ final class MenuTracking {
 
     /// After this long, updates go on even with a menu open, seconds.
     static let patience = 120.0
-    private var opened: [ObjectIdentifier: Date] = [:]
+    /// When the menu now open was opened. Only one menu, with its submenus,
+    /// is open at a time, so any end of tracking clears it: SwiftUI may have
+    /// put another menu object in place meanwhile.
+    private var opened: Date?
 
-    var isOpen: Bool { opened.values.contains { Date().timeIntervalSince($0) < Self.patience } }
+    var isOpen: Bool { opened.map { Date().timeIntervalSince($0) < Self.patience } ?? false }
 
     private init() {
         #if os(macOS)
         let center = NotificationCenter.default
-        center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in
-            guard let id = (note.object as AnyObject?).map(ObjectIdentifier.init) else { return }
-            MainActor.assumeIsolated { MenuTracking.shared.opened[id] = Date() }
+        center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { MenuTracking.shared.opened = Date() }
         }
-        center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { note in
-            guard let id = (note.object as AnyObject?).map(ObjectIdentifier.init) else { return }
-            MainActor.assumeIsolated { MenuTracking.shared.opened[id] = nil }
+        center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { MenuTracking.shared.opened = nil }
         }
         #endif
     }
