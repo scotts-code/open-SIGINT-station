@@ -845,6 +845,7 @@ public final class StationController {
     /// effect at once; the display and any recording follow.
     public func applyReceiverSettings() {
         guard let receiver else { return }
+        clampLNAStates()
         selfTest.receiverWillChange()
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
@@ -938,6 +939,7 @@ public final class StationController {
     /// need it.
     public func restartReceiver() {
         guard let receiver else { return }
+        clampLNAStates()
         selfTest.receiverWillChange()
         noteChange("Receiver restarted: \(Self.describe(channelSettings))")
         stopProcessing()

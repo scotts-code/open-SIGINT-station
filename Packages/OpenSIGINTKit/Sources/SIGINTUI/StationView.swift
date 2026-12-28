@@ -606,12 +606,12 @@ private struct TuningSection: View {
     }
 
     private var overloadAdvice: String {
-        if isHackRF { return "lower Gain, or turn the RF amp off." }
+        if isHackRF { return "turn the gain down: lower Gain, or turn the RF amp off." }
         if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
-            let gain = controller.settings(forChannel: channel)?.gain.isFixed == true ? "raise LNA state or Gain red." : "raise LNA state"
-            return gain + ", or switch on the notch for the strong band (under Antenna input)."
+            let gain = controller.settings(forChannel: channel)?.gain.isFixed == true ? "raise LNA state or Gain red. (higher is less gain)" : "raise LNA state (higher is less gain)"
+            return "turn the gain down: " + gain + ", or switch on the notch for the strong band (under Antenna input)."
         }
-        return "lower the gain."
+        return "turn the gain down."
     }
 
     private var isHackRF: Bool {
@@ -683,21 +683,40 @@ private struct TuningSection: View {
                     }
                 ), range: gainRange, step: 1, unit: "dB",
                 help: "IF gain reduction: higher means less gain. Lower it until weak signals show, raise it if Overload appears or the noise floor jumps.")
+                // A higher number here is less gain, which is easy to get
+                // backwards: say which way is which.
+                Text("Gain reduction: slide right (higher) for less gain, left for more gain.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
-                Stepper("LNA state \(lnaState)", value: Binding(
-                    get: { lnaState },
-                    set: { value in
-                        controller.updateSettings(forChannel: channel) { settings in
-                            var options = settings.driverOptions ?? [:]
-                            options[SDRplayConfiguration.Option.lnaState] = Double(value)
-                            settings.driverOptions = options
-                        }
-                    }
-                ), in: 0 ... 9)
-                .help("RF front-end attenuation step. 0 is the most gain; raise it near strong stations to avoid overload. The dB per step depends on frequency.")
+                lnaPicker
             }
         }
+    }
+
+    /// The LNA state as a pop-up button listing the states that exist at
+    /// this frequency and input, each with its gain reduction (measured
+    /// where a guided level calibration covers it, else "≈" nominal).
+    private var lnaPicker: some View {
+        let steps = controller.lnaSteps(forChannel: channel)
+        let anyNominal = steps.contains { !$0.measured }
+        return Picker("LNA state", selection: Binding(
+            get: { min(lnaState, max(steps.count - 1, 0)) },
+            set: { value in
+                controller.updateSettings(forChannel: channel) { settings in
+                    var options = settings.driverOptions ?? [:]
+                    options[SDRplayConfiguration.Option.lnaState] = Double(value)
+                    settings.driverOptions = options
+                }
+            }
+        )) {
+            ForEach(steps) { step in Text(step.title).tag(step.state) }
+        }
+        .fixedSize()
+        .help("RF front-end attenuation step: how much gain each state takes away, at this frequency and input. 0 is the most gain; raise it near strong stations to avoid overload."
+              + (anyNominal ? " ≈ marks SDRplay's nominal figure; a guided level calibration (Signal Chain, Levels) replaces it with what your unit measured." : " These were measured by a guided level calibration."))
     }
 
     private var gainRange: ClosedRange<Double> {

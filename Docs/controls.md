@@ -118,6 +118,15 @@ The Receiver section shows Overload under the gain controls, with what to
 change for that receiver (RSPduo: LNA state, Gain red. or a notch; HackRF:
 Gain or the RF amp). Its space is kept so the controls don't move.
 
+On the RSPduo, LNA state is a pop-up button listing only the states that
+exist at the receiver's frequency and input (10 at 60 to 420 MHz, 7 below
+60 MHz, 5 on Hi-Z), each saying what it does in words and as a number:
+"0: full gain (0 dB)", "3: ≈18 dB less gain (−18 dB)". "≈" marks SDRplay's
+nominal figure; where a guided level calibration covers that state and
+state 0 at the current frequency and gain, the measured figure replaces it.
+Retuning where the chosen state doesn't exist lowers it to the highest that
+does. Under Gain red., a line says higher means less gain.
+
 While listening, the Listen Zoom sits under the waterfall: a close-up
 spectrum and waterfall centered on the listening frequency, computed from
 its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
