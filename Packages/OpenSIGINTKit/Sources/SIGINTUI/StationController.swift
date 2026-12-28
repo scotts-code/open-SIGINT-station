@@ -519,6 +519,9 @@ public final class StationController {
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
+    /// True once raw signal is in the buffer. Menus follow this: it changes
+    /// when a source starts or its buffer is emptied, not with every block.
+    public internal(set) var hasRawSignal = false
     /// Set when a settings change moves every bin's level: the next line's
     /// Auto range fit applies at once instead of easing.
     @ObservationIgnored var autoRangeSnap = false
@@ -1061,6 +1064,7 @@ public final class StationController {
         streamGeneration += 1
         updateSleepBlocker()
         capture.reset()
+        hasRawSignal = false
         if isRecordingAudio { stopAudioRecording() }
         audioSink.clearSpeakers()
         updateSpeaker()

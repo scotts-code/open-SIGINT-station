@@ -243,6 +243,7 @@ extension StationController {
     func appendHistoryLine(_ row: WaterfallRow) {
         let wanted = DisplayHistory.capacity(seconds: historySettings.depth.seconds, linesPerSecond: waterfall.rowsPerSecond)
         if displayHistory.capacity != wanted { displayHistory.resize(capacity: wanted) }
+        if !hasRawSignal, bufferedSamples != nil { hasRawSignal = true }
         // Sample indices that go back mean the source started over without
         // stopping (a recording looping to its start, or moved back by
         // hand): a new run, like a restart, so nothing spans the jump.
