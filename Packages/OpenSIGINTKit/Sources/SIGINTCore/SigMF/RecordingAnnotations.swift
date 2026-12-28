@@ -108,6 +108,67 @@ public struct RecordingAnnotations: Sendable {
         return result.reversed()
     }
 
+    /// These annotations with the crowded ones joined: a recording can carry
+    /// one per pulse, thousands a second, which drawn one by one would hide
+    /// the signal. Annotations with the same label and frequency edges,
+    /// each no longer than a third of `gap` and no further apart than
+    /// `gap` samples, become one, which keeps a comment only if they all
+    /// share it. Short ones that lie inside an annotation for the whole
+    /// signal, whose label theirs adds one word to ("search radar pulse" in
+    /// "search radar"), are left out, so the signal is not named twice.
+    public func joined(gap: Int) -> RecordingAnnotations {
+        struct Key: Hashable {
+            var label: String?
+            var lower: Double?
+            var upper: Double?
+        }
+        guard gap > 0 else { return self }
+        let limit = gap / 3
+        let wholes = Dictionary(grouping: items.filter { $0.label != nil && $0.range(end: sampleCount).count > limit },
+                                by: { $0.label ?? "" })
+        var out: [RecordingAnnotation] = []
+        var latest: [Key: Int] = [:]
+        for item in items {
+            let range = item.range(end: sampleCount)
+            guard range.count <= limit else {
+                out.append(item)
+                continue
+            }
+            if let name = item.label?.split(separator: " ").dropLast().joined(separator: " "),
+               wholes[name]?.contains(where: { lies(item, within: $0) }) == true { continue }
+            let key = Key(label: item.label, lower: item.lowerFrequency, upper: item.upperFrequency)
+            if let i = latest[key], range.lowerBound - out[i].range(end: sampleCount).upperBound <= gap {
+                let end = max(out[i].range(end: sampleCount).upperBound, range.upperBound)
+                out[i].sampleCount = end - out[i].sampleStart
+                if out[i].comment != item.comment { out[i].comment = nil }
+            } else {
+                latest[key] = out.count
+                out.append(item)
+            }
+        }
+        return RecordingAnnotations(out, sampleCount: sampleCount)
+    }
+
+    /// Whether `item` lies inside `whole` in time and frequency.
+    private func lies(_ item: RecordingAnnotation, within whole: RecordingAnnotation) -> Bool {
+        let inner = item.range(end: sampleCount), outer = whole.range(end: sampleCount)
+        guard inner.lowerBound >= outer.lowerBound, inner.upperBound <= outer.upperBound else { return false }
+        guard let low = whole.lowerFrequency, let high = whole.upperFrequency else { return true }
+        guard let itemLow = item.lowerFrequency, let itemHigh = item.upperFrequency else { return false }
+        // (The edges of the two can be rounded differently.)
+        let slack = 0.05 * (high - low)
+        return itemLow >= low - slack && itemHigh <= high + slack
+    }
+
+    /// Where a stretch of a looping recording's stream (whose indices count
+    /// on every time round) lies in the file. A stretch that crosses the
+    /// end gives the part after it.
+    public func fileRange(_ samples: Range<Int>) -> Range<Int> {
+        guard sampleCount > 0, samples.upperBound > sampleCount else { return samples }
+        let end = (samples.upperBound - 1) % sampleCount + 1
+        return max(end - samples.count, 0) ..< end
+    }
+
     /// A box to draw: one annotation over a run of consecutive waterfall lines.
     public struct Box: Equatable, Sendable {
         public var index: Int

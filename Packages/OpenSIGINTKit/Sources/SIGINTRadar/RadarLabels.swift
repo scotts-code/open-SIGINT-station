@@ -321,6 +321,21 @@ public struct RadarLabelScore: Sendable, Equatable {
 }
 
 public extension RadarLabelSet {
+    /// These labels over again every `period` seconds up to `end`, for a
+    /// recording that loops.
+    func repeated(every period: Double, until end: Double) -> RadarLabelSet {
+        guard period > 0, end > period else { return self }
+        var out = self
+        for round in 1 ... Int(end / period) {
+            out.pulses += pulses.map { label in
+                var again = label
+                again.timeOfArrival += Double(round) * period
+                return again
+            }
+        }
+        return out
+    }
+
     /// Scores an analysis against these labels. `analysisStart` is where
     /// the analyzed samples begin in the labels' time (seconds). A detected
     /// pulse matches a labeled one when their TOAs differ by less than a

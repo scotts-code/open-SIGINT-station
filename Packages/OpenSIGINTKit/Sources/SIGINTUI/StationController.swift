@@ -127,6 +127,8 @@ public final class StationController {
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
+    /// `recordingAnnotations` with the crowded ones joined, for a line gap.
+    @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
     public private(set) var sourceName: String?
     /// Blocked bands and modes for every decoder, the bits workspace
     /// included (N-12).
@@ -519,6 +521,9 @@ public final class StationController {
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
+    /// True once raw signal is in the buffer. Menus follow this: it changes
+    /// when a source starts or its buffer is emptied, not with every block.
+    public internal(set) var hasRawSignal = false
     /// Set when a settings change moves every bin's level: the next line's
     /// Auto range fit applies at once instead of easing.
     @ObservationIgnored var autoRangeSnap = false
@@ -997,6 +1002,7 @@ public final class StationController {
         capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
         annotationBoxCache = nil
+        joinedAnnotations = nil
         errorMessage = nil
         noteChange("Opened recording \(source.recording.name)")
         start(source)
@@ -1048,6 +1054,7 @@ public final class StationController {
         fileSource = nil
         recordingAnnotations = nil
         annotationBoxCache = nil
+        joinedAnnotations = nil
         sourceName = nil
         channelSettings = []
         captureCenter = nil
@@ -1061,6 +1068,7 @@ public final class StationController {
         streamGeneration += 1
         updateSleepBlocker()
         capture.reset()
+        hasRawSignal = false
         if isRecordingAudio { stopAudioRecording() }
         audioSink.clearSpeakers()
         updateSpeaker()

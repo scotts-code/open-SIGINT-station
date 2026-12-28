@@ -61,7 +61,9 @@ public struct ScanAnalysis: Sendable, Codable, Equatable {
 ///    between hits, with their spread as its uncertainty. Otherwise two
 ///    alternating intervals mean sector scan.
 /// 5. Visible all the time but modulated: an autocorrelation peak gives the
-///    period of a conical scan.
+///    period of a conical scan. The change has to be as smooth as a beam
+///    circling the target makes it: a looping recording repeats its noise
+///    exactly, which is periodic too.
 public struct ScanAnalyzer: Sendable {
     public var steadyRangeDB: Double = 1.5
     public var beamWindowDB: Double = 10
@@ -216,7 +218,7 @@ public struct ScanAnalyzer: Sendable {
         }
 
         // 5. Visible all the time but modulated: look for a periodic change.
-        if seenThroughout, let (period, depth) = periodicModulation(times: t, amplitudes: a, spacing: spacing) {
+        if seenThroughout, let (period, depth, smooth) = periodicModulation(times: t, amplitudes: a, spacing: spacing) {
             let cycles = Int((observation.upperBound - observation.lowerBound) / period)
             switch accuracy.scanPeriod(period, scans: cycles) {
             case let .notMeasurable(reason):
@@ -226,7 +228,7 @@ public struct ScanAnalyzer: Sendable {
                 let u = quadratureSum(clock, spacing / 12.0.squareRoot() / Double(max(cycles, 1)))
                 result.period = .measured(MeasuredValue(period, uncertainty: u, unit: .seconds))
             }
-            result.type = depth <= beamWindowDB ? .conical : .unknown
+            result.type = depth <= beamWindowDB && smooth ? .conical : .unknown
             result.modulationDepth = .measured(MeasuredValue(depth, uncertainty: 2 * amplitudeNoiseDB, unit: .decibels))
             result.illuminationTime = .notMeasured(reason: "the beam never leaves the receiver")
             result.explanation = String(format: "Always visible, amplitude varies %.1f dB with a %.4g s period: %@.", depth, period,
@@ -285,7 +287,11 @@ public struct ScanAnalyzer: Sendable {
 
     /// Period and peak-to-peak depth of a periodic amplitude change, from the
     /// first autocorrelation peak above 0.5 after the first zero crossing.
-    func periodicModulation(times: [Double], amplitudes: [Double], spacing: Double) -> (Double, Double)? {
+    /// `smooth` when it changes slowly over the period: a sine's
+    /// autocorrelation first crosses zero a quarter of the way. Nil for
+    /// noise that repeats, whose samples have nothing to do with their
+    /// neighbors.
+    func periodicModulation(times: [Double], amplitudes: [Double], spacing: Double) -> (period: Double, depth: Double, smooth: Bool)? {
         guard spacing > 0, times.count >= 16 else { return nil }
         // Resample to a uniform grid by linear interpolation.
         let n = Int(((times.last! - times.first!) / spacing).rounded()) + 1
@@ -301,14 +307,14 @@ public struct ScanAnalyzer: Sendable {
         let centered = grid.map { $0 - mean }
         let energy = centered.reduce(0) { $0 + $1 * $1 }
         guard energy > 0 else { return nil }
-        var crossed = false
+        var crossed: Int?
         var best: (lag: Int, value: Double)?
         for lag in 1 ..< n / 2 {
             var acc = 0.0
             for i in 0 ..< (n - lag) { acc += centered[i] * centered[i + lag] }
             let r = acc / energy * Double(n) / Double(n - lag)
-            if !crossed {
-                if r < 0 { crossed = true }
+            if crossed == nil {
+                if r < 0 { crossed = lag }
                 continue
             }
             if r > 0.5, r > (best?.value ?? -1) {
@@ -317,7 +323,7 @@ public struct ScanAnalyzer: Sendable {
                 break
             }
         }
-        guard let b = best else { return nil }
+        guard let b = best, let crossed, crossed > 2 || b.lag < 16 else { return nil }
         // Refine the lag with a parabola through the peak and its neighbors.
         func r(_ lag: Int) -> Double {
             var acc = 0.0
@@ -329,6 +335,6 @@ public struct ScanAnalyzer: Sendable {
         let delta = denom != 0 ? 0.5 * (y0 - y2) / denom : 0
         let sorted = amplitudes.sorted()
         let depth = sorted[Int(0.98 * Double(sorted.count - 1))] - sorted[Int(0.02 * Double(sorted.count - 1))]
-        return ((Double(b.lag) + max(-0.5, min(0.5, delta))) * spacing, depth)
+        return ((Double(b.lag) + max(-0.5, min(0.5, delta))) * spacing, depth, 8 * crossed >= b.lag)
     }
 }

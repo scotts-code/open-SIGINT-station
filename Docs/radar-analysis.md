@@ -25,6 +25,32 @@ which the Phase 2 pipeline now does for every signal.
 | Stop Radar Analysis | Radar menu, and **Stop** (Esc) in the window | Ends the running analysis. Closing the window does too |
 | Clear Radar Results | Radar menu | Empties the window |
 
+**Analyze Selection** needs the raw signal behind the box. When it is gone,
+the window says why: the box is older than the raw signal buffer, or the
+signal has started over since (a recording was moved back, or the source
+restarted). A recording that loops keeps its raw signal: a box can reach
+across the point where it starts again. While a new analysis
+runs, and after one that was stopped or could not run, the title marks what
+is shown as an earlier result.
+
+### Signals at the edge of the band
+
+A strong radar just outside the band leaks into it, because a short pulse
+spreads over a wide range of frequencies. Its edge looks like pulses of
+another radar, with the wrong width and carrier. And a pulse of a radar inside
+the band, cut off at the band's edge, measures at the wrong carrier. So the
+analysis works on the band plus its own width on either side, as far as the
+capture goes, gives each pulse to the signal it came from, and reports the
+band's own. For what lies further out, `OutsideSource` checks each pulse
+against the whole capture: when the power rises from the pulse's
+frequency, without a dip, to a stronger peak outside the band, the pulse is
+left out. The notes say how many were, and the header says it in orange when
+they are more than a twentieth of the pulses. Widen the band to measure their
+radar.
+
+Bandwidth is measured inside the band only. When the signal fills 90% of it,
+the occupied bandwidth is given as "at least".
+
 ### Crowded bands
 
 Each frequency where energy stands out is filtered from the whole selection
@@ -43,9 +69,12 @@ turning in 4.8 seconds, a minute or more for a slow long-range radar. The
 
 ## The window
 
-**Emitter list (left).** One row per radar emitter: a **pulsed** emitter (3 or more
-pulses with a PRI pattern) or a **swept** one (an FMCW or over-the-horizon
-sweep). Columns: carrier, pulse width, PRI pattern and mean PRI, scan type
+**Emitter list (left).** One row per radar emitter: a **pulsed** emitter or a **swept**
+one (an FMCW or over-the-horizon sweep). A pulsed emitter needs enough pulses
+that clicks at random times would not line up the same way: 5 with a constant
+PRI, 12 with a stagger, dwell-and-switch or sliding PRI, 20 with a jittered
+one, and a mean PRI of at most 50 ms. A sweep has to repeat, or last at least 5% of the time analyzed. The
+header counts the pulses that belong to emitters and all the pulses found. Columns: carrier, pulse width, PRI pattern and mean PRI, scan type
 and period, pulse count, and how many pulses were clipped. Other signals in
 the band (carriers, bursts, impulses) are counted below the list but not
 shown, since they aren't radar-like.
@@ -269,6 +298,7 @@ samples on from its end; the score wraps them back.
 | `Sources/SIGINTRadar/RadarLabels.swift` | `RadarLabelSet` (draft, edit, SigMF annotations both ways) and `RadarLabelScore` |
 | `Sources/SIGINTCore/RadarCodes.swift` | `PhaseCode` (Barker, Frank, P1 to P4), `CostasArray` |
 | `Sources/SIGINTDetect/SignalAnalyzer.swift` | Clipping marks (`clipLevel`, `clippedSamples`), and `Output.emitterPulses`: the pulses behind each pulsed report |
+| `Sources/SIGINTDetect/OutsideSource.swift` | Finds the pulses that leaked in from outside the band |
 | `Sources/SIGINTUI/StationController+Radar.swift` | `RadarWorkspace` and the analyze and save commands |
 | `Sources/SIGINTUI/RadarViews.swift` | The Radar menu items, the window and its Swift Charts plots |
 
@@ -284,6 +314,11 @@ samples on from its end; the score wraps them back.
   2%, 120 rpm, beamwidth 14.4° and 20 pulses per dwell. It also checks
   pulse compression on the chirped radar (749.5 m for 200 kHz), and range
   figures on the `oth` sweeps.
+* Four more use one second of the same scene, or of one like it. A band that
+  cuts off two of the radars must give exactly the two inside it. The whole
+  capture must give all four, each in one piece. Pulses of 1 µs inside a
+  narrow band must not be taken for leakage. Random clicks must give no
+  emitter.
 * The clipping test plays the search radar alone, 32 dB hotter and clamped
   at full scale. Only main-beam pulses may be marked, and fewer than half of
   them. It checks that the amplitude leaves them out, that the scan period
@@ -299,7 +334,8 @@ samples on from its end; the score wraps them back.
   the simulated receiver. It finds the 20 ms pulsed signal at 10.45 MHz in
   the last second of the analysis band, and saves the pulse table and the
   reports. It also checks that Stop, and closing the last window, end a
-  running analysis.
+  running analysis, that a box from before a recording looped is refused with
+  the reason, and that earlier results are marked.
 * `SIGINTDetectTests/AnalysisBudgetTests` checks that a comb of 30 carriers
   is measured in full by default. With the limit reached, only the strongest
   are measured and the notes say how many are missing.
