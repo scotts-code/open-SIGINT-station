@@ -131,6 +131,14 @@ converter is the last stage. HackRF One: RF amp, then Gain (IF plus
 baseband). The app adds no gain of its own before the display; Listen's AGC
 and volume stay in Listen.
 
+**Listen picks a mode.** Listen on a carrier in the Detections list, and
+Listen Here on the waterfall or a marker, set the Listen mode and filter to
+suit the signal: what the app measured first (AM, FM narrow or wide by its
+width, a carrier or keying as CW, data or voice as the band's sideband),
+then the band plan's usual mode there. Otherwise the mode stays. A short
+note under the mode says which ("NFM: measured as FM"); picking a mode
+yourself clears it, and nothing changes your pick afterwards.
+
 **Receiver follows Listen** (a switch under the VFO field): tune Listen
 anywhere the receiver can reach and the receiver comes along, parked to one
 side of the signal (below it by Move Receiver Away's offset; above it at the

@@ -792,6 +792,10 @@ whether the messages made sense.
   Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
 - [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
   reads as "48 dB less".
+- [ ] With the Detections list showing carriers, pick an FM broadcast
+  station and Listen: the mode becomes WFM with a note under it saying why.
+  Listen on an AM or CW carrier likewise. Then pick another mode yourself:
+  the note goes and your mode stays.
 - [ ] Switch on Receiver follows Listen. Click or step Listen inside
   "Receiver hears": the receiver stays put. Drag or step past its edge, or
   type a frequency 10 MHz away: the receiver retunes, parked beside the
