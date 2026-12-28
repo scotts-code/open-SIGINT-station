@@ -95,7 +95,7 @@ came on and went off, and how many sweeps were measured with Track Sweep.
 
 ## Saving data
 
-Raw data is optional. Use **Save Data** on a carrier (right-click, or ⋯ in
+Raw data is optional. Use **Save I/Q and Waterfall Picture** on a carrier (right-click, or ⋯ in
 the sidebar), or add rules in the carrier settings (modulation, status,
 frequency range, widest bandwidth). A save writes the raw signal narrowed to
 the carrier (twice its width, at least 2 kHz) as SigMF, and a PNG of the
