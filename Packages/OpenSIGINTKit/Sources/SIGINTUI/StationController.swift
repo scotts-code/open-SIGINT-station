@@ -1346,9 +1346,10 @@ public final class StationController {
            let high = profile.frequencyRanges.map(\.upperHz).max() {
             target = min(max(target, low), high)
         }
+        // Read before the retune, which may move a VFO it leaves behind.
+        let vfo = audio.demod.vfoFrequency
         tune(to: target)
         if audio.enabled {
-            let vfo = audio.demod.vfoFrequency
             let moved = vfoAfterSlide(vfo, shift: target - center)
             if moved != vfo { setVFO(moved) }
         }
