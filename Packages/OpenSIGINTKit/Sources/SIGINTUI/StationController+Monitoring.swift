@@ -26,6 +26,8 @@ public struct MonitorSessionState: Sendable, Equatable, Identifiable {
     public var notes: [String] = []
     /// Where the receiver was tuned before the session retuned it.
     var previousCenterHz: Double?
+    /// The VFO then: the retune can move it.
+    var previousVFOHz: Double?
     var returnAfter = true
     var summaryAtEnd = true
     /// Record sessions: waiting for the stream, recording, or done.
@@ -199,6 +201,7 @@ extension StationController {
         }
         if let frequency = schedule.centerFrequencyHz, receiver != nil {
             state.previousCenterHz = displayedSettings?.centerFrequencyHz
+            state.previousVFOHz = audio.demod.vfoFrequency
             tune(to: frequency)
             state.notes.append("Tuned to \(FrequencyFormatting.string(hertz: frequency)).")
         }
@@ -279,6 +282,7 @@ extension StationController {
         if state.action == .survey { saveSessionSurvey(state, now: now) }
         if state.returnAfter, let previous = state.previousCenterHz, receiver != nil {
             tune(to: previous)
+            if let vfo = state.previousVFOHz { setVFOInTunedSpan(vfo) }
         }
         let start = state.startedAt.timeIntervalSinceReferenceDate
         if state.summaryAtEnd {

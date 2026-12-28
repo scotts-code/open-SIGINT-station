@@ -171,4 +171,50 @@ final class IQRecorderTests: XCTestCase {
         XCTAssertEqual(buffer.slice(channel: 0, range: 1_000 ..< 497_000)?.tooOldSamples, 494_000)
         XCTAssertEqual(buffer.blocks(channel: 0, from: 499_800).map(\.startIndex), [499_800, 499_900])
     }
+
+    // MARK: Private bands
+
+    private func exists(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent(name + ".sigmf-data").path)
+    }
+
+    func testRefusesASpanThatTouchesAPrivateBand() throws {
+        var paging = context
+        // 2 MS/s around 928.5 MHz reaches 929.5 MHz; paging starts at 929.
+        paging.settings.centerFrequencyHz = 928.5e6
+        XCTAssertThrowsError(try IQRecorder(baseURL: directory.appendingPathComponent("no"), context: paging)) { error in
+            let block = error as? PrivacyBlock
+            XCTAssertEqual(block?.band.name, "900 MHz paging")
+            XCTAssertEqual(block?.clearCenter, 928e6)
+        }
+        XCTAssertFalse(exists("no"), "no file is made")
+        // Moved to the center it suggests, the same width is fine.
+        paging.settings.centerFrequencyHz = 928e6
+        XCTAssertNoThrow(try IQRecorder(baseURL: directory.appendingPathComponent("yes"), context: paging))
+    }
+
+    func testRetuneIntoAPrivateBandKeepsWhatWasRecorded() throws {
+        for byBlock in [true, false] {
+            let name = "retune-\(byBlock)"
+            let recorder = try IQRecorder(baseURL: directory.appendingPathComponent(name), context: context)
+            try recorder.append(block(0))
+            if byBlock {
+                XCTAssertThrowsError(try recorder.append(block(1_000, frequency: 881e6))) { XCTAssertTrue($0 is PrivacyBlock) }
+            } else {
+                var tuned = settings
+                tuned.centerFrequencyHz = 881e6
+                XCTAssertThrowsError(try recorder.settingsChanged(tuned)) { XCTAssertTrue($0 is PrivacyBlock) }
+            }
+            let kept = try SigMFRecording(url: directory.appendingPathComponent(name + ".sigmf-meta"))
+            XCTAssertEqual(kept.sampleCount, 1_000)
+            XCTAssertEqual(kept.metadata.captures.count, 1)
+        }
+    }
+
+    func testLiftingTheRecordingBlock() throws {
+        var lifted = context
+        lifted.settings.centerFrequencyHz = 881e6
+        lifted.policy.blocksRecording = false
+        XCTAssertNoThrow(try IQRecorder(baseURL: directory.appendingPathComponent("lifted"), context: lifted))
+    }
 }

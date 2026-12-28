@@ -67,7 +67,7 @@ measure them.
 A rotating radar needs at least three main-beam hits to time its scan, so
 give it at least three scan periods: about 15 seconds for an airport radar
 turning in 4.8 seconds, a minute or more for a slow long-range radar. The
-**Raw IQ buffer** setting in the sidebar's Signal & Waterfall Buffer section has to reach back that far (30 seconds by default).
+**Raw I/Q buffer** setting in the sidebar's Signal & Waterfall Buffer section has to reach back that far (30 seconds by default).
 
 ## The window
 

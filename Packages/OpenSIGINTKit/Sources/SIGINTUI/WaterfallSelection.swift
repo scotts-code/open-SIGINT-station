@@ -6,6 +6,7 @@ import Foundation
 import Observation
 import SIGINTCore
 import SIGINTDecode
+import SIGINTDetect
 import SIGINTProfiles
 import SIGINTSources
 import SIGINTStation
@@ -173,8 +174,13 @@ extension StationController {
     /// where recording is blocked. Nil when it can.
     func savingBlocked(_ selection: WaterfallSelection) -> String? {
         if hasNoRawSignal(selection) { return "no raw signal to save" }
-        let band = selection.region.frequency
-        return privacyPolicy.checkRecording(lowerHz: band.lowerBound, upperHz: band.upperBound).isAllowed
+        // The file is somewhat wider than the box, and all of it counts.
+        let region = selection.region
+        let band = region.frequency
+        let bandwidth = band.upperBound - band.lowerBound
+        let rate = region.sampleRate / Double(Channel.decimation(sampleRate: region.sampleRate, bandwidth: bandwidth))
+        let half = max(rate, bandwidth) / 2, middle = (band.lowerBound + band.upperBound) / 2
+        return privacyPolicy.checkRecording(lowerHz: middle - half, upperHz: middle + half).isAllowed
             ? nil : "recording is blocked in this band"
     }
 
@@ -189,15 +195,24 @@ extension StationController {
     func saveForQuit(_ selection: WaterfallSelection) async -> String? {
         if let reason = savingBlocked(selection) { return "\(selection.name) was not saved: \(reason)." }
         guard let extracted = await extract(selection.region) else { return "\(selection.name) has no raw signal left to save." }
-        let context = extracted.reception?.context ?? regionContext(sampleRate: extracted.region.sampleRate)
+        let context = savingContext(extracted)
         do {
             let url = try newRecordingURL(prefix: "selection-\(selection.id)", centerFrequency: extracted.centerFrequency)
             _ = try await Task.detached(priority: .userInitiated) { try extracted.save(baseURL: url, context: context) }.value
             lastRecording = url
+            noteSessionRecording(url)
             return nil
         } catch {
             return "\(selection.name) was not saved: \(error.localizedDescription)"
         }
+    }
+
+    /// The receiver settings a region's file is saved with: those it was
+    /// received with, under the recording policy in force now.
+    func savingContext(_ extracted: ExtractedRegion) -> RecordingContext {
+        var context = extracted.reception?.context ?? regionContext(sampleRate: extracted.region.sampleRate)
+        context.policy = privacyPolicy
+        return context
     }
 
     // MARK: Their raw signal

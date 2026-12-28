@@ -263,8 +263,9 @@ private struct InspectorContent: View {
                 .help("Moves the listening frequency and filter to this band and turns audio on.")
             Button("Measure") { Task { await inspector.measure() } }
             if let id = inspector.selectionID { RadarAnalysisButton(controller: station, id: id) }
-            Button("Save as SigMF") { Task { await inspector.save() } }
+            Button("Save I/Q") { Task { await inspector.save() } }
                 .buttonStyle(.borderedProminent)
+                .help("Saves the raw I/Q of this region as a SigMF recording.")
         }
         .padding(10)
     }

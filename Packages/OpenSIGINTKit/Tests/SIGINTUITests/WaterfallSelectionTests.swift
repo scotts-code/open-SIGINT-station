@@ -172,6 +172,17 @@ final class WaterfallSelectionTests: XCTestCase {
         let refused = await controller.saveForQuit(box)
         XCTAssertNotNil(refused)
         XCTAssertEqual(controller.lastRecording, saved)
+
+        // Nor just beside one, when the file, which is wider than the box,
+        // would reach into it.
+        let edge = box.region.frequency.upperBound
+        controller.privacyPolicy.blockedBands = [BlockedBand(name: "test", lowerHz: edge + 1e3, upperHz: edge + 2e3, reason: "test")]
+        XCTAssertNotNil(controller.savingBlocked(box))
+        let extracted = await controller.extract(box.region)
+        XCTAssertNil(controller.save(try XCTUnwrap(extracted)), "the policy in force now counts, not the one when the box was drawn")
+        // The switch that lifts the recording block lifts this too.
+        controller.privacyPolicy.blocksRecording = false
+        XCTAssertNil(controller.savingBlocked(box))
     }
 
     func testEachBoxHasItsOwnRadarResults() async throws {

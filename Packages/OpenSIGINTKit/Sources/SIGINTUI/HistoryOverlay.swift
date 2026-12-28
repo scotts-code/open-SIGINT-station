@@ -679,7 +679,7 @@ struct SelectionBar: View {
         let coverage = controller.coverage(of: region)
         let hasIQ = coverage.state != .displayOnly
         VStack(alignment: .leading, spacing: 6) {
-            Text(controller.signalSummary(of: selection) + (hasIQ ? "" : " Track Sweep still works; a longer Raw IQ buffer keeps the signal for full analysis."))
+            Text(controller.signalSummary(of: selection) + (hasIQ ? "" : " Track Sweep still works; a longer Raw I/Q buffer keeps the signal for full analysis."))
                 .font(.caption)
                 .foregroundStyle(coverage.state == .full ? Color.green : Color.orange)
                 .lineLimit(2)
@@ -725,8 +725,9 @@ struct SelectionBar: View {
             .disabled(!hasIQ)
             .help("Opens the region in its own window, zoomed, with measurements and its modulation spectrum.")
         RadarAnalysisButton(controller: controller, id: selection.id)
-        Button("Save as SigMF") { Task { await controller.saveSelection() } }
+        Button("Save I/Q") { Task { await controller.saveSelection() } }
             .disabled(!hasIQ)
+            .help("Saves the raw I/Q inside the box, its frequencies and times only, as a SigMF recording.")
     }
 
     @ViewBuilder

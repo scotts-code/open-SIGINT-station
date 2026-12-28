@@ -57,7 +57,7 @@ outline and a badge, and the status bar lists what the mouse does.
 - **When you quit**, the app lists the selections so you can tick the ones to
   save as recordings. Return, or closing that window, deletes the others.
 
-You can also press Save as SigMF at any time to keep a selection for good.
+You can also press Save I/Q at any time to keep a selection for good.
 
 ## Markers
 
@@ -96,7 +96,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘S | Save Analysis (markers, bands, zoom and so on, by name: see [saved analyses](analysis-sessions.md)) | File |
 | (none) | Save Folder: where recordings, reports and analyses go ([save folder](save-folder.md)) | File |
 | ⇧⌘O | Open Analysis | File |
-| ⇧⌘R | Record IQ / Stop | File |
+| ⇧⌘R | Record I/Q / Stop | File |
 | ⌘= / ⌘- | Zoom in / out | View |
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
