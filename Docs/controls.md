@@ -131,6 +131,11 @@ converter is the last stage. HackRF One: RF amp, then Gain (IF plus
 baseband). The app adds no gain of its own before the display; Listen's AGC
 and volume stay in Listen.
 
+In NFM the Listen section shows "Access tone (CTCSS)": the steady low tone
+(67 to 254.1 Hz, often called PL) many repeaters send under the voice, read
+from the audio by itself and shown only when one standard tone is clearly
+there, such as "107.2 Hz"; otherwise "none heard".
+
 While Receiver AGC is on, the IF gain slider is greyed out and follows the
 gain the AGC is using, as the receiver reports it, with "AGC: 38 dB less"
 under it (updated twice a second). Turning AGC off keeps that gain.

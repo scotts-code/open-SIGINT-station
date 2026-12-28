@@ -1110,6 +1110,22 @@ struct NotchWarning: View {
 }
 
 struct ListenControls: View {
+    /// The CTCSS access tone heard on narrowband FM, read by itself. The
+    /// line is always there in NFM, so nothing moves when a tone is found.
+    private var accessToneRow: some View {
+        let tone = controller.listenTone
+        return HStack(spacing: 4) {
+            Text("Access tone (CTCSS)").foregroundStyle(.secondary)
+            Text(tone.map { String(format: "%.1f Hz", $0) } ?? "none heard")
+                .monospacedDigit()
+                .foregroundStyle(tone == nil ? .secondary : .primary)
+        }
+        .font(.caption)
+        .oneLine()
+        .help("Access tone (CTCSS)\nThe steady low tone (67 to 254.1 Hz) many repeaters and radios send under the voice to open squelch, "
+              + "often called PL. Read from what you hear, shown only when one standard tone is clearly there; it can take a second or two.")
+    }
+
     @Bindable var controller: StationController
     @State private var vfoText = ""
     /// A frequency entered outside the receiver's span, waiting on Move
@@ -1153,6 +1169,7 @@ struct ListenControls: View {
                 .controlSize(.small)
                 .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
                 filterRow
+                if demod.mode == .nfm { accessToneRow }
                 volumeRow
                 squelchRow
                 if demod.mode != .nfm && demod.mode != .wfm {

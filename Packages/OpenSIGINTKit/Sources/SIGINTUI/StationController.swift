@@ -644,6 +644,9 @@ public final class StationController {
     /// The IF gain reduction Receiver AGC is using, per channel, while it is
     /// on (refreshed twice a second, so the number stays readable).
     public internal(set) var agcGainReductionDB: [Int: Double] = [:]
+    /// The access tone (CTCSS) heard on the narrowband FM signal being
+    /// listened to, Hz, when the reader is sure of it.
+    public private(set) var listenTone: Double?
     var agcGainRefreshed = Date.distantPast
     public private(set) var droppedSamples = 0
     public private(set) var isPlayingFile = false
@@ -676,6 +679,8 @@ public final class StationController {
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
+    /// The CTCSS tone the listening loop reads, for the status refresh.
+    @ObservationIgnored private let toneBox = LockedBox<Double?>(nil)
     @ObservationIgnored private let audioSink = AudioSink()
     #if canImport(AVFoundation)
     @ObservationIgnored private var speaker: SpeakerOutput?
@@ -1884,6 +1889,7 @@ public final class StationController {
         let settingsBox = self.settingsBox
         let capture = self.capture
         let channelBox = self.channelBox
+        let toneBox = self.toneBox
         let audioBox = self.audioBox
         let audioSink = self.audioSink
         let zoomFeed = listenZoom.feed
@@ -1933,6 +1939,10 @@ public final class StationController {
             // cut once from the capture (step 4): the demodulator and the
             // zoom's FFT then work at its low rate.
             var listenChannel: ChannelTap?
+            // Reads the access tone on narrowband FM, from the audio; starts
+            // again when the listening frequency or mode changes.
+            var toneReader: CTCSSReader?
+            var toneFor: (vfo: Double, mode: DemodMode)?
             // Where the next block of the shown tuner should start, to count
             // blocks the screen work skipped (timing readout).
             var expectedStart: Int?
@@ -1974,6 +1984,17 @@ public final class StationController {
                     if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
+                    if listening.demod.mode == .nfm {
+                        let reader = toneReader ?? CTCSSReader(inputRate: demod.audioRate)
+                        toneReader = reader
+                        if let last = toneFor, last.mode == .nfm, abs(last.vfo - vfo) < 1_000 {} else { reader.reset() }
+                        toneFor = (vfo, .nfm)
+                        toneBox.value = reader.process(audio)
+                    } else if toneReader != nil {
+                        toneReader = nil
+                        toneFor = nil
+                        toneBox.value = nil
+                    }
                     if let span {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
@@ -1991,6 +2012,9 @@ public final class StationController {
                     }
                 } else if demodulator != nil {
                     demodulator = nil
+                    toneReader = nil
+                    toneFor = nil
+                    toneBox.value = nil
                     zoomAnalyzer = nil
                     listenChannel = nil
                 }
@@ -2117,6 +2141,8 @@ public final class StationController {
             if overloaded != now { overloaded = now }
         }
         refreshAGCGain()
+        let tone = audio.enabled ? toneBox.value : nil
+        if listenTone != tone { listenTone = tone }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }

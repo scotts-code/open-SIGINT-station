@@ -792,6 +792,10 @@ whether the messages made sense.
   Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
 - [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
   reads as "48 dB less".
+- [ ] Listen in NFM to a local 2 m repeater (for example its output near
+  146.6 MHz): within a couple of seconds of someone talking, or in the tail
+  after, "Access tone (CTCSS)" shows a tone such as "107.2 Hz". With no
+  tone (a simplex call, or noise) it says "none heard". The line stays put.
 - [ ] Turn Receiver AGC on: the IF gain slider greys out and follows the
   AGC, with "AGC: N dB less" under it changing as signals come and go (at
   most twice a second). Turn AGC off: IF gain stays at the last AGC value
