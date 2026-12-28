@@ -44,6 +44,7 @@ public struct ChirpScene: Scene {
     public var body: some Scene {
         WindowGroup("Chirp Finder", id: ChirpWindow.windowID) {
             ChirpWindow(controller: controller)
+                .secondaryWindow()
                 #if os(macOS)
                 .frame(minWidth: 680, minHeight: 420)
                 #endif

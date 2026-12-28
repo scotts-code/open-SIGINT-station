@@ -69,7 +69,7 @@ public final class SpectrumLineMaker {
         }
         // A gap in the sample indices (samples the receiver dropped, a
         // recording looping or moved): no frame spans it.
-        if let expected = nextIndex, block.startIndex != expected { analyzer?.discardPartialFrame() }
+        if let expected = nextIndex, block.startIndex != expected || block.startsStream { analyzer?.discardPartialFrame() }
         nextIndex = block.startIndex + block.count
         guard let analyzer else { return [] }
         let rowsPerSecond = max(config.rowsPerSecond, 1)

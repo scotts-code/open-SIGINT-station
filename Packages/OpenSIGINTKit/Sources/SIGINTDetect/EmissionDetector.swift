@@ -40,6 +40,11 @@ public struct EmissionDetector: Sendable {
 
     public init() {}
 
+    /// The most emissions kept: `maximumEmissions`, or eight for every
+    /// frame of a long capture. A limit that stayed the same would leave a
+    /// long analysis with only its strongest moments.
+    public func limit(frames: Int) -> Int { max(maximumEmissions, min(maximumEmissions * 16, frames * maximumEmissions / 4096)) }
+
     public struct Result: Sendable {
         public var emissions: [Emission]
         /// Noise power per bin (spectrogram scaling, linear).
@@ -56,6 +61,7 @@ public struct EmissionDetector: Sendable {
         var params = dsp_detect_params(pfa: falseAlarmProbability, noise_window_bins: Int32(noiseWindowBins),
                                        guard_bins: Int32(guardBins), min_cells: Int32(minimumCells),
                                        noise_power: noiseDensity.map { s.binPower(fromNoiseDensity: $0) } ?? 0)
+        let maximumEmissions = limit(frames: s.frames)
         var boxes = [dsp_emission_box](repeating: dsp_emission_box(), count: maximumEmissions)
         var noise = [Float](repeating: 0, count: s.fftSize)
         var labels = [Int32](repeating: 0, count: s.frames * s.fftSize)

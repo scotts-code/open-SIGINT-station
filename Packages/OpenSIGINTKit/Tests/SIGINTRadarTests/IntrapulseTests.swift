@@ -142,7 +142,8 @@ final class IntrapulsePipelineTests: XCTestCase {
         for spec in specs {
             var scene = preset
             scene.emitters = [spec]
-            scene.duration = 0.004
+            // Six pulses: fewer than five don't make a radar.
+            scene.duration = 0.006
             let analysis = try RadarAnalyzerTests.analyze(scene)
             let truth = try SynthRenderer.truth(for: scene).emitters[0]
             guard let found = RadarAnalyzerTests.emitter(near: truth.carrierOffsetHz, in: analysis, center: scene.centerFrequencyHz) else {

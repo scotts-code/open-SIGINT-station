@@ -190,5 +190,47 @@ final class RawIQImportTests: XCTestCase {
         XCTAssertEqual(boxes.first { $0.index == 1 }, RecordingAnnotations.Box(index: 1, topLine: 6, bottomLine: 5))
         XCTAssertEqual(boxes.first { $0.index == 2 }, RecordingAnnotations.Box(index: 2, topLine: 16, bottomLine: 13))
         XCTAssertEqual(boxes.count, 4)
+        // The stream counts on when the recording loops.
+        XCTAssertEqual(annotations.fileRange(3_750 ..< 4_000), 3_750 ..< 4_000)
+        XCTAssertEqual(annotations.fileRange(4_000 ..< 4_250), 0 ..< 250)
+        XCTAssertEqual(annotations.fileRange(11_900 ..< 12_150), 0 ..< 150, "across the end: the part after it")
+    }
+
+    func testASignalAndItsPulsesShareOneLabel() {
+        var items = [RecordingAnnotation(sampleStart: 0, sampleCount: 2_100_000, lowerFrequency: 1e6, upperFrequency: 2e6,
+                                         label: "search radar", comment: "PRI 1 ms")]
+        items += (0 ..< 2_034).map {
+            RecordingAnnotation(sampleStart: 5 + $0 * 1_000, sampleCount: 20, lowerFrequency: 1e6, upperFrequency: 2e6,
+                                label: "search radar pulse")
+        }
+        // Another signal's pulses, elsewhere in the band, are not its own.
+        items += (0 ..< 50).map {
+            RecordingAnnotation(sampleStart: $0 * 1_000, sampleCount: 20, lowerFrequency: 5e6, upperFrequency: 6e6,
+                                label: "search radar pulse")
+        }
+        let joined = RecordingAnnotations(items, sampleCount: 2_100_000).joined(gap: 6_000)
+        XCTAssertEqual(joined.items.map(\.label), ["search radar", "search radar pulse"])
+        XCTAssertEqual(joined.items.first?.comment, "PRI 1 ms")
+        XCTAssertNil(joined.items.last?.comment)
+    }
+
+    func testCrowdedAnnotationsAreJoined() {
+        // A pulse every 1,000 samples for 100 pulses, a pause, then 50
+        // more; another radar's pulses among them; and one long signal.
+        func pulse(_ start: Int, _ label: String, _ low: Double) -> RecordingAnnotation {
+            RecordingAnnotation(sampleStart: start, sampleCount: 20, lowerFrequency: low, upperFrequency: low + 1e5, label: label,
+                                comment: "pulse at \(start)")
+        }
+        var items = (0 ..< 100).map { pulse($0 * 1_000, "A", 1e6) }
+        items += (0 ..< 50).map { pulse(500_000 + $0 * 1_000, "A", 1e6) }
+        items += (0 ..< 80).map { pulse($0 * 1_300 + 7, "B", 2e6) }
+        items.append(RecordingAnnotation(sampleStart: 0, sampleCount: 600_000, label: "scene"))
+        items.append(pulse(300_000, "alone", 1e6))
+        let joined = RecordingAnnotations(items, sampleCount: 600_000).joined(gap: 6_000)
+        XCTAssertEqual(joined.items.map(\.label), ["A", "scene", "B", "alone", "A"])
+        XCTAssertEqual(joined.items.map(\.sampleCount), [99_020, 600_000, 79 * 1_300 + 20, 20, 49_020])
+        XCTAssertNil(joined.items[0].comment, "one pulse's comment does not describe the rest")
+        XCTAssertEqual(joined.items[3].comment, "pulse at 300000")
+        XCTAssertEqual(joined.boxes(lines: (0 ..< 9).map { ($0, $0 * 66_667 ..< ($0 + 1) * 66_667) }).count, 5)
     }
 }

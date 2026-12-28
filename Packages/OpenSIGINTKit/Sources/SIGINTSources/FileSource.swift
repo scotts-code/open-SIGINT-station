@@ -6,6 +6,11 @@ import SIGINTCore
 
 /// Plays a SigMF recording as a signal source, in real time (or faster or
 /// slower), so the rest of the app treats it like a live receiver (D-04).
+///
+/// A recording that loops counts its samples on: the second time round
+/// starts at index `sampleCount`, tagged as a stream start, so what was
+/// already played stays in the raw signal buffer. Sample `index` of the
+/// stream is always sample `index % sampleCount` of the file.
 public final class FileSource: SignalSource, @unchecked Sendable {
     public struct Status: Sendable, Equatable {
         public var isPlaying: Bool
@@ -23,6 +28,8 @@ public final class FileSource: SignalSource, @unchecked Sendable {
     private let lock = NSLock()
     private var playing = false
     private var position = 0
+    /// Samples played in earlier times round (a multiple of the length).
+    private var loopOffset = 0
     private var reachedEnd = false
     private var errorMessage: String?
     private var loopEnabled = true
@@ -136,10 +143,11 @@ public final class FileSource: SignalSource, @unchecked Sendable {
     static let recordingTimeUncertainty = 1.0
 
     /// The time anchor a recording's metadata gives: sample 0 at its start
-    /// date. nil when the recording has no `core:datetime`.
-    public static func recordingAnchor(startDate: Date?, sampleRate: Double) -> TimeAnchor? {
+    /// date (or, after looping, the stream's sample `offset`). nil when the
+    /// recording has no `core:datetime`.
+    public static func recordingAnchor(startDate: Date?, sampleRate: Double, offset: Int = 0) -> TimeAnchor? {
         guard let startDate else { return nil }
-        return TimeAnchor(sampleIndex: 0, time: startDate.timeIntervalSince1970, sampleRate: sampleRate,
+        return TimeAnchor(sampleIndex: offset, time: startDate.timeIntervalSince1970, sampleRate: sampleRate,
                           uncertainty: recordingTimeUncertainty, source: .recording)
     }
 
@@ -163,8 +171,8 @@ public final class FileSource: SignalSource, @unchecked Sendable {
         var lastCenter: Double?
 
         while !Task.isCancelled {
-            let snapshot = lock.withLock { (playing, position, loopEnabled, speedFactor, seekGeneration) }
-            let (isPlaying, start, loop, speed, generation) = snapshot
+            let snapshot = lock.withLock { (playing, position, loopEnabled, speedFactor, seekGeneration, loopOffset) }
+            let (isPlaying, start, loop, speed, generation, offset) = snapshot
 
             guard isPlaying else {
                 try? await Task.sleep(for: .milliseconds(20))
@@ -177,6 +185,7 @@ public final class FileSource: SignalSource, @unchecked Sendable {
                     guard generation == seekGeneration else { return }
                     if loop && recording.sampleCount > 0 {
                         position = 0
+                        loopOffset += recording.sampleCount
                     } else {
                         playing = false
                         reachedEnd = true
@@ -201,22 +210,23 @@ public final class FileSource: SignalSource, @unchecked Sendable {
 
             let center = recording.metadata.centerFrequency(atSample: start)
             var tags: [StreamTag] = []
-            if expectedStart != start {
+            let index = offset + start
+            if expectedStart != index || start == 0 {
                 // The first block, a seek or a loop back to the start.
-                tags.append(StreamTag(sampleIndex: start, .streamStart))
-                if let anchor = Self.recordingAnchor(startDate: recording.metadata.startDate, sampleRate: recording.sampleRate) {
-                    tags.append(StreamTag(sampleIndex: start, .time(anchor)))
+                tags.append(StreamTag(sampleIndex: index, .streamStart))
+                if let anchor = Self.recordingAnchor(startDate: recording.metadata.startDate, sampleRate: recording.sampleRate, offset: offset) {
+                    tags.append(StreamTag(sampleIndex: index, .time(anchor)))
                 }
             } else if center != lastCenter, let center {
-                tags.append(StreamTag(sampleIndex: start, .retune(centerFrequencyHz: center)))
+                tags.append(StreamTag(sampleIndex: index, .retune(centerFrequencyHz: center)))
             }
-            expectedStart = start + count
+            expectedStart = index + count
             lastCenter = center
             let block = IQBlock(
                 samples: samples,
                 sampleRate: recording.sampleRate,
                 centerFrequency: center,
-                startIndex: start,
+                startIndex: index,
                 tags: tags
             )
             continuation.yield(block)
