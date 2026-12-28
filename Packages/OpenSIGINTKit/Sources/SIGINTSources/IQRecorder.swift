@@ -109,6 +109,8 @@ public final class IQRecorder {
             }
             newSegment = true
         }
+        // A recording played round again: the pieces don't join up.
+        if expectedIndex != nil, block.startsStream { newSegment = true }
         if let frequency = block.centerFrequency, frequency != currentFrequency {
             currentFrequency = frequency
             newSegment = true

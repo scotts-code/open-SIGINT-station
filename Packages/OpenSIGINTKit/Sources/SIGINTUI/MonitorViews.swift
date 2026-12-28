@@ -119,6 +119,7 @@ public struct MonitorScene: Scene {
     public var body: some Scene {
         WindowGroup("Monitoring", id: MonitorWindow.windowID) {
             MonitorWindow(controller: controller)
+                .secondaryWindow()
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 620, minHeight: 420)

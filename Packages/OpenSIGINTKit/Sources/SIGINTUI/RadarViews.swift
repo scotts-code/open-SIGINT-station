@@ -104,15 +104,26 @@ private struct RadarHeader: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(workspace.sourceDescription.isEmpty ? "No radar analysis yet" : workspace.sourceDescription)
-                    .font(.headline)
-                if let problem = workspace.problem {
-                    Text(problem).font(.caption).foregroundStyle(.red)
-                } else if let analysis = workspace.analysis {
+                Text(workspace.title).font(.headline)
+                if workspace.analysis != nil {
+                    // (Without results, the empty state says it.)
+                    if let problem = workspace.problem {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if workspace.isWorking {
+                        Text("Now analyzing: " + workspace.requestDescription).font(.caption)
+                    }
+                }
+                if let analysis = workspace.analysis {
                     Text(summary(analysis)).font(.caption).foregroundStyle(.secondary)
                 }
                 if let analysis = workspace.analysis, analysis.unmeasuredFrequencies > 0 {
                     Text("\(analysis.unmeasuredFrequencies) weaker signal(s) not measured: too many for one analysis. Use a shorter or narrower selection.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                // (A few always sit at the edge; the notes count those.)
+                if let analysis = workspace.analysis, analysis.outsidePulses > analysis.pulses.count / 20 {
+                    Text("\(analysis.outsidePulses) pulses from a signal outside the band were left out. Widen the band to measure it.")
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -145,7 +156,7 @@ private struct RadarHeader: View {
     private func summary(_ analysis: RadarAnalysis) -> String {
         var parts: [String] = []
         parts.append("\(analysis.emitters.count) radar emitter(s)")
-        parts.append("\(analysis.pulses.count) pulses")
+        parts.append("\(analysis.emitterPulseCount) of \(analysis.pulses.count) pulses in emitters")
         parts.append(String(format: "%.1f s", analysis.duration))
         parts.append(FrequencyFormatting.string(hertz: analysis.band.upperBound - analysis.band.lowerBound) + " band")
         if analysis.clippedPulseCount > 0 { parts.append("\(analysis.clippedPulseCount) clipped") }
@@ -160,12 +171,19 @@ private struct RadarEmptyState: View {
     var body: some View {
         VStack(spacing: 8) {
             Spacer()
-            Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 36)).foregroundStyle(.secondary)
-            Text(workspace.isWorking ? "Analyzing. A crowded band can take a minute or so."
-                : "Draw a box around a radar on the waterfall and choose Analyze Selection, or analyze the most recent signal.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: 420)
+            if let problem = workspace.problem, !workspace.isWorking {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 36)).foregroundStyle(.orange)
+                Text(problem)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+            } else {
+                Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 36)).foregroundStyle(.secondary)
+                Text(workspace.isWorking ? "Analyzing. A crowded band can take a minute or so."
+                    : "Draw a box around a radar on the waterfall and choose Analyze Selection, or analyze the most recent signal.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420)
+            }
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -331,8 +349,14 @@ private struct RadarSummaryView: View {
                 add("Dwell \(index + 1) PRI", .measured(dwell.pri), note: "\(dwell.pulses) pulses from \(String(format: "%.3f s", dwell.start))")
             }
             if train.pri.pattern == .jitter { add("Jitter", train.pri.jitterPercent) }
-            add("Intrapulse chirp", train.intrapulseChirpRate, note: "median over pulses")
-            add("Pulse-to-pulse frequency spread", train.pulseToPulseFrequencySpread, note: "large for a frequency-agile radar")
+            if let chirp = train.intrapulseChirpRate.value, abs(chirp.value) < 2 * chirp.standardUncertainty || chirp.value == 0 {
+                rows.append(MeasurementRow(signal: signal, name: "Intrapulse chirp", value: "none measured", uncertainty: "",
+                                           note: "any chirp is lost in the noise, or the pulses are too short to show one"))
+            } else {
+                add("Intrapulse chirp", train.intrapulseChirpRate, note: "median over pulses")
+            }
+            add("Pulse-to-pulse frequency spread", train.pulseToPulseFrequencySpread,
+                note: "scatter of the pulses' frequencies; a radar that hops in frequency has a much larger one")
             rows.append(MeasurementRow(signal: signal, name: "PRI pattern", value: train.pri.pattern.rawValue, uncertainty: "",
                                        note: train.pri.explanation))
         }

@@ -98,8 +98,10 @@ public struct StationCommands: Commands {
             Button("Export Wi-Fi Capture for Wireshark…") { WiFiExport.run() }
             Divider()
             Button("Show Recordings in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([StationController.defaultDirectory("Recordings")])
+                controller.checkSaveFolder()
+                MonitorWindow.reveal(controller.recordingsDirectory)
             }
+            Button("Save Folder…") { controller.showingSaveFolder = true }
         }
     }
 
@@ -123,14 +125,20 @@ public struct StationCommands: Commands {
                 .keyboardShortcut("0", modifiers: .command)
                 .disabled(!controller.isZoomed)
             Divider()
-            Toggle("Peak Hold", isOn: $controller.waterfall.showPeakHold)
+            Toggle("Peak Hold", isOn: displayChoice(\.showPeakHold))
                 .keyboardShortcut("p", modifiers: [.command, .option])
-            Toggle("Auto Range", isOn: $controller.waterfall.autoScale)
+            Toggle("Auto Range", isOn: displayChoice(\.autoScale))
             Divider()
             Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }
             Button("Open All Sidebar Sections") { controller.setAllCollapsed(false) }
             Divider()
         }
+    }
+
+    /// Reads `displayChoices`, not `waterfall`: see there.
+    private func displayChoice(_ path: WritableKeyPath<WaterfallSettings, Bool>) -> Binding<Bool> {
+        let controller = controller
+        return Binding(get: { controller.displayChoices[keyPath: path] }, set: { controller.waterfall[keyPath: path] = $0 })
     }
 
     // MARK: Receiver
@@ -273,6 +281,7 @@ public struct StationCommands: Commands {
             Menu("Propagation") { PropagationMenuItems(controller: controller) }
             Menu("Scan") { ScanMenuItems(controller: controller) }
             Menu("Chirp Finder") { ChirpMenuItems(controller: controller) }
+            Menu("Interference") { InterferenceMenuItems(controller: controller) }
             Divider()
             Button("Show System Log") { openWindow(id: EventLogWindow.windowID) }
                 .keyboardShortcut("l", modifiers: [.command, .option])

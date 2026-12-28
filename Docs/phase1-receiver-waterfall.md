@@ -38,9 +38,10 @@ on Apple platforms.
   band falls outside the usable span or the active antenna's range.
 - **Antenna.** Choose the antenna on the input in use, or create one. The
   choice is remembered per receiver input and written into recordings.
-- **Recording.** Record I/Q starts now; Save Last N s of I/Q writes what the rolling
-  buffer holds and keeps recording. Recordings go to
-  `~/Library/Application Support/open-SIGINT-station/Recordings` with the
+- **Recordings.** The heading counts the recordings made since the app opened.
+  Record I/Q starts now; Save Last N s of I/Q writes what the
+  rolling buffer holds and keeps recording. Recordings go to the
+  [save folder](save-folder.md) with the
   receiver profile, settings and antenna in the metadata. The serial number
   and antenna site are left out.
 

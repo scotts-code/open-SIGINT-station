@@ -127,6 +127,8 @@ public final class StationController {
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
+    /// `recordingAnnotations` with the crowded ones joined, for a line gap.
+    @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
     public private(set) var sourceName: String?
     /// Blocked bands and modes for decoders (the bits workspace included),
     /// recording and listening (N-12).
@@ -180,6 +182,11 @@ public final class StationController {
 
     // MARK: Display
 
+    /// The display's settings without the level range, for menus. Auto
+    /// range moves `waterfall.scale` many times a second, and a menu that
+    /// reads `waterfall` is rebuilt every time: an open menu then loses its
+    /// highlight and can't be clicked.
+    public private(set) var displayChoices = WaterfallSettings()
     public var waterfall = WaterfallSettings() {
         didSet {
             settingsBox.value = waterfall
@@ -187,6 +194,7 @@ public final class StationController {
             var old = oldValue, new = waterfall
             old.scale = .default
             new.scale = .default
+            if new != displayChoices { displayChoices = new }
             // Every stored line is placed again.
             if new.historyFollowsTuning != old.historyFollowsTuning { displayGeneration += 1 }
             if old != new || (!waterfall.autoScale && waterfall.scale != oldValue.scale) {
@@ -273,7 +281,15 @@ public final class StationController {
     public internal(set) var lastRecording: URL?
     /// The IQ recording just saved, for the note in the status bar (with
     /// Show in Finder) until it is dismissed or another recording starts.
-    public var savedRecording: URL?
+    public var savedRecording: URL? {
+        didSet {
+            guard let savedRecording else { return }
+            noteSessionRecording(savedRecording)
+            offerSaveFolder(for: savedRecording)
+        }
+    }
+    /// Recordings made since the app opened.
+    var sessionRecordings = SessionRecordings()
     /// A recording from the buffer still writing out the buffered part.
     @ObservationIgnored var recordingStart: Task<Void, Never>?
 
@@ -424,8 +440,6 @@ public final class StationController {
     /// The marker list popover (the marker chip and the Analysis menu).
     public var showingMarkerList = false
     // Saved analyses (StationController+Analysis).
-    /// The Analyses folder; nil when nothing is saved to disk (tests without a session file).
-    @ObservationIgnored let analysisLibrary: AnalysisLibrary?
     /// Saved analyses, newest first.
     public internal(set) var analyses: [AnalysisSummary] = []
     /// Show the save panel when quitting with something worth saving.
@@ -446,6 +460,9 @@ public final class StationController {
     @ObservationIgnored public var quitSnapshotNeeded = true
     public var showingSaveAnalysis = false
     public var showingOpenAnalysis = false
+    /// The Save Folder sheet (File > Save Folder…, and after the first save).
+    public var showingSaveFolder = false
+    @ObservationIgnored var saveFolderProblemReported = false
     /// Zoom and tuning from an analysis, waiting for a capture they fit.
     @ObservationIgnored var pendingAnalysisView: ClosedRange<Double>?
     @ObservationIgnored var pendingAnalysisTuning: AnalysisSession.Tuning?
@@ -544,6 +561,9 @@ public final class StationController {
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
+    /// True once raw signal is in the buffer. Menus follow this: it changes
+    /// when a source starts or its buffer is emptied, not with every block.
+    public internal(set) var hasRawSignal = false
     /// Set when a settings change moves every bin's level: the next line's
     /// Auto range fit applies at once instead of easing.
     @ObservationIgnored var autoRangeSnap = false
@@ -605,7 +625,7 @@ public final class StationController {
     public private(set) var squelchOpen = true
     public private(set) var isRecordingAudio = false
     public private(set) var audioRecordingSeconds: Double = 0
-    public private(set) var lastAudioRecording: URL?
+    public internal(set) var lastAudioRecording: URL?
 
     // MARK: Status
 
@@ -620,7 +640,8 @@ public final class StationController {
 
     @ObservationIgnored public let drivers: [any ReceiverDriver]
     @ObservationIgnored public let profileStore: ProfileStore
-    @ObservationIgnored public let recordingsDirectory: URL
+    /// Where recordings, reports and saved analyses go.
+    @ObservationIgnored public let saveFolder: SaveFolder
     @ObservationIgnored private let settingsBox = LockedBox(WaterfallSettings())
     @ObservationIgnored private let channelBox = LockedBox(0)
     @ObservationIgnored let capture: SourceEngine
@@ -656,6 +677,8 @@ public final class StationController {
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
+    /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
+    @ObservationIgnored public let interference: InterferenceController
     /// Electron content from GNSS observation files (the Ionosphere window).
     @ObservationIgnored public let ionosphere = IonosphereController()
     /// The Self-Test window (Receiver > Self-Test…).
@@ -687,16 +710,14 @@ public final class StationController {
     ///   - drivers: receiver drivers to offer, the SDRplay and HackRF
     ///     drivers and the simulated receiver by default.
     ///   - profileDirectory: where receiver and antenna profiles are kept.
-    ///   - recordingsDirectory: where recordings go.
+    ///   - recordingsDirectory: where recordings go until the user picks a
+    ///     save folder.
     public init(drivers: [any ReceiverDriver] = [SDRplayDriver(), HackRFDriver(), SimulatedReceiverDriver()],
                 profileDirectory: URL = StationController.defaultDirectory("Profiles"),
                 recordingsDirectory: URL = StationController.defaultDirectory("Recordings"),
                 historyRows: Int = 1_024,
                 sessionURL: URL? = StationController.defaultDirectory("Session").appendingPathComponent("session.json")) {
         self.sessionURL = sessionURL
-        analysisLibrary = sessionURL.map {
-            AnalysisLibrary(directory: $0.deletingLastPathComponent().appendingPathComponent("Analyses", isDirectory: true))
-        }
         let stamp = EventLog.fileStamp(Date())
         events = EventLog(fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("Logs", isDirectory: true)
             .appendingPathComponent("events_\(stamp).log"))
@@ -713,10 +734,12 @@ public final class StationController {
         radar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
+        interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
-        self.recordingsDirectory = recordingsDirectory
+        saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
+                                fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("save-folder.json"))
         history = WaterfallHistory(capacity: historyRows)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
         settingsBox.value = waterfall
@@ -729,6 +752,7 @@ public final class StationController {
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
         decoders.attach(self)
         chirps.attach(self)
+        interference.attach(self)
         selfTest.attach(self)
     }
 
@@ -1038,6 +1062,7 @@ public final class StationController {
         capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
         annotationBoxCache = nil
+        joinedAnnotations = nil
         errorMessage = nil
         noteChange("Opened recording \(source.recording.name)")
         start(source)
@@ -1089,6 +1114,7 @@ public final class StationController {
         fileSource = nil
         recordingAnnotations = nil
         annotationBoxCache = nil
+        joinedAnnotations = nil
         sourceName = nil
         channelSettings = []
         captureCenter = nil
@@ -1102,6 +1128,7 @@ public final class StationController {
         streamGeneration += 1
         updateSleepBlocker()
         capture.reset()
+        hasRawSignal = false
         if isRecordingAudio { stopAudioRecording() }
         audioSink.clearSpeakers()
         updateSpeaker()
@@ -1258,6 +1285,8 @@ public final class StationController {
                 Task { [weak self] in
                     await pending.value
                     guard let self, !self.isRecording else { return }
+                    // Nothing to note when it was refused after all.
+                    guard let saved, FileManager.default.fileExists(atPath: Self.recordingFiles(saved)[0].path) else { return }
                     self.savedRecording = saved
                 }
             } else {
@@ -1289,7 +1318,7 @@ public final class StationController {
     /// `centerFrequency` names the signal when it isn't the displayed
     /// receiver's, such as one from a recording.
     func newRecordingURL(prefix: String = "rec", centerFrequency: Double? = nil) throws -> URL {
-        try FileManager.default.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: checkedRecordingsDirectory(), withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
@@ -1556,6 +1585,7 @@ public final class StationController {
             return
         }
         do {
+            checkSaveFolder()
             let directory = recordingsDirectory.appendingPathComponent("Audio", isDirectory: true)
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1585,7 +1615,10 @@ public final class StationController {
         } catch {
             errorMessage = error.localizedDescription
         }
-        if isRecordingAudio { log(String(format: "Audio recording stopped after %.1f s", audioRecordingSeconds)) }
+        if isRecordingAudio {
+            log(String(format: "Audio recording stopped after %.1f s", audioRecordingSeconds))
+            if let lastAudioRecording { offerSaveFolder(for: lastAudioRecording) }
+        }
         isRecordingAudio = false
         audioRecordingSeconds = 0
     }
@@ -2065,6 +2098,7 @@ public final class StationController {
                 isRecording = false
                 // What was written before the stop is kept.
                 savedRecording = lastRecording
+                resumeSessionRecording()
             }
         }
         if let fileSource {

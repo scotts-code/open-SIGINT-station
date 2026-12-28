@@ -37,6 +37,7 @@ public struct InspectorScene: Scene {
         // extra scene of its own.
         WindowGroup("Detections", id: EventsWindow.windowID) {
             EventsWindow(controller: controller)
+                .secondaryWindow()
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 560, minHeight: 300)
@@ -49,6 +50,7 @@ public struct InspectorScene: Scene {
         // The scan window: plan, progress and results.
         WindowGroup("Scan", id: ScanWindow.windowID) {
             ScanWindow(controller: controller)
+                .secondaryWindow()
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 760, minHeight: 480)
@@ -61,6 +63,7 @@ public struct InspectorScene: Scene {
         // The Radar Analysis window, here for the same reason.
         WindowGroup("Radar Analysis", id: RadarWindow.windowID) {
             RadarWindow(controller: controller)
+                .secondaryWindow()
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 900, minHeight: 520)
@@ -73,6 +76,7 @@ public struct InspectorScene: Scene {
         // The propagation timeline, here for the same reason.
         WindowGroup("Propagation Timeline", id: PropagationWindow.windowID) {
             PropagationWindow(controller: controller)
+                .secondaryWindow()
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 480)
@@ -85,6 +89,7 @@ public struct InspectorScene: Scene {
         // Receiver > Self-Test…, here for the same reason.
         WindowGroup("Self-Test", id: SelfTestWindow.windowID) {
             SelfTestWindow(controller: controller)
+                .secondaryWindow()
                 #if os(macOS)
                 .frame(minWidth: 520, minHeight: 460)
                 #endif
@@ -97,6 +102,7 @@ public struct InspectorScene: Scene {
         // while it is open.
         WindowGroup("System Log", id: EventLogWindow.windowID) {
             EventLogWindow(controller: controller)
+                .secondaryWindow()
                 #if os(macOS)
                 .frame(minWidth: 520, minHeight: 280)
                 #endif
@@ -109,6 +115,7 @@ public struct InspectorScene: Scene {
         // Docs/controls.md.
         WindowGroup("Mouse and Keyboard Controls", id: ControlsHelpWindow.windowID) {
             ControlsHelpWindow()
+                .secondaryWindow()
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 400)
                 #endif

@@ -291,6 +291,13 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(controller.recordingProblem?.endedRecording, false)
         XCTAssertNil(controller.lastRecording)
         XCTAssertNil(controller.savedRecording)
+        // Stopped before the refusal came back: still nothing to show or count.
+        controller.recordFromBuffer(seconds: 0.05)
+        controller.stopRecording()
+        try await wait { controller.recordingStart == nil }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(controller.savedRecording)
+        XCTAssertNil(controller.sessionRecordings.summary)
         controller.dismissMessages()
 
         // A carrier in the band keeps its picture only; one beside it, still

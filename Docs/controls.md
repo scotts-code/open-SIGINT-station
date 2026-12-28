@@ -57,6 +57,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 |---|---|---|
 | ⌘O | Open Recording (SigMF, or a raw IQ file: see [raw IQ import](raw-iq-import.md)) | File |
 | ⌘S | Save Analysis (markers, bands, zoom and so on, by name: see [saved analyses](analysis-sessions.md)) | File |
+| (none) | Save Folder: where recordings, reports and analyses go ([save folder](save-folder.md)) | File |
 | ⇧⌘O | Open Analysis | File |
 | ⇧⌘R | Record I/Q / Stop | File |
 | ⌘= / ⌘- | Zoom in / out | View |
@@ -82,15 +83,19 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
 | ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
 | (none) | Listen for chirp sounders, and the Chirp Finder window ([chirp finder](chirp-finder.md)) | Analysis ▸ Chirp Finder |
+| (none) | Find combs of evenly spaced lines, and the site noise survey ([local interference](interference.md)) | Analysis ▸ Interference |
 | ⇧⌘K | Decoders window | Decode |
 | (none) | Open GNSS observation files, and the Ionosphere & GPS window ([electron content](ionosphere-tec.md)) | Ionosphere & GPS |
 | Click | In the Ionosphere & GPS plot: bring that satellite to the front; click an empty part to show all | |
 | Space | Play / pause a recording | |
 
 A recording's SigMF annotations are drawn as thin orange boxes on the
-waterfall, with their label; hold the pointer over one for its comment and
-frequency edges. Turn them off with Analysis → Detection → Show Recording Annotations on
-Waterfall.
+waterfall, with their label. Hold the pointer over one for its comment and
+frequency edges, and the rest of the waterfall turns gray; where boxes overlap,
+the smallest one under the pointer is meant. Annotations too close together to
+tell apart (one per radar pulse, say) share one box, or the box of the whole
+signal where the recording has one. Turn them off with
+Analysis → Detection → Show Recording Annotations on Waterfall.
 
 ## Listen Zoom
 

@@ -22,6 +22,8 @@ public struct PulseExtractor: Sendable {
     /// coded pulse (Barker, polyphase) drives a band-limited envelope to
     /// zero for about that long.
     public var mergeGapResponseTimes: Double = 2.5
+    /// Most pulses kept: this many, or more for a long channel (one for
+    /// every 256 samples, up to 16 times this).
     public var capacity: Int = 1 << 16
 
     public init() {}
@@ -49,6 +51,7 @@ public struct PulseExtractor: Sendable {
                                       threshold_db: thresholdDB, hysteresis_db: hysteresisDB,
                                       smoothing: Int32(smoothing), min_samples: Int32(minimumSamples),
                                       merge_gap_samples: Int32(mergeGap(for: channel)))
+        let capacity = max(capacity, min(16 * capacity, channel.count / 256))
         var out = [dsp_pdw](repeating: dsp_pdw(), count: capacity)
         var noise = 0.0
         let total = channel.samples.withUnsafeBufferPointer { input in

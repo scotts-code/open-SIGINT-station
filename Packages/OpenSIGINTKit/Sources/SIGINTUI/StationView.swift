@@ -74,6 +74,9 @@ public struct StationView: View {
         .onAppear {
             let controller = controller
             controller.scanReceiversInBackground { controller.reopenLastReceiver() }
+            #if os(macOS)
+            controller.saveFolder.asksAtFirstSave = true
+            #endif
         }
         #if os(macOS)
         // Release the receiver on quit, so the SDRplay service does not keep
@@ -99,7 +102,12 @@ public struct StationView: View {
             controller.screensDidWake()
         }
         #endif
-        .sheet(isPresented: $controller.showingSaveAnalysis) {
+        #if os(macOS)
+        .sheet(isPresented: $controller.showingSaveFolder, onDismiss: { controller.decideSaveFolderLater() }) {
+            SaveFolderSheet(controller: controller)
+        }
+        #endif
+        .sheet(isPresented: $controller.showingSaveAnalysis, onDismiss: { controller.askWaitingSaveFolderQuestion() }) {
             SaveAnalysisPanel(controller: controller, mode: .menu) { _ in controller.showingSaveAnalysis = false }
         }
         .sheet(isPresented: $controller.showingOpenAnalysis) {
@@ -1418,7 +1426,16 @@ private struct RecordingSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle(SidebarSection.recording.title)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                SectionTitle("Recordings")
+                if let made = controller.sessionRecordings.summary {
+                    Text(made)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help("I/Q recordings made since the app opened, and their size on disk. Automatic saves of detections and carriers aren't counted.")
+                }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 if controller.isRecording {
                     Button("Stop I/Q Recording") { controller.stopRecording() }
@@ -1451,6 +1468,16 @@ private struct RecordingSection: View {
                 Text(RecordingLabel.text(fileName: url.lastPathComponent, isRecording: controller.isRecording))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     .help("Recordings/" + url.lastPathComponent + " (.sigmf-meta and .sigmf-data). Each recording gets its own file pair.")
+                #if os(macOS)
+                if !controller.isRecording {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([StationController.fileToReveal(url)])
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .help(url.deletingLastPathComponent().path)
+                }
+                #endif
             }
         }
     }

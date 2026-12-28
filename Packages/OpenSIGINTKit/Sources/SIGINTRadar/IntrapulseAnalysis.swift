@@ -201,7 +201,7 @@ public struct IntrapulseAnalyzer: Sendable {
     ///   - centerFrequency: the capture's center, when the pulse frequencies are absolute.
     public func analyze(pulses: [PulseDescriptor], samples: [Float], sampleRate: Double, centerFrequency: Double?) -> IntrapulseReport? {
         let count = samples.count / 2
-        let candidates = pulses.enumerated()
+        let ranked = pulses.enumerated()
             .filter { !$0.element.truncated && $0.element.snrDB >= minimumSNRDB && $0.element.pulseWidth * sampleRate >= Double(minimumSamples) }
             .filter { $0.element.timeOfArrival >= 0 && ($0.element.timeOfArrival + $0.element.pulseWidth) * sampleRate < Double(count) }
             .sorted { a, b in
@@ -209,7 +209,12 @@ public struct IntrapulseAnalyzer: Sendable {
                 if ca != cb { return !ca }
                 return a.element.snrDB > b.element.snrDB
             }
-            .prefix(maximumPulses)
+        // The very strongest of many are often two radars' pulses on top of
+        // each other: leave out the strongest tenth, and odd widths.
+        let width = Statistics.median(ranked.map(\.element.pulseWidth))
+        let usual = ranked.dropFirst(ranked.count >= 40 ? ranked.count / 10 : 0)
+            .filter { abs($0.element.pulseWidth - width) <= 0.1 * width }
+        let candidates = (usual.isEmpty ? ranked : Array(usual)).prefix(maximumPulses)
         guard !candidates.isEmpty else { return nil }
         var results: [PulseIntrapulse] = []
         for (index, pulse) in candidates {

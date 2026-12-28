@@ -243,6 +243,7 @@ extension StationController {
     func appendHistoryLine(_ row: WaterfallRow) {
         let wanted = DisplayHistory.capacity(seconds: historySettings.depth.seconds, linesPerSecond: waterfall.rowsPerSecond)
         if displayHistory.capacity != wanted { displayHistory.resize(capacity: wanted) }
+        if !hasRawSignal, bufferedSamples != nil { hasRawSignal = true }
         // Sample indices that go back mean the source started over without
         // stopping (a recording looping to its start, or moved back by
         // hand): a new run, like a restart, so nothing spans the jump.
@@ -484,6 +485,8 @@ extension StationController {
 
     /// The open recording's annotations on the lines in view, one box per
     /// run of lines (a looping recording shows them again each time round).
+    /// Their indices are into `shownAnnotations`, where crowded annotations
+    /// (one per pulse, say) are joined.
     /// Cached until the view scrolls or a line arrives.
     public func annotationBoxes() -> [RecordingAnnotations.Box] {
         guard historySettings.showRecordingAnnotations, let annotations = recordingAnnotations, !annotations.isEmpty,
@@ -495,12 +498,18 @@ extension StationController {
         for line in displayHistory.lines(from: top, count: linesOnScreen) {
             defer { number -= 1 }
             guard line.session == streamSession, line.samplesPerLine > 0 else { continue }
-            lines.append((number, max(line.sampleIndex - line.samplesPerLine, 0) ..< line.sampleIndex))
+            lines.append((number, annotations.fileRange(max(line.sampleIndex - line.samplesPerLine, 0) ..< line.sampleIndex)))
         }
-        let boxes = annotations.boxes(lines: lines)
+        // Six lines: close enough that separate boxes would run together.
+        let gap = Int(6 * (displayHistory.newest?.sampleRate ?? 0) / max(waterfall.rowsPerSecond, 1))
+        if joinedAnnotations?.gap != gap { joinedAnnotations = (gap, annotations.joined(gap: gap)) }
+        let boxes = joinedAnnotations?.annotations.boxes(lines: lines) ?? []
         annotationBoxCache = (key, boxes)
         return boxes
     }
+
+    /// The annotations `annotationBoxes` draws from.
+    public var shownAnnotations: RecordingAnnotations? { joinedAnnotations?.annotations }
 
     /// Seconds of raw IQ the buffer actually holds at the current rate (the
     /// memory limit can shorten the chosen duration).
@@ -713,6 +722,8 @@ extension StationController {
             let url = try newRecordingURL(prefix: "region")
             try extracted.save(baseURL: url, context: regionContext(sampleRate: extracted.region.sampleRate))
             lastRecording = url
+            noteSessionRecording(url)
+            offerSaveFolder(for: url)
             return url
         } catch {
             errorMessage = "Could not save the region: \(error.localizedDescription)"

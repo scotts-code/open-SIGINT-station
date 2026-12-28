@@ -58,6 +58,9 @@ public final class SelfTestController {
     /// End of the ring when the settings last changed: samples count as new
     /// once it has moved.
     @ObservationIgnored private var ringMark: Int?
+    /// Where the buffer ended just before a change that only a stream tag
+    /// shows (gain, a filter, the input); nil when there was none.
+    @ObservationIgnored private var changeMark: Int?
     @ObservationIgnored private var recordingFolder: URL?
     /// Strong signals already found, by input and band.
     @ObservationIgnored private var foundSignals: [String: FoundSignal] = [:]
@@ -345,6 +348,30 @@ public final class SelfTestController {
         return zip(old, new).contains { $0.sampleRate != $1.sampleRate || $0.modeName != $1.modeName }
     }
 
+    /// Whether a change can't be told from the samples' frequency and rate.
+    static func isOnlyTagged(from old: [ReceiverSettings], to new: [ReceiverSettings], channel: Int) -> Bool {
+        guard !needsRestart(from: old, to: new), old.indices.contains(channel), new.indices.contains(channel) else { return false }
+        let a = old[channel], b = new[channel]
+        return a.gain != b.gain || a.inputName != b.inputName || (a.driverOptions ?? [:]) != (b.driverOptions ?? [:])
+    }
+
+    /// Whether samples from after a change of gain, filter or input are in
+    /// the buffer. When the computer is busy, samples from before it can
+    /// still be arriving. A driver that doesn't tag a change is given two
+    /// seconds.
+    private func hasArrived(after mark: Int, in station: StationController) -> Bool {
+        guard let ring = station.capture.ring(channel: expectedChannel) else { return false }
+        let end = ring.indexRange.upperBound
+        // Counting that started over means a new stream.
+        guard end >= mark else { return true }
+        return ring.tags(in: mark ..< end).contains {
+            switch $0.kind {
+            case .settingsChanged, .input, .streamStart: return true
+            default: return false
+            }
+        }
+    }
+
     /// Settings for a check: only what is given here, so the bias-T, antenna
     /// power, the RF amplifier and every notch are off.
     static func settings(profile: ReceiverProfile, input: ReceiverInput?, center: Double, rate: Double? = nil) -> ReceiverSettings {
@@ -376,6 +403,7 @@ public final class SelfTestController {
         let station = try current()
         precondition(settings.allSatisfy { ($0.driverOptions ?? [:]).keys.allSatisfy { !Self.forbiddenOptions.contains($0) } })
         guard station.receiver != nil else { throw Failed(reason: "The receiver stopped sending samples.") }
+        let old = station.channelSettings, before = station.capture.sampleRange(channel: channel)?.upperBound
         drive {
             let restart = Self.needsRestart(from: station.channelSettings, to: settings)
             station.channelSettings = settings
@@ -383,6 +411,7 @@ public final class SelfTestController {
             if restart { station.restartReceiver() } else { station.applyReceiverSettings() }
         }
         noteSettings(station)
+        changeMark = Self.isOnlyTagged(from: old, to: settings, channel: channel) ? before : nil
         guard station.channelSettings == settings else {
             throw Failed(reason: "The receiver refused a setting: \(station.errorMessage ?? "no reason given")")
         }
@@ -405,13 +434,15 @@ public final class SelfTestController {
             try await pause(0.02)
             if let range = station.capture.sampleRange(channel: expectedChannel), range.upperBound != ringMark,
                let newest = station.capture.slice(channel: expectedChannel, range: max(range.lowerBound, range.upperBound - 64) ..< range.upperBound),
-               newest.sampleRate == wanted.sampleRate, abs((newest.centerFrequency ?? 0) - wanted.centerFrequencyHz) < 1 {
+               newest.sampleRate == wanted.sampleRate, abs((newest.centerFrequency ?? 0) - wanted.centerFrequencyHz) < 1,
+               changeMark.map({ hasArrived(after: $0, in: station) || Self.seconds(since: start) > 2 }) ?? true {
                 break
             }
             guard Self.seconds(since: start) < limits.startTimeout else {
                 throw Failed(reason: String(format: "No samples within %.0f s of a change.", limits.startTimeout))
             }
         }
+        changeMark = nil
         let took = Self.seconds(since: start)
         try await pause(limits.settleSeconds)
         return took
