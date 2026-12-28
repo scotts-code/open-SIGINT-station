@@ -137,31 +137,59 @@ extern "C" int dsp_channelize(const float *iq, size_t count, double fs, double o
         h2 += v * v;
     }
 
-    // Mix the wanted band to 0 Hz. The phase is computed from the sample
-    // index each time (not accumulated), so it does not drift.
-    std::vector<cd> mixed;
+    // Mix the wanted band to 0 Hz. The oscillator is turned by a constant
+    // step and set again from the sample index every 256 samples, so its
+    // rounding error stays near 1e-14 and it does not drift.
+    std::vector<double> mixed_re, mixed_im;
     try {
-        mixed.resize(count);
+        mixed_re.resize(count);
+        mixed_im.resize(count);
     } catch (...) {
         return 0;
     }
     const double w = -2 * kPi * offset_hz / fs;
-    for (size_t n = 0; n < count; ++n) {
-        const double phase = std::fmod(w * static_cast<double>(n), 2 * kPi);
-        mixed[n] = cd(iq[2 * n], iq[2 * n + 1]) * cd(std::cos(phase), std::sin(phase));
+    const double step_re = std::cos(w), step_im = std::sin(w);
+    for (size_t start = 0; start < count; start += 256) {
+        const double phase = std::fmod(w * static_cast<double>(start), 2 * kPi);
+        double c = std::cos(phase), s = std::sin(phase);
+        const size_t end = std::min(count, start + 256);
+        for (size_t n = start; n < end; ++n) {
+            const double re = iq[2 * n], im = iq[2 * n + 1];
+            mixed_re[n] = re * c - im * s;
+            mixed_im[n] = re * s + im * c;
+            const double turned = c * step_re - s * step_im;
+            s = c * step_im + s * step_re;
+            c = turned;
+        }
     }
 
     // y[k] = sum_j h[j] x[k d + mid - j]: centering the filter on sample k d
-    // removes its group delay. Samples outside the buffer count as zero.
+    // removes its group delay. Samples outside the buffer count as zero. The
+    // filter is symmetric, so h can run the same way as x. Four running sums
+    // let the compiler use vector instructions.
     const int64_t n_in = static_cast<int64_t>(count);
     for (size_t k = 0; k < n_out; ++k) {
         const int64_t center = static_cast<int64_t>(k) * d;
-        cd acc(0, 0);
-        const int64_t j_lo = std::max<int64_t>(0, center + mid - (n_in - 1));
-        const int64_t j_hi = std::min<int64_t>(taps - 1, center + mid);
-        for (int64_t j = j_lo; j <= j_hi; ++j) acc += h[static_cast<size_t>(j)] * mixed[static_cast<size_t>(center + mid - j)];
-        out[2 * k] = static_cast<float>(acc.real());
-        out[2 * k + 1] = static_cast<float>(acc.imag());
+        const int64_t x_lo = std::max<int64_t>(0, center - mid);
+        const int64_t x_hi = std::min<int64_t>(n_in - 1, center + mid);
+        const int64_t length = x_hi - x_lo + 1;
+        const double *hp = h.data() + (x_lo - (center - mid));
+        const double *re = mixed_re.data() + x_lo;
+        const double *im = mixed_im.data() + x_lo;
+        double sum_re[4] = {0, 0, 0, 0}, sum_im[4] = {0, 0, 0, 0};
+        int64_t j = 0;
+        for (; j + 4 <= length; j += 4) {
+            for (int lane = 0; lane < 4; ++lane) {
+                sum_re[lane] += hp[j + lane] * re[j + lane];
+                sum_im[lane] += hp[j + lane] * im[j + lane];
+            }
+        }
+        for (; j < length; ++j) {
+            sum_re[0] += hp[j] * re[j];
+            sum_im[0] += hp[j] * im[j];
+        }
+        out[2 * k] = static_cast<float>(sum_re[0] + sum_re[1] + sum_re[2] + sum_re[3]);
+        out[2 * k + 1] = static_cast<float>(sum_im[0] + sum_im[1] + sum_im[2] + sum_im[3]);
     }
 
     if (info) {
@@ -323,14 +351,36 @@ extern "C" int dsp_detect_emissions(const float *power, int frames, int bins, co
         // pulse's sinc sidelobes), not a separate emission.
         std::vector<int32_t> parent(static_cast<size_t>(next) + 1);
         for (int32_t i = 0; i <= next; ++i) parent[static_cast<size_t>(i)] = i;
+        // Possible parents (4 cells or more) by the stretch of time they
+        // touch, so that each fragment is compared with its neighbors only:
+        // seconds of impulse noise hold a hundred thousand fragments.
+        constexpr int kStretch = 16;
+        std::vector<std::vector<size_t>> parents(static_cast<size_t>(frames / kStretch) + 1);
+        auto enlist = [&](size_t index, int from, int to) {
+            for (int s = from / kStretch; s <= to / kStretch; ++s) parents[static_cast<size_t>(s)].push_back(index);
+        };
+        for (size_t i = 0; i < found.size(); ++i)
+            if (found[i].cells >= 4) enlist(i, found[i].frame_first, found[i].frame_last);
+        std::vector<size_t> nearby;
         for (auto &small : found) {
             if (small.cells >= 8) continue;
-            for (auto &big : found) {
+            nearby.clear();
+            const int from = std::max(0, small.frame_first - 1), to = std::min(frames - 1, small.frame_last + 1);
+            for (int s = from / kStretch; s <= to / kStretch; ++s) {
+                const auto &list = parents[static_cast<size_t>(s)];
+                nearby.insert(nearby.end(), list.begin(), list.end());
+            }
+            // The earliest found wins, as if all were searched in order.
+            std::sort(nearby.begin(), nearby.end());
+            for (const size_t index : nearby) {
+                auto &big = found[index];
                 if (&big == &small || big.cells < 4 * small.cells || parent[static_cast<size_t>(big.label)] != big.label) continue;
                 const bool near_time = small.frame_first <= big.frame_last + 1 && big.frame_first <= small.frame_last + 1;
                 const bool near_freq = small.bin_first <= big.bin_last + 4 && big.bin_first <= small.bin_last + 4;
                 if (!near_time || !near_freq) continue;
                 parent[static_cast<size_t>(small.label)] = big.label;
+                if (small.frame_first < big.frame_first) enlist(index, small.frame_first, big.frame_first);
+                if (small.frame_last > big.frame_last) enlist(index, big.frame_last, small.frame_last);
                 big.frame_first = std::min(big.frame_first, small.frame_first);
                 big.frame_last = std::max(big.frame_last, small.frame_last);
                 big.bin_first = std::min(big.bin_first, small.bin_first);

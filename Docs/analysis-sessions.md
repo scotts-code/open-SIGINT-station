@@ -44,7 +44,10 @@ analysis will then reopen that recording.
   the tiles to restore only some parts. The trash button deletes an analysis.
 - **File > Restore Last Analysis.** Opens the newest analysis.
 - **At launch**, a bar above the status bar offers to continue the newest
-  analysis. **Choose…** opens the list instead, and **×** dismisses the bar.
+  analysis. **Choose…** opens the list instead. **No Thanks**
+  closes the bar and stops offering that analysis at later launches, until
+  you save it again. It is not deleted: Restore Last Analysis and Open
+  Analysis… still open it.
 - **When quitting** with markers, a manual band, zones, a zoom, inspectors
   or a recording open, a panel asks whether to save them, with the same
   tiles. **Don't Save** quits. Turn the question off with the switch in the
