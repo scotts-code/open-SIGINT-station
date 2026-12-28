@@ -20,10 +20,16 @@ struct SelectionTag: View {
     let controller: StationController
     let selection: WaterfallSelection
 
+    static let font = Font.caption.weight(.semibold).monospacedDigit()
+
+    static func title(_ selection: WaterfallSelection, controller: StationController) -> String {
+        selection.name + " · " + selection.region.durationText + (controller.hasNoRawSignal(selection) ? " · no raw signal" : "")
+    }
+
     var body: some View {
         Button { controller.activateSelection(id: selection.id) } label: {
-            Text(selection.name + " · " + selection.region.durationText + (controller.hasNoRawSignal(selection) ? " · no raw signal" : ""))
-                .font(.caption.weight(.semibold).monospacedDigit())
+            Text(Self.title(selection, controller: controller))
+                .font(Self.font)
                 .foregroundStyle(Color.black)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)

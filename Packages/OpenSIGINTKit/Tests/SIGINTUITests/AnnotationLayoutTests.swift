@@ -52,6 +52,43 @@ final class AnnotationLayoutTests: XCTestCase {
         }
     }
 
+    func testThePointersLabelStaysClearOfOtherLabels() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 1_000, height: 500)
+        let size = CGSize(width: 190, height: 15)
+        let name = CGRect(x: 300, y: 203, width: 150, height: 18), details = CGRect(x: 300, y: 180, width: 280, height: 16)
+        XCTAssertEqual(AnnotationLayout.clearPlace(at: CGPoint(x: 600, y: 400), size: size, bounds: bounds, avoiding: [name, details]),
+                       CGRect(x: 610, y: 410, width: 190, height: 15), "below and to the right when that is free")
+        for x in stride(from: 1, to: 1_000, by: 23) as StrideTo<CGFloat> {
+            for y in stride(from: 1, to: 500, by: 7) as StrideTo<CGFloat> {
+                let point = CGPoint(x: x, y: y)
+                let place = try XCTUnwrap(AnnotationLayout.clearPlace(at: point, size: size, bounds: bounds, avoiding: [name, details]), "\(point)")
+                XCTAssertTrue(bounds.contains(place), "\(point)")
+                XCTAssertFalse(place.intersects(name) || place.intersects(details) || place.contains(point), "\(point)")
+            }
+        }
+        XCTAssertNil(AnnotationLayout.clearPlace(at: CGPoint(x: 5, y: 5), size: size, bounds: bounds, avoiding: [bounds]))
+    }
+
+    func testTheToolBarStaysOffTheLiveButtonAndTheBoxsLabels() throws {
+        let view = CGSize(width: 1_000, height: 800), bar = CGSize(width: 680, height: 104)
+        let live = CGRect(x: 700, y: 400, width: 260, height: 40)
+        for top in stride(from: 400, to: 800, by: 9) as StrideTo<CGFloat> {
+            for height in [2, 40, 200, 380] as [CGFloat] {
+                let box = CGRect(x: 350, y: top, width: 300, height: height)
+                let name = CGRect(x: 350, y: top + 3, width: 234, height: 18)
+                let place = AnnotationLayout.barPlace(size: bar, box: box, labels: [name], live: live, view: view)
+                XCTAssertFalse(place.frame.intersects(live), "\(box)")
+                XCTAssertTrue(CGRect(origin: .zero, size: view).contains(place.frame), "\(box)")
+                // Only a box that fills the waterfall has the bar inside it.
+                if height < 200 { XCTAssertFalse(place.frame.intersects(name), "\(box)") }
+            }
+        }
+        let short = CGRect(x: 350, y: 500, width: 300, height: 10)
+        let place = AnnotationLayout.barPlace(size: bar, box: short, labels: [], live: nil, view: view)
+        XCTAssertEqual(place.frame.minY, 518)
+        XCTAssertTrue(place.atTop)
+    }
+
     func testLabelsSitOverTheirSignalAndNotOnEachOther() throws {
         let size = CGSize(width: 300, height: 14)
         var taken: [CGRect] = []

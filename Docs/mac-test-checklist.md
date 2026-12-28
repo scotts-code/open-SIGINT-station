@@ -219,6 +219,12 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Move the recording's slider back, then draw a box on the older lines.
   The label, the box's name and the tool bar should say it has no raw signal.
   The quit window should list it grayed out.
+- [ ] While the waterfall is paused with a box on it, nothing should be drawn
+  half over something else: the Live button, the radar labels, the box's name
+  and frequencies, the tool bar, the "raw IQ limit" label and the pointer's
+  time and frequency each stay readable, near the top of the waterfall too.
+  Scroll back past the raw IQ limit: the "Display data only" line should be
+  clear of the Live button.
 - [ ] Press ✕ (or Esc): the box should leave the waterfall. Choose it in
   Analysis > Selections: it should come back, with its signal.
 - [ ] The sidebar section is now "Signal & Waterfall Buffer". Fold it: the
