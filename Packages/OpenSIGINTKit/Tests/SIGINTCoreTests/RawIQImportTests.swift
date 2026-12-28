@@ -196,6 +196,24 @@ final class RawIQImportTests: XCTestCase {
         XCTAssertEqual(annotations.fileRange(11_900 ..< 12_150), 0 ..< 150, "across the end: the part after it")
     }
 
+    func testASignalAndItsPulsesShareOneLabel() {
+        var items = [RecordingAnnotation(sampleStart: 0, sampleCount: 2_100_000, lowerFrequency: 1e6, upperFrequency: 2e6,
+                                         label: "search radar", comment: "PRI 1 ms")]
+        items += (0 ..< 2_034).map {
+            RecordingAnnotation(sampleStart: 5 + $0 * 1_000, sampleCount: 20, lowerFrequency: 1e6, upperFrequency: 2e6,
+                                label: "search radar pulse")
+        }
+        // Another signal's pulses, elsewhere in the band, are not its own.
+        items += (0 ..< 50).map {
+            RecordingAnnotation(sampleStart: $0 * 1_000, sampleCount: 20, lowerFrequency: 5e6, upperFrequency: 6e6,
+                                label: "search radar pulse")
+        }
+        let joined = RecordingAnnotations(items, sampleCount: 2_100_000).joined(gap: 6_000)
+        XCTAssertEqual(joined.items.map(\.label), ["search radar", "search radar pulse"])
+        XCTAssertEqual(joined.items.first?.comment, "PRI 1 ms")
+        XCTAssertNil(joined.items.last?.comment)
+    }
+
     func testCrowdedAnnotationsAreJoined() {
         // A pulse every 1,000 samples for 100 pulses, a pause, then 50
         // more; another radar's pulses among them; and one long signal.
@@ -211,7 +229,7 @@ final class RawIQImportTests: XCTestCase {
         let joined = RecordingAnnotations(items, sampleCount: 600_000).joined(gap: 6_000)
         XCTAssertEqual(joined.items.map(\.label), ["A", "scene", "B", "alone", "A"])
         XCTAssertEqual(joined.items.map(\.sampleCount), [99_020, 600_000, 79 * 1_300 + 20, 20, 49_020])
-        XCTAssertEqual(joined.items[0].comment, "100 annotations close together; the first: pulse at 0")
+        XCTAssertNil(joined.items[0].comment, "one pulse's comment does not describe the rest")
         XCTAssertEqual(joined.items[3].comment, "pulse at 300000")
         XCTAssertEqual(joined.boxes(lines: (0 ..< 9).map { ($0, $0 * 66_667 ..< ($0 + 1) * 66_667) }).count, 5)
     }

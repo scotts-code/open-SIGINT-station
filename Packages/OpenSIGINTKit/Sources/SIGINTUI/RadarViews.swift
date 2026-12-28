@@ -392,8 +392,14 @@ private struct RadarSummaryView: View {
                 add("Dwell \(index + 1) PRI", .measured(dwell.pri), note: "\(dwell.pulses) pulses from \(String(format: "%.3f s", dwell.start))")
             }
             if train.pri.pattern == .jitter { add("Jitter", train.pri.jitterPercent) }
-            add("Intrapulse chirp", train.intrapulseChirpRate, note: "median over pulses")
-            add("Pulse-to-pulse frequency spread", train.pulseToPulseFrequencySpread, note: "large for a frequency-agile radar")
+            if let chirp = train.intrapulseChirpRate.value, abs(chirp.value) < 2 * chirp.standardUncertainty || chirp.value == 0 {
+                rows.append(MeasurementRow(signal: signal, name: "Intrapulse chirp", value: "none measured", uncertainty: "",
+                                           note: "any chirp is lost in the noise, or the pulses are too short to show one"))
+            } else {
+                add("Intrapulse chirp", train.intrapulseChirpRate, note: "median over pulses")
+            }
+            add("Pulse-to-pulse frequency spread", train.pulseToPulseFrequencySpread,
+                note: "scatter of the pulses' frequencies; a radar that hops in frequency has a much larger one")
             rows.append(MeasurementRow(signal: signal, name: "PRI pattern", value: train.pri.pattern.rawValue, uncertainty: "",
                                        note: train.pri.explanation))
         }

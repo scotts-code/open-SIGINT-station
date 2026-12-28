@@ -127,9 +127,10 @@ Control is never used as a modifier, because Control-click is a right-click on a
 A recording's SigMF annotations are drawn as thin orange boxes on the
 waterfall, with their label. Hold the pointer over one for its comment and
 frequency edges, and the rest of the waterfall turns gray; where boxes overlap,
-the smallest one under the pointer is meant. Annotations too close together to tell apart (one per radar
-pulse, say) share one box, which says how many it stands for. Turn them off with Analysis → Detection → Show Recording Annotations on
-Waterfall.
+the smallest one under the pointer is meant. Annotations too close together to
+tell apart (one per radar pulse, say) share one box, or the box of the whole
+signal where the recording has one. Turn them off with
+Analysis → Detection → Show Recording Annotations on Waterfall.
 
 ## Listen Zoom
 

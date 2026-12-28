@@ -28,10 +28,10 @@ struct HistoryOverlay: View {
                         drawZones(context, size: canvasSize, split: split)
                         drawTimeAxis(context, size: canvasSize, split: split)
                         drawSettingsChanges(context, size: canvasSize, split: split)
-                        drawAnnotations(context, layout: annotations, size: canvasSize, split: split)
+                        let tag = drawAnnotations(context, layout: annotations)
                         drawEvents(context, size: canvasSize, split: split)
                         drawSelection(context, size: canvasSize, split: split)
-                        if controller.boxLabel == nil { drawHover(context, size: canvasSize, split: split) }
+                        if controller.boxLabel == nil { drawHover(context, size: canvasSize, split: split, avoiding: tag) }
                         drawBarHover(context, size: canvasSize, split: split)
                         drawLevelPlaneTag(context, size: canvasSize, split: split)
                         // Last, so no other label covers it.
@@ -320,9 +320,9 @@ struct HistoryOverlay: View {
 
     /// A SigMF recording's annotations as thin orange boxes, labeled when
     /// there is room. With the pointer on one, its comment shows and the
-    /// others fade.
-    private func drawAnnotations(_ context: GraphicsContext, layout: AnnotationLayout, size: CGSize, split: CGFloat) {
-        guard !layout.boxes.isEmpty, let annotations = controller.shownAnnotations else { return }
+    /// others fade. Returns where the comment's tag went, if any.
+    private func drawAnnotations(_ context: GraphicsContext, layout: AnnotationLayout) -> CGRect? {
+        guard !layout.boxes.isEmpty, let annotations = controller.shownAnnotations else { return nil }
         let color = Color.orange
         let current = hover.flatMap { layout.box(at: $0) }
         for box in layout.boxes where box != current {
@@ -342,34 +342,25 @@ struct HistoryOverlay: View {
                 context.fill(Path(roundedRect: place, cornerRadius: 3), with: .color(Color.black.opacity(0.7)))
                 context.draw(text, in: place.insetBy(dx: 3, dy: 1))
             }
-            return
+            return nil
         }
         context.stroke(Path(hovered.rect), with: .color(Color.black.opacity(0.6)), lineWidth: 4)
         context.stroke(Path(hovered.rect), with: .color(color), lineWidth: 2)
         let text = annotations.items[hovered.item].hoverText
-        if !text.isEmpty {
-            hoverTag(context, text, near: point, size: size, split: split, color: color)
-        }
+        return text.isEmpty ? nil : hoverTag(context, text, near: point, layout: layout, color: color)
     }
 
     /// A tag beside the pointer that wraps long lines instead of cutting
-    /// them, and moves to the pointer's left (or above it) where it would
-    /// run past the edge of the waterfall.
-    private func hoverTag(_ context: GraphicsContext, _ string: String, near point: CGPoint, size: CGSize, split: CGFloat,
-                          color: Color) {
+    /// them, and stays inside the waterfall. Returns where it went.
+    private func hoverTag(_ context: GraphicsContext, _ string: String, near point: CGPoint, layout: AnnotationLayout,
+                          color: Color) -> CGRect {
         let text = context.resolve(Text(string).font(.caption2.monospacedDigit().weight(.semibold)).foregroundColor(color))
-        let maxWidth = min(320, max(size.width - 24, 80))
+        let maxWidth = min(320, max(layout.area.width - 24, 80))
         let measured = text.measure(in: CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
-        let gap: CGFloat = 14
-        var x = point.x + gap
-        if x + measured.width + 4 > size.width { x = point.x - gap - measured.width }
-        x = min(max(x, 4), max(size.width - measured.width - 4, 4))
-        var y = point.y + gap
-        if y + measured.height + 2 > size.height { y = point.y - gap - measured.height }
-        y = min(max(y, split + 2), max(size.height - measured.height - 2, split + 2))
-        let rect = CGRect(x: x - 4, y: y - 2, width: measured.width + 8, height: measured.height + 4)
+        let rect = layout.tagPlace(at: point, size: CGSize(width: measured.width + 8, height: measured.height + 4))
         context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(Color.black.opacity(0.85)))
-        context.draw(text, in: CGRect(x: x, y: y, width: measured.width, height: measured.height))
+        context.draw(text, in: rect.insetBy(dx: 4, dy: 2))
+        return rect
     }
 
     /// The popup for an event tick under the pointer on the history bar,
@@ -464,7 +455,7 @@ struct HistoryOverlay: View {
         context.draw(text, in: place.insetBy(dx: 4, dy: 2))
     }
 
-    private func drawHover(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+    private func drawHover(_ context: GraphicsContext, size: CGSize, split: CGFloat, avoiding tag: CGRect?) {
         guard let point = hover, point.x >= 0, point.x <= size.width, point.y >= 0, point.y <= size.height else { return }
         let frequency = controller.viewport.frequency(atFraction: Double(point.x / max(size.width, 1)))
         let decimals = controller.captureCenter == nil ? 1 : 4
@@ -488,6 +479,15 @@ struct HistoryOverlay: View {
             cross.addLine(to: CGPoint(x: size.width, y: point.y))
         }
         context.stroke(cross, with: .color(Color.white.opacity(0.35)), lineWidth: 1)
+        if let tag {
+            let text = context.resolve(Text(lines.joined(separator: "  ")).font(.caption2.monospacedDigit()).foregroundColor(.white))
+            let measured = text.measure(in: CGSize(width: 400, height: 40))
+            let place = AnnotationLayout.readoutPlace(at: point, size: CGSize(width: measured.width + 6, height: measured.height + 2),
+                                                      tag: tag, bounds: CGRect(origin: .zero, size: size))
+            context.fill(Path(roundedRect: place, cornerRadius: 3), with: .color(Color.black.opacity(0.65)))
+            context.draw(text, in: place.insetBy(dx: 3, dy: 1))
+            return
+        }
         let flip = point.x > size.width - 160
         label(context, lines.joined(separator: "  "), at: CGPoint(x: point.x + (flip ? -10 : 10), y: point.y + 12),
               anchor: flip ? .topTrailing : .topLeading)

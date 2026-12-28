@@ -56,5 +56,28 @@ struct AnnotationLayout {
         return nil
     }
 
+    /// Places the hover tag of `size` below and to the right of the pointer,
+    /// or on its other side where it would run past the edge.
+    func tagPlace(at point: CGPoint, size: CGSize) -> CGRect {
+        let gap: CGFloat = 10
+        var x = point.x + gap, y = point.y + gap
+        if x + size.width > area.maxX { x = point.x - gap - size.width }
+        if y + size.height > area.maxY { y = point.y - gap - size.height }
+        x = min(max(x, area.minX), max(area.maxX - size.width, area.minX))
+        y = min(max(y, area.minY), max(area.maxY - size.height, area.minY))
+        return CGRect(origin: CGPoint(x: x, y: y), size: size)
+    }
+
+    /// Places the pointer's own readout of `size` where it does not cover
+    /// the hover tag: on the other side of the pointer, or else next to the
+    /// tag's top or bottom.
+    static func readoutPlace(at point: CGPoint, size: CGSize, tag: CGRect, bounds: CGRect) -> CGRect {
+        let gap: CGFloat = 10
+        let x = min(max(tag.minX, bounds.minX), max(bounds.maxX - size.width, bounds.minX))
+        let above = min(point.y - gap, tag.minY - 2) - size.height
+        if above >= bounds.minY { return CGRect(origin: CGPoint(x: x, y: above), size: size) }
+        return CGRect(origin: CGPoint(x: x, y: max(point.y + gap, tag.maxY + 2)), size: size)
+    }
+
     private static func size(_ box: Box) -> CGFloat { box.rect.width * box.rect.height }
 }
