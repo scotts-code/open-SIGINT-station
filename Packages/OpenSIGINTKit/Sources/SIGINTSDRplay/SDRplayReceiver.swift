@@ -147,7 +147,7 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, @unchecke
     /// Counts streams, so a finished stream's termination handler cannot
     /// stop the stream that replaced it.
     private var generation = 0
-    private let sink: StreamSink
+    let sink: StreamSink
 
     init(device: ReceiverDeviceInfo, profile: ReceiverProfile, settings: [ReceiverSettings]) throws {
         try profile.validate(settings)
@@ -253,6 +253,7 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, @unchecke
         var error = [CChar](repeating: 0, count: 512)
         let context = Unmanaged.passUnretained(sink).toOpaque()
         let serial = device.serialNumber ?? device.id
+        sink.sessionWillStart()
         // A start that finishes after the time limit is stopped again on its
         // own thread, so a late session never streams unseen.
         let started = try ServiceCall.run(abandoned: { (late: SessionHandle?) in
@@ -324,6 +325,13 @@ final class StreamSink: @unchecked Sendable {
         }
         tagger.noteOverload(channel: channel, detected)
         handler?(channel, detected)
+    }
+
+    /// A new session reports only its own overloads: the end of one that the
+    /// last session saw (on the other tuner, or at another rate) never comes.
+    /// Called before the start, since the session can report while starting.
+    func sessionWillStart() {
+        lock.withLock { overloadedSet = [] }
     }
 
     func fail(_ message: String) {
