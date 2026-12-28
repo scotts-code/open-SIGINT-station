@@ -111,7 +111,7 @@ final class RadarWorkspaceTests: XCTestCase {
 
     /// A box from before a recording looped has no raw signal left. The
     /// window must say that, not ask for a box that is there.
-    func testABoxFromBeforeTheRecordingLoopedSaysWhy() async throws {
+    func testABoxFromBeforeTheRecordingWasMovedBackSaysWhy() async throws {
         var metadata = SigMFMetadata()
         metadata.version = SigMFMetadata.specVersion
         metadata.datatypeString = "cf32_le"
@@ -137,8 +137,11 @@ final class RadarWorkspaceTests: XCTestCase {
         let line = try XCTUnwrap(controller.displayHistory.newestNumber)
         controller.selectRegion(fromLine: line, toLine: line, frequencies: 9.99e6, 10.01e6)
         let session = try XCTUnwrap(controller.displayHistory.line(number: line)).session
+        let source = try XCTUnwrap(controller.fileSource)
         while controller.streamSession == session {
-            guard Date() < deadline else { return XCTFail("the recording did not loop") }
+            guard Date() < deadline else { return XCTFail("the recording did not start over") }
+            // Back to the start, whenever it has got past it.
+            if source.status.position > 8_000 { source.seek(toSample: 0) }
             try await Task.sleep(for: .milliseconds(5))
         }
         guard controller.displayHistory.line(number: line) != nil else { return XCTFail("the line has left the history") }

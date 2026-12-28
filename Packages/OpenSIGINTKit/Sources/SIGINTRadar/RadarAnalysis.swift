@@ -175,8 +175,14 @@ public struct RadarAnalyzer: Sendable {
     /// analyzed.
     static let minimumSingleSweepShare = 0.05
 
-    /// Pulsed when the report has a pulse train with a PRI pattern and
-    /// enough pulses that chance would not give it (`isRegular`): a few of
+    /// Longest mean PRI of a pulsed radar, seconds: 50 ms already reaches
+    /// 7,500 km. Slower trains are events that repeat for another reason
+    /// (in a short recording that loops, the same few pulses of two radars
+    /// meet again every time round).
+    static let longestPRI = 0.05
+
+    /// Pulsed when the report has a pulse train with a PRI pattern, a PRI
+    /// a radar could have and enough pulses that chance would not give it (`isRegular`): a few of
     /// many clicks always line up. Swept when it has a measured
     /// sweep that repeats, or that lasts a good part of the time analyzed:
     /// one short line is as likely a few clicks in a row.
@@ -186,7 +192,8 @@ public struct RadarAnalyzer: Sendable {
             let length = (sweep.span.value?.value ?? 0) / max(abs(rate.value), 1e-9)
             return length >= minimumSingleSweepShare * duration ? .swept : nil
         }
-        if report.family == .pulsed, SignalAnalyzer.isRegular(report) { return .pulsed }
-        return nil
+        guard report.family == .pulsed, SignalAnalyzer.isRegular(report) else { return nil }
+        if let pri = report.pulses?.pri.meanPRI.value?.value, pri > longestPRI { return nil }
+        return .pulsed
     }
 }

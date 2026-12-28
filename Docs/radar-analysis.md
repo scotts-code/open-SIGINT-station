@@ -27,7 +27,9 @@ which the Phase 2 pipeline now does for every signal.
 
 **Analyze Selection** needs the raw signal behind the box. When it is gone,
 the window says why: the box is older than the raw signal buffer, or the
-signal has started over since (a recording looped). While a new analysis
+signal has started over since (a recording was moved back, or the source
+restarted). A recording that loops keeps its raw signal: a box can reach
+across the point where it starts again. While a new analysis
 runs, and after one that was stopped or could not run, the title marks what
 is shown as an earlier result.
 
@@ -35,8 +37,12 @@ is shown as an earlier result.
 
 A strong radar just outside the band leaks into it, because a short pulse
 spreads over a wide range of frequencies. Its edge looks like pulses of
-another radar, with the wrong width and carrier. `OutsideSource` checks each
-pulse against the whole capture: when the power rises from the pulse's
+another radar, with the wrong width and carrier. And a pulse of a radar inside
+the band, cut off at the band's edge, measures at the wrong carrier. So the
+analysis works on the band plus its own width on either side, as far as the
+capture goes, gives each pulse to the signal it came from, and reports the
+band's own. For what lies further out, `OutsideSource` checks each pulse
+against the whole capture: when the power rises from the pulse's
 frequency, without a dip, to a stronger peak outside the band, the pulse is
 left out. The notes say how many were, and the header says it in orange when
 they are more than a twentieth of the pulses. Widen the band to measure their
@@ -67,7 +73,7 @@ turning in 4.8 seconds, a minute or more for a slow long-range radar. The
 one (an FMCW or over-the-horizon sweep). A pulsed emitter needs enough pulses
 that clicks at random times would not line up the same way: 5 with a constant
 PRI, 12 with a stagger, dwell-and-switch or sliding PRI, 20 with a jittered
-one. A sweep has to repeat, or last at least 5% of the time analyzed. The
+one, and a mean PRI of at most 50 ms. A sweep has to repeat, or last at least 5% of the time analyzed. The
 header counts the pulses that belong to emitters and all the pulses found. Columns: carrier, pulse width, PRI pattern and mean PRI, scan type
 and period, pulse count, and how many pulses were clipped. Other signals in
 the band (carriers, bursts, impulses) are counted below the list but not

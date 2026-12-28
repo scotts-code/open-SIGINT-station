@@ -127,6 +127,8 @@ public final class StationController {
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
+    /// `recordingAnnotations` with the crowded ones joined, for a line gap.
+    @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
     public private(set) var sourceName: String?
     /// Blocked bands and modes for every decoder, the bits workspace
     /// included (N-12).
@@ -988,6 +990,7 @@ public final class StationController {
         capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
         annotationBoxCache = nil
+        joinedAnnotations = nil
         errorMessage = nil
         noteChange("Opened recording \(source.recording.name)")
         start(source)
@@ -1034,6 +1037,7 @@ public final class StationController {
         fileSource = nil
         recordingAnnotations = nil
         annotationBoxCache = nil
+        joinedAnnotations = nil
         sourceName = nil
         channelSettings = []
         captureCenter = nil

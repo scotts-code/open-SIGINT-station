@@ -88,7 +88,8 @@ Control is never used as a modifier, because Control-click is a right-click on a
 
 A recording's SigMF annotations are drawn as thin orange boxes on the
 waterfall, with their label; hold the pointer over one for its comment and
-frequency edges. Turn them off with Analysis → Detection → Show Recording Annotations on
+frequency edges. Annotations too close together to tell apart (one per radar
+pulse, say) share one box, which says how many it stands for. Turn them off with Analysis → Detection → Show Recording Annotations on
 Waterfall.
 
 ## Listen Zoom

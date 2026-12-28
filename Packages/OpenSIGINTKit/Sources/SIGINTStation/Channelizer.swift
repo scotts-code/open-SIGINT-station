@@ -110,7 +110,7 @@ public final class ChannelTap {
         let center = block.centerFrequency ?? 0
         if handle == nil || block.sampleRate != inputRate || center != captureCenter {
             start(rate: block.sampleRate, center: center, at: block.startIndex)
-        } else if block.startIndex != nextInput {
+        } else if block.startIndex != nextInput || block.startsStream {
             // A gap or a restart: the filters' history no longer joins up.
             restart(at: block.startIndex)
         }

@@ -112,7 +112,11 @@ struct OutsideSource {
         let here = bin(frequency), low = bin(band.lowerBound), high = bin(band.upperBound)
         let outside = (0 ..< n).filter { $0 < low || $0 > high }
         guard let peak = outside.max(by: { level($0) < level($1) }) else { return nil }
-        let top = level(peak), own = level(here)
+        // A coded pulse has several peaks: its own is the strongest in the
+        // band on the way to the one outside.
+        let inside = min(max(here, low), high)
+        let own = (peak < low ? low ... inside : inside ... high).map(level).max() ?? level(here)
+        let top = level(peak)
         guard top >= Self.peakRatio * own, top >= Self.peakOverBackground * background else { return nil }
         let way = here < peak ? here ... peak : peak ... here
         // The peak itself is on the way, and must not make up for a dip.

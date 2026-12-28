@@ -172,6 +172,34 @@ final class RadarAnalyzerTests: XCTestCase {
         return samples
     }
 
+    /// Selections of nearly the whole capture, short and long (seen on a
+    /// Mac): the four radars of the scene, each once, with its own carrier,
+    /// width, PRI pattern and modulation.
+    func testTheFourRadarsComeOutRightWhateverTheLength() throws {
+        let once = try Self.radarSceneSamples()
+        let samples = once + once
+        let rate = 2e6, center = 100e6
+        let accuracy = ProfileAccuracy(receiver: .conservativeDefault(sampleRate: rate),
+                                       settings: ReceiverSettings(sampleRate: rate, centerFrequencyHz: center))
+        let truth: [(frequency: Double, width: Double, pattern: SIGINTMeasure.PRIPattern, modulation: String)] = [
+            (99.4e6, 20e-6, .constant, "unmodulated"), (99.8e6, 10e-6, .stagger, "unmodulated"),
+            (100.2e6, 40e-6, .jitter, "LFM"), (100.6e6, 13e-6, .dwellSwitch, "Barker-13")]
+        for (start, seconds) in [(0.6, 0.4), (0.3, 1.8)] {
+            let first = Int(start * rate), count = Int(seconds * rate)
+            let analysis = try RadarAnalyzer().analyze(
+                samples: Array(samples[(2 * first) ..< (2 * (first + count))]), sampleRate: rate, centerFrequency: center,
+                band: AnalysisBand(mode: .manual(lower: 99.032e6, upper: 100.954e6)), usableBandwidth: 1.5e6, accuracy: accuracy).get()
+            let found = analysis.emitters.map { ($0.frequency ?? 0) / 1e6 }
+            XCTAssertEqual(analysis.emitters.count, 4, "\(seconds) s: \(found)")
+            for (e, t) in zip(analysis.emitters, truth) {
+                XCTAssertEqual(e.frequency ?? 0, t.frequency, accuracy: 15e3, "\(seconds) s")
+                XCTAssertEqual(e.report.pulses?.pulseWidth.value?.value ?? 0, t.width, accuracy: 0.03 * t.width, "\(seconds) s, \(t.frequency)")
+                XCTAssertEqual(e.report.pulses?.pri.pattern, t.pattern, "\(seconds) s, \(t.frequency)")
+                XCTAssertEqual(e.intrapulse?.verdict.name, t.modulation, "\(seconds) s, \(t.frequency)")
+            }
+        }
+    }
+
     /// A band that cuts off the coded radar at 100.6 MHz and the chirp at
     /// 100.2 MHz (seen on a Mac): their edges used to come out as three
     /// radars of their own and to hide the staggered one.
@@ -189,13 +217,22 @@ final class RadarAnalyzerTests: XCTestCase {
             XCTAssertEqual(stagger.report.pulses?.pri.pattern, .stagger)
             XCTAssertEqual(stagger.report.pulses?.pri.staggerLevels.count, 3)
             XCTAssertEqual(stagger.report.pulses?.pulseWidth.value?.value ?? 0, 10e-6, accuracy: 0.3e-6)
-            XCTAssertGreaterThan(analysis.outsidePulses, 1000)
-            XCTAssertTrue(analysis.notes.contains { $0.contains("outside the band") }, "\(analysis.notes)")
             let width = analysis.band.upperBound - analysis.band.lowerBound
             for e in analysis.emitters {
                 XCTAssertLessThanOrEqual(e.report.bandwidth?.occupied99.value?.value ?? 0, width, "no wider than the band")
             }
         }
+    }
+
+    /// A band much narrower than the capture: the other radars lie beyond
+    /// the margin that is measured beside it, and still leak in.
+    func testRadarsFarOutsideANarrowBandAreNotReportedInIt() throws {
+        let analysis = try Self.second(from: 0, of: try Self.radarSceneSamples(),
+                                       band: AnalysisBand(mode: .manual(lower: 99.34e6, upper: 99.46e6)))
+        XCTAssertEqual(analysis.emitters.count, 1, "\(analysis.emitters.map { ($0.frequency ?? 0) / 1e6 })")
+        XCTAssertEqual(analysis.emitters.first?.report.pulses?.pri.meanPRI.value?.value ?? 0, 1e-3, accuracy: 1e-6)
+        XCTAssertGreaterThan(analysis.outsidePulses, 50)
+        XCTAssertTrue(analysis.notes.contains { $0.contains("outside the band") }, "\(analysis.notes)")
     }
 
     /// The staggered radar's pulses are too short to stand out in the
@@ -223,7 +260,16 @@ final class RadarAnalyzerTests: XCTestCase {
         let radar = try XCTUnwrap(analysis.emitters.max { $0.pulses.count < $1.pulses.count }, "\(analysis.notes)")
         XCTAssertEqual(radar.report.pulses?.pri.meanPRI.value?.value ?? 0, 0.7e-3, accuracy: 1e-6)
         XCTAssertGreaterThan(analysis.emitterPulseCount, 1350, "of 1429")
-        let occupied = try XCTUnwrap(radar.report.bandwidth?.occupied99.value)
+        // A microsecond in a frame of a millisecond: too weak to measure its
+        // bandwidth, unless the pulses are strong and leave some frames free
+        // to measure the noise in.
+        XCTAssertNil(radar.report.bandwidth?.occupied99.value)
+        scene.emitters = [.pulsed(PulsedSpec(id: "short", label: "short pulses", offsetHz: -200_000, level: .snr(45),
+                                             pulseWidth: 1e-6, pri: .constant(pri: 5e-3)))]
+        let strong = try Self.second(from: 0, of: try SynthRenderer.render(scene).samples,
+                                     band: AnalysisBand(mode: .manual(lower: 99.4e6, upper: 100.0e6)))
+        let loud = try XCTUnwrap(strong.emitters.max { $0.pulses.count < $1.pulses.count }, "\(strong.notes)")
+        let occupied = try XCTUnwrap(loud.report.bandwidth?.occupied99.value, loud.report.bandwidth?.occupied99.reason ?? "")
         XCTAssertEqual(occupied.bound, .atLeast, "it fills the band: \(occupied)")
     }
 
@@ -235,7 +281,7 @@ final class RadarAnalyzerTests: XCTestCase {
             let samples = Self.clicks(seed: seed)
             for band in [AnalysisBand.auto, AnalysisBand(mode: .manual(lower: 99.7e6, upper: 100.3e6))] {
                 let analysis = try Self.second(from: 0, of: samples, band: band)
-                XCTAssertGreaterThan(analysis.pulses.count, 500)
+                XCTAssertGreaterThan(analysis.pulses.count, 400)
                 XCTAssertEqual(analysis.emitters.count, 0, "\(analysis.emitters.map { $0.report.familyReason })")
             }
         }

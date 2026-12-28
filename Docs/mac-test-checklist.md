@@ -163,8 +163,11 @@ that doesn't do what Docs/controls.md says.
 - [ ] Drag a raw file onto the window: the same sheet should appear.
 
 - [ ] Shift-drag a box on the waterfall that spans the point where the file
-  loops back to its start. It should not crash; Inspect uses only the part
-  after the restart and says so.
+  loops back to its start. Inspect should open on the whole box.
+- [ ] Open `synthetic_radar.sigmf-meta`: each radar's pulses are inside one
+  thin orange outline (its tag says how many annotations it stands for), and
+  the pulses show through. Where the green "raw IQ limit" line crosses the
+  time axis (set the buffer to 5 s to see it soon), its label is in front.
 
 **Report:** whether playback was smooth and the sweeps show as steady bands;
 whether the annotation boxes line up with the signals; any
@@ -302,10 +305,16 @@ the frames.
   Radar menu: Analyze Recent Signal as Radar should be available.
 - [ ] ⇧-drag a box from about 99.22 to 100.07 MHz, a second or so long, and
   choose Analyze Selection as Radar. Exactly two radars should be listed:
-  99.4 MHz (20 µs, constant) and 99.8 MHz (10 µs, stagger). An orange line
-  says that pulses from outside the band were left out.
-- [ ] Draw a box, wait for the recording to loop, and analyze the box. The
-  window should say that the signal has started over, not ask for a box.
+  99.4 MHz (20 µs, constant) and 99.8 MHz (10 µs, stagger).
+- [ ] The recording is 2 s long and loops. Let it run for 20 s: the green
+  strip down the left edge should keep growing past each loop. Then ⇧-drag a
+  box 5 to 10 s tall over nearly the whole width, wait another 5 s, and
+  choose Analyze Selection as Radar. Four radars: 99.4 MHz (20 µs, constant),
+  99.8 MHz (10 µs, stagger), 100.2 MHz (40 µs, jitter, LFM) and 100.6 MHz
+  (13 µs, dwell-and-switch, Barker-13).
+- [ ] Draw a box, drag the playback slider back to the start, and analyze
+  the box. The window should say that the signal has started over, not ask
+  for a box.
 - [ ] With results showing, start another analysis and press **Stop**: the
   title should start with "Earlier result".
 
@@ -327,8 +336,8 @@ empty or unreadable.
   add one by hand, Confirm All, then Save Labeled Clip. A
   `radar-labels_...sigmf-meta` should appear in the recordings folder.
 - [ ] Open that clip. The waterfall should show orange boxes for the
-  emitter and each pulse. On its first pass (before it loops), ⇧-drag a
-  box over the radar, Analyze Selection as Radar, then Radar > Score
+  emitter, and one for each run of pulses that are too close together to draw
+  one by one. ⇧-drag a box over the radar, Analyze Selection as Radar, then Radar > Score
   Against Recording Labels: every confirmed pulse found, the rejected one
   counted as a known false pulse, the added one missed.
 

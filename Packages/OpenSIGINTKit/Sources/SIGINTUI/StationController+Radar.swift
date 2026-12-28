@@ -198,7 +198,7 @@ public extension StationController {
     internal func noRawSignalReason(_ region: WaterfallRegion) -> String {
         let restarted = displayHistory.line(number: region.lines.upperBound).map { $0.session != streamSession } ?? false
         let why = restarted
-            ? "The signal has started over since this part of the waterfall (a recording looped, or the source restarted), and its raw signal went with it."
+            ? "The signal has started over since this part of the waterfall (a recording was moved back, or the source restarted), and its raw signal went with it."
             : "This box is older than the raw signal buffer."
         return why + " Only the display data is left, and radar analysis needs the raw signal. Draw a box on newer signal, near the top of the waterfall."
     }
@@ -319,10 +319,12 @@ public extension StationController {
             radar.problem = "\(file.recording.name) has no radar labels."
             return nil
         }
-        // A looping recording counts its samples on from the end: wrap.
+        // A looping recording counts its samples on from the end: wrap, and
+        // carry the labels on for an analysis that runs past the end.
         let count = max(file.recording.sampleCount, 1)
         let offset = Double(start % count) / analysis.sampleRate
-        let score = labels.score(analysis, analysisStart: offset)
+        let round = Double(count) / analysis.sampleRate
+        let score = labels.repeated(every: round, until: offset + analysis.time.upperBound).score(analysis, analysisStart: offset)
         radar.score = score
         log("Radar analysis scored against the labels of \(file.recording.name): " + (score.summary().first ?? ""))
         return score

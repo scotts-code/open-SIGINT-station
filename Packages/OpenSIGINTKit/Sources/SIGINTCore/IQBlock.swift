@@ -38,6 +38,10 @@ public struct IQBlock: Sendable {
     /// Number of complex samples in the block.
     public var count: Int { samples.count / 2 }
 
+    /// True when the block opens a stream, or a recording's next time round:
+    /// nothing (a filter, an FFT frame) may join it to the block before.
+    public var startsStream: Bool { tags.contains { $0.kind == .streamStart } }
+
     /// Duration of the block in seconds.
     public var duration: Double { sampleRate > 0 ? Double(count) / sampleRate : 0 }
 }
