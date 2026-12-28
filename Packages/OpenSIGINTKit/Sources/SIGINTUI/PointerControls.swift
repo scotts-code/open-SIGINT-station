@@ -73,10 +73,18 @@ public enum PointerSet: String, CaseIterable, Sendable {
     }
 }
 
+/// The markers and bars as they were before a clear.
+struct ClearedMarkers {
+    var markers: [MeasureMarker]
+    var bars: [MeasurementBar]
+    var referenceID: UUID?
+    var activeID: UUID?
+}
+
 /// A measurement marker: a vertical line at a frequency, with a name ("A",
 /// "B", or one the user gives it). When placed on the waterfall it also
 /// carries the time of that line; on the spectrum, the level there.
-/// Pinned markers stay when the others are cleared. Any marker can be
+/// A locked marker can't be moved, changed or cleared. Any marker can be
 /// used in a frequency field in the app.
 public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
     public var id: UUID
@@ -87,16 +95,16 @@ public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
     /// Spectrum level in dBFS, for markers on the spectrum.
     public var levelDB: Float?
     /// Kept when the markers are cleared.
-    public var pinned: Bool
+    public var locked: Bool
 
     public init(id: UUID = UUID(), name: String = "", frequency: Double, time: Double? = nil,
-                levelDB: Float? = nil, pinned: Bool = false) {
+                levelDB: Float? = nil, locked: Bool = false) {
         self.id = id
         self.name = name
         self.frequency = frequency
         self.time = time
         self.levelDB = levelDB
-        self.pinned = pinned
+        self.locked = locked
     }
 
     /// "A 7.074 000 MHz", for menus.
@@ -153,9 +161,10 @@ extension StationController {
     public func marker(id: UUID) -> MeasureMarker? { markers.first { $0.id == id } }
 
     /// Moves a marker (dragging its line). On the waterfall the time
-    /// follows the pointer's line; on the spectrum the level does.
+    /// follows the pointer's line; on the spectrum the level does. A locked
+    /// marker stays.
     public func moveMarker(id: UUID, to frequency: Double, waterfallFraction: Double? = nil) {
-        guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
         var marker = markers[index]
         marker.frequency = frequency
         if let fraction = waterfallFraction {
@@ -171,38 +180,78 @@ extension StationController {
     /// Gives a marker a new name; an empty name is ignored.
     public func renameMarker(id: UUID, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        guard !trimmed.isEmpty, let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
         markers[index].name = trimmed
     }
 
     /// Sets a marker's frequency exactly (typed in the marker list).
     public func setMarkerFrequency(id: UUID, to frequency: Double) {
-        guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
         markers[index].frequency = frequency
         markers[index].levelDB = nil
         markers[index].time = nil
     }
 
-    /// Pins a marker so Clear Markers leaves it, or unpins it.
-    public func setMarkerPinned(id: UUID, _ pinned: Bool) {
+    /// Locks a marker, so it can't be moved, changed or cleared, or unlocks it.
+    public func setMarkerLocked(id: UUID, _ locked: Bool) {
         guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
-        markers[index].pinned = pinned
+        markers[index].locked = locked
     }
 
     public func removeMarker(id: UUID) {
+        guard marker(id: id)?.locked != true else { return }
         markers.removeAll { $0.id == id }
         if referenceMarkerID == id { referenceMarkerID = nil }
         if activeMarkerID == id { activeMarkerID = nil }
         pruneMeasurementBars()
     }
 
-    /// Clears the markers that are not pinned. Pinned markers stay until
-    /// removed in the marker list.
+    /// Clears every marker that is not locked, those being measured too.
+    /// Locked markers stay until unlocked.
     public func clearMarkers() {
-        markers.removeAll { !$0.pinned }
+        clearMarkers(keeping: Set(markers.filter(\.locked).map(\.id)))
+    }
+
+    /// Clears the markers that are not being used: the readout's two, those
+    /// with a kept measurement bar, and locked ones stay.
+    public func clearOtherMarkers() {
+        clearMarkers(keeping: Set(markers.map(\.id)).subtracting(otherMarkerIDs))
+    }
+
+    /// Whether `clearOtherMarkers` has anything to clear.
+    public var hasOtherMarkers: Bool { !otherMarkerIDs.isEmpty }
+
+    private var otherMarkerIDs: Set<UUID> {
+        var used = Set(markers.filter(\.locked).map(\.id))
+        if let pair = markerPair { used.formUnion([pair.reference.id, pair.other.id]) }
+        for bar in measurementBars { used.formUnion([bar.fromID, bar.toID]) }
+        return Set(markers.map(\.id)).subtracting(used)
+    }
+
+    private func clearMarkers(keeping kept: Set<UUID>) {
+        guard markers.contains(where: { !kept.contains($0.id) }) else { return }
+        clearedMarkers.append(ClearedMarkers(markers: markers, bars: measurementBars,
+                                             referenceID: referenceMarkerID, activeID: activeMarkerID))
+        if clearedMarkers.count > 20 { clearedMarkers.removeFirst() }
+        markers.removeAll { !kept.contains($0.id) }
         if let id = referenceMarkerID, marker(id: id) == nil { referenceMarkerID = nil }
         if let id = activeMarkerID, marker(id: id) == nil { activeMarkerID = nil }
         pruneMeasurementBars()
+        markerClearCount += 1
+    }
+
+    public var canRestoreMarkers: Bool { !clearedMarkers.isEmpty }
+
+    /// Brings back what the last clear took away. Markers still there, and
+    /// ones added since, stay as they are now.
+    public func restoreClearedMarkers() {
+        guard let cleared = clearedMarkers.popLast() else { return }
+        let old = Set(cleared.markers.map(\.id))
+        markers = cleared.markers.map { marker(id: $0.id) ?? $0 } + markers.filter { !old.contains($0.id) }
+        let bars = Set(measurementBars.map(\.id))
+        measurementBars += cleared.bars.filter { !bars.contains($0.id) }
+        referenceMarkerID = cleared.referenceID
+        activeMarkerID = cleared.activeID
     }
 
     /// Measures the readout from this marker (nil: the one placed before

@@ -27,17 +27,23 @@ outline and a badge, and the status bar lists what the mouse does.
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the
 next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
 
-- **Readout.** The pink chip at the bottom left compares two markers: the
-  newest (or last moved) against the one placed before it, unless you pick a
-  reference marker (Ⓡ in the marker list). It shows Δf, plus Δt (both on the
+- **Readout.** The pink chip at the bottom left of the spectrum
+  compares two markers: the newest (or last moved) against the one placed
+  before it, unless you pick a reference marker (Ⓡ in the marker list). It shows Δf, plus Δt (both on the
   waterfall) or Δpk, the difference between the two signals' peaks (both on
   the spectrum), or it says which marker has no signal.
 - **Marker list.** The chip's list button, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it.
-- **Pinned markers.** The pin protects a marker from Clear Markers and the
-  chip's ⓧ. Markers are not kept between launches on their own; a saved
-  analysis carries them.
+- **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
+  clears. Clear Other Markers leaves the two being measured, those with a
+  kept measurement bar, and locked ones. Clear All Markers leaves only locked
+  ones. Undo Clear Markers in the same places, or ⌘Z, brings them back.
+- **Locked markers.** The padlock in the marker list locks a marker: it can't
+  be dragged, renamed, retyped, deleted or cleared until you unlock it. Its
+  line is solid instead of dashed. Peak Search leaves it and places a new
+  marker, measured from it. Markers are not kept between launches on their
+  own; a saved analysis carries them.
 - **Use a marker anywhere.** Frequency fields and band edges have a
   marker button (map pin) that fills them from a marker: the tuning and
   VFO fields, the analysis band, antenna ranges, the Scan window's ranges

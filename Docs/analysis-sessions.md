@@ -13,7 +13,7 @@ You save them by name, and they come back only when you ask.
 
 | Global (every launch) | Analysis (by name, on request) |
 |---|---|
-| Receiver in use, its gain, input, and last tuning (to reopen it) | Markers, with names and pins |
+| Receiver in use, its gain, input, and last tuning (to reopen it) | Markers, with names and locks |
 | Display: FFT size, window, averaging, colours, dB range, peak hold | Analysis band |
 | Sidebar folds, spectrum/waterfall split, status-bar timers, keep awake | Background zones |
 | History, detection, carrier inventory and auto-save settings | Zoom (the frequency range on screen) |
@@ -97,7 +97,7 @@ Each file is UTF-8 JSON with sorted keys and ISO 8601 dates:
 | `name`, `created`, `modified`, `appVersion` | What you typed, when it was first and last saved, and which build saved it. |
 | `automatic` | `true` only in `last-session.analysis.json`. |
 | `notes` | Free text. |
-| `markers` | Name, frequency in hertz, and `pinned` (kept through Clear Markers). |
+| `markers` | Name, frequency in hertz, and `pinned`: true for a locked marker. |
 | `analysisBand` | `mode` `"auto"`, or `"manual"` with a `span`. |
 | `backgroundZones` | Spans in hertz. |
 | `view` | The frequency range on screen. It is applied when a capture covers it. |

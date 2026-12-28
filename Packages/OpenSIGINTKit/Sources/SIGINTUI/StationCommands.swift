@@ -267,8 +267,8 @@ public struct StationCommands: Commands {
                 .disabled(controller.markers.count < 2)
             Menu("Use Markers") { MarkerPairActions(controller: controller) }
                 .disabled(controller.markerRange == nil)
-            Button("Clear Markers") { controller.clearMarkers() }
-                .disabled(!controller.markers.contains { !$0.pinned })
+            Menu("Clear Markers") { ClearMarkerItems(controller: controller) }
+                .disabled(controller.markers.isEmpty && !controller.canRestoreMarkers)
             Menu("Detection") { DetectionMenuItems(controller: controller) }
             Menu("Propagation") { PropagationMenuItems(controller: controller) }
             Menu("Scan") { ScanMenuItems(controller: controller) }

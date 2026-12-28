@@ -14,7 +14,7 @@ import UIKit
 // MARK: Marker chip
 
 /// The readout of the two markers being compared, at the bottom left of the
-/// display, with the marker list behind its list button.
+/// spectrum, with the marker list behind its list button.
 struct MarkerChip: View {
     @Bindable var controller: StationController
 
@@ -29,13 +29,15 @@ struct MarkerChip: View {
                 Label("\(controller.markers.count)", systemImage: "list.bullet")
             }
             .buttonStyle(.borderless)
-            .help("The marker list: rename, pin, delete, pick the reference.")
-            .popover(isPresented: $controller.showingMarkerList, arrowEdge: .top) {
+            .help("The marker list: rename, lock, delete, pick the reference.")
+            .popover(isPresented: $controller.showingMarkerList, arrowEdge: .bottom) {
                 MarkerList(controller: controller)
             }
-            Button { controller.clearMarkers() } label: { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.borderless)
-                .help("Clear the markers that are not pinned.")
+            Menu { ClearMarkerItems(controller: controller) } label: { Image(systemName: "xmark.circle.fill") }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Clear the markers you are not measuring, or all of them.")
         }
         .font(.caption.monospacedDigit())
         .foregroundStyle(.pink)
@@ -55,7 +57,7 @@ struct MarkerList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Markers").font(.headline)
-            Text("⌥-click to add, drag a line to move it. Pinned markers stay when you clear the rest. Use any marker in a frequency field with its \(Image(systemName: "mappin.and.ellipse")) button.")
+            Text("⌥-click to add, drag a line to move it. Clear Others leaves the two you are measuring (Ⓡ and ◉), those with a kept bar, and locked ones. Use any marker in a frequency field with its \(Image(systemName: "mappin.and.ellipse")) button.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -95,8 +97,7 @@ struct MarkerList: View {
             .toggleStyle(.checkbox)
             #endif
             HStack {
-                Button("Clear Unpinned") { controller.clearMarkers() }
-                    .disabled(!controller.markers.contains { !$0.pinned })
+                ClearMarkerItems(controller: controller, short: true)
                 Spacer()
                 if controller.markerRange != nil {
                     Menu("Use Pair") { MarkerPairActions(controller: controller) }
@@ -190,18 +191,20 @@ private struct MarkerRow: View {
             .help("Measure the readout to this marker.")
             TextField("Name", text: $name)
                 .frame(width: 90)
+                .disabled(marker.locked)
                 .onSubmit { controller.renameMarker(id: marker.id, to: name) }
             TextField("MHz", value: $megahertz, format: .number.precision(.fractionLength(0 ... 6)))
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
                 .frame(width: 110)
+                .disabled(marker.locked)
                 .onSubmit { controller.setMarkerFrequency(id: marker.id, to: megahertz * 1e6) }
             Text("MHz").foregroundStyle(.secondary)
-            Toggle(isOn: Binding(get: { marker.pinned }, set: { controller.setMarkerPinned(id: marker.id, $0) })) {
-                Image(systemName: marker.pinned ? "pin.fill" : "pin")
+            Toggle(isOn: Binding(get: { marker.locked }, set: { controller.setMarkerLocked(id: marker.id, $0) })) {
+                Image(systemName: marker.locked ? "lock.fill" : "lock.open")
             }
             .toggleStyle(.button)
-            .help(marker.pinned ? "Pinned: Clear Markers leaves it. Click to unpin." : "Pin this marker so Clear Markers leaves it.")
+            .help(marker.locked ? "Locked: it can't be moved, changed or cleared. Click to unlock." : "Lock this marker, so it can't be moved, changed or cleared.")
             Menu {
                 Button("Tune Here") { controller.tune(to: marker.frequency) }
                     .disabled(controller.receiver == nil)
@@ -209,6 +212,7 @@ private struct MarkerRow: View {
                 Button("Zoom In Here") { controller.zoomIn(at: marker.frequency) }
                 Divider()
                 Button("Delete", role: .destructive) { controller.removeMarker(id: marker.id) }
+                    .disabled(marker.locked)
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -230,6 +234,31 @@ private struct MarkerRow: View {
 
 // MARK: Menus
 
+/// Clearing markers: the ones not in use, or all of them, and taking that
+/// back. `short` titles are for the buttons in the marker list.
+struct ClearMarkerItems: View {
+    let controller: StationController
+    var short = false
+
+    var body: some View {
+        Button(short ? "Clear Others" : "Clear Other Markers") { controller.clearOtherMarkers() }
+            .disabled(!controller.hasOtherMarkers)
+            .help("Clears the markers you are not measuring. The two in the readout, those with a kept bar, and locked ones stay.")
+        Button(allTitle) { controller.clearMarkers() }
+            .disabled(!controller.markers.contains { !$0.locked })
+            .help("Clears every marker that is not locked, including the ones you are measuring. Undo brings them back.")
+        if controller.canRestoreMarkers {
+            Button(short ? "Undo Clear" : "Undo Clear Markers") { controller.restoreClearedMarkers() }
+                .help("Brings back the markers cleared last.")
+        }
+    }
+
+    private var allTitle: String {
+        let but = controller.markers.contains(where: \.locked) ? " but Locked" : ""
+        return (short ? "Clear All" : "Clear All Markers") + but
+    }
+}
+
 /// Marker commands for the display's context menu.
 struct MarkerMenuItems: View {
     let controller: StationController
@@ -240,8 +269,8 @@ struct MarkerMenuItems: View {
         }
         MeasurementBarMenuItems(controller: controller)
         Button("Marker List…") { controller.showingMarkerList = true }
-        Button("Clear Markers") { controller.clearMarkers() }
-            .disabled(!controller.markers.contains { !$0.pinned })
+        Menu("Clear Markers") { ClearMarkerItems(controller: controller) }
+            .disabled(controller.markers.isEmpty && !controller.canRestoreMarkers)
     }
 
     private var pairName: String {

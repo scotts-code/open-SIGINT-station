@@ -391,6 +391,7 @@ private struct WaterfallOverlay: View {
     @State private var zoomStart: FrequencyViewport?
     @State private var tuneDrag: Double?
     @State private var lastTuneSent = Date.distantPast
+    @Environment(\.undoManager) private var undoManager
     @State private var dragAction: DragAction?
     /// When the passband or a filter edge was grabbed: the VFO, the filter
     /// width and the frequency under the pointer, and which side of the VFO
@@ -455,12 +456,13 @@ private struct WaterfallOverlay: View {
                     }
             }
             .contextMenu { contextMenu }
-            .overlay(alignment: .bottomLeading) {
+            .overlay(alignment: .topLeading) {
                 if !controller.markers.isEmpty {
+                    // At the bottom left of the spectrum, above the frequency
+                    // labels and right of the level labels.
                     MarkerChip(controller: controller)
-                        // Clear of the waterfall's time labels.
-                        .padding(.leading, 84)
-                        .padding(.bottom, 6)
+                        .padding(.leading, 40)
+                        .frame(height: max(split - 20, 24), alignment: .bottomLeading)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -477,6 +479,13 @@ private struct WaterfallOverlay: View {
             }
             .gesture(zoomGesture(width: size.width))
             .coordinateSpace(name: Self.space)
+            // Clearing markers can be taken back with Edit > Undo (⌘Z).
+            .onChange(of: controller.markerClearCount) {
+                undoManager?.registerUndo(withTarget: controller) { station in
+                    MainActor.assumeIsolated { station.restoreClearedMarkers() }
+                }
+                undoManager?.setActionName("Clear Markers")
+            }
             #if os(macOS)
             .background(ScrollWheelCatcher(onScroll: { delta in
                 guard controller.receiver != nil || controller.isZoomed else { return false }
@@ -640,9 +649,10 @@ private struct WaterfallOverlay: View {
         }
     }
 
-    /// The marker whose line is within a few points of `x`, nearest first.
+    /// The marker to drag whose line is within a few points of `x`, nearest
+    /// first. Locked markers don't move, so the drag passes them by.
     private func marker(near x: CGFloat, width: CGFloat) -> UUID? {
-        let near = controller.markers.map { marker in
+        let near = controller.markers.filter { !$0.locked }.map { marker in
             (marker.id, abs(CGFloat(controller.viewport.fraction(of: marker.frequency)) * width - x))
         }
         .filter { $0.1 < 6 }
@@ -865,7 +875,7 @@ private struct WaterfallOverlay: View {
                      at: CGPoint(x: xv + 6, y: 4), anchor: .topLeading)
     }
 
-    /// Marker lines: dashed, solid when pinned; the two the readout
+    /// Marker lines: dashed, solid when locked; the two the readout
     /// compares are brighter, the one it measures to thicker.
     private func drawMarkers(_ context: GraphicsContext, size: CGSize) {
         let pair = controller.markerPair
@@ -879,7 +889,7 @@ private struct WaterfallOverlay: View {
             line.addLine(to: CGPoint(x: x, y: size.height))
             let width: CGFloat = marker.id == pair?.other.id ? 1.75 : 1
             context.stroke(line, with: .color(color),
-                           style: StrokeStyle(lineWidth: width, dash: marker.pinned ? [] : [4, 3]))
+                           style: StrokeStyle(lineWidth: width, dash: marker.locked ? [] : [4, 3]))
             context.draw(Text(marker.name).font(.caption.bold()).foregroundColor(color),
                          at: CGPoint(x: x + 4, y: 30), anchor: .topLeading)
         }
@@ -1070,7 +1080,9 @@ private struct WaterfallOverlay: View {
         let caption = context.resolve(text)
         let captionSize = caption.measure(in: size)
         // The frequency labels stand on the divider, as tall as this caption.
-        let y = split - 2 - captionSize.height - 4 - captionSize.height / 2
+        // With markers, the marker chip is on the line above those.
+        let chip: CGFloat = controller.markers.isEmpty ? 0 : 26
+        let y: CGFloat = split - 2 - captionSize.height - 4 - captionSize.height / 2 - chip
         guard y > captionSize.height / 2,
               let x = ReceiverCenter.captionStart(zone: Double(box.minX) ... Double(box.maxX), captionWidth: Double(captionSize.width),
                                                   displayWidth: Double(size.width)) else { return }

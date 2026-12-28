@@ -408,6 +408,10 @@ public final class StationController {
     /// Measurement markers (⌥-click), in the order placed. Not kept between
     /// launches: saved analyses carry them.
     public internal(set) var markers: [MeasureMarker] = []
+    /// What the last clears took away, newest last, to bring back.
+    var clearedMarkers: [ClearedMarkers] = []
+    /// Goes up with each clear, for the window's Undo.
+    public internal(set) var markerClearCount = 0
     /// The marker the readout measures from; nil: the one placed before
     /// the newest.
     public internal(set) var referenceMarkerID: UUID?

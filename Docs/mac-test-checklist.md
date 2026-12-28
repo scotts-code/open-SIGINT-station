@@ -78,8 +78,13 @@ whole interface before any hardware is involved.
 - [ ] On the RSPduo (single tuner), zoom in around the dashed "receiver
   center" mark: Peak Search never lands on the spike inside it, and its
   caption stays above the frequency labels at every zoom.
-- [ ] Open the marker list from the chip: rename a marker, pin it, pick it
-  as the reference (Ⓡ), then Clear Markers. The pinned one should stay.
+- [ ] The marker chip sits at the bottom left of the spectrum, above the
+  frequency labels, and its list opens down over the waterfall. Rename a
+  marker and pick a reference (Ⓡ).
+- [ ] Lock a marker (padlock): its line can't be dragged, and its name,
+  frequency and Delete are grey until you unlock it. Clear Others leaves it
+  and the two in the readout; Clear All but Locked leaves only it. Undo Clear
+  and ⌘Z bring the rest back.
 - [ ] With two markers placed, the map-pin button beside the analysis band
   fields sets the band; in the Scan window, Add > Between Markers adds a
   range; right-click > Use Markers > Select on Screen makes a selection.
@@ -409,7 +414,7 @@ use (light or dark), and anything cut off or hard to read.
 
 ### A12. Saved analyses (PR 54)
 
-- [ ] Open a recording, ⌥-click three markers, rename one and pin it, set a
+- [ ] Open a recording, ⌥-click three markers, rename one and lock it, set a
   manual analysis band, add a background zone, zoom in, and open a live
   inspector.
 - [ ] File > Save Analysis… (⌘S). Each element should have a tile with a

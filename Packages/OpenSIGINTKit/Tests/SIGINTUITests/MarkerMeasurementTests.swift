@@ -128,6 +128,66 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(controller.markerReadout).hasSuffix("no signal at " + measurement.to.name))
     }
 
+    /// A locked marker stays put whatever is done to it, until unlocked.
+    func testALockedMarkerCannotBeMovedChangedOrRemoved() async throws {
+        let controller = makeController()
+        feed(controller)
+        XCTAssertTrue(controller.markerToHighestPeak())
+        let marker = controller.markers[0]
+        controller.setMarkerLocked(id: marker.id, true)
+        controller.moveMarker(id: marker.id, to: 6.9e6)
+        controller.setMarkerFrequency(id: marker.id, to: 6.9e6)
+        controller.renameMarker(id: marker.id, to: "other")
+        controller.removeMarker(id: marker.id)
+        controller.clearMarkers()
+        XCTAssertEqual(controller.markers.map(\.name), ["A"])
+        XCTAssertEqual(controller.markers.map(\.frequency), [marker.frequency])
+        // Peak search leaves it and measures from it with a new marker.
+        XCTAssertTrue(controller.markerToNextPeak(.left))
+        XCTAssertEqual(controller.markers.map(\.name), ["A", "B"])
+        XCTAssertEqual(controller.markers[0].frequency, marker.frequency)
+        XCTAssertEqual(controller.markers[1].frequency, 6.5e6 + 300_500, accuracy: 10)
+        controller.setMarkerLocked(id: marker.id, false)
+        controller.removeMarker(id: marker.id)
+        XCTAssertEqual(controller.markers.map(\.name), ["B"])
+    }
+
+    /// Clear Others leaves what is being measured; both clears come back.
+    func testClearingOthersKeepsTheMeasuredPairAndCanBeUndone() async throws {
+        let controller = makeController()
+        feed(controller)
+        for (name, frequency) in [("A", 6.6e6), ("B", 6.7e6), ("C", 6.8e6), ("D", 6.9e6), ("E", 7.0e6), ("F", 7.1e6)] {
+            controller.placeMarker(MeasureMarker(name: name, frequency: frequency))
+        }
+        let ids = controller.markers.map(\.id)
+        controller.setMarkerLocked(id: ids[0], true)
+        controller.setReferenceMarker(ids[2])
+        controller.selectMarker(ids[4])
+        XCTAssertNotNil(controller.keepMeasurementBar(from: ids[0], to: ids[1]))
+        XCTAssertTrue(controller.hasOtherMarkers)
+        controller.clearOtherMarkers()
+        XCTAssertEqual(controller.markers.map(\.name), ["A", "B", "C", "E"])
+        XCTAssertEqual(controller.markerPair?.reference.id, ids[2])
+        XCTAssertEqual(controller.markerPair?.other.id, ids[4])
+        XCTAssertFalse(controller.hasOtherMarkers)
+        controller.clearOtherMarkers()
+        XCTAssertEqual(controller.markerClearCount, 1, "nothing to clear, nothing to undo")
+
+        controller.clearMarkers()
+        XCTAssertEqual(controller.markers.map(\.name), ["A"])
+        XCTAssertTrue(controller.measurementBars.isEmpty)
+        controller.restoreClearedMarkers()
+        XCTAssertEqual(controller.markers.map(\.name), ["A", "B", "C", "E"])
+        XCTAssertEqual(controller.measurementBars.count, 1)
+        XCTAssertEqual(controller.markerPair?.other.id, ids[4])
+        controller.placeMarker(MeasureMarker(name: "new", frequency: 7.2e6))
+        controller.restoreClearedMarkers()
+        XCTAssertEqual(controller.markers.map(\.name), ["A", "B", "C", "D", "E", "F", "new"])
+        XCTAssertFalse(controller.canRestoreMarkers)
+        controller.restoreClearedMarkers()
+        XCTAssertEqual(controller.markers.count, 7)
+    }
+
     /// Zoomed in, peak searches look only at what is on screen.
     func testPeakSearchLooksOnlyAtTheScreen() async throws {
         let controller = makeController()
@@ -164,14 +224,14 @@ final class MarkerMeasurementTests: XCTestCase {
         controller.moveMarker(id: b.id, to: 7.25e6)
         XCTAssertEqual(controller.measurement(from: bar.fromID, to: bar.toID)?.deltaHz ?? 0, 7.25e6 - 6.8005e6, accuracy: 1)
 
-        // Removing a marker drops its bars; clearing keeps bars between pinned markers.
+        // Removing a marker drops its bars; clearing keeps bars between locked markers.
         controller.removeMarker(id: c.id)
         XCTAssertEqual(controller.measurementBars.count, 1)
-        controller.setMarkerPinned(id: a.id, true)
-        controller.setMarkerPinned(id: b.id, true)
+        controller.setMarkerLocked(id: a.id, true)
+        controller.setMarkerLocked(id: b.id, true)
         controller.clearMarkers()
         XCTAssertEqual(controller.measurementBars.count, 1)
-        controller.setMarkerPinned(id: b.id, false)
+        controller.setMarkerLocked(id: b.id, false)
         controller.clearMarkers()
         XCTAssertTrue(controller.measurementBars.isEmpty)
     }

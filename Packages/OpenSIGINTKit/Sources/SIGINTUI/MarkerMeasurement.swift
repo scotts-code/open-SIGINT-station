@@ -270,29 +270,35 @@ extension StationController {
     var searchMarkerID: UUID? { activeMarkerID.flatMap(marker(id:))?.id ?? markers.last?.id }
 
     /// Peak Search: moves the active marker to the strongest peak on screen,
-    /// or places a marker there when there is none. Returns false when no
+    /// or places a marker there when there is none or it is locked. Returns false when no
     /// peak stands 10 dB over the noise.
     @discardableResult
     public func markerToHighestPeak() -> Bool {
         let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
         guard let peak = SpectrumPeaks.highest(in: spectrum, span: span, within: viewport.visible) else { return false }
-        if let id = searchMarkerID {
+        moveSearchMarker(to: peak)
+        return true
+    }
+
+    /// Moves the active marker to `peak`. A locked one stays, and a new
+    /// marker goes there, measured from it.
+    private func moveSearchMarker(to peak: Double) {
+        if let id = searchMarkerID, marker(id: id)?.locked == false {
             moveMarker(id: id, to: peak)
         } else {
             placeSpectrumMarker(frequency: peak)
         }
-        return true
     }
 
     /// Next Peak Left / Right: moves the active marker to the next peak on
     /// screen that way (Peak Search when there is no marker).
     @discardableResult
     public func markerToNextPeak(_ direction: SpectrumPeaks.Direction) -> Bool {
-        guard let id = searchMarkerID, let current = marker(id: id) else { return markerToHighestPeak() }
+        guard let current = searchMarkerID.flatMap(marker(id:)) else { return markerToHighestPeak() }
         let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
         guard let peak = SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency,
                                             direction: direction, within: viewport.visible) else { return false }
-        moveMarker(id: id, to: peak)
+        moveSearchMarker(to: peak)
         return true
     }
 
