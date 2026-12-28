@@ -34,6 +34,11 @@ final class ReceiverCenterControllerTests: XCTestCase {
         controller.audio.output = .fileOnly
         controller.setAudioEnabled(true)
         XCTAssertNil(controller.receiverCenterZone, "the simulated receiver makes no spike")
+        XCTAssertEqual(controller.spectrumFootHeight, 0, "comb marks sit right above the frequency labels")
+        controller.placeSpectrumMarker(frequency: controller.viewport.visible.lowerBound + 1_000)
+        XCTAssertEqual(controller.spectrumFootHeight, controller.markerChipRow, "and above the marker chip")
+        XCTAssertGreaterThan(controller.markerChipRow, 0)
+        controller.clearMarkers()
         XCTAssertFalse(controller.listeningOnReceiverCenter)
         let center = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
         controller.setVFO(center)

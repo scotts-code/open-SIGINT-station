@@ -1082,8 +1082,7 @@ private struct WaterfallOverlay: View {
         let captionSize = caption.measure(in: size)
         // The frequency labels stand on the divider, as tall as this caption.
         // With markers, the marker chip is on the line above those.
-        let chip: CGFloat = controller.markers.isEmpty ? 0 : 26
-        let y: CGFloat = split - 2 - captionSize.height - 4 - captionSize.height / 2 - chip
+        let y: CGFloat = split - 2 - captionSize.height - 4 - captionSize.height / 2 - controller.markerChipRow
         guard y > captionSize.height / 2,
               let x = ReceiverCenter.captionStart(zone: Double(box.minX) ... Double(box.maxX), captionWidth: Double(captionSize.width),
                                                   displayWidth: Double(size.width)) else { return }

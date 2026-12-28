@@ -386,3 +386,18 @@ extension StationController {
         String(format: "%.6f MHz", frequency / 1e6)
     }
 }
+
+// MARK: The foot of the spectrum
+
+extension StationController {
+    /// Height the marker chip takes above the frequency labels.
+    public var markerChipRow: CGFloat { markers.isEmpty ? 0 : 26 }
+
+    /// Height taken above the frequency labels by the marker chip and, over
+    /// it, the "receiver center" caption. Comb marks start above this, since
+    /// they come and go and the others shouldn't move with them.
+    public var spectrumFootHeight: CGFloat {
+        let caption: CGFloat = receiverCenterZone.map { $0.overlaps(viewport.visible) } == true ? 16 : 0
+        return markerChipRow + caption
+    }
+}
