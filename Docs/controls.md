@@ -42,9 +42,11 @@ outline and a badge, and the status bar lists what the mouse does.
 - **From one tool to the next.** The tool bar and the Inspector have a Radar
   Analysis button, and the Radar Analysis window has an Inspect button. Each
   goes to the same box's window and opens it if needed.
-- **Keep.** A box you have not used makes way for the next one. Once you use
-  a tool on it, or tick Keep in its tool bar, it stays, also after its windows
-  are closed. Numbers are never used twice, so one may be missing.
+- **A box can be without raw signal** when it lies below the raw IQ limit
+  line, or on lines from before you moved a recording back. Its label, its
+  name and the menus say "no raw signal". Track Sweep still works on it.
+- **Boxes stay** until you delete them or quit, also when you draw another
+  or close their windows. A deleted box's number is not used again.
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
   Analysis > Selections shows it again.
 - **Space.** The tool bar says how much the box takes, and all boxes together.

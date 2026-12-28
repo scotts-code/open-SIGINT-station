@@ -22,7 +22,7 @@ struct SelectionTag: View {
 
     var body: some View {
         Button { controller.activateSelection(id: selection.id) } label: {
-            Text(selection.name + " · " + selection.region.durationText)
+            Text(selection.name + " · " + selection.region.durationText + (controller.hasNoRawSignal(selection) ? " · no raw signal" : ""))
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Color.black)
                 .padding(.horizontal, 5)
@@ -91,7 +91,7 @@ struct SelectionCommand: View {
         if controller.selections.count > 1 {
             Menu(title) {
                 ForEach(controller.selections) { item in
-                    Button(item.summary) { action(item.id) }
+                    Button(controller.menuTitle(of: item)) { action(item.id) }
                         .keyboardShortcut(item.id == controller.activeSelectionID ? shortcut : nil)
                 }
             }
@@ -111,7 +111,7 @@ struct SelectionPicker: View {
 
     var body: some View {
         ForEach(controller.selections) { item in
-            Toggle(item.summary + (item.isHidden ? " (hidden)" : ""), isOn: Binding(get: { controller.activeSelectionID == item.id },
+            Toggle(controller.menuTitle(of: item), isOn: Binding(get: { controller.activeSelectionID == item.id },
                                                set: { _ in controller.activateSelection(id: item.id) }))
         }
     }

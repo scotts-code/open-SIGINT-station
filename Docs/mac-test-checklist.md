@@ -198,7 +198,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 
 - [ ] ⇧-drag a box over one radar. While you drag, a label at the box should
   count its time, its width and the space it will take, such as "1.8 s, 400.0
-  kHz wide, 29 MB". When you let go, "Selection 1 · 1.8 s" should show in the
+  kHz wide, 29 MB". Near the top of the waterfall it should stay readable,
+  over the radar labels. When you let go, "Selection 1 · 1.8 s" should show in the
   box's corner, and the tool bar should say in green that the raw signal
   stays with the box, with its size "on disk".
 - [ ] Press **Inspect**, wait until the box has left the buffer (below the
@@ -209,6 +210,11 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   in the Inspector: it should bring the first window forward, not open a
   second one. Make the main window narrow: the tool bar's last buttons should
   move into a More menu.
+- [ ] Draw three boxes in a row without using a tool on any of them. All three
+  should stay on the waterfall. A tiny ⇧-drag should not make a box.
+- [ ] Move the recording's slider back, then draw a box on the older lines.
+  The label, the box's name and the tool bar should say it has no raw signal.
+  The quit window should list it grayed out.
 - [ ] Press ✕ (or Esc): the box should leave the waterfall. Choose it in
   Analysis > Selections: it should come back, with its signal.
 - [ ] The sidebar section is now "Signal & Waterfall Buffer". Fold it: the

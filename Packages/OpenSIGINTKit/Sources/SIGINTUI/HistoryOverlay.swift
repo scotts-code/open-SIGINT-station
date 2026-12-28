@@ -31,9 +31,11 @@ struct HistoryOverlay: View {
                         drawAnnotations(context, layout: annotations, size: canvasSize, split: split)
                         drawEvents(context, size: canvasSize, split: split)
                         drawSelection(context, size: canvasSize, split: split)
-                        drawHover(context, size: canvasSize, split: split)
+                        if controller.boxLabel == nil { drawHover(context, size: canvasSize, split: split) }
                         drawBarHover(context, size: canvasSize, split: split)
                         drawLevelPlaneTag(context, size: canvasSize, split: split)
+                        // Last, so no other label covers it.
+                        drawBoxLabel(context, size: canvasSize, split: split)
                     }
                 }
                 .allowsHitTesting(false)
@@ -61,7 +63,7 @@ struct HistoryOverlay: View {
             ForEach(controller.selections.filter { !$0.isHidden }) { item in
                 if let box = visibleRect(of: item.region, size: size, split: split) {
                     SelectionTag(controller: controller, selection: item)
-                        .offset(x: min(max(box.minX, 6), size.width - 160), y: max(box.minY, split) + 3)
+                        .offset(x: min(max(box.minX, 6), size.width - 240), y: max(box.minY, split) + 3)
                 }
             }
             if let active = controller.activeSelection, let box = visibleRect(of: active.region, size: size, split: split) {
@@ -449,6 +451,19 @@ struct HistoryOverlay: View {
               color: .white.opacity(0.75))
     }
 
+    /// How much the box being drawn covers.
+    private func drawBoxLabel(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+        guard let label = controller.boxLabel else { return }
+        let text = context.resolve(Text(label.text).font(.callout.monospacedDigit().bold()).foregroundColor(Color.yellow))
+        let measured = text.measure(in: CGSize(width: 400, height: 40))
+        // The Live button is a control on top of this drawing.
+        let live = controller.historyAnchor == nil ? nil : CGRect(x: size.width - 300, y: split, width: 260, height: 44)
+        let place = label.place(size: CGSize(width: measured.width + 8, height: measured.height + 4),
+                                area: CGRect(x: 0, y: split, width: size.width, height: size.height - split), avoiding: live)
+        context.fill(Path(roundedRect: place, cornerRadius: 3), with: .color(Color.black.opacity(0.9)))
+        context.draw(text, in: place.insetBy(dx: 4, dy: 2))
+    }
+
     private func drawHover(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let point = hover, point.x >= 0, point.x <= size.width, point.y >= 0, point.y <= size.height else { return }
         let frequency = controller.viewport.frequency(atFraction: Double(point.x / max(size.width, 1)))
@@ -533,7 +548,7 @@ struct SelectionBar: View {
     static let height: CGFloat = 104
 
     /// Narrower on a narrow waterfall, where some buttons move to a menu.
-    static func width(in available: CGFloat) -> CGFloat { min(740, max(available - 8, 460)) }
+    static func width(in available: CGFloat) -> CGFloat { min(680, max(available - 8, 460)) }
 
     var body: some View {
         let region = selection.region
@@ -563,12 +578,6 @@ struct SelectionBar: View {
                         Menu("More") { moreButtons(region) }.fixedSize()
                     }
                 }
-                Toggle("Keep", isOn: Binding(get: { selection.isKept }, set: { controller.setSelectionKept($0, id: selection.id) }))
-                    #if os(macOS)
-                    .toggleStyle(.checkbox)
-                    #endif
-                    .help("Keeps this box and its raw signal when you draw another. Turned on by itself once you use a tool on the box. Kept boxes stay until you delete them or quit.")
-                    .fixedSize()
                 Spacer(minLength: 0)
                 Button {
                     controller.hideSelection(id: selection.id)

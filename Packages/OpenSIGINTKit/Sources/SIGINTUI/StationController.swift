@@ -453,6 +453,8 @@ public final class StationController {
     public internal(set) var selections: [WaterfallSelection] = []
     /// The box the commands and the tool bar use.
     public internal(set) var activeSelectionID: Int?
+    /// The label of the box being drawn.
+    var boxLabel: BoxLabel?
     @ObservationIgnored var nextSelectionID = 1
     /// The newest copy of a box's raw signal being made.
     @ObservationIgnored var holdTask: Task<Void, Never>?

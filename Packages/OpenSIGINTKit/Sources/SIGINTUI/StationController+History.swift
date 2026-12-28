@@ -873,7 +873,6 @@ extension StationController {
         inspector.tab = tab
         if let owner = selections.first(where: { $0.region == region }) {
             inspector.selectionID = owner.id
-            setSelectionKept(true, id: owner.id)
         }
         nextInspectorID += 1
         inspectors.append(inspector)

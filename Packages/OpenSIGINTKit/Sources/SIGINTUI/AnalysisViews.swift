@@ -120,7 +120,7 @@ public struct SaveAnalysisPanel: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if asksAboutAnalysis { analysisRows }
-            if mode == .quit, !controller.selectionsWorthSaving.isEmpty { selectionRows }
+            if mode == .quit, !controller.selections.isEmpty { selectionRows }
             if let problem {
                 Text(problem).font(.caption).foregroundStyle(.red)
             }
@@ -163,7 +163,7 @@ public struct SaveAnalysisPanel: View {
 
     /// The session's boxes, to save as recordings.
     private var selectionRows: some View {
-        let items = controller.selectionsWorthSaving
+        let items = controller.selections
         return VStack(alignment: .leading, spacing: 6) {
             Text("Save selections as recordings?").font(.headline)
             Text("Selections you don't tick are deleted when the app quits.")
@@ -180,15 +180,13 @@ public struct SaveAnalysisPanel: View {
     }
 
     private func selectionRow(_ item: WaterfallSelection) -> some View {
-        let blocked = controller.savingBlocked(item)
-        let detail: String = blocked ?? StationController.megabytes(item.heldBytes)
         return Toggle(isOn: Binding(get: { savedSelections.contains(item.id) },
                                     set: { on in
                                         if on { savedSelections.insert(item.id) } else { savedSelections.remove(item.id) }
                                     })) {
-            Text(item.summary + ", " + detail).font(.callout).lineLimit(1)
+            Text(item.summary + ", " + controller.savingDetail(item)).font(.callout).lineLimit(1)
         }
-        .disabled(blocked != nil || isSaving)
+        .disabled(isSaving || controller.savingBlocked(item) != nil)
     }
 
     private var buttons: some View {

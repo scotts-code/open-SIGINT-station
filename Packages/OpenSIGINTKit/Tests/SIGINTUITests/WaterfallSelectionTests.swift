@@ -93,32 +93,41 @@ final class WaterfallSelectionTests: XCTestCase {
         XCTAssertEqual(controller.heldSignalBytes.disk, bytes)
     }
 
-    func testAnUnusedBoxIsReplacedAndAUsedOneStays() async throws {
+    /// Drawing the next box with the last one's tool bar still open, and no
+    /// tool used on it, must not lose it.
+    func testDrawingAnotherBoxKeepsTheUnusedOne() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        let first = try draw(controller)
+        _ = controller.openInspector(for: first)
+        await controller.holdTask?.value
+        let second = try draw(controller, lines: 8, around: 10.2e6)
+        await controller.holdTask?.value
+        XCTAssertEqual(controller.activeSelectionID, 2, "its tool bar is open")
+        _ = try draw(controller, lines: 10)
+        await controller.holdTask?.value
+        XCTAssertEqual(controller.selections.map(\.id), [1, 2, 3])
+        XCTAssertEqual(controller.selection(id: 2)?.region, second)
+        XCTAssertGreaterThan(try XCTUnwrap(controller.selection(id: 2)).heldBytes, 0)
+        XCTAssertEqual(controller.activeSelectionID, 3)
+    }
+
+    func testDeletingBoxesNeverReusesTheirNumbers() async throws {
         let controller = try await makeController()
         defer { controller.close() }
         _ = try draw(controller)
-        let first = try draw(controller, lines: 8)
-        XCTAssertEqual(controller.selections.map(\.id), [2], "a number is never used twice")
-        let inspector = controller.openInspector(for: first)
-        _ = try draw(controller, around: 10.2e6)
-        XCTAssertEqual(controller.selections.map(\.id), [2, 3])
-        XCTAssertEqual(controller.activeSelectionID, 3)
-        // Closing its window leaves the box there for later.
-        controller.closeInspector(id: inspector)
-        _ = try draw(controller)
-        XCTAssertEqual(controller.selections.map(\.id), [2, 4], "3 had not been used")
-        controller.activateSelection(id: 2)
-        XCTAssertEqual(controller.selection, first)
-
+        _ = try draw(controller, lines: 8)
         await controller.holdTask?.value
         controller.removeSelection(id: 2)
-        XCTAssertEqual(controller.selections.map(\.id), [4])
+        XCTAssertEqual(controller.selections.map(\.id), [1])
         XCTAssertNil(controller.selection, "deleting one box does not pick another")
+        _ = try draw(controller)
+        XCTAssertEqual(controller.selections.map(\.id), [1, 3])
         controller.removeAllSelections()
         XCTAssertEqual(controller.heldSignalBytes.disk, 0)
         XCTAssertTrue(controller.selections.isEmpty)
         _ = try draw(controller)
-        XCTAssertEqual(controller.activeSelectionID, 5)
+        XCTAssertEqual(controller.activeSelectionID, 4)
     }
 
     func testAHiddenBoxKeepsItsSignal() async throws {
@@ -212,7 +221,6 @@ final class WaterfallSelectionTests: XCTestCase {
         XCTAssertTrue(controller.signalSummary(of: half).contains("Only its newest"), controller.signalSummary(of: half))
 
         // None left for the next one, which says so.
-        controller.setSelectionKept(true, id: half.id)
         _ = try draw(controller, lines: 3)
         await controller.holdTask?.value
         let next = try XCTUnwrap(controller.activeSelection)

@@ -211,8 +211,7 @@ public extension StationController {
 
     /// Why a box has no raw signal to analyze, and what to do about it.
     internal func noRawSignalReason(_ region: WaterfallRegion) -> String {
-        let restarted = displayHistory.line(number: region.lines.upperBound).map { $0.session != streamSession } ?? false
-        let why = restarted
+        let why = sourceRestarted(since: region)
             ? "The signal has started over since this part of the waterfall (a recording was moved back, or the source restarted), and its raw signal went with it."
             : "This box is older than the raw signal buffer."
         return why + " Only the display data is left, and radar analysis needs the raw signal. Draw a box on newer signal, near the top of the waterfall."
