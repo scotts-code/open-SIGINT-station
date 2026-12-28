@@ -509,6 +509,12 @@ use (light or dark), and anything cut off or hard to read.
   spectrum, labeled about "8.00 kHz comb". After five minutes there should
   still be only one comb at that spacing, with ticks at full span. If a red
   Overload warning shows, raise the LNA state until it goes and look again.
+- [ ] With **Auto range** on, tune to a busy cellular band (881 MHz): the dB
+  labels and colors hold still through the traffic's bursts. A much stronger
+  signal is on scale within a second, and a gain change is followed at once.
+- [ ] There, crowded impulse marks share one label ("12 impulses, up to
+  +8.7 dB") with a short tick each, clear of the clock times. Pointing at a
+  tick shows that impulse; the Detections list still has them all.
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
