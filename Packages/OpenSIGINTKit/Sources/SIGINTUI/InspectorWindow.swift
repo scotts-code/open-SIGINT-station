@@ -131,7 +131,7 @@ struct InspectorView: View {
                 .navigationTitle(inspector.title)
                 .onDisappear { station.closeInspector(id: id) }
         } else {
-            Text("This inspector is closed. Open a new one from a selection or the Signal History section.")
+            Text("This inspector is closed. Open a new one from a selection or the Signal & Waterfall Buffer section.")
                 .foregroundStyle(.secondary)
                 .padding()
         }
@@ -255,6 +255,7 @@ private struct InspectorContent: View {
             Button("Listen") { inspector.listen() }
                 .help("Moves the listening frequency and filter to this band and turns audio on.")
             Button("Measure") { Task { await inspector.measure() } }
+            if let id = inspector.selectionID { RadarAnalysisButton(controller: station, id: id) }
             Button("Save as SigMF") { Task { await inspector.save() } }
                 .buttonStyle(.borderedProminent)
         }

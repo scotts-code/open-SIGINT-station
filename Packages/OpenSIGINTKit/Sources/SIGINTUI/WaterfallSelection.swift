@@ -376,6 +376,40 @@ extension StationController {
         return id
     }
 
+    /// Whether a box has radar results to show, or raw signal to analyze.
+    func canShowRadar(forSelection id: Int) -> Bool {
+        if let workspace = radarWorkspaces[id], workspace.analysis != nil || workspace.openWindows > 0 { return true }
+        return selection(id: id).map { coverage(of: $0.region).state != .displayOnly } ?? false
+    }
+
+    /// For the Radar Analysis buttons: readies a box's own radar window and
+    /// returns its id. Results already there are shown as they are; a box
+    /// not analyzed yet is analyzed.
+    func showRadar(forSelection id: Int) -> Int {
+        if selection(id: id) == nil, radarWorkspaces[id] != nil {
+            currentRadarID = id
+            return id
+        }
+        let window = openRadar(forSelection: id)
+        if let workspace = radarWorkspaces[window], workspace.analysis == nil, !workspace.isWorking {
+            Task { await analyzeSelectionAsRadar(id: window) }
+        }
+        return window
+    }
+
+    /// Whether a box has an inspector to show, or raw signal to open one on.
+    func canShowInspector(forSelection id: Int) -> Bool {
+        inspectors.contains { $0.selectionID == id }
+            || (selection(id: id).map { coverage(of: $0.region).state != .displayOnly } ?? false)
+    }
+
+    /// The id of a box's newest open inspector, or of a new one if it has
+    /// none. Nil when the box is gone.
+    func showInspector(forSelection id: Int) -> Int? {
+        if let open = inspectors.last(where: { $0.selectionID == id }) { return open.id }
+        return selection(id: id).map { openInspector(for: $0.region) }
+    }
+
     func radarWindowClosed(id: Int) {
         guard let workspace = radarWorkspace(id: id) else { return }
         workspace.windowClosed()

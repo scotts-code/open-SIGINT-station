@@ -35,6 +35,22 @@ struct SelectionTag: View {
     }
 }
 
+/// Opens a box's Radar Analysis window, or brings it forward.
+struct RadarAnalysisButton: View {
+    let controller: StationController
+    /// The box's number.
+    let id: Int
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Radar Analysis") {
+            openWindow(id: RadarWindow.windowID, value: controller.showRadar(forSelection: id))
+        }
+        .disabled(!controller.canShowRadar(forSelection: id))
+        .help("Finds the radars in \(WaterfallSelection.name(id)) and shows them in its Radar Analysis window.")
+    }
+}
+
 /// In a window's header: which box the window belongs to. Clicking it shows
 /// the box on the waterfall.
 struct SelectionBadge: View {

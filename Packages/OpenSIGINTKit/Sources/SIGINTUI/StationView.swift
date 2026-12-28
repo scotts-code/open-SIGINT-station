@@ -345,13 +345,14 @@ private struct Collapsible<Content: View>: View {
                     Image(systemName: "chevron.right")
                         .font(.caption.bold())
                         .frame(width: 12)
-                    Text(section.title).font(.headline)
+                    Text(section.title).font(.headline).lineLimit(1).fixedSize()
                     if let summary = controller.summary(for: section) {
                         Text(summary)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .minimumScaleFactor(0.8)
                     }
                     Spacer(minLength: 0)
                 }

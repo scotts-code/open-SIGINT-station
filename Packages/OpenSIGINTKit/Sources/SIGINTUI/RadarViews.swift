@@ -162,6 +162,11 @@ private struct RadarHeader: View {
                     .help("Stop this analysis and free its memory. Earlier results stay.")
             }
             if let id = workspace.selectionID {
+                Button("Inspect") {
+                    if let window = controller.showInspector(forSelection: id) { openWindow(id: InspectorScene.windowID, value: window) }
+                }
+                .disabled(!controller.canShowInspector(forSelection: id))
+                .help("Shows this window's box in its Inspector.")
                 Button("Analyze Again") { Task { await controller.analyzeSelectionAsRadar(id: id) } }
                     .disabled(workspace.isWorking || controller.selection(id: id) == nil)
                     .help("Analyze this window's box again. To analyze another box, choose it in the Radar menu.")

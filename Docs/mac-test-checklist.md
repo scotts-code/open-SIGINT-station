@@ -202,6 +202,14 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Press **Inspect**, wait until the box has left the buffer (below the
   green raw IQ limit line), then press ⌥⌘A. The radar analysis should run
   all the same. Both windows should show the Selection 1 badge.
+- [ ] Close both windows. Press **Radar Analysis** in the tool bar: the
+  results should show again. Press **Inspect** there, then **Radar Analysis**
+  in the Inspector: it should bring the first window forward, not open a
+  second one. Make the main window narrow: the tool bar's last buttons should
+  move into a More menu.
+- [ ] Press Esc in the main window: the box, now kept, should stay.
+- [ ] The sidebar section is now "Signal & Waterfall Buffer". Fold it: the
+  title and "15 min · raw 30 s" should fit on one line.
 - [ ] Draw a second box over another radar. It should be Selection 2 in
   another color, with Selection 1 still there. Inspect it and analyze it as
   radar: you should have two Inspector and two Radar Analysis windows, each

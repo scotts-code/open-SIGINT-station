@@ -317,7 +317,7 @@ public final class DecoderController {
         let source = station.activeSelection?.name ?? "Selection"
         if let id = station.activeSelectionID { station.setSelectionKept(true, id: id) }
         guard let signal = await station.rawSignal(of: region), let fc = signal.slice.centerFrequency else {
-            lastResult = "The raw signal of \(source) is no longer in memory. Draw a box on newer signal, or lengthen the raw IQ buffer in the Signal History section."
+            lastResult = "The raw signal of \(source) is no longer in memory. Draw a box on newer signal, or lengthen the raw IQ buffer in the Signal & Waterfall Buffer section."
             return
         }
         let slice = signal.slice

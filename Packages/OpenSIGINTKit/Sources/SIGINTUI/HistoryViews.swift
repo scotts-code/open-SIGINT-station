@@ -89,7 +89,7 @@ struct HistorySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Signal History").font(.headline)
+            Text(SidebarSection.history.title).font(.headline)
             Text("Shift-drag on the waterfall to select a time and frequency box.")
                 .font(.caption).foregroundStyle(.secondary)
             liveRow

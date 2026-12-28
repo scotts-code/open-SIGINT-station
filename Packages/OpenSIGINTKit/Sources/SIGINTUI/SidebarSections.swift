@@ -17,7 +17,7 @@ public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
         case .antenna: return "Antenna"
         case .display: return "Display"
         case .analysisBand: return "Analysis band"
-        case .history: return "Signal History"
+        case .history: return "Signal & Waterfall Buffer"
         case .events: return "Detections"
         case .propagation: return "Propagation"
         case .recording: return "Recording"
@@ -60,7 +60,10 @@ extension StationController {
                 return low + " to " + high
             }
         case .history:
-            return historySettings.depth.name + (historyAnchor == nil ? " · live" : " · scrolled back")
+            // How far back each goes; the title leaves room for little more.
+            let raw = captureRate > 0 ? min(historySettings.iqSeconds, iqReach) : historySettings.iqSeconds
+            let reach: String = raw >= 60 ? String(format: "%.0f min", raw / 60) : String(format: "%.0f s", raw)
+            return historySettings.depth.name + " · raw " + reach
         case .events:
             return "\(shownEvents.count)"
         case .propagation:

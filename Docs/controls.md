@@ -39,9 +39,13 @@ outline and a badge, and the status bar lists what the mouse does.
   them so you can choose.
 - **Windows** show their box's name. Click the name in a window to go to the
   box. Each box has its own Radar Analysis window.
+- **From one tool to the next.** The tool bar and the Inspector have a Radar
+  Analysis button, and the Radar Analysis window has an Inspect button. Each
+  goes to the same box's window and opens it if needed.
 - **Keep.** A box you have not used makes way for the next one. Once you use
   a tool on it, or tick Keep in its tool bar, it stays until you clear it (✕)
-  or quit, also after its windows are closed.
+  or quit, also after its windows are closed. Esc clears only a box
+  you have not kept.
 - **Space.** Analysis > Selections shows how much the boxes take, and clears
   one or all of them. The copies are temporary files on the internal drive
   that vanish when the box is cleared or the app quits. In a band where

@@ -213,6 +213,27 @@ final class WaterfallSelectionTests: XCTestCase {
         XCTAssertTrue(controller.drawingSummary(of: short).hasSuffix("no raw signal"))
     }
 
+    func testRadarAndInspectButtonsGoToTheBoxsOwnWindows() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        XCTAssertFalse(controller.canShowRadar(forSelection: 1))
+        XCTAssertNil(controller.showInspector(forSelection: 1))
+        _ = try draw(controller)
+        XCTAssertTrue(controller.canShowRadar(forSelection: 1))
+        XCTAssertTrue(controller.canShowInspector(forSelection: 1))
+
+        XCTAssertEqual(controller.showRadar(forSelection: 1), 1)
+        let radar = try XCTUnwrap(controller.radarWorkspace(id: 1))
+        try await wait { radar.analysis != nil && !radar.isWorking }
+        XCTAssertEqual(controller.showRadar(forSelection: 1), 1)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(radar.isWorking, "results already there are shown, not made again")
+
+        let first = try XCTUnwrap(controller.showInspector(forSelection: 1))
+        XCTAssertEqual(controller.showInspector(forSelection: 1), first, "the open window comes forward")
+        XCTAssertEqual(controller.inspector(id: first)?.selectionID, 1)
+    }
+
     func testDurationText() async {
         XCTAssertEqual(WaterfallRegion.durationText(0.85), "850 ms")
         XCTAssertEqual(WaterfallRegion.durationText(0.9998), "1.0 s")

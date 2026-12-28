@@ -63,7 +63,7 @@ struct HistoryOverlay: View {
                 }
             }
             if let active = controller.activeSelection, let box = visibleRect(of: active.region, size: size, split: split) {
-                SelectionBar(controller: controller, selection: active) { id in
+                SelectionBar(controller: controller, selection: active, width: SelectionBar.width(in: size.width)) { id in
                     openWindow(id: InspectorScene.windowID, value: id)
                 }
                 .position(barPosition(box: box, size: size))
@@ -120,7 +120,7 @@ struct HistoryOverlay: View {
     }
 
     private func barPosition(box: CGRect, size: CGSize) -> CGPoint {
-        let half = SelectionBar.width / 2
+        let half = SelectionBar.width(in: size.width) / 2
         let x = min(max(box.minX + half, half + 4), max(size.width - half - 4, half))
         let below = box.maxY + 8 + SelectionBar.height / 2
         let y = below + SelectionBar.height / 2 < size.height ? below : max(box.minY - 8 - SelectionBar.height / 2, SelectionBar.height / 2)
@@ -499,9 +499,12 @@ struct HistoryOverlay: View {
 struct SelectionBar: View {
     let controller: StationController
     let selection: WaterfallSelection
+    let width: CGFloat
     let openInspector: (Int) -> Void
-    static let width: CGFloat = 630
     static let height: CGFloat = 104
+
+    /// Narrower on a narrow waterfall, where some buttons move to a menu.
+    static func width(in available: CGFloat) -> CGFloat { min(740, max(available - 8, 460)) }
 
     var body: some View {
         let region = selection.region
@@ -521,21 +524,23 @@ struct SelectionBar: View {
                     .textSelection(.enabled)
             }
             HStack(spacing: 8) {
-                Button("Inspect") { openInspector(controller.openInspector(for: region)) }
-                    .disabled(!hasIQ)
-                    .help("Opens the region in its own window, zoomed, with measurements and its modulation spectrum.")
-                Button("Save as SigMF") { Task { await controller.saveSelection() } }
-                    .disabled(!hasIQ)
-                Button("Track Sweep") { Task { await controller.trackSweep(region) } }
-                    .help("Measures a sweep's rate, start and stop from the display data, even after the raw signal has left the IQ buffer.")
-                Button("Add as Background Zone") { controller.addSelectionAsBackgroundZone() }
-                    .help("Uses the box's frequency range as a signal-free zone for the trace, impulse marks and modulation spectrum.")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        mainButtons(region, hasIQ: hasIQ)
+                        moreButtons(region)
+                    }
+                    HStack(spacing: 8) {
+                        mainButtons(region, hasIQ: hasIQ)
+                        Menu("More") { moreButtons(region) }.fixedSize()
+                    }
+                }
                 Toggle("Keep", isOn: Binding(get: { selection.isKept }, set: { controller.setSelectionKept($0, id: selection.id) }))
                     #if os(macOS)
                     .toggleStyle(.checkbox)
                     #endif
                     .help("Keeps this box and its raw signal when you draw another. Turned on by itself once you use a tool on the box. Kept boxes stay until you clear them or quit.")
-                Spacer()
+                    .fixedSize()
+                Spacer(minLength: 0)
                 Button {
                     controller.clearSelection()
                 } label: {
@@ -543,13 +548,33 @@ struct SelectionBar: View {
                 }
                 .accessibilityLabel("Clear selection")
                 .help("Clears \(selection.name) and frees its raw signal. Open windows keep their results.")
-                .keyboardShortcut(.cancelAction)
+                // Escape drops a box just drawn, never a kept one: its raw
+                // signal would be gone for good.
+                .keyboardShortcut(selection.isKept ? nil : KeyboardShortcut.cancelAction)
             }
         }
         .padding(8)
-        .frame(width: Self.width, height: Self.height)
+        .frame(width: width, height: Self.height)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.12).opacity(0.95)))
         .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder
+    private func mainButtons(_ region: WaterfallRegion, hasIQ: Bool) -> some View {
+        Button("Inspect") { openInspector(controller.openInspector(for: region)) }
+            .disabled(!hasIQ)
+            .help("Opens the region in its own window, zoomed, with measurements and its modulation spectrum.")
+        RadarAnalysisButton(controller: controller, id: selection.id)
+        Button("Save as SigMF") { Task { await controller.saveSelection() } }
+            .disabled(!hasIQ)
+    }
+
+    @ViewBuilder
+    private func moreButtons(_ region: WaterfallRegion) -> some View {
+        Button("Track Sweep") { Task { await controller.trackSweep(region) } }
+            .help("Measures a sweep's rate, start and stop from the display data, even after the raw signal has left the IQ buffer.")
+        Button("Add as Background Zone") { controller.addSelectionAsBackgroundZone() }
+            .help("Uses the box's frequency range as a signal-free zone for the trace, impulse marks and modulation spectrum.")
     }
 }
 #endif

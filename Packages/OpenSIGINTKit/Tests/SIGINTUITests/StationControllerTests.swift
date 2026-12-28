@@ -534,6 +534,10 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(band.contains("7.000") && band.contains("7.300"), band)
         XCTAssertEqual(first.summary(for: .audio), "Off")
         XCTAssertEqual(first.summary(for: .source), "None")
+        XCTAssertEqual(SidebarSection.history.title, "Signal & Waterfall Buffer")
+        XCTAssertEqual(SidebarSection.history.rawValue, "history", "saved sessions name a folded section by this")
+        first.historySettings.iqSeconds = 30
+        XCTAssertEqual(first.summary(for: .history), first.historySettings.depth.name + " · raw 30 s")
         first.toggleCollapsed(.analysisBand)
         first.toggleCollapsed(.display)
         XCTAssertTrue(first.isCollapsed(.analysisBand))
