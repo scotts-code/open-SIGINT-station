@@ -656,6 +656,10 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
+- [ ] Leave it streaming for a minute with Signal History's trace on and
+  the Detections list open (Carriers, then Events): nothing in the sidebar
+  nudges up or down as the lists and the repetition text update. The lists
+  keep room for six rows inside a light outline.
 - [ ] The Receiver section has one Gain block; inside an outlined box titled "In the RSPduo", top to bottom: the notches,
   LNA state, Receiver AGC, IF gain, the ADC overload line. The antenna input
   box no longer has the notches.
