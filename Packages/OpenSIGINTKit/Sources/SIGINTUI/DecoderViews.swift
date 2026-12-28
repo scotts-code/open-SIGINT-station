@@ -41,6 +41,11 @@ public struct DecoderMenuItems: View {
         }
         .disabled(controller.selection == nil)
         .help("Runs a decoder on the box drawn with ⇧-drag, from the raw IQ buffer.")
+        Button("Send Channel to Another Program…") {
+            decoders.tab = "outside"
+            openWindow(id: DecoderWindow.windowID)
+        }
+        .help("Lets a decoder you installed read the signal at the Listen frequency.")
         #if os(macOS)
         Button("Decode Recording…") {
             if let url = DecoderPanels.open(types: [.sigmfMeta, .sigmfData], title: "Decode a SigMF recording") {
@@ -158,10 +163,70 @@ struct DecoderWindow: View {
                 WiFiTab(controller: controller)
                     .tabItem { Text("Wi-Fi") }
                     .tag("wifi")
+                OutsideDecoderTab(link: decoders.link)
+                    .tabItem { Text("Outside Decoder") }
+                    .tag("outside")
             }
             .padding(8)
         }
         .navigationTitle("Decoders")
+    }
+}
+
+/// Sends the Listen channel to a decoder the user installed, with the
+/// command that connects it.
+private struct OutsideDecoderTab: View {
+    @Bindable var link: ChannelLink
+    @State private var problem: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Send the Listen channel to another program", isOn: Binding(get: { link.isOn }, set: { problem = link.setOn($0) }))
+                Text(status).font(.callout).foregroundStyle(.secondary)
+                if let problem { Text(problem).font(.callout).foregroundStyle(.orange) }
+                TextField("Port", value: $link.port, format: .number.grouping(.never))
+                    .disabled(link.isOn)
+                    .help("The number both programs use to find each other. Change it only if another program uses it.")
+            } footer: {
+                Text("Only programs on this Mac can connect. This app has no such decoder in it; you install one yourself. Private bands are never sent.")
+            }
+            Section("Connect DSD-neo") {
+                Text("1. Download the Mac version from its page and copy its folder out of the disk image.")
+                Link("DSD-neo on GitHub", destination: URL(string: "https://github.com/arancormonk/dsd-neo")!)
+                Picker("2. Choose the signal's type", selection: $link.mode) {
+                    ForEach(OutsideMode.allCases) { Text($0.name).tag($0) }
+                }
+                Text("3. Turn on the switch above, open Terminal in that folder and paste this command:")
+                HStack {
+                    Text(link.command ?? "The command appears once a receiver is running and the switch is on.")
+                        .font(.body.monospaced())
+                        .textSelection(.enabled)
+                    Spacer()
+                    #if os(macOS)
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(link.command ?? "", forType: .string)
+                    }
+                    .disabled(link.command == nil)
+                    #endif
+                }
+                Text("DSD-neo shows the calls in Terminal and plays the voice. Its documentation says it keeps encrypted calls muted. Moving the Listen frequency moves the signal it gets; for TETRA, copy the command again after moving.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var status: String {
+        switch link.state {
+        case .off: return "Off"
+        case let .waiting(reason): return reason
+        case let .sending(hz, programs):
+            let who = programs == 0 ? "no program connected yet" : programs == 1 ? "1 program connected" : "\(programs) programs connected"
+            return "Sending \(FrequencyLabel.mhz(hz)), 30 kHz wide: \(who)"
+        }
     }
 }
 

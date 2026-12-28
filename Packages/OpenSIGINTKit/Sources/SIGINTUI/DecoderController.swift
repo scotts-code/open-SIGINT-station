@@ -80,8 +80,10 @@ public final class DecoderController {
     public internal(set) var lastResult: String?
     public private(set) var isDecodingRecording = false
     public private(set) var recordingProgress: Double = 0
-    /// The Decoders window's open tab: "log", "mesh" or "wifi".
+    /// The Decoders window's open tab: "log", "mesh", "wifi" or "outside".
     public var tab = "log"
+    /// Sends the Listen channel to a decoder the user installed.
+    public let link = ChannelLink()
     /// Search text for the log.
     public var filter = ""
 
@@ -116,6 +118,7 @@ public final class DecoderController {
 
     func attach(_ station: StationController) {
         self.station = station
+        link.station = station
         policy = station.privacyPolicy
         rebuildRegistry()
         updateLoop()

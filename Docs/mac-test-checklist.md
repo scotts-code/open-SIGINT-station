@@ -886,8 +886,16 @@ Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.
+- [ ] **Outside decoder:** install DSD-neo from its GitHub page. Put the
+  Listen frequency on an unencrypted digital voice signal (your own D-STAR
+  radio, or a P25 or DMR channel) and choose Decode > Send Channel to Another
+  Program…. Pick the signal's type, turn on the switch, press Copy and paste
+  the command in Terminal, in DSD-neo's folder. The tab should say "1 program
+  connected", and DSD-neo should list the call and play the voice. Then move
+  the Listen frequency to 880 MHz or another blocked band: the tab should say
+  "Not sent" and why.
 - [ ] **Privacy gate:** tune tuner 2 into a blocked band, for example
-  850 MHz. Nothing should decode, and the window and system log should give
+  880 MHz. Nothing should decode, and the window and system log should give
   the reason.
 - [ ] Record 2 minutes of IQ around 14.074 MHz (⇧⌘R) and run Decode >
   Decode Recording… on it: the decodes should match the live ones. Keep real

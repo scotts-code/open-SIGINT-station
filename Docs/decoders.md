@@ -195,6 +195,29 @@ whose standard frequency it covers, in UTC slots from the recording's
 `core:datetime` (from the start of the file without one). Only the first
 capture segment of a retuned recording is used.
 
+**Send Channel to Another Program** opens the Outside Decoder tab. Its
+switch sends the 30 kHz around the Listen frequency, as raw I/Q, to a
+decoder you installed yourself; the app includes none. That is how to hear
+digital voice (D-STAR, DMR, System Fusion, P25, NXDN, TETRA): the app does
+not decode it.
+
+* The app listens on 127.0.0.1, port 7355 by default, so only programs on
+  the same computer can connect. It is off at every launch.
+* The stream has no header: interleaved I and Q as 32-bit floats,
+  little-endian. The rate is the receiver's rate divided by a whole number,
+  at least 48,000 samples a second and a whole number itself (2 MS/s gives
+  50,000).
+* The privacy policy is checked ten times a second. In a blocked band, or
+  with the Listen frequency outside the capture, nothing is sent and the tab
+  says why.
+* A program that falls about 10 s behind is disconnected.
+
+The tab builds the Terminal command for
+[DSD-neo](https://github.com/arancormonk/dsd-neo), from its documentation
+of `iqtcp` input. Other programs that read raw I/Q over TCP should work with
+the same rate, format and port. The app never gives a program a
+decryption key.
+
 **Meshtastic** needs a sample rate that is a whole multiple of the
 preset's bandwidth (2 MS/s works for every preset; 2.048 MS/s does not).
 Each packet's header is listed (sender, destination, hops, channel hash,
