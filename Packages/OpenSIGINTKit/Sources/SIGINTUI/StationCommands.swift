@@ -209,7 +209,7 @@ public struct StationCommands: Commands {
                 Button("Reset Filter to \(controller.defaultFilterText)") { controller.resetFilterWidth() }
                     .keyboardShortcut("0", modifiers: [.command, .option])
                     .disabled(controller.isFilterAtDefault)
-                Button("Snap to Nearest Signal") { controller.snapVFOToSignal() }
+                Button("Tune to Carrier Center") { controller.snapVFOToSignal() }
                     .keyboardShortcut("j", modifiers: [.command, .option])
                 Toggle("Snap Clicks to Signals", isOn: Binding(
                     get: { controller.listenZoom.snapClicks },
@@ -274,8 +274,8 @@ public struct StationCommands: Commands {
                 .disabled(controller.markers.count < 2)
             Menu("Use Markers") { MarkerPairActions(controller: controller) }
                 .disabled(controller.markerRange == nil)
-            Button("Clear Markers") { controller.clearMarkers() }
-                .disabled(!controller.markers.contains { !$0.pinned })
+            Menu("Clear Markers") { ClearMarkerItems(controller: controller) }
+                .disabled(controller.markers.isEmpty && !controller.canRestoreMarkers)
             Menu("Detection") { DetectionMenuItems(controller: controller) }
             Menu("Propagation") { PropagationMenuItems(controller: controller) }
             Menu("Scan") { ScanMenuItems(controller: controller) }

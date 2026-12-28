@@ -145,8 +145,10 @@ struct HistoryOverlay: View {
         let corner = nameOffset(box: box, size: size, split: split)
         let name = CGRect(x: corner.width, y: corner.height, width: 234, height: 18)
         let details = detailsPlace(box: box, name: name, text: CGSize(width: 334, height: 14), size: size, split: split)
+        // The markers' readout is at the foot of the spectrum.
+        let top = controller.markers.isEmpty ? 0 : split
         return AnnotationLayout.barPlace(size: CGSize(width: SelectionBar.width(in: size.width), height: SelectionBar.height),
-                                         box: box, labels: [name, details], live: liveButtonRect(size: size, split: split), view: size)
+                                         box: box, labels: [name, details], live: liveButtonRect(size: size, split: split), view: size, top: top)
     }
 
     /// Where the active box's frequencies and time go: above the box, or
@@ -578,7 +580,7 @@ struct HistoryOverlay: View {
                            obstacles: [CGRect]) {
         guard let point = hover, point.x >= 0, point.x <= size.width, point.y >= 0, point.y <= size.height else { return }
         let frequency = controller.viewport.frequency(atFraction: Double(point.x / max(size.width, 1)))
-        let decimals = controller.captureCenter == nil ? 1 : 4
+        let decimals = controller.captureCenter == nil ? 1 : (controller.viewport.visibleWidth < 50_000 ? 5 : 4)
         var lines = [FrequencyFormatting.string(hertz: frequency, decimals: decimals)]
         if point.y > split {
             let fraction = Double((point.y - split) / max(size.height - split, 1))
@@ -586,9 +588,9 @@ struct HistoryOverlay: View {
                 let line = stored.placed(followingTuning: controller.waterfall.historyFollowsTuning,
                                          currentCenter: controller.captureCenter)
                 lines.insert(HistoryFormat.clock(line.time), at: 0)
-                if let level = line.level(at: frequency) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
+                if let level = line.level(at: frequency, visible: controller.viewport.visible) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
             }
-        } else if let level = spectrumLevel(at: frequency) {
+        } else if let level = controller.spectrumLevel(at: frequency) {
             lines.append(controller.levelText(dBFS: Double(level), atHz: frequency))
         }
         var cross = Path()
@@ -614,15 +616,6 @@ struct HistoryOverlay: View {
         }
         context.fill(Path(roundedRect: place, cornerRadius: 3), with: .color(Color.black.opacity(0.65)))
         context.draw(text, in: place.insetBy(dx: 3, dy: 1))
-    }
-
-    private func spectrumLevel(at frequency: Double) -> Float? {
-        let spectrum = controller.spectrum
-        let span = controller.viewport.span
-        let width = span.upperBound - span.lowerBound
-        guard !spectrum.isEmpty, width > 0, span.contains(frequency) else { return nil }
-        let index = min(Int((frequency - span.lowerBound) / width * Double(spectrum.count)), spectrum.count - 1)
-        return spectrum[index]
     }
 
     private func liveButton(anchor: Int) -> some View {

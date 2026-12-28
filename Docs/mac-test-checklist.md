@@ -55,29 +55,63 @@ whole interface before any hardware is involved.
 - [ ] Hold each modifier over the display: ⇧ (analyze), ⌥ (measure), ⌘
   (view). Each should give a colored outline, a badge, and a status-bar
   line saying what the mouse does.
-- [ ] Plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
+- [ ] At full span, plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
   ⌥-click three times places markers A, B and C (the chip shows C−B Δf and
   Δt); dragging a marker line moves it and updates the readout; ⌘-scroll and
   pinch zoom at the pointer; ⌘0 or Esc returns to full span; ⌘[ zooms back.
-- [ ] Open the marker list from the chip: rename a marker, pin it, pick it
-  as the reference (Ⓡ), then Clear Markers. The pinned one should stay.
+- [ ] Zoom in on a signal to about 15 kHz across with FFT size 4,096. The
+  spectrum should turn from wide steps into a fine trace within a fraction
+  of a second, new waterfall lines should be sharp, and the caption under
+  the Zoom buttons should read bins of about 10 Hz and "(zoomed)". Keep
+  zooming and panning: no stall, no blank lines, and no "FFT" change mark on
+  the waterfall. ⌘0 goes back to the normal view with unchanged colors.
+- [ ] While zoomed, scroll sideways and drag: the view moves smoothly, the MHz
+  field keeps its value and no "retuned" mark appears. Keep going past the
+  edge: the receiver follows. At full span both retune at once.
+- [ ] Make the window narrow while listening: the status bar drops the key
+  hint first, then the timers, the clock and the listening summary, each
+  whole. The receiver's name and "Overload" (raise the gain to see it) stay
+  readable, and nothing moves when Overload comes and goes.
+- [ ] While zoomed, the frequency labels are evenly spaced round numbers and
+  none covers a dB label. Peak Search puts the marker on the tip of the fine
+  trace.
+- [ ] On the RSPduo (single tuner), zoom in around the dashed "receiver
+  center" mark: Peak Search never lands on the spike inside it, and its
+  caption stays above the frequency labels at every zoom.
+- [ ] The marker chip sits at the bottom left of the spectrum, above the
+  frequency labels, and its list opens down over the waterfall. Rename a
+  marker and pick a reference (Ⓡ).
+- [ ] With the marker list open, switch to another app and back, then add and
+  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a click
+  in the list) and a click on the chip each close it. While a marker's level
+  comes and goes, neither the chip's buttons nor the open list move.
+- [ ] Measure to a weak line, barely over the noise: the numbers change about
+  twice a second and can be read, don't flicker to "no signal", and are the
+  same in the chip, on the bar and in the list.
+- [ ] Lock a marker (padlock): its line can't be dragged, and its name,
+  frequency and Delete are grey until you unlock it. Clear Others leaves it
+  and the two in the readout; Clear All but Locked leaves only it. Undo Clear
+  and ⌘Z bring the rest back.
 - [ ] With two markers placed, the map-pin button beside the analysis band
   fields sets the band; in the Scan window, Add > Between Markers adds a
   range; right-click > Use Markers > Select on Screen makes a selection.
 - [ ] Peak search and the measurement bar (PR for delta markers): with two
   or more signals on screen, Analysis > Peak Search > Marker to Highest Peak
-  (⇧⌘P) puts a marker on the strongest; ⌃⌘← and ⌃⌘→ step it to the next
+  on Screen (⇧⌘P) puts a marker on the strongest you can see; ⌃⌘← and ⌃⌘→ step it to the next
   peak left and right, skipping the ripples on one wide signal. ⌥-click a
   few points beside a carrier: the marker should land on its peak (turn
   Snap Markers to Peaks off and it lands where clicked).
-- [ ] With two markers, a dashed bar should join them over the stronger
-  signal, labelled B−A Δf, Δpk and Δavg, with a diamond on each peak, a
+- [ ] With two markers, a dashed bar should join them near the top of the
+  spectrum, labelled B−A Δf, Δpk and Δavg; the text holds still while the
+  levels change, and a marker on plain noise reads "no signal". The bar,
+  the chip and the marker list give the same Δpk. Zoom until one marker is off screen: the bar ends in an
+  arrow, with "A is off screen at …" by it. There is a diamond on each peak, a
   dashed line at each signal's average level, and "pk … avg …" at each
   end. Keep Measurement Bar (right-click or the marker list) makes it solid
   and it stays while a third marker is compared; dragging its markers moves
-  it; deleting one removes it. Peak Search > Measure Two Strongest Peaks
-  does it in one go. Check the levels match the trace, and read dBm when a
-  level calibration is active.
+  it; deleting one removes it. Peak Search > Measure Two Strongest
+  Peaks on Screen does it in one go. Check the levels match the trace, and
+  read dBm when a level calibration is active.
 - [ ] Save an analysis with Markers ticked and reopen it: kept bars should
   come back between the same marker names.
 - [ ] Right-click the spectrum: Listen Here, Tune Here, Zoom In Here, Full
@@ -507,7 +541,7 @@ carrier list.
 
 ### A12. Saved analyses (PR 54)
 
-- [ ] Open a recording, ⌥-click three markers, rename one and pin it, set a
+- [ ] Open a recording, ⌥-click three markers, rename one and lock it, set a
   manual analysis band, add a background zone, zoom in, and open a live
   inspector.
 - [ ] File > Save Analysis… (⌘S). Each element should have a tile with a
@@ -597,7 +631,7 @@ C3. See [the self-test](self-test.md).
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
 - [ ] Choose the RSPduo in the Source pull-down. Hi-Z input, 10 MHz, 2 MS/s,
-  gain reduction 40 dB.
+  IF gain 40 dB less.
 - [ ] Press Stop and start again a few times. PR 11 fixed a crash on Stop;
   it should not come back.
 - [ ] Unplug the RSPduo's USB while streaming. Within about 3 s the status bar
@@ -677,7 +711,7 @@ With the RSPduo in single-tuner mode (antenna connected or not):
   them run a minute: the center spike never shows as a detection or a
   carrier. A real signal elsewhere still does.
 - [ ] Place a marker near the center and press Peak Search, Next Peak and
-  To peak in the Listen Zoom header: none of them land on the spike.
+  Center in the Listen Zoom header: none of them land on the spike.
 - [ ] Turn on Listen and put the VFO on the center (Listen Here on it). An
   orange note under the VFO says you are listening on the receiver center,
   with a Move Receiver Away button, and an orange "Check Listen" badge
@@ -708,7 +742,7 @@ WWV at 10 MHz and the 20 m band are strong.
 
 ### C1. Live waterfall and a replayed recording (Phase 1 gate)
 
-- [ ] RSPduo, Hi-Z, 10 MHz, 2 MS/s, gain reduction 40 dB. WWV's carrier
+- [ ] RSPduo, Hi-Z, 10 MHz, 2 MS/s, IF gain 40 dB less. WWV's carrier
   should sit at the center.
 - [ ] Make an antenna profile for the random wire (New Antenna Profile…) and
   assign it to the Hi-Z input.
@@ -770,7 +804,7 @@ whether the messages made sense.
   ⌥-scroll; click the zoom and use the arrow keys (⇧ for ten steps).
 - [ ] On the main display at full span: drag the narrow cyan passband to move
   it, and grab just outside it to change the width. ⌥-scroll fine-tunes.
-- [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
+- [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J (Tune to Carrier Center) moves to the
   nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
 - [ ] Click Window on the zoom's header: the zoom and the Listen
   controls move to a Listen window and leave the main window. Its title bar
@@ -780,14 +814,17 @@ whether the messages made sense.
   they are remembered.
 - [ ] The zoom's header has labelled Tune, Filter and Span groups: the
   filter's − and + sit either side of its cyan width, and Span is a pop-up
-  button. To peak, Main: zoom here and Window carry text labels. Hold the
+  button. Center, Main: zoom here and Window carry text labels. Hold the
   pointer still over each control: a tooltip should show after about a
   second (report if none do).
+- [ ] The header's buttons (tune arrows, Center (always as a word), filter − + and
+  reset, Main: zoom here, Window) each have an outline. Each tooltip starts
+  with the button's name on its own line.
 - [ ] Narrow the main window: the zoom's header stays on one line, dropping
   its group labels and button titles to icons (tooltips still work).
-- [ ] To peak and Snap clicks by mode: AM and CW land on the carrier (CW
+- [ ] Center (to carrier center) and Snap clicks by mode: AM and CW land on the carrier (CW
   only on a narrow tone); NFM/WFM in the middle of the signal; USB 300 Hz
-  below the voice and LSB 300 Hz above it. Over plain noise To peak does
+  below the voice and LSB 300 Hz above it. Over plain noise Center does
   nothing and a click lands where it falls.
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.
@@ -798,6 +835,54 @@ whether the messages made sense.
   older waterfall lines stay, drawn at their own frequencies.
 - [ ] Point at the zoom: a crosshair with frequency, offset from the VFO
   and level. On the main spectrum, a white bracket marks the zoom's span.
+- [ ] Under the Listen section's VFO field, "Receiver hears …" shows the
+  span the receiver is tuned to. Type a frequency inside it: listening
+  moves there. Type one outside it (for example 10 MHz above): the VFO
+  stays, an orange note says it is outside, and Move Receiver There retunes
+  the receiver and listens on it; Cancel keeps things as they were. Type
+  one the receiver can't tune to (5000 MHz on the RSPduo): no Move button.
+- [ ] Retune the receiver (Receiver section) away from the VFO: the Listen
+  section and the zoom's header say nothing is heard; Bring VFO Back
+  returns it to the middle of the span.
+- [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
+  2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
+  held just inside the edge (not at the very edge). With the VFO near an
+  edge, the zoom is black beyond the capture (no wrapped-around signal),
+  in the strip and the pop-out window, at either edge, with a 1 MHz span.
+- [ ] Drag, click, scroll or step (⌥⌘←/→) the VFO towards an edge: it stops
+  at the edge of "Receiver hears", not the raw edge. Typing a frequency
+  further out still works and shows the note with its two buttons.
+- [ ] With Snap clicks on: click near a carrier, then Center. Click again
+  inside the passband: the VFO goes to the exact spot. Click outside it, or
+  on another signal: it snaps. Snap clicks' tooltip reads "Click near a
+  signal to tune to its center…".
+- [ ] In the Listen window, with another window in front, one click on Center
+  (or a step button) acts at once. The Filter field shows its whole unit
+  ("199.4 kHz") at wide filters.
+- [ ] Retune the receiver a few times (type, drag, Up/Down), then Back and
+  Forward under its frequency: each drag is one step. Recent lists them,
+  newest first. Same under the Listen VFO field, after clicking a few
+  signals; Back to a frequency outside the receiver's span moves the
+  receiver.
+- [ ] Last in the Gain box, "No ADC overload" in grey. Turn the gain up
+  until Overload shows in the status bar: that line turns red with "ADC
+  overload: turn down IF gain" (only "turn down", never "raise"), its
+  tooltip names the next LNA state to try, and nothing in the sidebar moves. Nothing in the Receiver section
+  is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
+- [ ] Detections, Carriers: the window and gear buttons show at the top
+  right, and Sort has its own labelled row.
+- [ ] Leave it streaming for a minute with Signal History's trace on and
+  the Detections list open (Carriers, then Events): nothing in the sidebar
+  nudges up or down as the lists and the repetition text update. The lists
+  keep room for six rows inside a light outline.
+- [ ] The Receiver section has one Gain block; inside an outlined box titled "In the RSPduo", top to bottom: the notches,
+  LNA state, Receiver AGC, IF gain, the ADC overload line. The antenna input
+  box no longer has the notches.
+- [ ] LNA state (RSPduo) is a pop-up button: at 100 MHz it lists 0 to 9,
+  each like "3: 18 dB less gain", with the pop-up arrows showing. Tune below 60 MHz: 0 to 6; pick
+  Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
+- [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
+  reads as "48 dB less".
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
   back. The VFO (and zoom) follow the tuner shown and return to where they
   were on each.
@@ -840,7 +925,7 @@ whether the sidebar's Filter row still fits.
   none of its bands can be tuned. With the RSPduo (1 kHz to 2 GHz) every
   band is enabled.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
-  sideways.
+  sideways at full span.
 - [ ] Check the Stream and Since change timers reset when they should.
 - [ ] Open the system log from the timer menu and with ⌥⌘L. It should open
   as a separate window you can move and resize, and the main window should

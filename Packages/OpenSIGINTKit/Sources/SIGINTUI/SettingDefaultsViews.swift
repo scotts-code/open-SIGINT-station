@@ -8,13 +8,20 @@ import SwiftUI
 /// the mode. Dimmed while the filter is already there, so nothing moves.
 struct FilterResetButton: View {
     let controller: StationController
+    /// Drawn with an outline (the Listen Zoom header, where every button
+    /// shows where to press) instead of borderless (the sidebar).
+    var outlined = false
 
     var body: some View {
-        Button { controller.resetFilterWidth() } label: { Image(systemName: "arrow.counterclockwise") }
-            .buttonStyle(.borderless)
+        let button = Button { controller.resetFilterWidth() } label: { Image(systemName: "arrow.counterclockwise") }
             .disabled(controller.isFilterAtDefault)
             .accessibilityLabel("Reset filter to \(controller.defaultFilterText)")
-            .help("Back to \(controller.defaultFilterText), the usual filter width for \(controller.audio.demod.mode.name) (⌥⌘0).")
+            .help("Reset filter\nBack to \(controller.defaultFilterText), the usual filter width for \(controller.audio.demod.mode.name) (⌥⌘0).")
+        if outlined {
+            button.buttonStyle(.bordered)
+        } else {
+            button.buttonStyle(.borderless)
+        }
     }
 }
 

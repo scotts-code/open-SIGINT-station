@@ -314,9 +314,11 @@ struct CombRow: View {
                 Circle().fill(CombStyle.color(item)).frame(width: 8, height: 8).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(InterferenceFormat.title(item.comb)) (\(item.comb.allLines.count) lines)").font(.caption)
-                    if let cause = item.causes.first {
-                        Text("\(cause.confidence.name): \(cause.name)").font(.caption2).foregroundStyle(.secondary)
-                    }
+                    // Always two lines, the height of a carrier row, so the
+                    // sidebar list keeps its height.
+                    Text(item.causes.first.map { "\($0.confidence.name): \($0.name)" } ?? " ")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .lineLimit(2, reservesSpace: true)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "info.circle").foregroundStyle(.secondary)
@@ -351,7 +353,7 @@ struct CombMarks: View {
             GeometryReader { geometry in
                 let split = geometry.size.height * CGFloat(controller.spectrumFraction)
                 // At most the lower half of the spectrum, above its labels.
-                let room = Int((split / 2 - 20) / Self.rowHeight)
+                let room = Int((split / 2 - 20 - controller.spectrumFootHeight) / Self.rowHeight)
                 let shown = rows(combs, most: max(min(room, Self.maximumRows), 0))
                 ZStack(alignment: .topLeading) {
                     Canvas { context, size in
@@ -388,7 +390,10 @@ struct CombMarks: View {
         return shown
     }
 
-    private func baseline(_ row: Int, _ split: CGFloat) -> CGFloat { split - 20 - CGFloat(row) * Self.rowHeight }
+    /// Above the frequency labels, the marker chip and the receiver center caption.
+    private func baseline(_ row: Int, _ split: CGFloat) -> CGFloat {
+        split - 20 - controller.spectrumFootHeight - CGFloat(row) * Self.rowHeight
+    }
 
     private func isVisible(_ item: TrackedComb) -> Bool { item.comb.fullRange.overlaps(controller.viewport.visible) }
 

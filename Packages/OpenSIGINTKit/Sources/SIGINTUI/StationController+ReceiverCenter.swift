@@ -42,11 +42,22 @@ extension StationController {
         receiverCenterZone(at: captureCenter ?? displayedSettings?.centerFrequencyHz)
     }
 
-    /// The spectrum on screen with the center spike read as noise, for peak
-    /// searches and snapping.
-    public var peakSearchSpectrum: [Float] {
-        guard let zone = receiverCenterZone else { return spectrum }
-        return ReceiverCenter.masked(spectrum, span: viewport.span, zone: zone)
+    /// The finest spectrum on screen covering `range`, with the center spike
+    /// read as noise, for peak searches and snapping.
+    public func peakSearchSpectrum(covering range: ClosedRange<Double>) -> (levels: [Float], span: ClosedRange<Double>) {
+        Self.searchSpectrum(finest: finestSpectrum(covering: range), whole: (spectrum, viewport.span), zone: receiverCenterZone)
+    }
+
+    /// `finest` with `zone` read as noise. Zoomed so far in that `finest`
+    /// lies inside the zone, it holds no noise to fill in with, so the
+    /// `whole` capture's masked spectrum is used instead.
+    nonisolated static func searchSpectrum(finest: (levels: [Float], span: ClosedRange<Double>),
+                                           whole: (levels: [Float], span: ClosedRange<Double>),
+                                           zone: ClosedRange<Double>?) -> (levels: [Float], span: ClosedRange<Double>) {
+        guard let zone else { return finest }
+        let inside = zone.lowerBound <= finest.span.lowerBound && zone.upperBound >= finest.span.upperBound
+        let used = inside ? whole : finest
+        return (ReceiverCenter.masked(used.levels, span: used.span, zone: zone), used.span)
     }
 
     /// `powerDB` over `span` with the center spike read as noise.
@@ -90,8 +101,12 @@ extension StationController {
     }
 
     /// What the Listen Zoom header's alert says, if the listening frequency
-    /// has a problem: on the receiver center, or inside a notch that is on.
+    /// has a problem: outside the tuned span, on the receiver center, or
+    /// inside a notch that is on.
     public var listenAlert: String? {
+        if listeningOutsideReceiver {
+            return "The listening frequency is outside what the receiver is tuned to, so nothing is heard. See Listen in the sidebar."
+        }
         if listeningOnReceiverCenter { return "Listening on the receiver center spike. See Listen in the sidebar: Move Receiver Away." }
         if let hit = notchAtVFO {
             return "The listening frequency is inside the \(hit.filter.name), which is on. See Listen in the sidebar: Turn Off."

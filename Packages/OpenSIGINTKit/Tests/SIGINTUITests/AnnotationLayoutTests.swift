@@ -87,6 +87,11 @@ final class AnnotationLayoutTests: XCTestCase {
         let place = AnnotationLayout.barPlace(size: bar, box: short, labels: [], live: nil, view: view)
         XCTAssertEqual(place.frame.minY, 518)
         XCTAssertTrue(place.atTop)
+
+        // Kept off the spectrum when that has something at its foot.
+        let tall = CGRect(x: 350, y: 430, width: 300, height: 365)
+        XCTAssertEqual(AnnotationLayout.barPlace(size: bar, box: tall, labels: [], live: nil, view: view).frame.minY, 318)
+        XCTAssertEqual(AnnotationLayout.barPlace(size: bar, box: tall, labels: [], live: nil, view: view, top: 400).frame.minY, 692)
     }
 
     func testLabelsSitOverTheirSignalAndNotOnEachOther() throws {

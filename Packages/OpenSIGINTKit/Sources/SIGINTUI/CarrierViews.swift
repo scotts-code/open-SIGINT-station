@@ -84,7 +84,10 @@ struct CarrierRow: View {
                     if let user = info?.user { Text(user).foregroundStyle(.secondary) }
                 }
                 .font(.caption)
+                // Two lines kept, so a row's height doesn't change as its
+                // details update.
                 Text(detail(info)).font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(2, reservesSpace: true)
             }
             Spacer(minLength: 4)
             Menu {

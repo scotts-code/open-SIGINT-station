@@ -104,15 +104,16 @@ struct AnnotationLayout {
     /// Where a selected box's tool bar of `size` goes, and whether its
     /// content sits at the top of that place (or at the bottom, against a
     /// box below it). It goes under the box and its `labels`, else above
-    /// them, else at the bottom of the view, and never on the Live button.
-    static func barPlace(size: CGSize, box: CGRect, labels: [CGRect], live: CGRect?, view: CGSize) -> (frame: CGRect, atTop: Bool) {
+    /// them (no higher than `top`), else at the bottom of the view, and never
+    /// on the Live button.
+    static func barPlace(size: CGSize, box: CGRect, labels: [CGRect], live: CGRect?, view: CGSize, top: CGFloat = 0) -> (frame: CGRect, atTop: Bool) {
         let all = labels.reduce(box) { $0.union($1) }
         let x = min(max(box.minX, 4), max(view.width - size.width - 4, 0))
         var below = CGRect(origin: CGPoint(x: x, y: all.maxY + 8), size: size)
         if let live, live.intersects(below) { below.origin.y = live.maxY + 4 }
         if below.maxY < view.height { return (below, true) }
         let above = CGRect(origin: CGPoint(x: x, y: all.minY - 8 - size.height), size: size)
-        if above.minY >= 0, live?.intersects(above) != true { return (above, false) }
+        if above.minY >= top, live?.intersects(above) != true { return (above, false) }
         return (CGRect(origin: CGPoint(x: x, y: max(view.height - 4 - size.height, 0)), size: size), false)
     }
 

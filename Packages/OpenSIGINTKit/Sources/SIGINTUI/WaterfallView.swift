@@ -17,7 +17,8 @@ import UIKit
 ///
 /// Pointer commands come in sets chosen by a modifier key (`PointerSet`):
 /// plain clicks and drags navigate and listen (click moves the audio VFO,
-/// drag or sideways scroll slides the tuner, double-click on the spectrum
+/// drag or sideways scroll moves a zoomed view inside the capture and slides
+/// the tuner past its edge or at full span, double-click on the spectrum
 /// retunes there, drag the filter's edge to change its width); ⇧ draws or
 /// adjusts the analysis band (A-02); ⌥ places measurement markers; ⌘ works
 /// the view (scroll or pinch zooms at the pointer, drag pans). Right-click
@@ -161,6 +162,9 @@ private func configure(_ view: MTKView, coordinator: Coordinator, controller: St
 private struct ScrollWheelCatcher: NSViewRepresentable {
     /// Called with the scroll distance in points; returns true if it was used.
     let onScroll: @MainActor (CGFloat) -> Bool
+    /// Milliseconds to gather scrolling for before reporting it: a frame
+    /// while it only moves the view, longer while it retunes the receiver.
+    let scrollDelay: @MainActor (CGFloat) -> Int
     /// Called for vertical scrolling with ⌘ held: a zoom factor (above 1 zooms
     /// in) and the pointer's horizontal position, 0 at the left edge.
     let onZoom: @MainActor (Double, Double) -> Void
@@ -186,6 +190,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
 
     private func update(_ view: CatcherView) {
         view.onScroll = onScroll
+        view.scrollDelay = scrollDelay
         view.onZoom = onZoom
         view.onModifiers = onModifiers
         view.onRightClick = onRightClick
@@ -194,6 +199,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
 
     final class CatcherView: NSView {
         var onScroll: (@MainActor (CGFloat) -> Bool)?
+        var scrollDelay: (@MainActor (CGFloat) -> Int)?
         var onZoom: (@MainActor (Double, Double) -> Void)?
         var onModifiers: (@MainActor (PointerModifiers) -> Void)?
         var onRightClick: (@MainActor (CGPoint) -> Void)?
@@ -282,13 +288,15 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
         }
 
         private func add(_ delta: CGFloat) -> Bool {
-            // A zero scroll asks whether scrolling is wanted now (a receiver is open).
+            // A zero scroll asks whether scrolling is wanted now (a receiver
+            // is open, or a recording is zoomed).
             guard let onScroll, onScroll(0) else { return false }
             pending += delta
             if !scheduled {
                 scheduled = true
+                let delay = scrollDelay?(pending) ?? 50
                 Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(50))
+                    try? await Task.sleep(for: .milliseconds(delay))
                     guard let self else { return }
                     self.scheduled = false
                     let amount = self.pending
@@ -382,8 +390,9 @@ private struct WaterfallOverlay: View {
     @State private var draggedEdge: Edge?
     @State private var panStart: FrequencyViewport?
     @State private var zoomStart: FrequencyViewport?
-    @State private var tuneDrag: (center: Double, span: Double)?
+    @State private var tuneDrag: Double?
     @State private var lastTuneSent = Date.distantPast
+    @Environment(\.undoManager) private var undoManager
     @State private var dragAction: DragAction?
     /// When the passband or a filter edge was grabbed: the VFO, the filter
     /// width and the frequency under the pointer, and which side of the VFO
@@ -410,13 +419,13 @@ private struct WaterfallOverlay: View {
             let split = size.height * CGFloat(controller.spectrumFraction)
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
-                    drawStopbands(context, size: canvasSize, split: split)
                     drawReceiverCenter(context, size: canvasSize, split: split)
                     drawBand(context, size: canvasSize)
                     drawListenZoomSpan(context, size: canvasSize, split: split)
                     drawVFO(context, size: canvasSize)
                     drawMarkers(context, size: canvasSize)
-                    drawMeasurementBars(context, size: canvasSize, split: split)
+                    let belowBars = drawMeasurementBars(context, size: canvasSize, split: split)
+                    drawStopbands(context, size: canvasSize, split: split, labelY: belowBars)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
                     drawBoxInProgress(context, split: split)
@@ -450,11 +459,13 @@ private struct WaterfallOverlay: View {
                     }
             }
             .contextMenu { contextMenu }
-            .overlay(alignment: .bottomLeading) {
+            .overlay(alignment: .topLeading) {
                 if !controller.markers.isEmpty {
+                    // At the bottom left of the spectrum, above the frequency
+                    // labels and right of the level labels.
                     MarkerChip(controller: controller)
-                        .padding(.leading, 8)
-                        .padding(.bottom, 6)
+                        .padding(.leading, 40)
+                        .frame(height: max(split - 20, 24), alignment: .bottomLeading)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -471,11 +482,20 @@ private struct WaterfallOverlay: View {
             }
             .gesture(zoomGesture(width: size.width))
             .coordinateSpace(name: Self.space)
+            // Clearing markers can be taken back with Edit > Undo (⌘Z).
+            .onChange(of: controller.markerClearCount) {
+                undoManager?.registerUndo(withTarget: controller) { station in
+                    MainActor.assumeIsolated { station.restoreClearedMarkers() }
+                }
+                undoManager?.setActionName("Clear Markers")
+            }
             #if os(macOS)
             .background(ScrollWheelCatcher(onScroll: { delta in
-                guard controller.receiver != nil else { return false }
-                controller.slideTuner(by: -Double(delta / max(size.width, 1)) * controller.viewport.visibleWidth)
+                guard controller.receiver != nil || controller.isZoomed else { return false }
+                if delta != 0 { controller.slideView(to: slideTarget(from: controller.slideCenter, moved: delta, width: size.width)) }
                 return true
+            }, scrollDelay: { delta in
+                controller.slideRetunes(to: slideTarget(from: controller.slideCenter, moved: delta, width: size.width)) ? 50 : 16
             }, onZoom: { factor, fraction in
                 let anchor = controller.viewport.frequency(atFraction: fraction)
                 controller.zoom(by: factor, around: anchor)
@@ -635,9 +655,10 @@ private struct WaterfallOverlay: View {
         }
     }
 
-    /// The marker whose line is within a few points of `x`, nearest first.
+    /// The marker to drag whose line is within a few points of `x`, nearest
+    /// first. Locked markers don't move, so the drag passes them by.
     private func marker(near x: CGFloat, width: CGFloat) -> UUID? {
-        let near = controller.markers.map { marker in
+        let near = controller.markers.filter { !$0.locked }.map { marker in
             (marker.id, abs(CGFloat(controller.viewport.fraction(of: marker.frequency)) * width - x))
         }
         .filter { $0.1 < 6 }
@@ -690,18 +711,25 @@ private struct WaterfallOverlay: View {
 
     // MARK: Tuning
 
-    /// Grab-and-drag tuning: the spectrum follows the pointer. Retunes at most
-    /// 20 times a second while dragging.
-    private func slideTuner(translation: CGFloat, width: CGFloat, final: Bool) {
-        guard let center = controller.displayedSettings?.centerFrequencyHz else { return }
-        if tuneDrag == nil { tuneDrag = (center, controller.viewport.visibleWidth) }
-        guard let start = tuneDrag else { return }
-        let target = start.center - Double(translation / max(width, 1)) * start.span
-        let now = Date()
-        guard final || now.timeIntervalSince(lastTuneSent) > 0.05 else { return }
-        lastTuneSent = now
-        controller.slideTuner(by: target - center)
+    /// Where the middle of the view goes when the display is moved `moved`
+    /// points to the right.
+    private func slideTarget(from center: Double, moved: CGFloat, width: CGFloat) -> Double {
+        center - Double(moved / max(width, 1)) * controller.viewport.visibleWidth
+    }
 
+    /// Grab-and-drag: the spectrum follows the pointer. A zoomed view moves
+    /// inside the capture; past its edge, and at full span, the receiver is
+    /// retuned, at most 20 times a second while dragging.
+    private func slideTuner(translation: CGFloat, width: CGFloat, final: Bool) {
+        if tuneDrag == nil { tuneDrag = controller.slideCenter }
+        guard let start = tuneDrag else { return }
+        let target = slideTarget(from: start, moved: translation, width: width)
+        if controller.slideRetunes(to: target) {
+            let now = Date()
+            guard final || now.timeIntervalSince(lastTuneSent) > 0.05 else { return }
+            lastTuneSent = now
+        }
+        controller.slideView(to: target)
     }
 
     // MARK: Box selection and scrolling
@@ -877,7 +905,7 @@ private struct WaterfallOverlay: View {
                      at: CGPoint(x: xv + 6, y: 4), anchor: .topLeading)
     }
 
-    /// Marker lines: dashed, solid when pinned; the two the readout
+    /// Marker lines: dashed, solid when locked; the two the readout
     /// compares are brighter, the one it measures to thicker.
     private func drawMarkers(_ context: GraphicsContext, size: CGSize) {
         let pair = controller.markerPair
@@ -891,30 +919,33 @@ private struct WaterfallOverlay: View {
             line.addLine(to: CGPoint(x: x, y: size.height))
             let width: CGFloat = marker.id == pair?.other.id ? 1.75 : 1
             context.stroke(line, with: .color(color),
-                           style: StrokeStyle(lineWidth: width, dash: marker.pinned ? [] : [4, 3]))
+                           style: StrokeStyle(lineWidth: width, dash: marker.locked ? [] : [4, 3]))
             context.draw(Text(marker.name).font(.caption.bold()).foregroundColor(color),
-                         at: CGPoint(x: x + 4, y: 18), anchor: .topLeading)
+                         at: CGPoint(x: x + 4, y: 30), anchor: .topLeading)
         }
     }
 
     /// Measurement bars: a line with end ticks across the spectrum between
-    /// two markers, just over the stronger signal, labelled with the
+    /// two markers, near the top of the spectrum, labelled with the
     /// measurement; at each marker a diamond on the signal's peak and a
     /// dashed line at its average level across its band. Kept bars are
-    /// solid, the live pair's bar is dashed.
-    private func drawMeasurementBars(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+    /// solid, the live pair's bar is dashed. Returns the middle of the next
+    /// free line of text below them.
+    private func drawMeasurementBars(_ context: GraphicsContext, size: CGSize, split: CGFloat) -> CGFloat {
+        var nextBarY: CGFloat = 64
         let shown = controller.visibleMeasurements
-        guard !shown.isEmpty, split > 40 else { return }
+        guard !shown.isEmpty, split > 40 else { return nextBarY - 12 }
         let view = controller.viewport
         let scale = controller.waterfall.scale
         func x(_ f: Double) -> CGFloat { CGFloat(view.fraction(of: f)) * size.width }
         func y(_ db: Double) -> CGFloat { split - CGFloat(scale.level(Float(db))) * split }
-        for (index, item) in shown.enumerated() {
+        for item in shown {
             let m = item.measurement
             let color = Color.pink
             let kept = item.bar != nil
-            // Signal marks: diamond at the peak, dashed average across the band.
-            for signal in [m.fromSignal, m.toSignal].compactMap({ $0 }) {
+            // Signal marks: diamond at the peak, dashed average across the
+            // band, moving with the trace while the text holds still.
+            for signal in controller.signalMarks(for: m) {
                 let px = x(signal.peakHz), py = y(signal.peakDB)
                 var diamond = Path()
                 diamond.move(to: CGPoint(x: px, y: py - 5))
@@ -929,40 +960,70 @@ private struct WaterfallOverlay: View {
                 average.addLine(to: CGPoint(x: max(x(signal.upperHz), px + 6), y: ay))
                 context.stroke(average, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
-            // The bar, over the stronger of the two signals, stacked when
-            // there are several, never over the marker names at the top.
-            let x0 = x(m.from.frequency), x1 = x(m.to.frequency)
-            let peaks = [m.fromSignal?.peakDB, m.toSignal?.peakDB].compactMap { $0 }
-            let top = peaks.map(y).min() ?? split / 2
-            let stack: CGFloat = CGFloat(index) * 30
-            let lowest: CGFloat = 44 + stack
-            let wanted: CGFloat = top - 22 - stack
-            let barY: CGFloat = min(max(wanted, lowest), split - 8)
+            // The bar and its text, at a fixed height under the badges and
+            // marker names, so they hold still while the levels change; the
+            // next bar goes below. Nothing to draw when the whole bar is off
+            // to one side.
+            let x0 = min(x(m.from.frequency), x(m.to.frequency)), x1 = max(x(m.from.frequency), x(m.to.frequency))
+            guard x1 >= 0, x0 <= size.width else { continue }
+            let (left, right) = m.from.frequency <= m.to.frequency ? (m.from, m.to) : (m.to, m.from)
+            let leftOff = x0 < 0, rightOff = x1 > size.width
+            let barY = min(nextBarY, split - 8)
+            nextBarY += leftOff || rightOff ? 52 : 38
+            let start = max(x0, 0), end = min(x1, size.width)
             var bar = Path()
-            bar.move(to: CGPoint(x: x0, y: barY))
-            bar.addLine(to: CGPoint(x: x1, y: barY))
-            for end in [x0, x1] {
-                bar.move(to: CGPoint(x: end, y: barY - 5))
-                bar.addLine(to: CGPoint(x: end, y: barY + 5))
+            bar.move(to: CGPoint(x: start, y: barY))
+            bar.addLine(to: CGPoint(x: end, y: barY))
+            let ticks: [(x: CGFloat, off: Bool)] = [(x0, leftOff), (x1, rightOff)]
+            for (tick, off) in ticks where !off {
+                bar.move(to: CGPoint(x: tick, y: barY - 5))
+                bar.addLine(to: CGPoint(x: tick, y: barY + 5))
             }
             context.stroke(bar, with: .color(color), style: StrokeStyle(lineWidth: kept ? 1.5 : 1, dash: kept ? [] : [5, 3]))
-            let center: CGFloat = (x0 + x1) / 2
-            let mid: CGFloat = min(max(center, 160), max(size.width - 160, 160))
-            context.draw(Text(m.headline).font(.caption.monospacedDigit().bold()).foregroundColor(color),
-                         at: CGPoint(x: mid, y: barY - 3), anchor: .bottom)
-            // Each end's levels under the bar, outside it.
-            let (left, right) = x0 <= x1 ? (m.from, m.to) : (m.to, m.from)
-            let levels: (MeasureMarker) -> String = { marker in
-                let isFrom = marker.id == m.from.id
-                guard let peak = isFrom ? m.fromPeak : m.toPeak, let average = isFrom ? m.fromAverage : m.toAverage
-                else { return marker.name + " –" }
-                return marker.name + String(format: " pk %.1f avg %.1f", peak, average)
+            // An arrowhead where the bar runs off to a marker off screen.
+            let heads: [(tip: CGFloat, back: CGFloat, off: Bool)] = [(start, start + 8, leftOff), (end, end - 8, rightOff)]
+            for (tip, back, off) in heads where off {
+                var head = Path()
+                head.move(to: CGPoint(x: tip, y: barY))
+                head.addLine(to: CGPoint(x: back, y: barY - 5))
+                head.addLine(to: CGPoint(x: back, y: barY + 5))
+                head.closeSubpath()
+                context.fill(head, with: .color(color))
             }
-            context.draw(Text(levels(left)).font(.caption2.monospacedDigit()).foregroundColor(color),
-                         at: CGPoint(x: min(x0, x1) - 3, y: barY + 3), anchor: .topTrailing)
-            context.draw(Text(levels(right)).font(.caption2.monospacedDigit()).foregroundColor(color),
-                         at: CGPoint(x: max(x0, x1) + 3, y: barY + 3), anchor: .topLeading)
+            // Over the middle of the part on screen.
+            let headline = context.resolve(Text(m.barHeadline).font(.caption.monospacedDigit().bold()).foregroundColor(color))
+            let widest = context.resolve(Text(m.barHeadlineWithLevels).font(.caption.monospacedDigit().bold()))
+            let headlineX: CGFloat = (start + end) / 2 - widest.measure(in: size).width / 2
+            drawBacked(context, headline, x: headlineX, bottom: barY - 3, size: size)
+            // Each end's levels under the bar, outside it; those of a marker
+            // off screen a line lower, at the edge it is past.
+            let ends: [(marker: MeasureMarker, off: Bool, isLeft: Bool)] = [(left, leftOff, true), (right, rightOff, false)]
+            for (marker, off, isLeft) in ends {
+                let levels = context.resolve(Text(m.barLevels(for: marker, offScreen: off)).font(.caption2.monospacedDigit())
+                    .foregroundColor(color))
+                let measured = levels.measure(in: size)
+                let textX: CGFloat
+                if off {
+                    textX = isLeft ? 0 : size.width
+                } else {
+                    textX = isLeft ? x0 - 4 - measured.width : x1 + 4
+                }
+                let lower: CGFloat = off ? 14 : 0
+                let bottom: CGFloat = barY + 3 + measured.height + lower
+                drawBacked(context, levels, x: textX, bottom: bottom, size: size)
+            }
         }
+        return nextBarY - 12
+    }
+
+    /// Text over the spectrum on a dark plate, so the trace behind it
+    /// doesn't blur it, kept inside the display.
+    private func drawBacked(_ context: GraphicsContext, _ text: GraphicsContext.ResolvedText, x: CGFloat, bottom: CGFloat, size: CGSize) {
+        let measured = text.measure(in: size)
+        let left = max(min(x, size.width - measured.width - 6), 6)
+        let box = CGRect(x: left, y: bottom - measured.height, width: measured.width, height: measured.height)
+        context.fill(Path(roundedRect: box.insetBy(dx: -3, dy: 0), cornerRadius: 3), with: .color(Color.black.opacity(0.6)))
+        context.draw(text, at: box.origin, anchor: .topLeading)
     }
 
     private func setBand(_ a: Double, _ b: Double) {
@@ -1000,7 +1061,7 @@ private struct WaterfallOverlay: View {
     /// 10 dB or more: a dashed outline over the spectrum with a label, so
     /// a quiet stretch there is not read as an empty band. The waterfall's
     /// colors are left alone.
-    private func drawStopbands(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+    private func drawStopbands(_ context: GraphicsContext, size: CGSize, split: CGFloat, labelY: CGFloat) {
         let bands = controller.stopbands(in: controller.viewport.visible)
         guard !bands.isEmpty, split > 20 else { return }
         let color = Color.gray
@@ -1016,17 +1077,18 @@ private struct WaterfallOverlay: View {
             let text: Text = Text(String(format: "Filtered: %.0f dB+", band.attenuationDB))
                 .font(.caption2)
                 .foregroundColor(Color.white.opacity(0.8))
-            // Below the capsules along the top of the spectrum (the mode
-            // banner and the zoom span), which would hide it at the top.
+            // Below the badges, marker names and measurement bars along the
+            // top of the spectrum.
             if box.width > 70 {
-                context.draw(text, at: CGPoint(x: box.midX, y: min(46, split / 2)), anchor: .center)
+                context.draw(text, at: CGPoint(x: box.midX, y: min(labelY, split - 40)), anchor: .center)
             }
         }
     }
 
     /// The receiver's own center spike (zero-IF receivers): a faint dashed
     /// band, at least 3 points wide, with a "receiver center" caption low in
-    /// the spectrum so nobody takes it for a signal.
+    /// the spectrum, above the frequency labels, so nobody takes it for a
+    /// signal.
     private func drawReceiverCenter(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let zone = controller.receiverCenterZone, split > 20 else { return }
         let x0 = CGFloat(controller.viewport.fraction(of: zone.lowerBound)) * size.width
@@ -1046,7 +1108,15 @@ private struct WaterfallOverlay: View {
         let text: Text = Text("receiver center")
             .font(.caption2)
             .foregroundColor(Color.white.opacity(0.65))
-        context.draw(text, at: CGPoint(x: middle + width / 2 + 4, y: max(split - 12, 12)), anchor: .leading)
+        let caption = context.resolve(text)
+        let captionSize = caption.measure(in: size)
+        // The frequency labels stand on the divider, as tall as this caption.
+        // With markers, the marker chip is on the line above those.
+        let y: CGFloat = split - 2 - captionSize.height - 4 - captionSize.height / 2 - controller.markerChipRow
+        guard y > captionSize.height / 2,
+              let x = ReceiverCenter.captionStart(zone: Double(box.minX) ... Double(box.maxX), captionWidth: Double(captionSize.width),
+                                                  displayWidth: Double(size.width)) else { return }
+        context.draw(caption, at: CGPoint(x: x, y: y), anchor: .leading)
     }
 
     private func drawBand(_ context: GraphicsContext, size: CGSize) {
@@ -1071,22 +1141,20 @@ private struct WaterfallOverlay: View {
     private func drawFrequencyAxis(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         let grid = Color.white.opacity(0.15)
         let label = Color.white.opacity(0.75)
-        let divisions = 10
-        for i in 0 ... divisions {
-            let fraction = Double(i) / Double(divisions)
-            let x = CGFloat(fraction) * size.width
+        // Room for a label such as "14.1702 MHz" and a gap, points.
+        let labelWidth: CGFloat = 110
+        let half: CGFloat = 36
+        let ticks = FrequencyTicks(visible: controller.viewport.visible, maximumLabels: max(Int(size.width / labelWidth), 1))
+        for tick in ticks.ticks {
+            let x = CGFloat(controller.viewport.fraction(of: tick.frequency)) * size.width
             var line = Path()
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: split))
             context.stroke(line, with: .color(grid), lineWidth: 1)
-            if i % 2 == 0 {
-                let hertz = controller.viewport.frequency(atFraction: fraction)
-                let text = controller.captureCenter == nil
-                    ? FrequencyFormatting.string(hertz: hertz, decimals: 1)
-                    : FrequencyFormatting.string(hertz: hertz, decimals: 3)
-                let anchor: UnitPoint = i == 0 ? .bottomLeading : (i == divisions ? .bottomTrailing : .bottom)
+            // Clear of the level labels on the left and the right edge.
+            if let text = tick.label, x >= half + 30, x <= size.width - half {
                 context.draw(Text(text).font(.caption2.monospacedDigit()).foregroundColor(label),
-                             at: CGPoint(x: x, y: split - 2), anchor: anchor)
+                             at: CGPoint(x: x, y: split - 2), anchor: .bottom)
             }
         }
         var divider = Path()
@@ -1121,20 +1189,34 @@ private struct PointerModeBadge: View {
             ZStack(alignment: .top) {
                 Rectangle()
                     .strokeBorder(PointerModeBadge.tint(set).opacity(0.8), lineWidth: 2)
-                HStack(spacing: 6) {
-                    Text(badge.title).bold()
-                    Text(badge.hint)
+                // Between the level labels and the zoom chip; without the
+                // hint when there isn't room for it.
+                ViewThatFits(in: .horizontal) {
+                    capsule(badge.title, hint: badge.hint)
+                    capsule(badge.title, hint: nil)
                 }
-                .font(.caption)
-                .foregroundStyle(.black)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(PointerModeBadge.tint(set), in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 40)
+                .padding(.trailing, 290)
                 .padding(.top, 6)
             }
             .allowsHitTesting(false)
             .transition(.opacity)
         }
+    }
+
+    private func capsule(_ title: String, hint: String?) -> some View {
+        HStack(spacing: 6) {
+            Text(title).bold()
+            if let hint { Text(hint) }
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .fixedSize()
+        .foregroundStyle(.black)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(PointerModeBadge.tint(set), in: Capsule())
     }
 
     static func tint(_ set: PointerSet) -> Color {

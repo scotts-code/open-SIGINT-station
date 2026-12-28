@@ -413,7 +413,7 @@ public extension StationController {
         }
         if slice.missingSamples > 0 { notes.append("\(slice.missingSamples) samples the receiver dropped are zeros: pulses there are missing.") }
         if slice.retuned { notes.append("The receiver was retuned: only the part after the retune is used.") }
-        if overloaded, reception.map({ $0.source == sourceNumber }) ?? true { notes.append("The receiver reports an overload now: pulse levels and the scan fit may be wrong. Raise the gain reduction.") }
+        if overloaded, reception.map({ $0.source == sourceNumber }) ?? true { notes.append("The receiver reports an overload now: pulse levels and the scan fit may be wrong. Turn down the IF gain.") }
         let result = await workspace.run {
             RadarAnalyzer().analyze(samples: slice.samples, sampleRate: slice.sampleRate, centerFrequency: slice.centerFrequency,
                                     band: band, usableBandwidth: usable, accuracy: accuracy)

@@ -11,13 +11,13 @@ outline and a badge, and the status bar lists what the mouse does.
 |---|---|---|---|---|
 | Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
-| Drag on waterfall | Slide the tuner (pans a recording) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
-| Drag on spectrum | Slide the tuner | Analysis band (no time limits) | | Pan the view |
+| Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
+| Drag on spectrum | The same | Analysis band (no time limits) | | Pan the view |
 | Drag a band edge | | Move it | | |
 | Drag the cyan passband | Move the listening frequency with it | | | |
 | Drag the filter edge | Change the listening filter width (the grips at the top of the display show where; a narrow filter gets an 8-point grab zone each side whatever the zoom) | | | |
 | Drag a marker line | Move the marker | | Move the marker | |
-| Scroll sideways | Slide the tuner | | | |
+| Scroll sideways | The same (⇧ with a mouse wheel) | | | |
 | Scroll up/down | Scroll back through the waterfall history | | Fine-tune the listening frequency one step a notch | Zoom at the pointer |
 | Pinch | Zoom at the pointer | | | |
 | Right-click (or Control-click) | Menu: Listen Here, Tune Here, Zoom In Here, Full Span, markers, Copy Frequency | | | |
@@ -64,16 +64,29 @@ You can also press Save I/Q at any time to keep a selection for good.
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the
 next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
 
-- **Readout.** The pink chip at the bottom left compares two markers: the
-  newest (or last moved) against the one placed before it, unless you pick a
-  reference marker (Ⓡ in the marker list). It shows Δf, plus Δt (both on the
-  waterfall) or ΔdB (both on the spectrum).
-- **Marker list.** The chip's list button, Analysis > Marker List…, or the
+- **Readout.** The dark chip at the bottom left of the spectrum
+  compares two markers: the newest (or last moved) against the one placed
+  before it, unless you pick a reference marker (Ⓡ in the marker list). It
+  shows Δf, plus Δt (both on the waterfall) or Δpk, the difference between
+  the two signals' peaks (both on the spectrum), or it says which marker has
+  no signal. Levels are averaged over the last second and refreshed twice a
+  second, the same reading in the chip, the bar and the list. "No signal"
+  comes or goes only once the change has lasted 1.5 seconds. The diamonds on
+  the trace move with every line.
+- **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
-  reference, tune, listen or zoom there, delete it.
-- **Pinned markers.** The pin protects a marker from Clear Markers and the
-  chip's ⓧ. Markers are not kept between launches on their own; a saved
-  analysis carries them.
+  reference, tune, listen or zoom there, delete it. The list stays open while
+  you work on the display or in another app; close it with its ⓧ, Esc, or another
+  click on the chip.
+- **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
+  clears. Clear Other Markers leaves the two being measured, those with a
+  kept measurement bar, and locked ones. Clear All Markers leaves only locked
+  ones. Undo Clear Markers in the same places, or ⌘Z, brings them back.
+- **Locked markers.** The padlock in the marker list locks a marker: it can't
+  be dragged, renamed, retyped, deleted or cleared until you unlock it. Its
+  line is solid instead of dashed. Peak Search leaves it and places a new
+  marker, measured from it. Markers are not kept between launches on their
+  own; a saved analysis carries them.
 - **Use a marker anywhere.** Frequency fields and band edges have a
   marker button (map pin) that fills them from a marker: the tuning and
   VFO fields, the analysis band, antenna ranges, the Scan window's ranges
@@ -110,7 +123,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
 | ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
-| ⌥⌘J | Snap the listening frequency to the nearest signal | Listen |
+| ⌥⌘J | Tune to Carrier Center: move the listening frequency onto the nearest signal, placed for the mode | Listen |
 | ⌥⌘Z | Zoom the display to the listening frequency, and back out | Listen |
 | ⌥⌘B | Zoom to the analysis band | Analysis |
 | ⌘I | Inspect the selection | Analysis |
@@ -134,7 +147,90 @@ tell apart (one per radar pulse, say) share one box, or the box of the whole
 signal where the recording has one. Turn them off with
 Analysis → Detection → Show Recording Annotations on Waterfall.
 
+## Moving a zoomed view
+
+While zoomed in, a plain drag or a sideways scroll moves the view inside what
+the receiver already captures, without retuning. Pushing on past the edge
+slides the receiver along. The edge is that of the clean part of the capture
+(about 1.6 MHz of 2 MHz), not the outer strip where the receiver's filter
+fades signals out; ⌘-drag still reaches that strip and never retunes. At full
+span there is nothing to move, so dragging and scrolling retune as before. A
+recording's view stops at its edge.
+
+## Finer detail when zoomed
+
+Zooming in on the main display sharpens it by itself: once the part on
+screen holds fewer than about 800 FFT bins, that part gets its own finer
+analysis, as a larger FFT size would give, and zooming out goes back. The
+caption under the Zoom buttons shows the bin width and resolution bandwidth
+(RBW) now on screen, with "(zoomed)" while the finer analysis is showing.
+
+- New lines arrive sharp from about 0.2 s after a zoom at the latest. Lines
+  already on screen keep the detail they were made with.
+- Finer bins need longer samples (up to 0.2 s), so very short signals blur
+  in time when zoomed far in.
+- Peak Search, marker snapping, marker levels and the pointer readout use the
+  finer spectrum where it is shown. Peak Search looks only at the part of
+  the spectrum on screen. The receiver's own center spike is left
+  out of peak searches and snapping, zoomed or not.
+- The FFT size setting, detections, the carrier list and scans stay as they
+  are: they work on the whole capture.
+- To have zooming only enlarge, turn off Display, "Finer detail when zoomed".
+
 ## Listen Zoom
+
+The receiver's center frequency sets what can be heard: listening picks a
+frequency inside the span the receiver is tuned to (half the sample rate
+either side of the center), shown under the Listen section's VFO field as
+"Receiver hears …". A frequency typed there (or picked from a marker) outside
+that span is not taken: the VFO stays put and the Listen section offers
+Move Receiver There, which retunes the receiver (just below the frequency on
+receivers with a center spike) and listens there. If a retune leaves the VFO
+outside, the section and the zoom's header say so, with Bring VFO Back.
+"Receiver hears" is the clean part of the capture (the receiver's usable
+bandwidth, 1.6 MHz at 2 MS/s); the filtered edges are left out. Sliding the
+receiver keeps the VFO where it is while it stays in that part, then holds
+it just inside the edge with the whole filter in. The zoom is black beyond
+the capture's edges.
+
+Back and Forward (with a Recent pop-up button) sit under the Receiver
+section's frequency and the Listen section's VFO field. They step through
+the receiver and listening frequencies visited this session; a drag or a run
+of quick changes counts as one step. Going back to a listening frequency the
+receiver no longer covers moves the receiver there too.
+
+The Receiver section's Gain block lists the receiver's gain stages top to
+bottom in the order the signal meets them, built from what the receiver
+has. The receiver's own stages sit in a light outlined box titled "In the
+RSPduo" (or the receiver's model). RSPduo: the notch filters (MW and FM
+broadcast, DAB; Hi-Z has its own MW notch), LNA state (the front end),
+Receiver AGC and IF gain, then the ADC overload line, last because the
+converter is the last stage. HackRF One: RF amp, then Gain (IF plus
+baseband). The app adds no gain of its own before the display; Listen's AGC
+and volume stay in Listen.
+
+IF gain slides right for more gain. Its number is SDRplay's gain reduction
+(what SDRplay's own software calls it), shown as "48 dB less", so 48 means
+48 dB less than full IF gain. Saved settings and recordings keep the same
+number.
+
+The overload line reads "No ADC overload" in grey, or in red "ADC overload:
+turn down IF gain" (with Receiver AGC on: "turn down the LNA (state N)",
+naming the next state; HackRF: "turn down Gain"). Its tooltip gives the next
+step if it doesn't clear (turn down the LNA too, or switch on a notch). It
+watches the analog-to-digital converter only: an overload earlier, in the
+front end, is not detected. Signs of one are signals where there shouldn't
+be any, and signals that drop by much more than the gain change when LNA
+state goes up one step. It stays one line either way, so nothing moves.
+
+On the RSPduo, LNA state is a pop-up button listing only the states that
+exist at the receiver's frequency and input (10 at 60 to 420 MHz, 7 below
+60 MHz, 5 on Hi-Z), each saying what it does: "0: full gain", "3: 18 dB less
+gain". The figures are SDRplay's nominal values unless a guided level
+calibration covers that state and state 0 at the current frequency and
+gain, in which case the measured figure is used; the tooltip says which.
+Retuning where the chosen state doesn't exist lowers it to the highest that
+does.
 
 While listening, the Listen Zoom sits under the waterfall: a close-up
 spectrum and waterfall centered on the listening frequency, computed from
@@ -142,12 +238,19 @@ its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
 display has 490 Hz bins). It uses the same colors as the main display: cyan
 passband, orange listening frequency and mode, yellow analysis band. Its
 header reads, left to right: the listening frequency and mode; Tune (step
-down, the step, step up, To peak: onto the signal in or beside the passband, placed for the mode as
-clicks are); Filter (narrower, the filter
+down, the step, step up, Center (⌥⌘J, Listen → Tune to Carrier Center; its tooltip calls it To carrier center): moves
+the listening frequency onto the nearest signal in or beside the passband,
+at the right spot for the mode: AM and CW on the carrier (CW only on a
+narrow tone), NFM and WFM in its middle, USB and LSB at the suppressed
+carrier 300 Hz outside the voice; over plain noise it does nothing. It
+centres on the signal rather than jumping to the highest point, unlike
+the main display's peak search); Filter (narrower, the filter
 width in cyan, wider); Span (a pop-up button). Then Snap clicks, Main: zoom here (zooms the main display in around the
 listening frequency; Main: zoom out undoes it) and Window. The span is only
-how much the zoom shows; the filter is what you hear. Hold the pointer still
-over a control for about a second for its tooltip. The span is Auto or a fixed 5 kHz
+how much the zoom shows; the filter is what you hear. Its buttons are
+outlined, so it is clear where each one is. Hold the pointer still over a
+control for about a second for its tooltip, which starts with the control's
+name on a line of its own (useful when a narrow window shows icons only). The span is Auto or a fixed 5 kHz
 to 1 MHz. Auto starts at four filter widths
 and then keeps its span while the passband fits in it with room to spare,
 so nudging the filter or switching between modes of similar width doesn't
@@ -167,7 +270,7 @@ back.
 | Input on the zoom | Does |
 |---|---|
 | Point | Crosshair with frequency, offset from the VFO and level |
-| Click | Move the listening frequency there (snaps onto a signal when Snap clicks is on) |
+| Click | Move the listening frequency there (snaps onto a signal's center when Snap clicks is on; a click inside the passband of the signal you're already centered on goes to that exact spot). Clicks, drags and steps stop at the edge of "Receiver hears" |
 | Drag across the spectrum | Set a new passband over what you dragged across |
 | Drag inside the passband | Move it |
 | Drag an edge | Change the filter width |
