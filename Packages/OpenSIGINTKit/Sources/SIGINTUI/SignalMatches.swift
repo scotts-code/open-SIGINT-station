@@ -31,13 +31,21 @@ public struct SignalMatches: Sendable, Equatable {
             let more = matches.count - names.count
             return "Likely " + names.joined(separator: " or ") + (more > 0 ? " or \(more) more" : "")
         case .possible where onlyFrequencyFits:
-            return "Unknown"
+            return unnamed
         case .possible:
             let more = candidates.count - 1
             return "Possibly " + Self.name(candidates[0]) + (more > 0 ? " or \(more) more" : "")
         case .unidentified:
-            return identification.report.family == .impulsive ? "Impulse noise" : "Unknown"
+            return unnamed
         }
+    }
+
+    /// What a signal that fits no library entry is called: by its shape
+    /// where that says something, with the names the Detections list uses.
+    private var unnamed: String {
+        let report = identification.report
+        if report.family == .impulsive { return "Impulse noise" }
+        return RegionMeasurement.isBursty(report) ? "Bursty signal" : "Unknown"
     }
 
     /// One sentence saying why the headline is worded as it is.

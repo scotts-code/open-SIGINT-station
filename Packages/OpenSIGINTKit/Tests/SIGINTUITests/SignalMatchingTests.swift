@@ -119,6 +119,27 @@ final class SignalMatchingTests: XCTestCase {
         XCTAssertTrue(match.summary.contains("no entry at this frequency"), match.summary)
     }
 
+    /// A run of bursts is named as in the Detections list; one or two, or a
+    /// rare one, are not a run.
+    func testARunOfBurstsIsABurstySignal() async throws {
+        let none = Parameter.notMeasured(reason: "test")
+        for (count, seconds, bursty) in [(6, 8.0, true), (5, 8.0, false), (6, 60.0, false), (60, 60.0, true)] {
+            var bursts = report(center: hz(225.1e6, 50), occupied: hz(180_000, 500))
+            bursts.family = .burst
+            bursts.firstSeen = 0
+            bursts.lastSeen = seconds
+            bursts.pulses = PulseTrainReport(pulseCount: count, pulseWidth: .measured(MeasuredValue(0.2, uncertainty: 0.01, unit: .seconds)),
+                                             riseTime: none, amplitude: none, intrapulseChirpRate: none, pulseToPulseFrequencySpread: none,
+                                             pri: PRIAnalysis(pattern: .irregular, pulseCount: count, missedPulses: 0, silences: 0, outliers: 0,
+                                                              meanPRI: none, meanPRF: none, jitterPercent: none, staggerLevels: [],
+                                                              framePeriod: none, dwells: [], slideRate: none, dutyCycle: none,
+                                                              explanation: "test"), groupingBasis: "test")
+            let match = try XCTUnwrap(try SignalMatching.matches(for: [bursts], centerKnown: true)[1])
+            XCTAssertEqual(match.headline, bursty ? "Bursty signal" : "Unknown", "\(count) in \(seconds) s")
+            XCTAssertEqual(RegionMeasurement.label(bursts, duration: seconds), bursty ? "Signal 1 (bursty signal)" : "Signal 1 (burst)")
+        }
+    }
+
     func testOffsetsAreNotComparedWithRealFrequencies() async throws {
         // 1 MHz from the middle of an uncalibrated capture is not 1 MHz AM.
         let am = report(center: hz(1.0e6, 5), occupied: hz(9_000, 50))

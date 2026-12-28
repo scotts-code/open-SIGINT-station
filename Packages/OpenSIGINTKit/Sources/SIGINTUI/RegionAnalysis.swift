@@ -406,7 +406,15 @@ public enum RegionMeasurement {
     /// What the signal is by its shape, named as in the Radar Analysis
     /// window when that would list it as a radar.
     static func typeName(_ report: SignalReport, duration: Double) -> String {
-        RadarAnalyzer.kind(of: report, duration: duration)?.name ?? report.family.rawValue
+        if isBursty(report) { return "bursty signal" }
+        return RadarAnalyzer.kind(of: report, duration: duration)?.name ?? report.family.rawValue
+    }
+
+    /// A run of bursts, not one or two: at least 6 in any 10 seconds on
+    /// average, the count from which the Detections list calls it one too.
+    static func isBursty(_ report: SignalReport) -> Bool {
+        guard report.family == .burst, let count = report.pulses?.pulseCount, count >= 6 else { return false }
+        return Double(count) / max(report.lastSeen - report.firstSeen, 10) >= 0.6
     }
 
     /// The frequencies a report covers: the sweep's start to stop, else the
