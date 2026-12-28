@@ -6,6 +6,9 @@ import CoreGraphics
 import Foundation
 import Observation
 import QuartzCore
+#if os(macOS)
+import AppKit
+#endif
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
@@ -86,6 +89,9 @@ struct ListenZoomHeader: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     #endif
+    /// Dock, when the header is hosted where the window environment does
+    /// not reach (the pop-out window's first-click host).
+    var onDock: (() -> Void)? = nil
 
     private var state: ListenZoomState { controller.listenZoom }
     private var demod: DemodSettings { controller.audio.demod }
@@ -149,7 +155,7 @@ struct ListenZoomHeader: View {
                 .toggleStyle(.checkbox)
                 #endif
                 .oneLine()
-                .help("Clicks snap onto the signal you aimed at, placed for the mode: AM and CW on the carrier, NFM and WFM in its middle, USB and LSB at the suppressed carrier just below or above the voice. Where nothing fits, the click lands where it falls.")
+                .help("Snap clicks\nClick near a signal to tune to its center. If there's no signal nearby, you tune exactly where you clicked. Click again inside the signal to tune to that exact spot.")
             Button {
                 controller.toggleZoomToVFO()
             } label: {
@@ -157,10 +163,10 @@ struct ListenZoomHeader: View {
                       systemImage: controller.isZoomedOnVFO ? "minus.magnifyingglass" : "plus.magnifyingglass")
                     .compactLabel(compact)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.bordered)
             .help(controller.isZoomedOnVFO
-                  ? "Zoom the main display back out (⌥⌘Z)."
-                  : "Zoom the main display in around the listening frequency (⌥⌘Z).")
+                  ? "Main: zoom out\nZoom the main display back out (⌥⌘Z)."
+                  : "Main: zoom here\nZoom the main display in around the listening frequency (⌥⌘Z).")
             #if os(macOS)
             if docked {
                 Button {
@@ -168,15 +174,16 @@ struct ListenZoomHeader: View {
                 } label: {
                     Label("Window", systemImage: "macwindow.on.rectangle").compactLabel(compact)
                 }
-                .buttonStyle(.borderless)
-                .help("Open the zoom and the Listen controls in their own window, for a second screen.")
+                .buttonStyle(.bordered)
+                .help("Window\nOpen the zoom and the Listen controls in their own window, for a second screen.")
             } else {
                 Button {
-                    dismissWindow(id: ListenScene.windowID)
+                    if let onDock { onDock() } else { dismissWindow(id: ListenScene.windowID) }
                 } label: {
                     Label("Dock", systemImage: "rectangle.bottomhalf.inset.filled").compactLabel(compact)
                 }
-                .help("Close this window and put the zoom and the Listen controls back in the main window.")
+                .buttonStyle(.bordered)
+                .help("Dock\nClose this window and put the zoom and the Listen controls back in the main window.")
             }
             #endif
         }
@@ -191,21 +198,25 @@ struct ListenZoomHeader: View {
         HStack(spacing: 2) {
             if !compact { Text("Tune").foregroundStyle(.secondary).oneLine() }
             Button { controller.stepVFO(by: -1) } label: { Image(systemName: "chevron.left") }
-                .help("Tune down one step (← with the zoom selected, or ⌥⌘←; with ⇧, ten steps).")
+                .help("Tune down\nOne step lower (← with the zoom selected, or ⌥⌘←; with ⇧, ten steps).")
             Text(Self.stepText(controller.vfoStep))
                 .font(.caption.monospacedDigit())
                 .oneLine()
                 .frame(minWidth: 44)
                 .help("The fine-tuning step for this mode.")
             Button { controller.stepVFO(by: 1) } label: { Image(systemName: "chevron.right") }
-                .help("Tune up one step (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
+                .help("Tune up\nOne step higher (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
             Button { controller.snapVFOToSignal() } label: {
-                Label("To peak", systemImage: "arrow.right.to.line.compact").compactLabel(compact)
+                // A word, never just an icon: no symbol said this clearly.
+                // Other buttons drop to icons first in a narrow strip.
+                Text("Center").oneLine()
             }
+                .accessibilityLabel("To carrier center")
                 .padding(.leading, 4)
-                .help("Move the listening frequency onto the signal in or beside the passband, placed for the mode: AM and CW on the carrier, NFM and WFM in its middle, USB and LSB at the suppressed carrier beside the voice. Does nothing if no such signal is there (⌥⌘J).")
+                .help("To carrier center\nMoves the listening frequency to the right spot on the nearest signal for the mode you're using: the carrier, or the middle of an FM signal. If there's no signal nearby, nothing changes. (⌥⌘J)")
         }
-        .buttonStyle(.borderless)
+        // Outlined, so it's plain where each button starts and ends.
+        .buttonStyle(.bordered)
     }
 
     /// Filter: narrower, the width (cyan, like the passband), wider.
@@ -213,18 +224,19 @@ struct ListenZoomHeader: View {
         HStack(spacing: 2) {
             if !compact { Text("Filter").foregroundStyle(.secondary).oneLine() }
             Button { controller.stepFilter(by: -1) } label: { Image(systemName: "minus") }
-                .help("Narrower filter (↓ with the zoom selected, or ⌥⌘↓).")
+                .help("Narrower filter\nNarrower passband (↓ with the zoom selected, or ⌥⌘↓).")
             Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.cyan)
                 .oneLine()
-                .frame(minWidth: 64)
-                .help("The filter width: what you hear, the cyan passband.")
+                .fixedSize() // never cut off the unit ("199.4 kHz")
+                .frame(minWidth: 76)
+                .help("Filter width\nThe filter width: what you hear, the cyan passband.")
             Button { controller.stepFilter(by: 1) } label: { Image(systemName: "plus") }
-                .help("Wider filter (↑ with the zoom selected, or ⌥⌘↑).")
-            FilterResetButton(controller: controller)
+                .help("Wider filter\nWider passband (↑ with the zoom selected, or ⌥⌘↑).")
+            FilterResetButton(controller: controller, outlined: true)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.bordered)
     }
 
     /// Span: how much the zoom shows, a pop-up button.
@@ -242,7 +254,7 @@ struct ListenZoomHeader: View {
             }
             .menuStyle(.button)
             .fixedSize()
-            .help("How much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
+            .help("Span\nHow much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
         }
     }
 
@@ -1138,6 +1150,7 @@ public struct ListenScene: Scene {
 
 struct ListenWindow: View {
     @Bindable var controller: StationController
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1148,9 +1161,14 @@ struct ListenWindow: View {
             }
             .frame(width: 300)
             Divider()
-            VStack(spacing: 0) {
-                ListenZoomHeader(controller: controller, docked: false)
-                ListenZoomDisplay(controller: controller)
+            // A click acts at once even while another window is in front;
+            // otherwise the first click on Center or the zoom only brought
+            // this window forward.
+            FirstClickHost {
+                VStack(spacing: 0) {
+                    ListenZoomHeader(controller: controller, docked: false, onDock: { dismissWindow(id: ListenScene.windowID) })
+                    ListenZoomDisplay(controller: controller)
+                }
             }
             // A colour background ignores the safe area unless told not
             // to, and ran up under the title bar (black over the title's
@@ -1179,4 +1197,36 @@ struct ListenWindow: View {
         return "Listen: " + parts.joined(separator: " · ")
     }
 }
+
+#if os(macOS)
+/// Hosts SwiftUI content in a view that takes the first click in an
+/// inactive window, as AppKit controls in tool windows do: SwiftUI's own
+/// host uses that click only to bring the window forward. The window's
+/// environment actions (open or dismiss a window) do not reach inside, so
+/// pass those in as closures.
+struct FirstClickHost<Content: View>: NSViewRepresentable {
+    @ViewBuilder let content: () -> Content
+
+    func makeNSView(context: Context) -> FirstClickHostingView<Content> {
+        let view = FirstClickHostingView(rootView: content())
+        // Fill the space SwiftUI gives, rather than size to the content.
+        view.sizingOptions = []
+        return view
+    }
+
+    func updateNSView(_ view: FirstClickHostingView<Content>, context: Context) {
+        view.rootView = content()
+    }
+}
+
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+#else
+/// Elsewhere there is no first-click problem: the content as it is.
+struct FirstClickHost<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+#endif
 #endif
