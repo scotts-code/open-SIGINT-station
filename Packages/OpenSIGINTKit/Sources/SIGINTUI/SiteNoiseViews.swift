@@ -32,11 +32,13 @@ struct SiteNoiseSurveyView: View {
                         .help("Clears both measurements and starts from step 1.")
                 }
                 if survey.measuring != nil { ProgressView("Measuring…", value: survey.progress).frame(maxWidth: 260) }
-                step(1, "Antenna connected", done: survey.connected != nil) {
+                step(1, "Antenna connected", done: survey.isDone(.connected)) {
                     Text("Tune where you want to survey and leave the tuning and gain alone until both steps are done.")
+                    settings(survey.connected, outdated: survey.outdated == .connected)
                 }
-                step(2, "Antenna unplugged", done: survey.report != nil) {
+                step(2, "Antenna unplugged", done: survey.isDone(.unplugged)) {
                     Text("Unplug the antenna cable at the receiver. If you have a 50 Ω terminator, put it on the input instead.")
+                    settings(survey.unplugged, outdated: survey.outdated == .unplugged)
                 }
                 if let problem = survey.problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -81,6 +83,16 @@ struct SiteNoiseSurveyView: View {
                 content()
             }
             .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// What a half was measured at, so that a difference can be seen.
+    @ViewBuilder
+    private func settings(_ measurement: SiteNoiseMeasurement?, outdated: Bool) -> some View {
+        if let measurement {
+            Text((outdated ? "Out of date. Measured at " : "Measured at ") + measurement.conditions)
+                .font(.caption)
+                .foregroundStyle(outdated ? Color.orange : Color.secondary)
         }
     }
 

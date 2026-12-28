@@ -412,7 +412,9 @@ use (light or dark), and anything cut off or hard to read.
   103.2 MHz. Expect "Your noise comes in through the antenna.", the comb
   under Local interference, and the stations under Arrives by the antenna.
 - [ ] Press Redo Unplugged with the antenna connected. Only that half should be
-  measured again, and it should say that nothing changed. Restart Survey
+  measured again, and it should say that nothing changed. Change the gain and
+  redo both halves, unplugged first: after the first, the other should say
+  "Out of date"; after the second there should be a report. Restart Survey
   should clear both. Save Report… should suggest a name with the frequency,
   date and time.
 

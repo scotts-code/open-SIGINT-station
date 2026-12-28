@@ -103,7 +103,10 @@ reads when single lines are too weak to see.
    input, and press **2. Measure Unplugged**.
 
 **Redo with Antenna** and **Redo Unplugged** repeat one half and keep the
-other. **Restart Survey** clears both.
+other. Both halves must be measured at the same tuning, input, gain and
+notch settings, which are shown beside each. If you change one of them and
+redo a half, the other half is marked out of date and the report goes away
+until you redo that half too. **Restart Survey** clears both.
 
 The report has three groups:
 

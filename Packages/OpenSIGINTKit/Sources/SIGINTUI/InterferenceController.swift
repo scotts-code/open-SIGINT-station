@@ -10,6 +10,7 @@ import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
 import SIGINTMeasure
+import SIGINTProfiles
 import SIGINTStation
 
 /// The comb finder's saved choices.
@@ -66,7 +67,7 @@ public final class InterferenceController {
     public private(set) var ownCarriers: Set<Int> = []
     /// The part of the spectrum being searched, nil when idle.
     public private(set) var band: ClosedRange<Double>?
-    public private(set) var survey = SiteNoiseSurveyState()
+    public internal(set) var survey = SiteNoiseSurveyState()
     /// What each receiver was found to make itself.
     public private(set) var ownLines: ReceiverOwnLines
 
@@ -349,46 +350,47 @@ public final class InterferenceController {
             survey.problem = failure.text
         case .success(let measurement):
             guard conditions(station) == measurement.conditions else {
-                survey.problem = "The tuning, gain or input changed while measuring. Measure again."
+                survey.problem = "The tuning, gain or input changed while measuring, so this measurement was not used. Measure again."
                 return
             }
+            // The new one is always kept. The other half stands only if it
+            // was measured at the same settings.
             switch half {
-            case .connected:
-                survey.connected = measurement
-                guard let unplugged = survey.unplugged else { return }
-                do {
-                    try compare(measurement, unplugged)
-                } catch {
-                    survey.unplugged = nil
-                    survey.report = nil
-                    survey.problem = "The tuning, gain or input is not what it was for the unplugged measurement. Do that one again too."
-                }
-            case .unplugged:
-                guard let connected = survey.connected else { return }
-                do {
-                    try compare(connected, measurement)
-                } catch SiteNoiseReport.Problem.differentTuning {
-                    survey.problem = "The receiver was retuned between the two measurements. Restart the survey, or tune back and measure again."
-                } catch {
-                    survey.problem = "The gain or input changed between the two measurements. Set it back and measure again, or restart the survey."
-                }
+            case .connected: survey.connected = measurement
+            case .unplugged: survey.unplugged = measurement
             }
+            survey.outdated = nil
+            survey.report = nil
+            guard let connected = survey.connected, let unplugged = survey.unplugged else { return }
+            guard let report = try? SiteNoiseReport(connected: connected, unplugged: unplugged) else {
+                survey.outdated = half == .connected ? .unplugged : .connected
+                survey.problem = half == .connected
+                    ? "The unplugged measurement was made at different settings. Unplug the antenna and press Redo Unplugged."
+                    : "The measurement with the antenna was made at different settings. Connect the antenna and press Redo with Antenna."
+                return
+            }
+            survey.report = report
+            survey.finished = Date()
+            // An antenna left connected would teach the receiver's list the
+            // lines of real signals.
+            if !report.nothingChanged { learnOwnLines(report, unplugged) }
+            station.log("Site noise survey: " + SiteNoiseText.headline(report))
         }
     }
 
-    private func compare(_ connected: SiteNoiseMeasurement, _ unplugged: SiteNoiseMeasurement) throws {
-        let report = try SiteNoiseReport(connected: connected, unplugged: unplugged)
-        survey.unplugged = unplugged
-        survey.report = report
-        survey.finished = Date()
-        // An antenna left connected would teach the receiver's list the
-        // lines of real signals.
-        if !report.nothingChanged { learnOwnLines(report, unplugged) }
-        station?.log("Site noise survey: " + SiteNoiseText.headline(report))
-    }
-
-    private func conditions(_ station: StationController) -> String? {
-        station.displayedSettings.map { StationController.describe([$0]) }
+    /// Everything that must be equal in both halves, to compare and to show.
+    func conditions(_ station: StationController) -> String? {
+        guard let settings = station.displayedSettings else { return nil }
+        var text = StationController.describe([settings])
+        // Never set is the same as 0.
+        if station.activeProfile?.id == ReceiverProfile.rspduo.id, settings.driverOptions?[StationController.lnaStateOption] == nil {
+            text += ", LNA 0"
+        }
+        let channel = station.displayedChannel
+        for filter in station.switchableFilters(forChannel: channel) where station.isFilterOn(filter, channel: channel) {
+            text += ", \(filter.name) on"
+        }
+        return text
     }
 
     private func learnOwnLines(_ report: SiteNoiseReport, _ measurement: SiteNoiseMeasurement) {
@@ -418,12 +420,20 @@ public struct SiteNoiseSurveyState: Sendable {
     public var unplugged: SiteNoiseMeasurement?
     public var report: SiteNoiseReport?
     public var finished: Date?
+    /// The half measured at other settings than the newer one: it has to be
+    /// done again before there can be a report.
+    public var outdated: Half?
     public var measuring: Half?
     public var progress = 0.0
     /// What went wrong with the last measurement.
     public var problem: String?
 
     public init() {}
+
+    /// Measured, and at the same settings as the other half.
+    public func isDone(_ half: Half) -> Bool {
+        (half == .connected ? connected : unplugged) != nil && outdated != half
+    }
 }
 
 /// Averages and searches off the main actor.

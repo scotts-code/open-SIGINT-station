@@ -178,12 +178,11 @@ final class InterferenceControllerTests: XCTestCase {
         station.scanReceivers()
         station.open(try XCTUnwrap(station.catalog.flatMap(\.devices).first))
         defer { station.close() }
-        let conditions = StationController.describe([try XCTUnwrap(station.displayedSettings)])
         func half(_ floor: Float, center: Double = 7.15e6) -> Result<SiteNoiseMeasurement, InterferenceEngine.Failure> {
             let levels = (0 ..< 4_096).map { floor + Float($0 * 7_919 % 13) / 13 }
             let spectrum = AveragedSpectrum(levelsDB: levels, lowestFrequency: center - 1e6, binWidth: 488.28125, averages: 64)
             return .success(SiteNoiseMeasurement(spectrum: spectrum, range: (center - 0.9e6) ... (center + 0.9e6), centerFrequency: center,
-                                                 sampleRate: 2e6, conditions: conditions))
+                                                 sampleRate: 2e6, conditions: interference.conditions(station) ?? ""))
         }
         interference.finish(.connected, half(-90))
         XCTAssertNil(interference.survey.report)
@@ -193,11 +192,36 @@ final class InterferenceControllerTests: XCTestCase {
         XCTAssertEqual(interference.survey.report?.floorRiseDB ?? 0, 5, accuracy: 0.1)
         interference.finish(.unplugged, half(-98))
         XCTAssertEqual(interference.survey.report?.floorRiseDB ?? 0, 3, accuracy: 0.1)
+        XCTAssertTrue(interference.survey.isDone(.connected) && interference.survey.isDone(.unplugged))
+
+        // Both redone at a new gain, in either order: the first is kept, the
+        // old half and the old report don't count any more, and the second
+        // completes the survey.
+        for (k, order) in [[SiteNoiseSurveyState.Half.unplugged, .connected], [.connected, .unplugged]].enumerated() {
+            station.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: 30 + Double(k)) }
+            interference.survey.problem = nil
+            interference.finish(order[0], half(-90))
+            XCTAssertNil(interference.survey.report)
+            XCTAssertTrue(interference.survey.isDone(order[0]))
+            XCTAssertFalse(interference.survey.isDone(order[1]))
+            XCTAssertNotNil(interference.survey.problem)
+            interference.survey.problem = nil  // as when a measurement starts
+            interference.finish(order[1], half(-90))
+            XCTAssertNotNil(interference.survey.report)
+            XCTAssertNil(interference.survey.outdated)
+            XCTAssertNil(interference.survey.problem)
+            XCTAssertEqual(interference.survey.connected?.conditions, interference.survey.unplugged?.conditions)
+        }
+
         interference.finish(.connected, half(-95, center: 8.75e6))
         XCTAssertNil(interference.survey.report)
-        XCTAssertNil(interference.survey.unplugged)
-        XCTAssertNotNil(interference.survey.connected)
+        XCTAssertEqual(interference.survey.outdated, .unplugged)
         XCTAssertNotNil(interference.survey.problem)
+
+        // A notch changes what is measured too (this one is for the Hi-Z input).
+        let before = interference.conditions(station)
+        station.updateSettings(forChannel: 0) { $0.driverOptions = ["sdrplay.amNotch": 1] }
+        XCTAssertNotEqual(interference.conditions(station), before)
     }
 
     func testReportNameHasFrequencyAndTime() throws {
