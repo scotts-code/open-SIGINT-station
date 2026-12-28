@@ -947,7 +947,9 @@ The Decode menu is right after the Listen menu.
 - [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
-  Decode > Decode Selection > FT8.
+  Decode > Decode Selection > FT8. The Decoders window should open and say
+  how many messages it read. Then choose D-STAR on the same box: it should say
+  none was found.
 - [ ] **Meshtastic:** with your own node on LongFast, put tuner 2 on 906.5 MHz
   at 2 MS/s and turn on Live Meshtastic. Before adding a channel, packets
   show header only. After Add Default LongFast Channel, your node should
@@ -959,7 +961,12 @@ The Decode menu is right after the Listen menu.
   to the receiver by cable. Each transmission should list your callsign and
   the called one, then your 20-character message if the radio sends one.
   Key up before turning Live D-STAR on once too: the callsign should still
-  show, marked "joined after the start".
+  show, marked "joined after the start". The line at the top should change
+  from "listening, no D-STAR signal now" to "D-STAR signal, reading it".
+- [ ] **D-STAR from a recording:** open a recording of a D-STAR transmission,
+  put the Listen frequency on it and turn on Live D-STAR. The callsigns should
+  appear while it plays, with the recording's times, and be listed once
+  however often it loops. Pause it: the window should say so.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.

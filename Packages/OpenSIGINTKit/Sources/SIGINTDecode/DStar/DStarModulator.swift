@@ -11,9 +11,10 @@ public enum DStarModulator {
     /// - Parameters:
     ///   - message: up to 20 characters, sent as slow data.
     ///   - data: sent as slow data, 5 bytes a block, after the message.
+    ///   - repeatsMessage: send the message in every superframe, not only the first.
     ///   - repeatsHeader: also send the header as slow data, in every superframe after the message.
     static func bits(header: DStarHeader, message: String? = nil, data payload: [UInt8] = [], superframes: Int = 3,
-                     repeatsHeader: Bool = true) -> [UInt8] {
+                     repeatsMessage: Bool = false, repeatsHeader: Bool = true) -> [UInt8] {
         var out = [UInt8]()
         for i in 0 ..< 40 { out.append(UInt8(1 - i % 2)) }  // the rest of the 64 alternating bits is in headerSync
         out += DStarCodec.headerSync
@@ -22,7 +23,7 @@ public enum DStarModulator {
         var left = payload[...]
         for superframe in 0 ..< superframes {
             var blocks: [[UInt8]] = []
-            if superframe == 0, let message {
+            if superframe == 0 || repeatsMessage, let message {
                 blocks = DStarCodec.messageBlocks(message)
             } else if !left.isEmpty {
                 while !left.isEmpty, blocks.count < 10 {
@@ -54,10 +55,11 @@ public enum DStarModulator {
     /// Interleaved IQ of one transmission starting `startTime` seconds into
     /// a buffer of `duration` seconds.
     public static func waveform(header: DStarHeader, message: String? = nil, data: [UInt8] = [], superframes: Int = 3,
-                                repeatsHeader: Bool = true,
+                                repeatsMessage: Bool = false, repeatsHeader: Bool = true,
                                 offsetHz: Double = 0, sampleRate: Double, amplitude: Double = 1, startTime: Double = 0,
                                 duration: Double) -> [Float] {
-        let bits = bits(header: header, message: message, data: data, superframes: superframes, repeatsHeader: repeatsHeader)
+        let bits = bits(header: header, message: message, data: data, superframes: superframes,
+                        repeatsMessage: repeatsMessage, repeatsHeader: repeatsHeader)
         let n = Int((duration * sampleRate).rounded())
         var out = [Float](repeating: 0, count: 2 * n)
         let deviation = DStarCodec.symbolRate / 4

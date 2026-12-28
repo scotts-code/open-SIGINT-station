@@ -115,8 +115,9 @@ final class NarrowbandTap {
 /// What the pipeline reports.
 public enum DecoderPipelineEvent: Sendable {
     case decoded(jobID: String, [DecodeLogEntry])
-    /// A window was decoded; `count` messages (for the job's status line).
-    case window(jobID: String, end: Date, count: Int)
+    /// A window was decoded; `count` new messages (for the job's status
+    /// line). `heard`: the kind of signal was there (D-STAR only).
+    case window(jobID: String, end: Date, count: Int, heard: Bool)
     case failed(jobID: String, String)
 }
 
@@ -211,7 +212,7 @@ final class DecoderPipeline {
             let from = acceptFrom[job.id] ?? (oldest + preamble)
             guard final || newest - from >= longest + 1 else { break }
             let acceptUntil = final ? Double.infinity : newest - longest
-            events += run(job, tap: tap, from: from - preamble - 0.05, to: newest) { t in t >= from && t < acceptUntil }
+            events += run(job, tap: tap, from: from - preamble - job.lookback - 0.05, to: newest) { t in t >= from && t < acceptUntil }
             acceptFrom[job.id] = final ? newest : newest - longest
         }
         return events
@@ -228,12 +229,20 @@ final class DecoderPipeline {
         return last.map { t - $0 < Self.repeatSeconds } ?? false
     }
 
+    /// Whether the last 2 s hold the job's kind of signal, readable or not.
+    private func hears(_ job: DecodeJob, tap: NarrowbandTap, to: Double) -> Bool {
+        guard job.decoderID == DStarDecoder.id, let (iq, _) = tap.samples(output(tap, at: to - 2) ..< output(tap, at: to)) else { return false }
+        let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
+        return DStarDecoder.hearsSignal(DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: nil))
+    }
+
     private func run(_ job: DecodeJob, tap: NarrowbandTap, from: Double, to: Double,
                      accept: (Double) -> Bool = { _ in true }) -> [DecoderPipelineEvent] {
         guard let (iq, start) = tap.samples(output(tap, at: from) ..< output(tap, at: to)) else { return [] }
         let startTime = time(tap, start)
         let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
-        let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: startTime)
+        let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: startTime,
+                                 alreadyRead: max(0, from + job.lookback - startTime))
         let endDate = Date(timeIntervalSince1970: to)
         switch registry.run(job.decoderID, on: input) {
         case let .decoded(messages):
@@ -245,7 +254,8 @@ final class DecoderPipeline {
                                       source: sourceName ?? job.label, frequencyHz: m.frequencyHz, snrDB: m.snrDB,
                                       text: m.text, fields: m.fields)
             }
-            var out: [DecoderPipelineEvent] = [.window(jobID: job.id, end: endDate, count: entries.count)]
+            var out: [DecoderPipelineEvent] = [.window(jobID: job.id, end: endDate, count: entries.count,
+                                                      heard: !entries.isEmpty || hears(job, tap: tap, to: to))]
             if !entries.isEmpty { out.append(.decoded(jobID: job.id, entries)) }
             return out
         case let .blocked(reasons):

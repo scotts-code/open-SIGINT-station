@@ -163,7 +163,14 @@ The receiver:
    and reads the slow data between them, until the sync is lost;
 6. starts from two data syncs 0.42 s apart when the start was missed, and
    takes the callsigns from the slow data, where radios repeat them
-   ("joined after the start").
+   ("joined after the start");
+7. then tries again for transmissions too weak for that
+   (`DStarWeakReceiver`), from the carrier's phase instead of its frequency.
+   Squaring the signal leaves two steady lines 4800 Hz apart, which give the
+   carrier; the bits come from a matched filter and a phase followed over 25
+   ms. The header must still pass its CRC. A message that repeats through the
+   transmission is added up from its copies, and is marked when a letter may
+   be wrong.
 
 Slow data has no error correction, so on a weak signal a message or data
 line can hold wrong characters. A header repeated in slow data still has
@@ -171,8 +178,9 @@ to pass its CRC.
 
 Tests decode made-up signals with 25 dB SNR in 6.25 kHz, off tune by 1.5
 kHz, with an inverted spectrum, with the start missing and from an 80 kHz
-wide box; at 10 dB at least 5 of 6 headers decode. By hand it was also run on
-two recordings of real transmissions (not kept here): callsigns, a
+wide box; at 10 dB at least 5 of 6 headers decode, and at 3 dB
+at least 5 of 6 with the weak-signal receiver (at most 1 without it). By hand it was also run on
+three recordings of real transmissions, one of them weak (not kept here): callsigns, a
 message and position lines came out of them.
 
 Bands: the US amateur bands. **Decode > Include MARS and CAP Bands** adds
@@ -188,7 +196,9 @@ Not yet handled:
 * an SNR figure; the header's corrected bits are in the CSV export as
   `bitErrorRate`;
 * Decode Recording, because D-STAR has no standard frequency to look on:
-  use Decode Selection on a replayed recording.
+  open the recording and use Live D-STAR or Decode Selection.
+* slow data and late joining on signals that only the weak-signal receiver
+  can read: those give the header and the message.
 
 ## In the app
 
@@ -199,7 +209,10 @@ band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
-Live D-STAR, all off by default) works while a receiver streams. For every standard frequency
+Live D-STAR, all off by default) works while a receiver streams; turning
+one on opens the Decoders window, which says what each is doing. Live
+Meshtastic and Live D-STAR also work on a recording being played, with the
+recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
 a narrow band out of the raw IQ buffer once a second (`NarrowbandTap`:
@@ -217,7 +230,9 @@ log.
 
 **Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
 the raw IQ buffer: the box's band and time. For Meshtastic the box's center
-is taken as the channel.
+is taken as the channel. The Decoders window opens and always says how it
+went: what was read, that nothing was found, that a D-STAR signal is there
+but cannot be read, or that the raw signal has left memory.
 
 **Decode Recording** decodes a whole SigMF recording with every decoder
 whose standard frequency it covers, in UTC slots from the recording's

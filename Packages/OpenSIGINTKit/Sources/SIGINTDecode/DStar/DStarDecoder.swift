@@ -28,15 +28,39 @@ public struct DStarDecoder: SignalDecoder {
         )
     }
 
-    public func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] {
-        guard let fc = input.block.centerFrequency, input.block.count > 0 else { return [] }
+    /// The channel at `rate`, and its center.
+    private static func channel(_ input: DecoderInput) -> (iq: [Float], center: Double)? {
+        guard let fc = input.block.centerFrequency, input.block.count > 0 else { return nil }
         var center = (input.lowerHz + input.upperHz) / 2
         if input.upperHz - input.lowerHz > 15_000 {
-            center = fc + Self.strongest(input.block, from: input.lowerHz - fc, to: input.upperHz - fc)
+            center = fc + strongest(input.block, from: input.lowerHz - fc, to: input.upperHz - fc)
         }
-        let iq = Resampler.baseband(input.block.samples, sampleRate: input.block.sampleRate, shiftHz: center - fc, outputRate: Self.rate)
-        var receiver = DStarReceiver(iq: iq)
-        return receiver.run().map { event in
+        return (Resampler.baseband(input.block.samples, sampleRate: input.block.sampleRate, shiftHz: center - fc, outputRate: rate), center)
+    }
+
+    /// Whether a signal with D-STAR's modulation is there, readable or not:
+    /// what to tell the user when `decode` read nothing. Reads no content.
+    public static func hearsSignal(_ input: DecoderInput) -> Bool {
+        guard let (iq, _) = channel(input) else { return false }
+        return !DStarWeakReceiver(iq: iq).signals(threshold: 12).isEmpty
+    }
+
+    public func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] {
+        guard let (iq, center) = Self.channel(input) else { return [] }
+        let skip = min(max(0, Int(input.alreadyRead * Self.rate)), iq.count / 2)
+        var receiver = DStarReceiver(iq: skip > 0 ? Array(iq[(2 * skip)...]) : iq)
+        var events = receiver.run().map { event in
+            var event = event
+            event.sample += skip
+            return event
+        }
+        // Then the transmissions too weak for that.
+        let read = events.compactMap { event -> Int? in
+            if case .header = event.content { return event.sample }
+            return nil
+        }
+        events += DStarWeakReceiver(iq: iq).run(besides: read)
+        return events.sorted { $0.sample < $1.sample }.map { event in
             var fields: [String: String] = [:]
             var text: String
             switch event.content {
@@ -53,6 +77,10 @@ public struct DStarDecoder: SignalDecoder {
                 fields = ["kind": "message", "message": message]
                 if let caller { fields["caller"] = caller }
                 text = (caller.map { $0 + ": " } ?? "") + "\"\(message)\""
+                if event.unsure {
+                    fields["unsure"] = "true"
+                    text += " (weak signal, a letter may be wrong)"
+                }
             case let .data(bytes, caller):
                 fields = ["kind": "data", "hex": bytes.map { String(format: "%02X", $0) }.joined()]
                 if let caller { fields["caller"] = caller }
@@ -133,6 +161,8 @@ struct DStarEvent {
     /// Carrier offset from 0 Hz, hertz.
     var offsetHz: Double
     var corrected: Double?
+    /// Whether a character or two may be wrong.
+    var unsure = false
 }
 
 /// Finds and reads D-STAR transmissions in IQ at `DStarDecoder.rate`.

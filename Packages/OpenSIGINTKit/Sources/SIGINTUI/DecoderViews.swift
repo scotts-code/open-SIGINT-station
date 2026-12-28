@@ -23,14 +23,14 @@ public struct DecoderMenuItems: View {
 
     public var body: some View {
         let decoders = controller.decoders
-        Toggle("Live FT8", isOn: binding(\.ft8Live))
+        Toggle("Live FT8", isOn: live(\.ft8Live))
             .help("Decodes FT8 on every standard FT8 frequency inside the capture, each 15 s slot.")
-        Toggle("Live WSPR", isOn: binding(\.wsprLive))
+        Toggle("Live WSPR", isOn: live(\.wsprLive))
             .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
-        Toggle("Live Meshtastic", isOn: binding(\.meshLive))
+        Toggle("Live Meshtastic", isOn: live(\.meshLive))
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
-        Toggle("Live D-STAR", isOn: binding(\.dstarLive))
-            .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency. The voice is not decoded.")
+        Toggle("Live D-STAR", isOn: live(\.dstarLive))
+            .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -45,7 +45,10 @@ public struct DecoderMenuItems: View {
         Divider()
         Menu("Decode Selection") {
             ForEach(decoders.selectionDecoders) { item in
-                Button(item.name) { Task { await decoders.decodeSelection(decoderID: item.id) } }
+                Button(item.name) {
+                    openWindow(id: DecoderWindow.windowID)
+                    Task { await decoders.decodeSelection(decoderID: item.id) }
+                }
             }
         }
         .disabled(controller.selection == nil)
@@ -78,6 +81,18 @@ public struct DecoderMenuItems: View {
     private func binding(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { decoders.settings[keyPath: path] = $0 })
+    }
+
+    /// A live decoder's switch: turned on, it also opens the window that
+    /// shows what the decoder is doing.
+    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+        let decoders = controller.decoders
+        return Binding(get: { decoders.settings[keyPath: path] }, set: { on in
+            decoders.settings[keyPath: path] = on
+            guard on else { return }
+            decoders.tab = "log"
+            openWindow(id: DecoderWindow.windowID)
+        })
     }
 }
 
@@ -299,14 +314,22 @@ private struct LiveStatusView: View {
             if !decoders.settings.anyLive {
                 Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic or D-STAR in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
-            } else if controller.receiver == nil {
-                Text("Live decoding waits for a receiver. Recordings are decoded with Decode > Decode Recording.")
+            } else if controller.sourceName == nil {
+                Text("Live decoding waits for a receiver or a recording.")
                     .foregroundStyle(.secondary)
+            } else if controller.receiver == nil {
+                if !controller.isPlayingFile {
+                    Text("The recording is paused. Press play to decode it.").foregroundStyle(.orange)
+                }
+                if decoders.settings.ft8Live || decoders.settings.wsprLive {
+                    Text("FT8 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
+                        .foregroundStyle(.secondary)
+                }
             }
             ForEach(decoders.jobs) { job in
                 HStack {
                     Text(job.label).bold()
-                    Text(status(job)).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
+                    Text(job.text { DecoderFormat.clock.string(from: $0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
                 }
                 .font(.callout)
             }
@@ -314,12 +337,6 @@ private struct LiveStatusView: View {
                 Text(note).font(.callout).foregroundStyle(.orange)
             }
         }
-    }
-
-    private func status(_ job: DecodeJobStatus) -> String {
-        if let problem = job.problem { return problem }
-        guard let last = job.lastWindow else { return "listening, first decode at the end of the slot" }
-        return "\(job.lastCount) in the window to \(DecoderFormat.clock.string(from: last)) UTC, \(job.total) in all"
     }
 }
 

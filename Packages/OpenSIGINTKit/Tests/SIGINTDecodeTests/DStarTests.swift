@@ -95,6 +95,55 @@ final class DStarTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(found.count, 5)
     }
 
+    func testReadsASignalTooWeakForTheFirstReceiver() {
+        // The message is in one superframe only, so what is shown must be right or left out.
+        var read = 0, readBefore = 0
+        for seed in 1 ... 6 {
+            let iq = signal(superframes: 2, offsetHz: -1_700, snrDB: 3, duration: 1.6, seed: UInt64(seed))
+            var first = DStarReceiver(iq: iq)
+            if !first.run().isEmpty { readBefore += 1 }
+            let list = messages(decode(iq))
+            if list.first?.fields["caller"] == "N0CALL" { read += 1 }
+            XCTAssertEqual(list.first?.frequencyHz ?? center - 1_700, center - 1_700, accuracy: 5)
+            for m in list where m.fields["kind"] == "message" && m.fields["unsure"] == nil {
+                XCTAssertEqual(m.fields["message"], "HELLO FROM THE TEST")
+            }
+        }
+        XCTAssertGreaterThanOrEqual(read, 5)
+        XCTAssertLessThanOrEqual(readBefore, 1)
+    }
+
+    func testAWeakMessageIsPutTogetherFromItsCopies() {
+        // The same message in every superframe.
+        let bytes = DStarCodec.messageBlocks("HELLO FROM THE TEST")
+        XCTAssertEqual(bytes.count, 4)
+        var found = 0
+        for seed in 1 ... 4 {
+            var iq = DStarModulator.waveform(header: header, message: "HELLO FROM THE TEST", superframes: 6, repeatsMessage: true,
+                                             sampleRate: 48_000, startTime: 0.3, duration: 3.4)
+            let n = noise(iq.count / 2, power: 48_000 / 6_250 * pow(10, -0.35), seed: UInt64(seed))
+            for i in iq.indices { iq[i] += n[i] }
+            if messages(decode(iq)).contains(where: { $0.fields["message"] == "HELLO FROM THE TEST" }) { found += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(found, 3)
+    }
+
+    func testHearsASignalItCannotRead() {
+        func hears(_ iq: [Float]) -> Bool {
+            let block = IQBlock(samples: iq, sampleRate: 48_000, centerFrequency: center, startIndex: 0)
+            return DStarDecoder.hearsSignal(DecoderInput(block: block, lowerHz: center - 6_250, upperHz: center + 6_250, startTime: nil))
+        }
+        XCTAssertTrue(hears(signal(snrDB: 0)))
+        for seed in 1 ... 5 { XCTAssertFalse(hears(noise(120_000, power: 1, seed: UInt64(seed)))) }
+        // A steady carrier has one line when squared, not two.
+        var carrier = noise(120_000, power: 0.1)
+        for k in 0 ..< 120_000 {
+            carrier[2 * k] += Float(cos(0.05 * Double(k)))
+            carrier[2 * k + 1] += Float(sin(0.05 * Double(k)))
+        }
+        XCTAssertFalse(hears(carrier))
+    }
+
     func testNothingInNoise() {
         XCTAssertEqual(messages(decode(noise(240_000, power: 1, seed: 7))).count, 0)
     }

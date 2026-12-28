@@ -119,6 +119,9 @@ public struct DecodeJob: Equatable, Sendable, Identifiable {
     public var timing: DecodeTiming
     /// Seconds of narrowband signal to keep.
     public var keepSeconds: Double
+    /// Continuous jobs: seconds of signal already decoded that each window
+    /// takes in again, for what builds up over a transmission.
+    public var lookback = 0.0
 }
 
 /// The jobs for a capture, and why other bands were left out.
@@ -190,7 +193,9 @@ public struct DecoderPlan: Equatable, Sendable {
                                            decimation: autoDecimation(bw),
                                            // Longer than anything read as one piece (a header and one
                                            // superframe), and a superframe before for the sync.
-                                           timing: .continuous(longest: 1.5, preamble: 0.5), keepSeconds: 12))
+                                           timing: .continuous(longest: 1.5, preamble: 0.5), keepSeconds: 15,
+                                           // Weak messages are put together from several copies.
+                                           lookback: 6))
             }
         }
         if settings.meshLive {

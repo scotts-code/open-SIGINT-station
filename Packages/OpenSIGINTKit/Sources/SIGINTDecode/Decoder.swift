@@ -64,12 +64,16 @@ public struct DecoderInput: Sendable {
     /// Time of the first sample, seconds since 1970 (UTC), for modes with
     /// time slots. nil when unknown.
     public var startTime: Double?
+    /// Seconds at the start that an earlier call already decoded, sent again
+    /// for decoders that add up repeats. What they hold need not be reported.
+    public var alreadyRead: Double
 
-    public init(block: IQBlock, lowerHz: Double, upperHz: Double, startTime: Double? = nil) {
+    public init(block: IQBlock, lowerHz: Double, upperHz: Double, startTime: Double? = nil, alreadyRead: Double = 0) {
         self.block = block
         self.lowerHz = lowerHz
         self.upperHz = upperHz
         self.startTime = startTime
+        self.alreadyRead = alreadyRead
     }
 
     /// The whole block's band, when its center frequency is known.
