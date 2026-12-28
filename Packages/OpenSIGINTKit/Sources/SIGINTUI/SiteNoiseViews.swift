@@ -6,6 +6,7 @@ import Charts
 import SIGINTCore
 import SIGINTMeasure
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The guided site noise survey: measure with the antenna, unplug it,
 /// measure again, and see what came from where.
@@ -21,13 +22,21 @@ struct SiteNoiseSurveyView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 obstacle(interference)
+                OverloadNote(controller: controller)
+                HStack {
+                    measureButton(survey.connected == nil ? "1. Measure with Antenna" : "Redo with Antenna", half: .connected, enabled: true)
+                    measureButton(survey.unplugged == nil ? "2. Measure Unplugged" : "Redo Unplugged", half: .unplugged,
+                                  enabled: survey.connected != nil)
+                    Button("Restart Survey") { interference.restartSurvey() }
+                        .disabled(survey.connected == nil || survey.measuring != nil)
+                        .help("Clears both measurements and starts from step 1.")
+                }
+                if survey.measuring != nil { ProgressView("Measuring…", value: survey.progress).frame(maxWidth: 260) }
                 step(1, "Antenna connected", done: survey.connected != nil) {
                     Text("Tune where you want to survey and leave the tuning and gain alone until both steps are done.")
-                    measureButton(survey.connected == nil ? "Measure" : "Measure Again", half: .connected, enabled: true)
                 }
                 step(2, "Antenna unplugged", done: survey.report != nil) {
                     Text("Unplug the antenna cable at the receiver. If you have a 50 Ω terminator, put it on the input instead.")
-                    measureButton(survey.report == nil ? "Measure" : "Measure Again", half: .unplugged, enabled: survey.connected != nil)
                 }
                 if let problem = survey.problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -75,26 +84,22 @@ struct SiteNoiseSurveyView: View {
         }
     }
 
-    @ViewBuilder
     private func measureButton(_ title: String, half: SiteNoiseSurveyState.Half, enabled: Bool) -> some View {
         let interference = controller.interference
-        if interference.survey.measuring == half {
-            ProgressView("Measuring…", value: interference.survey.progress).frame(maxWidth: 260)
-        } else {
-            Button(title) { half == .connected ? interference.measureConnected() : interference.measureUnplugged() }
-                .disabled(!enabled || interference.survey.measuring != nil || interference.surveyObstacle != nil)
-        }
+        return Button(title) { half == .connected ? interference.measureConnected() : interference.measureUnplugged() }
+            .disabled(!enabled || interference.survey.measuring != nil || interference.surveyObstacle != nil)
+            .help(half == .connected ? "Measures with the antenna connected and keeps the unplugged measurement."
+                                     : "Measures with the antenna unplugged and keeps the one with the antenna.")
     }
 
     private func footer(_ interference: InterferenceController) -> some View {
         HStack {
-            if interference.survey.connected != nil {
-                Button("Start Again") { interference.restartSurvey() }.disabled(interference.survey.measuring != nil)
-            }
             #if os(macOS)
             if let report = interference.survey.report, let connected = interference.survey.connected {
                 Button("Save Report…") {
-                    DecoderPanels.save(text: SiteNoiseText.summary(report, measurement: connected), name: "site-noise-survey.txt")
+                    DecoderPanels.save(text: SiteNoiseText.summary(report, measurement: connected), type: .plainText,
+                                       name: SiteNoiseText.reportName(center: connected.centerFrequency,
+                                                                      date: interference.survey.finished ?? Date()))
                 }
             }
             #endif
@@ -147,7 +152,7 @@ private struct SiteNoiseReportView: View {
 
     private func describe(_ comb: SpectralComb) -> String {
         let cause = CombCauses.suggest(for: comb)[0]
-        return "\(InterferenceFormat.title(comb)), \(comb.lines.count) lines. \(cause.confidence.name): \(cause.name)"
+        return "\(InterferenceFormat.title(comb)), \(comb.allLines.count) lines. \(cause.confidence.name): \(cause.name)"
     }
 
     private func describe(_ wide: WideSignal) -> String {

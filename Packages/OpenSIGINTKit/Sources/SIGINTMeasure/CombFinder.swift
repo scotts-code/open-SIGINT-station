@@ -86,6 +86,10 @@ public struct SpectralComb: Sendable, Equatable, Codable {
     /// chance, after allowing for every spacing tried.
     public var log10Chance: Double
     public var alignment: CombAlignment
+    /// More sets of lines at the same spacing (or a small multiple of it),
+    /// shifted against this one. A source that mixes two rates makes several.
+    /// Never nested.
+    public var companions: [SpectralComb] = []
 
     public init(spacing: MeasuredValue, anchor: Double, lines: [SpectralLine], expectedLines: Int, log10Chance: Double,
                 alignment: CombAlignment) {
@@ -99,6 +103,20 @@ public struct SpectralComb: Sendable, Equatable, Codable {
 
     /// From the lowest line found to the highest, hertz.
     public var range: ClosedRange<Double> { (lines.first?.frequency ?? anchor) ... (lines.last?.frequency ?? anchor) }
+    /// This set of lines, then its companions.
+    public var sets: [SpectralComb] {
+        var own = self
+        own.companions = []
+        return [own] + companions
+    }
+    /// The lines found in every set, lowest first.
+    public var allLines: [SpectralLine] {
+        companions.isEmpty ? lines : sets.flatMap(\.lines).sorted { $0.frequency < $1.frequency }
+    }
+    /// From the lowest line found in any set to the highest, hertz.
+    public var fullRange: ClosedRange<Double> {
+        companions.reduce(range) { min($0.lowerBound, $1.range.lowerBound) ... max($0.upperBound, $1.range.upperBound) }
+    }
     /// Median height of the lines above the floor, dB.
     public var typicalHeightDB: Float { Self.median(lines.map(\.heightDB)) }
     /// Median level of the lines, dB.
@@ -127,14 +145,57 @@ public struct SpectralComb: Sendable, Equatable, Codable {
         return abs(nearestLine(to: middle) - other.nearestLine(to: nearestLine(to: middle))) <= toleranceHz
     }
 
+    /// True when the spacings are equal, or one is a small multiple of the
+    /// other: lines that are shifted but keep the same rate. Unrelated
+    /// sources rarely agree this closely.
+    public func sharesRate(with other: SpectralComb) -> Bool {
+        let small = spacing.value <= other.spacing.value ? spacing : other.spacing
+        let large = spacing.value <= other.spacing.value ? other.spacing : spacing
+        guard small.value > 0 else { return false }
+        let ratio = (large.value / small.value).rounded()
+        guard ratio >= 1, ratio <= 8 else { return false }
+        let error = 3 * quadratureSum(large.standardUncertainty, ratio * small.standardUncertainty)
+        // A fit that slips from one set to the next is off by up to a
+        // thousandth; a multiple has more ways to agree by luck.
+        let slack = (ratio == 1 ? 1e-3 : 2e-4) * large.value
+        return abs(large.value - ratio * small.value) <= min(max(error, slack), 3e-3 * large.value)
+    }
+
+    /// The same comb with the set `other` leads by in front, if it has it, so
+    /// that a level followed from one measurement to the next is of one set.
+    public func led(by other: SpectralComb, toleranceHz: Double) -> SpectralComb {
+        var sets = sets
+        guard let i = sets.firstIndex(where: { $0.isSameComb(as: other, toleranceHz: toleranceHz) }), i > 0 else { return self }
+        var lead = sets.remove(at: i)
+        lead.companions = sets
+        return lead
+    }
+
+    /// One comb for each rate, its sets of lines together. The sets keep the
+    /// order given within a rate; the smallest spacing leads.
+    public static func grouped(_ combs: [SpectralComb]) -> [SpectralComb] {
+        var out: [SpectralComb] = []
+        for comb in combs {
+            guard let i = out.firstIndex(where: { $0.sharesRate(with: comb) }) else { out.append(comb); continue }
+            var sets = out[i].sets + comb.sets
+            let smallest = sets.map(\.spacing.value).min() ?? 0
+            let lead = sets.remove(at: sets.firstIndex { $0.spacing.value < 1.5 * smallest } ?? 0)
+            out[i] = lead
+            out[i].companions = sets
+        }
+        return out
+    }
+
     /// True when most of the other comb's lines sit on this one's grid: a
     /// subset of the same lines (every sixth of them, say), or the same comb
     /// measured less well.
     public func covers(_ other: SpectralComb, toleranceHz: Double) -> Bool {
         // A tolerance near the spacing would take in anything.
-        let tolerance = min(toleranceHz, spacing.value / 8)
-        let on = other.lines.filter { abs(nearestLine(to: $0.frequency) - $0.frequency) <= tolerance }.count
-        return !other.lines.isEmpty && Double(on) >= 0.7 * Double(other.lines.count)
+        sets.contains { set in
+            let tolerance = min(toleranceHz, set.spacing.value / 8)
+            let on = other.lines.filter { abs(set.nearestLine(to: $0.frequency) - $0.frequency) <= tolerance }.count
+            return !other.lines.isEmpty && Double(on) >= 0.7 * Double(other.lines.count)
+        }
     }
 
     private static func median(_ values: [Float]) -> Float {
@@ -157,7 +218,8 @@ public struct CombFinderSettings: Sendable, Equatable, Codable {
     public var minimumFilled = 0.15
     /// Chance probability (log10, all trials counted) a comb must beat.
     public var maximumLog10Chance = -4.0
-    public var maximumCombs = 4
+    /// Most sets of lines looked for. One source can make several.
+    public var maximumCombs = 12
     /// Standard uncertainty of the receiver's frequency, parts per million.
     public var receiverPPM = 1.0
 
@@ -175,6 +237,7 @@ public struct CombFinderSettings: Sendable, Equatable, Codable {
 ///    ambiguity between a spacing, its half and its double: half predicts
 ///    lines that aren't there, double leaves half of them unexplained.
 /// 5. Its lines are taken out and the search repeats.
+/// 6. Sets of lines at one rate are reported as one comb.
 public struct CombFinder: Sendable {
     public var settings: CombFinderSettings
 
@@ -232,7 +295,7 @@ public struct CombFinder: Sendable {
         // What is left on a surer comb's grid belongs to it.
         var kept: [SpectralComb] = []
         for comb in best.combs where !kept.contains(where: { $0.covers(comb, toleranceHz: 5 * spectrum.binWidth) }) { kept.append(comb) }
-        best.combs = kept
+        best.combs = SpectralComb.grouped(kept)
         return best
     }
 

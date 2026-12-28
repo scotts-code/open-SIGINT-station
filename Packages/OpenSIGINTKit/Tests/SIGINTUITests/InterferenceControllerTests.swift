@@ -132,6 +132,80 @@ final class InterferenceControllerTests: XCTestCase {
         XCTAssertEqual(interference.combs, [])
     }
 
+    /// Which of its shifted sets leads can differ from pass to pass; it is
+    /// one row all the same, and its level stays that of one set.
+    func testShiftedSetsStayOneRow() throws {
+        let interference = try station().interference
+        let one = comb(8_000, from: 102.402e6, count: 150), two = comb(8_000, from: 102.4046e6, count: 90, chance: -20)
+        interference.apply(pass(SpectralComb.grouped([one, two]), heights: 0), now: 0)
+        let id = try XCTUnwrap(interference.combs.first?.id)
+        let third = comb(7_999, from: 102.6071e6, count: 30, chance: -15)
+        let passes = [SpectralComb.grouped([two, one]), [two], [third], SpectralComb.grouped([third, two, one])]
+        for (k, found) in passes.enumerated() {
+            interference.apply(pass(found, heights: 1, members: [7: found[0].anchor]), now: 5 + 5 * Double(k))
+            XCTAssertEqual(interference.combs.map(\.id), [id], "pass \(k)")
+            XCTAssertEqual(interference.combOfCarrier, [7: id], "pass \(k)")
+            XCTAssertEqual(interference.combs.first?.comb.anchor, k == 0 || k == 3 ? one.anchor : interference.combs.first?.comb.anchor)
+        }
+    }
+
+    func testACombBeingReadStaysListed() throws {
+        let interference = try station().interference
+        interference.apply(pass([comb(37_000, from: 102.5e6, count: 20)], heights: 0), now: 0)
+        let id = try XCTUnwrap(interference.combs.first?.id)
+        interference.hold(id)
+        interference.apply(pass([], heights: 1), now: 300)
+        XCTAssertEqual(interference.combs.map(\.id), [id])
+        interference.release(id)
+        interference.apply(pass([], heights: 1), now: 305)
+        XCTAssertEqual(interference.combs, [])
+    }
+
+    /// Rows and marks that come and go close an open submenu.
+    func testCombsWaitWhileAMenuIsOpen() async throws {
+        let station = try station(), interference = station.interference
+        interference.apply(pass([comb(37_000, from: 102.5e6, count: 20)], heights: 0), now: 0)
+        interference.menuIsOpen = { true }
+        await interference.step(now: 5)
+        XCTAssertEqual(interference.combs.count, 1, "no source runs, so a pass would have cleared the list")
+        interference.menuIsOpen = { false }
+        await interference.step(now: 10)
+        XCTAssertEqual(interference.combs, [])
+    }
+
+    func testEitherHalfOfTheSurveyCanBeRedone() async throws {
+        let station = try station(), interference = station.interference
+        station.scanReceivers()
+        station.open(try XCTUnwrap(station.catalog.flatMap(\.devices).first))
+        defer { station.close() }
+        let conditions = StationController.describe([try XCTUnwrap(station.displayedSettings)])
+        func half(_ floor: Float, center: Double = 7.15e6) -> Result<SiteNoiseMeasurement, InterferenceEngine.Failure> {
+            let levels = (0 ..< 4_096).map { floor + Float($0 * 7_919 % 13) / 13 }
+            let spectrum = AveragedSpectrum(levelsDB: levels, lowestFrequency: center - 1e6, binWidth: 488.28125, averages: 64)
+            return .success(SiteNoiseMeasurement(spectrum: spectrum, range: (center - 0.9e6) ... (center + 0.9e6), centerFrequency: center,
+                                                 sampleRate: 2e6, conditions: conditions))
+        }
+        interference.finish(.connected, half(-90))
+        XCTAssertNil(interference.survey.report)
+        interference.finish(.unplugged, half(-100))
+        XCTAssertEqual(interference.survey.report?.floorRiseDB ?? 0, 10, accuracy: 0.1)
+        interference.finish(.connected, half(-95))
+        XCTAssertEqual(interference.survey.report?.floorRiseDB ?? 0, 5, accuracy: 0.1)
+        interference.finish(.unplugged, half(-98))
+        XCTAssertEqual(interference.survey.report?.floorRiseDB ?? 0, 3, accuracy: 0.1)
+        interference.finish(.connected, half(-95, center: 8.75e6))
+        XCTAssertNil(interference.survey.report)
+        XCTAssertNil(interference.survey.unplugged)
+        XCTAssertNotNil(interference.survey.connected)
+        XCTAssertNotNil(interference.survey.problem)
+    }
+
+    func testReportNameHasFrequencyAndTime() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        XCTAssertEqual(SiteNoiseText.reportName(center: 7.15e6, date: Date(timeIntervalSince1970: 1_798_423_260), timeZone: zone),
+                       "Site noise survey 7.150 MHz 2026-12-28 0201.txt")
+    }
+
     func testAnUnsureCombNeedsASecondPass() throws {
         let interference = try station().interference
         let weak = comb(37_000, from: 102.5e6, count: 6, chance: -5)

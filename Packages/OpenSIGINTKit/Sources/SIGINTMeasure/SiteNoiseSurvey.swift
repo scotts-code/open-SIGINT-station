@@ -123,16 +123,17 @@ public struct SiteNoiseReport: Sendable, Equatable {
         // weakly to be found on its own.
         let finder = CombFinder()
         var local: [SpectralComb] = [], stations: [SpectralComb] = []
-        for comb in connected.combs {
-            if unplugged.combs.contains(where: { $0.isSameComb(as: comb, toleranceHz: tolerance) }) { continue }
+        // Set by set: a receiver can share a rate with something outside.
+        for comb in connected.combs.flatMap(\.sets) {
+            if unplugged.combs.flatMap(\.sets).contains(where: { $0.isSameComb(as: comb, toleranceHz: tolerance) }) { continue }
             let left = finder.height(of: comb, in: unplugged.spectrum, range: unplugged.range) ?? 0
             // Heights are above each half's own floor; compare levels.
             let before = comb.typicalLevelDB, after = unplugged.floorDB + left
             if left >= 3, before - after < Self.sameLevelDB { continue }
             if CombCauses.suggest(for: comb).first?.kind == .broadcastChannels { stations.append(comb) } else { local.append(comb) }
         }
-        localCombs = local
-        stationCombs = stations
+        localCombs = SpectralComb.grouped(local)
+        stationCombs = SpectralComb.grouped(stations)
         receiverCombs = unplugged.combs
         receiverLines = unplugged.lines
         antennaLines = connected.lines.filter { line in

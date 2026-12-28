@@ -29,7 +29,11 @@ Combs**). Every five seconds it:
 4. keeps the candidate least likely to be chance. Half the true spacing
    predicts lines that aren't there, and twice the spacing leaves half of
    them unexplained, so the true one wins;
-5. takes those lines out and looks again, for up to four combs.
+5. takes those lines out and looks again, for up to twelve sets of lines;
+6. puts sets with the same spacing, or a small multiple of it, together as
+   one comb. A source that mixes two rates makes several sets, shifted
+   against each other. The app says how many there are. Equal spacing makes
+   one source probable, not certain.
 
 A comb needs at least five lines and a chance probability below 1 in 10,000
 after counting every spacing tried. Near the noise only a comb's stronger
@@ -43,16 +47,22 @@ it, and one not found for a minute is dropped, unless you set a reference.
 
 ### What you see
 
-- Colored ticks along the foot of the spectrum mark a comb's lines. Each comb
-  keeps its row and color. **Click its name** for the likely cause, to zoom to
+- Colored ticks along the foot of the spectrum mark a comb's lines. Short
+  ticks are its further sets of lines, drawn once there is room. When even
+  the main ticks would touch, only the bar is drawn. Each comb keeps its row
+  and color. **Click its name** for the likely cause, to zoom to
   it, to set a reference or to open the Interference window. At most four
   rows are drawn, in the lower half of the spectrum; "2 more…" opens the
   window, which lists them all.
 - The carrier lists show every comb as **one item**. A carrier is put into a
   comb only if it is narrow and most of its power is on the comb's line, so
   a voice signal with a line running through it stays listed by itself.
-- The Interference window lists each comb with its likely causes and its
-  level over the last ten minutes.
+- The Interference window lists each comb. Click one to expand it: its likely
+  causes and its level over the last ten minutes.
+- Combs are not updated while a menu is open, because rows that come and go
+  would close its submenus.
+- An overloaded receiver can create lines of its own, so the window warns
+  when it is. Lower the gain first.
 
 Grouping changes only these lists. The carrier log, alerts and automatic
 saving still see every carrier.
@@ -88,9 +98,12 @@ reads when single lines are too weak to see.
 
 1. Tune where you want to measure and turn the receiver's AGC off (the
    window offers to). Leave tuning and gain alone until both steps are done.
-2. **Antenna connected:** press Measure and wait eight seconds.
-3. **Antenna unplugged:** unplug it at the receiver, or put a 50 Ω
-   terminator on the input, and measure again.
+2. Press **1. Measure with Antenna** and wait eight seconds.
+3. Unplug the antenna at the receiver, or put a 50 Ω terminator on the
+   input, and press **2. Measure Unplugged**.
+
+**Redo with Antenna** and **Redo Unplugged** repeat one half and keep the
+other. **Restart Survey** clears both.
 
 The report has three groups:
 

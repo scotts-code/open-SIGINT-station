@@ -78,6 +78,12 @@ public final class InterferenceController {
     /// Half width of the receiver's center spike, left out of every search.
     nonisolated static let centerHalfWidth = ReceiverCenter.halfWidthHz
 
+    /// True while a menu is open: SwiftUI rebuilds the menu bar when rows and
+    /// marks come and go, which closes an open submenu, so combs wait.
+    @ObservationIgnored var menuIsOpen: @MainActor () -> Bool = { MenuTracking.shared.isOpen }
+    /// Combs whose details are open. They stay listed, so that the popover
+    /// doesn't vanish while it is being read.
+    @ObservationIgnored private var held: [Int: Int] = [:]
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored private let settingsURL: URL?
     @ObservationIgnored private let ownLinesURL: URL?
@@ -150,10 +156,18 @@ public final class InterferenceController {
         tuning = nil
     }
 
+    /// Keeps a comb listed until `release`, also when it is no longer found.
+    func hold(_ id: TrackedComb.ID) { held[id, default: 0] += 1 }
+
+    func release(_ id: TrackedComb.ID) {
+        guard let count = held[id] else { return }
+        held[id] = count > 1 ? count - 1 : nil
+    }
+
     /// One pass: average the newest few seconds, find combs, follow the ones
     /// known, and sort the carriers.
     func step(now: Double = Date().timeIntervalSinceReferenceDate) async {
-        guard settings.findCombs, !stepping else { return }
+        guard settings.findCombs, !stepping, !menuIsOpen() else { return }
         guard let station, station.sourceName != nil else {
             clearCombs()
             return
@@ -161,7 +175,7 @@ public final class InterferenceController {
         stepping = true
         defer { stepping = false }
         let result = await engine.live(request(station), following: combs.map(\.comb), carriers: station.carriers)
-        guard settings.findCombs else { return }  // turned off meanwhile
+        guard settings.findCombs, !menuIsOpen() else { return }  // turned off or a menu opened meanwhile
         guard let result else {
             // No samples yet, or a retune cut them short: a stream that has
             // only paused keeps what was found.
@@ -196,24 +210,39 @@ public final class InterferenceController {
         for comb in result.found.combs {
             let causes = CombCauses.suggest(for: comb)
             let tolerance = 5 * result.binWidth
-            let parts = next.filter { comb.covers($0.comb, toleranceHz: tolerance) }.map(\.id)
-            if let i = next.firstIndex(where: { $0.comb.isSameComb(as: comb, toleranceHz: 3 * result.binWidth) }) {
-                next[i].comb = comb
+            /// The comb now stands for these rows: one stays, preferably one being read.
+            func replace(_ ids: [Int]) {
+                guard let id = ids.first(where: { held[$0] != nil }) ?? ids.first, let i = next.firstIndex(where: { $0.id == id }) else { return }
+                next[i].comb = comb.led(by: next[i].comb, toleranceHz: 3 * result.binWidth)
                 next[i].causes = causes
                 next[i].lastFound = now
-                owner[comb.anchor] = next[i].id
+                next.removeAll { $0.id != id && ids.contains($0.id) }
+                for (anchor, old) in owner where ids.contains(old) { owner[anchor] = id }
+                owner[comb.anchor] = id
+            }
+            let parts = next.filter { comb.covers($0.comb, toleranceHz: tolerance) }.map(\.id)
+            let sameRate = next.filter { $0.comb.sharesRate(with: comb) }.map(\.id)
+            if let i = next.firstIndex(where: { $0.comb.isSameComb(as: comb, toleranceHz: 3 * result.binWidth) }) {
+                replace([next[i].id] + sameRate.filter { $0 != next[i].id })
             } else if let i = next.firstIndex(where: { $0.comb.covers(comb, toleranceHz: tolerance) }) {
                 // Only some of the lines of one already followed.
                 next[i].lastFound = now
                 owner[comb.anchor] = next[i].id
-            } else if let first = parts.first, let i = next.firstIndex(where: { $0.id == first }) {
+            } else if !parts.isEmpty {
                 // What was followed was only part of this one.
-                next[i].comb = comb
-                next[i].causes = causes
-                next[i].lastFound = now
-                next.removeAll { parts.dropFirst().contains($0.id) }
-                for (anchor, id) in owner where parts.contains(id) { owner[anchor] = first }
-                owner[comb.anchor] = first
+                replace(parts + sameRate.filter { !parts.contains($0) })
+            } else if let id = sameRate.first, let i = next.firstIndex(where: { $0.id == id }) {
+                // Another set of lines at a rate already followed. Stay with
+                // the first, whose level is on the chart, unless it has gone
+                // or this one is much surer.
+                let known = next[i]
+                let surer = comb.log10Chance < 2 * known.comb.log10Chance && comb.spacing.value < 1.5 * known.comb.spacing.value
+                if known.referenceDB == nil, surer || !known.isPresent {
+                    replace(sameRate)
+                } else {
+                    next[i].lastFound = now
+                    owner[comb.anchor] = id
+                }
             } else if comb.log10Chance > Self.sureLog10Chance,
                       !candidates.contains(where: { $0.covers(comb, toleranceHz: tolerance) || comb.covers($0, toleranceHz: tolerance) }) {
                 unsure.append(comb)
@@ -224,14 +253,14 @@ public final class InterferenceController {
                                         lastFound: now))
                 nextID += 1
                 let cause = causes[0]
-                station?.log("Comb found: \(InterferenceFormat.title(comb)), \(comb.lines.count) lines. "
+                station?.log("Comb found: \(InterferenceFormat.title(comb)), \(comb.allLines.count) lines. "
                              + "\(cause.confidence.name): \(cause.name)")
             }
         }
         candidates = unsure
         // One no longer found is kept a minute, or for as long as it is being
         // compared with a reference (that it went is then the answer).
-        next.removeAll { $0.referenceDB == nil && now - $0.lastFound > 60 }
+        next.removeAll { $0.referenceDB == nil && held[$0.id] == nil && now - $0.lastFound > 60 }
         combs = next
 
         var members: [Int: Int] = [:]
@@ -275,7 +304,8 @@ public final class InterferenceController {
         station.updateSettings(forChannel: station.displayedChannel) { $0.gain = .fixed(dB: gain.rounded()) }
     }
 
-    /// Step 1: measures with the antenna connected.
+    /// Step 1: measures with the antenna connected. Done again later, it is
+    /// compared with the unplugged measurement already there.
     public func measureConnected() { measure(.connected) }
     /// Step 2: measures with the antenna unplugged, then compares.
     public func measureUnplugged() { measure(.unplugged) }
@@ -289,7 +319,6 @@ public final class InterferenceController {
 
     private func measure(_ half: SiteNoiseSurveyState.Half) {
         guard surveyTask == nil, surveyObstacle == nil, let station, let conditions = conditions(station) else { return }
-        if half == .connected { survey = SiteNoiseSurveyState() }
         if half == .unplugged, survey.connected == nil { return }
         survey.problem = nil
         survey.measuring = half
@@ -326,24 +355,36 @@ public final class InterferenceController {
             switch half {
             case .connected:
                 survey.connected = measurement
+                guard let unplugged = survey.unplugged else { return }
+                do {
+                    try compare(measurement, unplugged)
+                } catch {
+                    survey.unplugged = nil
+                    survey.report = nil
+                    survey.problem = "The tuning, gain or input is not what it was for the unplugged measurement. Do that one again too."
+                }
             case .unplugged:
                 guard let connected = survey.connected else { return }
                 do {
-                    let report = try SiteNoiseReport(connected: connected, unplugged: measurement)
-                    survey.unplugged = measurement
-                    survey.report = report
-                    survey.finished = Date()
-                    // An antenna left connected would teach the receiver's
-                    // list the lines of real signals.
-                    if !report.nothingChanged { learnOwnLines(report, measurement) }
-                    station.log("Site noise survey: " + SiteNoiseText.headline(report))
+                    try compare(connected, measurement)
                 } catch SiteNoiseReport.Problem.differentTuning {
-                    survey.problem = "The receiver was retuned between the two measurements. Start again, or tune back and measure again."
+                    survey.problem = "The receiver was retuned between the two measurements. Restart the survey, or tune back and measure again."
                 } catch {
-                    survey.problem = "The gain or input changed between the two measurements. Set it back and measure again, or start again."
+                    survey.problem = "The gain or input changed between the two measurements. Set it back and measure again, or restart the survey."
                 }
             }
         }
+    }
+
+    private func compare(_ connected: SiteNoiseMeasurement, _ unplugged: SiteNoiseMeasurement) throws {
+        let report = try SiteNoiseReport(connected: connected, unplugged: unplugged)
+        survey.unplugged = unplugged
+        survey.report = report
+        survey.finished = Date()
+        // An antenna left connected would teach the receiver's list the
+        // lines of real signals.
+        if !report.nothingChanged { learnOwnLines(report, unplugged) }
+        station?.log("Site noise survey: " + SiteNoiseText.headline(report))
     }
 
     private func conditions(_ station: StationController) -> String? {
@@ -352,7 +393,7 @@ public final class InterferenceController {
 
     private func learnOwnLines(_ report: SiteNoiseReport, _ measurement: SiteNoiseMeasurement) {
         guard let receiver = station?.activeProfile?.id else { return }
-        ownLines.learn(report.receiverLines + report.receiverCombs.flatMap(\.lines), receiver: receiver, tunedTo: measurement.centerFrequency,
+        ownLines.learn(report.receiverLines + report.receiverCombs.flatMap(\.allLines), receiver: receiver, tunedTo: measurement.centerFrequency,
                        sampleRate: measurement.sampleRate)
         Self.save(ownLines, to: ownLinesURL)
     }
@@ -538,7 +579,7 @@ enum CarrierGrouping {
     static let powerShare = 0.6
 
     static func isLine(of comb: SpectralComb, carrier: ClosedRange<Double>, spectrum: AveragedSpectrum) -> Bool {
-        let inside = comb.lines.map(\.frequency).filter { carrier.contains($0) }
+        let inside = comb.allLines.map(\.frequency).filter { carrier.contains($0) }
         return isMade(of: inside, carrier: carrier, spectrum: spectrum)
     }
 
@@ -576,7 +617,18 @@ public enum InterferenceFormat {
     }
 
     public static func range(_ comb: SpectralComb) -> String {
-        String(format: "%.3f to %.3f MHz", comb.range.lowerBound / 1e6, comb.range.upperBound / 1e6)
+        String(format: "%.3f to %.3f MHz", comb.fullRange.lowerBound / 1e6, comb.fullRange.upperBound / 1e6)
+    }
+
+    /// "66 of 197 lines", over every set.
+    public static func count(_ comb: SpectralComb) -> String {
+        "\(comb.allLines.count) of \(comb.sets.reduce(0) { $0 + $1.expectedLines }) lines"
+    }
+
+    /// Says why a comb has several sets of lines, nil when it has one.
+    public static func sets(_ comb: SpectralComb) -> String? {
+        guard !comb.companions.isEmpty else { return nil }
+        return "\(comb.sets.count) sets of lines, shifted against each other. They share one spacing or a multiple of it, so they probably come from one source."
     }
 
     public static func alignment(_ comb: SpectralComb) -> String {
@@ -617,6 +669,15 @@ public enum SiteNoiseText {
     }
 
     /// The whole result as plain text, with no serial number or location.
+    /// "Site noise survey 7.150 MHz 2026-12-27 2201.txt", in local time.
+    public static func reportName(center: Double, date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HHmm"
+        return String(format: "Site noise survey %.3f MHz ", center / 1e6) + formatter.string(from: date) + ".txt"
+    }
+
     public static func summary(_ report: SiteNoiseReport, measurement: SiteNoiseMeasurement) -> String {
         var lines = ["Site noise survey, \(measurement.conditions)", headline(report), advice(report), ""]
         func add(_ title: String, _ items: [String]) {

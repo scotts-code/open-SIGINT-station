@@ -133,6 +133,39 @@ final class CombFinderTests: XCTestCase {
         }
     }
 
+    /// Seen on the air at 103.2 and 7.15 MHz: several sets of lines at one
+    /// spacing, shifted against each other. They are one comb with several
+    /// sets, not a row each.
+    func testSetsAtOneRateAreOneComb() throws {
+        for seed in 1 ... 4 as ClosedRange<UInt64> {
+            var s = TestSpectrum(center: 7.15e6, seed: seed)
+            for offset in [2_310.0, 2_890, 5_100, 7_300] {
+                for f in stride(from: 6.15e6 + offset, to: 8.15e6, by: 8_000) { s.line(f, levelDB: -96 + 4 * s.random.nextGaussian()) }
+            }
+            for offset in [11_000.0, 30_400, 53_700] {
+                for f in stride(from: 6.15e6 + offset, to: 8.15e6, by: 66_660) { s.line(f, levelDB: -85 + 2 * s.random.nextGaussian()) }
+            }
+            let result = CombFinder().find(in: s.spectrum(), range: usable(7.15e6), excluded: [7.1485e6 ... 7.1515e6])
+            XCTAssertEqual(result.combs.map { ($0.spacing.value / 10).rounded() / 100 }.sorted(), [8, 66.66], "seed \(seed)")
+            XCTAssertEqual(result.combs.map(\.sets.count).sorted(), [3, 4], "seed \(seed)")
+        }
+    }
+
+    func testRatesAreComparedClosely() {
+        func comb(_ spacing: Double, _ error: Double = 0.1) -> SpectralComb {
+            SpectralComb(spacing: MeasuredValue(spacing, uncertainty: error, unit: .hertz), anchor: 7e6, lines: [], expectedLines: 0,
+                         log10Chance: -9, alignment: .unknown)
+        }
+        XCTAssertTrue(comb(8_000).sharesRate(with: comb(8_006)))
+        XCTAssertTrue(comb(66_660).sharesRate(with: comb(33_330)))
+        XCTAssertFalse(comb(8_000).sharesRate(with: comb(66_660)))
+        XCTAssertFalse(comb(8_000).sharesRate(with: comb(8_100)))
+        XCTAssertFalse(comb(61_065).sharesRate(with: comb(66_660)))
+        let grouped = SpectralComb.grouped([comb(66_660), comb(8_000), comb(33_330), comb(66_661)])
+        XCTAssertEqual(grouped.map(\.spacing.value), [33_330, 8_000])
+        XCTAssertEqual(grouped.map(\.companions.count), [2, 0])
+    }
+
     func testTwoCombsAreToldApart() throws {
         var scene = fmScene(seed: 4)
         for k in 397 ... 401 { scene.line(Double(k) * 259_213, levelDB: -82) }
