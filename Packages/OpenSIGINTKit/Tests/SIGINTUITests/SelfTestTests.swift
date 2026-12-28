@@ -66,12 +66,12 @@ final class SelfTestTests: XCTestCase {
         }
     }
 
-    private func run(_ controller: StationController, _ checks: [SelfTestCheck]) async throws -> SelfTestReport {
+    private func run(_ controller: StationController, _ checks: [SelfTestCheck], timeout: Double = 120) async throws -> SelfTestReport {
         controller.selfTest.chosenChecks = checks
         XCTAssertNil(controller.selfTest.unavailableReason)
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
-        try await wait(120) { !controller.selfTest.isRunning }
+        try await wait(timeout) { !controller.selfTest.isRunning }
         return try XCTUnwrap(controller.selfTest.report)
     }
 
@@ -139,6 +139,15 @@ final class SelfTestTests: XCTestCase {
         defer { controller.close() }
         let report = try await run(controller, [.gain, .notches])
         XCTAssertEqual(outcomes(report), [.gain: .failed, .notches: .failed], report.text())
+    }
+
+    /// On a busy computer, samples from before a change keep coming for a
+    /// while. They must not be measured as if they came after it.
+    func testSamplesFromBeforeAChangeAreNotMeasured() async throws {
+        let controller = try makeController(driver: BrokenDriver(kind: .lagsBehind))
+        defer { controller.close() }
+        let report = try await run(controller, [.notches], timeout: 240)
+        XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
     }
 
     func testAReceiverThatDoesNotOpenAgainFailsAndEndsTheRun() async throws {
@@ -421,7 +430,7 @@ final class SelfTestTests: XCTestCase {
 
 /// A simulated receiver with a fault.
 private struct BrokenDriver: ReceiverDriver {
-    enum Kind { case none, ignoresGainAndNotches, opensOnce }
+    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind }
 
     /// Every setting asked for, and how often it was opened.
     final class Log: @unchecked Sendable {
@@ -482,7 +491,25 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
         lock.withLock { shown = settings }
     }
 
-    func makeBlockStream() -> AsyncStream<IQBlock> { inner.makeBlockStream() }
+    func makeBlockStream() -> AsyncStream<IQBlock> {
+        let blocks = inner.makeBlockStream()
+        guard kind == .lagsBehind else { return blocks }
+        let (waiting, put) = AsyncStream<(IQBlock, ContinuousClock.Instant)>.makeStream()
+        Task.detached {
+            for await block in blocks { put.yield((block, .now + .milliseconds(200))) }
+            put.finish()
+        }
+        return AsyncStream { continuation in
+            let task = Task.detached {
+                for await (block, due) in waiting {
+                    try? await Task.sleep(until: due, clock: .continuous)
+                    continuation.yield(block)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
     func stop() { inner.stop() }
     func close() { inner.close() }
 }

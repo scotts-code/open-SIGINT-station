@@ -115,10 +115,10 @@ enum DecoderPanels {
     }
 
     @MainActor
-    static func save(text: String, name: String) {
+    static func save(text: String, type: UTType = .commaSeparatedText, name: String) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.allowedContentTypes = [type]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         try? text.write(to: url, atomically: true, encoding: .utf8)
     }

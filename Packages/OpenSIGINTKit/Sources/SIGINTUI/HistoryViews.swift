@@ -321,12 +321,15 @@ struct EventsSection: View {
 
     /// How many the list below the title has.
     private var listCount: Int {
-        controller.historySettings.eventListMode == .events
-            ? controller.shownEvents.count : controller.sortedCarriers(by: carrierSort).count
+        if controller.historySettings.eventListMode == .events { return controller.shownEvents.count }
+        let interference = controller.interference
+        return interference.ungrouped(controller.sortedCarriers(by: carrierSort)).count + interference.groupedCombs.count
     }
 
     private var carriersList: some View {
-        let all = controller.sortedCarriers(by: carrierSort)
+        // A comb's lines are one item, not a carrier each.
+        let combs = controller.interference.groupedCombs
+        let all = controller.interference.ungrouped(controller.sortedCarriers(by: carrierSort))
         let shown = Array(all.prefix(Self.sidebarRows))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -354,7 +357,8 @@ struct EventsSection: View {
                 .fixedSize()
                 .font(.caption)
             }
-            if all.isEmpty {
+            ForEach(combs) { CombRow(controller: controller, item: $0) }
+            if all.isEmpty, combs.isEmpty {
                 Text(controller.historySettings.inventoryEnabled ? "No carriers above the floor." : "Carrier tracking is off.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
