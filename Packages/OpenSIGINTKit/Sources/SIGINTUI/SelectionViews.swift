@@ -31,7 +31,11 @@ struct SelectionTag: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .help("Shows this box's tool bar, and makes the menu commands use it.")
+        .help("Shows this box's tool bar, and makes the menu commands use it. Its raw signal takes \(StationController.megabytes(selection.heldBytes)).")
+        .contextMenu {
+            Button("Hide \(selection.name)") { controller.hideSelection(id: selection.id) }
+            Button("Delete \(selection.name)", role: .destructive) { controller.removeSelection(id: selection.id) }
+        }
     }
 }
 
@@ -71,7 +75,7 @@ struct SelectionBadge: View {
         .fixedSize()
         .opacity(exists ? 1 : 0.5)
         .disabled(!exists)
-        .help(exists ? "Shows this box on the waterfall." : "This box has been cleared from the waterfall.")
+        .help(exists ? "Shows this box on the waterfall." : "This box has been deleted.")
     }
 }
 
@@ -107,13 +111,14 @@ struct SelectionPicker: View {
 
     var body: some View {
         ForEach(controller.selections) { item in
-            Toggle(item.summary, isOn: Binding(get: { controller.activeSelectionID == item.id },
+            Toggle(item.summary + (item.isHidden ? " (hidden)" : ""), isOn: Binding(get: { controller.activeSelectionID == item.id },
                                                set: { _ in controller.activateSelection(id: item.id) }))
         }
     }
 }
 
-/// Analysis > Selections: the boxes there are, and clearing them all.
+/// Analysis > Selections, also in the sidebar: every box of the session,
+/// hidden ones too, to show again or delete.
 struct SelectionsMenu: View {
     let controller: StationController
 
@@ -124,9 +129,9 @@ struct SelectionsMenu: View {
             // How much memory they take, so it is not easy to miss.
             Text(controller.heldSignalSummary)
             ForEach(controller.selections) { item in
-                Button("Clear \(item.name) (\(StationController.megabytes(item.heldBytes)))") { controller.removeSelection(id: item.id) }
+                Button("Delete \(item.name) (\(StationController.megabytes(item.heldBytes)))") { controller.removeSelection(id: item.id) }
             }
-            Button("Clear All Selections") { controller.clearAllSelections() }
+            Button("Delete All Selections") { controller.removeAllSelections() }
         }
         .disabled(controller.selections.isEmpty)
     }

@@ -207,7 +207,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   in the Inspector: it should bring the first window forward, not open a
   second one. Make the main window narrow: the tool bar's last buttons should
   move into a More menu.
-- [ ] Press Esc in the main window: the box, now kept, should stay.
+- [ ] Press ✕ (or Esc): the box should leave the waterfall. Choose it in
+  Analysis > Selections: it should come back, with its signal.
 - [ ] The sidebar section is now "Signal & Waterfall Buffer". Fold it: the
   title and "15 min · raw 30 s" should fit on one line.
 - [ ] Draw a second box over another radar. It should be Selection 2 in
@@ -222,8 +223,15 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   both boxes.
 - [ ] Close Selection 1's windows. The box should stay, and open again with
   Inspect. Close the recording: Inspect should still work.
-- [ ] Analysis > Selections should show the space used. Clear one box, then
-  all. The space should drop, and open windows should keep their results.
+- [ ] Analysis > Selections, and the same menu in the sidebar's Signal &
+  Waterfall Buffer section, should show the space used. Delete one box: the
+  space should drop, open windows should keep their results, and the next box
+  should get a new number.
+- [ ] Quit with two or more boxes, one hidden. The window should list them all
+  with time, frequency and size, none ticked. Tick one and press **Save and
+  Quit**: a file starting with "selection-" should be in the recordings
+  folder. Quit again with a box and press Return: the app should quit without
+  saving it. Try closing the window too.
 
 ### A6. Propagation feeds (PR 24)
 

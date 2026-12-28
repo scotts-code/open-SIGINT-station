@@ -91,7 +91,7 @@ struct RadarWindow: View {
         if let workspace = controller.radarWorkspace(id: id) {
             content(workspace)
         } else {
-            Text("\(WaterfallSelection.name(id)) has been cleared. Draw a box on the waterfall and analyze it.")
+            Text("\(WaterfallSelection.name(id)) has been deleted. Draw a box on the waterfall and analyze it.")
                 .foregroundStyle(.secondary)
                 .padding()
         }

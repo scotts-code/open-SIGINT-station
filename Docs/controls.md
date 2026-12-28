@@ -43,15 +43,19 @@ outline and a badge, and the status bar lists what the mouse does.
   Analysis button, and the Radar Analysis window has an Inspect button. Each
   goes to the same box's window and opens it if needed.
 - **Keep.** A box you have not used makes way for the next one. Once you use
-  a tool on it, or tick Keep in its tool bar, it stays until you clear it (✕)
-  or quit, also after its windows are closed. Esc clears only a box
-  you have not kept.
-- **Space.** Analysis > Selections shows how much the boxes take, and clears
-  one or all of them. The copies are temporary files on the internal drive
-  that vanish when the box is cleared or the app quits. In a band where
-  recording is not allowed they are kept in memory only.
+  a tool on it, or tick Keep in its tool bar, it stays, also after its windows
+  are closed. Numbers are never used twice, so one may be missing.
+- **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
+  Analysis > Selections shows it again.
+- **Space.** The tool bar says how much the box takes, and all boxes together.
+  Analysis > Selections, also in the sidebar's Signal & Waterfall Buffer
+  section, deletes one or all of them. The copies are temporary files on the
+  internal drive that vanish when the box is deleted or the app quits. In a
+  band where recording is not allowed they are kept in memory only.
+- **When you quit**, the app lists the selections so you can tick the ones to
+  save as recordings. Return, or closing that window, deletes the others.
 
-To keep a selection for good, use Save as SigMF.
+You can also press Save as SigMF at any time to keep a selection for good.
 
 ## Markers
 

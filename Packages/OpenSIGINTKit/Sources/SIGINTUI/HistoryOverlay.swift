@@ -56,7 +56,7 @@ struct HistoryOverlay: View {
     private func selectionControls(size: CGSize, split: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
-            ForEach(controller.selections) { item in
+            ForEach(controller.selections.filter { !$0.isHidden }) { item in
                 if let box = visibleRect(of: item.region, size: size, split: split) {
                     SelectionTag(controller: controller, selection: item)
                         .offset(x: min(max(box.minX, 6), size.width - 160), y: max(box.minY, split) + 3)
@@ -397,7 +397,7 @@ struct HistoryOverlay: View {
     }
 
     private func drawSelection(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
-        for item in controller.selections {
+        for item in controller.selections where !item.isHidden {
             let region = item.region
             guard let box = rect(of: region, size: size, split: split) else { continue }
             let active = item.id == controller.activeSelectionID
@@ -538,19 +538,17 @@ struct SelectionBar: View {
                     #if os(macOS)
                     .toggleStyle(.checkbox)
                     #endif
-                    .help("Keeps this box and its raw signal when you draw another. Turned on by itself once you use a tool on the box. Kept boxes stay until you clear them or quit.")
+                    .help("Keeps this box and its raw signal when you draw another. Turned on by itself once you use a tool on the box. Kept boxes stay until you delete them or quit.")
                     .fixedSize()
                 Spacer(minLength: 0)
                 Button {
-                    controller.clearSelection()
+                    controller.hideSelection(id: selection.id)
                 } label: {
                     Image(systemName: "xmark")
                 }
-                .accessibilityLabel("Clear selection")
-                .help("Clears \(selection.name) and frees its raw signal. Open windows keep their results.")
-                // Escape drops a box just drawn, never a kept one: its raw
-                // signal would be gone for good.
-                .keyboardShortcut(selection.isKept ? nil : KeyboardShortcut.cancelAction)
+                .accessibilityLabel("Hide selection")
+                .help("Hides \(selection.name) and keeps its raw signal. Analysis > Selections shows it again or deletes it.")
+                .keyboardShortcut(.cancelAction)
             }
         }
         .padding(8)

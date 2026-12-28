@@ -95,6 +95,7 @@ struct HistorySection: View {
             liveRow
             depthRows
             iqRows
+            selectionRow
             autoSaveRows
             traceRows
             zoneRows
@@ -128,6 +129,19 @@ struct HistorySection: View {
             Text("About \(formattedBytes(bytes)) at \(Int(rate)) lines/s, display data only")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Hidden boxes still take space, so it shows here too.
+    @ViewBuilder private var selectionRow: some View {
+        if !controller.selections.isEmpty {
+            HStack {
+                SelectionsMenu(controller: controller).fixedSize()
+                let bytes = controller.heldSignalBytes
+                Text("\(controller.selections.count) take \(StationController.megabytes(bytes.disk + bytes.memory))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

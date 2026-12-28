@@ -98,26 +98,71 @@ final class WaterfallSelectionTests: XCTestCase {
         defer { controller.close() }
         _ = try draw(controller)
         let first = try draw(controller, lines: 8)
-        XCTAssertEqual(controller.selections.map(\.id), [1])
+        XCTAssertEqual(controller.selections.map(\.id), [2], "a number is never used twice")
         let inspector = controller.openInspector(for: first)
-        let second = try draw(controller, around: 10.2e6)
-        XCTAssertEqual(controller.selections.map(\.id), [1, 2])
-        XCTAssertEqual(controller.activeSelectionID, 2)
+        _ = try draw(controller, around: 10.2e6)
+        XCTAssertEqual(controller.selections.map(\.id), [2, 3])
+        XCTAssertEqual(controller.activeSelectionID, 3)
         // Closing its window leaves the box there for later.
         controller.closeInspector(id: inspector)
         _ = try draw(controller)
-        XCTAssertEqual(controller.selections.map(\.id), [1, 2], "2 had not been used")
-        XCTAssertNotEqual(controller.selection(id: 2)?.region, second)
-        controller.activateSelection(id: 1)
+        XCTAssertEqual(controller.selections.map(\.id), [2, 4], "3 had not been used")
+        controller.activateSelection(id: 2)
         XCTAssertEqual(controller.selection, first)
 
         await controller.holdTask?.value
-        controller.clearSelection()
-        XCTAssertEqual(controller.selections.map(\.id), [2])
-        XCTAssertNil(controller.selection, "clearing one box does not pick another")
-        controller.clearAllSelections()
+        controller.removeSelection(id: 2)
+        XCTAssertEqual(controller.selections.map(\.id), [4])
+        XCTAssertNil(controller.selection, "deleting one box does not pick another")
+        controller.removeAllSelections()
         XCTAssertEqual(controller.heldSignalBytes.disk, 0)
         XCTAssertTrue(controller.selections.isEmpty)
+        _ = try draw(controller)
+        XCTAssertEqual(controller.activeSelectionID, 5)
+    }
+
+    func testAHiddenBoxKeepsItsSignal() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        let region = try draw(controller)
+        await controller.holdTask?.value
+        let bytes = controller.heldSignalBytes.disk
+        controller.hideSelection(id: 1)
+        XCTAssertNil(controller.activeSelection)
+        XCTAssertEqual(controller.selection(id: 1)?.isHidden, true)
+        _ = try draw(controller, lines: 12, around: 10.2e6)
+        await controller.holdTask?.value
+        XCTAssertEqual(controller.selections.map(\.id), [1, 2])
+        XCTAssertGreaterThan(controller.heldSignalBytes.disk, bytes)
+        XCTAssertTrue(controller.signalSummary(of: try XCTUnwrap(controller.activeSelection)).contains("for all selections"))
+        try await ageOut(region, controller)
+        XCTAssertEqual(controller.coverage(of: region).state, .full)
+        controller.activateSelection(id: 1)
+        XCTAssertEqual(controller.activeSelection?.isHidden, false)
+        XCTAssertEqual(controller.selection, region)
+    }
+
+    func testSelectionsAreSavedWhenQuitting() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        XCTAssertTrue(controller.selectionsWorthSaving.isEmpty)
+        let region = try draw(controller)
+        await controller.holdTask?.value
+        controller.hideSelection(id: 1)
+        try await ageOut(region, controller)
+        let box = try XCTUnwrap(controller.selectionsWorthSaving.first)
+        let problem = await controller.saveForQuit(box)
+        XCTAssertNil(problem)
+        let saved = try XCTUnwrap(controller.lastRecording)
+        XCTAssertTrue(saved.lastPathComponent.hasPrefix("selection-1_"), saved.lastPathComponent)
+        XCTAssertGreaterThan(try FileManager.default.contentsOfDirectory(atPath: saved.deletingLastPathComponent().path).count, 1)
+
+        // Never in a band where recording is blocked.
+        controller.privacyPolicy.blockedBands = [BlockedBand(name: "test", lowerHz: 9.9e6, upperHz: 10e6, reason: "test")]
+        XCTAssertNotNil(controller.savingBlocked(box))
+        let refused = await controller.saveForQuit(box)
+        XCTAssertNotNil(refused)
+        XCTAssertEqual(controller.lastRecording, saved)
     }
 
     func testEachBoxHasItsOwnRadarResults() async throws {
@@ -154,7 +199,7 @@ final class WaterfallSelectionTests: XCTestCase {
         await controller.holdTask?.value
         let whole = controller.heldSignalBytes.memory
         XCTAssertGreaterThan(whole, 0)
-        controller.clearAllSelections()
+        controller.removeAllSelections()
 
         // Room for half of it: the newest half stays.
         controller.heldMemoryLimitOverride = whole / 2
@@ -172,7 +217,7 @@ final class WaterfallSelectionTests: XCTestCase {
         await controller.holdTask?.value
         let next = try XCTUnwrap(controller.activeSelection)
         XCTAssertNil(next.held)
-        XCTAssertTrue(controller.signalSummary(of: next).contains("Clear a box"), controller.signalSummary(of: next))
+        XCTAssertTrue(controller.signalSummary(of: next).contains("Delete a selection"), controller.signalSummary(of: next))
     }
 
     func testASpanInABlockedBandStaysOffTheDisk() async throws {

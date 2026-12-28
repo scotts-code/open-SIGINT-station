@@ -254,7 +254,7 @@ public struct StationCommands: Commands {
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(controller.sourceName == nil)
             AnalyzeSelectionAsRadarButton(controller: controller)
-            Button("Clear Selection") { controller.clearSelection() }
+            Button("Hide Selection") { if let id = controller.activeSelectionID { controller.hideSelection(id: id) } }
                 .disabled(controller.selection == nil)
             SelectionsMenu(controller: controller)
             Divider()
