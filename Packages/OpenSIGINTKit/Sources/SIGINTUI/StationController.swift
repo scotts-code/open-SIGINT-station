@@ -130,6 +130,8 @@ public final class StationController {
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
+    /// `recordingAnnotations` with the crowded ones joined, for a line gap.
+    @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
     public private(set) var sourceName: String?
     /// Blocked bands and modes for every decoder, the bits workspace
     /// included (N-12).
@@ -158,6 +160,11 @@ public final class StationController {
 
     // MARK: Display
 
+    /// The display's settings without the level range, for menus. Auto
+    /// range moves `waterfall.scale` many times a second, and a menu that
+    /// reads `waterfall` is rebuilt every time: an open menu then loses its
+    /// highlight and can't be clicked.
+    public private(set) var displayChoices = WaterfallSettings()
     public var waterfall = WaterfallSettings() {
         didSet {
             settingsBox.value = waterfall
@@ -167,6 +174,7 @@ public final class StationController {
             var old = oldValue, new = waterfall
             old.scale = .default
             new.scale = .default
+            if new != displayChoices { displayChoices = new }
             // Every stored line is placed again.
             if new.historyFollowsTuning != old.historyFollowsTuning { displayGeneration += 1 }
             if old != new || (!waterfall.autoScale && waterfall.scale != oldValue.scale) {
@@ -543,6 +551,9 @@ public final class StationController {
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
+    /// True once raw signal is in the buffer. Menus follow this: it changes
+    /// when a source starts or its buffer is emptied, not with every block.
+    public internal(set) var hasRawSignal = false
     /// Set when a settings change moves every bin's level: the next line's
     /// Auto range fit applies at once instead of easing.
     @ObservationIgnored var autoRangeSnap = false
@@ -655,6 +666,8 @@ public final class StationController {
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
+    /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
+    @ObservationIgnored public let interference: InterferenceController
     /// Electron content from GNSS observation files (the Ionosphere window).
     @ObservationIgnored public let ionosphere = IonosphereController()
     /// The Self-Test window (Receiver > Self-Test…).
@@ -712,6 +725,7 @@ public final class StationController {
         radar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
+        interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
@@ -728,6 +742,7 @@ public final class StationController {
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
         decoders.attach(self)
         chirps.attach(self)
+        interference.attach(self)
         selfTest.attach(self)
     }
 
@@ -1021,6 +1036,7 @@ public final class StationController {
         capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
         annotationBoxCache = nil
+        joinedAnnotations = nil
         errorMessage = nil
         noteChange("Opened recording \(source.recording.name)")
         start(source)
@@ -1072,6 +1088,7 @@ public final class StationController {
         fileSource = nil
         recordingAnnotations = nil
         annotationBoxCache = nil
+        joinedAnnotations = nil
         sourceName = nil
         channelSettings = []
         captureCenter = nil
@@ -1085,6 +1102,7 @@ public final class StationController {
         streamGeneration += 1
         updateSleepBlocker()
         capture.reset()
+        hasRawSignal = false
         if isRecordingAudio { stopAudioRecording() }
         audioSink.clearSpeakers()
         updateSpeaker()

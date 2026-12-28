@@ -39,9 +39,9 @@ whole interface before any hardware is involved.
   Expect "build N · commit" with a short commit hash that matches
   `git rev-parse --short HEAD`.
 - [ ] Check the menu bar has File, Edit, View, Receiver, Listen, Analysis,
-  Radar, Calibration, Monitor, Decode,
-  Ionosphere & GPS, Window and Help. Analysis should
-  contain the Detection, Propagation, Scan and Chirp Finder submenus. File should have
+  Radar, Calibration, Monitor, Decode, Ionosphere & GPS, Window and Help.
+  Analysis should contain the Detection, Propagation, Scan, Chirp Finder and
+  Interference submenus. File should have
   Export Wi-Fi Capture for Wireshark….
 - [ ] **Help > Mouse and Keyboard Controls** opens the controls page in its
   own window inside the app (no browser), and still works with Wi-Fi off.
@@ -157,6 +157,10 @@ that doesn't do what Docs/controls.md says.
   settings and folds. Audio should start off.
 - [ ] Press Stop (⌘.), quit and relaunch: this time the receiver should
   **not** reopen.
+- [ ] Open Radar Analysis, Decoders and System Log, then quit with them
+  open and relaunch: only the main window should open. Do it again with
+  Xcode's Stop button instead of ⌘Q. (The first launch of a new build can
+  still bring back windows the build before it left open.)
 
 **Report:** anything that didn't come back after the relaunch.
 
@@ -190,8 +194,13 @@ that doesn't do what Docs/controls.md says.
 - [ ] Drag a raw file onto the window: the same sheet should appear.
 
 - [ ] Shift-drag a box on the waterfall that spans the point where the file
-  loops back to its start. It should not crash; Inspect uses only the part
-  after the restart and says so.
+  loops back to its start. Inspect should open on the whole box.
+- [ ] Open `synthetic_radar.sigmf-meta`: each radar's pulses are inside one
+  thin orange outline with one label over it, and the pulses show through.
+  Hold the pointer on each radar in turn: only that one keeps its colors, also
+  at 100.6 MHz, whose box reaches over two others. The orange tag and the white
+  time, frequency and level do not cover each other, also near the edges. Where the green "raw IQ limit" line crosses the
+  time axis (set the buffer to 5 s to see it soon), its label is in front.
 
 **Report:** whether playback was smooth and the sweeps show as steady bands;
 whether the annotation boxes line up with the signals; any
@@ -325,6 +334,22 @@ the frames.
   the header says it was stopped. Run it once more and close the window:
   in Xcode's debug navigator, CPU and memory should fall back within a few
   seconds.
+- [ ] Play `synthetic_radar.sigmf-meta` and, before drawing any box, open the
+  Radar menu: Analyze Recent Signal as Radar should be available.
+- [ ] ⇧-drag a box from about 99.22 to 100.07 MHz, a second or so long, and
+  choose Analyze Selection as Radar. Exactly two radars should be listed:
+  99.4 MHz (20 µs, constant) and 99.8 MHz (10 µs, stagger).
+- [ ] The recording is 2 s long and loops. Let it run for 20 s: the green
+  strip down the left edge should keep growing past each loop. Then ⇧-drag a
+  box 5 to 10 s tall over nearly the whole width, wait another 5 s, and
+  choose Analyze Selection as Radar. Four radars: 99.4 MHz (20 µs, constant),
+  99.8 MHz (10 µs, stagger), 100.2 MHz (40 µs, jitter, LFM) and 100.6 MHz
+  (13 µs, dwell-and-switch, Barker-13).
+- [ ] Draw a box, drag the playback slider back to the start, and analyze
+  the box. The window should say that the signal has started over, not ask
+  for a box.
+- [ ] With results showing, start another analysis and press **Stop**: the
+  title should start with "Earlier result".
 
 **Report:** a screenshot of the Summary tab for each scene; any plot that is
 empty or unreadable.
@@ -344,8 +369,8 @@ empty or unreadable.
   add one by hand, Confirm All, then Save Labeled Clip. A
   `radar-labels_...sigmf-meta` should appear in the recordings folder.
 - [ ] Open that clip. The waterfall should show orange boxes for the
-  emitter and each pulse. On its first pass (before it loops), ⇧-drag a
-  box over the radar, Analyze Selection as Radar, then Radar > Score
+  emitter, and one for each run of pulses that are too close together to draw
+  one by one. ⇧-drag a box over the radar, Analyze Selection as Radar, then Radar > Score
   Against Recording Labels: every confirmed pulse found, the rejected one
   counted as a known false pulse, the added one missed.
 
@@ -411,6 +436,43 @@ that is cut off or hard to read.
 
 **Report:** a screenshot of each plot for the storm file, in the appearance you
 use (light or dark), and anything cut off or hard to read.
+
+### A11d. Interference: combs and the site noise survey (needs the RSPduo)
+
+- [ ] Tune to 103.2 MHz at 2 MS/s with the antenna connected and AGC off.
+  Within about 10 seconds colored ticks should appear along the foot of the
+  spectrum, labeled about "8.00 kHz comb". After five minutes there should
+  still be only one comb at that spacing, with ticks at full span. If a red
+  Overload warning shows, raise the LNA state until it goes and look again.
+- [ ] With **Auto range** on and an FM station on screen, open each menu in the
+  menu bar and move down it slowly for 20 seconds. The highlight should stay
+  and every item should click. Then hold **Analysis > Peak Search** open for
+  30 seconds: the submenu should stay, also when combs would have changed.
+- [ ] Click the comb's name on the spectrum. A popover should show the likely
+  cause. Leave it open for a minute: it should stay. Close it with the X.
+  Try Zoom to Comb, then View > Zoom Back.
+- [ ] Sidebar > Detections > Carriers On Now: every comb on the spectrum should
+  be there as one row. The FM stations must still be listed by themselves.
+- [ ] Analysis > Interference > Interference Window…: expand a comb, check the
+  spacing, the causes and the level chart, then collapse it. Press Set Reference, then switch off or unplug
+  one thing at a time (charger, monitor, hub, LED lights), waiting 10 seconds
+  each. Note what makes the change drop below about -3 dB.
+- [ ] Repeat at 7.15 MHz. Each spacing should be listed once, such as one
+  8.000 kHz and one 66.66 kHz comb, with the number of sets when expanded.
+- [ ] Turn AGC on and open Analysis > Interference > Site Noise Survey….
+  It should offer Turn AGC Off. Press it, then follow both steps at
+  103.2 MHz. Expect "Your noise comes in through the antenna.", the comb
+  under Local interference, and the stations under Arrives by the antenna.
+- [ ] Press Redo Unplugged with the antenna connected. Only that half should be
+  measured again, and it should say that nothing changed. Change the gain and
+  redo both halves, unplugged first: after the first, the other should say
+  "Out of date"; after the second there should be a report. Restart Survey
+  should clear both. Save Report… should suggest a name with the frequency,
+  date and time.
+
+**Report:** the comb spacings at 103.2 and 7.15 MHz; which item made a comb
+drop; Save Report… from the survey; any real signal that vanished from the
+carrier list.
 
 ### A12. Saved analyses (PR 54)
 

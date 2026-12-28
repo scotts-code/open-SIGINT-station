@@ -71,6 +71,18 @@ final class ScanAnalyzerTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(r.modulationDepth.value).value, 4, accuracy: 1)
     }
 
+    /// A looping recording repeats its noise exactly: periodic, but no scan.
+    func testRepeatedNoiseIsNoConicalScan() {
+        var g = SeededGenerator(seed: 7)
+        let once = (0 ..< 2_000).map { _ in g.nextGaussian() }
+        let amplitudes: [Double] = once + once + Array(once.prefix(400))
+        let times = amplitudes.indices.map { Double($0) * 1e-3 }
+        let s = analyzer.analyze(times: times, amplitudesDB: amplitudes, observation: 0 ... 4.4, amplitudeNoiseDB: 0.3,
+                                       accuracy: limits)
+        XCTAssertEqual(s.type, .unknown, s.explanation)
+        XCTAssertNil(s.period.value)
+    }
+
     func testTwoHitsIsNotEnough() {
         let (t, a) = beamTrain(pri: 1e-3, duration: 6, hits: [1.5, 5.5], width3dB: 0.05)
         let r = analyzer.analyze(times: t, amplitudesDB: a, observation: 0 ... 6, amplitudeNoiseDB: 0.3, accuracy: limits)

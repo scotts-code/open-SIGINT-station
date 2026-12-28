@@ -78,8 +78,13 @@ public struct PRIAnalysis: Sendable, Codable, Equatable {
 ///    `minimumDwell` near-equal intervals with different PRIs.
 /// 4. Stagger: the smallest period k with interval[i] = interval[i + k]
 ///    for at least 90% of pairs, over at least two frames.
-/// 5. Sliding: a straight-line trend in the intervals.
-/// 6. Otherwise jitter, or irregular if the jitter exceeds `irregularLimit`.
+/// 5. Dwell-and-switch again, for a train with many pulses missing: most
+///    intervals are one to four times one of a few PRIs, and neighbors
+///    keep the same one.
+/// 6. Constant again, if three in four intervals agree within their timing
+///    noise (the rest belong to pulses that landed on another radar's).
+/// 7. Sliding: a straight-line trend in the intervals.
+/// 8. Otherwise jitter, or irregular if the jitter exceeds `irregularLimit`.
 /// The tolerance is 4 standard deviations of an interval's timing noise
 /// plus `relativeFloor` of the median interval.
 public struct PRIAnalyzer: Sendable {
@@ -236,6 +241,30 @@ public struct PRIAnalyzer: Sendable {
             return result
         }
 
+        // 5. Dwell-and-switch with many pulses missing or broken.
+        if let levels = switchedLevels(intervals: intervals, tolerance: tolerance) {
+            result.pattern = .dwellSwitch
+            result.dwells = levels.dwells.map { d in
+                PRIDwell(pri: MeasuredValue(d.pri, uncertainty: quadratureSum(sigmaInterval / Double(d.pulses).squareRoot(), clock * d.pri), unit: .seconds),
+                         pulses: d.pulses, start: toas[d.first])
+            }
+            result.missedPulses = levels.missed
+            setPRI(&result, levels.mean, quadratureSum(sigmaInterval / Double(levels.count).squareRoot(), clock * levels.mean))
+            result.explanation = "\(levels.dwells.count) dwells on \(levels.distinct) PRIs, with \(levels.missed) pulses missing: dwell-and-switch."
+            return result
+        }
+
+        // 6. Constant with more odd pulses than the grid fit allows.
+        if let core = steadyCore(valid, sigmaInterval: sigmaInterval, tolerance: tolerance) {
+            result.pattern = .constant
+            result.outliers = valid.count - core.count
+            let pri = core.reduce(0, +) / Double(core.count)
+            setPRI(&result, pri, quadratureSum(sigmaInterval / Double(core.count).squareRoot(), clock * pri))
+            result.explanation = String(format: "%d of %d intervals agree on %.6g us within their timing noise: constant PRI.",
+                                        core.count, valid.count, pri * 1e6)
+            return result
+        }
+
         // Intervals outside Tukey's fences (1.5 interquartile ranges beyond
         // the quartiles) are outliers: an extra pulse from another emitter
         // splits one interval into two short ones. Uniform jitter of +/-j
@@ -253,7 +282,7 @@ public struct PRIAnalyzer: Sendable {
         let sd = Self.standardDeviation(valid)
         let meanU = quadratureSum(max(sd / Double(valid.count).squareRoot(), sigmaInterval / Double(valid.count).squareRoot()), clock * mean)
 
-        // 5. Sliding: a clear linear trend with small residuals.
+        // 7. Sliding: a clear linear trend with small residuals.
         if longest.count >= 6 {
             let fit = LineFit(x: longest.indices.map(Double.init), y: longest)
             let change = abs(fit.slope) * Double(longest.count - 1)
@@ -266,7 +295,7 @@ public struct PRIAnalyzer: Sendable {
             }
         }
 
-        // 6. Jitter or irregular.
+        // 8. Jitter or irregular.
         let jitter = 3.0.squareRoot() * sd / mean
         setPRI(&result, mean, meanU)
         let jitterU = jitter / (2 * Double(valid.count - 1)).squareRoot()
@@ -378,6 +407,72 @@ public struct PRIAnalyzer: Sendable {
         }
     }
 
+    /// The intervals that agree on one PRI, if they are three quarters of
+    /// at least 12 and scatter no more than timing noise does (so that a
+    /// small deliberate jitter still reads as jitter).
+    private func steadyCore(_ intervals: [Double], sigmaInterval: Double, tolerance: Double) -> [Double]? {
+        guard intervals.count >= 12 else { return nil }
+        let middle = Self.median(intervals)
+        let core = intervals.filter { abs($0 - middle) <= tolerance }
+        guard 4 * core.count >= 3 * intervals.count else { return nil }
+        let spread = 1.4826 * Self.median(core.map { abs($0 - middle) })
+        return spread <= 2 * sigmaInterval ? core : nil
+    }
+
+    /// The PRIs a dwell-and-switch train with gaps uses. Levels are the
+    /// intervals that repeat most (at least a tenth of all, and
+    /// `minimumDwell` each); a multiple of a shorter level is missed pulses,
+    /// not a level. Nil unless two to eight levels, or one to four times
+    /// one, explain 85% of the intervals, and nine in ten neighbors share
+    /// their level (which interleaved or staggered trains do not).
+    private func switchedLevels(intervals: [Double], tolerance: Double)
+        -> (dwells: [(pri: Double, pulses: Int, first: Int)], distinct: Int, missed: Int, mean: Double, count: Int)? {
+        guard intervals.count >= 4 * minimumDwell else { return nil }
+        var clusters: [[Double]] = []
+        for d in intervals.sorted() {
+            if let first = clusters.last?.first, d - first <= 2 * tolerance { clusters[clusters.count - 1].append(d) } else { clusters.append([d]) }
+        }
+        let needed = max(minimumDwell, intervals.count / 10)
+        var levels: [Double] = []
+        for cluster in clusters where cluster.count >= needed {
+            let level = Self.median(cluster)
+            let multiple = levels.contains { base in
+                let k = (level / base).rounded()
+                return k >= 2 && abs(level - k * base) <= 2 * tolerance
+            }
+            if !multiple { levels.append(level) }
+        }
+        guard (2 ... 8).contains(levels.count) else { return nil }
+        var dwells: [(pri: Double, pulses: Int, first: Int)] = []
+        var explained = 0, missed = 0, steps = 0, same = 0, previous: Int?
+        var total = 0.0, count = 0
+        for (i, d) in intervals.enumerated() {
+            var best: (level: Int, times: Int)?
+            for (n, level) in levels.enumerated() {
+                let k = Int((d / level).rounded())
+                guard (1 ... 4).contains(k), abs(d - Double(k) * level) <= 2 * tolerance else { continue }
+                if best == nil || k < best!.times { best = (n, k) }
+            }
+            guard let best else { continue }
+            explained += 1
+            missed += best.times - 1
+            total += d
+            count += best.times
+            if let previous {
+                steps += 1
+                if previous == best.level { same += 1 }
+            }
+            if previous == best.level, !dwells.isEmpty {
+                dwells[dwells.count - 1].pulses += 1
+            } else {
+                dwells.append((levels[best.level], 2, i))
+            }
+            previous = best.level
+        }
+        guard 100 * explained >= 85 * intervals.count, 10 * same >= 9 * steps, dwells.count >= 2 else { return nil }
+        return (dwells, levels.count, missed, total / Double(count), count)
+    }
+
     /// The smallest k for which interval[i] matches interval[i + k] within a
     /// run for at least 90% of pairs (and at least 2k pairs), with the k
     /// positions not all equal.
@@ -395,10 +490,12 @@ public struct PRIAnalyzer: Sendable {
             guard pairs >= 2 * k, Double(matches) >= 0.9 * Double(pairs) else { continue }
             guard let run = runs.max(by: { $0.count < $1.count }), run.count >= k else { continue }
             let positions = (0 ..< k).map { p in
-                stride(from: p, to: run.count, by: k).map { run[$0] }.reduce(0, +)
-                    / Double(stride(from: p, to: run.count, by: k).underestimatedCount)
+                Self.median(stride(from: p, to: run.count, by: k).map { run[$0] })
             }
-            if Self.distinctLevels(positions, tolerance: tolerance).count >= 2 { return k }
+            // (Positions closer than half a percent are one PRI with a few
+            // odd pulses in it: no radar staggers by so little.)
+            let apart = max(tolerance, 0.005 * Self.median(positions))
+            if Self.distinctLevels(positions, tolerance: apart).count >= 2 { return k }
         }
         return nil
     }

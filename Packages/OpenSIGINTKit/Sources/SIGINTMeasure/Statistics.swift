@@ -28,6 +28,18 @@ public enum Statistics {
         values.count > 1 ? standardDeviation(values) / Double(values.count).squareRoot() : 0
     }
 
+    /// The indices of the values that agree with the rest: within five
+    /// robust standard deviations (from the median absolute deviation), or
+    /// `floor` if that is more, of the median. All of them when more than a
+    /// quarter disagree, since the values then have no one center.
+    public static func agreeing(_ values: [Double], floor: Double) -> [Int] {
+        let middle = median(values)
+        let deviations = values.map { abs($0 - middle) }
+        let limit = max(5 * 1.4826 * median(deviations), floor)
+        let kept = values.indices.filter { deviations[$0] <= limit }
+        return 4 * kept.count >= 3 * values.count ? kept : Array(values.indices)
+    }
+
     /// Splits `run` wherever the profile between two peaks dips below
     /// `fraction` of the lower peak.
     public static func splitAtValleys(_ run: ClosedRange<Int>, profile: [Double], fraction: Double) -> [ClosedRange<Int>] {

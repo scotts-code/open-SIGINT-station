@@ -136,6 +136,13 @@ final class RadarLabelTests: XCTestCase {
         XCTAssertEqual(second.knownFalsePulses, 1, "the rejected pulse was detected")
     }
 
+    func testLabelsRepeatForALoopingRecording() {
+        var set = RadarLabelSet(emitters: [RadarEmitterLabel(id: 1, name: "ASR")], sampleRate: 2e6)
+        set.pulses = [RadarPulseLabel(id: 1, emitterID: 1, timeOfArrival: 0.5, pulseWidth: 1e-6, frequency: 1e9, state: .confirmed)]
+        XCTAssertEqual(set.repeated(every: 2, until: 1.9).pulses.map(\.timeOfArrival), [0.5])
+        XCTAssertEqual(set.repeated(every: 2, until: 5).pulses.map(\.timeOfArrival), [0.5, 2.5, 4.5])
+    }
+
     func testScoringUsesTheAnalysisStart() throws {
         let (scene, analysis) = try Self.plainScene()
         var labels = Self.labels(from: try SynthRenderer.truth(for: scene), sampleRate: scene.sampleRate)

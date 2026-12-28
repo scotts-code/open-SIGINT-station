@@ -66,6 +66,8 @@ public struct RadarAnalysis: Sendable, Equatable {
     /// Frequencies with energy that were not measured, because there were
     /// more than the analysis takes on (0: everything was measured).
     public var unmeasuredFrequencies = 0
+    /// Pulses left out because they leaked in from outside the band.
+    public var outsidePulses = 0
 
     public init(emitters: [RadarEmitter], pulses: [PulseDescriptor], otherReports: [SignalReport], band: ClosedRange<Double>,
                 time: ClosedRange<Double>, sampleRate: Double, clippingChecked: Bool, notes: [String]) {
@@ -83,6 +85,9 @@ public struct RadarAnalysis: Sendable, Equatable {
 
     /// Pulses anywhere in the analysis that reached full scale.
     public var clippedPulseCount: Int { pulses.filter { $0.clipped == true }.count }
+
+    /// Pulses that belong to a radar emitter.
+    public var emitterPulseCount: Int { emitters.reduce(0) { $0 + $1.pulses.count } }
 
     public func emitter(id: Int) -> RadarEmitter? { emitters.first { $0.id == id } }
 }
@@ -133,10 +138,12 @@ public struct RadarAnalyzer: Sendable {
     /// Sorts a measurement output into radar emitters and the rest.
     public static func radarAnalysis(from output: SignalAnalyzer.Output, sampleRate: Double, clippingChecked: Bool,
                                      propagationSpeed: Double = DerivedRadarParameters.speedOfLight) -> RadarAnalysis {
+        let start = Double(output.band.samples.lowerBound) / sampleRate
+        let end = Double(output.band.samples.upperBound) / sampleRate
         var emitters: [RadarEmitter] = []
         var others: [SignalReport] = []
         for report in output.reports {
-            if let kind = kind(of: report) {
+            if let kind = kind(of: report, duration: end - start) {
                 let pulses = output.emitterPulses[report.id] ?? []
                 let derived = DerivedRadarParameters.compute(for: report, kind: kind, propagationSpeed: propagationSpeed)
                 emitters.append(RadarEmitter(id: report.id, kind: kind, report: report, pulses: pulses, derived: derived))
@@ -144,8 +151,6 @@ public struct RadarAnalyzer: Sendable {
                 others.append(report)
             }
         }
-        let start = Double(output.band.samples.lowerBound) / sampleRate
-        let end = Double(output.band.samples.upperBound) / sampleRate
         var notes = output.notes
         if emitters.isEmpty {
             notes.append(output.reports.isEmpty ? "Nothing stood out from the noise."
@@ -162,14 +167,33 @@ public struct RadarAnalyzer: Sendable {
         var analysis = RadarAnalysis(emitters: emitters, pulses: output.pulses, otherReports: others, band: output.band.frequencies,
                                      time: start ... max(end, start), sampleRate: sampleRate, clippingChecked: clippingChecked, notes: notes)
         analysis.unmeasuredFrequencies = output.unmeasuredCandidates
+        analysis.outsidePulses = output.outsidePulses
         return analysis
     }
 
-    /// Pulsed when the report has a pulse train of 3 or more pulses with a
-    /// PRI pattern; swept when it has a measured sweep.
-    static func kind(of report: SignalReport) -> RadarEmitterKind? {
-        if let sweep = report.sweep, report.family == .swept, sweep.rate.value != nil { return .swept }
-        if let pulses = report.pulses, pulses.pulseCount >= 3, report.family == .pulsed { return .pulsed }
-        return nil
+    /// The shortest single sweep taken for a radar, as a share of the time
+    /// analyzed.
+    static let minimumSingleSweepShare = 0.05
+
+    /// Longest mean PRI of a pulsed radar, seconds: 50 ms already reaches
+    /// 7,500 km. Slower trains are events that repeat for another reason
+    /// (in a short recording that loops, the same few pulses of two radars
+    /// meet again every time round).
+    static let longestPRI = 0.05
+
+    /// Pulsed when the report has a pulse train with a PRI pattern, a PRI
+    /// a radar could have and enough pulses that chance would not give it (`isRegular`): a few of
+    /// many clicks always line up. Swept when it has a measured
+    /// sweep that repeats, or that lasts a good part of the time analyzed:
+    /// one short line is as likely a few clicks in a row.
+    static func kind(of report: SignalReport, duration: Double) -> RadarEmitterKind? {
+        if let sweep = report.sweep, report.family == .swept, let rate = sweep.rate.value {
+            if sweep.sweeps >= 2 { return .swept }
+            let length = (sweep.span.value?.value ?? 0) / max(abs(rate.value), 1e-9)
+            return length >= minimumSingleSweepShare * duration ? .swept : nil
+        }
+        guard report.family == .pulsed, SignalAnalyzer.isRegular(report) else { return nil }
+        if let pri = report.pulses?.pri.meanPRI.value?.value, pri > longestPRI { return nil }
+        return .pulsed
     }
 }

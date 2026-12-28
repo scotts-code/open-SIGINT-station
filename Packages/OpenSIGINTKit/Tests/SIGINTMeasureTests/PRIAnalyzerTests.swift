@@ -113,6 +113,41 @@ final class PRIAnalyzerTests: XCTestCase {
         XCTAssertEqual(r.pattern, .irregular, r.explanation)
     }
 
+    func testConstantPRIWithManyOddPulsesIsNotAStaggerOrJitter() throws {
+        // About one pulse in eleven landed on another radar's: its edge is
+        // late.
+        var rng = SeededGenerator(seed: 5)
+        var toas = train([1e-3], pulses: 160)
+        for i in toas.indices where rng.nextUniform() < 0.09 { toas[i] += 6e-6 }
+        let r = analyzer.analyze(toas: toas, snrDB: 25, riseTime: nil, accuracy: limits)
+        XCTAssertEqual(r.pattern, .constant, r.explanation)
+        XCTAssertEqual(try XCTUnwrap(r.meanPRI.value).value, 1e-3, accuracy: 1e-7)
+        XCTAssertGreaterThan(r.outliers, 10)
+    }
+
+    func testDwellAndSwitchWithManyPulsesMissing() throws {
+        var rng = SeededGenerator(seed: 3)
+        var toas: [Double] = []
+        var t = 0.0
+        for round in 0 ..< 10 {
+            for _ in 0 ..< 64 {
+                if rng.nextUniform() > 0.2 { toas.append(t) }
+                t += round % 2 == 0 ? 500e-6 : 650e-6
+            }
+        }
+        let r = analyzer.analyze(toas: toas, snrDB: 25, riseTime: nil, accuracy: limits)
+        XCTAssertEqual(r.pattern, .dwellSwitch, r.explanation)
+        let levels = Set(r.dwells.map { ($0.pri.value * 1e6).rounded() })
+        XCTAssertEqual(levels, [500, 650])
+    }
+
+    func testTwoInterleavedTrainsAreNotADwellAndSwitch() {
+        let toas = (train([1e-3], pulses: 300) + train([1.37e-3], pulses: 220, seed: 2)).sorted()
+        let r = analyzer.analyze(toas: toas, snrDB: 25, riseTime: nil, accuracy: limits)
+        XCTAssertNotEqual(r.pattern, .dwellSwitch, r.explanation)
+        XCTAssertNotEqual(r.pattern, .constant, r.explanation)
+    }
+
     func testTooFewPulsesGivesReason() {
         let r = analyzer.analyze(toas: [0, 1e-3], snrDB: 25, riseTime: nil, accuracy: limits)
         XCTAssertEqual(r.meanPRI.reason, "PRI analysis needs at least 3 pulses, have 2")

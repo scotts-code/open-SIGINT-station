@@ -33,17 +33,28 @@ struct MarkerChip: View {
             .popover(isPresented: $controller.showingMarkerList, arrowEdge: .bottom) {
                 MarkerList(controller: controller)
             }
-            Menu { ClearMarkerItems(controller: controller) } label: { Image(systemName: "xmark.circle.fill") }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Clear the markers you are not measuring, or all of them.")
+            ClearMarkersMenu(controller: controller)
         }
         .font(.caption.monospacedDigit())
         .foregroundStyle(.pink)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(.regularMaterial, in: Capsule())
+    }
+}
+
+/// The chip's ⓧ. Its own view, because the chip's readout changes with every
+/// line and an open menu that is rebuilt can't be clicked.
+private struct ClearMarkersMenu: View {
+    let controller: StationController
+
+    var body: some View {
+        Menu { ClearMarkerItems(controller: controller) } label: { Image(systemName: "xmark.circle.fill") }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Clear the markers you are not measuring, or all of them.")
     }
 }
 
@@ -82,10 +93,10 @@ struct MarkerList: View {
                 }
             }
             HStack {
-                Toggle("Snap to peaks", isOn: Binding(get: { controller.waterfall.snapMarkersToPeaks },
+                Toggle("Snap to peaks", isOn: Binding(get: { controller.displayChoices.snapMarkersToPeaks },
                                                       set: { controller.setSnapMarkersToPeaks($0) }))
                     .help("⌥-click puts the marker on the strongest signal within a few points.")
-                Toggle("Show bar", isOn: Binding(get: { controller.waterfall.showMarkerBar },
+                Toggle("Show bar", isOn: Binding(get: { controller.displayChoices.showMarkerBar },
                                                  set: { controller.setShowsMarkerBar($0) }))
                     .help("Draw the measurement bar between the two markers in the readout. Kept bars always show.")
                 Spacer()
@@ -288,7 +299,7 @@ struct PeakSearchMenuItems: View {
 
     var body: some View {
         Section("Peaks on Screen") { searches }
-        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.waterfall.snapMarkersToPeaks },
+        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.displayChoices.snapMarkersToPeaks },
                                                       set: { controller.setSnapMarkersToPeaks($0) }))
     }
 
@@ -314,7 +325,7 @@ struct MeasurementBarMenuItems: View {
     var body: some View {
         Button("Keep Measurement Bar") { controller.keepMeasurementBar() }
             .disabled(!canKeep)
-        Toggle("Show Measurement Bar", isOn: Binding(get: { controller.waterfall.showMarkerBar },
+        Toggle("Show Measurement Bar", isOn: Binding(get: { controller.displayChoices.showMarkerBar },
                                                      set: { controller.setShowsMarkerBar($0) }))
         Button("Clear Measurement Bars") { controller.clearMeasurementBars() }
             .disabled(controller.measurementBars.isEmpty)
