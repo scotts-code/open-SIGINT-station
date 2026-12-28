@@ -189,7 +189,7 @@ back.
 | Input on the zoom | Does |
 |---|---|
 | Point | Crosshair with frequency, offset from the VFO and level |
-| Click | Move the listening frequency there (snaps onto a signal when Snap clicks is on) |
+| Click | Move the listening frequency there (snaps onto a signal's center when Snap clicks is on; a click inside the passband of the signal you're already centered on goes to that exact spot). Clicks, drags and steps stop at the edge of "Receiver hears" |
 | Drag across the spectrum | Set a new passband over what you dragged across |
 | Drag inside the passband | Move it |
 | Drag an edge | Change the filter width |

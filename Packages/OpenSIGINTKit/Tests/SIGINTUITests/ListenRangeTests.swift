@@ -126,5 +126,15 @@ final class ListenRangeTests: XCTestCase {
         XCTAssertEqual(controller.audio.demod.vfoFrequency, vfo, accuracy: 1)
         XCTAssertTrue(controller.canListen(at: vfo))
     }
+
+    func testStepsAndDragsStopAtTheCleanEdge() async throws {
+        let controller = try listeningController()
+        defer { controller.close() }
+        let range = try XCTUnwrap(controller.listenRange)
+        controller.setVFOInsideCapture(range.upperBound + 150_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, range.upperBound, accuracy: 1)
+        controller.setVFOInsideCapture(range.lowerBound - 150_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, range.lowerBound, accuracy: 1)
+    }
 }
 #endif

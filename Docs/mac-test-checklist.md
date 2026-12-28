@@ -705,7 +705,18 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
   2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
   held just inside the edge (not at the very edge). With the VFO near an
-  edge, the zoom is black beyond the capture (no wrapped-around signal).
+  edge, the zoom is black beyond the capture (no wrapped-around signal),
+  in the strip and the pop-out window, at either edge, with a 1 MHz span.
+- [ ] Drag, click, scroll or step (⌥⌘←/→) the VFO towards an edge: it stops
+  at the edge of "Receiver hears", not the raw edge. Typing a frequency
+  further out still works and shows the note with its two buttons.
+- [ ] With Snap clicks on: click near a carrier, then Center. Click again
+  inside the passband: the VFO goes to the exact spot. Click outside it, or
+  on another signal: it snaps. Snap clicks' tooltip reads "Click near a
+  signal to tune to its center…".
+- [ ] In the Listen window, with another window in front, one click on Center
+  (or a step button) acts at once. The Filter field shows its whole unit
+  ("199.4 kHz") at wide filters.
 - [ ] Retune the receiver a few times (type, drag, Up/Down), then Back and
   Forward under its frequency: each drag is one step. Recent lists them,
   newest first. Same under the Listen VFO field, after clicking a few

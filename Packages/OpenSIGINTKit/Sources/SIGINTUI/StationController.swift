@@ -1875,7 +1875,12 @@ public final class StationController {
                     if let span {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
-                        for row in zoom.process(chunk.block, vfo: vfo, span: span) {
+                        // The zoom works on the listening channel, already
+                        // narrowed around the VFO: give it the real capture's
+                        // edges so what lies beyond them is blanked, not
+                        // shown wrapped around from the far edge.
+                        let capture = block.centerFrequency.map { ($0 - block.sampleRate / 2) ... ($0 + block.sampleRate / 2) }
+                        for row in zoom.process(chunk.block, vfo: vfo, span: span, capture: capture) {
                             zoomFeed.append(row)
                             zoomLines += 1
                         }

@@ -6,6 +6,9 @@ import CoreGraphics
 import Foundation
 import Observation
 import QuartzCore
+#if os(macOS)
+import AppKit
+#endif
 import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
@@ -85,6 +88,9 @@ struct ListenZoomHeader: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    /// Dock, when the header is hosted where the window environment does
+    /// not reach (the pop-out window's first-click host).
+    var onDock: (() -> Void)? = nil
     #endif
 
     private var state: ListenZoomState { controller.listenZoom }
@@ -149,7 +155,7 @@ struct ListenZoomHeader: View {
                 .toggleStyle(.checkbox)
                 #endif
                 .oneLine()
-                .help("Snap clicks\nWhen on, a click lands on the signal you aimed at, at the right spot for the mode. Where there's no signal, the click lands where you clicked.")
+                .help("Snap clicks\nClick near a signal to tune to its center. If there's no signal nearby, you tune exactly where you clicked. Click again inside the signal to tune to that exact spot.")
             Button {
                 controller.toggleZoomToVFO()
             } label: {
@@ -172,7 +178,7 @@ struct ListenZoomHeader: View {
                 .help("Window\nOpen the zoom and the Listen controls in their own window, for a second screen.")
             } else {
                 Button {
-                    dismissWindow(id: ListenScene.windowID)
+                    if let onDock { onDock() } else { dismissWindow(id: ListenScene.windowID) }
                 } label: {
                     Label("Dock", systemImage: "rectangle.bottomhalf.inset.filled").compactLabel(compact)
                 }
@@ -223,8 +229,9 @@ struct ListenZoomHeader: View {
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.cyan)
                 .oneLine()
-                .frame(minWidth: 64)
-                .help("The filter width: what you hear, the cyan passband.")
+                .fixedSize() // never cut off the unit ("199.4 kHz")
+                .frame(minWidth: 76)
+                .help("Filter width\nThe filter width: what you hear, the cyan passband.")
             Button { controller.stepFilter(by: 1) } label: { Image(systemName: "plus") }
                 .help("Wider filter\nWider passband (↑ with the zoom selected, or ⌥⌘↑).")
             FilterResetButton(controller: controller, outlined: true)
@@ -1143,6 +1150,7 @@ public struct ListenScene: Scene {
 
 struct ListenWindow: View {
     @Bindable var controller: StationController
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1153,9 +1161,14 @@ struct ListenWindow: View {
             }
             .frame(width: 300)
             Divider()
-            VStack(spacing: 0) {
-                ListenZoomHeader(controller: controller, docked: false)
-                ListenZoomDisplay(controller: controller)
+            // A click acts at once even while another window is in front;
+            // otherwise the first click on Center or the zoom only brought
+            // this window forward.
+            FirstClickHost {
+                VStack(spacing: 0) {
+                    ListenZoomHeader(controller: controller, docked: false, onDock: { dismissWindow(id: ListenScene.windowID) })
+                    ListenZoomDisplay(controller: controller)
+                }
             }
             // A colour background ignores the safe area unless told not
             // to, and ran up under the title bar (black over the title's
@@ -1184,4 +1197,36 @@ struct ListenWindow: View {
         return "Listen: " + parts.joined(separator: " · ")
     }
 }
+
+#if os(macOS)
+/// Hosts SwiftUI content in a view that takes the first click in an
+/// inactive window, as AppKit controls in tool windows do: SwiftUI's own
+/// host uses that click only to bring the window forward. The window's
+/// environment actions (open or dismiss a window) do not reach inside, so
+/// pass those in as closures.
+struct FirstClickHost<Content: View>: NSViewRepresentable {
+    @ViewBuilder let content: () -> Content
+
+    func makeNSView(context: Context) -> FirstClickHostingView<Content> {
+        let view = FirstClickHostingView(rootView: content())
+        // Fill the space SwiftUI gives, rather than size to the content.
+        view.sizingOptions = []
+        return view
+    }
+
+    func updateNSView(_ view: FirstClickHostingView<Content>, context: Context) {
+        view.rootView = content()
+    }
+}
+
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+#else
+/// Elsewhere there is no first-click problem: the content as it is.
+struct FirstClickHost<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+#endif
 #endif

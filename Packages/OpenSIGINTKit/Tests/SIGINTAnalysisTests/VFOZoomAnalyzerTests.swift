@@ -134,4 +134,40 @@ final class VFOZoomAnalyzerTests: XCTestCase {
         XCTAssertEqual(bins[50], -50)
         XCTAssertEqual(bins[99], -50)
     }
+
+    /// The zoom is fed the listening channel, already centered on the VFO:
+    /// with the real capture's edges given, what lies beyond them is blank,
+    /// with the VFO on an edge and past it, at either end.
+    func testChannelBlocksBlankBeyondTheRealCapture() {
+        let capture = (center - rate / 2) ... (center + rate / 2)
+        for (vfo, side) in [(capture.upperBound, 1.0), (capture.upperBound + 100_000, 1.0),
+                            (capture.lowerBound, -1.0), (capture.lowerBound - 100_000, -1.0)] {
+            // A 500 kHz channel around the VFO with a tone 150 kHz beyond
+            // the edge (as the far edge wraps around in a real channel).
+            let channelRate = 500_000.0
+            let tone = vfo + side * 150_000
+            var samples = [Float](repeating: 0, count: 2 * 65_536)
+            let w = 2 * Double.pi * (tone - vfo) / channelRate
+            for k in 0 ..< 65_536 {
+                samples[2 * k] = Float(cos(w * Double(k)))
+                samples[2 * k + 1] = Float(sin(w * Double(k)))
+            }
+            let analyzer = VFOZoomAnalyzer()
+            var row: VFOZoomRow?
+            for n in 0 ..< 4 {
+                let block = IQBlock(samples: samples, sampleRate: channelRate, centerFrequency: vfo, startIndex: n * 65_536)
+                if let made = analyzer.process(block, vfo: vfo, span: 400_000, capture: capture).last { row = made }
+            }
+            let line = try! XCTUnwrap(row)
+            for index in line.powerDB.indices {
+                let f = line.frequency(ofBin: index)
+                if !capture.contains(f) {
+                    XCTAssertEqual(line.powerDB[index], VFOZoomRow.noData, "beyond the capture at \(f) Hz, VFO \(vfo)")
+                }
+            }
+            // Inside the capture there is something drawn.
+            XCTAssertTrue(line.powerDB.indices.contains { capture.contains(line.frequency(ofBin: $0)) && line.powerDB[$0] > VFOZoomRow.noData }
+                          || !line.powerDB.indices.contains { capture.contains(line.frequency(ofBin: $0)) })
+        }
+    }
 }

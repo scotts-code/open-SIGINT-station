@@ -144,7 +144,10 @@ public final class VFOZoomAnalyzer {
     public var fftSize: Int? { analyzer?.size }
 
     /// Adds a block; returns the lines it completed (usually zero or one).
-    public func process(_ block: IQBlock, vfo: Double, span: Double) -> [VFOZoomRow] {
+    /// `capture` is the receiver's whole captured span, when `block` is a
+    /// channel already narrowed around the VFO: bins beyond it are blanked.
+    /// Without it, the block's own span is taken as the capture.
+    public func process(_ block: IQBlock, vfo: Double, span: Double, capture: ClosedRange<Double>? = nil) -> [VFOZoomRow] {
         guard block.count > 0, block.sampleRate > 0, span > 0 else { return [] }
         let center = block.centerFrequency ?? 0
         let wanted = Setup(sampleRate: block.sampleRate, center: center, vfo: vfo, span: min(span, block.sampleRate))
@@ -170,7 +173,11 @@ public final class VFOZoomAnalyzer {
         guard high > low else { return [] }
         var bins = Array(spectrum[low ..< high])
         let shown = Double(bins.count) * outputRate / Double(size)
-        Self.blankOutsideCapture(&bins, vfo: setup.vfo, span: shown, center: setup.center, sampleRate: setup.sampleRate)
+        if let capture {
+            Self.blankOutside(&bins, vfo: setup.vfo, span: shown, low: capture.lowerBound, high: capture.upperBound)
+        } else {
+            Self.blankOutsideCapture(&bins, vfo: setup.vfo, span: shown, center: setup.center, sampleRate: setup.sampleRate)
+        }
         return [VFOZoomRow(powerDB: bins, centerFrequency: setup.vfo, span: shown)]
     }
 
@@ -179,8 +186,13 @@ public final class VFOZoomAnalyzer {
     /// hold the far edge of the capture wrapped around, which looks like
     /// real signal.
     static func blankOutsideCapture(_ bins: inout [Float], vfo: Double, span: Double, center: Double, sampleRate: Double) {
-        guard !bins.isEmpty, sampleRate > 0 else { return }
-        let lowEdge = center - sampleRate / 2, highEdge = center + sampleRate / 2
+        guard sampleRate > 0 else { return }
+        blankOutside(&bins, vfo: vfo, span: span, low: center - sampleRate / 2, high: center + sampleRate / 2)
+    }
+
+    /// Marks the bins outside `low ... high` Hz as `VFOZoomRow.noData`.
+    static func blankOutside(_ bins: inout [Float], vfo: Double, span: Double, low lowEdge: Double, high highEdge: Double) {
+        guard !bins.isEmpty else { return }
         let width = span / Double(bins.count)
         let start = vfo - span / 2
         for index in bins.indices {

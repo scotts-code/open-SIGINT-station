@@ -112,6 +112,16 @@ final class ListenZoomTests: XCTestCase {
         controller.setVFO(7_049_000)
         controller.snapVFOToSignal()
         XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_500, accuracy: 1)
+        // Already on the carrier: a click inside the passband goes to the
+        // exact point instead of snapping back.
+        controller.clickVFO(at: 7_051_200, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_051_200)
+        // From there (no longer on it), a click snaps back onto it.
+        controller.clickVFO(at: 7_052_000, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_500, accuracy: 1)
+        // A click outside the passband still snaps, even when on the carrier.
+        controller.clickVFO(at: 7_045_000, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_500, accuracy: 1)
     }
 
     func testSSBClicksLandBesideTheVoice() {
