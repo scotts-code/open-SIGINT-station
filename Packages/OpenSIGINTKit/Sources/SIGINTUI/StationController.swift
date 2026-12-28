@@ -351,7 +351,11 @@ public final class StationController {
             let gain: String
             switch s.gain {
             case .agc: gain = "AGC"
-            case .fixed(let dB): gain = String(format: "gain reduction %.0f dB", dB)
+            case .fixed(let dB):
+                // SDRplay's figure is a gain reduction: say "less gain"
+                // rather than mixing up and down.
+                gain = s.driverOptions?["sdrplay.lnaState"] != nil
+                    ? String(format: "IF gain %.0f dB less", dB) : String(format: "gain %.0f dB", dB)
             }
             var parts: [String] = [frequency, s.inputName ?? "default input", rate, gain]
             if let lna = s.driverOptions?["sdrplay.lnaState"] { parts.append(String(format: "LNA %.0f", lna)) }
@@ -617,6 +621,9 @@ public final class StationController {
             audioBox.value = audio
             updateSpeaker()
             if !restoring && audio != oldValue { noteChange("Audio: \(Self.describe(audio))") }
+            if !restoring && audio.enabled && audio.demod.vfoFrequency != oldValue.demod.vfoFrequency {
+                noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
+            }
             scheduleSave()
         }
     }
@@ -654,6 +661,14 @@ public final class StationController {
     /// IQ and audio carry on regardless).
     @ObservationIgnored public private(set) var skippedDisplayLines = 0
     @ObservationIgnored private var retuneSettleTask: Task<Void, Never>?
+    /// Receiver center frequencies visited this session, for Back and
+    /// Forward in the Receiver section (StationController+TuningHistory).
+    public internal(set) var receiverHistory = FrequencyHistory()
+    /// Listening frequencies visited this session, for Back and Forward in
+    /// the Listen section.
+    public internal(set) var listenHistory = FrequencyHistory()
+    @ObservationIgnored var tuningHistoryTask: Task<Void, Never>?
+    @ObservationIgnored var steppingThroughHistory = false
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
@@ -885,13 +900,17 @@ public final class StationController {
     /// effect at once; the display and any recording follow.
     public func applyReceiverSettings() {
         guard let receiver else { return }
+        clampLNAStates()
         selfTest.receiverWillChange()
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
         do {
             let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
+            let oldCenter = receiver.channelSettings.indices.contains(displayedChannel)
+                ? receiver.channelSettings[displayedChannel].centerFrequencyHz : nil
             try receiver.apply(channelSettings)
+            if let oldCenter, oldCenter != displayedSettings?.centerFrequencyHz { noteTuningMoved(oldCenter: oldCenter) }
             errorMessage = nil
             // A refusal was about the old settings.
             if recordingProblem?.endedRecording == false { recordingProblem = nil }
@@ -988,6 +1007,7 @@ public final class StationController {
     /// need it.
     public func restartReceiver() {
         guard let receiver else { return }
+        clampLNAStates()
         selfTest.receiverWillChange()
         noteChange("Receiver restarted: \(Self.describe(channelSettings))")
         stopProcessing()
@@ -1421,7 +1441,8 @@ public final class StationController {
     }
 
     /// Moves the receiver's center frequency; the VFO keeps its frequency
-    /// while it stays inside the capture, otherwise it moves along.
+    /// while it stays inside the clean span, otherwise it moves along
+    /// (`vfoAfterSlide`).
     public func slideTuner(by hertz: Double) {
         guard let center = displayedSettings?.centerFrequencyHz, hertz != 0 else { return }
         var target = center + hertz
@@ -1429,12 +1450,13 @@ public final class StationController {
            let high = profile.frequencyRanges.map(\.upperHz).max() {
             target = min(max(target, low), high)
         }
+        // Read before the retune, which may move a VFO it leaves behind.
         let vfo = audio.demod.vfoFrequency
         tune(to: target)
-        let half = (displayedSettings?.sampleRate ?? 0) / 2
-        if audio.enabled && displayedSettings?.centerFrequencyHz == target && abs(vfo - target) >= half {
-            let moved = vfo + (target - center)
-            setVFO(abs(moved - target) < half ? moved : target)
+        // Only when the retune was accepted (a refused one leaves the VFO).
+        if audio.enabled && displayedSettings?.centerFrequencyHz == target {
+            let moved = vfoAfterSlide(vfo, shift: target - center)
+            if moved != vfo { setVFO(moved) }
         }
     }
 
@@ -1951,7 +1973,12 @@ public final class StationController {
                     if let span {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
-                        for row in zoom.process(chunk.block, vfo: vfo, span: span) {
+                        // The zoom works on the listening channel, already
+                        // narrowed around the VFO: give it the real capture's
+                        // edges so what lies beyond them is blanked, not
+                        // shown wrapped around from the far edge.
+                        let capture = block.centerFrequency.map { ($0 - block.sampleRate / 2) ... ($0 + block.sampleRate / 2) }
+                        for row in zoom.process(chunk.block, vfo: vfo, span: span, capture: capture) {
                             zoomFeed.append(row)
                             zoomLines += 1
                         }

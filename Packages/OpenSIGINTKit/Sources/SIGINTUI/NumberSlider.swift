@@ -20,12 +20,17 @@ struct NumberSlider: View {
     /// Text for the field when it does not hold the plain number, such as "2.7 kHz".
     let display: ((Double) -> String)?
     let help: String
+    /// Slider travel runs the other way (right = lower number), for a
+    /// figure where a lower number means more of the thing, so right is
+    /// always "more". The field still shows the plain number.
+    let reversed: Bool
 
     @State private var text = ""
     @FocusState private var editing: Bool
 
     init(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double? = nil, logarithmic: Bool = false,
-         unit: String = "", decimals: Int = 0, display: ((Double) -> String)? = nil, help: String = "") {
+         unit: String = "", decimals: Int = 0, display: ((Double) -> String)? = nil, help: String = "",
+         reversed: Bool = false) {
         self.title = title
         _value = value
         self.range = range
@@ -35,6 +40,7 @@ struct NumberSlider: View {
         self.decimals = decimals
         self.display = display
         self.help = help
+        self.reversed = reversed
     }
 
     var body: some View {
@@ -66,9 +72,12 @@ struct NumberSlider: View {
 
     private var sliderValue: Binding<Double> {
         Binding(
-            get: { logarithmic ? log10(max(value, 1e-9)) : value },
+            get: {
+                if logarithmic { return log10(max(value, 1e-9)) }
+                return reversed ? range.lowerBound + range.upperBound - value : value
+            },
             set: { raw in
-                let plain: Double = logarithmic ? pow(10, raw) : raw
+                let plain: Double = logarithmic ? pow(10, raw) : (reversed ? range.lowerBound + range.upperBound - raw : raw)
                 value = clampAndRound(plain)
             }
         )

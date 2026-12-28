@@ -73,7 +73,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
 | ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
-| ⌥⌘J | Snap the listening frequency to the nearest signal | Listen |
+| ⌥⌘J | Tune to Carrier Center: move the listening frequency onto the nearest signal, placed for the mode | Listen |
 | ⌥⌘Z | Zoom the display to the listening frequency, and back out | Listen |
 | ⌥⌘B | Zoom to the analysis band | Analysis |
 | ⌘I | Inspect the selection | Analysis |
@@ -99,18 +99,78 @@ Analysis → Detection → Show Recording Annotations on Waterfall.
 
 ## Listen Zoom
 
+The receiver's center frequency sets what can be heard: listening picks a
+frequency inside the span the receiver is tuned to (half the sample rate
+either side of the center), shown under the Listen section's VFO field as
+"Receiver hears …". A frequency typed there (or picked from a marker) outside
+that span is not taken: the VFO stays put and the Listen section offers
+Move Receiver There, which retunes the receiver (just below the frequency on
+receivers with a center spike) and listens there. If a retune leaves the VFO
+outside, the section and the zoom's header say so, with Bring VFO Back.
+"Receiver hears" is the clean part of the capture (the receiver's usable
+bandwidth, 1.6 MHz at 2 MS/s); the filtered edges are left out. Sliding the
+receiver keeps the VFO where it is while it stays in that part, then holds
+it just inside the edge with the whole filter in. The zoom is black beyond
+the capture's edges.
+
+Back and Forward (with a Recent pop-up button) sit under the Receiver
+section's frequency and the Listen section's VFO field. They step through
+the receiver and listening frequencies visited this session; a drag or a run
+of quick changes counts as one step. Going back to a listening frequency the
+receiver no longer covers moves the receiver there too.
+
+The Receiver section's Gain block lists the receiver's gain stages top to
+bottom in the order the signal meets them, built from what the receiver
+has. The receiver's own stages sit in a light outlined box titled "In the
+RSPduo" (or the receiver's model). RSPduo: the notch filters (MW and FM
+broadcast, DAB; Hi-Z has its own MW notch), LNA state (the front end),
+Receiver AGC and IF gain, then the ADC overload line, last because the
+converter is the last stage. HackRF One: RF amp, then Gain (IF plus
+baseband). The app adds no gain of its own before the display; Listen's AGC
+and volume stay in Listen.
+
+IF gain slides right for more gain. Its number is SDRplay's gain reduction
+(what SDRplay's own software calls it), shown as "48 dB less", so 48 means
+48 dB less than full IF gain. Saved settings and recordings keep the same
+number.
+
+The overload line reads "No ADC overload" in grey, or in red "ADC overload:
+turn down IF gain" (with Receiver AGC on: "turn down the LNA (state N)",
+naming the next state; HackRF: "turn down Gain"). Its tooltip gives the next
+step if it doesn't clear (turn down the LNA too, or switch on a notch). It
+watches the analog-to-digital converter only: an overload earlier, in the
+front end, is not detected. Signs of one are signals where there shouldn't
+be any, and signals that drop by much more than the gain change when LNA
+state goes up one step. It stays one line either way, so nothing moves.
+
+On the RSPduo, LNA state is a pop-up button listing only the states that
+exist at the receiver's frequency and input (10 at 60 to 420 MHz, 7 below
+60 MHz, 5 on Hi-Z), each saying what it does: "0: full gain", "3: 18 dB less
+gain". The figures are SDRplay's nominal values unless a guided level
+calibration covers that state and state 0 at the current frequency and
+gain, in which case the measured figure is used; the tooltip says which.
+Retuning where the chosen state doesn't exist lowers it to the highest that
+does.
+
 While listening, the Listen Zoom sits under the waterfall: a close-up
 spectrum and waterfall centered on the listening frequency, computed from
 its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
 display has 490 Hz bins). It uses the same colors as the main display: cyan
 passband, orange listening frequency and mode, yellow analysis band. Its
 header reads, left to right: the listening frequency and mode; Tune (step
-down, the step, step up, To peak: onto the signal in or beside the passband, placed for the mode as
-clicks are); Filter (narrower, the filter
+down, the step, step up, Center (⌥⌘J, Listen → Tune to Carrier Center; its tooltip calls it To carrier center): moves
+the listening frequency onto the nearest signal in or beside the passband,
+at the right spot for the mode: AM and CW on the carrier (CW only on a
+narrow tone), NFM and WFM in its middle, USB and LSB at the suppressed
+carrier 300 Hz outside the voice; over plain noise it does nothing. It
+centres on the signal rather than jumping to the highest point, unlike
+the main display's peak search); Filter (narrower, the filter
 width in cyan, wider); Span (a pop-up button). Then Snap clicks, Main: zoom here (zooms the main display in around the
 listening frequency; Main: zoom out undoes it) and Window. The span is only
-how much the zoom shows; the filter is what you hear. Hold the pointer still
-over a control for about a second for its tooltip. The span is Auto or a fixed 5 kHz
+how much the zoom shows; the filter is what you hear. Its buttons are
+outlined, so it is clear where each one is. Hold the pointer still over a
+control for about a second for its tooltip, which starts with the control's
+name on a line of its own (useful when a narrow window shows icons only). The span is Auto or a fixed 5 kHz
 to 1 MHz. Auto starts at four filter widths
 and then keeps its span while the passband fits in it with room to spare,
 so nudging the filter or switching between modes of similar width doesn't
@@ -130,7 +190,7 @@ back.
 | Input on the zoom | Does |
 |---|---|
 | Point | Crosshair with frequency, offset from the VFO and level |
-| Click | Move the listening frequency there (snaps onto a signal when Snap clicks is on) |
+| Click | Move the listening frequency there (snaps onto a signal's center when Snap clicks is on; a click inside the passband of the signal you're already centered on goes to that exact spot). Clicks, drags and steps stop at the edge of "Receiver hears" |
 | Drag across the spectrum | Set a new passband over what you dragged across |
 | Drag inside the passband | Move it |
 | Drag an edge | Change the filter width |
