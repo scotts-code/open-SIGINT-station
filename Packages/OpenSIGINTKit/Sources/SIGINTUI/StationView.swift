@@ -163,8 +163,12 @@ private struct StatusBar: View {
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
             if controller.isRecording {
-                Label(String(format: "Recording %.1f s", controller.recordingSeconds), systemImage: "record.circle")
-                    .foregroundStyle(.red)
+                RecordingClock(title: "Recording", symbol: "record.circle", seconds: controller.recordingSeconds)
+                    .help("Length of the I/Q recording so far. A recording from memory starts with the seconds it saved.")
+            }
+            if controller.isRecordingAudio {
+                RecordingClock(title: "Audio", symbol: "waveform", seconds: controller.audioRecordingSeconds)
+                    .help("Length of the audio recording so far.")
             }
             #if os(macOS)
             if let saved = controller.savedRecording, !controller.isRecording {
@@ -202,10 +206,6 @@ private struct StatusBar: View {
                     .foregroundStyle(.secondary)
                     .truncationMode(.tail)
                     .layoutPriority(1)
-                if controller.isRecordingAudio {
-                    Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
-                        .foregroundStyle(.red)
-                }
             }
             if let message = controller.errorMessage {
                 Text(message).foregroundStyle(.red).truncationMode(.tail).help(message)
@@ -1067,7 +1067,10 @@ struct ListenControls: View {
     private var recordRow: some View {
         VStack(alignment: .leading, spacing: 2) {
             if controller.isRecordingAudio {
-                Button("Stop Audio Recording") { controller.stopAudioRecording() }
+                HStack {
+                    Button("Stop Audio Recording") { controller.stopAudioRecording() }
+                    RecordingClock(symbol: "waveform", seconds: controller.audioRecordingSeconds)
+                }
             } else {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
@@ -1368,6 +1371,22 @@ private struct AnalysisBandSection: View {
     }
 }
 
+/// How long a recording has run. Its digits are all as wide, and it is
+/// never cut short to make room for its neighbors.
+private struct RecordingClock: View {
+    var title = ""
+    var symbol = "record.circle"
+    let seconds: Double
+
+    var body: some View {
+        Label(title.isEmpty ? RecordingLabel.clock(seconds) : title + " " + RecordingLabel.clock(seconds), systemImage: symbol)
+            .monospacedDigit()
+            .foregroundStyle(.red)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
 private struct RecordingNote: View {
     let text: String
     init(_ text: String) { self.text = text }
@@ -1398,6 +1417,7 @@ private struct RecordingSection: View {
             HStack {
                 if controller.isRecording {
                     Button("Stop Recording") { controller.stopRecording() }
+                    RecordingClock(seconds: controller.recordingSeconds)
                 } else {
                     Button("Record") { controller.startRecording() }
                         .help("Record the raw IQ of the displayed channel as SigMF, with the receiver and antenna profiles.")

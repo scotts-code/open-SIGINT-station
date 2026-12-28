@@ -492,6 +492,10 @@ fits on screen.
 - [ ] If you have a USB disk: choose a folder on it, eject it, and record. The
   recording should work, go to Library, and a red message should say so. Plug
   it back in and record: that one should go to the disk.
+- [ ] Start a recording with ⇧⌘R. A red clock should count in the status bar
+  above the spectrum and beside Stop Recording. Fold the Recordings section
+  and scroll the sidebar: the one in the status bar should stay, and nothing
+  around it should shift as it counts. Then try Save Last and Record Audio.
 - [ ] File > Save Folder… and press **Measure**. After about two seconds it
   should show the drive's speed, a rating for Recording, free space and how
   long there is room for. The Recordings section should show the same room.

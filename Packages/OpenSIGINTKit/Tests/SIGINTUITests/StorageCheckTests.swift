@@ -34,6 +34,12 @@ final class StorageCheckTests: XCTestCase {
         XCTAssertEqual(StorageCheck.length(4.4 * 3_600), "about 4 h")
     }
 
+    func testTheClockKeepsItsWidth() async {
+        XCTAssertEqual(RecordingLabel.clock(0), "0:00:00")
+        XCTAssertEqual(RecordingLabel.clock(59.9), "0:00:59")
+        XCTAssertEqual(RecordingLabel.clock(3_723), "1:02:03")
+    }
+
     func testRecordingTimeKeepsAReserveAndMindsTheFormat() async {
         var drive = DriveSpace(free: 5e9 + 57.6e9, total: 500e9, isHomeDrive: true)
         XCTAssertEqual(drive.recordingTime(sampleRate: 2e6).seconds, 3_600, accuracy: 1)

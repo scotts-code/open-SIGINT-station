@@ -25,6 +25,13 @@ public enum RecordingLabel {
         return text
     }
 
+    /// "0:02:03": always hours, minutes and seconds, so the text keeps its
+    /// width while it counts.
+    static func clock(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds))
+        return String(format: "%d:%02d:%02d", total / 3_600, total / 60 % 60, total % 60)
+    }
+
     /// The start time and frequency in a name such as
     /// "rec_20261222T044312Z_7150kHz" or
     /// "audio_20261222T044312Z_7150.000kHz_USB.wav".

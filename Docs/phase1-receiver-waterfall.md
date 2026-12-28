@@ -39,7 +39,8 @@ on Apple platforms.
 - **Antenna.** Choose the antenna on the input in use, or create one. The
   choice is remembered per receiver input and written into recordings.
 - **Recordings.** The heading counts the recordings made since the app opened.
-  Record starts now; Save Last N s writes what the rolling
+  While one runs, the time elapsed shows beside Stop Recording and in the
+  status bar above the spectrum. Record starts now; Save Last N s writes what the rolling
   buffer holds and keeps recording. Recordings go to the
   [save folder](save-folder.md) (which also covers drive speed and space) with the
   receiver profile, settings and antenna in the metadata. The serial number
