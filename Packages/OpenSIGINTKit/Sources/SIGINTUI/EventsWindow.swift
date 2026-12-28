@@ -37,7 +37,7 @@ struct EventsWindow: View {
             switch tab {
             case .carriers:
                 HStack {
-                    Text("\(controller.carriers.count) carriers on now").font(.headline)
+                    Text("\(controller.interference.ungrouped(controller.carriers).count) carriers on now").font(.headline)
                     if !controller.historySettings.inventoryEnabled {
                         Text("tracking off").font(.caption).foregroundStyle(.orange)
                     }
@@ -45,6 +45,7 @@ struct EventsWindow: View {
                     Text("Right-click a row to listen, save its data or analyze it.").font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(8)
+                ForEach(controller.interference.groupedCombs) { CombRow(controller: controller, item: $0).padding(.horizontal, 8) }
                 CarrierTable(controller: controller)
             case .events:
                 eventsTable
