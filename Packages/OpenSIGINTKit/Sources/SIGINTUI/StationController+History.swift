@@ -11,7 +11,7 @@ import SIGINTProfiles
 import SIGINTSources
 import SIGINTStation
 
-/// The Signal History section's settings, saved with the session.
+/// The Signal & Waterfall Buffer section's settings, saved with the session.
 public struct HistorySettings: Equatable, Sendable, Codable {
     /// How far back the waterfall can be scrolled.
     public var depth: HistoryDepth = .fifteenMinutes
@@ -645,14 +645,20 @@ extension StationController {
     /// Selects the box between two lines and two frequencies. Its frequency
     /// edges also become the analysis band, unless `setBand` is false.
     public func selectRegion(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double, setBand: Bool = true) {
+        guard let region = region(fromLine: a, toLine: b, frequencies: f0, f1) else { return }
+        holdViewForSelection()
+        addSelection(region)
+        if setBand && f0 != f1 { analysisBand.mode = .manual(lower: min(f0, f1), upper: max(f0, f1)) }
+    }
+
+    /// The region a box between two lines and two frequencies covers, cut to
+    /// the lines still held. Also measures a box while it is being drawn.
+    public func region(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double) -> WaterfallRegion? {
         let low = min(a, b), high = max(a, b)
         let oldest = displayHistory.oldestNumber ?? low
         let newest = displayHistory.newestNumber ?? high
-        guard let region = WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: f0, f1,
-                                                   in: displayHistory, linesPerSecond: waterfall.rowsPerSecond) else { return }
-        holdViewForSelection()
-        selection = region
-        if setBand && f0 != f1 { analysisBand.mode = .manual(lower: min(f0, f1), upper: max(f0, f1)) }
+        return WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: f0, f1,
+                                       in: displayHistory, linesPerSecond: waterfall.rowsPerSecond)
     }
 
     /// A live view stops scrolling, so a box being drawn or used stays on
@@ -663,21 +669,6 @@ extension StationController {
         historyAnchor = newest
         selectionHold = newest
         traceTick = 0
-    }
-
-    public func clearSelection() {
-        selection = nil
-        // Back to live if the view was held only for the selection and has
-        // not been moved since.
-        if let hold = selectionHold, historyAnchor == hold { goLive() }
-        selectionHold = nil
-    }
-
-    /// How much of a region the raw IQ buffer holds.
-    public func coverage(of region: WaterfallRegion) -> IQCoverage {
-        let line = displayHistory.line(number: region.lines.upperBound)
-        guard line?.session == streamSession else { return IQCoverage(region: region, buffered: nil) }
-        return IQCoverage(region: region, buffered: capture.sampleRange(channel: region.channel))
     }
 
     /// Wall-clock time of a source sample, from the newest line.
@@ -693,20 +684,17 @@ extension StationController {
         return await Task.detached(priority: .userInitiated) { capture.slice(channel: channel, range: range) }.value
     }
 
-    /// Cuts a region's raw signal out of the buffer (off the main thread).
+    /// Cuts a region's raw signal out of its box's copy or the buffer (off
+    /// the main thread).
     public func extract(_ region: WaterfallRegion) async -> ExtractedRegion? {
-        guard coverage(of: region).state != .displayOnly else { return nil }
-        let reference = displayHistory.newest
-        let newestTime = reference?.time ?? Date().timeIntervalSinceReferenceDate
-        let newestIndex = reference?.sampleIndex
-        let capture = self.capture
-        // The copy out of the buffer can be large: it happens off the main
-        // thread too.
+        guard let signal = await rawSignal(of: region) else { return nil }
         return await Task.detached(priority: .userInitiated) { () -> ExtractedRegion? in
-            guard let slice = capture.slice(channel: region.channel, range: region.samples) else { return nil }
-            let anchor = newestIndex ?? slice.startIndex
-            let rate = slice.sampleRate
-            return ExtractedRegion(region: region, slice: slice) { index in newestTime - Double(anchor - index) / rate }
+            let rate = signal.slice.sampleRate
+            var extracted = ExtractedRegion(region: region, slice: signal.slice) { index in
+                signal.startTime + Double(index - signal.slice.startIndex) / rate
+            }
+            extracted?.reception = signal.reception
+            return extracted
         }.value
     }
 
@@ -725,7 +713,7 @@ extension StationController {
     public func save(_ extracted: ExtractedRegion) -> URL? {
         do {
             let url = try newRecordingURL(prefix: "region")
-            try extracted.save(baseURL: url, context: regionContext(sampleRate: extracted.region.sampleRate))
+            try extracted.save(baseURL: url, context: savingContext(extracted))
             lastRecording = url
             noteSessionRecording(url)
             offerSaveFolder(for: url)
@@ -897,6 +885,9 @@ extension StationController {
     public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal) -> Int {
         let inspector = InspectorController(id: nextInspectorID, station: self, region: region)
         inspector.tab = tab
+        if let owner = selections.first(where: { $0.region == region }) {
+            inspector.selectionID = owner.id
+        }
         nextInspectorID += 1
         inspectors.append(inspector)
         Task {

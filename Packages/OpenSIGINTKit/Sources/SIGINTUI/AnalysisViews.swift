@@ -89,6 +89,11 @@ public struct SaveAnalysisPanel: View {
     @State private var notes: String
     @State private var selected: Set<AnalysisElement>
     @State private var problem: String?
+    /// The boxes to save when quitting. None to begin with: Return deletes them.
+    @State private var savedSelections: Set<Int> = []
+    @State private var isSaving = false
+    /// Off when only the boxes are left to ask about.
+    private let asksAboutAnalysis: Bool
 
     private static let tileElements = AnalysisElement.allCases.filter { $0 != .notes }
 
@@ -96,6 +101,7 @@ public struct SaveAnalysisPanel: View {
         self.controller = controller
         self.mode = mode
         self.onDone = onDone
+        asksAboutAnalysis = mode == .menu || (controller.askToSaveAnalysisOnQuit && controller.hasAnalysisWorthSaving)
         _name = State(initialValue: controller.currentAnalysisName ?? Self.defaultName())
         _notes = State(initialValue: controller.currentAnalysisNotes ?? "")
         _selected = State(initialValue: controller.availableAnalysisElements)
@@ -113,52 +119,118 @@ public struct SaveAnalysisPanel: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(mode == .quit ? "Save this analysis before quitting?" : "Save Analysis")
-                .font(.headline)
-            Text("Pick what to keep. Display, receiver and sidebar settings are kept anyway and come back at every launch.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Text("Name")
-                TextField("Name", text: $name)
-                    .textFieldStyle(.roundedBorder)
-            }
-            if replacing {
-                Text("Replaces the saved analysis with this name.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            AnalysisElementGrid(elements: Self.tileElements, available: controller.availableAnalysisElements,
-                                detail: { controller.analysisElementSummary($0) }, selected: $selected)
-            Text("Notes").font(.caption.weight(.semibold))
-            TextEditor(text: $notes)
-                .font(.callout)
-                .frame(height: 56)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.3)))
-            if mode == .quit {
-                Toggle("Ask when quitting", isOn: $controller.askToSaveAnalysisOnQuit)
-                    .font(.caption)
-                    .help("Off: quit without asking. What was open is still kept as \(AnalysisLibrary.automaticName), for File > Restore Last Analysis.")
-            }
+            if asksAboutAnalysis { analysisRows }
+            if mode == .quit, !controller.selections.isEmpty { selectionRows }
             if let problem {
                 Text(problem).font(.caption).foregroundStyle(.red)
             }
-            HStack {
-                if mode == .quit {
-                    Button("Don't Save") { onDone(.discarded) }
-                        .help("Quit. What was open is kept as \(AnalysisLibrary.automaticName) until the next quit.")
-                }
-                Spacer()
-                Button("Cancel", role: .cancel) { onDone(.cancelled) }
-                    .keyboardShortcut(.cancelAction)
-                Button(mode == .quit ? "Save and Quit" : "Save") { save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
+            buttons
         }
         .padding(16)
         .frame(width: 480)
+    }
+
+    @ViewBuilder private var analysisRows: some View {
+        Text(mode == .quit ? "Save this analysis before quitting?" : "Save Analysis")
+            .font(.headline)
+        Text("Pick what to keep. Display, receiver and sidebar settings are kept anyway and come back at every launch.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        HStack {
+            Text("Name")
+            TextField("Name", text: $name)
+                .textFieldStyle(.roundedBorder)
+        }
+        if replacing {
+            Text("Replaces the saved analysis with this name.")
+                .font(.caption)
+                .foregroundStyle(.orange)
+        }
+        AnalysisElementGrid(elements: Self.tileElements, available: controller.availableAnalysisElements,
+                            detail: { controller.analysisElementSummary($0) }, selected: $selected)
+        Text("Notes").font(.caption.weight(.semibold))
+        TextEditor(text: $notes)
+            .font(.callout)
+            .frame(height: 56)
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.3)))
+        if mode == .quit {
+            Toggle("Ask to save the analysis when quitting", isOn: $controller.askToSaveAnalysisOnQuit)
+                .font(.caption)
+                .help("Off: quit without asking. What was open is still kept as \(AnalysisLibrary.automaticName), for File > Restore Last Analysis.")
+        }
+    }
+
+    /// The session's boxes, to save as recordings.
+    private var selectionRows: some View {
+        let items = controller.selections
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Save selections as recordings?").font(.headline)
+            Text("Selections you don't tick are deleted when the app quits.")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(items) { item in selectionRow(item) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: min(CGFloat(items.count) * 24, 144))
+        }
+    }
+
+    private func selectionRow(_ item: WaterfallSelection) -> some View {
+        return Toggle(isOn: Binding(get: { savedSelections.contains(item.id) },
+                                    set: { on in
+                                        if on { savedSelections.insert(item.id) } else { savedSelections.remove(item.id) }
+                                    })) {
+            Text(item.summary + ", " + controller.savingDetail(item)).font(.callout).lineLimit(1)
+        }
+        .disabled(isSaving || controller.savingBlocked(item) != nil)
+    }
+
+    private var buttons: some View {
+        HStack {
+            if mode == .quit, asksAboutAnalysis {
+                // With boxes ticked, this leaves out the analysis only.
+                Button(savedSelections.isEmpty ? "Don't Save" : "Save Selections Only") { finish(withAnalysis: false) }
+                    .help("Quit. What was open is kept as \(AnalysisLibrary.automaticName) until the next quit.")
+            }
+            Spacer()
+            if isSaving { ProgressView().controlSize(.small) }
+            Button("Cancel", role: .cancel) { onDone(.cancelled) }
+                .keyboardShortcut(.cancelAction)
+            Button(defaultTitle) { finish(withAnalysis: asksAboutAnalysis) }
+                .keyboardShortcut(.defaultAction)
+                .disabled(asksAboutAnalysis && name.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .disabled(isSaving)
+    }
+
+    private var defaultTitle: String {
+        if mode == .menu { return "Save" }
+        return asksAboutAnalysis || !savedSelections.isEmpty ? "Save and Quit" : "Quit"
+    }
+
+    /// Saves the ticked boxes, then the analysis if wanted. A box that can't
+    /// be saved stops the quit, so nothing is lost unseen.
+    private func finish(withAnalysis: Bool) {
+        let boxes = controller.selectionsWorthSaving.filter { savedSelections.contains($0.id) }
+        guard !boxes.isEmpty else { return withAnalysis ? save() : onDone(.discarded) }
+        isSaving = true
+        problem = nil
+        Task {
+            for box in boxes {
+                if let failure = await controller.saveForQuit(box) {
+                    problem = failure
+                    isSaving = false
+                    return
+                }
+                savedSelections.remove(box.id)
+            }
+            isSaving = false
+            if withAnalysis { save() } else { onDone(.discarded) }
+        }
     }
 
     private func save() {

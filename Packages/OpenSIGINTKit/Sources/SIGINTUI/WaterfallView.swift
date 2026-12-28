@@ -404,6 +404,8 @@ private struct WaterfallOverlay: View {
     /// The box being drawn with ⇧ on the waterfall, in the waterfall area's points.
     @State private var boxStart: CGPoint?
     @State private var boxEnd: CGPoint?
+    /// The view was live until this box was started.
+    @State private var boxHeldView = false
     /// Scrolling not yet worth a whole waterfall line.
     @State private var scrollRemainder = ScrollAccumulator()
 
@@ -585,10 +587,12 @@ private struct WaterfallOverlay: View {
                     if boxStart == nil {
                         // Hold the view still while the box is drawn and
                         // used, so it doesn't scroll away under the pointer.
+                        boxHeldView = controller.isFollowingLive
                         controller.holdViewForSelection()
                         boxStart = WaterfallGeometry.waterfallPoint(value.startLocation, split: split)
                     }
                     boxEnd = WaterfallGeometry.waterfallPoint(value.location, split: split)
+                    updateBoxLabel(width: width, height: height, split: split)
                 case .pan:
                     if panStart == nil { panStart = controller.viewport }
                     guard var view = panStart else { return }
@@ -612,6 +616,7 @@ private struct WaterfallOverlay: View {
                 }
                 boxStart = nil
                 boxEnd = nil
+                controller.boxLabel = nil
                 dragAction = nil
                 dragStart = nil
                 draggedEdge = nil
@@ -730,21 +735,45 @@ private struct WaterfallOverlay: View {
     // MARK: Box selection and scrolling
 
     private func commitBox(from start: CGPoint, to end: CGPoint, width: CGFloat, height: CGFloat) {
+        guard WaterfallGeometry.isBox(from: start, to: end), let lines = boxLines(from: start, to: end, height: height) else {
+            if boxHeldView { controller.goLive() }
+            return
+        }
+        let f0 = frequency(atX: start.x, width: width)
+        let f1 = frequency(atX: end.x, width: width)
+        controller.selectRegion(fromLine: lines.older, toLine: lines.newer, frequencies: f0, f1)
+    }
+
+    /// The lines at a box's bottom and top edges.
+    private func boxLines(from start: CGPoint, to end: CGPoint, height: CGFloat) -> (older: Int, newer: Int)? {
         let top = WaterfallGeometry.fraction(ofWaterfallY: min(start.y, end.y), height: height)
         let bottom = WaterfallGeometry.fraction(ofWaterfallY: max(start.y, end.y), height: height)
         guard let newer = controller.lineNumber(atFraction: top),
-              let older = controller.lineNumber(atFraction: bottom) else { return }
-        let f0 = frequency(atX: start.x, width: width)
-        let f1 = frequency(atX: end.x, width: width)
-        controller.selectRegion(fromLine: older, toLine: newer, frequencies: f0, f1)
+              let older = controller.lineNumber(atFraction: bottom) else { return nil }
+        return (older, newer)
     }
 
     private func drawBoxInProgress(_ context: GraphicsContext, split: CGFloat) {
-        guard let start = boxStart, let end = boxEnd else { return }
+        guard let start = boxStart, let end = boxEnd, WaterfallGeometry.isBox(from: start, to: end) else { return }
         let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
                           width: abs(end.x - start.x), height: abs(end.y - start.y))
         context.fill(Path(rect), with: .color(Color.yellow.opacity(0.12)))
         context.stroke(Path(rect), with: .color(Color.yellow), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+    }
+
+    /// What the box being dragged covers, for the label the overlay above
+    /// draws, where nothing hides it.
+    private func updateBoxLabel(width: CGFloat, height: CGFloat, split: CGFloat) {
+        guard let start = boxStart, let end = boxEnd, WaterfallGeometry.isBox(from: start, to: end), let lines = boxLines(from: start, to: end, height: height),
+              let region = controller.region(fromLine: lines.older, toLine: lines.newer,
+                                             frequencies: frequency(atX: start.x, width: width),
+                                             frequency(atX: end.x, width: width)) else {
+            controller.boxLabel = nil
+            return
+        }
+        let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
+                          width: abs(end.x - start.x), height: abs(end.y - start.y))
+        controller.boxLabel = BoxLabel(box: rect, text: controller.drawingSummary(of: region))
     }
 
     @ViewBuilder

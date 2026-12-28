@@ -22,6 +22,43 @@ outline and a badge, and the status bar lists what the mouse does.
 | Pinch | Zoom at the pointer | | | |
 | Right-click (or Control-click) | Menu: Listen Here, Tune Here, Zoom In Here, Full Span, markers, Copy Frequency | | | |
 
+## Selections
+
+⇧-drag draws a box on the waterfall: a selection. Boxes are named Selection
+1, Selection 2 and so on, each in its own color, and there can be several.
+
+- **Its size shows while you draw.** A label at the box counts how much time
+  and frequency it covers and the space its raw signal will take. The space
+  depends on the time only, because the whole captured span is kept however
+  narrow the box is. The finished box shows its time beside its name.
+- **Its signal stays with it.** The box's raw signal is copied out of the raw
+  IQ buffer when you draw it, so every tool can use it for as long as the box
+  is there, even after you close the receiver or recording.
+- **The active box** has the tool bar and is the one ⌘I and ⌥⌘A use. Click a
+  box's name to make it active. With several boxes, the menu commands list
+  them so you can choose.
+- **Windows** show their box's name. Click the name in a window to go to the
+  box. Each box has its own Radar Analysis window.
+- **From one tool to the next.** The tool bar and the Inspector have a Radar
+  Analysis button, and the Radar Analysis window has an Inspect button. Each
+  goes to the same box's window and opens it if needed.
+- **A box can be without raw signal** when it lies below the raw IQ limit
+  line, or on lines from before you moved a recording back. Its label, its
+  name and the menus say "no raw signal". Track Sweep still works on it.
+- **Boxes stay** until you delete them or quit, also when you draw another
+  or close their windows. A deleted box's number is not used again.
+- **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
+  Analysis > Selections shows it again.
+- **Space.** The tool bar says how much the box takes, and all boxes together.
+  Analysis > Selections, also in the sidebar's Signal & Waterfall Buffer
+  section, deletes one or all of them. The copies are temporary files on the
+  internal drive that vanish when the box is deleted or the app quits. In a
+  band where recording is not allowed they are kept in memory only.
+- **When you quit**, the app lists the selections so you can tick the ones to
+  save as recordings. Return, or closing that window, deletes the others.
+
+You can also press Save I/Q at any time to keep a selection for good.
+
 ## Markers
 
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the

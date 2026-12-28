@@ -171,32 +171,7 @@ public final class SourceEngine: @unchecked Sendable {
     /// Samples `range` of a tuner, as far as they are still buffered and on
     /// the newest tuning. Nil when none of the range is held.
     public func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {
-        guard let ring = ring(channel: channel), !range.isEmpty else { return nil }
-        let held = ring.indexRange
-        let segments = ring.segments(in: range)
-        guard let newest = segments.last else { return nil }
-        // After a retune, keep only the part since the last change.
-        let retuned = segments.count > 1
-        let lower = max(range.lowerBound, held.lowerBound, newest.startIndex)
-        let upper = min(range.upperBound, held.upperBound)
-        guard upper > lower else { return nil }
-        let (samples, got) = ring.floats(lower ..< upper)
-        guard !got.isEmpty else { return nil }
-        var missing = 0
-        // A gap is tagged at the first sample after it, which can lie past
-        // the end of the slice: look as far as the newest sample.
-        for tag in ring.tags(in: (got.lowerBound + 1) ..< max(got.upperBound, ring.indexRange.upperBound) + 1) {
-            guard case .samplesDropped(let lost) = tag.kind else { continue }
-            let gap = (tag.sampleIndex - lost) ..< tag.sampleIndex
-            missing += max(0, min(gap.upperBound, got.upperBound) - max(gap.lowerBound, got.lowerBound))
-        }
-        // The writer may have moved on past the oldest samples asked for
-        // while they were copied: those count as too old too.
-        let oldest = got.lowerBound > lower ? got.lowerBound : held.lowerBound
-        return RollingIQBuffer.Slice(samples: samples, sampleRate: newest.sampleRate, centerFrequency: newest.centerFrequency,
-                                     startIndex: got.lowerBound, channel: channel, missingSamples: missing,
-                                     tooOldSamples: max(0, min(oldest, range.upperBound) - range.lowerBound),
-                                     retuned: retuned)
+        ring(channel: channel)?.slice(channel: channel, range: range)
     }
 
     // MARK: Recording
@@ -404,5 +379,38 @@ public final class SourceEngine: @unchecked Sendable {
             _ = try recorder.append(block)
             index = got.upperBound
         }
+    }
+}
+
+extension SampleRing {
+    /// Samples `range` for analysis, as far as they are still held and on
+    /// the newest tuning. Nil when none of the range is held.
+    public func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {
+        guard !range.isEmpty else { return nil }
+        let held = indexRange
+        let segments = segments(in: range)
+        guard let newest = segments.last else { return nil }
+        // After a retune, keep only the part since the last change.
+        let retuned = segments.count > 1
+        let lower = max(range.lowerBound, held.lowerBound, newest.startIndex)
+        let upper = min(range.upperBound, held.upperBound)
+        guard upper > lower else { return nil }
+        let (samples, got) = floats(lower ..< upper)
+        guard !got.isEmpty else { return nil }
+        var missing = 0
+        // A gap is tagged at the first sample after it, which can lie past
+        // the end of the slice: look as far as the newest sample.
+        for tag in tags(in: (got.lowerBound + 1) ..< max(got.upperBound, indexRange.upperBound) + 1) {
+            guard case .samplesDropped(let lost) = tag.kind else { continue }
+            let gap = (tag.sampleIndex - lost) ..< tag.sampleIndex
+            missing += max(0, min(gap.upperBound, got.upperBound) - max(gap.lowerBound, got.lowerBound))
+        }
+        // The writer may have moved on past the oldest samples asked for
+        // while they were copied: those count as too old too.
+        let oldest = got.lowerBound > lower ? got.lowerBound : held.lowerBound
+        return RollingIQBuffer.Slice(samples: samples, sampleRate: newest.sampleRate, centerFrequency: newest.centerFrequency,
+                                     startIndex: got.lowerBound, channel: channel, missingSamples: missing,
+                                     tooOldSamples: max(0, min(oldest, range.upperBound) - range.lowerBound),
+                                     retuned: retuned)
     }
 }

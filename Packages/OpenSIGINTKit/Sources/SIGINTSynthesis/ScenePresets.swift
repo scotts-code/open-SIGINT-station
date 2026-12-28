@@ -86,15 +86,15 @@ public enum ScenePresets {
                     scan: .circular(period: 0.5, illuminationTime: 0.02, sidelobeLevelDB: -25, firstPeakTime: 0.2)
                 )),
                 .pulsed(PulsedSpec(
-                    id: "stagger", label: "3-position stagger", offsetHz: -200_000, level: .snr(15),
+                    id: "stagger", label: "staggered radar, 3 positions", offsetHz: -200_000, level: .snr(15),
                     pulseWidth: 10e-6, pri: .stagger(levels: [800e-6, 1000e-6, 1150e-6])
                 )),
                 .pulsed(PulsedSpec(
-                    id: "jitter", label: "5% jittered PRI, LFM chirp", offsetHz: 200_000, level: .snr(15),
+                    id: "jitter", label: "jittered radar, 5%, LFM chirp", offsetHz: 200_000, level: .snr(15),
                     pulseWidth: 40e-6, pri: .jitter(meanPRI: 2e-3, fraction: 0.05), intrapulse: .linearFM(bandwidthHz: 200_000)
                 )),
                 .pulsed(PulsedSpec(
-                    id: "dwell", label: "dwell-and-switch, Barker-13", offsetHz: 600_000, level: .snr(15),
+                    id: "dwell", label: "dwell-and-switch radar, Barker-13", offsetHz: 600_000, level: .snr(15),
                     pulseWidth: 13e-6, pri: .dwellSwitch(dwells: [PRIDwell(pri: 500e-6, pulseCount: 64), PRIDwell(pri: 650e-6, pulseCount: 64)]),
                     intrapulse: .barker13
                 )),
@@ -112,14 +112,14 @@ public enum ScenePresets {
     public static func intrapulse(seed: UInt64 = 1) -> SynthScene {
         func radar(_ id: String, _ label: String, offset: Double, width: Double, slot: Int,
                    _ modulation: IntrapulseModulation) -> EmitterSpec {
-            .pulsed(PulsedSpec(id: id, label: label, offsetHz: offset, level: .snr(25), pulseWidth: width,
+            .pulsed(PulsedSpec(id: id, label: label + " radar", offsetHz: offset, level: .snr(25), pulseWidth: width,
                                pri: .constant(pri: 1e-3), firstPulseTime: 20e-6 + Double(slot) * 100e-6, intrapulse: modulation))
         }
         let costas = CostasArray.welch(prime: 11, root: 2) ?? []
         return SynthScene(
             sampleRate: 20_000_000, centerFrequencyHz: 3_000_000_000, duration: 0.012, seed: seed, noisePowerDBFS: -40,
             emitters: [
-                radar("plain", "unmodulated pulse", offset: -7_200_000, width: 10e-6, slot: 0, .none),
+                radar("plain", "unmodulated", offset: -7_200_000, width: 10e-6, slot: 0, .none),
                 radar("lfm", "LFM 500 kHz", offset: -5_400_000, width: 40e-6, slot: 1, .linearFM(bandwidthHz: 500_000)),
                 radar("barker13", "Barker-13", offset: -3_600_000, width: 13e-6, slot: 2, .phaseCode(PhaseCode(.barker, order: 13))),
                 radar("frank16", "Frank 16", offset: -1_800_000, width: 16e-6, slot: 3, .phaseCode(PhaseCode(.frank, order: 4))),
@@ -141,9 +141,9 @@ public enum ScenePresets {
         SynthScene(
             sampleRate: 500_000, centerFrequencyHz: 14_000_000, duration: 1, seed: seed, noisePowerDBFS: -60,
             emitters: [
-                .sweep(SweepSpec(id: "oth-43", label: "FMCW, 43 Hz, 40 kHz", startOffsetHz: -180_000, stopOffsetHz: -140_000, repetitionHz: 43, level: .snr(10))),
-                .sweep(SweepSpec(id: "oth-86", label: "FMCW, 86 Hz, 80 kHz", startOffsetHz: -60_000, stopOffsetHz: 20_000, repetitionHz: 86, level: .snr(10))),
-                .sweep(SweepSpec(id: "triangle", label: "triangle FMCW, 10 kHz", startOffsetHz: 100_000, stopOffsetHz: 110_000, repetitionHz: 25, shape: .triangle, level: .snr(5))),
+                .sweep(SweepSpec(id: "oth-43", label: "FMCW radar, 43 Hz, 40 kHz", startOffsetHz: -180_000, stopOffsetHz: -140_000, repetitionHz: 43, level: .snr(10))),
+                .sweep(SweepSpec(id: "oth-86", label: "FMCW radar, 86 Hz, 80 kHz", startOffsetHz: -60_000, stopOffsetHz: 20_000, repetitionHz: 86, level: .snr(10))),
+                .sweep(SweepSpec(id: "triangle", label: "triangle FMCW radar, 10 kHz", startOffsetHz: 100_000, stopOffsetHz: 110_000, repetitionHz: 25, shape: .triangle, level: .snr(5))),
                 .am(AMSpec(id: "am", label: "AM broadcast", offsetHz: 200_000, level: .snr(25), modulationIndex: 0.5, modulatingHz: 1_000)),
             ],
             description: "Synthetic HF scene: FMCW sweeps like over-the-horizon radars, and AM"
