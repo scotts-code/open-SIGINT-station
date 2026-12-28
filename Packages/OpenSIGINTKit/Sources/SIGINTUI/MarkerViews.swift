@@ -20,6 +20,11 @@ struct MarkerChip: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // The markers' color, as an accent only: text in it is hard to read.
+            Image(systemName: "diamond.fill")
+                .font(.system(size: 7))
+                .foregroundStyle(.pink)
+                .accessibilityHidden(true)
             if let readout = controller.markerReadout {
                 Text(readout).bold()
             } else if let only = controller.markers.first {
@@ -27,8 +32,9 @@ struct MarkerChip: View {
             }
             Button { controller.showingMarkerList.toggle() } label: {
                 Label("\(controller.markers.count)", systemImage: "list.bullet")
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .help("The marker list: rename, lock, delete, pick the reference.")
             .popover(isPresented: $controller.showingMarkerList, arrowEdge: .bottom) {
                 MarkerList(controller: controller)
@@ -36,10 +42,12 @@ struct MarkerChip: View {
             ClearMarkersMenu(controller: controller)
         }
         .font(.caption.monospacedDigit())
-        .foregroundStyle(.pink)
+        // Fixed colors, since the display is dark in light appearance too.
+        .foregroundStyle(.white)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(.regularMaterial, in: Capsule())
+        .background(Color(white: 0.12), in: Capsule())
+        .overlay(Capsule().stroke(Color.pink.opacity(0.8), lineWidth: 1))
     }
 }
 
@@ -49,7 +57,9 @@ private struct ClearMarkersMenu: View {
     let controller: StationController
 
     var body: some View {
-        Menu { ClearMarkerItems(controller: controller) } label: { Image(systemName: "xmark.circle.fill") }
+        Menu { ClearMarkerItems(controller: controller) } label: {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(.white, .pink)
+        }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
@@ -83,7 +93,7 @@ struct MarkerList: View {
                 MeasurementSummary(measurement: measurement)
             } else if let readout = controller.markerReadout {
                 Divider()
-                Text(readout).font(.callout.monospacedDigit()).bold().foregroundStyle(.pink)
+                Text(readout).font(.callout.monospacedDigit()).bold()
             }
             if !controller.measurementBars.isEmpty {
                 Divider()
@@ -119,8 +129,9 @@ struct MarkerList: View {
         .padding(12)
         .frame(width: 440)
         // Plain text on an opaque background: the chip this opens from is
-        // pink, and the popover would take that over and let the waterfall
-        // through. (`Color.primary`, since `.primary` means the inherited pink.)
+        // white on black, and the popover would take that over and let the
+        // waterfall through. (`Color.primary`, since `.primary` means the
+        // inherited white.)
         .foregroundStyle(Color.primary)
         .presentationBackground(.background)
     }
@@ -138,7 +149,7 @@ struct MeasurementSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(measurement.headline).bold().foregroundStyle(.pink)
+            Text(measurement.headline).bold()
             Text(measurement.detail(for: measurement.from))
             Text(measurement.detail(for: measurement.to))
             if let between = measurement.betweenDetail { Text(between) }

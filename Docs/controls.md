@@ -27,7 +27,7 @@ outline and a badge, and the status bar lists what the mouse does.
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the
 next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
 
-- **Readout.** The pink chip at the bottom left of the spectrum
+- **Readout.** The dark chip at the bottom left of the spectrum
   compares two markers: the newest (or last moved) against the one placed
   before it, unless you pick a reference marker (Ⓡ in the marker list). It shows Δf, plus Δt (both on the
   waterfall) or Δpk, the difference between the two signals' peaks (both on
