@@ -81,18 +81,20 @@ whole interface before any hardware is involved.
   range; right-click > Use Markers > Select on Screen makes a selection.
 - [ ] Peak search and the measurement bar (PR for delta markers): with two
   or more signals on screen, Analysis > Peak Search > Marker to Highest Peak
-  (⇧⌘P) puts a marker on the strongest; ⌃⌘← and ⌃⌘→ step it to the next
+  on Screen (⇧⌘P) puts a marker on the strongest you can see; ⌃⌘← and ⌃⌘→ step it to the next
   peak left and right, skipping the ripples on one wide signal. ⌥-click a
   few points beside a carrier: the marker should land on its peak (turn
   Snap Markers to Peaks off and it lands where clicked).
-- [ ] With two markers, a dashed bar should join them over the stronger
-  signal, labelled B−A Δf, Δpk and Δavg, with a diamond on each peak, a
+- [ ] With two markers, a dashed bar should join them near the top of the
+  spectrum, labelled B−A Δf, Δpk and Δavg; the text holds still while the
+  levels change. Zoom until one marker is off screen: the bar ends in an
+  arrow, with "A is off screen at …" by it. There is a diamond on each peak, a
   dashed line at each signal's average level, and "pk … avg …" at each
   end. Keep Measurement Bar (right-click or the marker list) makes it solid
   and it stays while a third marker is compared; dragging its markers moves
-  it; deleting one removes it. Peak Search > Measure Two Strongest Peaks
-  does it in one go. Check the levels match the trace, and read dBm when a
-  level calibration is active.
+  it; deleting one removes it. Peak Search > Measure Two Strongest
+  Peaks on Screen does it in one go. Check the levels match the trace, and
+  read dBm when a level calibration is active.
 - [ ] Save an analysis with Markers ticked and reopen it: kept bars should
   come back between the same marker names.
 - [ ] Right-click the spectrum: Listen Here, Tune Here, Zoom In Here, Full

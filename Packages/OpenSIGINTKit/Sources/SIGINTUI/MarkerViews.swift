@@ -252,20 +252,23 @@ struct PeakSearchMenuItems: View {
     var shortcuts = false
 
     var body: some View {
-        Button("Marker to Highest Peak") { controller.markerToHighestPeak() }
+        Section("Peaks on Screen") { searches }
+        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.waterfall.snapMarkersToPeaks },
+                                                      set: { controller.setSnapMarkersToPeaks($0) }))
+    }
+
+    @ViewBuilder private var searches: some View {
+        Button("Marker to Highest Peak on Screen") { controller.markerToHighestPeak() }
             .keyboardShortcut(shortcuts ? KeyboardShortcut("p", modifiers: [.command, .shift]) : nil)
-            .help("Moves the active marker (or places one) on the strongest signal on screen.")
+            .help("Moves the active marker (or places one) on the strongest signal on screen: zoomed in, only the part you see is searched.")
         Button("Marker to Next Peak Left") { controller.markerToNextPeak(.left) }
             .keyboardShortcut(shortcuts ? KeyboardShortcut(.leftArrow, modifiers: [.command, .control]) : nil)
         Button("Marker to Next Peak Right") { controller.markerToNextPeak(.right) }
             .keyboardShortcut(shortcuts ? KeyboardShortcut(.rightArrow, modifiers: [.command, .control]) : nil)
         Button("Add Marker at Next Peak") { controller.addMarkerAtNextPeak() }
             .help("A new marker on the next peak, measured from the active one.")
-        Button("Measure Two Strongest Peaks") { controller.measureTwoStrongestPeaks() }
+        Button("Measure Two Strongest Peaks on Screen") { controller.measureTwoStrongestPeaks() }
             .help("Markers on the two strongest signals on screen, with a kept measurement bar between them.")
-        Divider()
-        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.waterfall.snapMarkersToPeaks },
-                                                      set: { controller.setSnapMarkersToPeaks($0) }))
     }
 }
 

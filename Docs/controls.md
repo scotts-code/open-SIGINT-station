@@ -115,7 +115,8 @@ caption under the Zoom buttons shows the bin width and resolution bandwidth
 - Finer bins need longer samples (up to 0.2 s), so very short signals blur
   in time when zoomed far in.
 - Peak Search, marker snapping, marker levels and the pointer readout use the
-  finer spectrum where it is shown. The receiver's own center spike is left
+  finer spectrum where it is shown. Peak Search looks only at the part of
+  the spectrum on screen. The receiver's own center spike is left
   out of peak searches and snapping, zoomed or not.
 - The FFT size setting, detections, the carrier list and scans stay as they
   are: they work on the whole capture.

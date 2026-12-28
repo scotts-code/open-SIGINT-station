@@ -86,6 +86,45 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertNotNil(controller.visibleMeasurements.first?.bar)
     }
 
+    /// The bar's text keeps its length whatever the levels are, so it holds
+    /// still, and says when a marker is off screen.
+    func testBarTextHoldsStillAndNamesAMarkerOffScreen() async throws {
+        let controller = makeController()
+        feed(controller)
+        XCTAssertTrue(controller.measureTwoStrongestPeaks())
+        let quiet = try XCTUnwrap(controller.visibleMeasurements.first?.measurement)
+        var loud = quiet, lost = quiet
+        loud.fromOffsetDB = 55
+        loud.toOffsetDB = 55
+        lost.fromSignal = nil
+        lost.toSignal = nil
+        for other in [loud, lost] {
+            XCTAssertEqual(other.barHeadline.count, quiet.barHeadline.count)
+            XCTAssertEqual(other.barLevels(for: other.to).count, quiet.barLevels(for: quiet.to).count)
+        }
+        XCTAssertEqual(MarkerMeasurement.steady(-69.94, signed: false), "\u{2007}−69.9")
+        XCTAssertEqual(MarkerMeasurement.steady(-120.5, signed: true), "−120.5")
+        XCTAssertEqual(MarkerMeasurement.steady(9, signed: true), "\u{2007}\u{2007}+9.0")
+        let off = quiet.barLevels(for: quiet.to, offScreen: true)
+        XCTAssertTrue(off.hasPrefix(quiet.to.name + " is off screen at 7.20"), off)
+    }
+
+    /// Zoomed in, peak searches look only at what is on screen.
+    func testPeakSearchLooksOnlyAtTheScreen() async throws {
+        let controller = makeController()
+        feed(controller)
+        XCTAssertTrue(controller.markerToHighestPeak())
+        let strongest = try XCTUnwrap(controller.markers.first?.frequency)
+        controller.clearMarkers()
+        let span = controller.viewport.span
+        controller.zoom(to: strongest > (span.lowerBound + span.upperBound) / 2
+            ? span.lowerBound ... (strongest - 100_000) : (strongest + 100_000) ... span.upperBound)
+        XCTAssertTrue(controller.markerToHighestPeak())
+        let found = try XCTUnwrap(controller.markers.first?.frequency)
+        XCTAssertTrue(controller.viewport.visible.contains(found))
+        XCTAssertNotEqual(found, strongest, accuracy: 50_000)
+    }
+
     func testKeptBarsFollowTheirMarkers() async throws {
         let controller = makeController()
         feed(controller)

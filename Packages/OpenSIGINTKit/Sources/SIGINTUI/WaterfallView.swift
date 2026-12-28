@@ -458,7 +458,8 @@ private struct WaterfallOverlay: View {
             .overlay(alignment: .bottomLeading) {
                 if !controller.markers.isEmpty {
                     MarkerChip(controller: controller)
-                        .padding(.leading, 8)
+                        // Clear of the waterfall's time labels.
+                        .padding(.leading, 84)
                         .padding(.bottom, 6)
                 }
             }
@@ -880,12 +881,12 @@ private struct WaterfallOverlay: View {
             context.stroke(line, with: .color(color),
                            style: StrokeStyle(lineWidth: width, dash: marker.pinned ? [] : [4, 3]))
             context.draw(Text(marker.name).font(.caption.bold()).foregroundColor(color),
-                         at: CGPoint(x: x + 4, y: 18), anchor: .topLeading)
+                         at: CGPoint(x: x + 4, y: 30), anchor: .topLeading)
         }
     }
 
     /// Measurement bars: a line with end ticks across the spectrum between
-    /// two markers, just over the stronger signal, labelled with the
+    /// two markers, near the top of the spectrum, labelled with the
     /// measurement; at each marker a diamond on the signal's peak and a
     /// dashed line at its average level across its band. Kept bars are
     /// solid, the live pair's bar is dashed.
@@ -896,7 +897,8 @@ private struct WaterfallOverlay: View {
         let scale = controller.waterfall.scale
         func x(_ f: Double) -> CGFloat { CGFloat(view.fraction(of: f)) * size.width }
         func y(_ db: Double) -> CGFloat { split - CGFloat(scale.level(Float(db))) * split }
-        for (index, item) in shown.enumerated() {
+        var nextBarY: CGFloat = 64
+        for item in shown {
             let m = item.measurement
             let color = Color.pink
             let kept = item.bar != nil
@@ -916,40 +918,68 @@ private struct WaterfallOverlay: View {
                 average.addLine(to: CGPoint(x: max(x(signal.upperHz), px + 6), y: ay))
                 context.stroke(average, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
-            // The bar, over the stronger of the two signals, stacked when
-            // there are several, never over the marker names at the top.
-            let x0 = x(m.from.frequency), x1 = x(m.to.frequency)
-            let peaks = [m.fromSignal?.peakDB, m.toSignal?.peakDB].compactMap { $0 }
-            let top = peaks.map(y).min() ?? split / 2
-            let stack: CGFloat = CGFloat(index) * 30
-            let lowest: CGFloat = 44 + stack
-            let wanted: CGFloat = top - 22 - stack
-            let barY: CGFloat = min(max(wanted, lowest), split - 8)
+            // The bar and its text, at a fixed height under the badges and
+            // marker names, so they hold still while the levels change; the
+            // next bar goes below. Nothing to draw when the whole bar is off
+            // to one side.
+            let x0 = min(x(m.from.frequency), x(m.to.frequency)), x1 = max(x(m.from.frequency), x(m.to.frequency))
+            guard x1 >= 0, x0 <= size.width else { continue }
+            let (left, right) = m.from.frequency <= m.to.frequency ? (m.from, m.to) : (m.to, m.from)
+            let leftOff = x0 < 0, rightOff = x1 > size.width
+            let barY = min(nextBarY, split - 8)
+            nextBarY += leftOff || rightOff ? 52 : 38
+            let start = max(x0, 0), end = min(x1, size.width)
             var bar = Path()
-            bar.move(to: CGPoint(x: x0, y: barY))
-            bar.addLine(to: CGPoint(x: x1, y: barY))
-            for end in [x0, x1] {
-                bar.move(to: CGPoint(x: end, y: barY - 5))
-                bar.addLine(to: CGPoint(x: end, y: barY + 5))
+            bar.move(to: CGPoint(x: start, y: barY))
+            bar.addLine(to: CGPoint(x: end, y: barY))
+            let ticks: [(x: CGFloat, off: Bool)] = [(x0, leftOff), (x1, rightOff)]
+            for (tick, off) in ticks where !off {
+                bar.move(to: CGPoint(x: tick, y: barY - 5))
+                bar.addLine(to: CGPoint(x: tick, y: barY + 5))
             }
             context.stroke(bar, with: .color(color), style: StrokeStyle(lineWidth: kept ? 1.5 : 1, dash: kept ? [] : [5, 3]))
-            let center: CGFloat = (x0 + x1) / 2
-            let mid: CGFloat = min(max(center, 160), max(size.width - 160, 160))
-            context.draw(Text(m.headline).font(.caption.monospacedDigit().bold()).foregroundColor(color),
-                         at: CGPoint(x: mid, y: barY - 3), anchor: .bottom)
-            // Each end's levels under the bar, outside it.
-            let (left, right) = x0 <= x1 ? (m.from, m.to) : (m.to, m.from)
-            let levels: (MeasureMarker) -> String = { marker in
-                let isFrom = marker.id == m.from.id
-                guard let peak = isFrom ? m.fromPeak : m.toPeak, let average = isFrom ? m.fromAverage : m.toAverage
-                else { return marker.name + " –" }
-                return marker.name + String(format: " pk %.1f avg %.1f", peak, average)
+            // An arrowhead where the bar runs off to a marker off screen.
+            let heads: [(tip: CGFloat, back: CGFloat, off: Bool)] = [(start, start + 8, leftOff), (end, end - 8, rightOff)]
+            for (tip, back, off) in heads where off {
+                var head = Path()
+                head.move(to: CGPoint(x: tip, y: barY))
+                head.addLine(to: CGPoint(x: back, y: barY - 5))
+                head.addLine(to: CGPoint(x: back, y: barY + 5))
+                head.closeSubpath()
+                context.fill(head, with: .color(color))
             }
-            context.draw(Text(levels(left)).font(.caption2.monospacedDigit()).foregroundColor(color),
-                         at: CGPoint(x: min(x0, x1) - 3, y: barY + 3), anchor: .topTrailing)
-            context.draw(Text(levels(right)).font(.caption2.monospacedDigit()).foregroundColor(color),
-                         at: CGPoint(x: max(x0, x1) + 3, y: barY + 3), anchor: .topLeading)
+            // Over the middle of the part on screen.
+            let headline = context.resolve(Text(m.barHeadline).font(.caption.monospacedDigit().bold()).foregroundColor(color))
+            let headlineX: CGFloat = (start + end) / 2 - headline.measure(in: size).width / 2
+            drawBacked(context, headline, x: headlineX, bottom: barY - 3, size: size)
+            // Each end's levels under the bar, outside it; those of a marker
+            // off screen a line lower, at the edge it is past.
+            let ends: [(marker: MeasureMarker, off: Bool, isLeft: Bool)] = [(left, leftOff, true), (right, rightOff, false)]
+            for (marker, off, isLeft) in ends {
+                let levels = context.resolve(Text(m.barLevels(for: marker, offScreen: off)).font(.caption2.monospacedDigit())
+                    .foregroundColor(color))
+                let measured = levels.measure(in: size)
+                let textX: CGFloat
+                if off {
+                    textX = isLeft ? 0 : size.width
+                } else {
+                    textX = isLeft ? x0 - 4 - measured.width : x1 + 4
+                }
+                let lower: CGFloat = off ? 14 : 0
+                let bottom: CGFloat = barY + 3 + measured.height + lower
+                drawBacked(context, levels, x: textX, bottom: bottom, size: size)
+            }
         }
+    }
+
+    /// Text over the spectrum on a dark plate, so the trace behind it
+    /// doesn't blur it, kept inside the display.
+    private func drawBacked(_ context: GraphicsContext, _ text: GraphicsContext.ResolvedText, x: CGFloat, bottom: CGFloat, size: CGSize) {
+        let measured = text.measure(in: size)
+        let left = max(min(x, size.width - measured.width - 6), 6)
+        let box = CGRect(x: left, y: bottom - measured.height, width: measured.width, height: measured.height)
+        context.fill(Path(roundedRect: box.insetBy(dx: -3, dy: 0), cornerRadius: 3), with: .color(Color.black.opacity(0.6)))
+        context.draw(text, at: box.origin, anchor: .topLeading)
     }
 
     private func setBand(_ a: Double, _ b: Double) {
@@ -1114,20 +1144,34 @@ private struct PointerModeBadge: View {
             ZStack(alignment: .top) {
                 Rectangle()
                     .strokeBorder(PointerModeBadge.tint(set).opacity(0.8), lineWidth: 2)
-                HStack(spacing: 6) {
-                    Text(badge.title).bold()
-                    Text(badge.hint)
+                // Between the level labels and the zoom chip; without the
+                // hint when there isn't room for it.
+                ViewThatFits(in: .horizontal) {
+                    capsule(badge.title, hint: badge.hint)
+                    capsule(badge.title, hint: nil)
                 }
-                .font(.caption)
-                .foregroundStyle(.black)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(PointerModeBadge.tint(set), in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 40)
+                .padding(.trailing, 290)
                 .padding(.top, 6)
             }
             .allowsHitTesting(false)
             .transition(.opacity)
         }
+    }
+
+    private func capsule(_ title: String, hint: String?) -> some View {
+        HStack(spacing: 6) {
+            Text(title).bold()
+            if let hint { Text(hint) }
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .fixedSize()
+        .foregroundStyle(.black)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(PointerModeBadge.tint(set), in: Capsule())
     }
 
     static func tint(_ set: PointerSet) -> Color {
