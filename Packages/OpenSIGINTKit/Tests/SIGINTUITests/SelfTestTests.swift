@@ -66,12 +66,14 @@ final class SelfTestTests: XCTestCase {
         }
     }
 
-    private func run(_ controller: StationController, _ checks: [SelfTestCheck], timeout: Double = 120) async throws -> SelfTestReport {
+    /// A whole run takes about a minute on a hosted Mac, and has taken two
+    /// when that Mac was busy.
+    private func run(_ controller: StationController, _ checks: [SelfTestCheck]) async throws -> SelfTestReport {
         controller.selfTest.chosenChecks = checks
         XCTAssertNil(controller.selfTest.unavailableReason)
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
-        try await wait(timeout) { !controller.selfTest.isRunning }
+        try await wait(240) { !controller.selfTest.isRunning }
         return try XCTUnwrap(controller.selfTest.report)
     }
 
@@ -146,7 +148,7 @@ final class SelfTestTests: XCTestCase {
     func testSamplesFromBeforeAChangeAreNotMeasured() async throws {
         let controller = try makeController(driver: BrokenDriver(kind: .lagsBehind))
         defer { controller.close() }
-        let report = try await run(controller, [.notches], timeout: 240)
+        let report = try await run(controller, [.notches])
         XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
     }
 
