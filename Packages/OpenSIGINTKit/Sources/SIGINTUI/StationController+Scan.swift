@@ -325,7 +325,7 @@ extension StationController {
     public func tune(toScanHit hit: ScanHit) {
         stopScan(reason: "Stopped to look at a carrier.", returnToStart: false)
         tune(to: hit.centerHz)
-        if audio.enabled { setVFO(hit.centerHz) }
+        if audio.enabled { setVFOInTunedSpan(hit.centerHz) }
     }
 
     // MARK: Lines in

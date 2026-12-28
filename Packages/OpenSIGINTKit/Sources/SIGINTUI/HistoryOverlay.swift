@@ -502,7 +502,7 @@ struct SelectionBar: View {
         let coverage = controller.coverage(of: region)
         let hasIQ = coverage.state != .displayOnly
         VStack(alignment: .leading, spacing: 6) {
-            Text(coverage.summary + (hasIQ ? "" : " Track Sweep still works; a longer Raw IQ buffer keeps the signal for full analysis."))
+            Text(coverage.summary + (hasIQ ? "" : " Track Sweep still works; a longer Raw I/Q buffer keeps the signal for full analysis."))
                 .font(.caption)
                 .foregroundStyle(coverage.state == .full ? Color.green : Color.orange)
                 .lineLimit(2)
@@ -521,8 +521,9 @@ struct SelectionBar: View {
                 Button("Identify") { openInspector(controller.openIdentified(for: region)) }
                     .disabled(!hasIQ)
                     .help("Opens the same inspector as Inspect and presses Measure for you: finds the signals in the box and lists what each may be.")
-                Button("Save as SigMF") { Task { await controller.saveSelection() } }
+                Button("Save I/Q") { Task { await controller.saveSelection() } }
                     .disabled(!hasIQ)
+                    .help("Saves the raw I/Q inside the box, its frequencies and times only, as a SigMF recording.")
                 Button("Track Sweep") { Task { await controller.trackSweep(region) } }
                     .help("Measures a sweep's rate, start and stop from the display data, even after the raw signal has left the IQ buffer.")
                 Button("Add as Background Zone") { controller.addSelectionAsBackgroundZone() }

@@ -286,8 +286,9 @@ private struct InspectorContent: View {
                 .help("Moves the listening frequency and filter to this band and turns audio on.")
             Button("Measure") { Task { await inspector.measure() } }
                 .help("Finds and measures the signals in this box and lists what each may be. Identify in the main window opens an inspector and does this for you.")
-            Button("Save as SigMF") { Task { await inspector.save() } }
+            Button("Save I/Q") { Task { await inspector.save() } }
                 .buttonStyle(.borderedProminent)
+                .help("Saves the raw I/Q of this region as a SigMF recording.")
         }
         .padding(10)
     }
