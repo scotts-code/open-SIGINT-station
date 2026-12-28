@@ -187,6 +187,9 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
     /// listening VFO (one per wheel notch or 12 points of trackpad travel).
     /// Returns true if it was used.
     var onFineTune: (@MainActor (Int) -> Bool)? = nil
+    /// Called for Esc in this window or a popover of it. Returns true if it
+    /// closed something.
+    var onEscape: (@MainActor () -> Bool)? = nil
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
@@ -205,6 +208,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
         view.onModifiers = onModifiers
         view.onRightClick = onRightClick
         view.onFineTune = onFineTune
+        view.onEscape = onEscape
     }
 
     final class CatcherView: NSView {
@@ -214,6 +218,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
         var onModifiers: (@MainActor (PointerModifiers) -> Void)?
         var onRightClick: (@MainActor (CGPoint) -> Void)?
         var onFineTune: (@MainActor (Int) -> Bool)?
+        var onEscape: (@MainActor () -> Bool)?
         private var fineTunePending: CGFloat = 0
         private var monitors: [Any] = []
         private var pending: CGFloat = 0
@@ -252,6 +257,20 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
                 }
                 return consumed ? nil : event
             }
+            // Esc closes what is open over the display before it does
+            // anything else here. A text field being edited, or the popover,
+            // still gets it too, and a drag in progress keeps it.
+            let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard event.keyCode == 53, let self, let window = self.window, let target = event.window,
+                          target === window || target.parent === window, window.attachedSheet == nil,
+                          NSEvent.pressedMouseButtons == 0 else { return false }
+                    let closed = self.onEscape?() ?? false
+                    return closed && target === window && !(window.firstResponder is NSText)
+                }
+                return consumed ? nil : event
+            }
+            if let escape { monitors.append(escape) }
             if let flags { monitors.append(flags) }
             if let clicks { monitors.append(clicks) }
             let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
@@ -516,6 +535,10 @@ private struct WaterfallOverlay: View {
             }, onFineTune: { steps in
                 guard controller.audio.enabled else { return false }
                 controller.stepVFO(by: steps)
+                return true
+            }, onEscape: {
+                guard controller.showingMarkerList else { return false }
+                controller.showingMarkerList = false
                 return true
             }))
             #endif

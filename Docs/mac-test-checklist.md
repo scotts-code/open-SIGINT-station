@@ -82,8 +82,10 @@ whole interface before any hardware is involved.
   frequency labels, and its list opens down over the waterfall. Rename a
   marker and pick a reference (Ⓡ).
 - [ ] With the marker list open, switch to another app and back, then add and
-  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a click
-  in the list) and a click on the chip each close it. While a marker's level
+  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a
+  click in the list, and after one on the display) and a click on the chip
+  each close it. While zoomed, the first Esc closes the list and the next
+  returns to full span. While a marker's level
   comes and goes, neither the chip's buttons nor the open list move.
 - [ ] Measure to a weak line, barely over the noise: the numbers change about
   twice a second and can be read, don't flicker to "no signal", and are the

@@ -80,7 +80,7 @@ measurement bar or its text.
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it. The list stays open while
   you work on the display or in another app; close it with its ⓧ, Esc, or another
-  click on the chip.
+  click on the chip. While zoomed, Esc closes the list first.
 - **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
   clears. Clear Other Markers leaves the two being measured, those with a
   kept measurement bar, and locked ones. Clear All Markers leaves only locked
