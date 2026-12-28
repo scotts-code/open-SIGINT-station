@@ -3,6 +3,7 @@
 
 #if os(macOS) && canImport(SwiftUI)
 import AppKit
+import SIGINTCore
 import SwiftUI
 
 /// File > Save Folder…, and the question after the first save.
@@ -44,7 +45,11 @@ struct SaveFolderSheet: View {
         }
         .padding(20)
         .frame(width: 480)
-        .onAppear { controller.checkSaveFolder() }
+        .onAppear {
+            controller.checkSaveFolder()
+            controller.lastSpaceCheck = nil
+            controller.checkDriveSpace()
+        }
     }
 
     /// Says where the file is, so nobody has to look for it.
@@ -116,8 +121,8 @@ struct SaveFolderSheet: View {
                     .foregroundStyle(.orange)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if let free = Self.freeSpace(at: saveFolder.chosen ?? saveFolder.libraryRecordings.deletingLastPathComponent()) {
-                Text("\(free) free on this disk").font(.callout).foregroundStyle(.secondary)
+            } else {
+                driveRatings
             }
             if saveFolder.chosen != nil {
                 Button("Show Older Files in Library") { MonitorWindow.reveal(saveFolder.libraryRecordings) }
@@ -125,6 +130,58 @@ struct SaveFolderSheet: View {
                     .font(.callout)
             }
         }
+    }
+
+    /// What the drive can do: stream a recording, and save anything else.
+    private var driveRatings: some View {
+        let rate = controller.displayedSettings?.sampleRate ?? 2e6
+        let need = StorageCheck.speed(StorageCheck.streamRate(sampleRate: rate))
+        let drive = saveFolder.drive
+        return VStack(alignment: .leading, spacing: 6) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
+                GridRow {
+                    Text("Recording")
+                    Text(recordingRating(rate: rate)).fontWeight(.semibold)
+                    Text("Needs \(need) at \(FrequencyFormatting.sampleRate(rate))").foregroundStyle(.secondary)
+                }
+                GridRow {
+                    Text("Other files")
+                    Text(StorageCheck.Rating.ok.name).fontWeight(.semibold)
+                    Text("Any drive works").foregroundStyle(.secondary)
+                }
+                GridRow {
+                    Text("Drive speed")
+                    Text(saveFolder.writeSpeed.map(StorageCheck.speed) ?? "Not measured").fontWeight(.semibold)
+                    HStack(spacing: 6) {
+                        Button("Measure") { Task { await controller.measureSaveFolderSpeed() } }
+                            .buttonStyle(.link)
+                            .disabled(!controller.canMeasureSaveFolder)
+                            .help("Writes a temporary file for about two seconds. Not available while recording, or in a folder that syncs to the internet.")
+                        if saveFolder.isMeasuring { ProgressView().controlSize(.small) }
+                    }
+                }
+                if let drive {
+                    GridRow {
+                        Text("Free space")
+                        Text(SessionRecordings.size(Int64(max(drive.free, 0)))).fontWeight(.semibold)
+                        Text("Room for \(StorageCheck.length(drive.recordingTime(sampleRate: rate).seconds)) of recording").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if drive?.fileLimit != nil {
+                Label("This drive is FAT32, which holds files up to 4 GB. Longer recordings need another format, such as APFS or exFAT.",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.callout)
+        .padding(.top, 4)
+    }
+
+    private func recordingRating(rate: Double) -> String {
+        guard let speed = saveFolder.writeSpeed else { return "Unknown" }
+        return StorageCheck.rating(measured: speed, sampleRate: rate).name
     }
 
     private var choices: some View {
@@ -210,12 +267,6 @@ struct SaveFolderSheet: View {
                 failure = "Could not use this folder: \(error.localizedDescription)"
             }
         }
-    }
-
-    private static func freeSpace(at url: URL) -> String? {
-        guard let bytes = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            .volumeAvailableCapacityForImportantUsage, bytes > 0 else { return nil }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
 #endif

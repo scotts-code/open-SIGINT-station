@@ -82,6 +82,7 @@ public struct StationView: View {
             controller.saveQuitSnapshot()
             controller.saveSession()
             controller.close()
+            controller.finishRecordingsBeforeQuitting()
         }
         // Release the receiver before the Mac sleeps and reopen it on wake:
         // a stream left running across sleep wedges the SDRplay service.
@@ -1367,6 +1368,18 @@ private struct AnalysisBandSection: View {
     }
 }
 
+private struct RecordingNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct RecordingSection: View {
     @Bindable var controller: StationController
 
@@ -1397,6 +1410,17 @@ private struct RecordingSection: View {
                 ForEach(HistorySettings.iqChoices, id: \.self) { Text(HistoryFormat.seconds($0)).tag($0) }
             }
             .help("How much recent IQ is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
+            if let room = controller.recordingRoomText {
+                Text(room)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .help("What a recording writes at this sample rate, and how long the save folder's drive has room for. Recording stops by itself before the drive is full.")
+            }
+            if controller.isRecording, controller.recordingSkippedSeconds > 0 {
+                RecordingNote(String(format: "%.1f s missing: the drive can't keep up.", controller.recordingSkippedSeconds))
+            } else if let warning = controller.recordingDriveWarning {
+                RecordingNote(warning)
+            }
             if let url = controller.lastRecording {
                 Text(RecordingLabel.text(fileName: url.lastPathComponent, isRecording: controller.isRecording))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)

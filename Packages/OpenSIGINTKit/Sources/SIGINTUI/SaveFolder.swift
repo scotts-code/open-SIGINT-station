@@ -22,6 +22,8 @@ struct SaveFolderRecord: Codable, Equatable {
     var bookmark: Data?
     /// The user was told a sync service copies this folder, and chose it anyway.
     var acceptedSync: Bool?
+    /// Bytes a second, when measured.
+    var writeSpeed: Double?
 }
 
 /// Something to tell the user before a folder is used.
@@ -174,6 +176,25 @@ public final class SaveFolder {
         refresh()
     }
 
+    // MARK: The drive
+
+    /// Room on the drive in use, as last read.
+    var drive: DriveSpace?
+    var isMeasuring = false
+    /// Measured for the Library folder while no choice is stored.
+    private var unsavedSpeed: Double?
+
+    /// How fast the drive in use writes, in bytes a second; nil when not
+    /// measured, or when the folder is away and files go elsewhere.
+    var writeSpeed: Double? { problem == nil ? record?.writeSpeed ?? unsavedSpeed : nil }
+
+    func noteWriteSpeed(_ speed: Double?) {
+        unsavedSpeed = speed
+        guard record != nil, problem == nil else { return }
+        record?.writeSpeed = speed
+        save()
+    }
+
     // MARK: Where files go
 
     /// The folder the user chose, available or not.
@@ -245,6 +266,8 @@ public final class SaveFolder {
         let synced = inspector.syncService(for: folder) != nil
         record = SaveFolderRecord(choice: .folder, path: folder.path, bookmark: Self.bookmark(for: folder),
                                   acceptedSync: synced ? true : nil)
+        unsavedSpeed = nil
+        drive = nil
         save()
         refresh()
     }
@@ -252,6 +275,8 @@ public final class SaveFolder {
     /// Keeps using the app's folder in Library, without asking again.
     func keepLibrary() {
         record = SaveFolderRecord(choice: .library)
+        unsavedSpeed = nil
+        drive = nil
         save()
         refresh()
     }

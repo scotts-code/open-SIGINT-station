@@ -438,6 +438,10 @@ public final class StationController {
     /// The Save Folder sheet (File > Save Folder…, and after the first save).
     public var showingSaveFolder = false
     @ObservationIgnored var saveFolderProblemReported = false
+    @ObservationIgnored var lastSpaceCheck: ContinuousClock.Instant?
+    @ObservationIgnored var isCheckingSpace = false
+    /// Seconds missing from the recording because the disk fell behind.
+    public private(set) var recordingSkippedSeconds: Double = 0
     /// Zoom and tuning from an analysis, waiting for a capture they fit.
     @ObservationIgnored var pendingAnalysisView: ClosedRange<Double>?
     @ObservationIgnored var pendingAnalysisTuning: AnalysisSession.Tuning?
@@ -1167,6 +1171,7 @@ public final class StationController {
         guard let context = recordingContext() else { return }
         do {
             let url = try newRecordingURL()
+            guard hasRoomToRecord(at: url) else { return }
             try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: nil)
             log("IQ recording started: \(url.lastPathComponent)")
             isRecording = true
@@ -1190,6 +1195,7 @@ public final class StationController {
             errorMessage = error.localizedDescription
             return
         }
+        guard hasRoomToRecord(at: url, bufferedSeconds: seconds) else { return }
         log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
         isRecording = true
         lastRecording = url
@@ -1214,16 +1220,31 @@ public final class StationController {
     }
 
     public func stopRecording() {
-        do {
-            try capture.stopRecording()
-        } catch {
-            errorMessage = error.localizedDescription
+        let waiting = capture.recordingBacklog()
+        let finish = capture.endRecording()
+        var pending = recordingStart
+        if waiting > 0.25 {
+            // A slow disk still has some to write: not on the main thread.
+            let start = pending
+            pending = Task { [weak self] in
+                await start?.value
+                let failure = await Task.detached(priority: .userInitiated) { () -> Error? in
+                    do { try finish(); return nil } catch { return error }
+                }.value
+                if let failure { self?.errorMessage = failure.localizedDescription }
+            }
+        } else {
+            do {
+                try finish()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
         if isRecording {
             log(String(format: "IQ recording stopped after %.1f s", recordingSeconds))
             let saved = lastRecording
-            if let pending = recordingStart {
-                // Still writing out the buffer: note the file once it is whole.
+            if let pending {
+                // Still writing: note the file once it is whole.
                 Task { [weak self] in
                     await pending.value
                     guard let self, !self.isRecording else { return }
@@ -1981,6 +2002,7 @@ public final class StationController {
     }
 
     private func refreshStatus() {
+        checkDriveSpace()
         checkStall()
         refreshHistory()
         let audioStatus = audioSink.status()
@@ -2006,6 +2028,11 @@ public final class StationController {
         if droppedSamples != status.dropped { droppedSamples = status.dropped }
         if isRecording {
             recordingSeconds = status.recordedSeconds
+            let skipped = Double(status.recorderSkipped) / max(displayedSettings?.sampleRate ?? 1, 1)
+            if recordingSkippedSeconds != skipped {
+                if recordingSkippedSeconds == 0 { noteRecordingGaps() }
+                recordingSkippedSeconds = skipped
+            }
             if let problem = status.recorderProblem {
                 errorMessage = problem
                 isRecording = false

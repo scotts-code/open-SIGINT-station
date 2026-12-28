@@ -227,6 +227,41 @@ final class SourceEngineTests: XCTestCase {
         XCTAssertTrue(meta.contains(IQRecorder.droppedSamplesKey))
     }
 
+    /// A disk that pauses costs nothing until the queue is full; past that
+    /// the recording notes a gap and goes on.
+    func testAPausedDiskQueuesThenLeavesAGap() throws {
+        let recorder = try IQRecorder(baseURL: directory.appendingPathComponent("slow"), context: context, channel: 0)
+        let queue = RecordingQueue(recorder: recorder, limit: 3_000)
+        queue.queue.suspend()
+        for i in 0 ..< 5 { XCTAssertNil(queue.append(Self.block(i * 1_000))) }
+        XCTAssertEqual(queue.waiting, 3_000)
+        XCTAssertEqual(queue.skipped, 2_000)
+        XCTAssertEqual(queue.duration, 3_000 / 2e6, accuracy: 1e-12)
+        queue.queue.resume()
+        queue.queue.sync {}
+        XCTAssertEqual(queue.waiting, 0)
+        XCTAssertNil(queue.append(Self.block(5_000)))
+        try queue.finish()
+        let recording = try SigMFRecording(url: directory.appendingPathComponent("slow.sigmf-meta"))
+        XCTAssertEqual(recording.sampleCount, 4_000)
+        XCTAssertEqual(recording.metadata.captures.last?[IQRecorder.droppedSamplesKey]?.intValue, 2_000)
+    }
+
+    /// Ending takes the recording off the stream at once; the file is whole
+    /// after the returned work has run.
+    func testEndingLeavesTheRestForLater() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        try engine.startRecording(baseURL: directory.appendingPathComponent("end"), context: context, channel: 0, fromBufferSeconds: nil)
+        engine.ingest(Self.block(0))
+        let finish = engine.endRecording()
+        engine.ingest(Self.block(1_000))
+        XCTAssertFalse(engine.waitForEndedRecordings(seconds: 0.01))
+        try finish()
+        XCTAssertTrue(engine.waitForEndedRecordings(seconds: 0.01))
+        XCTAssertEqual(try SigMFRecording(url: directory.appendingPathComponent("end.sigmf-meta")).sampleCount, 1_000)
+        XCTAssertEqual(engine.recordingBacklog(), 0)
+    }
+
     func testRecordingStopsOnANewRate() throws {
         let engine = SourceEngine(rollingSeconds: 1)
         engine.ingest(Self.block(0))

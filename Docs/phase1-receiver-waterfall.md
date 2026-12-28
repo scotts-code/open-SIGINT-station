@@ -41,7 +41,7 @@ on Apple platforms.
 - **Recordings.** The heading counts the recordings made since the app opened.
   Record starts now; Save Last N s writes what the rolling
   buffer holds and keeps recording. Recordings go to the
-  [save folder](save-folder.md) with the
+  [save folder](save-folder.md) (which also covers drive speed and space) with the
   receiver profile, settings and antenna in the metadata. The serial number
   and antenna site are left out.
 
