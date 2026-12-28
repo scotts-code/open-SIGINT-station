@@ -52,6 +52,7 @@ public struct CalibrationScene: Scene {
     public var body: some Scene {
         WindowGroup("Calibration", id: Self.windowID, for: String.self) { _ in
             CalibrationWindow(controller: controller)
+                .secondaryWindow()
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 520)

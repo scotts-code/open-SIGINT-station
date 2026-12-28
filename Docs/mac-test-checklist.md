@@ -130,6 +130,10 @@ that doesn't do what Docs/controls.md says.
   settings and folds. Audio should start off.
 - [ ] Press Stop (⌘.), quit and relaunch: this time the receiver should
   **not** reopen.
+- [ ] Open Radar Analysis, Decoders and System Log, then quit with them
+  open and relaunch: only the main window should open. Do it again with
+  Xcode's Stop button instead of ⌘Q. (The first launch of a new build can
+  still bring back windows the build before it left open.)
 
 **Report:** anything that didn't come back after the relaunch.
 
