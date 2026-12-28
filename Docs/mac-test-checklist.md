@@ -532,7 +532,7 @@ With the RSPduo in single-tuner mode (antenna connected or not):
   them run a minute: the center spike never shows as a detection or a
   carrier. A real signal elsewhere still does.
 - [ ] Place a marker near the center and press Peak Search, Next Peak and
-  To peak in the Listen Zoom header: none of them land on the spike.
+  To carrier center in the Listen Zoom header: none of them land on the spike.
 - [ ] Turn on Listen and put the VFO on the center (Listen Here on it). An
   orange note under the VFO says you are listening on the receiver center,
   with a Move Receiver Away button, and an orange "Check Listen" badge
@@ -600,7 +600,7 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   ⌥-scroll; click the zoom and use the arrow keys (⇧ for ten steps).
 - [ ] On the main display at full span: drag the narrow cyan passband to move
   it, and grab just outside it to change the width. ⌥-scroll fine-tunes.
-- [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
+- [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J (Tune to Carrier Center) moves to the
   nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
 - [ ] Click Window on the zoom's header: the zoom and the Listen
   controls move to a Listen window and leave the main window. Its title bar
@@ -610,14 +610,17 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   they are remembered.
 - [ ] The zoom's header has labelled Tune, Filter and Span groups: the
   filter's − and + sit either side of its cyan width, and Span is a pop-up
-  button. To peak, Main: zoom here and Window carry text labels. Hold the
+  button. To carrier center, Main: zoom here and Window carry text labels. Hold the
   pointer still over each control: a tooltip should show after about a
   second (report if none do).
+- [ ] The header's buttons (tune arrows, To carrier center, filter − + and
+  reset, Main: zoom here, Window) each have an outline. Each tooltip starts
+  with the button's name on its own line.
 - [ ] Narrow the main window: the zoom's header stays on one line, dropping
   its group labels and button titles to icons (tooltips still work).
-- [ ] To peak and Snap clicks by mode: AM and CW land on the carrier (CW
+- [ ] To carrier center and Snap clicks by mode: AM and CW land on the carrier (CW
   only on a narrow tone); NFM/WFM in the middle of the signal; USB 300 Hz
-  below the voice and LSB 300 Hz above it. Over plain noise To peak does
+  below the voice and LSB 300 Hz above it. Over plain noise To carrier center does
   nothing and a click lands where it falls.
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.

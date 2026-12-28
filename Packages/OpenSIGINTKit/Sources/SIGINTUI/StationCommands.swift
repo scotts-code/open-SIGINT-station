@@ -201,7 +201,7 @@ public struct StationCommands: Commands {
                 Button("Reset Filter to \(controller.defaultFilterText)") { controller.resetFilterWidth() }
                     .keyboardShortcut("0", modifiers: [.command, .option])
                     .disabled(controller.isFilterAtDefault)
-                Button("Snap to Nearest Signal") { controller.snapVFOToSignal() }
+                Button("Tune to Carrier Center") { controller.snapVFOToSignal() }
                     .keyboardShortcut("j", modifiers: [.command, .option])
                 Toggle("Snap Clicks to Signals", isOn: Binding(
                     get: { controller.listenZoom.snapClicks },

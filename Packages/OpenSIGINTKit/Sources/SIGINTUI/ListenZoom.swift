@@ -344,7 +344,7 @@ extension StationController {
         }
     }
 
-    /// To peak: puts the VFO on the signal in or beside the passband, placed
+    /// To carrier center: puts the VFO on the signal in or beside the passband, placed
     /// by the mode's shape, from the zoom's latest line if there is one,
     /// else the main spectrum. Leaves the VFO alone when nothing fits.
     public func snapVFOToSignal() {

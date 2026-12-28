@@ -72,7 +72,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
 | ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
-| ⌥⌘J | Snap the listening frequency to the nearest signal | Listen |
+| ⌥⌘J | Tune to Carrier Center: move the listening frequency onto the nearest signal, placed for the mode | Listen |
 | ⌥⌘Z | Zoom the display to the listening frequency, and back out | Listen |
 | ⌥⌘B | Zoom to the analysis band | Analysis |
 | ⌘I | Inspect the selection | Analysis |
@@ -133,12 +133,19 @@ its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
 display has 490 Hz bins). It uses the same colors as the main display: cyan
 passband, orange listening frequency and mode, yellow analysis band. Its
 header reads, left to right: the listening frequency and mode; Tune (step
-down, the step, step up, To peak: onto the signal in or beside the passband, placed for the mode as
-clicks are); Filter (narrower, the filter
+down, the step, step up, To carrier center (⌥⌘J, Listen → Tune to Carrier Center): moves
+the listening frequency onto the nearest signal in or beside the passband,
+at the right spot for the mode: AM and CW on the carrier (CW only on a
+narrow tone), NFM and WFM in its middle, USB and LSB at the suppressed
+carrier 300 Hz outside the voice; over plain noise it does nothing. It
+centres on the signal rather than jumping to the highest point, unlike
+the main display's peak search); Filter (narrower, the filter
 width in cyan, wider); Span (a pop-up button). Then Snap clicks, Main: zoom here (zooms the main display in around the
 listening frequency; Main: zoom out undoes it) and Window. The span is only
-how much the zoom shows; the filter is what you hear. Hold the pointer still
-over a control for about a second for its tooltip. The span is Auto or a fixed 5 kHz
+how much the zoom shows; the filter is what you hear. Its buttons are
+outlined, so it is clear where each one is. Hold the pointer still over a
+control for about a second for its tooltip, which starts with the control's
+name on a line of its own (useful when a narrow window shows icons only). The span is Auto or a fixed 5 kHz
 to 1 MHz. Auto starts at four filter widths
 and then keeps its span while the passband fits in it with room to spare,
 so nudging the filter or switching between modes of similar width doesn't

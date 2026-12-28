@@ -126,7 +126,7 @@ final class ListenZoomTests: XCTestCase {
         controller.setDemodMode(.lsb)
         controller.clickVFO(at: 7_101_500, tolerance: 8_000)
         XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_103_300, accuracy: 1, "300 Hz above it")
-        // To peak looks around the passband's middle and leaves the VFO
+        // To carrier center looks around the passband's middle and leaves the VFO
         // alone when nothing is there.
         controller.setVFO(7_500_000)
         controller.snapVFOToSignal()

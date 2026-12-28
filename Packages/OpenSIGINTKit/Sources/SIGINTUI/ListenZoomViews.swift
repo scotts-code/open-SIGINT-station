@@ -146,7 +146,7 @@ struct ListenZoomHeader: View {
                 .toggleStyle(.checkbox)
                 #endif
                 .oneLine()
-                .help("Clicks snap onto the signal you aimed at, placed for the mode: AM and CW on the carrier, NFM and WFM in its middle, USB and LSB at the suppressed carrier just below or above the voice. Where nothing fits, the click lands where it falls.")
+                .help("Snap clicks\nWhen on, a click lands on the signal you aimed at, at the right spot for the mode. Where there's no signal, the click lands where you clicked.")
             Button {
                 controller.toggleZoomToVFO()
             } label: {
@@ -154,10 +154,10 @@ struct ListenZoomHeader: View {
                       systemImage: controller.isZoomedOnVFO ? "minus.magnifyingglass" : "plus.magnifyingglass")
                     .compactLabel(compact)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.bordered)
             .help(controller.isZoomedOnVFO
-                  ? "Zoom the main display back out (⌥⌘Z)."
-                  : "Zoom the main display in around the listening frequency (⌥⌘Z).")
+                  ? "Main: zoom out\nZoom the main display back out (⌥⌘Z)."
+                  : "Main: zoom here\nZoom the main display in around the listening frequency (⌥⌘Z).")
             #if os(macOS)
             if docked {
                 Button {
@@ -165,15 +165,16 @@ struct ListenZoomHeader: View {
                 } label: {
                     Label("Window", systemImage: "macwindow.on.rectangle").compactLabel(compact)
                 }
-                .buttonStyle(.borderless)
-                .help("Open the zoom and the Listen controls in their own window, for a second screen.")
+                .buttonStyle(.bordered)
+                .help("Window\nOpen the zoom and the Listen controls in their own window, for a second screen.")
             } else {
                 Button {
                     dismissWindow(id: ListenScene.windowID)
                 } label: {
                     Label("Dock", systemImage: "rectangle.bottomhalf.inset.filled").compactLabel(compact)
                 }
-                .help("Close this window and put the zoom and the Listen controls back in the main window.")
+                .buttonStyle(.bordered)
+                .help("Dock\nClose this window and put the zoom and the Listen controls back in the main window.")
             }
             #endif
         }
@@ -188,21 +189,22 @@ struct ListenZoomHeader: View {
         HStack(spacing: 2) {
             if !compact { Text("Tune").foregroundStyle(.secondary).oneLine() }
             Button { controller.stepVFO(by: -1) } label: { Image(systemName: "chevron.left") }
-                .help("Tune down one step (← with the zoom selected, or ⌥⌘←; with ⇧, ten steps).")
+                .help("Tune down\nOne step lower (← with the zoom selected, or ⌥⌘←; with ⇧, ten steps).")
             Text(Self.stepText(controller.vfoStep))
                 .font(.caption.monospacedDigit())
                 .oneLine()
                 .frame(minWidth: 44)
                 .help("The fine-tuning step for this mode.")
             Button { controller.stepVFO(by: 1) } label: { Image(systemName: "chevron.right") }
-                .help("Tune up one step (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
+                .help("Tune up\nOne step higher (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
             Button { controller.snapVFOToSignal() } label: {
-                Label("To peak", systemImage: "arrow.right.to.line.compact").compactLabel(compact)
+                Label("To carrier center", systemImage: "arrow.right.to.line.compact").compactLabel(compact)
             }
                 .padding(.leading, 4)
-                .help("Move the listening frequency onto the signal in or beside the passband, placed for the mode: AM and CW on the carrier, NFM and WFM in its middle, USB and LSB at the suppressed carrier beside the voice. Does nothing if no such signal is there (⌥⌘J).")
+                .help("To carrier center\nMoves the listening frequency to the right spot on the nearest signal for the mode you're using: the carrier, or the middle of an FM signal. If there's no signal nearby, nothing changes. (⌥⌘J)")
         }
-        .buttonStyle(.borderless)
+        // Outlined, so it's plain where each button starts and ends.
+        .buttonStyle(.bordered)
     }
 
     /// Filter: narrower, the width (cyan, like the passband), wider.
@@ -210,7 +212,7 @@ struct ListenZoomHeader: View {
         HStack(spacing: 2) {
             if !compact { Text("Filter").foregroundStyle(.secondary).oneLine() }
             Button { controller.stepFilter(by: -1) } label: { Image(systemName: "minus") }
-                .help("Narrower filter (↓ with the zoom selected, or ⌥⌘↓).")
+                .help("Narrower filter\nNarrower passband (↓ with the zoom selected, or ⌥⌘↓).")
             Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.cyan)
@@ -218,10 +220,10 @@ struct ListenZoomHeader: View {
                 .frame(minWidth: 64)
                 .help("The filter width: what you hear, the cyan passband.")
             Button { controller.stepFilter(by: 1) } label: { Image(systemName: "plus") }
-                .help("Wider filter (↑ with the zoom selected, or ⌥⌘↑).")
-            FilterResetButton(controller: controller)
+                .help("Wider filter\nWider passband (↑ with the zoom selected, or ⌥⌘↑).")
+            FilterResetButton(controller: controller, outlined: true)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.bordered)
     }
 
     /// Span: how much the zoom shows, a pop-up button.
@@ -239,7 +241,7 @@ struct ListenZoomHeader: View {
             }
             .menuStyle(.button)
             .fixedSize()
-            .help("How much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
+            .help("Span\nHow much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
         }
     }
 
