@@ -88,10 +88,10 @@ struct ListenZoomHeader: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    #endif
     /// Dock, when the header is hosted where the window environment does
     /// not reach (the pop-out window's first-click host).
     var onDock: (() -> Void)? = nil
-    #endif
 
     private var state: ListenZoomState { controller.listenZoom }
     private var demod: DemodSettings { controller.audio.demod }
