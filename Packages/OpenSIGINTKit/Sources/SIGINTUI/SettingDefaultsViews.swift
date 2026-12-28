@@ -62,7 +62,7 @@ struct ResetSettingsSheet: View {
                 }
                 .frame(minHeight: 120, maxHeight: 380)
             }
-            Text("Frequency, mode, volume, antenna input, sample rate, bias-T, markers, profiles and saved files are never changed here. The system log keeps the old values.")
+            Text("Frequency, mode, volume, antenna input, sample rate, bias-T, markers, profiles, the save folder and saved files are never changed here. The system log keeps the old values.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

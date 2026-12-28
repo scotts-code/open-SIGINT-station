@@ -20,7 +20,7 @@ public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
         case .history: return "Signal & Waterfall Buffer"
         case .events: return "Detections"
         case .propagation: return "Propagation"
-        case .recording: return "Recording"
+        case .recording: return "Recordings"
         }
     }
 }
@@ -69,7 +69,7 @@ extension StationController {
         case .propagation:
             return propagationSummary
         case .recording:
-            return isRecording ? String(format: "Recording %.0f s", recordingSeconds) : nil
+            return isRecording ? String(format: "Recording %.0f s", recordingSeconds) : sessionRecordings.summary
         }
     }
 

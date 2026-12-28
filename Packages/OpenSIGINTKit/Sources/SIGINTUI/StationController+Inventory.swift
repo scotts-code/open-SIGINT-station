@@ -394,6 +394,7 @@ extension StationController {
     /// picture comes from the display history here; the raw signal is cut
     /// out of the buffer, filtered and written off the main thread.
     func writeCarrierData(_ pending: PendingCarrierSave) {
+        checkSaveFolder()
         let center = (pending.frequency.lowerBound + pending.frequency.upperBound) / 2
         let width = pending.frequency.upperBound - pending.frequency.lowerBound
         let formatter = DateFormatter()
@@ -472,14 +473,16 @@ extension StationController {
         }
     }
 
-    /// Deletes the oldest saved carrier files while the folder is over its limit.
+    /// Deletes the oldest saved carrier files while the folder is over its
+    /// limit. Only files named as the app names them: the folder is the
+    /// user's, and may hold other things.
     func enforceCarrierStorageLimit() {
         let limit = Int64(historySettings.carrierStorageLimitMB * 1_048_576)
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         guard let files = try? FileManager.default.contentsOfDirectory(at: carrierDataDirectory, includingPropertiesForKeys: keys)
         else { return }
         var entries = files.compactMap { url -> (URL, Int64, Date)? in
-            guard let values = try? url.resourceValues(forKeys: Set(keys)), let size = values.fileSize else { return nil }
+            guard url.lastPathComponent.hasPrefix("carrier_"), let values = try? url.resourceValues(forKeys: Set(keys)), let size = values.fileSize else { return nil }
             return (url, Int64(size), values.contentModificationDate ?? .distantPast)
         }.sorted { $0.2 < $1.2 }
         var total = entries.reduce(Int64(0)) { $0 + $1.1 }

@@ -30,6 +30,8 @@ public final class StationAppDelegate: NSObject, NSApplicationDelegate, NSWindow
                 || (controller.askToSaveAnalysisOnQuit && controller.hasAnalysisWorthSaving) else { return .terminateNow }
         if panel != nil { return .terminateLater }
         controller.refreshAnalyses()
+        // A save made while quitting has no time for the folder question.
+        controller.saveFolder.asksAtFirstSave = false
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 420),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         panel.title = "Save Before Quitting"
@@ -57,6 +59,7 @@ public final class StationAppDelegate: NSObject, NSApplicationDelegate, NSWindow
     private func finish(_ outcome: SaveAnalysisPanel.Outcome) {
         panel?.orderOut(nil)
         panel = nil
+        if outcome == .cancelled { controller?.saveFolder.asksAtFirstSave = true }
         NSApp.reply(toApplicationShouldTerminate: outcome != .cancelled)
     }
 }
