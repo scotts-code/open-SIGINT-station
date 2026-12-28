@@ -862,6 +862,7 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 ### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
+The Decode menu is right after the Listen menu.
 
 - [ ] **FT8:** Hi-Z, 14.074 MHz, 2 MS/s. Turn on Decode > Live FT8. The
   Messages tab should list "FT8 14.074 MHz" as a live band, and decodes

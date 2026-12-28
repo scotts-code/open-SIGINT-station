@@ -28,7 +28,6 @@ struct OpenSIGINTStationApp: App {
         .commands {
             StationCommands(controller: controller)
             MonitorCommands(controller: controller)
-            DecoderCommands(controller: controller)
             IonosphereCommands(controller: controller)
         }
         #endif
