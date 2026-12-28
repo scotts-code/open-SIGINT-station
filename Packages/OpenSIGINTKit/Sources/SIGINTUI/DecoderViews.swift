@@ -31,12 +31,17 @@ public struct DecoderMenuItems: View {
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
         Divider()
         Menu("Decode Selection") {
+            // With several boxes: which one. Choosing one makes it active.
+            if controller.selections.count > 1 {
+                SelectionPicker(controller: controller)
+                Divider()
+            }
             ForEach(decoders.selectionDecoders) { item in
                 Button(item.name) { Task { await decoders.decodeSelection(decoderID: item.id) } }
             }
         }
-        .disabled(controller.selection == nil)
-        .help("Runs a decoder on the box drawn with ⇧-drag, from the raw IQ buffer.")
+        .disabled(controller.selections.isEmpty)
+        .help("Runs a decoder on the active box, from its raw signal.")
         #if os(macOS)
         Button("Decode Recording…") {
             if let url = DecoderPanels.open(types: [.sigmfMeta, .sigmfData], title: "Decode a SigMF recording") {

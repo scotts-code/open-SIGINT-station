@@ -187,6 +187,31 @@ With the `oth` recording playing:
 **Report:** the measured sweep rates and bandwidths; screenshots of anything
 blank or obviously wrong.
 
+### A5b. Several selections, each with its own signal and windows
+
+Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
+
+- [ ] ⇧-drag a box over one radar. Its name, Selection 1, should show in the
+  box's corner, and the tool bar should say in green that the raw signal
+  stays with the box, with its size "on disk".
+- [ ] Press **Inspect**, wait until the box has left the buffer (below the
+  green raw IQ limit line), then press ⌥⌘A. The radar analysis should run
+  all the same. Both windows should show the Selection 1 badge.
+- [ ] Draw a second box over another radar. It should be Selection 2 in
+  another color, with Selection 1 still there. Inspect it and analyze it as
+  radar: you should have two Inspector and two Radar Analysis windows, each
+  pair with its own name and results.
+- [ ] Click the Selection 1 name on the waterfall: its tool bar should show.
+  Click the badge in a Selection 2 window: the waterfall should go to that
+  box. Press Live: the names should scroll down with their boxes.
+- [ ] Analysis > Inspect Selection, Radar > Analyze Selection as Radar, and
+  **Analyze Selection** in the recent-signal radar window should each list
+  both boxes.
+- [ ] Close Selection 1's windows. The box should stay, and open again with
+  Inspect. Close the recording: Inspect should still work.
+- [ ] Analysis > Selections should show the space used. Clear one box, then
+  all. The space should drop, and open windows should keep their results.
+
 ### A6. Propagation feeds (PR 24)
 
 Needs only the network.

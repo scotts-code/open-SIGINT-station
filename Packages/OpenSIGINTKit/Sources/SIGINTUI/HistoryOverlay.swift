@@ -40,14 +40,42 @@ struct HistoryOverlay: View {
                     liveButton(anchor: anchor)
                         .position(x: size.width - 170, y: split + 22)
                 }
-                if let region = controller.selection, let box = rect(of: region, size: size, split: split) {
-                    SelectionBar(controller: controller, region: region) { id in
-                        openWindow(id: InspectorScene.windowID, value: id)
+                if !controller.selections.isEmpty {
+                    // While live the boxes scroll down with the waterfall,
+                    // so their names and the tool bar are placed afresh.
+                    TimelineView(.periodic(from: .now, by: controller.isFollowingLive ? 1.0 / 15 : 1)) { _ in
+                        selectionControls(size: size, split: split)
                     }
-                    .position(barPosition(box: box, size: size))
                 }
             }
         }
+    }
+
+    /// Every box's name (a click makes that box the active one) and the
+    /// active box's tool bar.
+    private func selectionControls(size: CGSize, split: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear.allowsHitTesting(false)
+            ForEach(controller.selections) { item in
+                if let box = visibleRect(of: item.region, size: size, split: split) {
+                    SelectionTag(controller: controller, selection: item)
+                        .offset(x: min(max(box.minX, 6), size.width - 90), y: max(box.minY, split) + 3)
+                }
+            }
+            if let active = controller.activeSelection, let box = visibleRect(of: active.region, size: size, split: split) {
+                SelectionBar(controller: controller, selection: active) { id in
+                    openWindow(id: InspectorScene.windowID, value: id)
+                }
+                .position(barPosition(box: box, size: size))
+            }
+        }
+    }
+
+    /// Where a box is drawn, or nil when it is off screen.
+    private func visibleRect(of region: WaterfallRegion, size: CGSize, split: CGFloat) -> CGRect? {
+        guard let box = rect(of: region, size: size, split: split), box.maxY > split, box.minY < size.height,
+              box.maxX > 0, box.minX < size.width else { return nil }
+        return box
     }
 
     // MARK: Background zones
@@ -366,13 +394,19 @@ struct HistoryOverlay: View {
     }
 
     private func drawSelection(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
-        guard let region = controller.selection, let box = rect(of: region, size: size, split: split) else { return }
-        if controller.historySettings.tintOverlays { context.fill(Path(box), with: .color(Color.yellow.opacity(0.1))) }
-        context.stroke(Path(box), with: .color(Color.yellow), lineWidth: 1.5)
-        let text = String(format: "%@ to %@, %@, %@", FrequencyFormatting.string(hertz: region.frequency.lowerBound, decimals: 3),
-                          FrequencyFormatting.string(hertz: region.frequency.upperBound, decimals: 3),
-                          HistoryFormat.clock(region.time.lowerBound), HistoryFormat.seconds(region.duration))
-        label(context, text, at: CGPoint(x: box.minX, y: max(box.minY - 2, split + 2)), anchor: .bottomLeading, color: .yellow)
+        for item in controller.selections {
+            let region = item.region
+            guard let box = rect(of: region, size: size, split: split) else { continue }
+            let active = item.id == controller.activeSelectionID
+            let color = item.color
+            if active && controller.historySettings.tintOverlays { context.fill(Path(box), with: .color(color.opacity(0.1))) }
+            context.stroke(Path(box), with: .color(color.opacity(active ? 1 : 0.8)), lineWidth: active ? 2 : 1)
+            guard active else { continue }
+            let text = String(format: "%@ to %@, %@, %@", FrequencyFormatting.string(hertz: region.frequency.lowerBound, decimals: 3),
+                              FrequencyFormatting.string(hertz: region.frequency.upperBound, decimals: 3),
+                              HistoryFormat.clock(region.time.lowerBound), HistoryFormat.seconds(region.duration))
+            label(context, text, at: CGPoint(x: box.minX, y: max(box.minY - 2, split + 2)), anchor: .bottomLeading, color: color)
+        }
     }
 
     /// A small tag in the spectrum's lower right corner when readouts are
@@ -461,16 +495,17 @@ struct HistoryOverlay: View {
 /// what to do with it.
 struct SelectionBar: View {
     let controller: StationController
-    let region: WaterfallRegion
+    let selection: WaterfallSelection
     let openInspector: (Int) -> Void
-    static let width: CGFloat = 560
+    static let width: CGFloat = 630
     static let height: CGFloat = 104
 
     var body: some View {
+        let region = selection.region
         let coverage = controller.coverage(of: region)
         let hasIQ = coverage.state != .displayOnly
         VStack(alignment: .leading, spacing: 6) {
-            Text(coverage.summary + (hasIQ ? "" : " Track Sweep still works; a longer Raw IQ buffer keeps the signal for full analysis."))
+            Text(controller.signalSummary(of: selection) + (hasIQ ? "" : " Track Sweep still works; a longer Raw IQ buffer keeps the signal for full analysis."))
                 .font(.caption)
                 .foregroundStyle(coverage.state == .full ? Color.green : Color.orange)
                 .lineLimit(2)
@@ -492,6 +527,11 @@ struct SelectionBar: View {
                     .help("Measures a sweep's rate, start and stop from the display data, even after the raw signal has left the IQ buffer.")
                 Button("Add as Background Zone") { controller.addSelectionAsBackgroundZone() }
                     .help("Uses the box's frequency range as a signal-free zone for the trace, impulse marks and modulation spectrum.")
+                Toggle("Keep", isOn: Binding(get: { selection.isKept }, set: { controller.setSelectionKept($0, id: selection.id) }))
+                    #if os(macOS)
+                    .toggleStyle(.checkbox)
+                    #endif
+                    .help("Keeps this box and its raw signal when you draw another. Turned on by itself once you use a tool on the box. Kept boxes stay until you clear them or quit.")
                 Spacer()
                 Button {
                     controller.clearSelection()
@@ -499,6 +539,7 @@ struct SelectionBar: View {
                     Image(systemName: "xmark")
                 }
                 .accessibilityLabel("Clear selection")
+                .help("Clears \(selection.name) and frees its raw signal. Open windows keep their results.")
                 .keyboardShortcut(.cancelAction)
             }
         }

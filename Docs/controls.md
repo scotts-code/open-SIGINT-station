@@ -22,6 +22,29 @@ outline and a badge, and the status bar lists what the mouse does.
 | Pinch | Zoom at the pointer | | | |
 | Right-click (or Control-click) | Menu: Listen Here, Tune Here, Zoom In Here, Full Span, markers, Copy Frequency | | | |
 
+## Selections
+
+⇧-drag draws a box on the waterfall: a selection. Boxes are named Selection
+1, Selection 2 and so on, each in its own color, and there can be several.
+
+- **Its signal stays with it.** The box's raw signal is copied out of the raw
+  IQ buffer when you draw it, so every tool can use it for as long as the box
+  is there, even after you close the receiver or recording.
+- **The active box** has the tool bar and is the one ⌘I and ⌥⌘A use. Click a
+  box's name to make it active. With several boxes, the menu commands list
+  them so you can choose.
+- **Windows** show their box's name. Click the name in a window to go to the
+  box. Each box has its own Radar Analysis window.
+- **Keep.** A box you have not used makes way for the next one. Once you use
+  a tool on it, or tick Keep in its tool bar, it stays until you clear it (✕)
+  or quit, also after its windows are closed.
+- **Space.** Analysis > Selections shows how much the boxes take, and clears
+  one or all of them. The copies are temporary files on the internal drive
+  that vanish when the box is cleared or the app quits. In a band where
+  recording is not allowed they are kept in memory only.
+
+To keep a selection for good, use Save as SigMF.
+
 ## Markers
 
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the

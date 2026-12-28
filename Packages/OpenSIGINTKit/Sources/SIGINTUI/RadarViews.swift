@@ -18,13 +18,12 @@ public struct RadarMenuItems: View {
     public init(controller: StationController) { self.controller = controller }
 
     public var body: some View {
-        Button("Radar Analysis Window") { openWindow(id: RadarWindow.windowID) }
+        Button("Radar Analysis Window") { openWindow(id: RadarWindow.windowID, value: controller.radar.selectionID ?? 0) }
             .keyboardShortcut("r", modifiers: [.command, .option])
         Divider()
-        Button("Analyze Selection as Radar") { analyzeSelection() }
-            .disabled(!controller.canAnalyzeSelectionAsRadar)
+        AnalyzeSelectionAsRadarButton(controller: controller, hasShortcut: false)
         Button("Analyze Recent Signal as Radar") {
-            openWindow(id: RadarWindow.windowID)
+            openWindow(id: RadarWindow.windowID, value: 0)
             Task { await controller.analyzeRecentAsRadar() }
         }
         .disabled(!controller.canAnalyzeRecentAsRadar)
@@ -35,41 +34,43 @@ public struct RadarMenuItems: View {
             .disabled(controller.radar.analysis == nil)
         Divider()
         Button("Start Labeling") {
-            openWindow(id: RadarWindow.windowID)
+            openWindow(id: RadarWindow.windowID, value: controller.radar.selectionID ?? 0)
             controller.radar.startLabeling()
         }
         .disabled(controller.radar.analysis == nil)
         Button("Save Labeled Clip") { _ = controller.saveLabeledClip() }
             .disabled(!controller.radar.canSaveClip)
         Button("Score Against Recording Labels") {
-            openWindow(id: RadarWindow.windowID)
+            openWindow(id: RadarWindow.windowID, value: controller.radar.selectionID ?? 0)
             _ = controller.scoreAgainstRecordingLabels()
         }
         .disabled(!controller.canScoreAgainstRecordingLabels)
         Button("Clear Radar Results") { controller.radar.clear() }
             .disabled(controller.radar.analysis == nil)
     }
-
-    private func analyzeSelection() {
-        openWindow(id: RadarWindow.windowID)
-        Task { await controller.analyzeSelectionAsRadar() }
-    }
 }
 
-/// "Analyze Selection as Radar" for the Analysis menu.
+/// "Analyze Selection as Radar" for the Analysis and Radar menus. Opens the
+/// box's own Radar Analysis window; with several boxes it lists them.
 public struct AnalyzeSelectionAsRadarButton: View {
     let controller: StationController
+    /// One of the two menus shows the shortcut, so it is not claimed twice.
+    var hasShortcut = true
     @Environment(\.openWindow) private var openWindow
 
     public init(controller: StationController) { self.controller = controller }
 
+    init(controller: StationController, hasShortcut: Bool) {
+        self.controller = controller
+        self.hasShortcut = hasShortcut
+    }
+
     public var body: some View {
-        Button("Analyze Selection as Radar") {
-            openWindow(id: RadarWindow.windowID)
-            Task { await controller.analyzeSelectionAsRadar() }
+        SelectionCommand(controller: controller, title: "Analyze Selection as Radar",
+                         shortcut: hasShortcut ? KeyboardShortcut("a", modifiers: [.command, .option]) : nil) { id in
+            openWindow(id: RadarWindow.windowID, value: controller.openRadar(forSelection: id))
+            Task { await controller.analyzeSelectionAsRadar(id: id) }
         }
-        .keyboardShortcut("a", modifiers: [.command, .option])
-        .disabled(!controller.canAnalyzeSelectionAsRadar)
     }
 }
 
@@ -80,9 +81,23 @@ public struct AnalyzeSelectionAsRadarButton: View {
 struct RadarWindow: View {
     static let windowID = "radar"
     let controller: StationController
+    /// The box it shows, by number, or 0 for the newest signal.
+    let id: Int
+    #if os(macOS)
+    @Environment(\.controlActiveState) private var activeState
+    #endif
 
     var body: some View {
-        let workspace = controller.radar
+        if let workspace = controller.radarWorkspace(id: id) {
+            content(workspace)
+        } else {
+            Text("\(WaterfallSelection.name(id)) has been cleared. Draw a box on the waterfall and analyze it.")
+                .foregroundStyle(.secondary)
+                .padding()
+        }
+    }
+
+    private func content(_ workspace: RadarWorkspace) -> some View {
         VStack(spacing: 0) {
             RadarHeader(controller: controller, workspace: workspace)
             Divider()
@@ -92,17 +107,26 @@ struct RadarWindow: View {
                 RadarEmptyState(workspace: workspace)
             }
         }
+        .navigationTitle(workspace.windowTitle)
         .onAppear { workspace.windowOpened() }
-        .onDisappear { workspace.windowClosed() }
+        .onDisappear { controller.radarWindowClosed(id: id) }
+        #if os(macOS)
+        // The Radar menu acts on the window used last.
+        .onChange(of: activeState) { _, state in
+            if state == .key { controller.currentRadarID = id }
+        }
+        #endif
     }
 }
 
 private struct RadarHeader: View {
     let controller: StationController
     @Bindable var workspace: RadarWorkspace
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 12) {
+            if let id = workspace.selectionID { SelectionBadge(controller: controller, id: id) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(workspace.title).font(.headline)
                 if workspace.analysis != nil {
@@ -137,16 +161,30 @@ private struct RadarHeader: View {
                     .keyboardShortcut(.cancelAction)
                     .help("Stop this analysis and free its memory. Earlier results stay.")
             }
-            Button("Analyze Selection") { Task { await controller.analyzeSelectionAsRadar() } }
-                .disabled(!controller.canAnalyzeSelectionAsRadar)
-                .help("Analyze the box drawn on the waterfall: its band and its time, from the raw signal buffer.")
-            NumberSlider(title: "Recent", value: $workspace.recentSeconds, range: 1 ... 60, step: 1, unit: "s",
-                         help: "How much of the newest raw signal Analyze Recent takes. Longer catches more scans of a rotating radar (a scan period needs at least three beam hits) but takes longer to analyze.")
-                .frame(width: 220)
-            Button("Analyze Recent") { Task { await controller.analyzeRecentAsRadar() } }
-                .disabled(!controller.canAnalyzeRecentAsRadar)
-                .help("Analyze the newest raw signal in the analysis band, or the whole capture when the band is automatic.")
-            Button("Save") { _ = controller.exportRadarAnalysis() }
+            if let id = workspace.selectionID {
+                Button("Analyze Again") { Task { await controller.analyzeSelectionAsRadar(id: id) } }
+                    .disabled(workspace.isWorking || controller.selection(id: id) == nil)
+                    .help("Analyze this window's box again. To analyze another box, choose it in the Radar menu.")
+            } else {
+                Menu("Analyze Selection") {
+                    ForEach(controller.selections) { item in
+                        Button(item.summary) {
+                            openWindow(id: RadarWindow.windowID, value: controller.openRadar(forSelection: item.id))
+                            Task { await controller.analyzeSelectionAsRadar(id: item.id) }
+                        }
+                    }
+                }
+                .fixedSize()
+                .disabled(controller.selections.isEmpty)
+                .help("Choose a box drawn on the waterfall. It is analyzed in a window of its own.")
+                NumberSlider(title: "Recent", value: $workspace.recentSeconds, range: 1 ... 60, step: 1, unit: "s",
+                             help: "How much of the newest raw signal Analyze Recent takes. Longer catches more scans of a rotating radar (a scan period needs at least three beam hits) but takes longer to analyze.")
+                    .frame(width: 220)
+                Button("Analyze Recent") { Task { await controller.analyzeRecentAsRadar() } }
+                    .disabled(!controller.canAnalyzeRecentAsRadar)
+                    .help("Analyze the newest raw signal in the analysis band, or the whole capture when the band is automatic.")
+            }
+            Button("Save") { _ = controller.exportRadarAnalysis(workspace) }
                 .disabled(workspace.analysis == nil)
                 .help("Save three files in the recordings folder: the pulse table (.csv), what its columns refer to (.json), and one observation per emitter (.observations.json).")
         }
@@ -859,11 +897,11 @@ private struct RadarLabelsView: View {
             }
             Divider()
             HStack {
-                Button("Save Labeled Clip") { _ = controller.saveLabeledClip() }
+                Button("Save Labeled Clip") { _ = controller.saveLabeledClip(workspace) }
                     .disabled(!workspace.canSaveClip)
                     .help(workspace.clipProblem ?? "Save the analyzed signal and every emitter's labels as a SigMF recording in the recordings folder.")
-                Button("Score Against Recording Labels") { _ = controller.scoreAgainstRecordingLabels() }
-                    .disabled(!controller.canScoreAgainstRecordingLabels)
+                Button("Score Against Recording Labels") { _ = controller.scoreAgainstRecordingLabels(workspace) }
+                    .disabled(!controller.canScore(workspace))
                     .help("Compare this analysis with the labels saved in the open recording.")
                 if let clip = workspace.lastClip {
                     Text("Saved " + clip.lastPathComponent).font(.caption).foregroundStyle(.secondary)

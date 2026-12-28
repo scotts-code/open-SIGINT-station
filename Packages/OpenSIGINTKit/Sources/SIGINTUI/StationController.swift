@@ -446,8 +446,21 @@ public final class StationController {
     public internal(set) var historyAnchor: Int?
     public internal(set) var spectrumEvents = SpectrumEventList()
     public var selectedEventID: Int?
-    /// The box drawn on the waterfall with ⇧-drag.
-    public internal(set) var selection: WaterfallRegion?
+    /// The boxes drawn on the waterfall with ⇧-drag, each with its raw signal
+    /// (see `WaterfallSelection`).
+    public internal(set) var selections: [WaterfallSelection] = []
+    /// The box the commands and the tool bar use.
+    public internal(set) var activeSelectionID: Int?
+    @ObservationIgnored var nextSelectionID = 1
+    /// The newest copy of a box's raw signal being made.
+    @ObservationIgnored var holdTask: Task<Void, Never>?
+    /// Counts closed sources, to tell the open one from those before it.
+    @ObservationIgnored var sourceNumber = 0
+    /// For tests: the memory limit of the boxes' raw signal.
+    @ObservationIgnored var heldMemoryLimitOverride: Int?
+    /// Where boxes keep their raw signal: the system's temporary folder, on
+    /// the internal drive. Nil keeps it in memory.
+    @ObservationIgnored var heldSignalDirectory: URL? = FileManager.default.temporaryDirectory
     /// The line the view was held at because a selection was being made
     /// while live; clearing the selection goes back to live if the view is
     /// still there.
@@ -629,7 +642,12 @@ public final class StationController {
     /// user turns it on).
     @ObservationIgnored public let propagation: PropagationController
     /// The Radar Analysis window's results and choices.
-    @ObservationIgnored public let radar: RadarWorkspace
+    /// Radar results of the newest signal; each box has its own, by its number.
+    @ObservationIgnored public let recentRadar: RadarWorkspace
+    public internal(set) var radarWorkspaces: [Int: RadarWorkspace] = [:]
+    /// The box whose Radar Analysis window was used last (0: the window for
+    /// the newest signal).
+    public internal(set) var currentRadarID = 0
     /// FT8, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
@@ -688,7 +706,7 @@ public final class StationController {
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         scans = ScanStore(directory: sessionURL?.deletingLastPathComponent())
         propagation = PropagationController(directory: sessionURL?.deletingLastPathComponent())
-        radar = RadarWorkspace()
+        recentRadar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
@@ -1064,6 +1082,7 @@ public final class StationController {
         streamGeneration += 1
         updateSleepBlocker()
         capture.reset()
+        sourceNumber += 1
         hasRawSignal = false
         if isRecordingAudio { stopAudioRecording() }
         audioSink.clearSpeakers()

@@ -1,0 +1,220 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import SIGINTCore
+import SIGINTDecode
+import SIGINTSources
+@testable import SIGINTUI
+import XCTest
+
+/// Boxes on the waterfall: their numbers, which ones stay, and the copy of
+/// the raw signal each keeps for every tool.
+@MainActor
+final class WaterfallSelectionTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// A station on the simulated receiver with a second or so of lines.
+    private func makeController(lines: Int = 30) async throws -> StationController {
+        let controller = StationController(drivers: [SimulatedReceiverDriver()],
+                                           profileDirectory: directory.appendingPathComponent("Profiles"),
+                                           recordingsDirectory: directory.appendingPathComponent("Recordings"),
+                                           historyRows: 64,
+                                           sessionURL: directory.appendingPathComponent("session.json"))
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        try await wait { controller.displayHistory.count >= lines }
+        return controller
+    }
+
+    private func wait(_ timeout: Double = 30, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return XCTFail("timed out") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// Draws a box over the newest `lines` lines.
+    private func draw(_ controller: StationController, lines: Int = 6, around center: Double = 10e6) throws -> WaterfallRegion {
+        let newest = try XCTUnwrap(controller.displayHistory.newestNumber)
+        controller.selectRegion(fromLine: newest - lines, toLine: newest, frequencies: center - 50e3, center + 50e3)
+        return try XCTUnwrap(controller.selection)
+    }
+
+    /// Shortens the buffer and waits until a region has left it.
+    private func ageOut(_ region: WaterfallRegion, _ controller: StationController) async throws {
+        controller.capture.setRollingDuration(0.05)
+        try await wait { (controller.capture.sampleRange(channel: region.channel)?.lowerBound ?? 0) > region.samples.upperBound }
+    }
+
+    func testEveryToolCanUseABoxAfterItLeavesTheBuffer() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        let region = try draw(controller)
+        await controller.holdTask?.value
+        let before = await controller.rawSignal(of: region)
+        try await ageOut(region, controller)
+
+        XCTAssertEqual(controller.coverage(of: region).state, .full)
+        let after = await controller.rawSignal(of: region)
+        XCTAssertEqual(after?.slice.samples, before?.slice.samples)
+        XCTAssertEqual(after?.slice.startIndex, before?.slice.startIndex)
+        XCTAssertEqual(after?.startTime, before?.startTime)
+
+        // Inspect, then radar, then save, all on the same box.
+        let inspector = try XCTUnwrap(controller.inspector(id: controller.openInspector(for: region)))
+        XCTAssertTrue(inspector.title.hasPrefix("Selection 1, Inspector"), inspector.title)
+        try await wait { inspector.extract != nil }
+        await controller.analyzeSelectionAsRadar()
+        XCTAssertNotNil(controller.radarWorkspace(id: 1)?.analysis, controller.radar.problem ?? "")
+        await controller.saveSelection()
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertNotNil(controller.lastRecording)
+
+        // The box's lines with other frequencies share the copy.
+        let bytes = controller.heldSignalBytes.disk
+        XCTAssertGreaterThan(bytes, 0)
+        XCTAssertEqual(controller.heldSignalBytes.memory, 0)
+        controller.selectRegion(fromLine: region.lines.lowerBound, toLine: region.lines.upperBound, frequencies: 9.8e6, 9.9e6)
+        let moved = try XCTUnwrap(controller.selection)
+        XCTAssertEqual(controller.coverage(of: moved).state, .full)
+        XCTAssertEqual(controller.heldSignalBytes.disk, bytes)
+    }
+
+    func testAnUnusedBoxIsReplacedAndAUsedOneStays() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        _ = try draw(controller)
+        let first = try draw(controller, lines: 8)
+        XCTAssertEqual(controller.selections.map(\.id), [1])
+        let inspector = controller.openInspector(for: first)
+        let second = try draw(controller, around: 10.2e6)
+        XCTAssertEqual(controller.selections.map(\.id), [1, 2])
+        XCTAssertEqual(controller.activeSelectionID, 2)
+        // Closing its window leaves the box there for later.
+        controller.closeInspector(id: inspector)
+        _ = try draw(controller)
+        XCTAssertEqual(controller.selections.map(\.id), [1, 2], "2 had not been used")
+        XCTAssertNotEqual(controller.selection(id: 2)?.region, second)
+        controller.activateSelection(id: 1)
+        XCTAssertEqual(controller.selection, first)
+
+        await controller.holdTask?.value
+        controller.clearSelection()
+        XCTAssertEqual(controller.selections.map(\.id), [2])
+        XCTAssertNil(controller.selection, "clearing one box does not pick another")
+        controller.clearAllSelections()
+        XCTAssertEqual(controller.heldSignalBytes.disk, 0)
+        XCTAssertTrue(controller.selections.isEmpty)
+    }
+
+    func testEachBoxHasItsOwnRadarResults() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        _ = try draw(controller)
+        await controller.holdTask?.value
+        await controller.analyzeSelectionAsRadar()
+        let first = try XCTUnwrap(controller.radarWorkspace(id: 1))
+        let firstDescription = first.sourceDescription
+        XCTAssertTrue(firstDescription.hasPrefix("Selection 1:"), firstDescription)
+        _ = try draw(controller, around: 10.2e6)
+        await controller.holdTask?.value
+        await controller.analyzeSelectionAsRadar()
+        let second = try XCTUnwrap(controller.radarWorkspace(id: 2))
+        XCTAssertEqual(second.windowTitle, "Radar Analysis: Selection 2")
+        XCTAssertTrue(controller.radar === second)
+        XCTAssertEqual(first.sourceDescription, firstDescription)
+        XCTAssertNil(controller.recentRadar.analysis)
+
+        // An open window keeps its results when the box is cleared; closing it frees them.
+        first.windowOpened()
+        controller.removeSelection(id: 1)
+        XCTAssertNotNil(controller.radarWorkspace(id: 1)?.analysis)
+        controller.radarWindowClosed(id: 1)
+        XCTAssertNil(controller.radarWorkspace(id: 1))
+    }
+
+    func testBoxesInMemoryShareALimit() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        controller.heldSignalDirectory = nil
+        let probe = try draw(controller)
+        await controller.holdTask?.value
+        let whole = controller.heldSignalBytes.memory
+        XCTAssertGreaterThan(whole, 0)
+        controller.clearAllSelections()
+
+        // Room for half of it: the newest half stays.
+        controller.heldMemoryLimitOverride = whole / 2
+        controller.selectRegion(fromLine: probe.lines.lowerBound, toLine: probe.lines.upperBound, frequencies: 9.95e6, 10.05e6)
+        await controller.holdTask?.value
+        let half = try XCTUnwrap(controller.activeSelection)
+        XCTAssertLessThanOrEqual(half.heldBytes, whole / 2)
+        XCTAssertEqual(half.held?.shortened, true)
+        XCTAssertEqual(half.held?.ring.indexRange.upperBound, probe.samples.upperBound)
+        XCTAssertTrue(controller.signalSummary(of: half).contains("Only its newest"), controller.signalSummary(of: half))
+
+        // None left for the next one, which says so.
+        controller.setSelectionKept(true, id: half.id)
+        _ = try draw(controller, lines: 3)
+        await controller.holdTask?.value
+        let next = try XCTUnwrap(controller.activeSelection)
+        XCTAssertNil(next.held)
+        XCTAssertTrue(controller.signalSummary(of: next).contains("Clear a box"), controller.signalSummary(of: next))
+    }
+
+    func testASpanInABlockedBandStaysOffTheDisk() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        // Outside the box, but inside the captured span, which is what is copied.
+        controller.privacyPolicy.blockedBands = [BlockedBand(name: "test", lowerHz: 10.7e6, upperHz: 10.8e6, reason: "test")]
+        let region = try draw(controller)
+        await controller.holdTask?.value
+        XCTAssertEqual(controller.heldSignalBytes.disk, 0)
+        XCTAssertGreaterThan(controller.heldSignalBytes.memory, 0)
+        XCTAssertEqual(controller.coverage(of: region).state, .full)
+        XCTAssertTrue(controller.heldSignalSummary.contains("in memory"), controller.heldSignalSummary)
+    }
+
+    func testAFolderThatCannotBeWrittenFallsBackToMemory() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        controller.heldSignalDirectory = directory.appendingPathComponent("missing")
+        _ = try draw(controller)
+        await controller.holdTask?.value
+        XCTAssertGreaterThan(controller.heldSignalBytes.memory, 0)
+    }
+
+    func testABoxOutlivesItsSource() async throws {
+        let controller = try await makeController()
+        controller.heldSignalDirectory = directory
+        let region = try draw(controller)
+        let copying = controller.holdTask
+        controller.close()
+        await copying?.value
+        XCTAssertEqual(controller.coverage(of: region).state, .full)
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: directory.path).contains { $0.hasPrefix("selection-") },
+                       "the file has no name, so nothing is left behind")
+        let inspector = try XCTUnwrap(controller.inspector(id: controller.openInspector(for: region)))
+        try await wait { inspector.extract != nil }
+        await inspector.measure()
+        XCTAssertNotNil(inspector.extract?.reception?.profile)
+        await controller.analyzeSelectionAsRadar()
+        let radar = try XCTUnwrap(controller.radarWorkspace(id: 1))
+        XCTAssertNotNil(radar.analysis, radar.problem ?? "")
+        XCTAssertNotNil(radar.exportContext?.receiver)
+    }
+}
+#endif

@@ -132,6 +132,9 @@ public struct ExtractedRegion: Sendable {
     public var startTime: Double
     /// Source sample index of the first sample.
     public var startIndex: Int
+    /// What the signal was received with, when that was kept with the box
+    /// (settings may have changed since).
+    var reception: SignalReception?
     public var notes: [String]
 
     public var count: Int { samples.count / 2 }

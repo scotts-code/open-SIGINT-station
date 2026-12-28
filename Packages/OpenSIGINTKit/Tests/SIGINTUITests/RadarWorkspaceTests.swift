@@ -143,6 +143,12 @@ final class RadarWorkspaceTests: XCTestCase {
         }
         guard controller.displayHistory.line(number: line) != nil else { return XCTFail("the line has left the history") }
         XCTAssertTrue(controller.canAnalyzeSelectionAsRadar, "the box is still there")
+        // The box has its own copy of the signal, so the loop does no harm.
+        await controller.holdTask?.value
+        await controller.analyzeSelectionAsRadar()
+        XCTAssertNotNil(controller.radar.analysis, controller.radar.problem ?? "")
+        // Without the copy (no memory for it), it says why it can't.
+        controller.releaseHeldSignals()
         await controller.analyzeSelectionAsRadar()
         let problem = try XCTUnwrap(controller.radar.problem)
         XCTAssertTrue(problem.contains("started over"), problem)

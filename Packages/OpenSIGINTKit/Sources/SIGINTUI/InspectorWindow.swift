@@ -58,9 +58,10 @@ public struct InspectorScene: Scene {
         .defaultSize(width: 980, height: 720)
         #endif
 
-        // The Radar Analysis window, here for the same reason.
-        WindowGroup("Radar Analysis", id: RadarWindow.windowID) {
-            RadarWindow(controller: controller)
+        // The Radar Analysis windows, one for each box and one for the
+        // newest signal, here for the same reason.
+        WindowGroup("Radar Analysis", id: RadarWindow.windowID, for: Int.self) { $id in
+            RadarWindow(controller: controller, id: id ?? 0)
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 900, minHeight: 520)
@@ -262,6 +263,7 @@ private struct InspectorContent: View {
 
     private var header: some View {
         HStack {
+            if let id = inspector.selectionID { SelectionBadge(controller: station, id: id) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(inspector.title).font(.headline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)

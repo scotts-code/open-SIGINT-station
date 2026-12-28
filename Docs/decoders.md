@@ -132,7 +132,7 @@ sample rate makes a new plan; the bands in use are written to the event
 log.
 
 **Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
-the raw IQ buffer: the box's band and time. For Meshtastic the box's center
+its raw signal: the box's band and time. For Meshtastic the box's center
 is taken as the channel.
 
 **Decode Recording** decodes a whole SigMF recording with every decoder
