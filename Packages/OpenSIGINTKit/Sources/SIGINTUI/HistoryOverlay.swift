@@ -357,8 +357,8 @@ struct HistoryOverlay: View {
                 context.stroke(Path(box), with: .color(halo), lineWidth: heavy ? 5 : 3)
                 context.stroke(Path(box), with: .color(flashing ? .white : color), style: StrokeStyle(lineWidth: heavy ? 2.5 : 1.2, dash: [8, 4]))
                 if box.maxX > 90, box.minX < size.width {
-                    tag(context, "bursty signal, " + HistoryFormat.bursts(event), at: CGPoint(x: max(box.minX + 6, 90), y: box.minY + 4),
-                        anchor: .topLeading, color: color)
+                    sideLabel(context, "bursty signal, " + HistoryFormat.bursts(event), x: max(box.minX + 6, 87), trailing: false,
+                              line: box.minY, color: color, size: size, split: split, avoiding: taken)
                 }
                 if near, let point = hover { popup(context, for: event, at: point, size: size) }
             case .newCarrier:
