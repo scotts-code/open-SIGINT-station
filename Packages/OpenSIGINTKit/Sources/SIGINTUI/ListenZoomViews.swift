@@ -1151,7 +1151,11 @@ struct ListenWindow: View {
                 ListenZoomHeader(controller: controller, docked: false)
                 ListenZoomDisplay(controller: controller)
             }
-            .background(Color.black)
+            // A colour background ignores the safe area unless told not
+            // to, and ran up under the title bar (black over the title's
+            // end). Keep it, and anything drawn in the zoom, to the column.
+            .background(Color.black, ignoresSafeAreaEdges: [])
+            .clipped()
         }
         // The title bar runs the window's width: say what is being heard
         // there instead of leaving it blank.
