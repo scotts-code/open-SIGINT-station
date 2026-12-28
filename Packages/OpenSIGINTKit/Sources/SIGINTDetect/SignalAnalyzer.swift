@@ -207,7 +207,15 @@ public struct SignalAnalyzer: Sendable {
 
         var reports: [SignalReport] = []
         var allPulses: [PulseDescriptor] = []
-        let sweepGroups = groupSweeps(sweeps, emissions: detection.emissions, spectrogram: spectrogram)
+        // An FM station swings past its usual width now and then, and one
+        // such swing looks like a short sweep right beside it.
+        let sweepGroups = groupSweeps(sweeps, emissions: detection.emissions, spectrogram: spectrogram).filter { group in
+            guard let run = steady.first(where: { isSwing(group.map { detection.emissions[$0] }, of: $0, power: steadyPower($0),
+                                                          detection: detection, frames: spectrogram.frames) }) else { return true }
+            let hertz = context.center + spectrogram.frequency(ofBin: 0.5 * Double(run.lowerBound + run.upperBound))
+            notes.append(String(format: "a brief sweep beside the signal near %.3f MHz is taken as part of that signal", hertz / 1e6))
+            return false
+        }
         let sweepLines = sweepGroups.flatMap { group -> [SweepLine] in
             let pieces = group.flatMap { sweepPieces(detection.emissions[$0], spectrogram: spectrogram).map(\.ridge) }
             return SweepAnalyzer.joinCollinear(pieces, frequencyResolution: spectrogram.binWidth,
@@ -246,6 +254,13 @@ public struct SignalAnalyzer: Sendable {
             guard var m = result else {
                 perCandidate.append(0)
                 continue
+            }
+            // A strong signal's skirts are not signals of their own: over
+            // their channel they measure as the same signal again.
+            m.reports.removeAll { report in
+                guard report.family == .continuous, let f = report.centerFrequency.value?.value else { return false }
+                let bin = Int(((f - context.center) / spectrogram.binWidth).rounded()) + spectrogram.fftSize / 2
+                return steady.contains { $0.contains(bin) }
             }
             if reference != nil {
                 // Too faint to measure anything about: say how many there
@@ -425,7 +440,14 @@ public struct SignalAnalyzer: Sendable {
             if Self.isRegular(report) {
                 keep(report, clicks)
             } else {
-                keep(impulseNoise(report, count: clicks.count), clicks)
+                // At a high sensitivity the noise itself crosses the
+                // threshold: only a pattern would tell its peaks from clicks.
+                let chance = Self.noisePeakDB(bandwidth: high - low, duration: duration)
+                let strong = clicks.filter { $0.snrDB > chance }
+                if strong.count < clicks.count {
+                    notes.append("\(clicks.count - strong.count) short peaks no stronger than the noise's own are not listed")
+                }
+                if !strong.isEmpty { keep(impulseNoise(measure(strong, basis: "pulses as short as the band allows", notes: []), count: strong.count), strong) }
                 clicksReported = true
             }
         }
@@ -1317,6 +1339,22 @@ public struct SignalAnalyzer: Sendable {
     /// Mean of the lower nine tenths of exponential values of mean 1.
     static let trimmedNoiseMean = (1 - 0.1 * (1 + log(10))) / 0.9
 
+    /// True when one or two short sweeps are most likely a swing of the
+    /// steady signal beside them: within half its width of it, on for under
+    /// a twentieth of the time, and no stronger than all of its power, which
+    /// is as much as it can put anywhere. A line has no swing.
+    func isSwing(_ sweeps: [Emission], of run: ClosedRange<Int>, power: Double, detection: EmissionDetector.Result, frames: Int) -> Bool {
+        guard sweeps.count <= 2, run.count >= Self.swingingBins, 20 * sweeps.reduce(0, { $0 + $1.frameSpan }) <= frames else { return false }
+        let reach = run.count / 2
+        return sweeps.allSatisfy { e in
+            run.lowerBound - reach <= e.bins.lowerBound && e.bins.upperBound <= run.upperBound + reach
+                && pow(10, e.peakSNRDB / 10) * (detection.noise[e.bins].max() ?? 0) <= power
+        }
+    }
+
+    /// Fewest bins of a signal wide enough to swing.
+    static let swingingBins = 16
+
     /// Measures a steady run of bins as one continuous signal.
     func measureSteady<A: AccuracyModeling>(_ run: ClosedRange<Int>, noiseDensity density: Double, spectrogram s: Spectrogram,
                                             work: [Float], context: Context, accuracy: A) -> SignalReport? {
@@ -1327,11 +1365,36 @@ public struct SignalAnalyzer: Sendable {
                                     decimation: max(1, Int(s.sampleRate / (2.5 * width)))) else { return nil }
         guard let spectrum = channelSpectrum(channel, noiseDensity: density, center: context.center + offset) else { return nil }
         let acc = accuracy.withSampleRate(channel.sampleRate)
-        let report = measureContinuous(channel: channel, channelNoise: density * channel.noiseBandwidth, offset: context.center + offset,
+        var report = measureContinuous(channel: channel, channelNoise: density * channel.noiseBandwidth, offset: context.center + offset,
                                        spectrum: spectrum, context: context, occupancy: 1, accuracy: acc,
                                        frameDuration: s.frameDuration, notes: [])
-        return lineReport(report, spectrum: spectrum, accuracy: acc, noiseUncertaintyDB: context.noiseUncertaintyDB) ?? report
+        if let line = lineReport(report, spectrum: spectrum, accuracy: acc, noiseUncertaintyDB: context.noiseUncertaintyDB) { return line }
+        report.bandwidth = weakBandwidth(spectrum, accuracy: acc)
+        return report
     }
+
+    /// The width of a signal whose edges sink into the noise. Its 99% width
+    /// comes out too narrow, by a factor that grows as it gets weaker: with
+    /// edges that fall off evenly in dB, 99% of the power needs about 20 dB
+    /// from peak to edge, and simulated FM stations need 26. The missing
+    /// part goes into the uncertainty, less of it for a block with steep
+    /// edges, whose width at -3 dB is already most of the whole. With that
+    /// said openly, a weaker signal can be given a width too.
+    func weakBandwidth(_ spectrum: PowerSpectrum, accuracy: some AccuracyModeling) -> BandwidthMeasurement {
+        var estimator = bandwidthEstimator
+        estimator.occupiedMinimumSNRDB = Self.weakWidthMinimumSNRDB
+        var result = estimator.measure(spectrum, accuracy: accuracy)
+        guard var width = result.occupied99.value, width.bound == .estimate, result.peakSNRDB < Self.wholeWidthSNRDB else { return result }
+        let missing = width.value * (Self.wholeWidthSNRDB / result.peakSNRDB - 1)
+        let steepness = min(max((result.minus3dB.value?.value ?? 0) / width.value, 0), 1)
+        width.standardUncertainty = quadratureSum(width.standardUncertainty, 0.7 * (1 - steepness) * missing)
+        result.occupied99 = .measured(width)
+        return result
+    }
+
+    /// Peak over the noise, in one bin, that a width needs, and from which
+    /// the noise hides nothing of it, dB.
+    static let weakWidthMinimumSNRDB = 6.0, wholeWidthSNRDB = 26.0
 
     /// The report for a signal that fills only a small part of its channel,
     /// such as a carrier: its own few bins are measured against the noise
@@ -1387,6 +1450,14 @@ public struct SignalAnalyzer: Sendable {
         case .jitter: return pulses.pulseCount >= 20
         case .irregular: return false
         }
+    }
+
+    /// The highest peak that noise alone is likely to reach, dB over its
+    /// mean: its power is exponentially distributed, and about
+    /// `bandwidth * duration` independent values are looked at. 1 dB is
+    /// added for a noise level that was measured a little low.
+    static func noisePeakDB(bandwidth: Double, duration: Double) -> Double {
+        10 * log10(log(max(bandwidth * duration, 100))) + 1
     }
 
     /// Clicks reported as one source without a carrier or a width.

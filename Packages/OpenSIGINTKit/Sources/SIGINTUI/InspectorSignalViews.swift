@@ -337,7 +337,7 @@ struct MeasurementPane: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(item.frequency).frame(width: Self.frequencyWidth, alignment: .trailing)
-            Text(item.width).frame(width: Self.numberWidth, alignment: .trailing)
+            Text(item.width).frame(width: Self.numberWidth, alignment: .trailing).help(item.widthNote ?? "")
             Text(item.power).frame(width: Self.numberWidth, alignment: .trailing)
             Text(item.snr).frame(width: Self.snrWidth, alignment: .trailing)
         }

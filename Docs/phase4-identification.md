@@ -103,6 +103,13 @@ some seconds for a long box; the list says so while it works. Steady signals
 are found either way. Patches too faint to measure are counted in the notes,
 not listed.
 
+A weak signal's edges sink into the noise, so its 99% width reads too narrow.
+Below a peak of 26 dB in one bin the uncertainty says how much may be missing,
+and the list shows "≈". Below 6 dB it shows "too weak". One or two brief sweeps
+right beside a wide steady signal, no stronger than it, are taken as its own
+modulation. Irregular clicks no stronger than the noise's own highest peaks are
+not listed. The notes say when either happened.
+
 An open line shows:
 
 * a headline worded no more strongly than the result: "Likely" for a match,

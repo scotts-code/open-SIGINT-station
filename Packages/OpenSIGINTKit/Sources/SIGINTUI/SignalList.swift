@@ -15,6 +15,8 @@ public struct SignalListItem: Sendable, Equatable, Identifiable {
     public var width: String
     public var power: String
     public var snr: String
+    /// Why the width is missing or only rough, for its help tag.
+    public var widthNote: String?
     public var rows: [MeasurementRow]
     /// The numbers behind the columns, for sorting.
     var values: [SignalListColumn: Double] = [:]
@@ -43,6 +45,9 @@ public struct SignalListItem: Sendable, Equatable, Identifiable {
             items.append(SignalListItem(id: label, signalID: report.id, label: label, frequency: text(report.centerFrequency),
                                         width: text(report.sweep?.span ?? report.bandwidth?.occupied99),
                                         power: text(report.power), snr: text(report.snr), rows: byLabel[label] ?? []))
+            let width = Self.width(report)
+            items[items.count - 1].width = width.text
+            items[items.count - 1].widthNote = width.note
             var values: [SignalListColumn: Double] = [.signal: Double(report.id)]
             values[.frequency] = report.centerFrequency.value?.value
             values[.width] = (report.sweep?.span ?? report.bandwidth?.occupied99)?.value?.value
@@ -60,6 +65,24 @@ public struct SignalListItem: Sendable, Equatable, Identifiable {
             }
         }
         return items
+    }
+}
+
+extension SignalListItem {
+    /// The width column: rounded, with a sign for "about", when it is only
+    /// known to a tenth or worse, and "too weak" when that is the reason
+    /// there is none.
+    static func width(_ report: SignalReport) -> (text: String, note: String?) {
+        guard let parameter = report.sweep?.span ?? report.bandwidth?.occupied99 else { return (missing, nil) }
+        let formatted = RegionMeasurement.format(parameter)
+        guard let v = parameter.value else {
+            let weak = report.sweep == nil && (report.bandwidth?.peakSNRDB ?? .infinity) < 10
+            return (weak ? "too weak" : missing, formatted.reason)
+        }
+        guard v.bound == .estimate, v.value > 0, v.standardUncertainty > 0.1 * v.value else { return (formatted.value, nil) }
+        let step = pow(10, floor(log10(v.value)) - 1)
+        return ("\u{2248} " + RegionMeasurement.format((v.value / step).rounded() * step, .hertz),
+                "Uncertain by \(formatted.uncertainty) (one standard deviation). A weak signal's edges are lost in the noise, so it is probably wider.")
     }
 }
 

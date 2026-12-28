@@ -43,6 +43,79 @@ final class RegionNoiseTests: XCTestCase {
         return samples
     }
 
+    /// A station whose loudness changes like speech and music, 5 s long. Its
+    /// 99% width is about 139 kHz with seed 3 and 148 kHz with seed 8,
+    /// measured where it is strong. `snrDB` counts over 90 kHz.
+    private func program(snrDB: Double, seed: UInt64, seconds: Double = 5) -> [Float] {
+        var generator = SeededGenerator(state: seed)
+        func gaussian() -> Double {
+            let u = max(Double.random(in: 0 ..< 1, using: &generator), 1e-12)
+            return (-2 * log(u)).squareRoot() * cos(2 * .pi * Double.random(in: 0 ..< 1, using: &generator))
+        }
+        let count = Int(seconds * rate), noisePower = 1e-6, sigma = (noisePower / 2).squareRoot()
+        let amplitude = (noisePower * 90_000 / rate * pow(10, snrDB / 10)).squareRoot()
+        let pole = exp(-2 * .pi * 4_000 / rate), slow = exp(-2 * .pi * 2 / rate)
+        let drive = (1 - pole * pole).squareRoot(), slowDrive = (1 - slow * slow).squareRoot()
+        var samples = [Float](repeating: 0, count: 2 * count), audio = 0.0, loudness = 0.0, phase = 0.0
+        for i in 0 ..< count {
+            audio = pole * audio + drive * gaussian()
+            loudness = slow * loudness + slowDrive * gaussian()
+            let deviation = min(max(16_000 * exp(0.6 * loudness) * audio, -75_000), 75_000)
+            phase += 2 * .pi * (300_000 + deviation) / rate
+            phase.formTruncatingRemainder(dividingBy: 2 * .pi)
+            samples[2 * i] = Float(amplitude * cos(phase) + sigma * gaussian())
+            samples[2 * i + 1] = Float(amplitude * sin(phase) + sigma * gaussian())
+        }
+        return samples
+    }
+
+    func testAWeakStationHasAWidthThatAdmitsWhatTheNoiseHides() throws {
+        // The Mac's station at 104.1 MHz: 6 dB, and no width at all.
+        let report = try measure(program(snrDB: 4, seed: 8), low: 190_000, high: 410_000)
+        let width = try XCTUnwrap(report.bandwidth?.occupied99.value)
+        XCTAssertLessThan(try XCTUnwrap(report.bandwidth?.peakSNRDB), 10)
+        XCTAssertLessThan(abs(148_000 - width.value), 3 * width.standardUncertainty)
+        let matches = try SignalMatching.matches(for: [report], centerKnown: true)
+        XCTAssertEqual(matches[report.id]?.headline, "Likely FM broadcast")
+        let item = SignalListItem.items(reports: [report], rows: [])[0]
+        XCTAssertTrue(item.width.hasPrefix("\u{2248} "), item.width)
+        XCTAssertNotNil(item.widthNote)
+    }
+
+    func testAStationsSwingsAreNotSignals() throws {
+        // A wider box, as in the second try on the Mac: a swept signal
+        // 48 kHz from the station's center. At 40 dB its skirts were listed
+        // as the same station two more times.
+        for snr in [12.0, 40] {
+            let report = try measure(program(snrDB: snr, seed: 8), low: 153_000, high: 447_000)
+            XCTAssertEqual(report.family, .continuous)
+            XCTAssertEqual(report.centerFrequency.value?.value ?? 0, captureCenter + 300_000, accuracy: 2_000)
+        }
+    }
+
+    func testARepeatingSweepBesideAStationIsKept() throws {
+        var samples = program(snrDB: 12, seed: 3, seconds: 2)
+        // 10 kHz in 20 ms, ten times, 60 kHz above the station.
+        for k in 0 ..< 10 {
+            let start = Int((0.1 + 0.18 * Double(k)) * rate), length = Int(0.02 * rate)
+            for j in 0 ..< length {
+                let t = Double(j) / rate
+                let phase = 2 * .pi * ((355_000 * t).truncatingRemainder(dividingBy: 1) + 0.5 * 500_000 * t * t)
+                samples[2 * (start + j)] += Float(3e-4 * cos(phase))
+                samples[2 * (start + j) + 1] += Float(3e-4 * sin(phase))
+            }
+        }
+        let measured = RegionMeasurement.measure(try extract(samples, low: 153_000, high: 447_000), receiver: nil, settings: nil, antenna: nil)
+        XCTAssertTrue(measured.reports.contains { $0.sweep != nil }, describe(measured.reports))
+    }
+
+    func testNoiseIsNotListedAtTheHighestSensitivity() throws {
+        let extracted = try extract(program(snrDB: -100, seed: 4, seconds: 2), low: 190_000, high: 410_000)
+        let measured = RegionMeasurement.measure(extracted, receiver: nil, settings: nil, antenna: nil, pulseThresholdDB: 10)
+        XCTAssertTrue(measured.reports.isEmpty, describe(measured.reports))
+        XCTAssertTrue(measured.notes.contains { $0.contains("no stronger than the noise's own") }, "\(measured.notes)")
+    }
+
     private func extract(_ samples: [Float], low: Double, high: Double) throws -> ExtractedRegion {
         let region = WaterfallRegion(channel: 0, frequency: (captureCenter + low) ... (captureCenter + high), lines: 0 ... 10, time: 0 ... 0.5,
                                      samples: 0 ..< samples.count / 2, sampleRate: rate)
