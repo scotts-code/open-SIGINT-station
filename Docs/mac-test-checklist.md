@@ -329,8 +329,8 @@ the frames.
   choose Analyze Selection as Radar. Exactly two radars should be listed:
   99.4 MHz (20 µs, constant) and 99.8 MHz (10 µs, stagger). An orange line
   says that pulses from outside the band were left out.
-- [ ] Draw a box, wait for the recording to loop, and analyze the box. The
-  window should say that the signal has started over, not ask for a box.
+- [ ] Draw a box, wait for the recording to loop, and analyze the box. It
+  should be analyzed all the same, from the signal kept with the box.
 - [ ] With results showing, start another analysis and press **Stop**: the
   title should start with "Earlier result".
 
