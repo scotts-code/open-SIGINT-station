@@ -128,6 +128,56 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(controller.markerReadout).hasSuffix("no signal at " + measurement.to.name))
     }
 
+    /// The text holds still between refreshes, a weak signal's flicker does
+    /// not reach it, and a signal that really stops is reported.
+    func testReadingsAreSteadyAndShared() async throws {
+        let controller = makeController()
+        var time = 100.0
+        var index = 1_000_000
+        controller.markerClock = { time }
+        func line(weak: Float) {
+            var bins = (0 ..< 1_000).map { Float(-100) + Float(($0 * 7 + index / 1_000) % 5) * 0.2 }
+            bins[300] = weak
+            bins[700] = -50 + Float(index / 1_000 % 3)
+            controller.receive(WaterfallRow(powerDB: bins, centerFrequency: 7e6, sampleRate: 1e6, sampleIndex: index))
+            index += 1_000
+            time += 1.0 / 30
+        }
+        line(weak: -90)
+        let a = controller.placeSpectrumMarker(frequency: 6.8005e6)
+        controller.placeSpectrumMarker(frequency: 7.2005e6)
+        var texts: [String] = []
+        // A line that is under the noise's edge two times in three.
+        for i in 0 ..< 150 {
+            line(weak: i % 3 == 0 ? -90 : -97)
+            let bar = try XCTUnwrap(controller.visibleMeasurements.first?.measurement)
+            XCTAssertEqual(bar, controller.pairMeasurement)
+            XCTAssertNil(bar.missingSignalNote, "line \(i)")
+            XCTAssertEqual(controller.signalMarks(for: bar).count, 2)
+            if texts.last != bar.barHeadline { texts.append(bar.barHeadline) }
+        }
+        XCTAssertLessThanOrEqual(texts.count, 13, "at most about twice a second over 5 s")
+        // It stops: still shown a second later, gone within three.
+        for _ in 0 ..< 30 { line(weak: -100) }
+        XCTAssertNotNil(controller.pairMeasurement?.fromSignal)
+        for _ in 0 ..< 60 { line(weak: -100) }
+        XCTAssertEqual(controller.pairMeasurement?.missingSignalNote, "no signal at A")
+        // One short burst doesn't bring it back; a lasting signal does.
+        for _ in 0 ..< 10 { line(weak: -80) }
+        for _ in 0 ..< 60 { line(weak: -100) }
+        XCTAssertNil(controller.pairMeasurement?.fromSignal)
+        for _ in 0 ..< 90 { line(weak: -80) }
+        XCTAssertEqual(try XCTUnwrap(controller.pairMeasurement?.fromPeak), -80, accuracy: 0.1)
+        // A moved marker is read at once.
+        controller.setMarkerFrequency(id: a.id, to: 6.95e6)
+        XCTAssertNil(controller.pairMeasurement?.fromSignal)
+        line(weak: -80)
+        XCTAssertNil(controller.pairMeasurement?.fromSignal)
+        controller.clearMarkers()
+        line(weak: -80)
+        XCTAssertTrue(controller.markerReadings.isEmpty)
+    }
+
     /// A locked marker stays put whatever is done to it, until unlocked.
     func testALockedMarkerCannotBeMovedChangedOrRemoved() async throws {
         let controller = makeController()

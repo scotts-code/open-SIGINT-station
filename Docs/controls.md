@@ -29,12 +29,18 @@ next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
 
 - **Readout.** The dark chip at the bottom left of the spectrum
   compares two markers: the newest (or last moved) against the one placed
-  before it, unless you pick a reference marker (Ⓡ in the marker list). It shows Δf, plus Δt (both on the
-  waterfall) or Δpk, the difference between the two signals' peaks (both on
-  the spectrum), or it says which marker has no signal.
+  before it, unless you pick a reference marker (Ⓡ in the marker list). It
+  shows Δf, plus Δt (both on the waterfall) or Δpk, the difference between
+  the two signals' peaks (both on the spectrum), or it says which marker has
+  no signal. Levels are averaged over the last second and refreshed twice a
+  second, the same reading in the chip, the bar and the list. "No signal"
+  comes or goes only once the change has lasted 1.5 seconds. The diamonds on
+  the trace move with every line.
 - **Marker list.** The chip's list button, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
-  reference, tune, listen or zoom there, delete it.
+  reference, tune, listen or zoom there, delete it. The list stays open while
+  you work on the display or in another app; close it with its ⓧ, Esc, or the
+  list button again.
 - **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
   clears. Clear Other Markers leaves the two being measured, those with a
   kept measurement bar, and locked ones. Clear All Markers leaves only locked

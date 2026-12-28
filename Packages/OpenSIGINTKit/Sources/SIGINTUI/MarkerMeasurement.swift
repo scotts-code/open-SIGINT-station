@@ -21,7 +21,8 @@ public struct MeasurementBar: Identifiable, Equatable, Codable, Sendable {
     }
 }
 
-/// A delta measurement between two markers, read live off the spectrum.
+/// A delta measurement between two markers, read off the last second of the
+/// spectrum about twice a second (MarkerReading).
 public struct MarkerMeasurement: Equatable, Sendable {
     public var from: MeasureMarker
     public var to: MeasureMarker
@@ -159,36 +160,37 @@ public struct MarkerMeasurement: Equatable, Sendable {
 extension StationController {
     // MARK: Measurement bars
 
-    /// The live measurement between two markers, or nil when either is gone
-    /// or there is no spectrum.
+    /// The measurement between two markers, or nil when either is gone. All
+    /// text about the two is made from this, so it all says the same.
     public func measurement(from fromID: UUID, to toID: UUID) -> MarkerMeasurement? {
         guard fromID != toID, let from = marker(id: fromID), let to = marker(id: toID) else { return nil }
+        let reading = reading(from, to)
         let low = min(from.frequency, to.frequency), high = max(from.frequency, to.frequency)
-        let (spectrum, span) = finestSpectrum(covering: low ... high)
-        let enbw = waterfall.window.enbwBins(size: waterfall.fftSize)
-        let count = max(spectrum.count, 1)
-        let binWidth = (span.upperBound - span.lowerBound) / Double(count)
-        // Look for each marker's signal within a few bins, or 1/400 of the
-        // span when that is wider: a marker dropped by eye on a narrow peak
-        // lands a little off it.
-        let tolerance = max(3 * binWidth, (span.upperBound - span.lowerBound) / 400)
-        let fromSignal = spectrum.isEmpty ? nil
-            : SpectrumLevels.signal(near: from.frequency, tolerance: tolerance, in: spectrum, span: span, enbwBins: enbw)
-        let toSignal = spectrum.isEmpty ? nil
-            : SpectrumLevels.signal(near: to.frequency, tolerance: tolerance, in: spectrum, span: span, enbwBins: enbw)
-        let between = spectrum.isEmpty || high <= low ? nil
-            : SpectrumLevels.band(low ... high, in: spectrum, span: span, enbwBins: enbw)
         // dBm only when every level can be referred to the chosen plane.
         let offsets = [from.frequency, to.frequency, (low + high) / 2].map { calibratedLevelOffset(atHz: $0) }
         let calibrated = offsets.allSatisfy { $0 != nil }
-        return MarkerMeasurement(from: from, to: to, fromSignal: fromSignal, toSignal: toSignal, between: between,
+        return MarkerMeasurement(from: from, to: to, fromSignal: reading.signals[from.id], toSignal: reading.signals[to.id],
+                                 between: reading.between,
                                  unit: calibrated ? "dBm" : "dBFS",
                                  fromOffsetDB: calibrated ? offsets[0]! : 0,
                                  toOffsetDB: calibrated ? offsets[1]! : 0,
                                  betweenOffsetDB: calibrated ? offsets[2]! : 0)
     }
 
-    /// The readout pair's live measurement.
+    /// The signals to mark on the trace for `measurement`, from the latest
+    /// line, so the marks move with the trace. Only signals the text has,
+    /// and from the text's reading when the latest line has lost one.
+    public func signalMarks(for measurement: MarkerMeasurement) -> [SpectrumLevels] {
+        let from = measurement.from.frequency, to = measurement.to.frequency
+        let (levels, span) = finestSpectrum(covering: min(from, to) ... max(from, to))
+        let enbw = waterfall.window.enbwBins(size: waterfall.fftSize)
+        return [(from, measurement.fromSignal), (to, measurement.toSignal)].compactMap { frequency, shown in
+            guard let shown else { return nil }
+            return MarkerReading.signal(at: frequency, over: MarkerReading.leaveDB, in: levels, span: span, enbwBins: enbw) ?? shown
+        }
+    }
+
+    /// The readout pair's measurement.
     public var pairMeasurement: MarkerMeasurement? {
         guard let pair = markerPair else { return nil }
         return measurement(from: pair.reference.id, to: pair.other.id)

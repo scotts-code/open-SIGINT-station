@@ -418,6 +418,13 @@ public final class StationController {
     public internal(set) var markers: [MeasureMarker] = []
     /// What the last clears took away, newest last, to bring back.
     var clearedMarkers: [ClearedMarkers] = []
+    /// What the text about each measured pair shows (MarkerReading).
+    var markerReadings: [Set<UUID>: MarkerReading] = [:]
+    @ObservationIgnored var markerReadingsTime = 0.0
+    @ObservationIgnored var recentSpectrum = RecentSpectrum()
+    @ObservationIgnored var recentDetail = RecentSpectrum()
+    /// Seconds, for the readings' timing; tests set their own.
+    @ObservationIgnored var markerClock: () -> Double = { ProcessInfo.processInfo.systemUptime }
     /// Goes up with each clear, for the window's Undo.
     public internal(set) var markerClearCount = 0
     /// The marker the readout measures from; nil: the one placed before
@@ -1311,6 +1318,7 @@ public final class StationController {
         detailPeakHold.reset()
         displayGeneration += 1
         linesSinceReset = 0
+        clearMarkerReadings()
     }
 
     // MARK: Bands and stepping
@@ -1978,6 +1986,7 @@ public final class StationController {
         monitorLine(row)
         scanReceive(row)
         spectrum = row.powerDB
+        updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
         if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
             // Slow (about 1.5 s at 30 lines/s), so the colors do not pump,

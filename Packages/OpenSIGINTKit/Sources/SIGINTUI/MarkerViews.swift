@@ -37,7 +37,10 @@ struct MarkerChip: View {
             .buttonStyle(.plain)
             .help("The marker list: rename, lock, delete, pick the reference.")
             .popover(isPresented: $controller.showingMarkerList, arrowEdge: .bottom) {
+                // Stays open over other apps, and while markers are added
+                // and dragged, until it is closed on purpose.
                 MarkerList(controller: controller)
+                    .interactiveDismissDisabled()
             }
             ClearMarkersMenu(controller: controller)
         }
@@ -48,6 +51,8 @@ struct MarkerChip: View {
         .padding(.vertical, 3)
         .background(Color(white: 0.12), in: Capsule())
         .overlay(Capsule().stroke(Color.pink.opacity(0.8), lineWidth: 1))
+        // With the last marker cleared, the list doesn't come back with the next.
+        .onDisappear { controller.showingMarkerList = false }
     }
 }
 
@@ -77,7 +82,17 @@ struct MarkerList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Markers").font(.headline)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Markers").font(.headline)
+                Spacer()
+                Button { controller.showingMarkerList = false } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Close the list (Esc).")
+                .accessibilityLabel("Close")
+            }
             Text("⌥-click to add, drag a line to move it. Clear Others leaves the two you are measuring (Ⓡ and ◉), those with a kept bar, and locked ones. Use any marker in a frequency field with its \(Image(systemName: "mappin.and.ellipse")) button.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -156,7 +171,7 @@ struct MeasurementSummary: View {
         }
         .font(.callout.monospacedDigit())
         .textSelection(.enabled)
-        .help("Peak: the strongest bin. Average: the mean level across the signal's band (bins over the noise by 6 dB). Total: the power in the band between the markers. Read live off the averaged spectrum.")
+        .help("Peak: the strongest bin. Average: the mean level across the signal's band (bins over the noise by 6 dB). Total: the power in the band between the markers. Averaged over the last second and refreshed twice a second.")
     }
 }
 

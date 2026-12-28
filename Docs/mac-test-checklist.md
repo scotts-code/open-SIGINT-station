@@ -81,6 +81,12 @@ whole interface before any hardware is involved.
 - [ ] The marker chip sits at the bottom left of the spectrum, above the
   frequency labels, and its list opens down over the waterfall. Rename a
   marker and pick a reference (Ⓡ).
+- [ ] With the marker list open, switch to another app and back, then add and
+  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a click
+  in the list) and the chip's list button each close it.
+- [ ] Measure to a weak line, barely over the noise: the numbers change about
+  twice a second and can be read, don't flicker to "no signal", and are the
+  same in the chip, on the bar and in the list.
 - [ ] Lock a marker (padlock): its line can't be dragged, and its name,
   frequency and Delete are grey until you unlock it. Clear Others leaves it
   and the two in the readout; Clear All but Locked leaves only it. Undo Clear

@@ -914,8 +914,9 @@ private struct WaterfallOverlay: View {
             let m = item.measurement
             let color = Color.pink
             let kept = item.bar != nil
-            // Signal marks: diamond at the peak, dashed average across the band.
-            for signal in [m.fromSignal, m.toSignal].compactMap({ $0 }) {
+            // Signal marks: diamond at the peak, dashed average across the
+            // band, moving with the trace while the text holds still.
+            for signal in controller.signalMarks(for: m) {
                 let px = x(signal.peakHz), py = y(signal.peakDB)
                 var diamond = Path()
                 diamond.move(to: CGPoint(x: px, y: py - 5))
