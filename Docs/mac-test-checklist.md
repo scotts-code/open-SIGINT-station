@@ -532,7 +532,7 @@ With the RSPduo in single-tuner mode (antenna connected or not):
   them run a minute: the center spike never shows as a detection or a
   carrier. A real signal elsewhere still does.
 - [ ] Place a marker near the center and press Peak Search, Next Peak and
-  To carrier center in the Listen Zoom header: none of them land on the spike.
+  Center in the Listen Zoom header: none of them land on the spike.
 - [ ] Turn on Listen and put the VFO on the center (Listen Here on it). An
   orange note under the VFO says you are listening on the receiver center,
   with a Move Receiver Away button, and an orange "Check Listen" badge
@@ -610,17 +610,17 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   they are remembered.
 - [ ] The zoom's header has labelled Tune, Filter and Span groups: the
   filter's − and + sit either side of its cyan width, and Span is a pop-up
-  button. To carrier center, Main: zoom here and Window carry text labels. Hold the
+  button. Center, Main: zoom here and Window carry text labels. Hold the
   pointer still over each control: a tooltip should show after about a
   second (report if none do).
-- [ ] The header's buttons (tune arrows, To carrier center, filter − + and
+- [ ] The header's buttons (tune arrows, Center (always as a word), filter − + and
   reset, Main: zoom here, Window) each have an outline. Each tooltip starts
   with the button's name on its own line.
 - [ ] Narrow the main window: the zoom's header stays on one line, dropping
   its group labels and button titles to icons (tooltips still work).
-- [ ] To carrier center and Snap clicks by mode: AM and CW land on the carrier (CW
+- [ ] Center (to carrier center) and Snap clicks by mode: AM and CW land on the carrier (CW
   only on a narrow tone); NFM/WFM in the middle of the signal; USB 300 Hz
-  below the voice and LSB 300 Hz above it. Over plain noise To carrier center does
+  below the voice and LSB 300 Hz above it. Over plain noise Center does
   nothing and a click lands where it falls.
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.

@@ -198,8 +198,11 @@ struct ListenZoomHeader: View {
             Button { controller.stepVFO(by: 1) } label: { Image(systemName: "chevron.right") }
                 .help("Tune up\nOne step higher (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
             Button { controller.snapVFOToSignal() } label: {
-                Label("To carrier center", systemImage: "arrow.right.to.line.compact").compactLabel(compact)
+                // A word, never just an icon: no symbol said this clearly.
+                // Other buttons drop to icons first in a narrow strip.
+                Text("Center").oneLine()
             }
+                .accessibilityLabel("To carrier center")
                 .padding(.leading, 4)
                 .help("To carrier center\nMoves the listening frequency to the right spot on the nearest signal for the mode you're using: the carrier, or the middle of an FM signal. If there's no signal nearby, nothing changes. (⌥⌘J)")
         }

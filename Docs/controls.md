@@ -153,7 +153,7 @@ its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main
 display has 490 Hz bins). It uses the same colors as the main display: cyan
 passband, orange listening frequency and mode, yellow analysis band. Its
 header reads, left to right: the listening frequency and mode; Tune (step
-down, the step, step up, To carrier center (⌥⌘J, Listen → Tune to Carrier Center): moves
+down, the step, step up, Center (⌥⌘J, Listen → Tune to Carrier Center; its tooltip calls it To carrier center): moves
 the listening frequency onto the nearest signal in or beside the passband,
 at the right spot for the mode: AM and CW on the carrier (CW only on a
 narrow tone), NFM and WFM in its middle, USB and LSB at the suppressed
