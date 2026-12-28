@@ -123,4 +123,15 @@ final class VFOZoomAnalyzerTests: XCTestCase {
         XCTAssertEqual(taps.count % 2, 1)
         XCTAssertEqual(Double(taps.reduce(0, +)), 1, accuracy: 1e-5)
     }
+
+    func testBinsBeyondTheCaptureAreBlank() {
+        // VFO 1 kHz inside the low edge of a 2 MHz capture at 100 MHz, 1 MHz shown.
+        var bins = [Float](repeating: -50, count: 100)
+        VFOZoomAnalyzer.blankOutsideCapture(&bins, vfo: 99.001e6, span: 1e6, center: 100e6, sampleRate: 2e6)
+        // Bins below 99 MHz (the first half less 1 kHz) are blank.
+        XCTAssertEqual(bins[0], VFOZoomRow.noData)
+        XCTAssertEqual(bins[48], VFOZoomRow.noData)
+        XCTAssertEqual(bins[50], -50)
+        XCTAssertEqual(bins[99], -50)
+    }
 }

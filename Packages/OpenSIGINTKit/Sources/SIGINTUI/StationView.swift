@@ -512,6 +512,7 @@ private struct TuningSection: View {
         frequencyText = String(format: "%.6f", settings.centerFrequencyHz / 1e6)
     }
 
+    @ViewBuilder
     private var frequencyRow: some View {
         HStack {
             Text("MHz")
@@ -528,6 +529,9 @@ private struct TuningSection: View {
                 .help("Retunes up or down by \(FrequencyFormatting.string(hertz: step)), about a tenth of the sample rate, onto round frequencies.")
         }
         .help("The receiver's center frequency in MHz. Type a value and press Return.")
+        TuningHistoryControls(history: controller.receiverHistory, what: "receiver",
+                              step: { controller.stepReceiverHistory($0) },
+                              go: { controller.goToReceiverHistory($0) })
     }
 
     private func tune(by hertz: Double) {
@@ -572,7 +576,42 @@ private struct TuningSection: View {
             } else {
                 sdrplayGainControls
             }
+            overloadNote
         }
+    }
+
+    /// Whether the tuner shown here is overloaded now. Reading
+    /// `controller.overloaded` keeps the view updating.
+    private var tunerOverloaded: Bool {
+        guard controller.overloaded else { return false }
+        guard let reporting = controller.receiver as? any OverloadReporting else { return true }
+        return reporting.overloadedChannels.isEmpty || reporting.overloadedChannels.contains(channel)
+    }
+
+    /// The overload warning beside the controls that clear it, worded for
+    /// this receiver. Its space is kept while there is no overload, so the
+    /// controls below don't jump as it comes and goes.
+    private var overloadNote: some View {
+        let on = tunerOverloaded
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            Text("Overload: \(overloadAdvice)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .opacity(on ? 1 : 0)
+        .accessibilityHidden(!on)
+        .help("The receiver's input is being driven too hard, which makes false signals and raises the noise. The same warning shows in the status bar.")
+    }
+
+    private var overloadAdvice: String {
+        if isHackRF { return "lower Gain, or turn the RF amp off." }
+        if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
+            let gain = controller.settings(forChannel: channel)?.gain.isFixed == true ? "raise LNA state or Gain red." : "raise LNA state"
+            return gain + ", or switch on the notch for the strong band (under Antenna input)."
+        }
+        return "lower the gain."
     }
 
     private var isHackRF: Bool {
@@ -1008,12 +1047,15 @@ struct ListenControls: View {
                     }
                 MarkerFrequencyMenu { listen(at: $0) }
             }
+            TuningHistoryControls(history: controller.listenHistory, what: "listening",
+                                  step: { controller.stepListenHistory($0) },
+                                  go: { controller.goToListenHistory($0) })
             if let range = controller.listenRange {
                 Text("Receiver hears \(StationController.rangeText(range))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .help("The receiver's center frequency (under Receiver) sets what can be heard: half the sample rate either side. Listen picks a frequency inside it.")
+                    .help("The clean part of the span the receiver is tuned to: its center frequency (under Receiver) sets it, and the filtered edges of the capture are left out. Listen picks a frequency inside it.")
             }
             if let wanted = outsideEntry {
                 outsideNote(wanted: wanted, typed: true)

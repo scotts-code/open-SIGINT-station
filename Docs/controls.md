@@ -102,6 +102,21 @@ that span is not taken: the VFO stays put and the Listen section offers
 Move Receiver There, which retunes the receiver (just below the frequency on
 receivers with a center spike) and listens there. If a retune leaves the VFO
 outside, the section and the zoom's header say so, with Bring VFO Back.
+"Receiver hears" is the clean part of the capture (the receiver's usable
+bandwidth, 1.6 MHz at 2 MS/s); the filtered edges are left out. Sliding the
+receiver keeps the VFO where it is while it stays in that part, then holds
+it just inside the edge with the whole filter in. The zoom is black beyond
+the capture's edges.
+
+Back and Forward (with a Recent pop-up button) sit under the Receiver
+section's frequency and the Listen section's VFO field. They step through
+the receiver and listening frequencies visited this session; a drag or a run
+of quick changes counts as one step. Going back to a listening frequency the
+receiver no longer covers moves the receiver there too.
+
+The Receiver section shows Overload under the gain controls, with what to
+change for that receiver (RSPduo: LNA state, Gain red. or a notch; HackRF:
+Gain or the RF amp). Its space is kept so the controls don't move.
 
 While listening, the Listen Zoom sits under the waterfall: a close-up
 spectrum and waterfall centered on the listening frequency, computed from

@@ -572,6 +572,9 @@ public final class StationController {
             audioBox.value = audio
             updateSpeaker()
             if !restoring && audio != oldValue { noteChange("Audio: \(Self.describe(audio))") }
+            if !restoring && audio.enabled && audio.demod.vfoFrequency != oldValue.demod.vfoFrequency {
+                noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
+            }
             scheduleSave()
         }
     }
@@ -608,6 +611,14 @@ public final class StationController {
     /// IQ and audio carry on regardless).
     @ObservationIgnored public private(set) var skippedDisplayLines = 0
     @ObservationIgnored private var retuneSettleTask: Task<Void, Never>?
+    /// Receiver center frequencies visited this session, for Back and
+    /// Forward in the Receiver section (StationController+TuningHistory).
+    public internal(set) var receiverHistory = FrequencyHistory()
+    /// Listening frequencies visited this session, for Back and Forward in
+    /// the Listen section.
+    public internal(set) var listenHistory = FrequencyHistory()
+    @ObservationIgnored var tuningHistoryTask: Task<Void, Never>?
+    @ObservationIgnored var steppingThroughHistory = false
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
@@ -840,7 +851,10 @@ public final class StationController {
         }
         do {
             let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
+            let oldCenter = receiver.channelSettings.indices.contains(displayedChannel)
+                ? receiver.channelSettings[displayedChannel].centerFrequencyHz : nil
             try receiver.apply(channelSettings)
+            if let oldCenter, oldCenter != displayedSettings?.centerFrequencyHz { noteTuningMoved(oldCenter: oldCenter) }
             errorMessage = nil
             capture.settingsChanged(channelSettings, antenna: activeAntenna)
             // A reconfiguration can pause the stream briefly; that gap is not
@@ -1323,7 +1337,8 @@ public final class StationController {
     }
 
     /// Moves the receiver's center frequency; the VFO keeps its frequency
-    /// while it stays inside the capture, otherwise it moves along.
+    /// while it stays inside the clean span, otherwise it moves along
+    /// (`vfoAfterSlide`).
     public func slideTuner(by hertz: Double) {
         guard let center = displayedSettings?.centerFrequencyHz, hertz != 0 else { return }
         var target = center + hertz
@@ -1332,9 +1347,10 @@ public final class StationController {
             target = min(max(target, low), high)
         }
         tune(to: target)
-        let half = (displayedSettings?.sampleRate ?? 0) / 2
-        if audio.enabled && abs(audio.demod.vfoFrequency - target) >= half {
-            setVFO(audio.demod.vfoFrequency + (target - center))
+        if audio.enabled {
+            let vfo = audio.demod.vfoFrequency
+            let moved = vfoAfterSlide(vfo, shift: target - center)
+            if moved != vfo { setVFO(moved) }
         }
     }
 

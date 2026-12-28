@@ -168,9 +168,25 @@ public final class VFOZoomAnalyzer {
         let low = size / 2 - half
         let high = size / 2 + half
         guard high > low else { return [] }
-        let bins = Array(spectrum[low ..< high])
+        var bins = Array(spectrum[low ..< high])
         let shown = Double(bins.count) * outputRate / Double(size)
+        Self.blankOutsideCapture(&bins, vfo: setup.vfo, span: shown, center: setup.center, sampleRate: setup.sampleRate)
         return [VFOZoomRow(powerDB: bins, centerFrequency: setup.vfo, span: shown)]
+    }
+
+    /// Marks the bins beyond the capture's edges as `VFOZoomRow.noData`.
+    /// Nothing was received there: with the VFO near an edge, those bins
+    /// hold the far edge of the capture wrapped around, which looks like
+    /// real signal.
+    static func blankOutsideCapture(_ bins: inout [Float], vfo: Double, span: Double, center: Double, sampleRate: Double) {
+        guard !bins.isEmpty, sampleRate > 0 else { return }
+        let lowEdge = center - sampleRate / 2, highEdge = center + sampleRate / 2
+        let width = span / Double(bins.count)
+        let start = vfo - span / 2
+        for index in bins.indices {
+            let frequency = start + (Double(index) + 0.5) * width
+            if frequency < lowEdge || frequency > highEdge { bins[index] = VFOZoomRow.noData }
+        }
     }
 
     private func configure(_ new: Setup) {

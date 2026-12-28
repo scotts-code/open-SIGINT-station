@@ -637,6 +637,18 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Retune the receiver (Receiver section) away from the VFO: the Listen
   section and the zoom's header say nothing is heard; Bring VFO Back
   returns it to the middle of the span.
+- [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
+  2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
+  held just inside the edge (not at the very edge). With the VFO near an
+  edge, the zoom is black beyond the capture (no wrapped-around signal).
+- [ ] Retune the receiver a few times (type, drag, Up/Down), then Back and
+  Forward under its frequency: each drag is one step. Recent lists them,
+  newest first. Same under the Listen VFO field, after clicking a few
+  signals; Back to a frequency outside the receiver's span moves the
+  receiver.
+- [ ] Raise the gain until Overload shows in the status bar: the Receiver
+  section shows it under the gain controls with what to change, and
+  nothing in the sidebar moves when it comes and goes.
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
   back. The VFO (and zoom) follow the tuner shown and return to where they
   were on each.

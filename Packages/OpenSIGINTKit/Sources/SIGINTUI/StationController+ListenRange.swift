@@ -11,12 +11,32 @@ import SIGINTDisplay
 /// that span is not taken silently; the Listen section says so and offers
 /// to move the receiver there instead.
 extension StationController {
-    /// The frequencies the listening VFO can reach: the span the receiver
-    /// is tuned to (center ± half the sample rate), or nil with no receiver.
+    /// The frequencies the listening VFO can usefully reach: the clean part
+    /// of the span the receiver is tuned to (its usable bandwidth around the
+    /// center, inside the anti-alias filter's roll-off), or nil with no
+    /// receiver. The few hundred kilohertz at each edge of the capture are
+    /// filtered down and hold nothing worth hearing.
     public var listenRange: ClosedRange<Double>? {
         guard let settings = displayedSettings, settings.sampleRate > 0 else { return nil }
-        let half = settings.sampleRate / 2
+        let half = min(usableWidth, settings.sampleRate) / 2
         return (settings.centerFrequencyHz - half) ... (settings.centerFrequencyHz + half)
+    }
+
+    /// Where the VFO goes when the receiver slides away from it (`old` is
+    /// where it was, `shift` how far the receiver moved): unchanged while
+    /// it is still in the clean span; otherwise moved along with the
+    /// receiver if that lands it in the clean span (as Up/Down do),
+    /// else held just inside the clean span's edge with the whole filter
+    /// inside, so it never rides along at the very edge hearing nothing.
+    func vfoAfterSlide(_ old: Double, shift: Double) -> Double {
+        guard let range = listenRange else { return old }
+        if range.contains(old) { return old }
+        if range.contains(old + shift) { return old + shift }
+        let demod = audio.demod
+        let passband = demod.mode.passband(bandwidth: demod.bandwidth)
+        let low = range.lowerBound - min(passband.low, 0), high = range.upperBound - max(passband.high, 0)
+        let inner = low <= high ? low ... high : range
+        return min(max(old, inner.lowerBound), inner.upperBound)
     }
 
     /// Whether `frequency` is one the listening VFO can reach now.
