@@ -452,7 +452,7 @@ C3. See [the self-test](self-test.md).
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
 - [ ] Choose the RSPduo in the Source pull-down. Hi-Z input, 10 MHz, 2 MS/s,
-  gain reduction 40 dB.
+  IF gain 40 dB less.
 - [ ] Press Stop and start again a few times. PR 11 fixed a crash on Stop;
   it should not come back.
 - [ ] Unplug the RSPduo's USB while streaming. Within about 3 s the status bar
@@ -563,7 +563,7 @@ WWV at 10 MHz and the 20 m band are strong.
 
 ### C1. Live waterfall and a replayed recording (Phase 1 gate)
 
-- [ ] RSPduo, Hi-Z, 10 MHz, 2 MS/s, gain reduction 40 dB. WWV's carrier
+- [ ] RSPduo, Hi-Z, 10 MHz, 2 MS/s, IF gain 40 dB less. WWV's carrier
   should sit at the center.
 - [ ] Make an antenna profile for the random wire (New Antenna Profile…) and
   assign it to the Hi-Z input.
@@ -649,19 +649,21 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   newest first. Same under the Listen VFO field, after clicking a few
   signals; Back to a frequency outside the receiver's span moves the
   receiver.
-- [ ] Under the gain controls, "No overload" in grey. Raise the gain until
-  Overload shows in the status bar: that line turns red and says what to
-  change, and nothing in the sidebar moves. Nothing in the Receiver section
+- [ ] Last in the Gain box, "No ADC overload" in grey. Turn the gain up
+  until Overload shows in the status bar: that line turns red with "ADC
+  overload: turn down IF gain" (only "turn down", never "raise"), its
+  tooltip names the next LNA state to try, and nothing in the sidebar moves. Nothing in the Receiver section
   is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
 - [ ] The Receiver section has one Gain block; inside an outlined box titled "In the RSPduo", top to bottom: the notches,
-  LNA state, Receiver AGC, Gain red., the overload line. The antenna input
+  LNA state, Receiver AGC, IF gain, the ADC overload line. The antenna input
   box no longer has the notches.
 - [ ] LNA state (RSPduo) is a pop-up button: at 100 MHz it lists 0 to 9,
   each like "3: 18 dB less gain", with the pop-up arrows showing. Tune below 60 MHz: 0 to 6; pick
-  Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6. Under
-  Gain red., a line says which way is less gain.
+  Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
+- [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
+  reads as "48 dB less".
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
   back. The VFO (and zoom) follow the tuner shown and return to where they
   were on each.

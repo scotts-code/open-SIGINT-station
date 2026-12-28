@@ -613,8 +613,10 @@ private struct TuningSection: View {
         return reporting.overloadedChannels.isEmpty || reporting.overloadedChannels.contains(channel)
     }
 
-    /// The input level under the gain controls: "No overload" in grey, or
-    /// "Overload: <what to change>" in red, one line either way so nothing
+    /// The converter's level, last in the box as it is in the receiver:
+    /// "No ADC overload" in grey, or "ADC overload: <what to try first>" in
+    /// red (SDRplay's overload event and the HackRF's clipping check both
+    /// watch the ADC), one line either way so nothing
     /// moves when it changes. Only for receivers that report overload.
     @ViewBuilder
     private var overloadNote: some View {
@@ -623,32 +625,50 @@ private struct TuningSection: View {
             HStack(spacing: 6) {
                 Image(systemName: on ? "exclamationmark.triangle.fill" : "checkmark.circle")
                     .foregroundStyle(on ? Color.red : Color.secondary)
-                Text(on ? "Overload: \(overloadAdvice)" : "No overload")
+                Text(on ? "ADC overload: \(overloadAdvice)" : "No ADC overload")
                     .font(.caption)
                     .foregroundStyle(on ? Color.primary : Color.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             .help(on
-                  ? "The receiver's input is driven too hard, which makes false signals and raises the noise. Turn the gain down: \(overloadDetail) The status bar shows it too."
-                  : "The receiver's input is not overloaded. If it is, this turns red and says what to change.")
+                  ? "ADC overload: more signal reaches the receiver's analog-to-digital converter, the last stage in this box, than it can take. That makes false signals and raises the noise. \(overloadDetail) The status bar shows it too. " + Self.frontEndNote
+                  : "No ADC overload: the receiver's analog-to-digital converter, the last stage in this box, is not overloaded. If it is, this turns red and says what to change. " + Self.frontEndNote)
         }
     }
 
-    /// Fits one line of the sidebar.
+    /// What the overload line cannot see.
+    static let frontEndNote = "An overload earlier, in the front end (the LNA), is not detected. Signs of one: signals where there shouldn't be any, and signals that drop by much more than the gain change when LNA state goes up one step."
+
+    /// Fits one line of the sidebar: the first thing to try, in "turn
+    /// down" words only (no "raise the reduction").
     private var overloadAdvice: String {
-        if isHackRF { return "lower Gain or RF amp off" }
-        if isSDRplay { return "raise LNA state or Gain red." }
+        if isHackRF { return "turn down Gain" }
+        if isSDRplay {
+            if controller.settings(forChannel: channel)?.gain.isFixed == true { return "turn down IF gain" }
+            return nextLNAState.map { "turn down the LNA (state \($0))" } ?? "turn down the LNA"
+        }
         return "turn the gain down"
     }
 
-    /// The fuller advice, for the tooltip.
+    /// The fuller advice, for the tooltip: first the stage just before the
+    /// converter, then earlier ones if it doesn't clear.
     private var overloadDetail: String {
-        if isHackRF { return "lower Gain, or turn the RF amp off." }
+        if isHackRF { return "Turn down Gain first; if it stays, turn the RF amp off." }
         if isSDRplay {
-            return "raise LNA state or Gain red. (higher means less gain for both), or switch on the notch for the strong band (top of Gain)."
+            let lna = nextLNAState.map { "turn down the LNA too (state \($0))" } ?? "the LNA is already at its lowest gain"
+            let first = controller.settings(forChannel: channel)?.gain.isFixed == true
+                ? "Turn down IF gain first; if it stays, \(lna)"
+                : "Receiver AGC is on, so \(lna)"
+            return first + ", or switch on the notch for the strong band (top of this box)."
         }
-        return "lower the gain."
+        return "Turn the gain down."
+    }
+
+    /// The LNA state one step less gain than now, if there is one here.
+    private var nextLNAState: Int? {
+        let count = controller.lnaSteps(forChannel: channel).count
+        return lnaState + 1 < count ? lnaState + 1 : nil
     }
 
     private var isSDRplay: Bool {
@@ -718,7 +738,7 @@ private struct TuningSection: View {
             ))
             .help("Let the receiver set its own IF gain. Off gives a steady level, which measurements need.")
             if controller.settings(forChannel: channel)?.gain.isFixed == true {
-                NumberSlider(title: "Gain red.", value: Binding(
+                NumberSlider(title: "IF gain", value: Binding(
                     get: {
                         if case .fixed(let dB)? = controller.settings(forChannel: channel)?.gain { return dB }
                         return 0
@@ -726,14 +746,11 @@ private struct TuningSection: View {
                     set: { value in
                         controller.updateSettings(forChannel: channel) { $0.gain = .fixed(dB: value.rounded()) }
                     }
-                ), range: gainRange, step: 1, unit: "dB",
-                help: "IF gain reduction: higher means less gain. Lower it until weak signals show, raise it if Overload appears or the noise floor jumps.")
-                // A higher number here is less gain, which is easy to get
-                // backwards: say which way is which.
-                Text("Higher (right) means less gain.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                ), range: gainRange, step: 1, unit: "dB less",
+                help: "IF gain\nSlide right for more gain. The number is how much less than full IF gain: 48 means 48 dB less gain. "
+                    + "SDRplay's own software calls this gain reduction, with the same number. "
+                    + "Turn it up until weak signals show; turn it down if ADC overload appears or the noise floor jumps.",
+                reversed: true)
             }
         }
     }
@@ -755,7 +772,7 @@ private struct TuningSection: View {
         )) {
             ForEach(steps) { step in Text(step.title).tag(step.state) }
         }
-        .help("LNA state\nRF front-end attenuation: how much gain each state takes away at this frequency and input. 0 is the most gain; raise it near strong stations to avoid overload. "
+        .help("LNA state\nRF front-end attenuation: how much gain each state takes away at this frequency and input. 0 is full gain; pick a state with less gain near strong stations to avoid overload. "
               + Self.lnaSource(steps))
     }
 

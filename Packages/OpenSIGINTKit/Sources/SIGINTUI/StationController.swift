@@ -310,7 +310,11 @@ public final class StationController {
             let gain: String
             switch s.gain {
             case .agc: gain = "AGC"
-            case .fixed(let dB): gain = String(format: "gain reduction %.0f dB", dB)
+            case .fixed(let dB):
+                // SDRplay's figure is a gain reduction: say "less gain"
+                // rather than mixing up and down.
+                gain = s.driverOptions?["sdrplay.lnaState"] != nil
+                    ? String(format: "IF gain %.0f dB less", dB) : String(format: "gain %.0f dB", dB)
             }
             var parts: [String] = [frequency, s.inputName ?? "default input", rate, gain]
             if let lna = s.driverOptions?["sdrplay.lnaState"] { parts.append(String(format: "LNA %.0f", lna)) }

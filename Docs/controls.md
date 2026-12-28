@@ -116,25 +116,36 @@ receiver no longer covers moves the receiver there too.
 
 The Receiver section's Gain block lists the receiver's gain stages top to
 bottom in the order the signal meets them, built from what the receiver
-has. RSPduo: the notch filters (MW and FM broadcast, DAB; Hi-Z has its own
-MW notch), LNA state (the front end), Receiver AGC and Gain red. (the IF
-gain), then the overload status. HackRF One: RF amp, then Gain (IF plus
+has. The receiver's own stages sit in a light outlined box titled "In the
+RSPduo" (or the receiver's model). RSPduo: the notch filters (MW and FM
+broadcast, DAB; Hi-Z has its own MW notch), LNA state (the front end),
+Receiver AGC and IF gain, then the ADC overload line, last because the
+converter is the last stage. HackRF One: RF amp, then Gain (IF plus
 baseband). The app adds no gain of its own before the display; Listen's AGC
 and volume stay in Listen.
 
-Under the gain controls, a one-line status reads "No overload" in grey, or
-"Overload: raise LNA state or Gain red." (HackRF: "lower Gain or RF amp
-off") with an icon in red; the tooltip has the fuller advice, including the
-notches. It stays one line either way, so nothing moves.
+IF gain slides right for more gain. Its number is SDRplay's gain reduction
+(what SDRplay's own software calls it), shown as "48 dB less", so 48 means
+48 dB less than full IF gain. Saved settings and recordings keep the same
+number.
+
+The overload line reads "No ADC overload" in grey, or in red "ADC overload:
+turn down IF gain" (with Receiver AGC on: "turn down the LNA (state N)",
+naming the next state; HackRF: "turn down Gain"). Its tooltip gives the next
+step if it doesn't clear (turn down the LNA too, or switch on a notch). It
+watches the analog-to-digital converter only: an overload earlier, in the
+front end, is not detected. Signs of one are signals where there shouldn't
+be any, and signals that drop by much more than the gain change when LNA
+state goes up one step. It stays one line either way, so nothing moves.
 
 On the RSPduo, LNA state is a pop-up button listing only the states that
 exist at the receiver's frequency and input (10 at 60 to 420 MHz, 7 below
-60 MHz, 5 on Hi-Z), each saying what it does: "0: full gain", "3: 18 dB less gain". The figures
-are SDRplay's nominal values unless a guided level calibration covers that
-state and state 0 at the current frequency and gain, in which case the
-measured figure is used; the tooltip says which. Retuning where the chosen
-state doesn't exist lowers it to the highest that does. Under Gain red., a
-line says higher means less gain.
+60 MHz, 5 on Hi-Z), each saying what it does: "0: full gain", "3: 18 dB less
+gain". The figures are SDRplay's nominal values unless a guided level
+calibration covers that state and state 0 at the current frequency and
+gain, in which case the measured figure is used; the tooltip says which.
+Retuning where the chosen state doesn't exist lowers it to the highest that
+does.
 
 While listening, the Listen Zoom sits under the waterfall: a close-up
 spectrum and waterfall centered on the listening frequency, computed from
