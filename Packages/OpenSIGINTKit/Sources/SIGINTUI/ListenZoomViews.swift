@@ -100,7 +100,10 @@ struct ListenZoomHeader: View {
         .controlSize(.small)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(.bar)
+        // Only behind the header itself: a ShapeStyle background otherwise
+        // runs up under the Listen window's title bar, splitting it into
+        // the sidebar's colour and this grey.
+        .background(.bar, ignoresSafeAreaEdges: [])
     }
 
     private func row(compact: Bool) -> some View {
@@ -1126,6 +1129,7 @@ public struct ListenScene: Scene {
         #if os(macOS)
         Window("Listen", id: Self.windowID) {
             ListenWindow(controller: controller)
+                .secondaryWindow()
                 .frame(minWidth: 1_000, minHeight: 360)
         }
         .defaultSize(width: 1_100, height: 520)
@@ -1153,7 +1157,11 @@ struct ListenWindow: View {
                 ListenZoomHeader(controller: controller, docked: false)
                 ListenZoomDisplay(controller: controller)
             }
-            .background(Color.black)
+            // A colour background ignores the safe area unless told not
+            // to, and ran up under the title bar (black over the title's
+            // end). Keep it, and anything drawn in the zoom, to the column.
+            .background(Color.black, ignoresSafeAreaEdges: [])
+            .clipped()
         }
         // The title bar runs the window's width: say what is being heard
         // there instead of leaving it blank.

@@ -149,4 +149,165 @@ final class RadarAnalyzerTests: XCTestCase {
         XCTAssertTrue(analysis.pulses.allSatisfy { $0.clipped == nil })
         XCTAssertTrue(analysis.notes.contains { $0.contains("Clipping was not checked") })
     }
+
+    // MARK: Known truth
+
+    /// One second of the radar preset from `start`, as Analyze Recent takes
+    /// it, in a band.
+    static func second(from start: Double, of samples: [Float], band: AnalysisBand) throws -> RadarAnalysis {
+        let rate = 2e6, center = 100e6
+        let first = Int(start * rate), count = Int(rate)
+        let accuracy = ProfileAccuracy(receiver: .conservativeDefault(sampleRate: rate),
+                                       settings: ReceiverSettings(sampleRate: rate, centerFrequencyHz: center))
+        return try RadarAnalyzer().analyze(samples: Array(samples[(2 * first) ..< (2 * (first + count))]), sampleRate: rate,
+                                           centerFrequency: center, band: band, usableBandwidth: 1.5e6, accuracy: accuracy).get()
+    }
+
+    nonisolated(unsafe) static var radarSamples: [Float]?
+
+    static func radarSceneSamples() throws -> [Float] {
+        if let radarSamples { return radarSamples }
+        let samples = try SynthRenderer.render(ScenePresets.radar()).samples
+        radarSamples = samples
+        return samples
+    }
+
+    /// Selections of nearly the whole capture, short and long (seen on a
+    /// Mac): the four radars of the scene, each once, with its own carrier,
+    /// width, PRI pattern and modulation.
+    func testTheFourRadarsComeOutRightWhateverTheLength() throws {
+        let once = try Self.radarSceneSamples()
+        let samples = once + once
+        let rate = 2e6, center = 100e6
+        let accuracy = ProfileAccuracy(receiver: .conservativeDefault(sampleRate: rate),
+                                       settings: ReceiverSettings(sampleRate: rate, centerFrequencyHz: center))
+        let truth: [(frequency: Double, width: Double, pattern: SIGINTMeasure.PRIPattern, modulation: String)] = [
+            (99.4e6, 20e-6, .constant, "unmodulated"), (99.8e6, 10e-6, .stagger, "unmodulated"),
+            (100.2e6, 40e-6, .jitter, "LFM"), (100.6e6, 13e-6, .dwellSwitch, "Barker-13")]
+        for (start, seconds) in [(0.6, 0.4), (0.3, 1.8)] {
+            let first = Int(start * rate), count = Int(seconds * rate)
+            let analysis = try RadarAnalyzer().analyze(
+                samples: Array(samples[(2 * first) ..< (2 * (first + count))]), sampleRate: rate, centerFrequency: center,
+                band: AnalysisBand(mode: .manual(lower: 99.032e6, upper: 100.954e6)), usableBandwidth: 1.5e6, accuracy: accuracy).get()
+            let found = analysis.emitters.map { ($0.frequency ?? 0) / 1e6 }
+            XCTAssertEqual(analysis.emitters.count, 4, "\(seconds) s: \(found)")
+            for (e, t) in zip(analysis.emitters, truth) {
+                XCTAssertEqual(e.frequency ?? 0, t.frequency, accuracy: 3e3, "\(seconds) s")
+                if t.frequency != 99.4e6 { XCTAssertNotEqual(e.report.scan?.type, .conical, "\(seconds) s, \(t.frequency)") }
+                XCTAssertEqual(e.report.pulses?.pulseWidth.value?.value ?? 0, t.width, accuracy: 0.03 * t.width, "\(seconds) s, \(t.frequency)")
+                XCTAssertEqual(e.report.pulses?.pri.pattern, t.pattern, "\(seconds) s, \(t.frequency)")
+                XCTAssertEqual(e.intrapulse?.verdict.name, t.modulation, "\(seconds) s, \(t.frequency)")
+            }
+        }
+    }
+
+    /// A band that cuts off the coded radar at 100.6 MHz and the chirp at
+    /// 100.2 MHz (seen on a Mac): their edges used to come out as three
+    /// radars of their own and to hide the staggered one.
+    func testRadarsOutsideTheBandAreNotReportedInIt() throws {
+        let samples = try Self.radarSceneSamples()
+        for start in [0.0, 0.5] {
+            let analysis = try Self.second(from: start, of: samples, band: AnalysisBand(mode: .manual(lower: 99.222e6, upper: 100.066e6)))
+            let found = analysis.emitters.map { ($0.frequency ?? 0) / 1e6 }
+            XCTAssertEqual(analysis.emitters.count, 2, "\(found)")
+            let search = try XCTUnwrap(analysis.emitters.first)
+            XCTAssertEqual(search.frequency ?? 0, 99.4e6, accuracy: 2e3)
+            XCTAssertEqual(search.report.pulses?.pri.pattern, .constant)
+            let stagger = try XCTUnwrap(analysis.emitters.last)
+            XCTAssertEqual(stagger.frequency ?? 0, 99.8e6, accuracy: 2e3)
+            XCTAssertEqual(stagger.report.scan?.type, .steady)
+            XCTAssertEqual(stagger.report.pulses?.pri.pattern, .stagger)
+            XCTAssertEqual(stagger.report.pulses?.pri.staggerLevels.count, 3)
+            XCTAssertEqual(stagger.report.pulses?.pulseWidth.value?.value ?? 0, 10e-6, accuracy: 0.3e-6)
+            let width = analysis.band.upperBound - analysis.band.lowerBound
+            for e in analysis.emitters {
+                XCTAssertLessThanOrEqual(e.report.bandwidth?.occupied99.value?.value ?? 0, width, "no wider than the band")
+            }
+        }
+    }
+
+    /// A band much narrower than the capture: the other radars lie beyond
+    /// the margin that is measured beside it, and still leak in.
+    func testRadarsFarOutsideANarrowBandAreNotReportedInIt() throws {
+        let analysis = try Self.second(from: 0, of: try Self.radarSceneSamples(),
+                                       band: AnalysisBand(mode: .manual(lower: 99.34e6, upper: 99.46e6)))
+        XCTAssertEqual(analysis.emitters.count, 1, "\(analysis.emitters.map { ($0.frequency ?? 0) / 1e6 })")
+        XCTAssertEqual(analysis.emitters.first?.report.pulses?.pri.meanPRI.value?.value ?? 0, 1e-3, accuracy: 1e-6)
+        XCTAssertGreaterThan(analysis.outsidePulses, 50)
+        XCTAssertTrue(analysis.notes.contains { $0.contains("outside the band") }, "\(analysis.notes)")
+    }
+
+    /// The staggered radar's pulses are too short to stand out in the
+    /// spectrogram: it used to be seen only at the edge of its neighbor's
+    /// channel, in pieces.
+    func testEveryRadarOfTheSceneIsFoundWholeInOneSecond() throws {
+        let samples = try Self.radarSceneSamples()
+        for start in [0.25, 0.75] {
+            let analysis = try Self.second(from: start, of: samples, band: .auto)
+            XCTAssertEqual(analysis.emitters.map { $0.report.pulses?.pri.pattern }, [.constant, .stagger, .jitter, .dwellSwitch],
+                           "\(analysis.emitters.map { ($0.frequency ?? 0, $0.pulses.count) })")
+            XCTAssertLessThan(analysis.outsidePulses, analysis.pulses.count / 20)
+        }
+    }
+
+    /// A radar in the band whose pulses are only a sample or two long has a
+    /// flat spectrum, which must not count as leaking in from outside.
+    func testVeryShortPulsesInTheBandAreKept() throws {
+        var scene = ScenePresets.radar()
+        scene.duration = 1
+        scene.emitters = [.pulsed(PulsedSpec(id: "short", label: "short pulses", offsetHz: -200_000, level: .snr(18),
+                                             pulseWidth: 1e-6, pri: .constant(pri: 0.7e-3)))]
+        let samples = try SynthRenderer.render(scene).samples
+        let analysis = try Self.second(from: 0, of: samples, band: AnalysisBand(mode: .manual(lower: 99.4e6, upper: 100.0e6)))
+        let radar = try XCTUnwrap(analysis.emitters.max { $0.pulses.count < $1.pulses.count }, "\(analysis.notes)")
+        XCTAssertEqual(radar.report.pulses?.pri.meanPRI.value?.value ?? 0, 0.7e-3, accuracy: 1e-6)
+        XCTAssertGreaterThan(analysis.emitterPulseCount, 1350, "of 1429")
+        // A microsecond in a frame of a millisecond: too weak to measure its
+        // bandwidth, unless the pulses are strong and leave some frames free
+        // to measure the noise in.
+        XCTAssertNil(radar.report.bandwidth?.occupied99.value)
+        scene.emitters = [.pulsed(PulsedSpec(id: "short", label: "short pulses", offsetHz: -200_000, level: .snr(45),
+                                             pulseWidth: 1e-6, pri: .constant(pri: 5e-3)))]
+        let strong = try Self.second(from: 0, of: try SynthRenderer.render(scene).samples,
+                                     band: AnalysisBand(mode: .manual(lower: 99.4e6, upper: 100.0e6)))
+        let loud = try XCTUnwrap(strong.emitters.max { $0.pulses.count < $1.pulses.count }, "\(strong.notes)")
+        let occupied = try XCTUnwrap(loud.report.bandwidth?.occupied99.value, loud.report.bandwidth?.occupied99.reason ?? "")
+        XCTAssertEqual(occupied.bound, .atLeast, "it fills the band: \(occupied)")
+    }
+
+    /// Clicks at random times are no radar, though a few of many always
+    /// line up into something like a pulse train or a sweep.
+    func testRandomClicksAreNotRadars() throws {
+        // (With these two, some clicks look like a single sweep.)
+        for seed in [UInt64(11), 12] {
+            let samples = Self.clicks(seed: seed)
+            for band in [AnalysisBand.auto, AnalysisBand(mode: .manual(lower: 99.7e6, upper: 100.3e6))] {
+                let analysis = try Self.second(from: 0, of: samples, band: band)
+                XCTAssertGreaterThan(analysis.pulses.count, 400)
+                XCTAssertEqual(analysis.emitters.count, 0, "\(analysis.emitters.map { $0.report.familyReason })")
+            }
+        }
+    }
+
+    /// One second of noise with about 1500 decaying clicks at random times.
+    static func clicks(seed: UInt64) -> [Float] {
+        var random = SeededRandom(seed: seed, stream: 5)
+        let rate = 2e6
+        var samples = [Float](repeating: 0, count: 4_000_000)
+        for i in samples.indices { samples[i] = Float(7e-4 * random.gaussian()) }
+        var time = 0.0
+        while true {
+            time -= log(max(random.nextUnit(), 1e-12)) / 1500
+            let first = Int(time * rate)
+            guard first < 1_999_900 else { return samples }
+            let level = 0.02 * pow(10, random.nextUnit())
+            let step = 2 * Double.pi * 0.8 * (random.nextUnit() - 0.5)
+            for k in 0 ..< 40 {
+                let t = Double(k)
+                let envelope = level * exp(-t / 6)
+                samples[2 * (first + k)] += Float(envelope * cos(step * t))
+                samples[2 * (first + k) + 1] += Float(envelope * sin(step * t))
+            }
+        }
+    }
 }

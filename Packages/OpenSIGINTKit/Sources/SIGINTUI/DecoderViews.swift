@@ -85,6 +85,7 @@ public struct DecoderScene: Scene {
     public var body: some Scene {
         WindowGroup("Decoders", id: DecoderWindow.windowID) {
             DecoderWindow(controller: controller)
+                .secondaryWindow()
                 .environment(controller)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 420)
@@ -109,10 +110,10 @@ enum DecoderPanels {
     }
 
     @MainActor
-    static func save(text: String, name: String) {
+    static func save(text: String, type: UTType = .commaSeparatedText, name: String) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.allowedContentTypes = [type]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         try? text.write(to: url, atomically: true, encoding: .utf8)
     }

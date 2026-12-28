@@ -302,12 +302,15 @@ struct EventsSection: View {
     }
 
     private var carriersList: some View {
-        let all = controller.sortedCarriers(by: carrierSort)
-        let shown = Array(all.prefix(Self.sidebarRows))
+        // A comb's lines are one item, not a carrier each.
+        let combs = controller.interference.groupedCombs
+        let all = controller.interference.ungrouped(controller.sortedCarriers(by: carrierSort))
+        // Combs take rows too, so the list keeps its height.
+        let shown = Array(all.prefix(max(Self.sidebarRows - combs.count, 0)))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Carriers").font(.headline)
-                Text("(\(all.count))").foregroundStyle(.secondary)
+                Text("(\(all.count + combs.count))").foregroundStyle(.secondary)
                 if !controller.historySettings.inventoryEnabled {
                     Text("tracking off").font(.caption).foregroundStyle(.orange)
                 }
@@ -345,7 +348,8 @@ struct EventsSection: View {
             // so the empty part reads as the list, and the line under it
             // always there. Live updates then never move the controls.
             VStack(alignment: .leading, spacing: 0) {
-                if all.isEmpty {
+                ForEach(combs) { CombRow(controller: controller, item: $0) }
+                if all.isEmpty, combs.isEmpty {
                     Text(controller.historySettings.inventoryEnabled ? "No carriers above the floor." : "Carrier tracking is off.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -354,7 +358,7 @@ struct EventsSection: View {
                 ForEach(shown) { carrier in
                     CarrierRow(controller: controller, carrier: carrier)
                 }
-                ForEach(0 ..< max(Self.sidebarRows - shown.count - (all.isEmpty ? 1 : 0), 0), id: \.self) { _ in
+                ForEach(0 ..< max(Self.sidebarRows - combs.count - shown.count - (all.isEmpty && combs.isEmpty ? 1 : 0), 0), id: \.self) { _ in
                     ListRowPlaceholder()
                 }
             }

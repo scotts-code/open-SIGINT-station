@@ -40,6 +40,44 @@ final class SourceEngineTests: XCTestCase {
         return RecordingContext(receiver: .rspduo, settings: settings)
     }
 
+    /// A recording that loops: the second time round starts at 4,000.
+    func testALoopKeepsTheSignalAndSplitsARecording() throws {
+        let engine = SourceEngine(rollingSeconds: 0.004)
+        for i in 0 ..< 8 {
+            var block = Self.block(i * 1_000)
+            if i % 4 == 0 {
+                let anchor = TimeAnchor(sampleIndex: i * 1_000, time: 5_000, sampleRate: 2e6, uncertainty: 1, source: .recording)
+                block.tags = [StreamTag(sampleIndex: i * 1_000, .streamStart), StreamTag(sampleIndex: i * 1_000, .time(anchor))]
+            }
+            engine.ingest(block)
+        }
+        XCTAssertEqual(engine.sampleRange(channel: 0), 0 ..< 8_000)
+        let slice = try XCTUnwrap(engine.slice(channel: 0, range: 3_500 ..< 4_500))
+        XCTAssertEqual(slice.count, 1_000)
+        XCTAssertEqual(slice.missingSamples, 0)
+
+        try engine.startRecording(baseURL: directory.appendingPathComponent("loop"), context: context, channel: 0,
+                                  fromBufferSeconds: 0.003)
+        try engine.stopRecording()
+        let recording = try SigMFRecording(url: directory.appendingPathComponent("loop.sigmf-meta"))
+        XCTAssertEqual(recording.sampleCount, 6_000)
+        XCTAssertEqual(recording.metadata.captureStarts, [0, 2_000], "a new piece where the recording looped")
+        // Sample 2,000 of the first time round, not of the second.
+        let start = try XCTUnwrap(recording.metadata.startDate).timeIntervalSince1970
+        XCTAssertEqual(start, 5_000.001, accuracy: 1e-3)
+    }
+
+    func testTheOldestSamplesKeepTheirTimeAnchor() throws {
+        let engine = SourceEngine(rollingSeconds: 0.0025)
+        for i in 0 ..< 20 {
+            var block = Self.block(i * 1_000)
+            let anchor = TimeAnchor(sampleIndex: 0, time: 100, sampleRate: 2e6, uncertainty: 1, source: .recording)
+            if i == 0 { block.tags = [StreamTag(sampleIndex: 0, .time(anchor))] }
+            engine.ingest(block)
+        }
+        XCTAssertEqual(try XCTUnwrap(engine.timeAnchor(channel: 0, near: 16_000)).time, 100)
+    }
+
     func testKeepsEveryTunerAndTheLastSeconds() {
         // 2.5 ms at 2 MS/s is 5,000 samples.
         let engine = SourceEngine(rollingSeconds: 0.0025)

@@ -64,7 +64,7 @@ public struct PulseGrouper: Sendable {
         }
         let byFrequency = split(Array(pulses.indices), key: { pulses[$0].frequency }) { a, b in
             frequencySigmas * quadratureSum(fu[a], fu[b]) + frequencyFloorHz
-        }
+        }.flatMap { splitFrequencyModes($0, pulses: pulses, uncertainty: fu) }
         var groups: [Group] = []
         for fGroup in byFrequency {
             let byWidth = split(fGroup, key: { pulses[$0].pulseWidth }) { a, b in
@@ -124,6 +124,38 @@ public struct PulseGrouper: Sendable {
         }
     }
 
+    /// Splits a frequency cluster between its modes. In a long capture two
+    /// radars' pulses land on top of each other often enough that the
+    /// frequencies measured in between chain the two together, so cut where
+    /// the histogram falls under a tenth of the lower neighboring peak.
+    func splitFrequencyModes(_ cluster: [Int], pulses: [PulseDescriptor], uncertainty: [Double]) -> [[Int]] {
+        guard cluster.count >= 40 else { return [cluster] }
+        let frequencies = cluster.map { pulses[$0].frequency }
+        let lo = frequencies.min()!, hi = frequencies.max()!
+        let typical = Statistics.median(cluster.map { uncertainty[$0] })
+        let width = max(4 * typical, (hi - lo) / 100)
+        guard width > 0 else { return [cluster] }
+        let bins = Int(((hi - lo) / width).rounded(.up)) + 1
+        guard bins >= 5 else { return [cluster] }
+        return cut(cluster, bins: frequencies.map { min(bins - 1, Int(($0 - lo) / width)) }, count: bins, fraction: 0.1)
+    }
+
+    /// Cuts a cluster where the histogram of its bins (smoothed over three)
+    /// has a valley under `fraction` of the lower neighboring peak.
+    private func cut(_ cluster: [Int], bins: [Int], count: Int, fraction: Double) -> [[Int]] {
+        var histogram = [Double](repeating: 0, count: count)
+        for k in bins { histogram[k] += 1 }
+        let smooth = histogram.indices.map { k -> Double in
+            let a = max(0, k - 1), b = min(count - 1, k + 1)
+            return histogram[a ... b].reduce(0, +) / Double(b - a + 1)
+        }
+        let pieces = Statistics.splitAtValleys(0 ... count - 1, profile: smooth, fraction: fraction)
+        guard pieces.count > 1 else { return [cluster] }
+        var out = [[Int]](repeating: [], count: pieces.count)
+        for (i, k) in zip(cluster, bins) { out[pieces.firstIndex { $0.contains(k) } ?? 0].append(i) }
+        return out.filter { !$0.isEmpty }
+    }
+
     /// Splits a width cluster between its modes: single linkage chains two
     /// widths together through a scatter of odd pulses in between (broken
     /// pieces of coded pulses, collisions), so cut the histogram of log
@@ -135,20 +167,7 @@ public struct PulseGrouper: Sendable {
         let lo = logs.min()!, hi = logs.max()!
         let bins = Int(((hi - lo) / widthModeBin).rounded(.up)) + 1
         guard bins >= 5 else { return [cluster] }
-        var histogram = [Double](repeating: 0, count: bins)
-        for l in logs { histogram[min(bins - 1, Int((l - lo) / widthModeBin))] += 1 }
-        let smooth = histogram.indices.map { k in
-            let a = max(0, k - 1), b = min(bins - 1, k + 1)
-            return histogram[a ... b].reduce(0, +) / Double(b - a + 1)
-        }
-        let pieces = Statistics.splitAtValleys(0 ... bins - 1, profile: smooth, fraction: 0.2)
-        guard pieces.count > 1 else { return [cluster] }
-        var out = [[Int]](repeating: [], count: pieces.count)
-        for (i, l) in zip(cluster, logs) {
-            let k = min(bins - 1, Int((l - lo) / widthModeBin))
-            out[pieces.firstIndex { $0.contains(k) } ?? 0].append(i)
-        }
-        return out.filter { !$0.isEmpty }
+        return cut(cluster, bins: logs.map { min(bins - 1, Int(($0 - lo) / widthModeBin)) }, count: bins, fraction: 0.2)
     }
 
     /// Single-linkage split of `indices` on `key`.
