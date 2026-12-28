@@ -655,6 +655,9 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
+- [ ] The Receiver section has one Gain block, top to bottom: the notches,
+  LNA state, Receiver AGC, Gain red., the overload line. The antenna input
+  box no longer has the notches.
 - [ ] LNA state (RSPduo) is a pop-up button: at 100 MHz it lists 0 to 9,
   each like "3: 18 dB less gain", with the pop-up arrows showing. Tune below 60 MHz: 0 to 6; pick
   Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6. Under

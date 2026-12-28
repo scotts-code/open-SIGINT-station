@@ -114,6 +114,14 @@ the receiver and listening frequencies visited this session; a drag or a run
 of quick changes counts as one step. Going back to a listening frequency the
 receiver no longer covers moves the receiver there too.
 
+The Receiver section's Gain block lists the receiver's gain stages top to
+bottom in the order the signal meets them, built from what the receiver
+has. RSPduo: the notch filters (MW and FM broadcast, DAB; Hi-Z has its own
+MW notch), LNA state (the front end), Receiver AGC and Gain red. (the IF
+gain), then the overload status. HackRF One: RF amp, then Gain (IF plus
+baseband). The app adds no gain of its own before the display; Listen's AGC
+and volume stay in Listen.
+
 Under the gain controls, a one-line status reads "No overload" in grey, or
 "Overload: raise LNA state or Gain red." (HackRF: "lower Gain or RF amp
 off") with an icon in red; the tooltip has the fuller advice, including the

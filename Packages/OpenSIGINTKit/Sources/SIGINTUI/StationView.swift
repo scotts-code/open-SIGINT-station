@@ -569,15 +569,40 @@ private struct TuningSection: View {
         }
     }
 
+    /// One "Gain" block, its controls top to bottom in the order the
+    /// signal meets them, built from what the receiver has: switchable
+    /// filters (notches) at the input, the front end (LNA state, RF amp),
+    /// the IF gain, then the overload status. The app applies no gain of
+    /// its own before the display; Listen's AGC and volume stay in Listen.
+    ///
+    /// The stages that are the receiver's own sit in a light outlined box
+    /// titled with its model, so they read apart from anything the app does;
+    /// software stages would go below the box (there are none yet).
     private var gainControls: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if isHackRF {
-                hackRFControls
-            } else {
-                sdrplayGainControls
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Gain")
+                .help("The receiver's gain stages, top to bottom in the order the signal meets them.")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("In the \(receiverModel)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ReceiverFilterToggles(controller: controller, channel: channel)
+                if isHackRF {
+                    hackRFControls
+                } else {
+                    sdrplayGainControls
+                }
+                overloadNote
             }
-            overloadNote
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.3)))
         }
+    }
+
+    private var receiverModel: String {
+        guard let profile = controller.receiver?.profile else { return "receiver" }
+        return profile.model ?? profile.name
     }
 
     /// Whether the tuner shown here is overloaded now. Reading
@@ -621,7 +646,7 @@ private struct TuningSection: View {
     private var overloadDetail: String {
         if isHackRF { return "lower Gain, or turn the RF amp off." }
         if isSDRplay {
-            return "raise LNA state or Gain red. (higher means less gain for both), or switch on the notch for the strong band (under Antenna input)."
+            return "raise LNA state or Gain red. (higher means less gain for both), or switch on the notch for the strong band (top of Gain)."
         }
         return "lower the gain."
     }
@@ -638,6 +663,8 @@ private struct TuningSection: View {
     /// antenna power, with the input-limit warning always in view.
     private var hackRFControls: some View {
         VStack(alignment: .leading, spacing: 4) {
+            Toggle("RF amp (+11 dB)", isOn: hackRFOption(HackRFConfiguration.Option.amp))
+                .help("Turns on the front-end amplifier. With it on, more than -5 dBm at the antenna port can destroy the HackRF.")
             NumberSlider(title: "Gain", value: Binding(
                 get: {
                     if case .fixed(let dB)? = controller.settings(forChannel: channel)?.gain { return dB }
@@ -648,8 +675,6 @@ private struct TuningSection: View {
                 }
             ), range: 0 ... 102, step: 2, unit: "dB",
             help: "IF (0 to 40 dB in 8 dB steps) plus baseband (0 to 62 dB in 2 dB steps) gain. Start near 32 dB; lower it if Overload appears.")
-            Toggle("RF amp (+11 dB)", isOn: hackRFOption(HackRFConfiguration.Option.amp))
-                .help("Turns on the front-end amplifier. With it on, more than -5 dBm at the antenna port can destroy the HackRF.")
             Label(HackRFConfiguration.inputLimitWarning(ampEnabled: hackRFFlag(HackRFConfiguration.Option.amp)),
                   systemImage: "exclamationmark.triangle")
                 .font(.caption)
@@ -681,6 +706,10 @@ private struct TuningSection: View {
 
     private var sdrplayGainControls: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // The LNA (front end) comes before the IF gain in the signal path.
+            if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
+                lnaPicker
+            }
             Toggle("Receiver AGC", isOn: Binding(
                 get: { !(controller.settings(forChannel: channel)?.gain.isFixed ?? true) },
                 set: { on in
@@ -705,9 +734,6 @@ private struct TuningSection: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
-                lnaPicker
             }
         }
     }
@@ -755,7 +781,7 @@ private struct TuningSection: View {
 
 /// The receiver's antenna inputs as a row of buttons, one per input, so every
 /// input is in view; the chosen input's own settings sit in the box below
-/// (coverage, bias-T or antenna power, notch filters, signal chain). Inputs
+/// (coverage, bias-T or antenna power, signal chain; the notches are under Gain). Inputs
 /// that can't receive the current frequency are greyed out with their limit.
 private struct InputSelector: View {
     @Bindable var controller: StationController
@@ -804,7 +830,6 @@ private struct InputSelector: View {
                 Toggle("Antenna power (3.3 V)", isOn: flag(HackRFConfiguration.Option.antennaPower))
                     .help("Powers an active antenna or LNA through the antenna port, up to 50 mA. Leave off for passive antennas.")
             }
-            ReceiverFilterToggles(controller: controller, channel: channel)
             Text(controller.activeChain.map { "Signal chain: \($0.name)" } ?? "No signal chain for this input")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -987,7 +1012,7 @@ struct NotchWarning: View {
             Spacer(minLength: 0)
             Button("Turn Off") { controller.turnOffNotch(hit) }
                 .controlSize(.small)
-                .help("Switch the \(hit.filter.name) off for this tuner. Turn it back on (under the antenna input) when you go back to frequencies it protects.")
+                .help("Switch the \(hit.filter.name) off for this tuner. Turn it back on (under Gain) when you go back to frequencies it protects.")
         }
     }
 }
