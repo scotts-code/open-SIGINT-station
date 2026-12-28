@@ -197,6 +197,8 @@ public struct SelfTestLimits: Sendable {
     /// Band changes and steps with Listen on.
     public var bandJumps = 16
     public var bandSteps = 8
+    /// Retunes to a frequency far off, as when one is typed in.
+    public var plainRetunes = 4
     public var restarts = 10
     public var recordingSeconds = 2.0
     /// Seconds of a standard-frequency carrier measured.
