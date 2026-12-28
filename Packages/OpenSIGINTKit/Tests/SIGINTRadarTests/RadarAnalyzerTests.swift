@@ -192,7 +192,8 @@ final class RadarAnalyzerTests: XCTestCase {
             let found = analysis.emitters.map { ($0.frequency ?? 0) / 1e6 }
             XCTAssertEqual(analysis.emitters.count, 4, "\(seconds) s: \(found)")
             for (e, t) in zip(analysis.emitters, truth) {
-                XCTAssertEqual(e.frequency ?? 0, t.frequency, accuracy: 15e3, "\(seconds) s")
+                XCTAssertEqual(e.frequency ?? 0, t.frequency, accuracy: 3e3, "\(seconds) s")
+                if t.frequency != 99.4e6 { XCTAssertNotEqual(e.report.scan?.type, .conical, "\(seconds) s, \(t.frequency)") }
                 XCTAssertEqual(e.report.pulses?.pulseWidth.value?.value ?? 0, t.width, accuracy: 0.03 * t.width, "\(seconds) s, \(t.frequency)")
                 XCTAssertEqual(e.report.pulses?.pri.pattern, t.pattern, "\(seconds) s, \(t.frequency)")
                 XCTAssertEqual(e.intrapulse?.verdict.name, t.modulation, "\(seconds) s, \(t.frequency)")
@@ -210,10 +211,11 @@ final class RadarAnalyzerTests: XCTestCase {
             let found = analysis.emitters.map { ($0.frequency ?? 0) / 1e6 }
             XCTAssertEqual(analysis.emitters.count, 2, "\(found)")
             let search = try XCTUnwrap(analysis.emitters.first)
-            XCTAssertEqual(search.frequency ?? 0, 99.4e6, accuracy: 10e3)
+            XCTAssertEqual(search.frequency ?? 0, 99.4e6, accuracy: 2e3)
             XCTAssertEqual(search.report.pulses?.pri.pattern, .constant)
             let stagger = try XCTUnwrap(analysis.emitters.last)
-            XCTAssertEqual(stagger.frequency ?? 0, 99.8e6, accuracy: 10e3)
+            XCTAssertEqual(stagger.frequency ?? 0, 99.8e6, accuracy: 2e3)
+            XCTAssertEqual(stagger.report.scan?.type, .steady)
             XCTAssertEqual(stagger.report.pulses?.pri.pattern, .stagger)
             XCTAssertEqual(stagger.report.pulses?.pri.staggerLevels.count, 3)
             XCTAssertEqual(stagger.report.pulses?.pulseWidth.value?.value ?? 0, 10e-6, accuracy: 0.3e-6)

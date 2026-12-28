@@ -938,7 +938,17 @@ public struct SignalAnalyzer: Sendable {
         // harmonics that pull the frequency estimate.
         let clippedForFrequency = pulses.filter { $0.clipped == true }.count
         let frequencyPulses = clippedForFrequency > 0 && pulses.count - clippedForFrequency >= 3 ? pulses.filter { $0.clipped != true } : pulses
-        let freqs = frequencyPulses.map(\.frequency)
+        // A pulse that overlaps another signal's reads a frequency (and a
+        // level) between the two: those that disagree with the rest are left
+        // out, since a few of them pull the mean by more than its uncertainty.
+        let allFreqs = frequencyPulses.map(\.frequency)
+        let typical = Statistics.median(allFreqs)
+        let expected = accuracy.frequency(atHz: typical, snrDB: snr, samples: max(2, Int(meanWidth * accuracy.sampleRate))).standard ?? 0
+        let agreeing = Statistics.agreeing(allFreqs, floor: 5 * expected)
+        let freqs = agreeing.map { allFreqs[$0] }
+        if freqs.count < allFreqs.count {
+            notes.append("\(allFreqs.count - freqs.count) of \(allFreqs.count) pulses were left out of the frequency: they are off from the rest, probably by overlapping another signal")
+        }
         let meanFreq = Statistics.mean(freqs)
         let perPulse = accuracy.frequency(atHz: meanFreq, snrDB: snr, samples: max(2, Int(meanWidth * accuracy.sampleRate))).standard ?? 0
         let ref = accuracy.referenceUncertainty(atHz: meanFreq)
@@ -949,7 +959,14 @@ public struct SignalAnalyzer: Sendable {
         let segments = min(16, Int(meanWidth * accuracy.sampleRate) / 8)
         let withinPulse = segments >= 3 ? Statistics.median(pulses.map(\.frequencyResidual)) / Double(segments).squareRoot() : 0
         let noisePart = max(max(perPulse, withinPulse) / Double(freqs.count).squareRoot(), Statistics.standardError(freqs))
-        let fu = quadratureSum(noisePart, ref)
+        // Intrapulse FM. The middle of a chirped pulse, whose frequency is
+        // the carrier, is only known to within a sample, the same way for
+        // every pulse, so averaging does not remove it.
+        let chirps = pulses.map(\.chirpRate)
+        let chirp = Statistics.median(chirps)
+        let chirpU = max(Statistics.standardError(chirps), 1e-9)
+        let middle = abs(chirp) >= 2 * chirpU ? abs(chirp) / accuracy.sampleRate / 12.0.squareRoot() : 0
+        let fu = quadratureSum(noisePart, ref, middle)
         let spread = Statistics.standardDeviation(freqs)
 
         // Amplitude. Clipped pulses read low by an unknown amount, so they
@@ -966,14 +983,8 @@ public struct SignalAnalyzer: Sendable {
             notes.append("\(clippedCount) of \(pulses.count) pulses reached full scale (clipped): \(amplitudeNote); the scan period still holds but the beam shape does not; lower the gain to measure it")
         }
         let amps = levelPulses.map(\.amplitudeDBFS)
-        let scanAmps = pulses.map(\.amplitudeDBFS)
         let ampU = accuracy.amplitude(snrDB: snr, samples: max(1, Int(meanWidth * accuracy.sampleRate))).standard ?? 0
         let amplitude = MeasuredValue(Statistics.median(amps), uncertainty: max(ampU / n.squareRoot(), Statistics.standardError(amps)), unit: .dBFS)
-
-        // Intrapulse FM.
-        let chirps = pulses.map(\.chirpRate)
-        let chirp = Statistics.median(chirps)
-        let chirpU = max(Statistics.standardError(chirps), 1e-9)
 
         // PRI and duty cycle.
         let toaSigmas = pulses.map { p in
@@ -987,7 +998,8 @@ public struct SignalAnalyzer: Sendable {
         }
 
         // Scan from pulse amplitudes.
-        var scan = scanAnalyzer.analyze(times: pulses.map(\.timeOfArrival), amplitudesDB: scanAmps, observation: context.observation,
+        let scanPulses = clippedCount > 0 ? pulses : agreeing.map { frequencyPulses[$0] }
+        var scan = scanAnalyzer.analyze(times: scanPulses.map(\.timeOfArrival), amplitudesDB: scanPulses.map(\.amplitudeDBFS), observation: context.observation,
                                         amplitudeNoiseDB: ampU, accuracy: accuracy)
         if clippedCount > 0, scan.illuminationTime.value != nil {
             scan.illuminationTime = .notMeasured(reason: "the main beam is clipped (\(clippedCount) pulses at full scale), so its 3 dB width is unknown; lower the gain")
