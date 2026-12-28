@@ -650,6 +650,9 @@ public final class StationController {
     /// The access tone (CTCSS) heard on the narrowband FM signal being
     /// listened to, Hz, when the reader is sure of it.
     public private(set) var listenTone: Double?
+    /// Which Listen mode a Listen action picked and why, until the person
+    /// picks one.
+    public internal(set) var listenModeNote: String?
     var agcGainRefreshed = Date.distantPast
     public private(set) var droppedSamples = 0
     public private(set) var isPlayingFile = false

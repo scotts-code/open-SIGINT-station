@@ -1161,13 +1161,20 @@ struct ListenControls: View {
                 if let hit = controller.notchAtVFO, hit != controller.notchAtReceiverCenter {
                     NotchWarning(controller: controller, hit: hit, what: "The listening frequency")
                 }
-                Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.setDemodMode($0) })) {
+                Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.pickDemodMode($0) })) {
                     ForEach(DemodMode.allCases) { Text($0.name).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)
                 .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
+                if let note = controller.listenModeNote {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2, reservesSpace: false)
+                        .help("Why Listen picked this mode. Pick another and it stays.")
+                }
                 filterRow
                 if demod.mode == .nfm { accessToneRow }
                 volumeRow

@@ -646,7 +646,7 @@ private struct WaterfallOverlay: View {
         let here = controller.viewport.frequency(atFraction: Double(menuPoint.x))
         let split = controller.spectrumFraction
         Text(FrequencyFormatting.string(hertz: here, decimals: 3))
-        Button("Listen Here") { controller.listen(at: here) }
+        Button("Listen Here") { controller.listenSuggested(at: here) }
         if controller.receiver != nil {
             Button("Tune Here") { controller.tune(to: here) }
         }
