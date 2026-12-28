@@ -23,10 +23,12 @@ struct HistoryOverlay: View {
                 // waterfall line by line.
                 TimelineView(.animation) { _ in
                     Canvas { context, canvasSize in
+                        let annotations = annotationLayout(size: canvasSize, split: split)
+                        drawAnnotationShade(context, layout: annotations)
                         drawZones(context, size: canvasSize, split: split)
                         drawTimeAxis(context, size: canvasSize, split: split)
                         drawSettingsChanges(context, size: canvasSize, split: split)
-                        drawAnnotations(context, size: canvasSize, split: split)
+                        drawAnnotations(context, layout: annotations, size: canvasSize, split: split)
                         drawEvents(context, size: canvasSize, split: split)
                         drawSelection(context, size: canvasSize, split: split)
                         drawHover(context, size: canvasSize, split: split)
@@ -250,16 +252,14 @@ struct HistoryOverlay: View {
 
     // MARK: Recording annotations
 
-    /// A SigMF recording's annotations as thin orange boxes, labelled when
-    /// there is room; one without frequency edges spans the whole width.
-    /// The comment shows when the pointer is over the box.
-    private func drawAnnotations(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+    /// Where the recording's annotations lie on the waterfall now; one
+    /// without frequency edges spans the whole width.
+    private func annotationLayout(size: CGSize, split: CGFloat) -> AnnotationLayout {
+        let area = CGRect(x: 0, y: split, width: size.width, height: max(size.height - split, 0))
+        var layout = AnnotationLayout(boxes: [], area: area)
         let boxes = controller.annotationBoxes()
-        guard !boxes.isEmpty, let annotations = controller.shownAnnotations else { return }
-        let color = Color.orange
-        let halo = Color.black.opacity(0.6)
+        guard !boxes.isEmpty, let annotations = controller.shownAnnotations else { return layout }
         let lineHeight = (size.height - split) / CGFloat(max(controller.linesOnScreen, 1))
-        var hovered: RecordingAnnotation?
         for box in boxes {
             let item = annotations.items[box.index]
             guard let top = y(ofLine: box.topLine, size: size, split: split),
@@ -275,21 +275,50 @@ struct HistoryOverlay: View {
             }
             guard x1 >= 0, x0 <= size.width else { continue }
             let rect = CGRect(x: x0, y: y0, width: max(x1 - x0, 3), height: max(y1 - y0, 2))
-            context.stroke(Path(rect), with: .color(halo), lineWidth: 2.5)
-            context.stroke(Path(rect), with: .color(color), lineWidth: 1)
-            let isHovered = hover.map { rect.insetBy(dx: -3, dy: -3).contains($0) } ?? false
-            if isHovered { hovered = item }
-            // The hover tag repeats the label, so the box's own label is
-            // left out under it rather than showing through.
-            if !isHovered, let label = item.label, rect.height > 14, rect.minY > split + 2 {
-                tag(context, label, at: CGPoint(x: rect.minX + 2, y: rect.minY + 1), anchor: .topLeading, color: color)
-            }
+            layout.boxes.append(AnnotationLayout.Box(item: box.index, rect: rect))
         }
-        if let item = hovered, let point = hover {
-            let text = item.hoverText
-            if !text.isEmpty {
-                hoverTag(context, text, near: point, size: size, split: split, color: color)
+        return layout
+    }
+
+    /// Grays out the waterfall except the annotation under the pointer.
+    private func drawAnnotationShade(_ context: GraphicsContext, layout: AnnotationLayout) {
+        guard let point = hover, let box = layout.box(at: point) else { return }
+        var path = Path()
+        for rect in layout.shade(around: box) { path.addRect(rect) }
+        context.fill(path, with: .color(Color(white: 0.3).opacity(0.75)))
+    }
+
+    /// A SigMF recording's annotations as thin orange boxes, labeled when
+    /// there is room. With the pointer on one, its comment shows and the
+    /// others fade.
+    private func drawAnnotations(_ context: GraphicsContext, layout: AnnotationLayout, size: CGSize, split: CGFloat) {
+        guard !layout.boxes.isEmpty, let annotations = controller.shownAnnotations else { return }
+        let color = Color.orange
+        let current = hover.flatMap { layout.box(at: $0) }
+        for box in layout.boxes where box != current {
+            let faded: Double = current == nil ? 1 : 0.35
+            context.stroke(Path(box.rect), with: .color(Color.black.opacity(0.6 * faded)), lineWidth: 2.5)
+            context.stroke(Path(box.rect), with: .color(color.opacity(faded)), lineWidth: 1)
+        }
+        guard let hovered = current, let point = hover else {
+            var taken: [CGRect] = []
+            for box in layout.boxes {
+                guard box.rect.height > 14, let label = annotations.items[box.item].label else { continue }
+                let text = context.resolve(Text(label).font(.caption2.monospacedDigit().weight(.semibold)).foregroundColor(color))
+                let measured = text.measure(in: CGSize(width: 400, height: 40))
+                let padded = CGSize(width: measured.width + 6, height: measured.height + 2)
+                guard let place = layout.labelPlace(for: box, size: padded, taken: taken) else { continue }
+                taken.append(place)
+                context.fill(Path(roundedRect: place, cornerRadius: 3), with: .color(Color.black.opacity(0.7)))
+                context.draw(text, in: place.insetBy(dx: 3, dy: 1))
             }
+            return
+        }
+        context.stroke(Path(hovered.rect), with: .color(Color.black.opacity(0.6)), lineWidth: 4)
+        context.stroke(Path(hovered.rect), with: .color(color), lineWidth: 2)
+        let text = annotations.items[hovered.item].hoverText
+        if !text.isEmpty {
+            hoverTag(context, text, near: point, size: size, split: split, color: color)
         }
     }
 
