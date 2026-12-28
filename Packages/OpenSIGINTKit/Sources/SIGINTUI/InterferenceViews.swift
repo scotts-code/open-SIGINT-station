@@ -314,9 +314,11 @@ struct CombRow: View {
                 Circle().fill(CombStyle.color(item)).frame(width: 8, height: 8).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(InterferenceFormat.title(item.comb)) (\(item.comb.allLines.count) lines)").font(.caption)
-                    if let cause = item.causes.first {
-                        Text("\(cause.confidence.name): \(cause.name)").font(.caption2).foregroundStyle(.secondary)
-                    }
+                    // Always two lines, the height of a carrier row, so the
+                    // sidebar list keeps its height.
+                    Text(item.causes.first.map { "\($0.confidence.name): \($0.name)" } ?? " ")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .lineLimit(2, reservesSpace: true)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "info.circle").foregroundStyle(.secondary)

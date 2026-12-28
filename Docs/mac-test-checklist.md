@@ -101,7 +101,7 @@ whole interface before any hardware is involved.
   stays on the oldest lines and moves along as they age out, never blank.
   Press Stop and start the source again: the waterfall returns to live.
   On the history bar, the part with raw IQ is green and the part with only
-  display data (older than Keep in memory) is near black.
+  display data (older than I/Q kept in memory) is near black.
 - [ ] Drag the divider between spectrum and waterfall (the grip in the
   middle of the line): the bar should stay under the pointer going up and
   down, the cursor should stay the up-down resize arrow, and no crosshair
@@ -539,7 +539,7 @@ C3. See [the self-test](self-test.md).
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
 - [ ] Choose the RSPduo in the Source pull-down. Hi-Z input, 10 MHz, 2 MS/s,
-  gain reduction 40 dB.
+  IF gain 40 dB less.
 - [ ] Press Stop and start again a few times. PR 11 fixed a crash on Stop;
   it should not come back.
 - [ ] Unplug the RSPduo's USB while streaming. Within about 3 s the status bar
@@ -601,7 +601,7 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   main waterfall shows that tuner, and the controls under the list are
   headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
 - [ ] Click the other row: the main waterfall switches to that tuner.
-- [ ] Press Record, stop, wait a few seconds, record again. The grey line
+- [ ] Press Record I/Q, stop, wait a few seconds, record again. The grey line
   under the buttons reads "Recording since …" while recording, then "Last
   saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each
   recording. Hover over it for the file name. Record Audio's line does the
@@ -619,7 +619,7 @@ With the RSPduo in single-tuner mode (antenna connected or not):
   them run a minute: the center spike never shows as a detection or a
   carrier. A real signal elsewhere still does.
 - [ ] Place a marker near the center and press Peak Search, Next Peak and
-  To peak in the Listen Zoom header: none of them land on the spike.
+  Center in the Listen Zoom header: none of them land on the spike.
 - [ ] Turn on Listen and put the VFO on the center (Listen Here on it). An
   orange note under the VFO says you are listening on the receiver center,
   with a Move Receiver Away button, and an orange "Check Listen" badge
@@ -650,11 +650,11 @@ WWV at 10 MHz and the 20 m band are strong.
 
 ### C1. Live waterfall and a replayed recording (Phase 1 gate)
 
-- [ ] RSPduo, Hi-Z, 10 MHz, 2 MS/s, gain reduction 40 dB. WWV's carrier
+- [ ] RSPduo, Hi-Z, 10 MHz, 2 MS/s, IF gain 40 dB less. WWV's carrier
   should sit at the center.
 - [ ] Make an antenna profile for the random wire (New Antenna Profile…) and
   assign it to the Hi-Z input.
-- [ ] File > Save Last 30 s of IQ, stop the receiver, and open the new
+- [ ] File > Save Last 30 s of I/Q, stop the receiver, and open the new
   recording (File > Show Recordings in Finder). With the same FFT settings,
   compare it with live: same carrier frequency to the bin, noise floor
   within about 1 dB.
@@ -674,6 +674,31 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 
+### C2a. No recording or listening in private bands
+
+Any band on the list works; no signal is needed.
+
+- [ ] On tuner 2, tune to 881 MHz and press Record I/Q (⇧⌘R). It should refuse,
+  name the band, and suggest a center frequency, both by the Record I/Q button
+  and in an orange message bar under the status bar. No file should appear.
+- [ ] Fold the Recordings section, press ⇧⌘R, and check the message bar still
+  shows it. The × should close it, and so should retuning.
+- [ ] Turn on Listen there. It should stay silent, with "Private band: no
+  audio" in the status bar and the reason in the Listen section. The
+  waterfall and Listen Zoom should keep running.
+- [ ] Leave Listen on and type 868 MHz in the Receiver's MHz field. The VFO
+  should move there with the receiver, and you should hear noise at once,
+  without switching Listen off and on.
+- [ ] The Recordings section should give the whole span it saves. The
+  Listen section should say Record Audio (WAV) saves only what you hear.
+- [ ] Start an I/Q recording at 860 MHz and 2 MS/s, then tune to 881 MHz. The
+  recording should stop with the reason, and the file should open.
+- [ ] Tune to 868.5 MHz at 2 MS/s with an NFM filter. Listening should work
+  there and go silent above about 868.99 MHz.
+
+**Report:** anything that recorded or made sound in a private band, and
+whether the messages made sense.
+
 ### C2b. Tuning while listening: Listen Zoom and fine tuning
 
 - [ ] With listening on, check the sidebar section is called Listen and no
@@ -687,7 +712,7 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   ⌥-scroll; click the zoom and use the arrow keys (⇧ for ten steps).
 - [ ] On the main display at full span: drag the narrow cyan passband to move
   it, and grab just outside it to change the width. ⌥-scroll fine-tunes.
-- [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J snaps to the
+- [ ] ⌥⌘Z zooms the main display to the VFO and back; ⌥⌘J (Tune to Carrier Center) moves to the
   nearest signal; ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ step the VFO and filter.
 - [ ] Click Window on the zoom's header: the zoom and the Listen
   controls move to a Listen window and leave the main window. Its title bar
@@ -697,14 +722,17 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   they are remembered.
 - [ ] The zoom's header has labelled Tune, Filter and Span groups: the
   filter's − and + sit either side of its cyan width, and Span is a pop-up
-  button. To peak, Main: zoom here and Window carry text labels. Hold the
+  button. Center, Main: zoom here and Window carry text labels. Hold the
   pointer still over each control: a tooltip should show after about a
   second (report if none do).
+- [ ] The header's buttons (tune arrows, Center (always as a word), filter − + and
+  reset, Main: zoom here, Window) each have an outline. Each tooltip starts
+  with the button's name on its own line.
 - [ ] Narrow the main window: the zoom's header stays on one line, dropping
   its group labels and button titles to icons (tooltips still work).
-- [ ] To peak and Snap clicks by mode: AM and CW land on the carrier (CW
+- [ ] Center (to carrier center) and Snap clicks by mode: AM and CW land on the carrier (CW
   only on a narrow tone); NFM/WFM in the middle of the signal; USB 300 Hz
-  below the voice and LSB 300 Hz above it. Over plain noise To peak does
+  below the voice and LSB 300 Hz above it. Over plain noise Center does
   nothing and a click lands where it falls.
 - [ ] The grab bar along the zoom's top edge (with a grip in the middle)
   resizes it; double-click it for the default height.
@@ -715,6 +743,54 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   older waterfall lines stay, drawn at their own frequencies.
 - [ ] Point at the zoom: a crosshair with frequency, offset from the VFO
   and level. On the main spectrum, a white bracket marks the zoom's span.
+- [ ] Under the Listen section's VFO field, "Receiver hears …" shows the
+  span the receiver is tuned to. Type a frequency inside it: listening
+  moves there. Type one outside it (for example 10 MHz above): the VFO
+  stays, an orange note says it is outside, and Move Receiver There retunes
+  the receiver and listens on it; Cancel keeps things as they were. Type
+  one the receiver can't tune to (5000 MHz on the RSPduo): no Move button.
+- [ ] Retune the receiver (Receiver section) away from the VFO: the Listen
+  section and the zoom's header say nothing is heard; Bring VFO Back
+  returns it to the middle of the span.
+- [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
+  2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
+  held just inside the edge (not at the very edge). With the VFO near an
+  edge, the zoom is black beyond the capture (no wrapped-around signal),
+  in the strip and the pop-out window, at either edge, with a 1 MHz span.
+- [ ] Drag, click, scroll or step (⌥⌘←/→) the VFO towards an edge: it stops
+  at the edge of "Receiver hears", not the raw edge. Typing a frequency
+  further out still works and shows the note with its two buttons.
+- [ ] With Snap clicks on: click near a carrier, then Center. Click again
+  inside the passband: the VFO goes to the exact spot. Click outside it, or
+  on another signal: it snaps. Snap clicks' tooltip reads "Click near a
+  signal to tune to its center…".
+- [ ] In the Listen window, with another window in front, one click on Center
+  (or a step button) acts at once. The Filter field shows its whole unit
+  ("199.4 kHz") at wide filters.
+- [ ] Retune the receiver a few times (type, drag, Up/Down), then Back and
+  Forward under its frequency: each drag is one step. Recent lists them,
+  newest first. Same under the Listen VFO field, after clicking a few
+  signals; Back to a frequency outside the receiver's span moves the
+  receiver.
+- [ ] Last in the Gain box, "No ADC overload" in grey. Turn the gain up
+  until Overload shows in the status bar: that line turns red with "ADC
+  overload: turn down IF gain" (only "turn down", never "raise"), its
+  tooltip names the next LNA state to try, and nothing in the sidebar moves. Nothing in the Receiver section
+  is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
+- [ ] Detections, Carriers: the window and gear buttons show at the top
+  right, and Sort has its own labelled row.
+- [ ] Leave it streaming for a minute with Signal History's trace on and
+  the Detections list open (Carriers, then Events): nothing in the sidebar
+  nudges up or down as the lists and the repetition text update. The lists
+  keep room for six rows inside a light outline.
+- [ ] The Receiver section has one Gain block; inside an outlined box titled "In the RSPduo", top to bottom: the notches,
+  LNA state, Receiver AGC, IF gain, the ADC overload line. The antenna input
+  box no longer has the notches.
+- [ ] LNA state (RSPduo) is a pop-up button: at 100 MHz it lists 0 to 9,
+  each like "3: 18 dB less gain", with the pop-up arrows showing. Tune below 60 MHz: 0 to 6; pick
+  Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
+- [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
+  reads as "48 dB less".
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
   back. The VFO (and zoom) follow the tuner shown and return to where they
   were on each.
@@ -782,7 +858,7 @@ On 40 m or 20 m in the daytime, or a busy part of the HF broadcast bands:
 - [ ] Rename a user on a steady carrier (⋯ in the sidebar), quit, relaunch
   and come back to the same frequency. The carrier should come back as
   **Returning** with the name kept.
-- [ ] Use Save Data (IQ and Picture) on one carrier. A SigMF file and a PNG
+- [ ] Use Save I/Q and Waterfall Picture on one carrier. A SigMF file and a PNG
   should appear in `Recordings/Carriers`.
 
 **Report:** the modulation classes and symbol rates you saw on known signals;

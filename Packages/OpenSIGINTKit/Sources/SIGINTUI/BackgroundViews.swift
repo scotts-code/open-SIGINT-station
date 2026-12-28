@@ -163,6 +163,7 @@ struct BackgroundPanel: View {
                     surveyName = ""
                 }
                 .disabled(inspector.background == nil)
+                .help("Saves the spectrum statistics (floor, percentiles, occupancy), no I/Q or audio.")
                 Picker("Compare with", selection: $inspector.compareSurveyID) {
                     Text("Nothing").tag(UUID?.none)
                     ForEach(station.backgroundSurveys.surveys) { survey in
