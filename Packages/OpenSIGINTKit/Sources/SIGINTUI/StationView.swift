@@ -1372,7 +1372,16 @@ private struct RecordingSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle("Recording")
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                SectionTitle("Recordings")
+                if let made = controller.sessionRecordings.summary {
+                    Text(made)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help("I/Q recordings made since the app opened, and their size on disk. Automatic saves of detections and carriers aren't counted.")
+                }
+            }
             HStack {
                 if controller.isRecording {
                     Button("Stop Recording") { controller.stopRecording() }

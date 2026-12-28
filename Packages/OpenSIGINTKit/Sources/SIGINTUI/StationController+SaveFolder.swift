@@ -42,6 +42,13 @@ extension StationController {
         return recordingsDirectory
     }
 
+    /// Counts a finished recording, by its base name, in this session's.
+    func noteSessionRecording(_ base: URL) {
+        let size = (try? FileManager.default.attributesOfItem(atPath: Self.recordingFiles(base)[1].path))?[.size] as? NSNumber
+        sessionRecordings.note(name: base.lastPathComponent, bytes: size?.int64Value ?? 0,
+                               scheduled: saveFolder.unattended.contains(base))
+    }
+
     /// Asks where files should go, once something the user asked for has
     /// been saved. `file` is a file, or a recording's base name.
     func offerSaveFolder(for file: URL) {

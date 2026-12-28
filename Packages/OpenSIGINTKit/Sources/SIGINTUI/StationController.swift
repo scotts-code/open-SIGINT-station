@@ -249,8 +249,14 @@ public final class StationController {
     /// The IQ recording just saved, for the note in the status bar (with
     /// Show in Finder) until it is dismissed or another recording starts.
     public var savedRecording: URL? {
-        didSet { if let savedRecording { offerSaveFolder(for: savedRecording) } }
+        didSet {
+            guard let savedRecording else { return }
+            noteSessionRecording(savedRecording)
+            offerSaveFolder(for: savedRecording)
+        }
     }
+    /// Recordings made since the app opened.
+    var sessionRecordings = SessionRecordings()
     /// A recording from the buffer still writing out the buffered part.
     @ObservationIgnored var recordingStart: Task<Void, Never>?
 

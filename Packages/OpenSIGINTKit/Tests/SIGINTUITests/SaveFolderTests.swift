@@ -228,6 +228,24 @@ final class SaveFolderTests: XCTestCase {
         XCTAssertEqual(StationController.fileToReveal(csv), csv)
     }
 
+    func testRecordingsAreCountedOnceEvenAfterMoving() async throws {
+        let controller = makeController()
+        controller.saveFolder.asksAtFirstSave = true
+        XCTAssertNil(controller.sessionRecordings.summary)
+        let base = library.appendingPathComponent("rec_1")
+        for file in StationController.recordingFiles(base) { try write(String(repeating: "x", count: 32_000), to: file) }
+        controller.savedRecording = base
+        try await controller.chooseSaveFolder(home.appendingPathComponent("Files", isDirectory: true))
+        XCTAssertNotEqual(controller.savedRecording, base)
+        XCTAssertEqual(controller.sessionRecordings.summary, "1 this session · 32 KB")
+        let night = library.appendingPathComponent("rec_night")
+        controller.saveFolder.unattended.insert(night)
+        controller.savedRecording = night
+        XCTAssertEqual(controller.sessionRecordings.summary, "1 this session + 1 scheduled · 32 KB")
+        XCTAssertEqual(SessionRecordings.size(1_234_000_000), "1.2 GB")
+        XCTAssertEqual(SessionRecordings.size(207_700_000), "208 MB")
+    }
+
     func testScheduledRecordingNeverAsks() async throws {
         let controller = makeController()
         controller.saveFolder.asksAtFirstSave = true

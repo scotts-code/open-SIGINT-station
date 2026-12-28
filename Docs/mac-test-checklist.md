@@ -418,7 +418,8 @@ fits on screen.
   Home Folder**. The sheet should say where the file is. Press Show in
   Finder: this recording's two files should be in `SIGINT Station/Recordings`. Earlier recordings should
   still be in Library (File > Save Folder… > Show Older Files in Library).
-- [ ] Record once more: no question.
+- [ ] Record once more: no question. The Recordings heading in the sidebar
+  should say "3 this session" and a size, open or folded.
 - [ ] File > Save Analysis… (⌘S), then look in `SIGINT Station/Analyses`. Your
   older analyses should still be listed in File > Open Analysis….
 - [ ] In Finder, rename `SIGINT Station`, then record again. The app should
