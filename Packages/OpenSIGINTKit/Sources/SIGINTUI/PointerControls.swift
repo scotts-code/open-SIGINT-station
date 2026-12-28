@@ -296,21 +296,42 @@ extension StationController {
         return low ... high
     }
 
-    /// "B−A Δf 1.600 kHz · Δt 0.832 s · Δpk +12.3 dB", for the readout's two
-    /// markers.
+    /// "B−A Δf 1.600 kHz · Δt 0.832 s", or for two spectrum markers
+    /// "B−A Δf 1.600 kHz · Δpk +12.3 dB" (or "· B: no signal"), for the
+    /// readout's two markers.
     public var markerReadout: String? {
         guard let (a, b) = markerPair else { return nil }
+        guard a.time == nil, b.time == nil, let measurement = measurement(from: a.id, to: b.id) else { return readout(a, b, level: nil) }
+        // The same reading as the measurement bar and the marker list.
+        let level: String
+        switch (measurement.fromSignal, measurement.toSignal) {
+        case (nil, nil): level = "no signal"
+        case (nil, _): level = a.name + ": no signal"
+        case (_, nil): level = b.name + ": no signal"
+        default: level = Self.peakDifference(measurement.deltaPeakDB ?? 0)
+        }
+        return readout(a, b, level: level)
+    }
+
+    /// Each form `markerReadout` can take for these two markers, to leave
+    /// room for the widest, so the chip keeps its size as signals come and go.
+    public var markerReadoutForms: [String] {
+        guard let (a, b) = markerPair else { return [] }
+        guard a.time == nil, b.time == nil else { return [readout(a, b, level: nil)] }
+        return [Self.peakDifference(0), a.name + ": no signal", b.name + ": no signal"].map { readout(a, b, level: $0) }
+    }
+
+    private static func peakDifference(_ decibels: Double) -> String {
+        "Δpk " + MarkerMeasurement.steady(decibels, signed: true) + " dB"
+    }
+
+    private func readout(_ a: MeasureMarker, _ b: MeasureMarker, level: String?) -> String {
         var parts = ["Δf " + FrequencyFormatting.string(hertz: abs(b.frequency - a.frequency), decimals: 3)]
         if let t0 = a.time, let t1 = b.time {
             let dt = abs(t1 - t0)
             parts.append(dt < 1 ? String(format: "Δt %.1f ms", dt * 1_000) : String(format: "Δt %.3f s", dt))
         }
-        if a.time == nil, b.time == nil, let measurement = measurement(from: a.id, to: b.id) {
-            // The same live peaks as the measurement bar and the marker
-            // list, or that a marker has no signal over the noise.
-            parts.append(measurement.missingSignalNote
-                ?? "Δpk " + MarkerMeasurement.steady(measurement.deltaPeakDB ?? 0, signed: true) + " dB")
-        }
+        if let level { parts.append(level) }
         return b.name + "−" + a.name + " " + parts.joined(separator: " · ")
     }
 

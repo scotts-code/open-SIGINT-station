@@ -83,7 +83,8 @@ whole interface before any hardware is involved.
   marker and pick a reference (Ⓡ).
 - [ ] With the marker list open, switch to another app and back, then add and
   drag a marker: the list stays open and follows. Its ⓧ, Esc (after a click
-  in the list) and the chip's list button each close it.
+  in the list) and a click on the chip each close it. While a marker's level
+  comes and goes, neither the chip's buttons nor the open list move.
 - [ ] Measure to a weak line, barely over the noise: the numbers change about
   twice a second and can be read, don't flicker to "no signal", and are the
   same in the chip, on the bar and in the list.

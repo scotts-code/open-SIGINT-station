@@ -36,11 +36,11 @@ next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
   second, the same reading in the chip, the bar and the list. "No signal"
   comes or goes only once the change has lasted 1.5 seconds. The diamonds on
   the trace move with every line.
-- **Marker list.** The chip's list button, Analysis > Marker List…, or the
+- **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it. The list stays open while
-  you work on the display or in another app; close it with its ⓧ, Esc, or the
-  list button again.
+  you work on the display or in another app; close it with its ⓧ, Esc, or another
+  click on the chip.
 - **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
   clears. Clear Other Markers leaves the two being measured, those with a
   kept measurement bar, and locked ones. Clear All Markers leaves only locked

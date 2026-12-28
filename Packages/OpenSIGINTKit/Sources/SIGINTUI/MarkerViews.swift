@@ -14,28 +14,29 @@ import UIKit
 // MARK: Marker chip
 
 /// The readout of the two markers being compared, at the bottom left of the
-/// spectrum, with the marker list behind its list button.
+/// spectrum. A click anywhere on it but the ⓧ opens the marker list. What
+/// can be clicked is at the left end and the changing text to its right, so
+/// nothing under the pointer, nor the open list, moves with the numbers.
 struct MarkerChip: View {
     @Bindable var controller: StationController
 
     var body: some View {
         HStack(spacing: 8) {
-            // The markers' color, as an accent only: text in it is hard to read.
-            Image(systemName: "diamond.fill")
-                .font(.system(size: 7))
-                .foregroundStyle(.pink)
-                .accessibilityHidden(true)
-            if let readout = controller.markerReadout {
-                Text(readout).bold()
-            } else if let only = controller.markers.first {
-                Text(only.title)
-            }
             Button { controller.showingMarkerList.toggle() } label: {
-                Label("\(controller.markers.count)", systemImage: "list.bullet")
-                    .contentShape(Rectangle())
+                HStack(spacing: 5) {
+                    // The markers' color, as an accent only: text in it is hard to read.
+                    Image(systemName: "diamond.fill")
+                        .font(.system(size: 7))
+                        .foregroundStyle(.pink)
+                    Label("\(controller.markers.count)", systemImage: "list.bullet")
+                }
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .fixedSize()
             .help("The marker list: rename, lock, delete, pick the reference.")
+            .accessibilityLabel("Marker list, \(controller.markers.count) markers")
             .popover(isPresented: $controller.showingMarkerList, arrowEdge: .bottom) {
                 // Stays open over other apps, and while markers are added
                 // and dragged, until it is closed on purpose.
@@ -43,12 +44,19 @@ struct MarkerChip: View {
                     .interactiveDismissDisabled()
             }
             ClearMarkersMenu(controller: controller)
+            Button { controller.showingMarkerList.toggle() } label: {
+                MarkerChipText(controller: controller)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Click for the marker list.")
         }
         .font(.caption.monospacedDigit())
         // Fixed colors, since the display is dark in light appearance too.
         .foregroundStyle(.white)
+        .lineLimit(1)
         .padding(.horizontal, 8)
-        .padding(.vertical, 3)
         .background(Color(white: 0.12), in: Capsule())
         .overlay(Capsule().stroke(Color.pink.opacity(0.8), lineWidth: 1))
         // With the last marker cleared, the list doesn't come back with the next.
@@ -56,8 +64,27 @@ struct MarkerChip: View {
     }
 }
 
-/// The chip's ⓧ. Its own view, because the chip's readout changes with every
-/// line and an open menu that is rebuilt can't be clicked.
+/// The chip's changing text, in a space as wide as the widest it can be for
+/// these markers. Its own view, so a new reading redraws only this.
+private struct MarkerChipText: View {
+    let controller: StationController
+
+    var body: some View {
+        if let readout = controller.markerReadout {
+            ZStack(alignment: .leading) {
+                ForEach(Array(controller.markerReadoutForms.enumerated()), id: \.offset) { _, form in
+                    Text(form).bold().hidden().accessibilityHidden(true)
+                }
+                Text(readout).bold()
+            }
+        } else if let only = controller.markers.first {
+            Text(only.title)
+        }
+    }
+}
+
+/// The chip's ⓧ. Its own view, so that nothing rebuilds its menu while it is
+/// open: a menu rebuilt under the pointer can't be clicked.
 private struct ClearMarkersMenu: View {
     let controller: StationController
 

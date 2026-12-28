@@ -122,10 +122,14 @@ final class MarkerMeasurementTests: XCTestCase {
         let measurement = try XCTUnwrap(controller.pairMeasurement)
         let delta = try XCTUnwrap(measurement.deltaPeakDB)
         let readout = try XCTUnwrap(controller.markerReadout)
+        XCTAssertTrue(controller.markerReadoutForms.contains { $0.count == readout.count })
         XCTAssertTrue(readout.hasSuffix("Δpk " + MarkerMeasurement.steady(delta, signed: true) + " dB"), readout)
         controller.setMarkerFrequency(id: measurement.to.id, to: 6.95e6)
         XCTAssertNil(controller.pairMeasurement?.deltaPeakDB)
-        XCTAssertTrue(try XCTUnwrap(controller.markerReadout).hasSuffix("no signal at " + measurement.to.name))
+        let quiet = try XCTUnwrap(controller.markerReadout)
+        XCTAssertTrue(quiet.hasSuffix(" · " + measurement.to.name + ": no signal"), quiet)
+        // The chip leaves room for either text.
+        XCTAssertTrue(controller.markerReadoutForms.contains(quiet))
     }
 
     /// The text holds still between refreshes, a weak signal's flicker does
