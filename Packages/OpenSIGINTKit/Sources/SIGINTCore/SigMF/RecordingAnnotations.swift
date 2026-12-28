@@ -108,6 +108,55 @@ public struct RecordingAnnotations: Sendable {
         return result.reversed()
     }
 
+    /// These annotations with the crowded ones joined: a recording can carry
+    /// one per pulse, thousands a second, which drawn one by one would hide
+    /// the signal. Annotations with the same label and frequency edges,
+    /// each no longer than a third of `gap` and no further apart than
+    /// `gap` samples, become one; its comment says how many it stands for.
+    public func joined(gap: Int) -> RecordingAnnotations {
+        struct Key: Hashable {
+            var label: String?
+            var lower: Double?
+            var upper: Double?
+        }
+        guard gap > 0 else { return self }
+        var out: [RecordingAnnotation] = []
+        var counts: [Int] = []
+        var latest: [Key: Int] = [:]
+        for item in items {
+            let range = item.range(end: sampleCount)
+            guard range.count <= gap / 3 else {
+                out.append(item)
+                counts.append(1)
+                continue
+            }
+            let key = Key(label: item.label, lower: item.lowerFrequency, upper: item.upperFrequency)
+            if let i = latest[key], range.lowerBound - out[i].range(end: sampleCount).upperBound <= gap {
+                let end = max(out[i].range(end: sampleCount).upperBound, range.upperBound)
+                out[i].sampleCount = end - out[i].sampleStart
+                counts[i] += 1
+            } else {
+                latest[key] = out.count
+                out.append(item)
+                counts.append(1)
+            }
+        }
+        for i in out.indices where counts[i] > 1 {
+            let first = out[i].comment.map { "; the first: \($0)" } ?? ""
+            out[i].comment = "\(counts[i]) annotations close together" + first
+        }
+        return RecordingAnnotations(out, sampleCount: sampleCount)
+    }
+
+    /// Where a stretch of a looping recording's stream (whose indices count
+    /// on every time round) lies in the file. A stretch that crosses the
+    /// end gives the part after it.
+    public func fileRange(_ samples: Range<Int>) -> Range<Int> {
+        guard sampleCount > 0, samples.upperBound > sampleCount else { return samples }
+        let end = (samples.upperBound - 1) % sampleCount + 1
+        return max(end - samples.count, 0) ..< end
+    }
+
     /// A box to draw: one annotation over a run of consecutive waterfall lines.
     public struct Box: Equatable, Sendable {
         public var index: Int

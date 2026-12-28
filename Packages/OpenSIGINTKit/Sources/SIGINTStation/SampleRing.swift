@@ -259,12 +259,21 @@ public final class SampleRing: @unchecked Sendable {
         segmentList.append(Segment(startIndex: startIndex, centerFrequency: centerFrequency, sampleRate: sampleRate))
     }
 
+    /// The tags still of use when `start` is the oldest sample held: those
+    /// from there on, and the last time anchor before it, which gives the
+    /// oldest samples their time.
+    private static func kept(_ tags: [StreamTag], from start: Int) -> [StreamTag] {
+        let anchor = tags.last { tag in
+            guard case .time = tag.kind else { return false }
+            return tag.sampleIndex < start
+        }
+        return (anchor.map { [$0] } ?? []) + tags.filter { $0.sampleIndex >= start }
+    }
+
     // Call with the lock held: forgets tags and segments for samples no
     // longer held, keeping the segment still in force at the oldest sample.
     private func prune() {
-        if let first = tagList.first, first.sampleIndex < start {
-            tagList.removeAll { $0.sampleIndex < start }
-        }
+        if let first = tagList.first, first.sampleIndex < start { tagList = Self.kept(tagList, from: start) }
         while segmentList.count > 1, segmentList[1].startIndex <= start {
             segmentList.removeFirst()
         }
@@ -313,7 +322,7 @@ public final class SampleRing: @unchecked Sendable {
         let held = lock.withLock { () -> (start: Int, end: Int, dropped: Int, tags: [StreamTag], segments: [Segment])? in
             guard started else { return nil }
             let lower = max(start, end - newCapacity)
-            return (lower, end, droppedTotal, tagList.filter { $0.sampleIndex >= lower }, segmentList)
+            return (lower, end, droppedTotal, Self.kept(tagList, from: lower), segmentList)
         }
         guard let held else { return copy }
         let width = storage.bytesPerSample

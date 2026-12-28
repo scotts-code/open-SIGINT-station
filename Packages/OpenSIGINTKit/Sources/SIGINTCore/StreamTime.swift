@@ -90,7 +90,9 @@ public struct StreamTag: Codable, Sendable, Equatable {
 
     public enum Kind: Codable, Sendable, Equatable {
         /// The first sample of a stream (or of a stream restarted after a
-        /// stall, a sleep or a seek).
+        /// stall, a sleep or a seek, or a recording's next time round,
+        /// where the sample indices carry on). The signal does not join up
+        /// with the sample before it.
         case streamStart
         /// The centre frequency changed; samples from here are at this one.
         case retune(centerFrequencyHz: Double)

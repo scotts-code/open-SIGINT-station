@@ -203,7 +203,7 @@ public final class SourceEngine: @unchecked Sendable {
         if let frequency = ring.segment(at: position)?.centerFrequency { context.settings.centerFrequencyHz = frequency }
         // The first sample's time from the stream's own time anchor when
         // there is one (it counts dropped samples too), else from the clock.
-        let startDate = ring.timeAnchor(atOrBefore: held.upperBound).map { Date(timeIntervalSince1970: $0.time(ofSample: position)) }
+        let startDate = timeAnchor(channel: channel, near: position).map { Date(timeIntervalSince1970: $0.time(ofSample: position)) }
             ?? now.addingTimeInterval(-Double(back) / rate)
         let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel, startDate: startDate)
         while true {
@@ -337,6 +337,8 @@ public final class SourceEngine: @unchecked Sendable {
             guard case .samplesDropped(let lost) = $0.kind else { return nil }
             return ($0.sampleIndex - lost) ..< $0.sampleIndex
         }
+        // Where a looping recording starts over: a new piece there too.
+        let seams = ring.tags(in: from ..< to).filter { $0.kind == .streamStart }
         var index = from
         while index < to {
             if let gap = gaps.first(where: { $0.contains(index) }) {
@@ -346,6 +348,7 @@ public final class SourceEngine: @unchecked Sendable {
             var stop = min(to, index + SampleRing.chunkLimit)
             if let next = segments.first(where: { $0.startIndex > index }) { stop = min(stop, next.startIndex) }
             if let gap = gaps.first(where: { $0.lowerBound > index }) { stop = min(stop, gap.lowerBound) }
+            if let seam = seams.first(where: { $0.sampleIndex > index }) { stop = min(stop, seam.sampleIndex) }
             let (samples, got) = ring.floats(index ..< stop)
             // Overwritten before it could be written: the recording shows a
             // gap from here.
@@ -355,7 +358,8 @@ public final class SourceEngine: @unchecked Sendable {
             }
             let segment = segments.last { $0.startIndex <= got.lowerBound } ?? ring.segment(at: got.lowerBound)
             let block = IQBlock(samples: samples, sampleRate: segment?.sampleRate ?? 0, centerFrequency: segment?.centerFrequency,
-                                startIndex: got.lowerBound, channel: channel)
+                                startIndex: got.lowerBound, channel: channel,
+                                tags: seams.filter { $0.sampleIndex == got.lowerBound })
             _ = try recorder.append(block)
             index = got.upperBound
         }

@@ -72,6 +72,29 @@ final class FileSourceTests: XCTestCase {
         XCTAssertEqual(expectedStart, count)
         source.stop()
     }
+
+    func testALoopingRecordingCountsItsSamplesOn() async throws {
+        let count = 50_000
+        // The I value tells where in the file a sample is.
+        var bytes = [UInt8](repeating: 128, count: 2 * count)
+        for n in 0 ..< count { bytes[2 * n] = UInt8(n * 250 / count) }
+        let source = try FileSource(recording: try makeRecording(datatype: "cu8", bytes: bytes))
+        source.speed = 8
+        let stream = source.makeBlockStream()
+        source.play()
+        var expected = 0
+        var starts: [Int] = []
+        for await block in stream {
+            XCTAssertEqual(block.startIndex, expected)
+            if block.startsStream { starts.append(block.startIndex) }
+            let place = block.startIndex % count
+            XCTAssertEqual(block.samples[0], (Float(place * 250 / count) - 127.5) / 127.5, accuracy: 0.01)
+            expected += block.count
+            if expected >= 3 * count { break }
+        }
+        source.stop()
+        XCTAssertEqual(starts, [0, count, 2 * count], "tagged each time round, and nowhere else")
+    }
 }
 
 /// End to end: write a recording, play it back, and find the tone in the spectrum.

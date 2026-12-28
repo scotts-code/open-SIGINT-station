@@ -152,7 +152,9 @@ struct HistoryOverlay: View {
         }
         context.fill(Path(CGRect(x: 0, y: split, width: 4, height: iqBottom - split)), with: .color(Color.green.opacity(0.85)))
         context.fill(Path(CGRect(x: 0, y: iqBottom, width: 4, height: size.height - iqBottom)), with: .color(Color.gray.opacity(0.6)))
-        drawIQLimit(context, size: size, split: split, iqBottom: iqBottom, limited: cutoff != nil)
+        // The limit's tag goes in front of the times, and a time it would
+        // half cover keeps only its tick.
+        let limitTag = cutoff != nil && iqBottom > split + 1 ? (iqBottom - 8) ... (iqBottom + 26) : nil
         // Times fixed to their lines, at round clock times: they scroll
         // down with the waterfall, and with it when scrolling the history.
         for tick in controller.timeTicks(height: Double(height)) {
@@ -161,9 +163,11 @@ struct HistoryOverlay: View {
             mark.move(to: CGPoint(x: 4, y: yy))
             mark.addLine(to: CGPoint(x: 12, y: yy))
             context.stroke(mark, with: .color(Color.white.opacity(0.8)), lineWidth: 1)
+            if let limitTag, limitTag.contains(yy) { continue }
             let anchor: UnitPoint = yy < split + 8 ? .topLeading : (yy > size.height - 8 ? .bottomLeading : .leading)
             label(context, HistoryFormat.clock(tick.time), at: CGPoint(x: 14, y: yy), anchor: anchor)
         }
+        drawIQLimit(context, size: size, split: split, iqBottom: iqBottom, limited: cutoff != nil)
         if controller.historyAnchor != nil, let newest = controller.displayHistory.newest, let time = controller.time(ofLine: top) {
             label(context, "Paused, " + HistoryFormat.ago(newest.time - time), at: CGPoint(x: 90, y: split + 2),
                   anchor: .topLeading, color: .orange)
@@ -278,9 +282,8 @@ struct HistoryOverlay: View {
     /// there is room; one without frequency edges spans the whole width.
     /// The comment shows when the pointer is over the box.
     private func drawAnnotations(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
-        guard let annotations = controller.recordingAnnotations else { return }
         let boxes = controller.annotationBoxes()
-        guard !boxes.isEmpty else { return }
+        guard !boxes.isEmpty, let annotations = controller.shownAnnotations else { return }
         let color = Color.orange
         let halo = Color.black.opacity(0.6)
         let lineHeight = (size.height - split) / CGFloat(max(controller.linesOnScreen, 1))
