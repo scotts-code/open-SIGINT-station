@@ -85,9 +85,9 @@ final class HistoryAndEventTests: XCTestCase {
         var list = SpectrumEventList()
         var line = 0
 
-        mutating func step(impulse: Float = 0, carrierAt: Int? = nil, carrierLevel: Float = -50, steadyCarrier: Bool = true) {
+        mutating func step(impulse: Float = 0, from edge: Int = 0, carrierAt: Int? = nil, carrierLevel: Float = -50, steadyCarrier: Bool = true) {
             var spectrum = [Float](repeating: 0, count: bins)
-            for i in 0 ..< bins { spectrum[i] = -100 + 6 * noise.next() + impulse }
+            for i in 0 ..< bins { spectrum[i] = -100 + 6 * noise.next() + (i >= edge ? impulse : 0) }
             // A strong carrier that is always there: never an event.
             if steadyCarrier { spectrum[300] = -40 }
             if let c = carrierAt { spectrum[c] = carrierLevel; spectrum[c + 1] = carrierLevel }
@@ -116,6 +116,47 @@ final class HistoryAndEventTests: XCTestCase {
         // It covers most of the 2 MHz (all but the roll-off edges).
         XCTAssertGreaterThan(impulses[0].bandwidth, 1.5e6)
         XCTAssertTrue(scene.list.events.allSatisfy { $0.kind == .impulse })
+    }
+
+    /// Traffic on a wideband carrier whose lower edge is on screen, as at
+    /// 881 MHz: one bursty signal, not a mark for every burst.
+    func testARunOfRisesInOneBandIsOneBurstySignal() throws {
+        var scene = Scene()
+        for _ in 0 ..< 120 { scene.step() }
+        for burst in 0 ..< 20 {
+            for _ in 0 ..< 3 + burst % 4 { scene.step(impulse: 8, from: 600) }
+            for _ in 0 ..< 12 { scene.step() }
+            if burst == 3 { XCTAssertEqual(scene.list.events.map(\.kind), Array(repeating: .impulse, count: 4)) }
+        }
+        XCTAssertEqual(scene.list.events.map(\.kind), [.burstySignal])
+        let signal = try XCTUnwrap(scene.list.events.first)
+        XCTAssertTrue(signal.isOpen)
+        XCTAssertEqual(signal.firstLine, 120)
+        XCTAssertEqual(signal.bursts?.count, 20)
+        XCTAssertEqual(try XCTUnwrap(signal.onShare), 4.5 / 16.5, accuracy: 0.06)
+        // Column 600 of 2,048 over 2 MHz.
+        XCTAssertEqual(signal.frequency.lowerBound, 9e6 + 600 * 2e6 / 2_048, accuracy: 60_000)
+        XCTAssertGreaterThan(signal.frequency.upperBound, 10.8e6)
+        // An impulse over the whole band meanwhile is still its own.
+        for _ in 0 ..< 2 { scene.step(impulse: 9) }
+        for _ in 0 ..< 60 { scene.step() }
+        XCTAssertEqual(scene.list.events.map(\.kind), [.burstySignal, .impulse])
+        // Off for ten seconds: over, and it ends with its last burst.
+        for _ in 0 ..< 300 { scene.step() }
+        let ended = try XCTUnwrap(scene.list.events.first)
+        XCTAssertFalse(ended.isOpen)
+        XCTAssertEqual(ended.lastLine, signal.lastLine)
+    }
+
+    /// Clicks across the whole band stay separate, however many.
+    func testManyShortImpulsesStayImpulses() {
+        var scene = Scene()
+        for _ in 0 ..< 120 { scene.step() }
+        for _ in 0 ..< 20 {
+            for _ in 0 ..< 2 { scene.step(impulse: 8) }
+            for _ in 0 ..< 13 { scene.step() }
+        }
+        XCTAssertEqual(scene.list.events.map(\.kind), Array(repeating: .impulse, count: 20))
     }
 
     func testMarksANewCarrierOnceAndEndsItWhenItGoes() {

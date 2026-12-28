@@ -23,7 +23,9 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     public var autoSaveAfter: Double = 2
     public var autoSaveKinds: Set<SpectrumEventKind> = [.impulse]
     /// Event kinds listed and marked.
-    public var shownKinds: Set<SpectrumEventKind> = Set(SpectrumEventKind.allCases)
+    public var shownKinds: Set<SpectrumEventKind> = [.impulse, .newCarrier]
+    /// `shownKinds` with bursty signals, which show along with impulses.
+    public var allShownKinds: Set<SpectrumEventKind> { shownKinds.contains(.impulse) ? shownKinds.union([.burstySignal]) : shownKinds }
     public var traceSide: TraceSide = .right
     public var traceMetric: IntensityMetric = .median
     public var occupancyThresholdDB: Float = 3
@@ -413,14 +415,14 @@ extension StationController {
     /// Turns one detector on or off.
     public func toggleDetector(_ kind: SpectrumEventKind) {
         switch kind {
-        case .impulse: historySettings.detectImpulses.toggle()
+        case .impulse, .burstySignal: historySettings.detectImpulses.toggle()
         case .newCarrier: historySettings.detectCarriers.toggle()
         }
     }
     /// Whether a detector is on (and detection as a whole).
     public func isDetecting(_ kind: SpectrumEventKind) -> Bool {
         switch kind {
-        case .impulse: return historySettings.detectImpulses
+        case .impulse, .burstySignal: return historySettings.detectImpulses
         case .newCarrier: return historySettings.detectCarriers
         }
     }
@@ -601,7 +603,8 @@ extension StationController {
 
     /// Events of the kinds shown, oldest first.
     public var shownEvents: [SpectrumEvent] {
-        spectrumEvents.events.filter { historySettings.shownKinds.contains($0.kind) }
+        let kinds = historySettings.allShownKinds
+        return spectrumEvents.events.filter { kinds.contains($0.kind) }
     }
 
     /// Scrolls to an event (a third of the way down the view) and selects it.
@@ -622,7 +625,7 @@ extension StationController {
 
     /// Steps to the next (older when `forward` is false) event of the kinds shown.
     public func stepEvent(forward: Bool) {
-        if let event = spectrumEvents.step(from: selectedEventID, forward: forward, kinds: historySettings.shownKinds) {
+        if let event = spectrumEvents.step(from: selectedEventID, forward: forward, kinds: historySettings.allShownKinds) {
             show(event)
         }
     }

@@ -515,6 +515,10 @@ use (light or dark), and anything cut off or hard to read.
 - [ ] There, crowded impulse marks share one label ("12 impulses, up to
   +8.7 dB") with a short tick each, clear of the clock times. Pointing at a
   tick shows that impulse; the Detections list still has them all.
+- [ ] Still there, after about six bursts the marks give way to one "bursty
+  signal" outline with its band, count and share of time on, and one row in
+  the Detections list. Clicks across the whole band (a light switch) stay
+  separate impulses.
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for

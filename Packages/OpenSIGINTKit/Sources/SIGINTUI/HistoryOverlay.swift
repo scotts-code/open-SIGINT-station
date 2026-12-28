@@ -343,6 +343,24 @@ struct HistoryOverlay: View {
             switch event.kind {
             case .impulse:
                 continue
+            case .burstySignal:
+                // An outline round the whole run, named inside it.
+                guard let y0 = y(ofLine: event.lastLine, size: size, split: split),
+                      let y1 = y(ofLine: event.firstLine, size: size, split: split) else { continue }
+                let x0 = x(of: event.frequency.lowerBound, width: size.width)
+                let x1 = x(of: event.frequency.upperBound, width: size.width)
+                let boxTop = max(y0, split)
+                let box = CGRect(x: x0, y: boxTop, width: max(x1 - x0, 8), height: max(y1 - boxTop, 3))
+                // Only along its edge: it can fill the display.
+                let near = hover.map { box.insetBy(dx: -4, dy: -4).contains($0) && !box.insetBy(dx: 4, dy: 4).contains($0) } ?? false
+                let heavy = near || flashing || event.id == controller.selectedEventID
+                context.stroke(Path(box), with: .color(halo), lineWidth: heavy ? 5 : 3)
+                context.stroke(Path(box), with: .color(flashing ? .white : color), style: StrokeStyle(lineWidth: heavy ? 2.5 : 1.2, dash: [8, 4]))
+                if box.maxX > 90, box.minX < size.width {
+                    tag(context, "bursty signal, " + HistoryFormat.bursts(event), at: CGPoint(x: max(box.minX + 6, 90), y: box.minY + 4),
+                        anchor: .topLeading, color: color)
+                }
+                if near, let point = hover { popup(context, for: event, at: point, size: size) }
             case .newCarrier:
                 guard let y0 = y(ofLine: event.lastLine, size: size, split: split),
                       let y1 = y(ofLine: event.firstLine, size: size, split: split) else { continue }
