@@ -945,6 +945,14 @@ struct ListenControls: View {
                 if let hit = controller.notchAtVFO, hit != controller.notchAtReceiverCenter {
                     NotchWarning(controller: controller, hit: hit, what: "The listening frequency")
                 }
+                #if os(macOS)
+                if controller.decoders.hdRadio.isPlaying {
+                    Text("Playing HD\(controller.decoders.hdRadio.program + 1) of the station (Decode > Live HD Radio). Mode, filter and squelch do not change it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                #endif
                 Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.setDemodMode($0) })) {
                     ForEach(DemodMode.allCases) { Text($0.name).tag($0) }
                 }

@@ -19,7 +19,7 @@ time:
   checked;
 * a decoder that names its own bands (`allowedBands`) runs only inside
   them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
-  when that switch is on.
+  when that switch is on; HD Radio only in the FM broadcast band.
 
 This is enforced in code, not by convention: `decode` takes a
 `DecodeClearance`, and only the registry can create one. A blocked signal
@@ -217,6 +217,40 @@ The tab builds the Terminal command for
 of `iqtcp` input. Other programs that read raw I/Q over TCP should work with
 the same rate, format and port. The app never gives a program a
 decryption key.
+
+**Live HD Radio** (macOS) shows and plays the HD Radio programs of the FM
+station at the Listen frequency. The app has no HD Radio decoder in it: it
+runs [nrsc5](https://github.com/theori-io/nrsc5), which you install, as a
+separate program. It is off at every launch.
+
+* The app looks for nrsc5 in `/opt/homebrew/bin`, `/usr/local/bin`,
+  `/opt/local/bin` and the search path; Choose… in the HD Radio tab picks
+  another place. The tab has the install command. It puts nrsc5's own
+  Homebrew recipe in a local tap, because Homebrew no longer installs from a
+  file.
+* The station is the US FM channel (87.9 to 107.9 MHz, every 0.2 MHz)
+  nearest the Listen frequency. The receiver must hear 200 kHz each side of
+  it. The privacy policy is checked ten times a second.
+* 420 kHz around the station is cut out of the raw IQ buffer
+  (`NarrowbandTap`), brought to nrsc5's 744,187.5 samples a second
+  (`StreamResampler`) and written to its standard input as 32-bit floats.
+  Text comes from its log, sound from its standard output. Nothing goes over
+  a network. It works on an open recording too.
+* The tab shows the name, slogan, message, title and artist, the programs,
+  the modulation error ratio (MER) below and above the station, and the bits
+  received wrong.
+* With "Play it in Listen" on, the program's sound (mixed to mono, 48 kHz)
+  replaces the FM sound in Listen and in audio recordings. FM plays until
+  0.4 s of digital sound is held, and again when it runs out, with a short
+  fade each way.
+* Changing the station or the program starts nrsc5 again, which takes about
+  5 seconds. If it quits, the tab shows its last log line and tries again
+  every 5 seconds.
+
+`HDRadioTests.testARecordingWithTheRealDecoder` runs the whole path on a
+SigMF recording when `HDRADIO_NRSC5`, `HDRADIO_RECORDING` and
+`HDRADIO_LISTEN_MHZ` are set. On a 2 MS/s off-air recording it gave the
+same MER and bit errors as nrsc5 on a file converted offline.
 
 **Meshtastic** needs a sample rate that is a whole multiple of the
 preset's bandwidth (2 MS/s works for every preset; 2.048 MS/s does not).

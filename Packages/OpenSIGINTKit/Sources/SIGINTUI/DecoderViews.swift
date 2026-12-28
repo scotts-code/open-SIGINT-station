@@ -31,6 +31,15 @@ public struct DecoderMenuItems: View {
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
         Toggle("Live D-STAR", isOn: binding(\.dstarLive))
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency. The voice is not decoded.")
+        #if os(macOS)
+        Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
+            decoders.hdRadio.setOn(on)
+            guard on else { return }
+            decoders.tab = "hdradio"
+            openWindow(id: DecoderWindow.windowID)
+        }))
+        .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, which you install.")
+        #endif
         Toggle("Include MARS and CAP Bands", isOn: binding(\.marsAndCAP))
             .help("D-STAR is decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
         Divider()
@@ -163,6 +172,11 @@ struct DecoderWindow: View {
                 WiFiTab(controller: controller)
                     .tabItem { Text("Wi-Fi") }
                     .tag("wifi")
+                #if os(macOS)
+                HDRadioTab(controller: controller, hd: decoders.hdRadio)
+                    .tabItem { Text("HD Radio") }
+                    .tag("hdradio")
+                #endif
                 OutsideDecoderTab(link: decoders.link)
                     .tabItem { Text("Outside Decoder") }
                     .tag("outside")

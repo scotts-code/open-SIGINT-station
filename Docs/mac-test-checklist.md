@@ -859,7 +859,7 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
-### C9. Live FT8, WSPR, Meshtastic and D-STAR (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 
@@ -894,6 +894,21 @@ Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these
   connected", and DSD-neo should list the call and play the voice. Then move
   the Listen frequency to 880 MHz or another blocked band: the tab should say
   "Not sent" and why.
+- [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
+  window should open on the HD Radio tab and say nrsc5 is not installed.
+  Follow its steps, then press Look Again: the tab should show where nrsc5 is.
+- [ ] **HD Radio, station:** tune the receiver near a strong FM station that
+  has HD Radio, at 2 MS/s, with the broadcast FM filter (notch) off, and put
+  the Listen frequency on it. Within about 5 seconds the tab should say
+  "receiving the digital signal" and show the name, then the title.
+- [ ] **HD Radio, sound:** turn on Listen in WFM. FM should play first, then
+  change to the digital sound with no click or gap, and the Listen section
+  should say it is playing HD1. Pick HD2 in the tab: FM plays for about 5
+  seconds, then HD2. Turn off "Play it in Listen": FM comes back.
+- [ ] **HD Radio, away and back:** move the Listen frequency to a station
+  without HD Radio, then to 120 MHz: FM (or nothing) plays and the tab says
+  why. Turn Live HD Radio off, and check in Activity Monitor that no nrsc5
+  is left running. Do the same after quitting the app with it on.
 - [ ] **Privacy gate:** tune tuner 2 into a blocked band, for example
   880 MHz. Nothing should decode, and the window and system log should give
   the reason.

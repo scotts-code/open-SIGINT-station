@@ -19,6 +19,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var dstarLive = false
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
+    /// The nrsc5 program the user chose for HD Radio; nil looks in the usual folders.
+    public var nrsc5Path: String?
     public var meshPresets: [MeshtasticPreset] = [.longFast]
     /// "US" (902-928 MHz) or "EU_868".
     public var meshRegion = "US"
@@ -44,6 +46,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         meshLive = try c.decodeIfPresent(Bool.self, forKey: .meshLive) ?? d.meshLive
         dstarLive = try c.decodeIfPresent(Bool.self, forKey: .dstarLive) ?? d.dstarLive
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
+        nrsc5Path = try c.decodeIfPresent(String.self, forKey: .nrsc5Path)
         meshPresets = try c.decodeIfPresent([MeshtasticPreset].self, forKey: .meshPresets) ?? d.meshPresets
         meshRegion = try c.decodeIfPresent(String.self, forKey: .meshRegion) ?? d.meshRegion
         meshFrequencySlot = try c.decodeIfPresent(Int.self, forKey: .meshFrequencySlot) ?? d.meshFrequencySlot

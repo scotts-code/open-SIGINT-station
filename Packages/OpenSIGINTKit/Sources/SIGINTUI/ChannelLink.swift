@@ -201,7 +201,7 @@ actor ChannelLinkEngine {
         }
         server.acceptWaiting()
         let outputRate = rate / Double(d)
-        if tap == nil || plan.map({ $0 == (channel, fc, rate, listenHz) }) != true || cursor < range.lowerBound
+        if tap == nil || plan.map({ $0 == (channel, fc, rate, listenHz) }) != true || cursor < range.lowerBound || cursor > range.upperBound
             || Double(range.upperBound - cursor) > 2 * rate {
             tap = NarrowbandTap(inputRate: rate, offsetHz: listenHz - fc, bandwidthHz: Self.bandwidthHz, decimation: d, keepSeconds: 3)
             plan = (channel, fc, rate, listenHz)
