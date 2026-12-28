@@ -22,9 +22,9 @@ final class LNAStepTests: XCTestCase {
     }
 
     func testTitlesSayTheDirectionInWords() async {
-        XCTAssertEqual(LNAStep(state: 0, reductionDB: 0, measured: false).title, "0: full gain (0 dB)")
-        XCTAssertEqual(LNAStep(state: 3, reductionDB: 18, measured: false).title, "3: ≈18 dB less gain (−18 dB)")
-        XCTAssertEqual(LNAStep(state: 3, reductionDB: 17.6, measured: true).title, "3: 18 dB less gain (−17.6 dB)")
+        XCTAssertEqual(LNAStep(state: 0, reductionDB: 0, measured: false).title, "0: full gain")
+        XCTAssertEqual(LNAStep(state: 3, reductionDB: 18, measured: false).title, "3: 18 dB less gain")
+        XCTAssertEqual(LNAStep(state: 3, reductionDB: 17.6, measured: true).title, "3: 18 dB less gain")
     }
 
     func testStepsFollowFrequencyAndStatesThatDoNotExistAreLowered() async throws {

@@ -649,11 +649,14 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   newest first. Same under the Listen VFO field, after clicking a few
   signals; Back to a frequency outside the receiver's span moves the
   receiver.
-- [ ] Raise the gain until Overload shows in the status bar: the Receiver
-  section shows it under the gain controls with what to change, and
-  nothing in the sidebar moves when it comes and goes.
+- [ ] Under the gain controls, "No overload" in grey. Raise the gain until
+  Overload shows in the status bar: that line turns red and says what to
+  change, and nothing in the sidebar moves. Nothing in the Receiver section
+  is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
+- [ ] Detections, Carriers: the window and gear buttons show at the top
+  right, and Sort has its own labelled row.
 - [ ] LNA state (RSPduo) is a pop-up button: at 100 MHz it lists 0 to 9,
-  each like "3: ≈18 dB less gain (−18 dB)". Tune below 60 MHz: 0 to 6; pick
+  each like "3: 18 dB less gain", with the pop-up arrows showing. Tune below 60 MHz: 0 to 6; pick
   Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6. Under
   Gain red., a line says which way is less gain.
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and

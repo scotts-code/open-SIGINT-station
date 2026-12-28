@@ -318,16 +318,24 @@ struct EventsSection: View {
                         InventorySettingsView(controller: controller)
                     }
             }
+            Text("New, returning or changed; ⋯ to listen, save or analyze.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            // A row of its own, labelled, as in the events list: beside the
+            // note it pushed the section wider than the sidebar, which hid
+            // the gear above and the pop-up button's arrows.
             HStack {
-                Text("New, returning or changed; ⋯ to listen, save or analyze.").font(.caption2).foregroundStyle(.secondary)
-                Spacer()
+                Text("Sort")
                 Picker("Sort", selection: $carrierSort) {
                     ForEach(CarrierSort.allCases) { sort in Text(sort.name).tag(sort) }
                 }
                 .labelsHidden()
                 .fixedSize()
-                .font(.caption)
+                .help("Order of the list")
+                Spacer()
             }
+            .font(.caption)
             if all.isEmpty {
                 Text(controller.historySettings.inventoryEnabled ? "No carriers above the floor." : "Carrier tracking is off.")
                     .font(.caption)

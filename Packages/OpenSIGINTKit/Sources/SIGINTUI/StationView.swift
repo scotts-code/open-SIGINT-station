@@ -588,30 +588,46 @@ private struct TuningSection: View {
         return reporting.overloadedChannels.isEmpty || reporting.overloadedChannels.contains(channel)
     }
 
-    /// The overload warning beside the controls that clear it, worded for
-    /// this receiver. Its space is kept while there is no overload, so the
-    /// controls below don't jump as it comes and goes.
+    /// The input level under the gain controls: "No overload" in grey, or
+    /// "Overload: <what to change>" in red, one line either way so nothing
+    /// moves when it changes. Only for receivers that report overload.
+    @ViewBuilder
     private var overloadNote: some View {
-        let on = tunerOverloaded
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-            Text("Overload: \(overloadAdvice)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        if controller.receiver is any OverloadReporting {
+            let on = tunerOverloaded
+            HStack(spacing: 6) {
+                Image(systemName: on ? "exclamationmark.triangle.fill" : "checkmark.circle")
+                    .foregroundStyle(on ? Color.red : Color.secondary)
+                Text(on ? "Overload: \(overloadAdvice)" : "No overload")
+                    .font(.caption)
+                    .foregroundStyle(on ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .help(on
+                  ? "The receiver's input is driven too hard, which makes false signals and raises the noise. Turn the gain down: \(overloadDetail) The status bar shows it too."
+                  : "The receiver's input is not overloaded. If it is, this turns red and says what to change.")
         }
-        .opacity(on ? 1 : 0)
-        .accessibilityHidden(!on)
-        .help("The receiver's input is being driven too hard, which makes false signals and raises the noise. The same warning shows in the status bar.")
     }
 
+    /// Fits one line of the sidebar.
     private var overloadAdvice: String {
-        if isHackRF { return "turn the gain down: lower Gain, or turn the RF amp off." }
-        if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
-            let gain = controller.settings(forChannel: channel)?.gain.isFixed == true ? "raise LNA state or Gain red. (higher is less gain)" : "raise LNA state (higher is less gain)"
-            return "turn the gain down: " + gain + ", or switch on the notch for the strong band (under Antenna input)."
+        if isHackRF { return "lower Gain or RF amp off" }
+        if isSDRplay { return "raise LNA state or Gain red." }
+        return "turn the gain down"
+    }
+
+    /// The fuller advice, for the tooltip.
+    private var overloadDetail: String {
+        if isHackRF { return "lower Gain, or turn the RF amp off." }
+        if isSDRplay {
+            return "raise LNA state or Gain red. (higher means less gain for both), or switch on the notch for the strong band (under Antenna input)."
         }
-        return "turn the gain down."
+        return "lower the gain."
+    }
+
+    private var isSDRplay: Bool {
+        controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id
     }
 
     private var isHackRF: Bool {
@@ -685,7 +701,7 @@ private struct TuningSection: View {
                 help: "IF gain reduction: higher means less gain. Lower it until weak signals show, raise it if Overload appears or the noise floor jumps.")
                 // A higher number here is less gain, which is easy to get
                 // backwards: say which way is which.
-                Text("Gain reduction: slide right (higher) for less gain, left for more gain.")
+                Text("Higher (right) means less gain.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -701,7 +717,6 @@ private struct TuningSection: View {
     /// where a guided level calibration covers it, else "≈" nominal).
     private var lnaPicker: some View {
         let steps = controller.lnaSteps(forChannel: channel)
-        let anyNominal = steps.contains { !$0.measured }
         return Picker("LNA state", selection: Binding(
             get: { min(lnaState, max(steps.count - 1, 0)) },
             set: { value in
@@ -714,9 +729,18 @@ private struct TuningSection: View {
         )) {
             ForEach(steps) { step in Text(step.title).tag(step.state) }
         }
-        .fixedSize()
-        .help("RF front-end attenuation step: how much gain each state takes away, at this frequency and input. 0 is the most gain; raise it near strong stations to avoid overload."
-              + (anyNominal ? " ≈ marks SDRplay's nominal figure; a guided level calibration (Signal Chain, Levels) replaces it with what your unit measured." : " These were measured by a guided level calibration."))
+        .help("LNA state\nRF front-end attenuation: how much gain each state takes away at this frequency and input. 0 is the most gain; raise it near strong stations to avoid overload. "
+              + Self.lnaSource(steps))
+    }
+
+    /// Where the LNA figures come from, for the tooltip.
+    static func lnaSource(_ steps: [LNAStep]) -> String {
+        let measured = steps.filter(\.measured).map(\.state)
+        if measured.isEmpty {
+            return "The figures are SDRplay's nominal values, so approximate; a guided level calibration (Levels tab) measures your unit's."
+        }
+        if measured.count == steps.count { return "The figures were measured on your unit by a guided level calibration." }
+        return "Measured on your unit for states \(measured.map(String.init).joined(separator: ", ")); the rest are SDRplay's nominal values."
     }
 
     private var gainRange: ClosedRange<Double> {

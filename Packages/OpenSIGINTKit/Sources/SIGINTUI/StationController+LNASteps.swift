@@ -17,13 +17,12 @@ public struct LNAStep: Identifiable, Equatable, Sendable {
     public var measured: Bool
     public var id: Int { state }
 
-    /// The direction in words first, then the signed figure for those who
-    /// want the number: "0: full gain (0 dB)", "3: ≈18 dB less gain
-    /// (−18 dB)" ("≈" for a nominal figure; measured ones to 0.1 dB).
+    /// Short, with the direction in words: "0: full gain", "3: 18 dB
+    /// less gain". (A minus sign beside "less" reads as more gain.) Whether
+    /// the figure is nominal or measured goes in the tooltip.
     public var title: String {
-        if reductionDB < 0.05 { return "\(state): full gain (0 dB)" }
-        let signed = measured ? String(format: "−%.1f dB", reductionDB) : String(format: "−%.0f dB", reductionDB)
-        return String(format: "%d: %@%.0f dB less gain (%@)", state, measured ? "" : "≈", reductionDB, signed)
+        if reductionDB < 0.5 { return "\(state): full gain" }
+        return String(format: "%d: %.0f dB less gain", state, reductionDB)
     }
 }
 
