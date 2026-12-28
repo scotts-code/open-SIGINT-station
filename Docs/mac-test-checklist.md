@@ -91,7 +91,8 @@ whole interface before any hardware is involved.
   Snap Markers to Peaks off and it lands where clicked).
 - [ ] With two markers, a dashed bar should join them near the top of the
   spectrum, labelled B−A Δf, Δpk and Δavg; the text holds still while the
-  levels change. Zoom until one marker is off screen: the bar ends in an
+  levels change, and a marker on plain noise reads "no signal". The bar,
+  the chip and the marker list give the same Δpk. Zoom until one marker is off screen: the bar ends in an
   arrow, with "A is off screen at …" by it. There is a diamond on each peak, a
   dashed line at each signal's average level, and "pk … avg …" at each
   end. Keep Measurement Bar (right-click or the marker list) makes it solid

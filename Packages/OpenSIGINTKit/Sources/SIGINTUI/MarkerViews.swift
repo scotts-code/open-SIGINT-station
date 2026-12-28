@@ -106,6 +106,11 @@ struct MarkerList: View {
         }
         .padding(12)
         .frame(width: 440)
+        // Plain text on an opaque background: the chip this opens from is
+        // pink, and the popover would take that over and let the waterfall
+        // through. (`Color.primary`, since `.primary` means the inherited pink.)
+        .foregroundStyle(Color.primary)
+        .presentationBackground(.background)
     }
 
     private var canKeep: Bool {
@@ -121,13 +126,12 @@ struct MeasurementSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(measurement.headline).bold()
+            Text(measurement.headline).bold().foregroundStyle(.pink)
             Text(measurement.detail(for: measurement.from))
             Text(measurement.detail(for: measurement.to))
             if let between = measurement.betweenDetail { Text(between) }
         }
         .font(.callout.monospacedDigit())
-        .foregroundStyle(.pink)
         .textSelection(.enabled)
         .help("Peak: the strongest bin. Average: the mean level across the signal's band (bins over the noise by 6 dB). Total: the power in the band between the markers. Read live off the averaged spectrum.")
     }
@@ -173,12 +177,14 @@ private struct MarkerRow: View {
         HStack(spacing: 6) {
             Button { controller.setReferenceMarker(isReference ? nil : marker.id) } label: {
                 Image(systemName: isReference ? "r.circle.fill" : "r.circle")
+                    .foregroundStyle(isReference ? Color.pink : Color.secondary)
             }
             .buttonStyle(.borderless)
             .help(isReference ? "The readout measures from this marker. Click to go back to the one placed before."
                               : "Measure the readout from this marker.")
             Button { controller.selectMarker(marker.id) } label: {
                 Image(systemName: isActive ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle")
+                    .foregroundStyle(isActive ? Color.pink : Color.secondary)
             }
             .buttonStyle(.borderless)
             .help("Measure the readout to this marker.")

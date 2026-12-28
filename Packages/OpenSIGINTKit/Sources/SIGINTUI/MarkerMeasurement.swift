@@ -73,41 +73,57 @@ public struct MarkerMeasurement: Equatable, Sendable {
         return title + "  " + parts.joined(separator: " · ")
     }
 
-    /// `headline` for the bar on the display: the same parts in the same
-    /// places whatever the levels do, so the text holds still while they
-    /// change. A level that can't be read is a dash.
-    public var barHeadline: String {
+    /// `headline` for the bar on the display, with numbers of a fixed width,
+    /// so the text holds still while the levels change. Without a signal at
+    /// a marker it says so instead of the levels.
+    public var barHeadline: String { barHeadline(levels: missingSignalNote ?? Self.deltas(deltaPeakDB ?? 0, deltaAverageDB ?? 0)) }
+
+    /// `barHeadline` with levels in it, whether or not there are any now: its
+    /// width places the text, so the start doesn't move when a signal comes
+    /// or goes.
+    public var barHeadlineWithLevels: String { barHeadline(levels: Self.deltas(0, 0)) }
+
+    private func barHeadline(levels: String) -> String {
         var parts = ["Δf " + (deltaHz < 0 ? "−" : "+") + FrequencyFormatting.string(hertz: abs(deltaHz), decimals: 3)]
         if let dt = deltaTime {
             parts.append(abs(dt) < 1 ? String(format: "Δt %.1f ms", abs(dt) * 1_000) : String(format: "Δt %.3f s", abs(dt)))
         }
-        parts.append("Δpk " + Self.steady(deltaPeakDB, signed: true) + " dB")
-        parts.append("Δavg " + Self.steady(deltaAverageDB, signed: true) + " dB")
+        parts.append(levels)
         return title + "  " + parts.joined(separator: " · ")
     }
 
-    /// One marker's levels under its end of the bar, "B pk  −69.9 avg
-    /// −71.2", as steady as `barHeadline`. For a marker `offScreen` it says
-    /// so, and where it is.
-    public func barLevels(for marker: MeasureMarker, offScreen: Bool = false) -> String {
-        let isFrom = marker.id == from.id
-        let levels = "pk " + Self.steady(isFrom ? fromPeak : toPeak, signed: false)
-            + " avg " + Self.steady(isFrom ? fromAverage : toAverage, signed: false)
-        guard offScreen else { return marker.name + " " + levels }
-        return marker.name + " is off screen at " + FrequencyFormatting.string(hertz: marker.frequency, decimals: 3) + "  " + levels
+    private static func deltas(_ peak: Double, _ average: Double) -> String {
+        "Δpk " + steady(peak, signed: true) + " dB · Δavg " + steady(average, signed: true) + " dB"
     }
 
-    /// A level padded with spaces as wide as a digit to 6 characters, enough
-    /// for "−120.5".
-    static func steady(_ value: Double?, signed: Bool) -> String {
-        let text: String
-        if let value {
-            let sign = value < 0 ? "−" : (signed ? "+" : "")
-            text = sign + String(format: "%.1f", abs(value))
-        } else {
-            text = "–"
+    /// "no signal at A or C" when nothing at a marker stands over the noise,
+    /// nil when both have a signal.
+    public var missingSignalNote: String? {
+        let missing = [(from, fromSignal), (to, toSignal)].filter { $0.1 == nil }.map { $0.0.name }
+        return missing.isEmpty ? nil : "no signal at " + missing.joined(separator: " or ")
+    }
+
+    /// One marker's levels under its end of the bar, "B pk −69.9 avg −71.2",
+    /// as steady as `barHeadline`, or "B: no signal". For a marker
+    /// `offScreen` it says so, and where it is.
+    public func barLevels(for marker: MeasureMarker, offScreen: Bool = false) -> String {
+        let isFrom = marker.id == from.id
+        var levels = "no signal"
+        if let peak = isFrom ? fromPeak : toPeak, let average = isFrom ? fromAverage : toAverage {
+            levels = "pk " + Self.steady(peak, signed: false) + " avg " + Self.steady(average, signed: false)
         }
-        return String(repeating: "\u{2007}", count: max(6 - text.count, 0)) + text
+        if offScreen {
+            return marker.name + " is off screen at " + FrequencyFormatting.string(hertz: marker.frequency, decimals: 3) + ", " + levels
+        }
+        return marker.name + (levels == "no signal" ? ": " : " ") + levels
+    }
+
+    /// A level padded with spaces as wide as a digit to 5 characters, as in
+    /// "−69.9": a level past 100 dB takes one more.
+    static func steady(_ value: Double, signed: Bool) -> String {
+        let sign = value < 0 ? "−" : (signed ? "+" : "")
+        let text = sign + String(format: "%.1f", abs(value))
+        return String(repeating: "\u{2007}", count: max(5 - text.count, 0)) + text
     }
 
     /// One marker's levels: "A pk −42.1 · avg −55.3 dBFS over 2.4 kHz",

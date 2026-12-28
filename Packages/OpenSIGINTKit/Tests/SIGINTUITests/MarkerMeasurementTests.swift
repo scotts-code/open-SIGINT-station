@@ -94,19 +94,38 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertTrue(controller.measureTwoStrongestPeaks())
         let quiet = try XCTUnwrap(controller.visibleMeasurements.first?.measurement)
         var loud = quiet, lost = quiet
-        loud.fromOffsetDB = 55
-        loud.toOffsetDB = 55
+        loud.fromOffsetDB = 35
+        loud.toOffsetDB = 25
         lost.fromSignal = nil
+        XCTAssertEqual(loud.barHeadline.count, quiet.barHeadline.count)
+        XCTAssertEqual(loud.barHeadline.count, quiet.barHeadlineWithLevels.count)
+        XCTAssertEqual(loud.barLevels(for: loud.to).count, quiet.barLevels(for: quiet.to).count)
+        // No signal at a marker: words, not blanks.
+        XCTAssertTrue(lost.barHeadline.hasSuffix(" · no signal at " + quiet.from.name), lost.barHeadline)
+        XCTAssertEqual(lost.barLevels(for: lost.from), quiet.from.name + ": no signal")
+        XCTAssertEqual(lost.barHeadlineWithLevels, quiet.barHeadlineWithLevels)
         lost.toSignal = nil
-        for other in [loud, lost] {
-            XCTAssertEqual(other.barHeadline.count, quiet.barHeadline.count)
-            XCTAssertEqual(other.barLevels(for: other.to).count, quiet.barLevels(for: quiet.to).count)
-        }
-        XCTAssertEqual(MarkerMeasurement.steady(-69.94, signed: false), "\u{2007}−69.9")
+        XCTAssertEqual(lost.missingSignalNote, "no signal at \(quiet.from.name) or \(quiet.to.name)")
+        XCTAssertEqual(MarkerMeasurement.steady(-69.94, signed: false), "−69.9")
         XCTAssertEqual(MarkerMeasurement.steady(-120.5, signed: true), "−120.5")
-        XCTAssertEqual(MarkerMeasurement.steady(9, signed: true), "\u{2007}\u{2007}+9.0")
+        XCTAssertEqual(MarkerMeasurement.steady(9, signed: true), "\u{2007}+9.0")
         let off = quiet.barLevels(for: quiet.to, offScreen: true)
         XCTAssertTrue(off.hasPrefix(quiet.to.name + " is off screen at 7.20"), off)
+    }
+
+    /// The badge reads the same level difference as the bar and the list, and
+    /// none where a marker has no signal.
+    func testBadgeAgreesWithTheBar() async throws {
+        let controller = makeController()
+        feed(controller)
+        XCTAssertTrue(controller.measureTwoStrongestPeaks())
+        let measurement = try XCTUnwrap(controller.pairMeasurement)
+        let delta = try XCTUnwrap(measurement.deltaPeakDB)
+        let readout = try XCTUnwrap(controller.markerReadout)
+        XCTAssertTrue(readout.hasSuffix("Δpk " + MarkerMeasurement.steady(delta, signed: true) + " dB"), readout)
+        controller.setMarkerFrequency(id: measurement.to.id, to: 6.95e6)
+        XCTAssertNil(controller.pairMeasurement?.deltaPeakDB)
+        XCTAssertTrue(try XCTUnwrap(controller.markerReadout).hasSuffix("no signal at " + measurement.to.name))
     }
 
     /// Zoomed in, peak searches look only at what is on screen.

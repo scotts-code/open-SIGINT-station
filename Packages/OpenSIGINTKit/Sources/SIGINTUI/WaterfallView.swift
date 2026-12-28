@@ -415,13 +415,13 @@ private struct WaterfallOverlay: View {
             let split = size.height * CGFloat(controller.spectrumFraction)
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
-                    drawStopbands(context, size: canvasSize, split: split)
                     drawReceiverCenter(context, size: canvasSize, split: split)
                     drawBand(context, size: canvasSize)
                     drawListenZoomSpan(context, size: canvasSize, split: split)
                     drawVFO(context, size: canvasSize)
                     drawMarkers(context, size: canvasSize)
-                    drawMeasurementBars(context, size: canvasSize, split: split)
+                    let belowBars = drawMeasurementBars(context, size: canvasSize, split: split)
+                    drawStopbands(context, size: canvasSize, split: split, labelY: belowBars)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
                     drawBoxInProgress(context, split: split)
@@ -889,15 +889,16 @@ private struct WaterfallOverlay: View {
     /// two markers, near the top of the spectrum, labelled with the
     /// measurement; at each marker a diamond on the signal's peak and a
     /// dashed line at its average level across its band. Kept bars are
-    /// solid, the live pair's bar is dashed.
-    private func drawMeasurementBars(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+    /// solid, the live pair's bar is dashed. Returns the middle of the next
+    /// free line of text below them.
+    private func drawMeasurementBars(_ context: GraphicsContext, size: CGSize, split: CGFloat) -> CGFloat {
+        var nextBarY: CGFloat = 64
         let shown = controller.visibleMeasurements
-        guard !shown.isEmpty, split > 40 else { return }
+        guard !shown.isEmpty, split > 40 else { return nextBarY - 12 }
         let view = controller.viewport
         let scale = controller.waterfall.scale
         func x(_ f: Double) -> CGFloat { CGFloat(view.fraction(of: f)) * size.width }
         func y(_ db: Double) -> CGFloat { split - CGFloat(scale.level(Float(db))) * split }
-        var nextBarY: CGFloat = 64
         for item in shown {
             let m = item.measurement
             let color = Color.pink
@@ -950,7 +951,8 @@ private struct WaterfallOverlay: View {
             }
             // Over the middle of the part on screen.
             let headline = context.resolve(Text(m.barHeadline).font(.caption.monospacedDigit().bold()).foregroundColor(color))
-            let headlineX: CGFloat = (start + end) / 2 - headline.measure(in: size).width / 2
+            let widest = context.resolve(Text(m.barHeadlineWithLevels).font(.caption.monospacedDigit().bold()))
+            let headlineX: CGFloat = (start + end) / 2 - widest.measure(in: size).width / 2
             drawBacked(context, headline, x: headlineX, bottom: barY - 3, size: size)
             // Each end's levels under the bar, outside it; those of a marker
             // off screen a line lower, at the edge it is past.
@@ -970,6 +972,7 @@ private struct WaterfallOverlay: View {
                 drawBacked(context, levels, x: textX, bottom: bottom, size: size)
             }
         }
+        return nextBarY - 12
     }
 
     /// Text over the spectrum on a dark plate, so the trace behind it
@@ -1017,7 +1020,7 @@ private struct WaterfallOverlay: View {
     /// 10 dB or more: a dashed outline over the spectrum with a label, so
     /// a quiet stretch there is not read as an empty band. The waterfall's
     /// colors are left alone.
-    private func drawStopbands(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
+    private func drawStopbands(_ context: GraphicsContext, size: CGSize, split: CGFloat, labelY: CGFloat) {
         let bands = controller.stopbands(in: controller.viewport.visible)
         guard !bands.isEmpty, split > 20 else { return }
         let color = Color.gray
@@ -1033,10 +1036,10 @@ private struct WaterfallOverlay: View {
             let text: Text = Text(String(format: "Filtered: %.0f dB+", band.attenuationDB))
                 .font(.caption2)
                 .foregroundColor(Color.white.opacity(0.8))
-            // Below the capsules along the top of the spectrum (the mode
-            // banner and the zoom span), which would hide it at the top.
+            // Below the badges, marker names and measurement bars along the
+            // top of the spectrum.
             if box.width > 70 {
-                context.draw(text, at: CGPoint(x: box.midX, y: min(46, split / 2)), anchor: .center)
+                context.draw(text, at: CGPoint(x: box.midX, y: min(labelY, split - 40)), anchor: .center)
             }
         }
     }

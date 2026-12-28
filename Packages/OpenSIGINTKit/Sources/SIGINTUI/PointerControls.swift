@@ -247,7 +247,7 @@ extension StationController {
         return low ... high
     }
 
-    /// "B−A Δf 1.600 kHz · Δt 0.832 s · ΔdB 12.3", for the readout's two
+    /// "B−A Δf 1.600 kHz · Δt 0.832 s · Δpk +12.3 dB", for the readout's two
     /// markers.
     public var markerReadout: String? {
         guard let (a, b) = markerPair else { return nil }
@@ -256,12 +256,11 @@ extension StationController {
             let dt = abs(t1 - t0)
             parts.append(dt < 1 ? String(format: "Δt %.1f ms", dt * 1_000) : String(format: "Δt %.3f s", dt))
         }
-        if let l0 = a.levelDB, let l1 = b.levelDB {
-            // Each level referred to the chosen plane at its own frequency,
-            // so the chain's slope between the markers is taken out too.
-            let c0 = calibratedLevelOffset(atHz: a.frequency), c1 = calibratedLevelOffset(atHz: b.frequency)
-            let shift = (c0 != nil && c1 != nil) ? c1! - c0! : 0
-            parts.append(String(format: "ΔdB %.1f", Double(l1 - l0) + shift))
+        if a.time == nil, b.time == nil, let measurement = measurement(from: a.id, to: b.id) {
+            // The same live peaks as the measurement bar and the marker
+            // list, or that a marker has no signal over the noise.
+            parts.append(measurement.missingSignalNote
+                ?? "Δpk " + MarkerMeasurement.steady(measurement.deltaPeakDB ?? 0, signed: true) + " dB")
         }
         return b.name + "−" + a.name + " " + parts.joined(separator: " · ")
     }

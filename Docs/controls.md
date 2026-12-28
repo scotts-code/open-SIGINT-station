@@ -30,7 +30,8 @@ next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
 - **Readout.** The pink chip at the bottom left compares two markers: the
   newest (or last moved) against the one placed before it, unless you pick a
   reference marker (Ⓡ in the marker list). It shows Δf, plus Δt (both on the
-  waterfall) or ΔdB (both on the spectrum).
+  waterfall) or Δpk, the difference between the two signals' peaks (both on
+  the spectrum), or it says which marker has no signal.
 - **Marker list.** The chip's list button, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it.
