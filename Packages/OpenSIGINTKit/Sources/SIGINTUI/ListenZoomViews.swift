@@ -1124,6 +1124,7 @@ public struct ListenScene: Scene {
         #if os(macOS)
         Window("Listen", id: Self.windowID) {
             ListenWindow(controller: controller)
+                .secondaryWindow()
                 .frame(minWidth: 1_000, minHeight: 360)
         }
         .defaultSize(width: 1_100, height: 520)

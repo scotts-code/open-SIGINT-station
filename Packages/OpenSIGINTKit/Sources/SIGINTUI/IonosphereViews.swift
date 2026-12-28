@@ -64,6 +64,7 @@ public struct IonosphereScene: Scene {
         #if os(macOS)
         Window("Ionosphere & GPS", id: IonosphereWindow.windowID) {
             IonosphereWindow(ionosphere: controller.ionosphere, propagation: controller.propagation)
+                .secondaryWindow()
                 .frame(minWidth: 760, minHeight: 480)
         }
         .defaultSize(width: 1_060, height: 660)
