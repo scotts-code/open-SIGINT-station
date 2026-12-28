@@ -90,8 +90,12 @@ extension StationController {
     }
 
     /// What the Listen Zoom header's alert says, if the listening frequency
-    /// has a problem: on the receiver center, or inside a notch that is on.
+    /// has a problem: outside the tuned span, on the receiver center, or
+    /// inside a notch that is on.
     public var listenAlert: String? {
+        if listeningOutsideReceiver {
+            return "The listening frequency is outside what the receiver is tuned to, so nothing is heard. See Listen in the sidebar."
+        }
         if listeningOnReceiverCenter { return "Listening on the receiver center spike. See Listen in the sidebar: Move Receiver Away." }
         if let hit = notchAtVFO {
             return "The listening frequency is inside the \(hit.filter.name), which is on. See Listen in the sidebar: Turn Off."

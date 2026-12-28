@@ -628,6 +628,15 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   older waterfall lines stay, drawn at their own frequencies.
 - [ ] Point at the zoom: a crosshair with frequency, offset from the VFO
   and level. On the main spectrum, a white bracket marks the zoom's span.
+- [ ] Under the Listen section's VFO field, "Receiver hears …" shows the
+  span the receiver is tuned to. Type a frequency inside it: listening
+  moves there. Type one outside it (for example 10 MHz above): the VFO
+  stays, an orange note says it is outside, and Move Receiver There retunes
+  the receiver and listens on it; Cancel keeps things as they were. Type
+  one the receiver can't tune to (5000 MHz on the RSPduo): no Move button.
+- [ ] Retune the receiver (Receiver section) away from the VFO: the Listen
+  section and the zoom's header say nothing is heard; Bring VFO Back
+  returns it to the middle of the span.
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
   back. The VFO (and zoom) follow the tuner shown and return to where they
   were on each.

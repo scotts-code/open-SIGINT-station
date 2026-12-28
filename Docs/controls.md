@@ -94,6 +94,15 @@ Waterfall.
 
 ## Listen Zoom
 
+The receiver's center frequency sets what can be heard: listening picks a
+frequency inside the span the receiver is tuned to (half the sample rate
+either side of the center), shown under the Listen section's VFO field as
+"Receiver hears …". A frequency typed there (or picked from a marker) outside
+that span is not taken: the VFO stays put and the Listen section offers
+Move Receiver There, which retunes the receiver (just below the frequency on
+receivers with a center spike) and listens there. If a retune leaves the VFO
+outside, the section and the zoom's header say so, with Bring VFO Back.
+
 While listening, the Listen Zoom sits under the waterfall: a close-up
 spectrum and waterfall centered on the listening frequency, computed from
 its own FFT (30 Hz bins at a 50 kHz span on a 2 MS/s capture, where the main

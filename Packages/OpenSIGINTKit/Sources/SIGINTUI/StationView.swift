@@ -913,6 +913,9 @@ struct NotchWarning: View {
 struct ListenControls: View {
     @Bindable var controller: StationController
     @State private var vfoText = ""
+    /// A frequency entered outside the receiver's span, waiting on Move
+    /// Receiver There or Cancel.
+    @State private var outsideEntry: Double?
 
     private var demod: DemodSettings { controller.audio.demod }
 
@@ -966,6 +969,9 @@ struct ListenControls: View {
         }
         .onAppear(perform: syncVFO)
         .onChange(of: controller.audio.demod.vfoFrequency) { syncVFO() }
+        .onChange(of: controller.listenRange) {
+            if let wanted = outsideEntry, controller.canListen(at: wanted) { outsideEntry = nil }
+        }
     }
 
     private func syncVFO() {
@@ -989,17 +995,89 @@ struct ListenControls: View {
     }
 
     private var vfoRow: some View {
-        HStack {
-            Text("VFO MHz")
-            TextField("VFO", text: $vfoText)
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .help("The frequency being listened to. It moves within the capture without retuning the receiver; click the waterfall to set it.")
-                .onSubmit {
-                    if let mhz = Double(vfoText) { controller.setVFO(mhz * 1e6) }
-                    syncVFO()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("VFO MHz")
+                TextField("VFO", text: $vfoText)
+                    .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
+                    .help(vfoHelp)
+                    .onSubmit {
+                        if let mhz = Double(vfoText) { listen(at: mhz * 1e6) }
+                        syncVFO()
+                    }
+                MarkerFrequencyMenu { listen(at: $0) }
+            }
+            if let range = controller.listenRange {
+                Text("Receiver hears \(StationController.rangeText(range))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .help("The receiver's center frequency (under Receiver) sets what can be heard: half the sample rate either side. Listen picks a frequency inside it.")
+            }
+            if let wanted = outsideEntry {
+                outsideNote(wanted: wanted, typed: true)
+            } else if controller.listeningOutsideReceiver {
+                outsideNote(wanted: demod.vfoFrequency, typed: false)
+            }
+        }
+    }
+
+    private var vfoHelp: String {
+        "The frequency being listened to. It moves within the span the receiver is tuned to without retuning the receiver; click the waterfall to set it. A frequency outside that span asks before moving the receiver."
+    }
+
+    /// Listens at `frequency` if the receiver's span holds it; otherwise
+    /// leaves the VFO where it is and asks what to do.
+    private func listen(at frequency: Double) {
+        if controller.canListen(at: frequency) {
+            outsideEntry = nil
+            controller.listen(at: frequency)
+        } else {
+            outsideEntry = frequency
+        }
+    }
+
+    /// Says a frequency is outside what the receiver hears, and offers to
+    /// move the receiver there. `typed` is an entry that was not taken; the
+    /// other case is a VFO left behind by a retune.
+    private func outsideNote(wanted: Double, typed: Bool) -> some View {
+        let reachable = controller.receiverCanReach(wanted)
+        let mhz = String(format: "%.6f MHz", wanted / 1e6)
+        let message: String
+        if typed {
+            message = reachable
+                ? "\(mhz) is outside what the receiver is tuned to. The VFO stayed where it was."
+                : "\(mhz) is outside what this receiver can tune to. The VFO stayed where it was."
+        } else {
+            message = "The VFO is outside what the receiver is tuned to, so nothing is heard."
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 6) {
+                Spacer(minLength: 0)
+                if reachable {
+                    Button("Move Receiver There") {
+                        outsideEntry = nil
+                        controller.moveReceiver(toListenAt: wanted)
+                    }
+                    .help("Retune the receiver so \(mhz) is inside its span, then listen there. On a receiver with a center spike the center goes a little below, off the signal.")
                 }
-            MarkerFrequencyMenu { controller.listen(at: $0) }
+                if typed {
+                    Button("Cancel") { outsideEntry = nil }
+                        .help("Keep listening where you were.")
+                } else {
+                    Button("Bring VFO Back") { controller.bringVFOIntoReceiverSpan() }
+                        .help("Move the VFO into the middle of the span the receiver is tuned to.")
+                }
+            }
+            .controlSize(.small)
         }
     }
 
