@@ -216,7 +216,8 @@ The tab builds the Terminal command for
 [DSD-neo](https://github.com/arancormonk/dsd-neo), from its documentation
 of `iqtcp` input. Other programs that read raw I/Q over TCP should work with
 the same rate, format and port. The app never gives a program a
-decryption key.
+decryption key. You start these programs yourself, so the app cannot confine
+them as it does nrsc5.
 
 **Live HD Radio** (macOS) shows and plays the HD Radio programs of the FM
 station at the Listen frequency. The app has no HD Radio decoder in it: it
@@ -225,9 +226,16 @@ separate program. It is off at every launch.
 
 * The app looks for nrsc5 in `/opt/homebrew/bin`, `/usr/local/bin`,
   `/opt/local/bin` and the search path; Choose… in the HD Radio tab picks
-  another place. The tab has the install command. It puts nrsc5's own
-  Homebrew recipe in a local tap, because Homebrew no longer installs from a
-  file.
+  another place. The tab has the lines to install it with Homebrew: a
+  recipe in a local tap (Homebrew no longer installs from a file) that names
+  the exact commits of nrsc5 and its sound library that were tested.
+* nrsc5 reads whatever is transmitted, so it runs confined
+  (`ConfinedProgram`). macOS's sandbox lets it read itself, the system's
+  libraries and the Homebrew or MacPorts library folders, and refuses the
+  network, all writing, the user's files and starting other programs. It
+  gets a bare environment. It is ended when it uses more than 300 MB or
+  falls 2 s behind, by force if it does not quit within 2 s. If the sandbox
+  is not there, it is not started.
 * The station is the US FM channel (87.9 to 107.9 MHz, every 0.2 MHz)
   nearest the Listen frequency. The receiver must hear 200 kHz each side of
   it. The privacy policy is checked ten times a second.

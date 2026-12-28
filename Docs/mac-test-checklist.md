@@ -897,6 +897,7 @@ Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these
 - [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
   window should open on the HD Radio tab and say nrsc5 is not installed.
   Follow its steps, then press Look Again: the tab should show where nrsc5 is.
+  Installing takes the version named in the recipe, `5c0de4d`.
 - [ ] **HD Radio, station:** tune the receiver near a strong FM station that
   has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
   put the Listen frequency on it. Within about 5 seconds the tab should say

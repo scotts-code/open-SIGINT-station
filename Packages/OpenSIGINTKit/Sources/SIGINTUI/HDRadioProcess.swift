@@ -31,12 +31,17 @@ enum HDRadioLocator {
 }
 
 /// One run of nrsc5 as a separate program: the station's raw signal goes
-/// in, and sound and its log come out. Nothing goes over a network.
+/// in, and sound and its log come out. It runs confined (ConfinedProgram).
 final class HDRadioProcess: @unchecked Sendable {
     /// The rate nrsc5 takes for FM, samples a second.
     static let sampleRate = 744_187.5
     /// Two seconds of signal: a decoder further behind cannot keep up.
     static let maximumWaiting = Int(2 * sampleRate) * 8
+
+    /// nrsc5 uses about 12 MB; more than this means something is wrong.
+    static let maximumMemory = 300_000_000
+    /// How long it gets to quit by itself before it is ended.
+    static let quitTime = 2.0
 
     private let process = Process()
     /// Our end of the connection to its input. A socket, not a pipe: writing
@@ -56,7 +61,9 @@ final class HDRadioProcess: @unchecked Sendable {
 
     /// - Parameter audio: gets the sound (44.1 kHz, 16-bit, stereo) on a
     ///   background thread.
-    init(executable: URL, program: Int, audio: @escaping @Sendable (Data) -> Void) throws {
+    /// - Parameter confined: false only for the tests' stand-in, a script
+    ///   that runs other programs.
+    init(executable: URL, program: Int, confined: Bool = true, audio: @escaping @Sendable (Data) -> Void) throws {
         var ends: [Int32] = [-1, -1]
         #if canImport(Darwin)
         let kind = SOCK_STREAM
@@ -75,8 +82,14 @@ final class HDRadioProcess: @unchecked Sendable {
         setsockopt(ends[0], SOL_SOCKET, SO_SNDBUF, &size, socklen_t(MemoryLayout<Int32>.size))
 
         let sound = Pipe(), log = Pipe()
-        process.executableURL = executable
-        process.arguments = Self.arguments(program: program)
+        var command = (executable: executable, arguments: Self.arguments(program: program))
+        #if os(macOS)
+        if confined { command = ConfinedProgram.command(executable, command.arguments) }
+        #endif
+        process.executableURL = command.executable
+        process.arguments = command.arguments
+        process.environment = ConfinedProgram.environment
+        process.currentDirectoryURL = URL(fileURLWithPath: "/")
         process.standardInput = FileHandle(fileDescriptor: ends[1], closeOnDealloc: false)
         process.standardOutput = sound
         process.standardError = log
@@ -113,6 +126,14 @@ final class HDRadioProcess: @unchecked Sendable {
     }
 
     var isRunning: Bool { process.isRunning }
+
+    var processID: Int32 { process.processIdentifier }
+
+    /// It holds more memory than it should ever need.
+    var usesTooMuchMemory: Bool {
+        guard process.isRunning, let bytes = ConfinedProgram.memoryInUse(pid: process.processIdentifier) else { return false }
+        return bytes > Self.maximumMemory
+    }
 
     /// Gives it samples (cf32). False when it is too far behind to take them.
     func send(_ data: Data) -> Bool {
@@ -173,7 +194,13 @@ final class HDRadioProcess: @unchecked Sendable {
         }
         guard first else { return }
         shutdown(input, Int32(SHUT_RDWR))
-        if process.isRunning { process.terminate() }
+        guard process.isRunning else { return }
+        process.terminate()
+        // One that hangs may not listen.
+        let process = process
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.quitTime) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
     }
 }
 #endif

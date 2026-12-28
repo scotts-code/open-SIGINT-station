@@ -106,7 +106,7 @@ final class HDRadioTests: XCTestCase {
         let decoder = try standIn()
         let audio = HDRadioAudio()
         audio.enabled = true
-        let engine = HDRadioEngine(audio: audio)
+        let engine = HDRadioEngine(audio: audio, confined: false)
         let (state, info) = try await feed(engine, decoder: decoder)
         XCTAssertEqual(state, .decoding(stationHz: 105.1e6))
         XCTAssertTrue(info.synchronized)
@@ -124,7 +124,7 @@ final class HDRadioTests: XCTestCase {
 
     func testTheSignalIsCenteredAndUnbroken() async throws {
         let decoder = try standIn()
-        let engine = HDRadioEngine(audio: HDRadioAudio())
+        let engine = HDRadioEngine(audio: HDRadioAudio(), confined: false)
         _ = try await feed(engine, decoder: decoder)
         let data = try Data(contentsOf: folder.appendingPathComponent("nrsc5.input"))
         let floats = data.count / 4 & ~1
@@ -144,7 +144,7 @@ final class HDRadioTests: XCTestCase {
 
     func testReasonsItWaits() async throws {
         let decoder = try standIn()
-        let engine = HDRadioEngine(audio: HDRadioAudio())
+        let engine = HDRadioEngine(audio: HDRadioAudio(), confined: false)
         let outside = try await feed(engine, decoder: decoder, centerHz: 14e6, listenHz: 14.1e6, blocks: 1).state
         XCTAssertEqual(outside, .waiting("The Listen frequency is outside the FM broadcast band, 87.9 to 107.9 MHz."))
         let edge = try await feed(engine, decoder: decoder, centerHz: 104.7e6, blocks: 1).state
@@ -155,10 +155,75 @@ final class HDRadioTests: XCTestCase {
 
     func testADecoderThatQuitsIsReported() async throws {
         let decoder = try standIn("echo \"unknown option\" >&2; exit 1")
-        let engine = HDRadioEngine(audio: HDRadioAudio())
+        let engine = HDRadioEngine(audio: HDRadioAudio(), confined: false)
         let state = try await feed(engine, decoder: decoder).state
         XCTAssertEqual(state, .waiting("nrsc5 quit: unknown option"))
     }
+
+    /// One that takes no signal and ignores the request to quit.
+    func testADecoderThatHangsIsEnded() async throws {
+        let decoder = try standIn("trap '' TERM; while :; do sleep 0.1; done")
+        let process = try HDRadioProcess(executable: decoder, program: 0, confined: false) { _ in }
+        let second = Data(count: Int(HDRadioProcess.sampleRate) * 8)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(process.send(second))
+        XCTAssertTrue(process.send(second))
+        XCTAssertFalse(process.send(second), "more than two seconds behind")
+        process.stop()
+        for _ in 0 ..< 50 where process.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertFalse(process.isRunning)
+    }
+
+    func testMemoryInUseIsRead() throws {
+        let own = try XCTUnwrap(ConfinedProgram.memoryInUse(pid: ProcessInfo.processInfo.processIdentifier))
+        XCTAssertGreaterThan(own, 1_000_000)
+        XCTAssertLessThan(own, 100_000_000_000)
+    }
+
+    #if os(macOS)
+    /// Runs a program of the system's, confined or not. Gives its exit code and output.
+    private func run(_ path: String, _ arguments: [String], confined: Bool) throws -> (code: Int32, output: String) {
+        let process = Process(), out = Pipe()
+        let command = confined ? ConfinedProgram.command(URL(fileURLWithPath: path), arguments)
+            : (executable: URL(fileURLWithPath: path), arguments: arguments)
+        process.executableURL = command.executable
+        process.arguments = command.arguments
+        process.environment = ConfinedProgram.environment
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = out
+        process.standardError = out
+        try process.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    func testAConfinedProgramRunsButReachesNothing() throws {
+        let hello = try run("/bin/echo", ["hello"], confined: true)
+        XCTAssertEqual(hello.code, 0, hello.output)
+        XCTAssertEqual(hello.output, "hello\n")
+
+        let file = folder.appendingPathComponent("private.txt")
+        try Data("secret".utf8).write(to: file)
+        XCTAssertEqual(try run("/bin/cat", [file.path], confined: false).output, "secret")
+        let read = try run("/bin/cat", [file.path], confined: true)
+        XCTAssertNotEqual(read.code, 0)
+        XCTAssertFalse(read.output.contains("secret"))
+
+        let made = folder.appendingPathComponent("made")
+        XCTAssertNotEqual(try run("/usr/bin/touch", [made.path], confined: true).code, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: made.path))
+        XCTAssertEqual(try run("/usr/bin/touch", [made.path], confined: false).code, 0)
+
+        let server = try LocalSampleServer(port: 0)
+        let connect = ["-z", "-w", "2", "127.0.0.1", String(server.port)]
+        XCTAssertEqual(try run("/usr/bin/nc", connect, confined: false).code, 0)
+        XCTAssertNotEqual(try run("/usr/bin/nc", connect, confined: true).code, 0)
+
+        XCTAssertEqual(try run("/usr/bin/env", ["/bin/echo", "started"], confined: false).output, "started\n")
+        XCTAssertFalse(try run("/usr/bin/env", ["/bin/echo", "started"], confined: true).output.contains("started\n"), "another program")
+    }
+    #endif
 
     func testListenFadesBetweenFMAndHDRadio() {
         let audio = HDRadioAudio()

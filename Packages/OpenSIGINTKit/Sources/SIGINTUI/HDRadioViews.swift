@@ -11,13 +11,36 @@ struct HDRadioTab: View {
     let controller: StationController
     @Bindable var hd: HDRadio
 
-    /// Homebrew installs only from a "tap", a folder of recipes. This makes
-    /// one on the Mac and puts nrsc5's own recipe in it.
-    static let installCommand = """
-        F="$(brew --repository)/Library/Taps/local/homebrew-nrsc5/Formula" && mkdir -p "$F" && \\
-        curl -fsSL https://raw.githubusercontent.com/theori-io/nrsc5/master/nrsc5.rb -o "$F/nrsc5.rb" && \\
-        brew install --HEAD local/nrsc5/nrsc5
-        """
+    /// Writes a Homebrew recipe on the Mac and installs from it (Homebrew
+    /// installs only from a "tap", a folder of recipes). It names the exact
+    /// versions of nrsc5 and of the sound library it uses that were tested,
+    /// not whatever is newest.
+    static let installCommand = #"""
+    F="$(brew --repository)/Library/Taps/local/homebrew-nrsc5/Formula"
+    mkdir -p "$F" && cat > "$F/nrsc5.rb" <<'END'
+    class Nrsc5 < Formula
+      desc "HD Radio decoder"
+      homepage "https://github.com/theori-io/nrsc5"
+      url "https://github.com/theori-io/nrsc5.git", revision: "5c0de4d593defb94d03896fa4798b8ab20bf448b"
+      version "5c0de4d"
+      depends_on "autoconf" => :build
+      depends_on "automake" => :build
+      depends_on "cmake" => :build
+      depends_on "libtool" => :build
+      depends_on "pkgconf" => :build
+      depends_on "fftw"
+      depends_on "libao"
+      depends_on "librtlsdr"
+      def install
+        inreplace "CMakeLists.txt", "GIT_TAG 2.11.2", "GIT_TAG 673a22a3c7c33e96e2ff7aae7c4d2bc190dfbf92"
+        system "cmake", "-S", ".", "-B", "build", *std_cmake_args
+        system "cmake", "--build", "build"
+        system "cmake", "--install", "build"
+      end
+    end
+    END
+    brew install local/nrsc5/nrsc5
+    """#
 
     var body: some View {
         Form {
@@ -102,9 +125,10 @@ struct HDRadioTab: View {
                 Text("This app has no HD Radio decoder in it. It uses nrsc5, a free program you install yourself:")
                 Text("1. Install Homebrew, if you do not have it, from its page.")
                 Link("Homebrew", destination: URL(string: "https://brew.sh")!)
-                Text("2. Open Terminal and paste this command. It downloads nrsc5 and builds it, which takes a few minutes:")
+                Text("2. Open Terminal and paste these lines. They download the version of nrsc5 this app was tested with and build it, which takes a few minutes:")
                 HStack {
-                    Text(Self.installCommand).font(.body.monospaced()).textSelection(.enabled)
+                    ScrollView { Text(Self.installCommand).font(.caption.monospaced()).textSelection(.enabled) }
+                        .frame(maxHeight: 140)
                     Spacer()
                     Button("Copy") {
                         NSPasteboard.general.clearContents()
@@ -127,7 +151,7 @@ struct HDRadioTab: View {
         } header: {
             Text("Decoder")
         } footer: {
-            Text("The app gives nrsc5 the station's signal and reads back its text and sound, all on this Mac.")
+            Text("The app gives nrsc5 the station's signal and reads back its text and sound, all on this Mac. macOS keeps nrsc5 from using the network, writing files or reading yours.")
         }
     }
 

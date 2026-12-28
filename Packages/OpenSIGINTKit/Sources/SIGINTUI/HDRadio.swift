@@ -156,7 +156,13 @@ actor HDRadioEngine {
     private var info = HDRadioInfo()
     private var failure: (run: Run, text: String, retry: ContinuousClock.Instant)?
 
-    init(audio: HDRadioAudio) { self.audio = audio }
+    private let confined: Bool
+
+    /// - Parameter confined: false only in tests (HDRadioProcess).
+    init(audio: HDRadioAudio, confined: Bool = true) {
+        self.audio = audio
+        self.confined = confined
+    }
 
     /// The US FM channel nearest to a frequency; nil outside the FM band.
     static func station(near hz: Double) -> Double? {
@@ -234,6 +240,7 @@ actor HDRadioEngine {
                 fail(wanted, "nrsc5 cannot keep up on this computer.")
             }
         }
+        if process.usesTooMuchMemory { fail(wanted, "nrsc5 used too much memory and was stopped.") }
         for line in process.newLines() { info.read(line) }
         return (.decoding(stationHz: stationHz), info)
     }
@@ -263,7 +270,7 @@ actor HDRadioEngine {
         let audio = audio
         let number = audio.begin()
         do {
-            process = try HDRadioProcess(executable: wanted.decoder, program: wanted.program) { audio.add($0, run: number) }
+            process = try HDRadioProcess(executable: wanted.decoder, program: wanted.program, confined: confined) { audio.add($0, run: number) }
             run = wanted
             return nil
         } catch {
