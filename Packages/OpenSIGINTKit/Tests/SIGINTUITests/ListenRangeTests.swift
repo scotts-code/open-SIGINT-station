@@ -136,5 +136,41 @@ final class ListenRangeTests: XCTestCase {
         controller.setVFOInsideCapture(range.lowerBound - 150_000)
         XCTAssertEqual(controller.audio.demod.vfoFrequency, range.lowerBound, accuracy: 1)
     }
+
+    func testReceiverFollowsListen() async throws {
+        let controller = try listeningController()
+        defer {
+            controller.receiverFollowsListen = false
+            controller.close()
+        }
+        controller.receiverFollowsListen = true
+        let start = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
+        let range = try XCTUnwrap(controller.listenRange)
+        // A small move inside the clean span, clear of the center, leaves
+        // the receiver alone.
+        let near = start + 200_000
+        controller.setVFOInsideCapture(near)
+        XCTAssertEqual(controller.displayedSettings?.centerFrequencyHz, start)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, near, accuracy: 1)
+        // Past the clean edge: the receiver comes along and Listen goes
+        // exactly there, clear of the center spike.
+        let far = range.upperBound + 300_000
+        controller.setVFOInsideCapture(far)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, far, accuracy: 1)
+        XCTAssertNotEqual(controller.displayedSettings?.centerFrequencyHz, start)
+        XCTAssertTrue(controller.listeningClear)
+        // Retuning the receiver carries Listen along by the same shift.
+        let center = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
+        controller.tune(to: center + 5e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, far + 5e6, accuracy: 1)
+        XCTAssertTrue(controller.listeningClear)
+        // Listening onto the center spike moves the receiver off it.
+        let now = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
+        controller.setVFO(now)
+        if controller.receiverHasCenterSpike {
+            XCTAssertNotEqual(controller.displayedSettings?.centerFrequencyHz, now)
+            XCTAssertFalse(controller.listeningOnReceiverCenter)
+        }
+    }
 }
 #endif

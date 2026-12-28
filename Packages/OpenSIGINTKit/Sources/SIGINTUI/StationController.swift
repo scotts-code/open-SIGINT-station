@@ -603,6 +603,9 @@ public final class StationController {
     @ObservationIgnored var scanScheduler: ScanScheduler?
     @ObservationIgnored var scanSurvey: ScanSurvey?
     @ObservationIgnored var scannerIsTuning = false
+    /// Set while Receiver follows Listen is moving the receiver or the VFO,
+    /// so the moves it makes don't start another.
+    @ObservationIgnored var followingListen = false
     @ObservationIgnored var scanRecordTag: CarrierScanContext?
     @ObservationIgnored var scanReturnFrequency: Double?
     @ObservationIgnored var scanLineTick = 0
@@ -918,13 +921,14 @@ public final class StationController {
             let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
             let oldCenter = receiver.channelSettings.indices.contains(displayedChannel)
                 ? receiver.channelSettings[displayedChannel].centerFrequencyHz : nil
+            let oldVFO = audio.demod.vfoFrequency
             try receiver.apply(channelSettings)
             if let oldCenter, oldCenter != displayedSettings?.centerFrequencyHz { noteTuningMoved(oldCenter: oldCenter) }
             errorMessage = nil
             // A refusal was about the old settings.
             if recordingProblem?.endedRecording == false { recordingProblem = nil }
             capture.settingsChanged(channelSettings, antenna: activeAntenna)
-            keepVFOInTunedSpan()
+            if !carryListenAlong(oldCenter: oldCenter, oldVFO: oldVFO) { keepVFOInTunedSpan() }
             // A reconfiguration can pause the stream briefly; that gap is not
             // a loss worth reporting.
             capture.resetDropCount()
@@ -1463,7 +1467,8 @@ public final class StationController {
         let vfo = audio.demod.vfoFrequency
         tune(to: target)
         // Only when the retune was accepted (a refused one leaves the VFO).
-        if audio.enabled && displayedSettings?.centerFrequencyHz == target {
+        // With Receiver follows Listen on, the retune already carried it.
+        if audio.enabled && displayedSettings?.centerFrequencyHz == target && !followsListenNow {
             let moved = vfoAfterSlide(vfo, shift: target - center)
             if moved != vfo { setVFO(moved) }
         }
@@ -1574,6 +1579,7 @@ public final class StationController {
     /// Moves the VFO (what is heard), without retuning the receiver.
     public func setVFO(_ frequency: Double) {
         audio.demod.vfoFrequency = frequency
+        followListen()
     }
 
     /// Changes the mode and restores the filter width last used with it.

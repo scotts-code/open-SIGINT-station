@@ -131,6 +131,13 @@ converter is the last stage. HackRF One: RF amp, then Gain (IF plus
 baseband). The app adds no gain of its own before the display; Listen's AGC
 and volume stay in Listen.
 
+**Receiver follows Listen** (a switch under the VFO field): tune Listen
+anywhere the receiver can reach and the receiver comes along, parked to one
+side of the signal (below it by Move Receiver Away's offset; above it at the
+receiver's tuning limit) so its center spike stays off it. Moves that stay
+clear inside "Receiver hears" leave the receiver alone. Retuning the receiver
+carries Listen along by the same shift. Off for recordings.
+
 In NFM the Listen section shows "Access tone (CTCSS)": the steady low tone
 (67 to 254.1 Hz, often called PL) many repeaters send under the voice, read
 from the audio by itself and shown only when one standard tone is clearly

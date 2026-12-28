@@ -1240,6 +1240,15 @@ struct ListenControls: View {
                     .monospacedDigit()
                     .help("The clean part of the span the receiver is tuned to: its center frequency (under Receiver) sets it, and the filtered edges of the capture are left out. Listen picks a frequency inside it.")
             }
+            Toggle("Receiver follows Listen", isOn: Binding(
+                get: { controller.listenZoom.receiverFollowsListen },
+                set: { controller.receiverFollowsListen = $0 }
+            ))
+            .controlSize(.small)
+            .disabled(controller.fileSource != nil)
+            .help("Receiver follows Listen\nTune Listen anywhere and the receiver comes along, parked to one side so its center spike stays off the signal. "
+                  + "Small moves inside the clean span leave the receiver where it is, since each retune briefly interrupts the sound and the waterfall. "
+                  + "Retuning the receiver carries Listen along. Not for recordings.")
             if let wanted = outsideEntry {
                 outsideNote(wanted: wanted, typed: true)
             } else if controller.listeningOutsideReceiver {
@@ -1255,7 +1264,7 @@ struct ListenControls: View {
     /// Listens at `frequency` if the receiver's span holds it; otherwise
     /// leaves the VFO where it is and asks what to do.
     private func listen(at frequency: Double) {
-        if controller.canListen(at: frequency) {
+        if controller.canListen(at: frequency) || (controller.followsListenNow && controller.receiverCanReach(frequency)) {
             outsideEntry = nil
             controller.listen(at: frequency)
         } else {

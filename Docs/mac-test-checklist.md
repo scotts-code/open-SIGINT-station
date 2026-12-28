@@ -792,6 +792,12 @@ whether the messages made sense.
   Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
 - [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
   reads as "48 dB less".
+- [ ] Switch on Receiver follows Listen. Click or step Listen inside
+  "Receiver hears": the receiver stays put. Drag or step past its edge, or
+  type a frequency 10 MHz away: the receiver retunes, parked beside the
+  signal (receiver center mark off the passband), and Listen goes exactly
+  there with no orange note. Retune the receiver (Up/Down or type): Listen
+  moves by the same amount. With a recording open the switch is greyed out.
 - [ ] Listen in NFM to a local 2 m repeater (for example its output near
   146.6 MHz): within a couple of seconds of someone talking, or in the tail
   after, "Access tone (CTCSS)" shows a tone such as "107.2 Hz". With no

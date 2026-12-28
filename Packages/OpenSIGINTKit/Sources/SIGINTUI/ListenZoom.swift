@@ -225,6 +225,12 @@ public final class ListenZoomState {
     public var snapClicks: Bool {
         didSet { defaults.set(snapClicks, forKey: Keys.snap) }
     }
+    /// Receiver follows Listen: tuning Listen beyond the clean span, or onto
+    /// the center spike, retunes the receiver to keep it beside the signal;
+    /// retuning the receiver carries Listen along.
+    public var receiverFollowsListen: Bool {
+        didSet { defaults.set(receiverFollowsListen, forKey: Keys.follow) }
+    }
     /// Height of the docked strip, points.
     public var dockedHeight: Double {
         didSet { defaults.set(dockedHeight, forKey: Keys.height) }
@@ -238,6 +244,7 @@ public final class ListenZoomState {
         static let folded = "listenZoom.folded"
         static let snap = "listenZoom.snapClicks"
         static let height = "listenZoom.height"
+        static let follow = "listen.receiverFollowsListen"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -246,6 +253,7 @@ public final class ListenZoomState {
         span = saved > 0 ? saved : nil
         folded = defaults.bool(forKey: Keys.folded)
         snapClicks = defaults.object(forKey: Keys.snap) as? Bool ?? true
+        receiverFollowsListen = defaults.bool(forKey: Keys.follow)
         let height = defaults.double(forKey: Keys.height)
         dockedHeight = height > 0 ? height : Self.defaultHeight
         feed.span = span
@@ -474,6 +482,11 @@ extension StationController {
     /// out goes through the Listen section's note instead.
     func setVFOInsideCapture(_ frequency: Double) {
         var target = frequency
+        if followsListenNow && receiverCanReach(frequency) {
+            // The receiver comes along (Receiver follows Listen).
+            setVFO(frequency)
+            return
+        }
         if let range = listenRange {
             target = min(max(target, range.lowerBound), range.upperBound)
         } else if let center = captureCenter, captureRate > 0 {
