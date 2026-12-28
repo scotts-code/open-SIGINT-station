@@ -416,7 +416,7 @@ private struct WaterfallOverlay: View {
                     drawMeasurementBars(context, size: canvasSize, split: split)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
-                    drawBoxInProgress(context, split: split)
+                    drawBoxInProgress(context, size: canvasSize, split: split)
                 }
                 .allowsHitTesting(false)
 
@@ -701,21 +701,42 @@ private struct WaterfallOverlay: View {
     // MARK: Box selection and scrolling
 
     private func commitBox(from start: CGPoint, to end: CGPoint, width: CGFloat, height: CGFloat) {
+        guard let lines = boxLines(from: start, to: end, height: height) else { return }
+        let f0 = frequency(atX: start.x, width: width)
+        let f1 = frequency(atX: end.x, width: width)
+        controller.selectRegion(fromLine: lines.older, toLine: lines.newer, frequencies: f0, f1)
+    }
+
+    /// The lines at a box's bottom and top edges.
+    private func boxLines(from start: CGPoint, to end: CGPoint, height: CGFloat) -> (older: Int, newer: Int)? {
         let top = WaterfallGeometry.fraction(ofWaterfallY: min(start.y, end.y), height: height)
         let bottom = WaterfallGeometry.fraction(ofWaterfallY: max(start.y, end.y), height: height)
         guard let newer = controller.lineNumber(atFraction: top),
-              let older = controller.lineNumber(atFraction: bottom) else { return }
-        let f0 = frequency(atX: start.x, width: width)
-        let f1 = frequency(atX: end.x, width: width)
-        controller.selectRegion(fromLine: older, toLine: newer, frequencies: f0, f1)
+              let older = controller.lineNumber(atFraction: bottom) else { return nil }
+        return (older, newer)
     }
 
-    private func drawBoxInProgress(_ context: GraphicsContext, split: CGFloat) {
+    /// The box being dragged, with how much time and frequency it
+    /// covers and the space its raw signal will take.
+    private func drawBoxInProgress(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let start = boxStart, let end = boxEnd else { return }
         let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
                           width: abs(end.x - start.x), height: abs(end.y - start.y))
         context.fill(Path(rect), with: .color(Color.yellow.opacity(0.12)))
         context.stroke(Path(rect), with: .color(Color.yellow), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+        guard let lines = boxLines(from: start, to: end, height: size.height - split),
+              let region = controller.region(fromLine: lines.older, toLine: lines.newer,
+                                             frequencies: frequency(atX: start.x, width: size.width),
+                                             frequency(atX: end.x, width: size.width)) else { return }
+        let text = context.resolve(Text(controller.drawingSummary(of: region)).font(.callout.monospacedDigit().bold()).foregroundColor(Color.yellow))
+        let measured = text.measure(in: CGSize(width: 400, height: 40))
+        // Above the box, or just inside it when there is no room above.
+        let above = rect.minY - measured.height - 5
+        let origin = CGPoint(x: max(min(rect.minX, size.width - measured.width - 6), 6),
+                             y: above > split ? above : max(rect.minY, split) + 4)
+        let back = CGRect(origin: origin, size: measured).insetBy(dx: -4, dy: -2)
+        context.fill(Path(roundedRect: back, cornerRadius: 3), with: .color(Color.black.opacity(0.75)))
+        context.draw(text, in: CGRect(origin: origin, size: measured))
     }
 
     @ViewBuilder

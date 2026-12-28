@@ -15,15 +15,15 @@ extension WaterfallSelection {
     }
 }
 
-/// A box's name on the waterfall. Clicking it makes the box the active one.
+/// A box's name on the waterfall, with how much time it covers. Clicking it makes the box the active one.
 struct SelectionTag: View {
     let controller: StationController
     let selection: WaterfallSelection
 
     var body: some View {
         Button { controller.activateSelection(id: selection.id) } label: {
-            Text(selection.name)
-                .font(.caption2.weight(.semibold))
+            Text(selection.name + " · " + selection.region.durationText)
+                .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Color.black)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)

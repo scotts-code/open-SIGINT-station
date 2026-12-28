@@ -188,6 +188,39 @@ final class WaterfallSelectionTests: XCTestCase {
         XCTAssertTrue(controller.heldSignalSummary.contains("in memory"), controller.heldSignalSummary)
     }
 
+    func testTheTimeShownWhileDrawingIsTheTimeTheBoxGets() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        let newest = try XCTUnwrap(controller.displayHistory.newestNumber)
+        let short = try XCTUnwrap(controller.region(fromLine: newest - 5, toLine: newest, frequencies: 9.9e6, 10.1e6))
+        let long = try XCTUnwrap(controller.region(fromLine: newest, toLine: newest - 20, frequencies: 9.9e6, 10.1e6))
+        XCTAssertGreaterThan(long.duration, short.duration)
+        XCTAssertNil(controller.selection, "measuring a box doesn't make a selection")
+        let bytes = controller.bytesToHold(short)
+        XCTAssertGreaterThan(bytes, 0)
+        XCTAssertEqual(controller.drawingSummary(of: short),
+                       "\(short.durationText), 200.0 kHz wide, \(StationController.megabytes(bytes))")
+
+        controller.selectRegion(fromLine: newest - 20, toLine: newest, frequencies: 9.9e6, 10.1e6)
+        XCTAssertEqual(controller.selection, long)
+
+        controller.selectRegion(fromLine: newest - 5, toLine: newest, frequencies: 9.9e6, 10.1e6)
+        await controller.holdTask?.value
+        XCTAssertEqual(controller.activeSelection?.heldBytes, bytes, "the size shown is the size saved")
+
+        try await ageOut(short, controller)
+        XCTAssertEqual(controller.bytesToHold(short), 0)
+        XCTAssertTrue(controller.drawingSummary(of: short).hasSuffix("no raw signal"))
+    }
+
+    func testDurationText() async {
+        XCTAssertEqual(WaterfallRegion.durationText(0.85), "850 ms")
+        XCTAssertEqual(WaterfallRegion.durationText(0.9998), "1.0 s")
+        XCTAssertEqual(WaterfallRegion.durationText(12.44), "12.4 s")
+        XCTAssertEqual(WaterfallRegion.durationText(59.97), "1 min 0.0 s")
+        XCTAssertEqual(WaterfallRegion.durationText(65), "1 min 5.0 s")
+    }
+
     func testAFolderThatCannotBeWrittenFallsBackToMemory() async throws {
         let controller = try await makeController()
         defer { controller.close() }

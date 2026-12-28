@@ -194,7 +194,9 @@ blank or obviously wrong.
 
 Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 
-- [ ] ⇧-drag a box over one radar. Its name, Selection 1, should show in the
+- [ ] ⇧-drag a box over one radar. While you drag, a label at the box should
+  count its time, its width and the space it will take, such as "1.8 s, 400.0
+  kHz wide, 29 MB". When you let go, "Selection 1 · 1.8 s" should show in the
   box's corner, and the tool bar should say in green that the raw signal
   stays with the box, with its size "on disk".
 - [ ] Press **Inspect**, wait until the box has left the buffer (below the

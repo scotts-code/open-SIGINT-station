@@ -640,14 +640,20 @@ extension StationController {
     /// Selects the box between two lines and two frequencies. Its frequency
     /// edges also become the analysis band, unless `setBand` is false.
     public func selectRegion(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double, setBand: Bool = true) {
-        let low = min(a, b), high = max(a, b)
-        let oldest = displayHistory.oldestNumber ?? low
-        let newest = displayHistory.newestNumber ?? high
-        guard let region = WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: f0, f1,
-                                                   in: displayHistory, linesPerSecond: waterfall.rowsPerSecond) else { return }
+        guard let region = region(fromLine: a, toLine: b, frequencies: f0, f1) else { return }
         holdViewForSelection()
         addSelection(region)
         if setBand && f0 != f1 { analysisBand.mode = .manual(lower: min(f0, f1), upper: max(f0, f1)) }
+    }
+
+    /// The region a box between two lines and two frequencies covers, cut to
+    /// the lines still held. Also measures a box while it is being drawn.
+    public func region(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double) -> WaterfallRegion? {
+        let low = min(a, b), high = max(a, b)
+        let oldest = displayHistory.oldestNumber ?? low
+        let newest = displayHistory.newestNumber ?? high
+        return WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: f0, f1,
+                                       in: displayHistory, linesPerSecond: waterfall.rowsPerSecond)
     }
 
     /// A live view stops scrolling, so a box being drawn or used stays on

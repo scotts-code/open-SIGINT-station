@@ -59,7 +59,7 @@ struct HistoryOverlay: View {
             ForEach(controller.selections) { item in
                 if let box = visibleRect(of: item.region, size: size, split: split) {
                     SelectionTag(controller: controller, selection: item)
-                        .offset(x: min(max(box.minX, 6), size.width - 90), y: max(box.minY, split) + 3)
+                        .offset(x: min(max(box.minX, 6), size.width - 160), y: max(box.minY, split) + 3)
                 }
             }
             if let active = controller.activeSelection, let box = visibleRect(of: active.region, size: size, split: split) {
@@ -405,9 +405,9 @@ struct HistoryOverlay: View {
             if active && controller.historySettings.tintOverlays { context.fill(Path(box), with: .color(color.opacity(0.1))) }
             context.stroke(Path(box), with: .color(color.opacity(active ? 1 : 0.8)), lineWidth: active ? 2 : 1)
             guard active else { continue }
-            let text = String(format: "%@ to %@, %@, %@", FrequencyFormatting.string(hertz: region.frequency.lowerBound, decimals: 3),
+            let text = String(format: "%@ to %@, %@ wide, %@", FrequencyFormatting.string(hertz: region.frequency.lowerBound, decimals: 3),
                               FrequencyFormatting.string(hertz: region.frequency.upperBound, decimals: 3),
-                              HistoryFormat.clock(region.time.lowerBound), HistoryFormat.seconds(region.duration))
+                              region.widthText, HistoryFormat.clock(region.time.lowerBound))
             label(context, text, at: CGPoint(x: box.minX, y: max(box.minY - 2, split + 2)), anchor: .bottomLeading, color: color)
         }
     }

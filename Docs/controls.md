@@ -27,6 +27,10 @@ outline and a badge, and the status bar lists what the mouse does.
 ⇧-drag draws a box on the waterfall: a selection. Boxes are named Selection
 1, Selection 2 and so on, each in its own color, and there can be several.
 
+- **Its size shows while you draw.** A label at the box counts how much time
+  and frequency it covers and the space its raw signal will take. The space
+  depends on the time only, because the whole captured span is kept however
+  narrow the box is. The finished box shows its time beside its name.
 - **Its signal stays with it.** The box's raw signal is copied out of the raw
   IQ buffer when you draw it, so every tool can use it for as long as the box
   is there, even after you close the receiver or recording.

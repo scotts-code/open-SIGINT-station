@@ -69,9 +69,9 @@ public struct WaterfallSelection: Identifiable, Sendable {
 
     /// "Selection 2: 850 kHz around 99.644 MHz, 1.8 s".
     public var summary: String {
-        String(format: "%@: %@ around %@, %.1f s", name, FrequencyFormatting.string(hertz: region.bandwidth),
+        String(format: "%@: %@ around %@, %@", name, FrequencyFormatting.string(hertz: region.bandwidth),
                FrequencyFormatting.string(hertz: (region.frequency.lowerBound + region.frequency.upperBound) / 2, decimals: 3),
-               region.duration)
+               region.durationText)
     }
 
     /// Space its raw signal takes, on disk or in memory.
@@ -184,7 +184,9 @@ extension StationController {
 
     /// Space the raw signal of all boxes takes on disk and in memory (a copy
     /// shared by two boxes counts once).
-    public var heldSignalBytes: (disk: Int, memory: Int) {
+    public var heldSignalBytes: (disk: Int, memory: Int) { Self.heldBytes(of: selections) }
+
+    private static func heldBytes(of selections: [WaterfallSelection]) -> (disk: Int, memory: Int) {
         var seen: Set<ObjectIdentifier> = []
         var disk = 0, memory = 0
         for held in selections.compactMap(\.held) where seen.insert(ObjectIdentifier(held.ring)).inserted {
@@ -200,6 +202,25 @@ extension StationController {
         if bytes.disk > 0 || bytes.memory == 0 { parts.append(Self.megabytes(bytes.disk) + " on disk") }
         if bytes.memory > 0 { parts.append("\(Self.megabytes(bytes.memory)) of \(Self.megabytes(heldMemoryLimit)) in memory") }
         return "Raw signal kept: " + parts.joined(separator: ", ")
+    }
+
+    /// Space the raw signal of a box would take if it were drawn now: the
+    /// whole captured span, however narrow the box, for the part of its time
+    /// still in the IQ buffer. 0 when none of it is.
+    func bytesToHold(_ region: WaterfallRegion) -> Int {
+        guard bufferCoverage(of: region).availableSeconds > 0, let ring = capture.ring(channel: region.channel) else { return 0 }
+        let range = region.samples.clamped(to: ring.indexRange)
+        let bytes = range.count * ring.storage.bytesPerSample
+        if range.isEmpty || mayWriteToDisk(ring, range) { return bytes }
+        // In memory it gets what the kept boxes leave; the others make way.
+        return min(bytes, max(heldMemoryLimit - Self.heldBytes(of: selections.filter(\.isKept)).memory, 0))
+    }
+
+    /// For the label of a box being drawn: "6.7 s, 1.95 MHz wide, 107 MB".
+    func drawingSummary(of region: WaterfallRegion) -> String {
+        let bytes = bytesToHold(region)
+        let size = bytes > 0 ? Self.megabytes(bytes) : "no raw signal"
+        return "\(region.durationText), \(region.widthText) wide, \(size)"
     }
 
     /// "128 MB", "1.2 GB".
