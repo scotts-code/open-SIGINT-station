@@ -129,7 +129,7 @@ public struct SDRplayDriver: ReceiverDriver {
 /// port, notches and bias-T change in place while streaming; a change of
 /// mode, sample rate or filter restarts the stream, which shows as a jump in
 /// `IQBlock.startIndex`.
-public final class SDRplayReceiver: ReceiverSource, OverloadReporting, @unchecked Sendable {
+public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainReporting, @unchecked Sendable {
     public let device: ReceiverDeviceInfo
     public let profile: ReceiverProfile
 
@@ -179,6 +179,7 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, @unchecke
 
     /// Channels whose input is overloaded now.
     public var overloadedChannels: Set<Int> { sink.overloaded }
+    public var agcGainReductionDB: [Int: Double] { sink.agcGainReduction }
 
     public func makeBlockStream() -> AsyncStream<IQBlock> {
         stop()
@@ -277,6 +278,7 @@ final class StreamSink: @unchecked Sendable {
     private var frequencies: [Double] = []
     private var sampleRate = 0.0
     private var overloadedSet: Set<Int> = []
+    private var agcReduction: [Int: Double] = [:]
     private var failureMessage: String?
     private var overloadHandler: (@Sendable (Int, Bool) -> Void)?
     /// Stream tags for each block: retunes, setting changes, overload,
@@ -289,6 +291,7 @@ final class StreamSink: @unchecked Sendable {
     }
 
     var overloaded: Set<Int> { lock.withLock { overloadedSet } }
+    var agcGainReduction: [Int: Double] { lock.withLock { agcReduction } }
     var failure: String? { lock.withLock { failureMessage } }
 
     func attach(_ continuation: AsyncStream<IQBlock>.Continuation) {
@@ -327,11 +330,21 @@ final class StreamSink: @unchecked Sendable {
         handler?(channel, detected)
     }
 
+    /// The API's gain change report: the IF gain reduction now in force.
+    /// SDRplay sends one whenever the gain changes, which with Receiver AGC
+    /// on is the AGC at work.
+    func gainChanged(channel: Int, reductionDB: Int) {
+        lock.withLock { agcReduction[channel] = Double(reductionDB) }
+    }
+
     /// A new session reports only its own overloads: the end of one that the
     /// last session saw (on the other tuner, or at another rate) never comes.
     /// Called before the start, since the session can report while starting.
     func sessionWillStart() {
-        lock.withLock { overloadedSet = [] }
+        lock.withLock {
+            overloadedSet = []
+            agcReduction = [:]
+        }
     }
 
     func fail(_ message: String) {
@@ -369,6 +382,8 @@ private func sdrplayEvent(context: UnsafeMutableRawPointer?, event: oss_sdrplay_
     switch event {
     case OSS_SDRPLAY_EVENT_OVERLOAD:
         sink.overload(channel: Int(channel), detected: value != 0)
+    case OSS_SDRPLAY_EVENT_GAIN_CHANGED:
+        sink.gainChanged(channel: Int(channel), reductionDB: Int(value))
     case OSS_SDRPLAY_EVENT_DEVICE_REMOVED:
         failOffAPIThread(sink, "The SDRplay receiver was unplugged.")
     case OSS_SDRPLAY_EVENT_DEVICE_FAILURE:

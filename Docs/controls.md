@@ -131,6 +131,10 @@ converter is the last stage. HackRF One: RF amp, then Gain (IF plus
 baseband). The app adds no gain of its own before the display; Listen's AGC
 and volume stay in Listen.
 
+While Receiver AGC is on, the IF gain slider is greyed out and follows the
+gain the AGC is using, as the receiver reports it, with "AGC: 38 dB less"
+under it (updated twice a second). Turning AGC off keeps that gain.
+
 IF gain slides right for more gain. Its number is SDRplay's gain reduction
 (what SDRplay's own software calls it), shown as "48 dB less", so 48 means
 48 dB less than full IF gain. Saved settings and recordings keep the same

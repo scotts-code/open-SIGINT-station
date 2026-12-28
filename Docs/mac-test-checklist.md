@@ -750,9 +750,9 @@ whether the messages made sense.
   the receiver and listens on it; Cancel keeps things as they were. Type
   one the receiver can't tune to (5000 MHz on the RSPduo): no Move button.
 - [ ] Type a receiver frequency far from the VFO: Listen follows to the new
-  center. Then put the VFO in the filtered strip near an edge (type it in
-  the Listen field, or drag the receiver slowly): the Listen section and the
-  zoom's header say nothing is heard; Bring VFO Back returns it inside.
+  center. Then type a receiver frequency 0.9 MHz from the VFO (at 2 MS/s),
+  so the VFO lands in the filtered strip at the edge: the Listen section and
+  the zoom's header say nothing is heard; Bring VFO Back returns it inside.
 - [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
   2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
   held just inside the edge (not at the very edge). With the VFO near an
@@ -792,6 +792,11 @@ whether the messages made sense.
   Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
 - [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
   reads as "48 dB less".
+- [ ] Turn Receiver AGC on: the IF gain slider greys out and follows the
+  AGC, with "AGC: N dB less" under it changing as signals come and go (at
+  most twice a second). Turn AGC off: IF gain stays at the last AGC value
+  instead of jumping. The Overload flag clears after changing tuner, rate
+  or filter (it stuck on before).
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
   back. The VFO (and zoom) follow the tuner shown and return to where they
   were on each.

@@ -31,4 +31,16 @@ final class OverloadTests: XCTestCase {
         sink.overload(channel: 1, detected: false)
         XCTAssertEqual(sink.overloaded, [])
     }
+
+    /// Receiver AGC's gain reports are kept per channel, and a new session
+    /// starts without the last one's.
+    func testAGCGainReportsAreKeptUntilTheNextSession() {
+        let sink = StreamSink()
+        sink.gainChanged(channel: 0, reductionDB: 38)
+        sink.gainChanged(channel: 1, reductionDB: 25)
+        sink.gainChanged(channel: 0, reductionDB: 41)
+        XCTAssertEqual(sink.agcGainReduction, [0: 41, 1: 25])
+        sink.sessionWillStart()
+        XCTAssertEqual(sink.agcGainReduction, [:])
+    }
 }

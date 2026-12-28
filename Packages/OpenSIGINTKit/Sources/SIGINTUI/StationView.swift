@@ -785,11 +785,13 @@ private struct TuningSection: View {
             }
             Toggle("Receiver AGC", isOn: Binding(
                 get: { !(controller.settings(forChannel: channel)?.gain.isFixed ?? true) },
-                set: { on in
-                    controller.updateSettings(forChannel: channel) { $0.gain = on ? .agc : .fixed(dB: 40) }
-                }
+                set: { on in controller.setReceiverAGC(on, forChannel: channel) }
             ))
-            .help("Let the receiver set its own IF gain. Off gives a steady level, which measurements need.")
+            .help("Let the receiver set its own IF gain. Off gives a steady level, which measurements need; "
+                  + "turning it off keeps the gain AGC was using.")
+            if controller.settings(forChannel: channel)?.gain.isFixed == false {
+                agcGainReading
+            }
             if controller.settings(forChannel: channel)?.gain.isFixed == true {
                 NumberSlider(title: "IF gain", value: Binding(
                     get: {
@@ -805,6 +807,26 @@ private struct TuningSection: View {
                     + "Turn it up until weak signals show; turn it down if ADC overload appears or the noise floor jumps.",
                 reversed: true)
             }
+        }
+    }
+
+    /// What Receiver AGC is doing: the IF gain slider follows it, greyed out,
+    /// with "Set by Receiver AGC" under it. One line is kept for it before
+    /// the first report, so nothing moves when it arrives.
+    private var agcGainReading: some View {
+        let reading = controller.agcGainReductionDB[channel]
+        return VStack(alignment: .leading, spacing: 1) {
+            NumberSlider(title: "IF gain", value: .constant(reading ?? StationController.defaultIFGainReductionDB),
+                         range: gainRange, step: 1, unit: "dB less",
+                         help: "IF gain, set by Receiver AGC\nWhat the receiver's AGC is using now, as it reports it (updated twice a second). "
+                             + "Turn AGC off to set it yourself: it starts from this value.",
+                         reversed: true)
+                .disabled(true)
+                .opacity(reading == nil ? 0 : 1)
+            Text(reading.map { String(format: "AGC: %.0f dB less", $0) } ?? "AGC: waiting for the receiver's first report")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .oneLine()
         }
     }
 

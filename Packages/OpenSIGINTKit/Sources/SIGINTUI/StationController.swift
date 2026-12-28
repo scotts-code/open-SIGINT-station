@@ -641,6 +641,10 @@ public final class StationController {
     /// True once automatic restarts have given up; the UI offers Restart.
     public private(set) var needsManualRestart = false
     public private(set) var overloaded = false
+    /// The IF gain reduction Receiver AGC is using, per channel, while it is
+    /// on (refreshed twice a second, so the number stays readable).
+    public internal(set) var agcGainReductionDB: [Int: Double] = [:]
+    var agcGainRefreshed = Date.distantPast
     public private(set) var droppedSamples = 0
     public private(set) var isPlayingFile = false
     public private(set) var fileProgress: Double = 0
@@ -2112,6 +2116,7 @@ public final class StationController {
             let now = !reporting.overloadedChannels.isEmpty
             if overloaded != now { overloaded = now }
         }
+        refreshAGCGain()
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }
