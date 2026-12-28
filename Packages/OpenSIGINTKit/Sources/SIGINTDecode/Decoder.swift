@@ -18,14 +18,39 @@ public struct DecoderDescriptor: Sendable, Codable, Equatable {
     /// second.
     public var minimumSampleRate: Double
     public var summary: String
+    /// The only bands this decoder may run in, hertz; nil for any band the
+    /// blocklist leaves open. The privacy policy enforces it.
+    public var allowedBands: [ClosedRange<Double>]?
+    /// What `allowedBands` are, for the refusal ("the amateur bands").
+    public var allowedBandsName: String?
 
-    public init(id: String, name: String, modes: [String], minimumSampleRate: Double, summary: String) {
+    public init(id: String, name: String, modes: [String], minimumSampleRate: Double, summary: String,
+                allowedBands: [ClosedRange<Double>]? = nil, allowedBandsName: String? = nil) {
         self.id = id
         self.name = name
         self.modes = modes
         self.minimumSampleRate = minimumSampleRate
         self.summary = summary
+        self.allowedBands = allowedBands
+        self.allowedBandsName = allowedBandsName
     }
+}
+
+/// US amateur bands from 160 m to 23 cm (47 CFR 97.301), without the
+/// narrow 60 m channels, for decoders limited to them.
+public enum AmateurBands {
+    public static let unitedStates: [ClosedRange<Double>] = [
+        1.8e6 ... 2.0e6, 3.5e6 ... 4.0e6, 7.0e6 ... 7.3e6, 10.1e6 ... 10.15e6, 14.0e6 ... 14.35e6, 18.068e6 ... 18.168e6,
+        21.0e6 ... 21.45e6, 24.89e6 ... 24.99e6, 28.0e6 ... 29.7e6, 50e6 ... 54e6, 144e6 ... 148e6, 222e6 ... 225e6,
+        420e6 ... 450e6, 902e6 ... 928e6, 1_240e6 ... 1_300e6,
+    ]
+}
+
+/// VHF bands the Military Auxiliary Radio System (MARS) and the Civil Air
+/// Patrol (CAP) work in, from NTIA's federal spectrum use summary (2010).
+/// MARS at 49.6-50 MHz is left out: the blocklist covers cordless phones there.
+public enum MARSAndCAPBands {
+    public static let unitedStates: [ClosedRange<Double>] = [138e6 ... 144e6, 148e6 ... 149.9e6]
 }
 
 /// IQ for a decoder: a band of a capture, already shifted so 0 Hz is

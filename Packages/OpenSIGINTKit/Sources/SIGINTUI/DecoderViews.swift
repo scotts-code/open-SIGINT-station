@@ -29,6 +29,10 @@ public struct DecoderMenuItems: View {
             .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
         Toggle("Live Meshtastic", isOn: binding(\.meshLive))
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
+        Toggle("Live D-STAR", isOn: binding(\.dstarLive))
+            .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency. The voice is not decoded.")
+        Toggle("Include MARS and CAP Bands", isOn: binding(\.marsAndCAP))
+            .help("D-STAR is decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
         Divider()
         Menu("Decode Selection") {
             ForEach(decoders.selectionDecoders) { item in
@@ -214,7 +218,7 @@ private struct LiveStatusView: View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR or Meshtastic in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic or D-STAR in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.receiver == nil {
                 Text("Live decoding waits for a receiver. Recordings are decoded with Decode > Decode Recording.")

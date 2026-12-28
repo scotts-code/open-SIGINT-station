@@ -16,7 +16,10 @@ time:
 * a decoder never runs on a band that touches a blocked band (US cellular
   and PCS, DECT 6.0, 46/49 MHz cordless phones, 900 MHz paging);
 * a band with no known RF frequency is refused, because it cannot be
-  checked.
+  checked;
+* a decoder that names its own bands (`allowedBands`) runs only inside
+  them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
+  when that switch is on.
 
 This is enforced in code, not by convention: `decode` takes a
 `DecodeClearance`, and only the registry can create one. A blocked signal
@@ -108,6 +111,56 @@ Not yet handled:
 * type 2 and 3 messages (compound calls, 6-character locators);
 * a check against WSJT-X on the air.
 
+## D-STAR
+
+`DStarDecoder` is written from the published standard ("Technical
+Requirements for Wireless System of D-STAR", Japan Amateur Radio League,
+version 6.0). It reads the digital voice (DV) mode: 4800 bit/s GMSK in a
+channel about 6 kHz wide. It shows who is calling whom and through which
+repeaters, the 20-character message, and the slow data sent beside the
+voice. **The voice itself is not decoded.**
+
+The receiver:
+
+1. moves the band to 48 kHz, 10 samples a bit; a box wider than 15 kHz is
+   first narrowed to its strongest 6 kHz;
+2. takes the frequency of each sample and looks for the header's sync
+   pattern, either way up (an inverted spectrum works too). The sync also
+   gives the carrier offset and the deviation;
+3. undoes the header's scrambler and interleaver and decodes its rate 1/2
+   convolutional code with a soft Viterbi decoder;
+4. shows a header only if its CRC holds;
+5. follows the voice frames from one data sync (every 0.42 s) to the next
+   and reads the slow data between them, until the sync is lost;
+6. starts from two data syncs 0.42 s apart when the start was missed, and
+   takes the callsigns from the slow data, where radios repeat them
+   ("joined after the start").
+
+Slow data has no error correction, so on a weak signal a message or data
+line can hold wrong characters. A header repeated in slow data still has
+to pass its CRC.
+
+Tests decode made-up signals with 25 dB SNR in 6.25 kHz, off tune by 1.5
+kHz, with an inverted spectrum, with the start missing and from an 80 kHz
+wide box; at 10 dB at least 5 of 6 headers decode. By hand it was also run on
+two recordings of real transmissions (not kept here): callsigns, a
+message and position lines came out of them.
+
+Bands: the US amateur bands. **Decode > Include MARS and CAP Bands** adds
+138-144 and 148-149.9 MHz, where NTIA's [federal spectrum use
+summary](https://www.ntia.gov/files/ntia/Spectrum_Use_Summary_Master-06212010.pdf)
+(2010) lists the Military Auxiliary Radio System and the Civil Air Patrol.
+It is off by default.
+
+Not yet handled:
+
+* the 128 kbit/s data mode on 1.2 GHz (DD) and fast data in the voice
+  frames;
+* an SNR figure; the header's corrected bits are in the CSV export as
+  `bitErrorRate`;
+* Decode Recording, because D-STAR has no standard frequency to look on:
+  use Decode Selection on a replayed recording.
+
 ## In the app
 
 Everything here is reachable from the **Decode** menu and the **Decoders**
@@ -116,8 +169,8 @@ policy is checked before any band is cut out or demodulated; a refused
 band is listed in the window and the system log, and nothing else happens
 to it.
 
-**Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic, all off
-by default) works while a receiver streams. For every standard frequency
+**Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
+Live D-STAR, all off by default) works while a receiver streams. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
 a narrow band out of the raw IQ buffer once a second (`NarrowbandTap`:
@@ -126,7 +179,9 @@ mixer phase carried over, so it is the same as filtering the whole stream).
 FT8 is decoded at the end of each 15 s UTC slot, WSPR at the end of each
 even-minute slot, both from a window starting 1 s before the slot.
 Meshtastic is decoded continuously in windows that overlap by the longest
-packet, and each packet is kept once. Times come from the wall clock at
+packet, and each packet is kept once. D-STAR is decoded the same way on the
+Listen frequency, in a 12.5 kHz channel; a header or message repeated
+within 10 s is listed once, and slow data grows on one line. Times come from the wall clock at
 the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log.

@@ -67,6 +67,9 @@ public struct PrivacyPolicy: Sendable, Codable, Equatable {
         }
         if let lo = lowerHz, let hi = upperHz {
             reasons += bandReasons(lo, hi)
+            if let bands = descriptor.allowedBands, !bands.contains(where: { $0.contains(min(lo, hi)) && $0.contains(max(lo, hi)) }) {
+                reasons.append("\(descriptor.name) is decoded only inside \(descriptor.allowedBandsName ?? "its own bands")")
+            }
         } else {
             reasons.append("the RF frequency is unknown, so the blocklist cannot be checked")
         }

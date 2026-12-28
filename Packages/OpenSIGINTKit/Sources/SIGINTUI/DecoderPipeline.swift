@@ -135,6 +135,11 @@ final class DecoderPipeline {
     private var nextSlot: [String: Double] = [:]
     /// Continuous jobs: packets whose sync is before this time are done.
     private var acceptFrom: [String: Double] = [:]
+    /// D-STAR radios repeat the header and message all through a
+    /// transmission: when each was last heard, per job and content.
+    private var lastHeard: [String: Double] = [:]
+    /// Heard again within this many seconds, it is the same transmission.
+    static let repeatSeconds = 10.0
     private var nextEntryID = 1
     /// Name used in place of the band label (a recording).
     let sourceName: String?
@@ -212,6 +217,17 @@ final class DecoderPipeline {
         return events
     }
 
+    private func isRepeat(_ m: DecodedMessage, job: DecodeJob, at t: Double) -> Bool {
+        guard m.decoderID == DStarDecoder.id, let kind = m.fields["kind"], kind != "data" else { return false }
+        let what = kind == "header" ? [m.fields["caller"], m.fields["called"]] : [m.fields["message"]]
+        let key = ([job.id, kind] + what.map { $0 ?? "" }).joined(separator: "|")
+        let last = lastHeard[key]
+        lastHeard[key] = t
+        // A header at the start of a transmission is always news.
+        if kind == "header", m.fields["late"] == nil { return false }
+        return last.map { t - $0 < Self.repeatSeconds } ?? false
+    }
+
     private func run(_ job: DecodeJob, tap: NarrowbandTap, from: Double, to: Double,
                      accept: (Double) -> Bool = { _ in true }) -> [DecoderPipelineEvent] {
         guard let (iq, start) = tap.samples(output(tap, at: from) ..< output(tap, at: to)) else { return [] }
@@ -223,7 +239,7 @@ final class DecoderPipeline {
         case let .decoded(messages):
             let entries: [DecodeLogEntry] = messages.compactMap { m in
                 let t = startTime + m.timeOffset
-                guard accept(t) else { return nil }
+                guard accept(t), !isRepeat(m, job: job, at: t) else { return nil }
                 defer { nextEntryID += 1 }
                 return DecodeLogEntry(id: nextEntryID, time: Date(timeIntervalSince1970: t), decoderID: m.decoderID,
                                       source: sourceName ?? job.label, frequencyHz: m.frequencyHz, snrDB: m.snrDB,

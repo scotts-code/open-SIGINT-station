@@ -126,9 +126,13 @@ public final class DecoderController {
     private func settingsChanged(from old: DecoderSettings) {
         save(settings, to: settingsURL, privateFile: false)
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
-                     ("Meshtastic", old.meshLive, settings.meshLive)]
+                     ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
+        }
+        if old.marsAndCAP != settings.marsAndCAP {
+            station?.log("Decoding in the MARS and CAP bands: \(settings.marsAndCAP ? "on" : "off")")
+            rebuildRegistry()
         }
         restartLive()
     }
@@ -166,7 +170,7 @@ public final class DecoderController {
     }
 
     private func rebuildRegistry() {
-        registry = .station(policy: policy, keyring: keyring)
+        registry = .station(policy: policy, keyring: keyring, marsAndCAP: settings.marsAndCAP)
     }
 
     private func save(_ value: some Encodable, to url: URL?, privateFile: Bool) {
@@ -217,7 +221,8 @@ public final class DecoderController {
             return
         }
         let result = await engine.step(capture: station.capture, channel: station.displayedChannel, settings: settings,
-                                       registry: registry, usableHalfWidth: station.usableWidth / 2, now: Date().timeIntervalSince1970)
+                                       registry: registry, usableHalfWidth: station.usableWidth / 2,
+                                       listenHz: settings.dstarLive ? station.audio.demod.vfoFrequency : nil, now: Date().timeIntervalSince1970)
         if let plan = result.newPlan { applyPlan(plan) }
         apply(result.events)
     }
@@ -253,12 +258,29 @@ public final class DecoderController {
         if !settings.showUndecodedLoRa { list.removeAll { $0.fields["status"] == "undecoded" } }
         guard !list.isEmpty else { return }
         for i in list.indices {
+            if joinData(list[i]) { continue }
             list[i].id = nextID
             nextID += 1
+            entries.append(list[i])
         }
-        entries += list
         if entries.count > Self.maximumEntries { entries.removeFirst(entries.count - Self.maximumEntries) }
         for entry in list where entry.decoderID == MeshtasticSignalDecoder.id { recordNode(entry) }
+    }
+
+    /// D-STAR slow data comes in pieces of 0.42 s. Adds a piece to the
+    /// log line it continues; false when it starts a new one.
+    private func joinData(_ piece: DecodeLogEntry) -> Bool {
+        guard piece.decoderID == DStarDecoder.id, piece.fields["kind"] == "data",
+              let i = entries.lastIndex(where: { $0.source == piece.source && $0.fields["kind"] == "data" }),
+              entries[i].text.count < 1_000 else { return false }
+        let last = entries[i].fields["until"].flatMap(Double.init) ?? entries[i].time.timeIntervalSince1970
+        let gap = piece.time.timeIntervalSince1970 - last
+        guard gap > 0, gap < 0.6 else { return false }
+        let hex = (entries[i].fields["hex"] ?? "") + (piece.fields["hex"] ?? "")
+        entries[i].fields["hex"] = hex
+        entries[i].fields["until"] = String(piece.time.timeIntervalSince1970)
+        entries[i].text = DStarDecoder.dataText(hex: hex)
+        return true
     }
 
     private func recordNode(_ entry: DecodeLogEntry) {
@@ -299,7 +321,8 @@ public final class DecoderController {
 
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
-        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR")]
+        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
+                                        SelectionDecoder(id: DStarDecoder.id, name: "D-STAR")]
         for preset in settings.meshPresets {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
         }
@@ -496,9 +519,12 @@ actor DecoderEngine {
 
     private var pipeline: DecoderPipeline?
     private var cursor: Int?
+    /// The Listen frequency the plan was made for.
+    private var planListenHz: Double?
 
     func reset() {
         pipeline = nil
+        planListenHz = nil
         cursor = nil
     }
 
@@ -507,14 +533,16 @@ actor DecoderEngine {
     static let maximumBacklogSeconds = 30.0
 
     func step(capture: SourceEngine, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
-              usableHalfWidth: Double?, now: Double) -> StepResult {
+              usableHalfWidth: Double?, listenHz: Double? = nil, now: Double) -> StepResult {
         var result = StepResult()
         guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
               let fc = probe.centerFrequency, probe.sampleRate > 0 else { return result }
         let rate = probe.sampleRate
-        if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate {
-            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth, registry: registry)
+        if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate || planListenHz != listenHz {
+            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth,
+                                        listenHz: listenHz, registry: registry)
+            planListenHz = listenHz
             // Start far enough back to decode the slot under way, if the
             // buffer still holds it.
             let back = plan.jobs.map { job -> Double in

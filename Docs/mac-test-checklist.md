@@ -859,7 +859,7 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
-### C9. Live FT8, WSPR and Meshtastic (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, WSPR, Meshtastic and D-STAR (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 
@@ -876,6 +876,16 @@ Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these
   show header only. After Add Default LongFast Channel, your node should
   show with its ID, name, hops and level. At 2.048 MS/s the window should
   say the rate must leave a whole multiple of 250 kHz.
+- [ ] **D-STAR:** put the Listen frequency on a D-STAR repeater or your own
+  radio's frequency and turn on Decode > Live D-STAR. For your own radio use
+  its lowest power (1 W or less) from at least 20 m away, and never connect it
+  to the receiver by cable. Each transmission should list your callsign and
+  the called one, then your 20-character message if the radio sends one.
+  Key up before turning Live D-STAR on once too: the callsign should still
+  show, marked "joined after the start".
+- [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
+  D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
+  MARS and CAP Bands: it should now say it is listening there. Turn it off.
 - [ ] **Privacy gate:** tune tuner 2 into a blocked band, for example
   850 MHz. Nothing should decode, and the window and system log should give
   the reason.
