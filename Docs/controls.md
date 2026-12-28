@@ -22,6 +22,24 @@ outline and a badge, and the status bar lists what the mouse does.
 | Pinch | Zoom at the pointer | | | |
 | Right-click (or Control-click) | Menu: Listen Here, Tune Here, Zoom In Here, Full Span, markers, Copy Frequency | | | |
 
+## Band plan bars
+
+Two narrow bars lie between the spectrum and the waterfall. Switch each with
+View > Band Names and View > Expected Modes, or in the sidebar's Display
+section.
+
+- **Band names** says what a stretch is used for, such as 2 meter amateur.
+- **Expected modes** says what is usual there: CW, data, SSB, a calling
+  frequency. A solid white line is where the FCC's amateur rules change, a
+  dotted edge is a voluntary band plan, and yellow marks a single channel.
+- **They are a guide, not a detection.** Nothing on them comes from the signals
+  you receive. The entries are in the [band plan](band-plan.md).
+- **Point at a bar** for the range, how binding it is and its source. Click to
+  keep that open; Zoom to This shows the stretch without retuning.
+- Labels shorten or disappear when there is no room. "4 uses, zoom in" means
+  several narrow stretches share the space.
+- Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
+
 ## Selections
 
 ⇧-drag draws a box on the waterfall: a selection. Boxes are named Selection

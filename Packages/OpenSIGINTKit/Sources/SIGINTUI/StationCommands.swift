@@ -128,6 +128,8 @@ public struct StationCommands: Commands {
             Toggle("Peak Hold", isOn: displayChoice(\.showPeakHold))
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Toggle("Auto Range", isOn: displayChoice(\.autoScale))
+            Toggle("Band Names", isOn: displayChoice(\.showBandNames))
+            Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
             Divider()
             Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }
             Button("Open All Sidebar Sections") { controller.setAllCollapsed(false) }

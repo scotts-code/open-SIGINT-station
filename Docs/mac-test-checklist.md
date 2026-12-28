@@ -154,6 +154,30 @@ whole interface before any hardware is involved.
 more); any samples dropped while scrolling, dragging or tuning; any control
 that doesn't do what Docs/controls.md says.
 
+### A2b. Band plan bars
+
+A simulated receiver is enough; tune it to 14.2 MHz, then 146 MHz.
+
+- [ ] Two narrow bars lie between the spectrum and the waterfall. At 14.2 MHz
+  the first says 20 meter amateur, the second CW, data and SSB stretches with
+  yellow channel marks. Zoom in to 14.06 to 14.11 MHz: FT8 and WSPR get their
+  names. Labels never overlap or run under the "Band" and "Expect" tags.
+- [ ] Point at a bar: details appear below it and end with "Expected here, not
+  detected". Click: they stay, and Zoom to This and Close work. A second click
+  on the same place closes them.
+- [ ] View > Band Names and View > Expected Modes each remove one bar, and the
+  waterfall fills the space with no gap or black line. Both choices survive a
+  restart.
+- [ ] With both bars on: ⇧-drag a box on the waterfall and it lands exactly
+  under the pointer. ⌥-click a short signal: the marker's time is the one the
+  pointer read. The history bar's marks line up with the waterfall.
+- [ ] Drag the divider up and down, also from just above the first bar.
+  Double-click it to reset.
+- [ ] Drag sideways and ⌘-scroll with the pointer on a bar: the view moves and
+  zooms, and the bars follow without lagging behind the spectrum.
+- [ ] Tune to 882 MHz: the band says Cellular and the modes LTE, 5G. Its details
+  say private band, and recording and listening are still refused.
+
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 
 - [ ] Fold a few sidebar sections with their arrows. Each folded header

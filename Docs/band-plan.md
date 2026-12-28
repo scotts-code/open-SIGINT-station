@@ -4,8 +4,9 @@
 says what to expect on a frequency in the United States. It is a guide, not a
 record of what was received, and not the full rules.
 
-It feeds the Band menu and `BandPlan.usualListening(at:)`, which gives the
-usual listening mode on a frequency.
+It feeds the Band menu, the [band plan bars](controls.md#band-plan-bars) above
+the waterfall, and `BandPlan.usualListening(at:)`, which gives the usual
+listening mode on a frequency.
 
 ## What is in it
 

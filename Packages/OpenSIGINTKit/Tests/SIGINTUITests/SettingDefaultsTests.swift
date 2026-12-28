@@ -107,11 +107,29 @@ final class SettingDefaultsTests: XCTestCase {
         controller.waterfall.historyFollowsTuning = false
         controller.waterfall.snapMarkersToPeaks = false
         controller.waterfall.showMarkerBar = false
+        controller.waterfall.showBandNames = false
+        controller.waterfall.showExpectedModes = false
         controller.historySettings.impulseThresholdDB = 9
-        XCTAssertEqual(controller.changedSettings(in: .display).count, 10)
+        XCTAssertEqual(controller.changedSettings(in: .display).count, 12)
         controller.resetToDefaults(.display)
         XCTAssertEqual(controller.waterfall, WaterfallSettings())
         XCTAssertEqual(controller.changedSettings.map(\.id), ["detection.impulseThreshold"], "other groups are left alone")
+    }
+
+    func testBandPlanBarsMoveTheWaterfallDownAndCanBeSwitchedOff() async throws {
+        let controller = makeController()
+        controller.spectrumFraction = 0.25
+        XCTAssertEqual(controller.barGeometry(height: 800).split, 200)
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 234, "both are on to start with")
+        controller.waterfall.showBandNames = false
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 217)
+        let saved = try JSONEncoder().encode(controller.waterfall)
+        let loaded = try JSONDecoder().decode(WaterfallSettings.self, from: saved)
+        XCTAssertFalse(loaded.showBandNames)
+        XCTAssertTrue(loaded.showExpectedModes)
+        controller.waterfall.showExpectedModes = false
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 200)
+        XCTAssertTrue(try JSONDecoder().decode(WaterfallSettings.self, from: Data("{}".utf8)).showBandNames, "settings from before the bars")
     }
 
     func testAutoRangeMovingTheScaleIsNotAChange() async {

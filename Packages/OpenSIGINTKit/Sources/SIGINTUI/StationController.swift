@@ -54,12 +54,16 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showMarkerBar = true
     /// While zoomed in, analyze the part on screen with finer bins.
     public var zoomDetail = true
+    /// The band plan bars between the spectrum and the waterfall: the band's
+    /// name, and the modes to expect.
+    public var showBandNames = true
+    public var showExpectedModes = true
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -79,6 +83,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         snapMarkersToPeaks = (try? c.decodeIfPresent(Bool.self, forKey: .snapMarkersToPeaks)) ?? d.snapMarkersToPeaks
         showMarkerBar = (try? c.decodeIfPresent(Bool.self, forKey: .showMarkerBar)) ?? d.showMarkerBar
         zoomDetail = (try? c.decodeIfPresent(Bool.self, forKey: .zoomDetail)) ?? d.zoomDetail
+        showBandNames = (try? c.decodeIfPresent(Bool.self, forKey: .showBandNames)) ?? d.showBandNames
+        showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
     }
 }
 
