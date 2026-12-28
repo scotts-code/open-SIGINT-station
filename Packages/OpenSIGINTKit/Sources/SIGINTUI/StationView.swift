@@ -1392,6 +1392,16 @@ private struct RecordingSection: View {
                 Text(RecordingLabel.text(fileName: url.lastPathComponent, isRecording: controller.isRecording))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     .help("Recordings/" + url.lastPathComponent + " (.sigmf-meta and .sigmf-data). Each recording gets its own file pair.")
+                #if os(macOS)
+                if !controller.isRecording {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([StationController.fileToReveal(url)])
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .help(url.deletingLastPathComponent().path)
+                }
+                #endif
             }
         }
     }

@@ -14,6 +14,9 @@ struct SaveFolderSheet: View {
     @State private var candidate: URL?
     @State private var concerns: [SaveFolderConcern] = []
     @State private var failure: String?
+    /// Where the file the question was about is, once it is answered.
+    @State private var landed: URL?
+    @State private var isMoving = false
 
     private var saveFolder: SaveFolder { controller.saveFolder }
     /// Opened by a first save, not from the menu.
@@ -21,9 +24,13 @@ struct SaveFolderSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(isQuestion ? "Where should your files go?" : "Save Folder")
+            Text(landed != nil ? "Your file is saved" : isQuestion || isMoving ? "Where should your files go?" : "Save Folder")
                 .font(.headline)
-            if let candidate {
+            if let landed {
+                confirmation(landed)
+            } else if isMoving {
+                ProgressView("Moving your file…")
+            } else if let candidate {
                 warning(about: candidate)
             } else {
                 explanation
@@ -39,6 +46,42 @@ struct SaveFolderSheet: View {
         .frame(width: 480)
         .onAppear { controller.checkSaveFolder() }
     }
+
+    /// Says where the file is, so nobody has to look for it.
+    private func confirmation(_ file: URL) -> some View {
+        let inLibrary = SaveFolder.destination(of: file, from: Self.libraryRoot(saveFolder), to: file) != nil
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                Label((file.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath, systemImage: "folder")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(file.deletingLastPathComponent().path)
+            }
+            .textSelection(.enabled)
+            if let failure {
+                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            }
+            Text(inLibrary
+                 ? "Finder hides the Library folder. To open it later, choose File > Show Recordings in Finder."
+                 : "Later files go in the same folder. To open it, choose File > Show Recordings in Finder; to change it, File > Save Folder….")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([StationController.fileToReveal(file)])
+                    dismiss()
+                }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The app's folder in Library, which holds recordings and analyses.
+    private static func libraryRoot(_ saveFolder: SaveFolder) -> URL { saveFolder.libraryRecordings.deletingLastPathComponent() }
 
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -94,15 +137,16 @@ struct SaveFolderSheet: View {
                 Button("Choose Another Folder…") { pick() }
                 if saveFolder.chosen != nil || !saveFolder.isDecided {
                     Button("Keep Files in Library") {
+                        let file = saveFolder.justSaved.last
                         controller.keepSavingInLibrary()
-                        dismiss()
+                        finish(file)
                     }
                     .help("Keep using the app's folder in Library, and don't ask again.")
                 }
             }
             HStack {
                 Spacer()
-                Button(isQuestion ? "Decide Later" : "Done") { dismiss() }
+                Button(isQuestion ? "Decide Later" : "Done") { finish(saveFolder.justSaved.last) }
                     .keyboardShortcut(.cancelAction)
                     .help(isQuestion ? "Leave this file in Library. The next save asks again." : "")
             }
@@ -147,12 +191,21 @@ struct SaveFolderSheet: View {
         if concerns.isEmpty { use(folder) } else { candidate = folder }
     }
 
+    /// Shows where the file is, or closes when the sheet wasn't about one.
+    private func finish(_ file: URL?) {
+        if let file { landed = file } else { dismiss() }
+    }
+
     private func use(_ folder: URL) {
         candidate = nil
+        let asked = saveFolder.justSaved
+        isMoving = !asked.isEmpty
         Task {
+            defer { isMoving = false }
             do {
-                try await controller.chooseSaveFolder(folder)
-                dismiss()
+                let files = try await controller.chooseSaveFolder(folder)
+                if let last = files.last, last == asked.last { failure = controller.errorMessage }
+                finish(files.last)
             } catch {
                 failure = "Could not use this folder: \(error.localizedDescription)"
             }

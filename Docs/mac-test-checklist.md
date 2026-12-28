@@ -413,10 +413,10 @@ fits on screen.
 
 - [ ] Open the simulated receiver, Record for a few seconds, then stop. A
   sheet should ask where your files should go. Press **Decide Later**: the
-  file stays in Library, and the "Saved" note stays in the status bar.
+  sheet should say where the file is, in Library, with Show in Finder.
 - [ ] Record and stop again. This time press **Use "SIGINT Station" in Your
-  Home Folder**. In the status bar, press Show in Finder: this recording's two
-  files should be in `SIGINT Station/Recordings`. Earlier recordings should
+  Home Folder**. The sheet should say where the file is. Press Show in
+  Finder: this recording's two files should be in `SIGINT Station/Recordings`. Earlier recordings should
   still be in Library (File > Save Folder… > Show Older Files in Library).
 - [ ] Record once more: no question.
 - [ ] File > Save Analysis… (⌘S), then look in `SIGINT Station/Analyses`. Your

@@ -171,8 +171,10 @@ final class SaveFolderTests: XCTestCase {
         XCTAssertEqual(controller.saveFolder.justSaved, [base])
 
         let chosen = home.appendingPathComponent("Files", isDirectory: true)
-        try await controller.chooseSaveFolder(chosen)
+        let landed = try await controller.chooseSaveFolder(chosen)
         let moved = try XCTUnwrap(controller.savedRecording)
+        XCTAssertEqual(landed, [moved])
+        XCTAssertEqual(StationController.fileToReveal(moved), StationController.recordingFiles(moved)[0])
         XCTAssertEqual(moved.path, chosen.appendingPathComponent("Recordings/rec_new_100.5kHz").path)
         for file in StationController.recordingFiles(moved) { XCTAssertTrue(exists(file)) }
         for file in StationController.recordingFiles(base) { XCTAssertFalse(exists(file)) }
@@ -209,6 +211,21 @@ final class SaveFolderTests: XCTestCase {
         for area in SettingArea.allCases { controller.resetToDefaults(area) }
         XCTAssertEqual(controller.saveFolder.chosen?.path, chosen.path)
         XCTAssertEqual(controller.recordingsDirectory.path, chosen.appendingPathComponent("Recordings").path)
+    }
+
+    func testAFileThatCannotMoveIsReportedWhereItIs() async throws {
+        let controller = makeController()
+        controller.saveFolder.asksAtFirstSave = true
+        let csv = library.appendingPathComponent("radar_1.csv")
+        let chosen = home.appendingPathComponent("Files", isDirectory: true)
+        try write("new", to: csv)
+        try write("other", to: chosen.appendingPathComponent("Recordings/radar_1.csv"))
+        controller.offerSaveFolder(for: csv)
+        let landed = try await controller.chooseSaveFolder(chosen)
+        XCTAssertEqual(landed, [csv])
+        XCTAssertTrue(exists(csv))
+        XCTAssertNotNil(controller.errorMessage)
+        XCTAssertEqual(StationController.fileToReveal(csv), csv)
     }
 
     func testScheduledRecordingNeverAsks() async throws {

@@ -57,13 +57,17 @@ extension StationController {
     }
 
     /// Uses `folder` from now on and moves what was just saved into it.
-    func chooseSaveFolder(_ folder: URL) async throws {
+    /// Returns where those files are now: still in Library if a move failed.
+    @discardableResult
+    func chooseSaveFolder(_ folder: URL) async throws -> [URL] {
         try saveFolder.choose(folder)
         log("Save folder: \(folder.lastPathComponent)")
         let waiting = saveFolder.justSaved
         saveFolder.justSaved = []
-        for file in waiting { await moveToSaveFolder(file) }
+        var landed: [URL] = []
+        for file in waiting { landed.append(await moveToSaveFolder(file)) }
         refreshAnalyses()
+        return landed
     }
 
     /// Keeps saving in Library, and stops asking.
@@ -79,8 +83,9 @@ extension StationController {
         saveFolder.justSaved = []
     }
 
-    private func moveToSaveFolder(_ file: URL) async {
-        guard let root = saveFolder.active else { return }
+    /// Returns where the file is afterwards.
+    private func moveToSaveFolder(_ file: URL) async -> URL {
+        guard let root = saveFolder.active else { return file }
         let library = saveFolder.libraryRecordings
         let target: URL?
         if let inRecordings = SaveFolder.destination(of: file, from: library, to: saveFolder.recordingsDirectory) {
@@ -90,7 +95,7 @@ extension StationController {
                 SaveFolder.destination(of: file, from: $0.directory, to: root.appendingPathComponent("Analyses", isDirectory: true))
             }
         }
-        guard let target, target.standardizedFileURL != file.standardizedFileURL else { return }
+        guard let target, target.standardizedFileURL != file.standardizedFileURL else { return file }
         // A recording's pair, or a report's files, which share a name.
         let folder = file.deletingLastPathComponent()
         let stem = Self.sharedStem(of: file)
@@ -99,7 +104,7 @@ extension StationController {
         let moves = names.map {
             SaveFolder.Move(from: folder.appendingPathComponent($0), to: target.deletingLastPathComponent().appendingPathComponent($0))
         }
-        guard !moves.isEmpty, !moves.contains(where: { $0.from.standardizedFileURL == openRecordingURL }) else { return }
+        guard !moves.isEmpty, !moves.contains(where: { $0.from.standardizedFileURL == openRecordingURL }) else { return file }
         // To another disk this copies, which takes a while for a long recording.
         let failure = await Task.detached(priority: .userInitiated) { () -> Error? in
             do {
@@ -112,7 +117,7 @@ extension StationController {
         if let failure {
             errorMessage = "Could not move \(file.lastPathComponent) to the save folder, so it is still in Library: "
                 + failure.localizedDescription
-            return
+            return file
         }
         if lastRecording == file { lastRecording = target }
         if savedRecording == file { savedRecording = target }
@@ -121,6 +126,13 @@ extension StationController {
         if radar.lastExport == file { radar.lastExport = target }
         if radar.lastClip == file { radar.lastClip = target }
         log("Moved \(file.lastPathComponent) to the save folder")
+        return target
+    }
+
+    /// The file to select in Finder for a saved file, or for a recording's
+    /// base name, which is not a file itself.
+    static func fileToReveal(_ saved: URL) -> URL {
+        FileManager.default.fileExists(atPath: saved.path) ? saved : recordingFiles(saved)[0]
     }
 
     private var openRecordingURL: URL? { fileSource?.recording.metadataURL.standardizedFileURL }
