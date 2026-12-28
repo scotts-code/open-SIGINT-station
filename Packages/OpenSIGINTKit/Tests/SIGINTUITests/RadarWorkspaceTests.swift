@@ -155,6 +155,30 @@ final class RadarWorkspaceTests: XCTestCase {
         XCTAssertFalse(controller.canAnalyzeRecentAsRadar)
     }
 
+    /// One of the radar scene's four radars boxed: the only one listed is
+    /// number 1, and the inspector gives it the same type name.
+    func testABoxedRadarIsNumberOneAndNamedTheSameInTheInspector() throws {
+        let rate = 2e6, center = 100e6
+        let samples = Array(try SynthRenderer.render(ScenePresets.radar()).samples.prefix(2 * Int(rate)))
+        let accuracy = ProfileAccuracy(receiver: .conservativeDefault(sampleRate: rate),
+                                       settings: ReceiverSettings(sampleRate: rate, centerFrequencyHz: center))
+        let box = 99.65e6 ... 99.95e6
+        let analysis = try RadarAnalyzer().analyze(samples: samples, sampleRate: rate, centerFrequency: center,
+                                                   band: AnalysisBand(mode: .manual(lower: box.lowerBound, upper: box.upperBound)),
+                                                   usableBandwidth: 1.5e6, accuracy: accuracy).get()
+        XCTAssertEqual(analysis.emitters.map(\.id), [1])
+        let ids = (analysis.emitters.map(\.report) + analysis.otherReports).map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+        let radar = try XCTUnwrap(analysis.emitters.first)
+        XCTAssertEqual(radar.kind.name, "pulsed radar")
+        let rows = RegionMeasurement.rows(radar.report, duration: 1)
+        XCTAssertEqual(rows.first { $0.name == "Shape" }?.value, "pulsed radar")
+        XCTAssertEqual(rows.first?.signal, "Signal 1 (pulsed radar)")
+        let power = try XCTUnwrap(rows.first { $0.name == "Power" })
+        XCTAssertTrue(power.value.hasSuffix(" dBFS"), power.value)
+        XCTAssertTrue(power.uncertainty.hasSuffix(" dB"), power.uncertainty)
+    }
+
     func testResultsOfAnEarlierRequestAreLabeled() async throws {
         let radar = makeController().radar
         XCTAssertEqual(radar.title, "No radar analysis yet")

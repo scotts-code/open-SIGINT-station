@@ -37,7 +37,8 @@ public struct SignalListItem: Sendable, Equatable, Identifiable {
         let byLabel = Dictionary(grouping: rows, by: \.signal)
         var items: [SignalListItem] = []
         for report in sorted {
-            let label = RegionMeasurement.label(report)
+            // As its rows name it.
+            let label = rows.first { $0.signalID == report.id }?.signal ?? "Signal \(report.id) (\(report.family.rawValue))"
             func text(_ parameter: Parameter?) -> String {
                 guard let parameter, parameter.value != nil else { return missing }
                 return RegionMeasurement.format(parameter).value

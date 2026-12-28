@@ -7,6 +7,7 @@ import SIGINTDetect
 import SIGINTDisplay
 import SIGINTMeasure
 import SIGINTProfiles
+import SIGINTRadar
 import SIGINTSources
 
 /// A box drawn on the waterfall: a stretch of time and a band of frequency.
@@ -385,10 +386,10 @@ public enum RegionMeasurement {
             // center then, as the cut-out's center is.
             let shift = region.centerKnown ? 0 : region.centerFrequency
             for report in output.reports {
-                rows += self.rows(report)
+                rows += self.rows(report, duration: region.duration)
                 let pulses = (output.emitterPulses[report.id] ?? []).map { $0.timeOfArrival ... ($0.timeOfArrival + max($0.pulseWidth, 0)) }
                 if let extent = frequencyExtent(report) {
-                    signals.append(MeasuredSignal(id: report.id, label: label(report),
+                    signals.append(MeasuredSignal(id: report.id, label: label(report, duration: region.duration),
                                                   frequency: (extent.lowerBound + shift) ... (extent.upperBound + shift),
                                                   time: min(report.firstSeen, report.lastSeen) ... max(report.firstSeen, report.lastSeen),
                                                   pulses: pulses))
@@ -400,7 +401,13 @@ public enum RegionMeasurement {
         }
     }
 
-    static func label(_ report: SignalReport) -> String { "Signal \(report.id) (\(report.family.rawValue))" }
+    static func label(_ report: SignalReport, duration: Double) -> String { "Signal \(report.id) (\(typeName(report, duration: duration)))" }
+
+    /// What the signal is by its shape, named as in the Radar Analysis
+    /// window when that would list it as a radar.
+    static func typeName(_ report: SignalReport, duration: Double) -> String {
+        RadarAnalyzer.kind(of: report, duration: duration)?.name ?? report.family.rawValue
+    }
 
     /// The frequencies a report covers: the sweep's start to stop, else the
     /// occupied (or -3 dB) bandwidth around the center, else a sliver at
@@ -415,8 +422,8 @@ public enum RegionMeasurement {
         return (center - half) ... (center + half)
     }
 
-    static func rows(_ report: SignalReport) -> [MeasurementRow] {
-        let signal = label(report)
+    static func rows(_ report: SignalReport, duration: Double) -> [MeasurementRow] {
+        let signal = label(report, duration: duration)
         var rows: [MeasurementRow] = []
         func add(_ name: String, _ parameter: Parameter, note: String = "") {
             let formatted = format(parameter)
@@ -443,9 +450,16 @@ public enum RegionMeasurement {
             add("Sweep span", sweep.span)
             add("Sweep repeat", sweep.repetitionInterval, note: counted(sweep.sweeps, "sweep"))
         }
-        rows.append(MeasurementRow(signal: signal, name: "Shape", value: report.family.rawValue, uncertainty: "",
-                                   note: report.familyReason, signalID: report.id))
+        rows.append(MeasurementRow(signal: signal, name: "Shape", value: typeName(report, duration: duration), uncertainty: "",
+                                   note: shapeNote(report, duration: duration), signalID: report.id))
         return rows
+    }
+
+    /// The classifier's reason, and for a radar how far the name can be trusted.
+    private static func shapeNote(_ report: SignalReport, duration: Double) -> String {
+        guard RadarAnalyzer.kind(of: report, duration: duration) != nil else { return report.familyReason }
+        let caution = "Named by its shape; some other equipment repeats like this too."
+        return report.familyReason.isEmpty ? caution : report.familyReason + " " + caution
     }
 
     /// Value, uncertainty and the reason a value is missing, as text.
@@ -457,7 +471,8 @@ public enum RegionMeasurement {
         case .atMost: prefix = "≤ "
         case .atLeast: prefix = "≥ "
         }
-        return (prefix + format(v.value, v.unit), format(v.standardUncertainty, v.unit), nil)
+        // A spread of levels is a ratio, so it has no reference: dB.
+        return (prefix + format(v.value, v.unit), format(v.standardUncertainty, v.unit == .dBFS ? .decibels : v.unit), nil)
     }
 
     static func format(_ value: Double, _ unit: ParameterUnit) -> String {

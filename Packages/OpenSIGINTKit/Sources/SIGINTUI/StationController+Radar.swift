@@ -408,7 +408,7 @@ public extension StationController {
             if workspace.selectedEmitterID.flatMap({ analysis.emitter(id: $0) }) == nil {
                 workspace.selectedEmitterID = analysis.emitters.first?.id
             }
-            log("Radar analysis: \(analysis.emitters.count) emitter(s) in \(description.prefix(1).lowercased() + description.dropFirst())")
+            log("Radar analysis: \(counted(analysis.emitters.count, "emitter")) in \(description.prefix(1).lowercased() + description.dropFirst())")
         }
     }
 }

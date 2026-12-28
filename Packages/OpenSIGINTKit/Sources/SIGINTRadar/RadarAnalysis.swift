@@ -11,12 +11,21 @@ public enum RadarEmitterKind: String, Sendable, Codable, Equatable, CaseIterable
     case pulsed
     /// A frequency sweep, such as an FMCW or over-the-horizon radar.
     case swept
+
+    /// The type shown to people, the same in every window.
+    public var name: String {
+        switch self {
+        case .pulsed: return "pulsed radar"
+        case .swept: return "swept radar"
+        }
+    }
 }
 
 /// One radar emitter found in the analyzed signal: the Phase 2 report, the
 /// pulses behind it, and the radar parameters worked out from them.
 public struct RadarEmitter: Sendable, Identifiable, Equatable {
-    /// The report's id (1, 2, ... in frequency order).
+    /// 1, 2, ... in frequency order, counting radars only. The report's id
+    /// is the same.
     public var id: Int
     public var kind: RadarEmitterKind
     public var report: SignalReport
@@ -142,15 +151,18 @@ public struct RadarAnalyzer: Sendable {
         let end = Double(output.band.samples.upperBound) / sampleRate
         var emitters: [RadarEmitter] = []
         var others: [SignalReport] = []
-        for report in output.reports {
+        for var report in output.reports {
             if let kind = kind(of: report, duration: end - start) {
                 let pulses = output.emitterPulses[report.id] ?? []
+                report.id = emitters.count + 1
                 let derived = DerivedRadarParameters.compute(for: report, kind: kind, propagationSpeed: propagationSpeed)
                 emitters.append(RadarEmitter(id: report.id, kind: kind, report: report, pulses: pulses, derived: derived))
             } else {
                 others.append(report)
             }
         }
+        // The rest are numbered after the radars.
+        for i in others.indices { others[i].id = emitters.count + i + 1 }
         var notes = output.notes
         if emitters.isEmpty {
             notes.append(output.reports.isEmpty ? "Nothing stood out from the noise."
@@ -186,7 +198,7 @@ public struct RadarAnalyzer: Sendable {
     /// many clicks always line up. Swept when it has a measured
     /// sweep that repeats, or that lasts a good part of the time analyzed:
     /// one short line is as likely a few clicks in a row.
-    static func kind(of report: SignalReport, duration: Double) -> RadarEmitterKind? {
+    public static func kind(of report: SignalReport, duration: Double) -> RadarEmitterKind? {
         if let sweep = report.sweep, report.family == .swept, let rate = sweep.rate.value {
             if sweep.sweeps >= 2 { return .swept }
             let length = (sweep.span.value?.value ?? 0) / max(abs(rate.value), 1e-9)

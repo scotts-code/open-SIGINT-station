@@ -18,17 +18,17 @@ final class SignalListTests: XCTestCase {
 
     private func signal(_ report: SignalReport) -> MeasuredSignal? {
         guard let hertz = report.centerFrequency.value?.value else { return nil }
-        return MeasuredSignal(id: report.id, label: RegionMeasurement.label(report), frequency: (hertz - 500) ... (hertz + 500), time: 0 ... 1)
+        return MeasuredSignal(id: report.id, label: RegionMeasurement.label(report, duration: 1), frequency: (hertz - 500) ... (hertz + 500), time: 0 ... 1)
     }
 
     private func show(_ reports: [SignalReport], in inspector: InspectorController) {
-        inspector.show(rows: reports.flatMap { RegionMeasurement.rows($0) }, signals: reports.compactMap(signal), reports: reports)
+        inspector.show(rows: reports.flatMap { RegionMeasurement.rows($0, duration: 1) }, signals: reports.compactMap(signal), reports: reports)
     }
 
     func testStrongestFirstWithNoiseLast() async {
         let reports = [report(1, hertz: nil, power: -20), report(2, hertz: 100e6, power: -70), report(3, hertz: 101e6, power: -40),
                        report(4, hertz: 102e6, power: nil)]
-        var rows = reports.flatMap { RegionMeasurement.rows($0) }
+        var rows = reports.flatMap { RegionMeasurement.rows($0, duration: 1) }
         rows.append(MeasurementRow(signal: "Display track", name: "Sweep rate", value: "1", uncertainty: "", note: ""))
         rows.append(MeasurementRow(signal: "Display track", name: "Sweep span", value: "2", uncertainty: "", note: ""))
         let items = SignalListItem.items(reports: reports, rows: rows)
