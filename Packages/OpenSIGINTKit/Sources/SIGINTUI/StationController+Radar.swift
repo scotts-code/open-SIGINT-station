@@ -246,6 +246,7 @@ public extension StationController {
             try analysis.observations(context: context).jsonData()
                 .write(to: base.appendingPathExtension("observations.json"), options: .atomic)
             radar.lastExport = csv
+            offerSaveFolder(for: csv)
             log("Radar pulse table saved: \(csv.lastPathComponent)")
             return csv
         } catch {
@@ -356,6 +357,7 @@ public extension StationController {
             }
             let recording = try writer.finish()
             radar.lastClip = recording.metadataURL
+            offerSaveFolder(for: recording.metadataURL)
             log("Labeled radar clip saved: \(recording.metadataURL.lastPathComponent) (\(labels.pulses.filter { $0.state.isPulse }.count) pulses)")
             return recording.metadataURL
         } catch {
