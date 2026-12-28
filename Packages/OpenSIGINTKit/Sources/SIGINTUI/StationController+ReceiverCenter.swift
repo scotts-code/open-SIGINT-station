@@ -83,7 +83,7 @@ extension StationController {
         let vfo = demod.vfoFrequency
         let offset = Self.receiverCenterOffset(passband: demod.mode.passband(bandwidth: demod.bandwidth), sampleRate: settings.sampleRate)
         tune(to: vfo - offset)
-        setVFO(vfo)
+        setVFOInTunedSpan(vfo)
         var note = "Receiver moved \(FrequencyFormatting.compact(hertz: offset)) below the listening frequency, off its center spike"
         if listeningOnReceiverCenter { note += "; at this sample rate the filter still reaches it" }
         log(note)

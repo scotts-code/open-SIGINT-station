@@ -57,8 +57,9 @@ Control is never used as a modifier, because Control-click is a right-click on a
 |---|---|---|
 | ⌘O | Open Recording (SigMF, or a raw IQ file: see [raw IQ import](raw-iq-import.md)) | File |
 | ⌘S | Save Analysis (markers, bands, zoom and so on, by name: see [saved analyses](analysis-sessions.md)) | File |
+| (none) | Save Folder: where recordings, reports and analyses go ([save folder](save-folder.md)) | File |
 | ⇧⌘O | Open Analysis | File |
-| ⇧⌘R | Record IQ / Stop | File |
+| ⇧⌘R | Record I/Q / Stop | File |
 | ⌘= / ⌘- | Zoom in / out | View |
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |

@@ -168,4 +168,45 @@ final class DemodulatorTests: XCTestCase {
         let am = DemodMode.am.passband(bandwidth: 100_000)
         XCTAssertEqual(am.high, 10_000, "clamped to the mode's widest filter")
     }
+
+    // MARK: Private bands
+
+    private func quietBlock(_ index: Int, center: Double) -> IQBlock {
+        var samples = [Float](repeating: 0, count: 2 * 20_000)
+        for n in 0 ..< 20_000 { samples[2 * n] = n % 200 < 100 ? 0.5 : 0.1 }
+        return IQBlock(samples: samples, sampleRate: 2e6, centerFrequency: center, startIndex: index * 20_000)
+    }
+
+    func testPrivateBandIsSilentButTheRestOfTheCaptureIsHeard() {
+        // A 2 MHz capture around 868.5 MHz with a private band from 869 up.
+        let blocked = AudioDemodulator(settings: DemodSettings(mode: .nfm, vfoFrequency: 869.1e6))
+        var count = 0
+        for i in 0 ..< 10 {
+            let audio = blocked.process(quietBlock(i, center: 868.5e6))
+            count += audio.count
+            XCTAssertTrue(audio.allSatisfy { $0 == 0 })
+        }
+        XCTAssertEqual(Double(count), 4_800, accuracy: 1, "silence keeps its length")
+        XCTAssertTrue(blocked.isBlocked)
+        XCTAssertFalse(blocked.squelchOpen)
+
+        // Moved below the band edge, the same demodulator makes sound again.
+        blocked.update(DemodSettings(mode: .am, vfoFrequency: 868.5e6))
+        XCTAssertFalse(blocked.isBlocked)
+        var loudest: Float = 0
+        for i in 10 ..< 30 { loudest = max(loudest, blocked.process(quietBlock(i, center: 868.5e6)).map(abs).max() ?? 0) }
+        XCTAssertGreaterThan(loudest, 0)
+    }
+
+    func testOnlyThePassbandCounts() {
+        let policy = PrivacyPolicy.usDefault
+        // The filter's edge decides, not the VFO.
+        XCTAssertNotNil(DemodSettings(mode: .nfm, vfoFrequency: 868.995e6).privacyBlock(policy))
+        XCTAssertNil(DemodSettings(mode: .nfm, vfoFrequency: 868.99e6).privacyBlock(policy))
+        XCTAssertNotNil(DemodSettings(mode: .usb, vfoFrequency: 868.999e6).privacyBlock(policy))
+        XCTAssertNil(DemodSettings(mode: .lsb, vfoFrequency: 869e6).privacyBlock(policy))
+        var lifted = policy
+        lifted.blocksListening = false
+        XCTAssertNil(DemodSettings(mode: .nfm, vfoFrequency: 881e6).privacyBlock(lifted))
+    }
 }

@@ -21,8 +21,37 @@ time:
 This is enforced in code, not by convention: `decode` takes a
 `DecodeClearance`, and only the registry can create one. A blocked signal
 is still detected, measured and identified ("ID only"); its content is
-never demodulated. Recorders should call
-`PrivacyPolicy.checkRecording(lowerHz:upperHz:)` before writing IQ.
+never demodulated.
+
+### Recording and listening
+
+The same policy (`SIGINTCore/PrivacyPolicy.swift`) covers recording and
+listening in the blocked bands. Each is checked in the one place everything
+goes through, so a new button or schedule cannot miss it:
+
+| What | Checked in | What counts | When it touches a blocked band |
+| --- | --- | --- | --- |
+| Raw IQ to disk: recordings, saved regions, auto-saves, carrier saves | `IQRecorder` | The whole width of the file | Refused before a file is made. A retune into one stops the recording and keeps what came before |
+| Audio: speakers and WAV files | `AudioDemodulator` | The filter's passband only | Silence of the same length; nothing is demodulated |
+
+* **A wide recording that only partly overlaps** is refused, because the
+  file would hold the blocked part too. The message gives the nearest center
+  frequency that stays clear at the same sample rate.
+* **The IQ buffer** still holds everything in memory, since detection and
+  measurement work from it. It is never written out: a recording from the
+  buffer starts after the last stretch in a blocked band.
+* **The waterfall, Listen Zoom and measurements** work everywhere.
+* **A recording with no known frequency** can be listened to and saved.
+  Decoders still refuse it.
+
+Saving a labeled radar clip writes its file directly, so it asks the policy
+itself. Code that writes IQ any other way must call
+`PrivacyPolicy.requireRecordable(centerFrequency:sampleRate:)` first.
+
+**Changing it:** `blocksRecording` and `blocksListening` in
+`PrivacyPolicy.usDefault` turn each block off for every band, in one line
+each. Removing a band from `blockedBands` lifts everything for that band,
+decoding included. There is no switch in the app.
 
 The policy is a JSON file the user can edit. `PrivacyPolicy.usDefault` is
 the default and is on in every build. The 902-928 MHz band stays open for

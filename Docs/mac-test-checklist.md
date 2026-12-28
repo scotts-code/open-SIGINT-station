@@ -101,7 +101,7 @@ whole interface before any hardware is involved.
   stays on the oldest lines and moves along as they age out, never blank.
   Press Stop and start the source again: the waterfall returns to live.
   On the history bar, the part with raw IQ is green and the part with only
-  display data (older than Keep in memory) is near black.
+  display data (older than I/Q kept in memory) is near black.
 - [ ] Drag the divider between spectrum and waterfall (the grip in the
   middle of the line): the bar should stay under the pointer going up and
   down, the cursor should stay the up-down resize arrow, and no crosshair
@@ -471,6 +471,31 @@ carrier list.
 **Report:** anything missing after Continue or Open; whether the quit panel
 fits on screen.
 
+### A13. Save folder
+
+- [ ] Open the simulated receiver, Record for a few seconds, then stop. A
+  sheet should ask where your files should go. Press **Decide Later**: the
+  sheet should say where the file is, in Library, with Show in Finder.
+- [ ] Record and stop again. This time press **Use "SIGINT Station" in Your
+  Home Folder**. The sheet should say where the file is. Press Show in
+  Finder: this recording's two files should be in `SIGINT Station/Recordings`. Earlier recordings should
+  still be in Library (File > Save Folder… > Show Older Files in Library).
+- [ ] Record once more: no question. The Recordings heading in the sidebar
+  should say "3 this session" and a size, open or folded.
+- [ ] File > Save Analysis… (⌘S), then look in `SIGINT Station/Analyses`. Your
+  older analyses should still be listed in File > Open Analysis….
+- [ ] In Finder, rename `SIGINT Station`, then record again. The app should
+  follow the renamed folder.
+- [ ] File > Save Folder… > Choose Another Folder…, and pick a folder in iCloud
+  Drive (and in Documents, if iCloud syncs yours). A warning should say that
+  the folder is copied to the internet. Press Choose a Different Folder.
+- [ ] If you have a USB disk: choose a folder on it, eject it, and record. The
+  recording should work, go to Library, and a red message should say so. Plug
+  it back in and record: that one should go to the disk.
+
+**Report:** whether the question came at a good moment; whether iCloud folders
+were recognized; what happened with the disk ejected.
+
 ---
 
 ## Part B: RSPduo on the bench, no antenna (about 20 minutes)
@@ -576,7 +601,7 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   main waterfall shows that tuner, and the controls under the list are
   headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
 - [ ] Click the other row: the main waterfall switches to that tuner.
-- [ ] Press Record, stop, wait a few seconds, record again. The grey line
+- [ ] Press Record I/Q, stop, wait a few seconds, record again. The grey line
   under the buttons reads "Recording since …" while recording, then "Last
   saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each
   recording. Hover over it for the file name. Record Audio's line does the
@@ -629,7 +654,7 @@ WWV at 10 MHz and the 20 m band are strong.
   should sit at the center.
 - [ ] Make an antenna profile for the random wire (New Antenna Profile…) and
   assign it to the Hi-Z input.
-- [ ] File > Save Last 30 s of IQ, stop the receiver, and open the new
+- [ ] File > Save Last 30 s of I/Q, stop the receiver, and open the new
   recording (File > Show Recordings in Finder). With the same FFT settings,
   compare it with live: same carrier frequency to the bin, noise floor
   within about 1 dB.
@@ -648,6 +673,31 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Record Audio and play the WAV from `Recordings/Audio`.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
+
+### C2a. No recording or listening in private bands
+
+Any band on the list works; no signal is needed.
+
+- [ ] On tuner 2, tune to 881 MHz and press Record I/Q (⇧⌘R). It should refuse,
+  name the band, and suggest a center frequency, both by the Record I/Q button
+  and in an orange message bar under the status bar. No file should appear.
+- [ ] Fold the Recordings section, press ⇧⌘R, and check the message bar still
+  shows it. The × should close it, and so should retuning.
+- [ ] Turn on Listen there. It should stay silent, with "Private band: no
+  audio" in the status bar and the reason in the Listen section. The
+  waterfall and Listen Zoom should keep running.
+- [ ] Leave Listen on and type 868 MHz in the Receiver's MHz field. The VFO
+  should move there with the receiver, and you should hear noise at once,
+  without switching Listen off and on.
+- [ ] The Recordings section should give the whole span it saves. The
+  Listen section should say Record Audio (WAV) saves only what you hear.
+- [ ] Start an I/Q recording at 860 MHz and 2 MS/s, then tune to 881 MHz. The
+  recording should stop with the reason, and the file should open.
+- [ ] Tune to 868.5 MHz at 2 MS/s with an NFM filter. Listening should work
+  there and go silent above about 868.99 MHz.
+
+**Report:** anything that recorded or made sound in a private band, and
+whether the messages made sense.
 
 ### C2b. Tuning while listening: Listen Zoom and fine tuning
 
@@ -808,7 +858,7 @@ On 40 m or 20 m in the daytime, or a busy part of the HF broadcast bands:
 - [ ] Rename a user on a steady carrier (⋯ in the sidebar), quit, relaunch
   and come back to the same frequency. The carrier should come back as
   **Returning** with the name kept.
-- [ ] Use Save Data (IQ and Picture) on one carrier. A SigMF file and a PNG
+- [ ] Use Save I/Q and Waterfall Picture on one carrier. A SigMF file and a PNG
   should appear in `Recordings/Carriers`.
 
 **Report:** the modulation classes and symbol rates you saw on known signals;

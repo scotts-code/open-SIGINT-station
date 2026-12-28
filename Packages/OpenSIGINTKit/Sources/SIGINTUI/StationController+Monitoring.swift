@@ -26,6 +26,8 @@ public struct MonitorSessionState: Sendable, Equatable, Identifiable {
     public var notes: [String] = []
     /// Where the receiver was tuned before the session retuned it.
     var previousCenterHz: Double?
+    /// The VFO then: the retune can move it.
+    var previousVFOHz: Double?
     var returnAfter = true
     var summaryAtEnd = true
     /// Record sessions: waiting for the stream, recording, or done.
@@ -199,6 +201,7 @@ extension StationController {
         }
         if let frequency = schedule.centerFrequencyHz, receiver != nil {
             state.previousCenterHz = displayedSettings?.centerFrequencyHz
+            state.previousVFOHz = audio.demod.vfoFrequency
             tune(to: frequency)
             state.notes.append("Tuned to \(FrequencyFormatting.string(hertz: frequency)).")
         }
@@ -241,12 +244,28 @@ extension StationController {
             startRecording()
             if isRecording, let url = lastRecording {
                 monitorSessions[i].recording = url
+                saveFolder.unattended.insert(url)
+                if let problem = saveFolder.problemMessage {
+                    monitorSessions[i].notes.append(problem + " The recording went to the app's folder in Library.")
+                }
                 monitorSessions[i].notes.append("Recording to \(url.lastPathComponent).")
             } else {
                 monitorSessions[i].wantsRecording = false
                 monitorSessions[i].notes.append("The recording could not start: \(errorMessage ?? "unknown reason").")
             }
         }
+    }
+
+    /// After a recording stopped with an error: when the save folder went
+    /// away, a session's recording goes on in Library, in a new file.
+    func resumeSessionRecording() {
+        guard let index = monitorSessions.firstIndex(where: { $0.recording != nil && $0.recording == lastRecording }) else { return }
+        checkSaveFolder()
+        guard let problem = saveFolder.problemMessage, let chosen = saveFolder.chosen, let stopped = lastRecording,
+              SaveFolder.destination(of: stopped, from: chosen, to: chosen) != nil else { return }
+        monitorSessions[index].notes.append(problem + " \(stopped.lastPathComponent) stops there.")
+        monitorSessions[index].recording = nil
+        startPendingRecordings()
     }
 
     /// Ends a session now (by schedule, by hand, or monitoring off).
@@ -263,6 +282,7 @@ extension StationController {
         if state.action == .survey { saveSessionSurvey(state, now: now) }
         if state.returnAfter, let previous = state.previousCenterHz, receiver != nil {
             tune(to: previous)
+            if let vfo = state.previousVFOHz { setVFOInTunedSpan(vfo) }
         }
         let start = state.startedAt.timeIntervalSinceReferenceDate
         if state.summaryAtEnd {
@@ -497,6 +517,7 @@ extension StationController {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd'T'HHmm"
         let name = "\(prefix)_\(formatter.string(from: Date(timeIntervalSinceReferenceDate: end))).md"
+        checkSaveFolder()
         let url = reportsDirectory.appendingPathComponent(name)
         do {
             try FileManager.default.createDirectory(at: reportsDirectory, withIntermediateDirectories: true)
@@ -514,7 +535,9 @@ extension StationController {
     @discardableResult
     public func writeSummaryNow(hours: Double = 24) -> URL? {
         let end = Date().timeIntervalSinceReferenceDate
-        return writeSummary(title: String(format: "Summary of the last %.0f h", hours), start: end - hours * 3_600, end: end)
+        let url = writeSummary(title: String(format: "Summary of the last %.0f h", hours), start: end - hours * 3_600, end: end)
+        if let url { offerSaveFolder(for: url) }
+        return url
     }
 
     static func localDay(_ date: Date) -> String {

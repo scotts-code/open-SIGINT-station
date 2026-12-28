@@ -950,8 +950,9 @@ public final class SelfTestController {
         let base = folder.appendingPathComponent("test")
         let capture = station.capture
         capture.resetDropCount()
-        try capture.startRecording(baseURL: base, context: RecordingContext(receiver: profile, settings: expected[0]), channel: 0,
-                                   fromBufferSeconds: nil)
+        var context = RecordingContext(receiver: profile, settings: expected[0])
+        context.policy = station.privacyPolicy
+        try capture.startRecording(baseURL: base, context: context, channel: 0, fromBufferSeconds: nil)
         let live = try await collect(limits.recordingSeconds)
         if let problem = capture.status().recorderProblem { throw Failed(reason: problem) }
         try capture.stopRecording()

@@ -246,6 +246,7 @@ public extension StationController {
             try analysis.observations(context: context).jsonData()
                 .write(to: base.appendingPathExtension("observations.json"), options: .atomic)
             radar.lastExport = csv
+            offerSaveFolder(for: csv)
             log("Radar pulse table saved: \(csv.lastPathComponent)")
             return csv
         } catch {
@@ -339,6 +340,8 @@ public extension StationController {
             return nil
         }
         do {
+            // Written with SigMFWriter, not IQRecorder, so checked here.
+            try privacyPolicy.requireRecordable(centerFrequency: slice.centerFrequency, sampleRate: slice.sampleRate)
             var global: [String: JSONValue] = [:]
             SigMFMetadata.declareExtension(in: &global, name: SigMFMetadata.projectNamespace, version: SigMFMetadata.projectNamespaceVersion)
             let emitters = labels.emitters.map(\.name).joined(separator: ", ")
@@ -356,6 +359,7 @@ public extension StationController {
             }
             let recording = try writer.finish()
             radar.lastClip = recording.metadataURL
+            offerSaveFolder(for: recording.metadataURL)
             log("Labeled radar clip saved: \(recording.metadataURL.lastPathComponent) (\(labels.pulses.filter { $0.state.isPulse }.count) pulses)")
             return recording.metadataURL
         } catch {

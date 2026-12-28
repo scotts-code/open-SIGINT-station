@@ -54,6 +54,7 @@ public struct InterferenceScene: Scene {
     public var body: some Scene {
         WindowGroup("Interference", id: InterferenceWindow.windowID) {
             InterferenceWindow(controller: controller)
+                .secondaryWindow()
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 460)
                 #endif

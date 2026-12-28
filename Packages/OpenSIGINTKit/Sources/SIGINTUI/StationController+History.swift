@@ -722,6 +722,8 @@ extension StationController {
             let url = try newRecordingURL(prefix: "region")
             try extracted.save(baseURL: url, context: regionContext(sampleRate: extracted.region.sampleRate))
             lastRecording = url
+            noteSessionRecording(url)
+            offerSaveFolder(for: url)
             return url
         } catch {
             errorMessage = "Could not save the region: \(error.localizedDescription)"
@@ -732,12 +734,16 @@ extension StationController {
     /// The recording context for regions: the receiver's when there is one,
     /// otherwise (a recording playing) a conservative unknown receiver.
     func regionContext(sampleRate: Double) -> RecordingContext {
+        var context: RecordingContext
         if let receiver, let settings = displayedSettings {
-            return RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
-                                    chain: activeChain, levelCalibration: activeLevelCalibration)
+            context = RecordingContext(receiver: calibratedProfile(receiver.profile), settings: settings, antenna: activeAntenna,
+                                       chain: activeChain, levelCalibration: activeLevelCalibration)
+        } else {
+            let settings = ReceiverSettings(sampleRate: sampleRate, centerFrequencyHz: captureCenter ?? 0)
+            context = RecordingContext(receiver: .conservativeDefault(sampleRate: sampleRate), settings: settings)
         }
-        let settings = ReceiverSettings(sampleRate: sampleRate, centerFrequencyHz: captureCenter ?? 0)
-        return RecordingContext(receiver: .conservativeDefault(sampleRate: sampleRate), settings: settings)
+        context.policy = privacyPolicy
+        return context
     }
 
     // MARK: Auto-save
@@ -813,6 +819,9 @@ extension StationController {
                     self.autoSaveCount += 1
                 case .success(false):
                     break
+                case .failure(let block as PrivacyBlock):
+                    // Not an error to interrupt anyone with: note it and carry on.
+                    self.log("Event not auto-saved. \(block.localizedDescription)")
                 case .failure(let error):
                     self.errorMessage = "Auto-save failed: \(error.localizedDescription)"
                 }
