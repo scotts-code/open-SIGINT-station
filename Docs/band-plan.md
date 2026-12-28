@@ -48,5 +48,5 @@ Another country's plan would be another file in the same format.
 On 2026-12-28 the amateur entries were checked against 47 CFR 97.305 (with the
 60 m change of 2026-02-13), the ARRL band plan and the IARU Region 2 plan, and
 the marine and GMRS channels and most of the VHF and UHF bands against their
-sources. The US table's text for 30 to 41 MHz, 137 to 144 MHz and 400 to
-420 MHz could not be read, so those entries still need a check.
+sources. The US table's text for 225 to 399.9 MHz could not be read, so those
+entries still need a check.
