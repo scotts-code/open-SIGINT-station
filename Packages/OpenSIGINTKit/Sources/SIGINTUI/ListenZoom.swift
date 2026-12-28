@@ -342,7 +342,11 @@ extension StationController {
         } else {
             shown = snapSpectrum(near: frequency, reach: tolerance)
         }
-        let bin = shown.levels.isEmpty ? 1 : (shown.span.upperBound - shown.span.lowerBound) / Double(shown.levels.count)
+        // The bins as they are without the finer zoomed part: its bins are
+        // so narrow that a wavering signal would never count as the same spot.
+        let bins = (spectrum ?? self.spectrum).count
+        let range = spectrum == nil ? viewport.span : shown.span
+        let bin = bins == 0 ? 1 : (range.upperBound - range.lowerBound) / Double(bins)
         let demod = audio.demod
         let passband = demod.mode.passband(bandwidth: demod.bandwidth)
         let insidePassband = frequency >= demod.vfoFrequency + passband.low && frequency <= demod.vfoFrequency + passband.high
