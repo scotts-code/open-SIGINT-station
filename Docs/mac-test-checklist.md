@@ -92,6 +92,12 @@ whole interface before any hardware is involved.
   frequency and Delete are grey until you unlock it. Clear Others leaves it
   and the two in the readout; Clear All but Locked leaves only it. Undo Clear
   and ⌘Z bring the rest back.
+- [ ] Move the pointer over marker lines: a two-way arrow over one that can be
+  dragged, including both ends of the measurement and one inside the Listen
+  passband; a "not allowed" sign over a locked one, and dragging there does
+  nothing. The measurement follows the drag.
+- [ ] The help text at the top of the marker list wraps and can be read to the
+  end.
 - [ ] With two markers placed, the map-pin button beside the analysis band
   fields sets the band; in the Scan window, Add > Between Markers adds a
   range; right-click > Use Markers > Select on Screen makes a selection.

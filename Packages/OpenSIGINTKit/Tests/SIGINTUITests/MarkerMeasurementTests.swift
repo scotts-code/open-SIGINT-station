@@ -206,6 +206,30 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertEqual(controller.markers.map(\.name), ["B"])
     }
 
+    /// Either end of the measured pair can be dragged, like any marker; a
+    /// locked one can't, and gives way to a free one beside it.
+    func testADragTakesTheNearestMarkerThatCanMove() async throws {
+        let controller = makeController()
+        feed(controller)
+        let width = 1_000.0
+        func x(_ frequency: Double) -> Double { controller.viewport.fraction(of: frequency) * width }
+        let a = controller.placeSpectrumMarker(frequency: 6.6e6)
+        let b = controller.placeSpectrumMarker(frequency: 6.8e6)
+        let c = controller.placeSpectrumMarker(frequency: 7.0e6)
+        XCTAssertEqual(controller.markerPair?.other.id, c.id)
+        for marker in [a, b, c] {
+            XCTAssertEqual(controller.markerGrab(atX: x(marker.frequency) + 5, width: width), .marker(marker.id))
+        }
+        XCTAssertNil(controller.markerGrab(atX: x(6.8e6) + 7, width: width))
+        XCTAssertNil(controller.markerGrab(atX: 0, width: 0))
+
+        controller.setMarkerLocked(id: b.id, true)
+        XCTAssertEqual(controller.markerGrab(atX: x(6.8e6), width: width), .locked(b.id))
+        let hertzPerPoint = controller.viewport.visibleWidth / width
+        controller.moveMarker(id: c.id, to: 6.8e6 + 3 * hertzPerPoint)
+        XCTAssertEqual(controller.markerGrab(atX: x(6.8e6), width: width), .marker(c.id))
+    }
+
     /// Clear Others leaves what is being measured; both clears come back.
     func testClearingOthersKeepsTheMeasuredPairAndCanBeUndone() async throws {
         let controller = makeController()

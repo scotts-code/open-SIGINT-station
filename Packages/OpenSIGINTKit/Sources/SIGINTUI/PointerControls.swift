@@ -15,6 +15,12 @@ public struct PointerModifiers: OptionSet, Sendable, Hashable {
     public static let command = PointerModifiers(rawValue: 4)
 }
 
+/// A marker line under the pointer.
+public enum MarkerGrab: Equatable, Sendable {
+    case marker(UUID)
+    case locked(UUID)
+}
+
 /// The sets of pointer commands. Each modifier selects one set, so commands
 /// of one kind stay together:
 /// - plain: navigate and listen
@@ -159,6 +165,19 @@ extension StationController {
     }
 
     public func marker(id: UUID) -> MeasureMarker? { markers.first { $0.id == id } }
+
+    /// What a drag on the display at `x`, of `width` points, takes hold of:
+    /// the nearest marker line within 6 points that can move, or else a
+    /// locked one.
+    public func markerGrab(atX x: Double, width: Double) -> MarkerGrab? {
+        guard width > 0 else { return nil }
+        let near = markers
+            .map { (marker: $0, distance: abs(viewport.fraction(of: $0.frequency) * width - x)) }
+            .filter { $0.distance < 6 }
+            .sorted { $0.distance < $1.distance }
+        if let free = near.first(where: { !$0.marker.locked }) { return .marker(free.marker.id) }
+        return near.first.map { .locked($0.marker.id) }
+    }
 
     /// Moves a marker (dragging its line). On the waterfall the time
     /// follows the pointer's line; on the spectrum the level does. A locked
