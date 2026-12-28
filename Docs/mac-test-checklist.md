@@ -68,6 +68,10 @@ whole interface before any hardware is involved.
 - [ ] While zoomed, scroll sideways and drag: the view moves smoothly, the MHz
   field keeps its value and no "retuned" mark appears. Keep going past the
   edge: the receiver follows. At full span both retune at once.
+- [ ] Make the window narrow while listening: the status bar drops the key
+  hint first, then the timers, the clock and the listening summary, each
+  whole. The receiver's name and "Overload" (raise the gain to see it) stay
+  readable, and nothing moves when Overload comes and goes.
 - [ ] While zoomed, the frequency labels are evenly spaced round numbers and
   none covers a dB label. Peak Search puts the marker on the tip of the fine
   trace.

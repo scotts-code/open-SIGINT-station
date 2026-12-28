@@ -137,25 +137,57 @@ public struct StationView: View {
 private struct StatusBar: View {
     let controller: StationController
 
+    /// What the bar shows, from everything down to the essentials. In a
+    /// narrow window the least important items go first and whole, so
+    /// warnings and the receiver's name are never squeezed.
+    private enum Detail: Int {
+        case essentials, listening, clock, timers, all
+    }
+
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            bar(.all)
+            bar(.timers)
+            bar(.clock)
+            bar(.listening)
+            bar(.essentials)
+        }
+        .font(.callout)
+        // One line, always the same height: the display below never jumps as
+        // numbers change.
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 22)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    private func bar(_ detail: Detail) -> some View {
         HStack(spacing: 16) {
             Text(controller.sourceName ?? "No source").font(.headline).lineLimit(1)
             if let center = controller.captureCenter {
                 Text(FrequencyFormatting.string(hertz: center)).monospacedDigit().fixedSize()
             }
-            if controller.captureRate > 0 {
+            if controller.captureRate > 0, detail != .essentials {
                 Text(FrequencyFormatting.sampleRate(controller.captureRate)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
-            if controller.overloaded {
-                Label("Overload", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            if controller.overloaded || controller.receiver != nil {
+                // Its place is kept while there is no overload, so the other
+                // items don't come and go with it.
+                Label("Overload", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .fixedSize()
+                    .opacity(controller.overloaded ? 1 : 0)
+                    .accessibilityHidden(!controller.overloaded)
             }
             if controller.droppedSamples > 0 {
-                Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange)
+                Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange).fixedSize()
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
             if controller.isRecording {
                 Label(String(format: "Recording %.1f s", controller.recordingSeconds), systemImage: "record.circle")
                     .foregroundStyle(.red)
+                    .fixedSize()
             }
             #if os(macOS)
             if let saved = controller.savedRecording, !controller.isRecording {
@@ -164,6 +196,7 @@ private struct StatusBar: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .frame(maxWidth: 220, alignment: .leading)
                         .help(saved.path)
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([StationController.recordingFiles(saved)[0]])
@@ -181,44 +214,41 @@ private struct StatusBar: View {
             }
             #endif
             if let stall = controller.stallMessage {
-                Label(stall, systemImage: "exclamationmark.arrow.triangle.2.circlepath").foregroundStyle(.orange)
+                Label(stall, systemImage: "exclamationmark.arrow.triangle.2.circlepath").foregroundStyle(.orange).help(stall)
                 if controller.needsManualRestart {
                     Button("Restart") { controller.restartAfterStall() }
                 }
             }
-            Spacer()
-            if controller.audio.enabled {
+            Spacer(minLength: 0)
+            if controller.audio.enabled, detail != .essentials {
                 Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .truncationMode(.tail)
-                    .layoutPriority(1)
-                if controller.isRecordingAudio {
-                    Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
-                        .foregroundStyle(.red)
-                }
+                    .fixedSize()
+            }
+            if controller.isRecordingAudio {
+                Label(String(format: "WAV %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
+                    .foregroundStyle(.red)
+                    .fixedSize()
             }
             if let message = controller.errorMessage {
                 Text(message).foregroundStyle(.red).truncationMode(.tail).help(message)
             }
-            TimerStrip(controller: controller)
-            if controller.sourceName != nil {
+            TimerStrip(controller: controller, showsTimers: detail.rawValue >= Detail.timers.rawValue,
+                       showsClock: detail.rawValue >= Detail.clock.rawValue)
+            if controller.sourceName != nil, detail == .all {
                 Text(controller.pointerSet == .navigate ? "Hold ⇧ analyze · ⌥ measure · ⌘ view" : controller.pointerSet.legend)
                     .font(.caption)
                     .foregroundStyle(controller.pointerSet == .navigate ? .secondary : .primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    // The same ideal width for every text, so holding a key
+                    // doesn't change which items fit.
+                    .frame(minWidth: 0, idealWidth: 220, alignment: .leading)
                     .help("Mouse and trackpad: plain clicks and drags navigate and listen, ⇧ analyzes, ⌥ measures, ⌘ works the view. "
                           + "Hold a key to see its commands here. Without a key: " + PointerSet.navigate.legend + ".")
             }
         }
-        .font(.callout)
-        // One line, always the same height: items truncate rather than
-        // wrap, so the display below never jumps as numbers change.
-        .lineLimit(1)
-        .frame(height: 22)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
     }
 }
 
@@ -226,13 +256,15 @@ private struct StatusBar: View {
 /// menu to choose them and open the event log.
 private struct TimerStrip: View {
     let controller: StationController
+    var showsTimers = true
+    var showsClock = true
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 10) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 HStack(spacing: 10) {
-                    ForEach(StationTimer.allCases.filter { controller.visibleTimers.contains($0) }) { timer in
+                    ForEach(StationTimer.allCases.filter { showsTimers && controller.visibleTimers.contains($0) }) { timer in
                         if let seconds = controller.elapsed(timer, at: context.date) {
                             Text(timer.name + " " + StationTimer.format(seconds))
                                 .monospacedDigit()
@@ -242,11 +274,13 @@ private struct TimerStrip: View {
                         }
                     }
                     // The wall clock, so a screenshot of a frozen screen shows when it froze.
-                    Text(context.date, format: .dateTime.hour().minute().second())
-                        .monospacedDigit()
-                        .foregroundStyle(.tertiary)
-                        .fixedSize()
-                        .help("Time of the last screen update. If it stops moving, the screen has frozen.")
+                    if showsClock {
+                        Text(context.date, format: .dateTime.hour().minute().second())
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                            .fixedSize()
+                            .help("Time of the last screen update. If it stops moving, the screen has frozen.")
+                    }
                 }
             }
             Menu {
