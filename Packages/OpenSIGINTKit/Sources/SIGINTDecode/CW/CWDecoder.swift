@@ -21,7 +21,8 @@ public struct CWDecoder: SignalDecoder {
 
     /// - Parameter byCharacter: one message for each character, its time
     ///   offset the character's start, so overlapping windows of a live
-    ///   signal can be joined without losing or repeating any. Otherwise
+    ///   signal can be joined without losing or repeating any. It follows
+    ///   the strongest signal only. Otherwise every signal is read, with
     ///   one message for each stretch between long pauses.
     public init(byCharacter: Bool = false) {
         self.byCharacter = byCharacter
@@ -35,7 +36,7 @@ public struct CWDecoder: SignalDecoder {
         guard let fc = input.block.centerFrequency, input.block.count > 0 else { return [] }
         var found: [(carrier: Carrier, line: MorseLine)] = []
         for carrier in Self.carriers(input.block.samples, sampleRate: input.block.sampleRate,
-                                     from: input.lowerHz - fc, to: input.upperHz - fc) {
+                                     from: input.lowerHz - fc, to: input.upperHz - fc).prefix(byCharacter ? 1 : Self.maximumSignals) {
             let iq = Resampler.baseband(input.block.samples, sampleRate: input.block.sampleRate, shiftHz: carrier.offsetHz,
                                         outputRate: MorseReader.sampleRate)
             for line in MorseReader(iq: iq, noiseDensity: carrier.noiseDensity).lines() where line.isPlausible {

@@ -18,6 +18,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var meshLive = false
     /// D-STAR callsigns and messages on the Listen frequency, continuously.
     public var dstarLive = false
+    /// Morse code on the Listen frequency as text, continuously.
+    public var cwLive = false
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
     /// The nrsc5 program the user chose for HD Radio; nil looks in the usual folders.
@@ -35,7 +37,9 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public var anyLive: Bool { ft8Live || wsprLive || meshLive || dstarLive }
+    public var anyLive: Bool { ft8Live || wsprLive || meshLive || onListenFrequency }
+    /// Whether any live decoder works on the Listen frequency.
+    public var onListenFrequency: Bool { dstarLive || cwLive }
 
     public var region: MeshtasticRegion { meshRegion == MeshtasticRegion.eu868.name ? .eu868 : .us }
 
@@ -46,6 +50,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         wsprLive = try c.decodeIfPresent(Bool.self, forKey: .wsprLive) ?? d.wsprLive
         meshLive = try c.decodeIfPresent(Bool.self, forKey: .meshLive) ?? d.meshLive
         dstarLive = try c.decodeIfPresent(Bool.self, forKey: .dstarLive) ?? d.dstarLive
+        cwLive = try c.decodeIfPresent(Bool.self, forKey: .cwLive) ?? d.cwLive
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
         nrsc5Path = try c.decodeIfPresent(String.self, forKey: .nrsc5Path)
         meshPresets = try c.decodeIfPresent([MeshtasticPreset].self, forKey: .meshPresets) ?? d.meshPresets
@@ -91,6 +96,8 @@ public enum DecoderFrequencies {
     public static let wsprAudio = 1_390.0 ... 1_610.0
     /// Width of the channel searched around the Listen frequency for D-STAR.
     public static let dstarChannelHz = 12_500.0
+    /// Width searched around the Listen frequency for Morse, as wide as the usual CW filter.
+    public static let cwChannelHz = 500.0
 }
 
 /// When a decoder looks at its band.
@@ -143,7 +150,7 @@ public struct DecoderPlan: Equatable, Sendable {
     /// - Parameters:
     ///   - centerHz, sampleRate: the capture.
     ///   - usableHalfWidth: clean spectrum either side of the center.
-    ///   - listenHz: the Listen frequency, where D-STAR is decoded; nil for a recording.
+    ///   - listenHz: the Listen frequency, where D-STAR and Morse are decoded; nil for a recording.
     public static func make(settings: DecoderSettings, centerHz: Double, sampleRate: Double, usableHalfWidth: Double? = nil,
                             listenHz: Double? = nil, registry: DecoderRegistry) -> DecoderPlan {
         var plan = DecoderPlan(jobs: [], blocked: [], notes: [])
@@ -196,6 +203,20 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: 1.5, preamble: 0.5), keepSeconds: 15,
                                            // Weak messages are put together from several copies.
                                            lookback: 6))
+            }
+        }
+        if settings.cwLive, let f = listenHz {
+            let bw = DecoderFrequencies.cwChannelHz
+            let label = "CW " + FrequencyLabel.mhz(f)
+            if !inside(f - bw / 2, f + bw / 2) {
+                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+            } else if allowed(CWDecoder.liveID, label, f - bw / 2, f + bw / 2) {
+                plan.jobs.append(DecodeJob(id: "cw@\(Int(f))", decoderID: CWDecoder.liveID, label: label,
+                                           lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
+                                           decimation: autoDecimation(bw),
+                                           // Longer than any character at 6 words a minute, and enough
+                                           // before it to know the speed.
+                                           timing: .continuous(longest: 4.5, preamble: 9), keepSeconds: 20))
             }
         }
         if settings.meshLive {
@@ -276,10 +297,11 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, WSPR, D-STAR and Meshtastic (every preset, with the user's keyring)
+    /// FT8, WSPR, D-STAR, Morse and Meshtastic (every preset, with the user's keyring)
     /// behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false) -> DecoderRegistry {
-        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), DStarDecoder(marsAndCAP: marsAndCAP)])
+        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
+                                                                           CWDecoder(), CWDecoder(byCharacter: true)])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))
         }

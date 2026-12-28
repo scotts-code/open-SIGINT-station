@@ -1062,7 +1062,7 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1096,6 +1096,16 @@ The Decode menu is right after the Listen menu.
   put the Listen frequency on it and turn on Live D-STAR. The callsigns should
   appear while it plays, with the recording's times, and be listed once
   however often it loops. Pause it: the window should say so.
+- [ ] **CW to text:** put the Listen frequency on a Morse signal (mode CW, for
+  example near 7.030 or 14.030 MHz; W1AW sends practice code on 7.0475 and
+  14.0475 MHz at the times on arrl.org) and turn on Decode > Live CW to Text. The Decoders window
+  should open, the line at the top should change from "listening, no Morse
+  found now" to "Morse signal, reading it", and the text should grow on one
+  line, about 5 s behind the sound. Tune to a voice signal: no text should
+  appear.
+- [ ] **CW in a box:** draw a box over 10 s or more of one or several Morse
+  signals and use Decode > Decode Selection > CW (Morse). Each signal should
+  give a line with its own frequency.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.

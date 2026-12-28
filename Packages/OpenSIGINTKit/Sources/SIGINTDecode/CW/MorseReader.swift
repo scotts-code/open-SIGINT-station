@@ -146,10 +146,13 @@ struct MorseReader {
 
     /// Weakest key-down level read, as a share of the strongest: low follows
     /// deep fading, high leaves out the clicks of a strong signal close by.
-    private static let floors = [0.015, 0.06]
+    private static let floors = (usual: 0.06, deep: 0.015)
 
     private func bestReading(from: Double, to: Double) -> MorseLine? {
-        Self.floors.compactMap { reading(from: from, to: to, floor: $0) }.max { $0.merit < $1.merit }?.line
+        let usual = reading(from: from, to: to, floor: Self.floors.usual)
+        if let usual, usual.line.unevenness < 0.2 { return usual.line }
+        let deep = reading(from: from, to: to, floor: Self.floors.deep)
+        return [usual, deep].compactMap { $0 }.max { $0.merit < $1.merit }?.line
     }
 
     private func reading(from: Double, to: Double, floor: Double) -> (line: MorseLine, merit: Double)? {
@@ -158,7 +161,7 @@ struct MorseReader {
         while speed <= Self.speeds.upperBound * 1.001 {
             let dot = 1.2 / speed
             if let merit = path(from: from, to: to, dot: dot, floor: floor)?.merit, merit > best?.merit ?? 0 { best = (dot, merit) }
-            speed *= 1.08
+            speed *= 1.12
         }
         guard var dot = best?.dot else { return nil }
         // The marks and short gaps found give the speed more closely.

@@ -143,6 +143,8 @@ final class DecoderPipeline {
     /// D-STAR radios repeat the header and message all through a
     /// transmission: when each was last heard, per job and content.
     private var lastHeard: [String: Double] = [:]
+    /// Live Morse: end of the last character listed, per job.
+    private var readTo: [String: Double] = [:]
     /// Heard again within this many seconds, it is the same transmission.
     static let repeatSeconds = 10.0
     private var nextEntryID = 1
@@ -216,7 +218,11 @@ final class DecoderPipeline {
             let from = acceptFrom[job.id] ?? (oldest + preamble)
             guard final || newest - from >= longest + 1 else { break }
             let acceptUntil = final ? Double.infinity : newest - longest
-            events += run(job, tap: tap, from: from - preamble - job.lookback - 0.05, to: newest) { t in t >= from && t < acceptUntil }
+            // A character is known by the ones around it, so one missed in an
+            // earlier window may turn up in a later one: go on from the last read.
+            let first = job.decoderID == CWDecoder.liveID ? readTo[job.id] ?? from : from
+            if job.decoderID == CWDecoder.liveID { readTo[job.id] = first }
+            events += run(job, tap: tap, from: from - preamble - job.lookback - 0.05, to: newest) { t in t >= first && t < acceptUntil }
             acceptFrom[job.id] = final ? newest : newest - longest
         }
         return events
@@ -254,12 +260,14 @@ final class DecoderPipeline {
                 let t = startTime + m.timeOffset
                 guard accept(t), !isRepeat(m, job: job, at: t) else { return nil }
                 defer { nextEntryID += 1 }
+                if let length = m.fields["end"].flatMap(Double.init), m.decoderID == CWDecoder.liveID { readTo[job.id] = t + length }
                 return DecodeLogEntry(id: nextEntryID, time: Date(timeIntervalSince1970: t), decoderID: m.decoderID,
                                       source: sourceName ?? job.label, frequencyHz: m.frequencyHz, snrDB: m.snrDB,
                                       text: m.text, fields: m.fields)
             }
             var out: [DecoderPipelineEvent] = [.window(jobID: job.id, end: endDate, count: entries.count,
-                                                      heard: !entries.isEmpty || hears(job, tap: tap, to: to))]
+                                                      heard: !entries.isEmpty || job.decoderID == CWDecoder.liveID && !messages.isEmpty
+                                                          || hears(job, tap: tap, to: to))]
             if !entries.isEmpty { out.append(.decoded(jobID: job.id, entries)) }
             return out
         case let .blocked(reasons):

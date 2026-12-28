@@ -31,6 +31,8 @@ public struct DecoderMenuItems: View {
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
         Toggle("Live D-STAR", isOn: live(\.dstarLive))
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
+        Toggle("Live CW to Text", isOn: live(\.cwLive))
+            .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -330,7 +332,7 @@ private struct LiveStatusView: View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic or D-STAR in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR or CW in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

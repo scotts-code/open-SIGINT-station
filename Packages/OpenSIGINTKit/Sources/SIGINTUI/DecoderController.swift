@@ -22,12 +22,17 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
     public var lastCount = 0
     public var total = 0
     public var problem: String?
-    /// D-STAR: whether the last window held that kind of signal, readable or not.
+    /// D-STAR and CW: whether the last window held that kind of signal, readable or not.
     public var hearsSignal = false
 
     /// What the job is doing, in a few words. `clock` writes a time of day in UTC.
     func text(clock: (Date) -> String) -> String {
         if let problem { return problem }
+        if id.hasPrefix("cw") {
+            let read = total == 0 ? "" : ", \(total) \(total == 1 ? "line" : "lines") so far"
+            if lastWindow == nil { return "listening" }
+            return (hearsSignal ? "Morse signal, reading it" : "listening, no Morse found now") + read
+        }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
             return "\(lastCount) in the window to \(clock(lastWindow)) UTC, \(total) in all"
@@ -87,7 +92,7 @@ public final class DecoderController {
     /// Decoded messages, oldest first (the newest `maximumEntries`).
     public private(set) var entries: [DecodeLogEntry] = []
     /// Bands being decoded live.
-    public private(set) var jobs: [DecodeJobStatus] = []
+    public internal(set) var jobs: [DecodeJobStatus] = []
     /// Bands left out of the live plan and why (privacy policy, coverage, sample rate).
     public private(set) var planNotes: [String] = []
     public private(set) var meshNodes: [MeshNodeSummary] = []
@@ -152,7 +157,8 @@ public final class DecoderController {
     private func settingsChanged(from old: DecoderSettings) {
         save(settings, to: settingsURL, privateFile: false)
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
-                     ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive)]
+                     ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
+                     ("CW", old.cwLive, settings.cwLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
         }
@@ -256,7 +262,7 @@ public final class DecoderController {
         }
         let result = await engine.step(capture: station.capture, channel: station.displayedChannel, settings: settings,
                                        registry: registry, usableHalfWidth: (isRecording ? 0.9 * station.captureRate : station.usableWidth) / 2,
-                                       listenHz: settings.dstarLive ? station.audio.demod.vfoFrequency : nil, now: Date().timeIntervalSince1970,
+                                       listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil, now: Date().timeIntervalSince1970,
                                        isRecording: isRecording)
         if let plan = result.newPlan { applyPlan(plan) }
         apply(result.events)
@@ -309,8 +315,11 @@ public final class DecoderController {
         return added
     }
 
-    /// Whether a D-STAR line is in the log already, at the same time.
+    /// Whether a D-STAR line or Morse character is in the log already, at the same time.
     private func isListed(_ new: DecodeLogEntry) -> Bool {
+        if new.decoderID == CWDecoder.liveID {
+            return entries.contains { $0.decoderID == new.decoderID && $0.source == new.source && $0.time <= new.time && new.time < morseEnd($0) }
+        }
         guard new.decoderID == DStarDecoder.id, let kind = new.fields["kind"] else { return false }
         let t = new.time.timeIntervalSince1970
         return entries.contains { old in
@@ -321,9 +330,32 @@ public final class DecoderController {
         }
     }
 
+    /// When the last character of a live Morse line ended.
+    private func morseEnd(_ entry: DecodeLogEntry) -> Date {
+        entry.fields["until"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
+            ?? entry.time.addingTimeInterval(entry.fields["end"].flatMap(Double.init) ?? 0)
+    }
+
+    /// Live Morse comes a character at a time. Adds one to the line it
+    /// continues; false when it starts a new one: after a pause of 3 s (15
+    /// dots, if longer), or on another frequency.
+    private func joinMorse(_ piece: DecodeLogEntry) -> Bool {
+        guard let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID && $0.source == piece.source }),
+              abs(entries[i].frequencyHz - piece.frequencyHz) < 30, entries[i].text.count < 1_000 else { return false }
+        let speed = piece.fields["wpm"].flatMap(Double.init) ?? 20
+        let gap = piece.time.timeIntervalSince(morseEnd(entries[i]))
+        guard gap >= 0, gap < max(3, 15 * 1.2 / max(speed, 1)) else { return false }
+        entries[i].text += (piece.fields["word"] == "true" ? " " : "") + piece.text
+        entries[i].fields["wpm"] = piece.fields["wpm"]
+        entries[i].fields["until"] = String(morseEnd(piece).timeIntervalSince1970)
+        entries[i].snrDB = piece.snrDB
+        return true
+    }
+
     /// D-STAR slow data comes in pieces of 0.42 s. Adds a piece to the
     /// log line it continues; false when it starts a new one.
     private func joinData(_ piece: DecodeLogEntry) -> Bool {
+        if piece.decoderID == CWDecoder.liveID { return joinMorse(piece) }
         guard piece.decoderID == DStarDecoder.id, piece.fields["kind"] == "data",
               let i = entries.lastIndex(where: { $0.source == piece.source && $0.fields["kind"] == "data" }),
               entries[i].text.count < 1_000 else { return false }
@@ -376,7 +408,7 @@ public final class DecoderController {
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
         var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
-                                        SelectionDecoder(id: DStarDecoder.id, name: "D-STAR")]
+                                        SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"), SelectionDecoder(id: DStarDecoder.id, name: "D-STAR")]
         for preset in settings.meshPresets {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
         }
@@ -467,6 +499,11 @@ public final class DecoderController {
                     + "at least twice it, and this signal has \(FrequencyLabel.khz(sampleRate)).")
             }
         }
+        if decoderID == CWDecoder.id, hi - lo < 400 {
+            // A tight box around one signal leaves no noise to compare it with.
+            let center = (lo + hi) / 2
+            (lo, hi) = (center - 200, center + 200)
+        }
         if sampleRate < descriptor.minimumSampleRate {
             return failed("\(name) could not look: it needs a sample rate of at least \(FrequencyLabel.khz(descriptor.minimumSampleRate)), "
                 + "and this signal has \(FrequencyLabel.khz(sampleRate)).")
@@ -494,6 +531,7 @@ public final class DecoderController {
             var text = "No \(name) found in this box."
             switch decoderID {
             case "ft8": text += " The box must take in a whole 15-second transmission."
+            case CWDecoder.id: text += " The box must take in at least 3 characters, with evenly sent dots and dashes."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             default: text += " The signal may be another kind, or too weak."
             }

@@ -140,6 +140,36 @@ Not yet handled:
 * type 2 and 3 messages (compound calls, 6-character locators);
 * a check against WSJT-X on the air.
 
+## CW (Morse code)
+
+`CWDecoder` reads keyed carriers as text, from 5 to 60 words a minute. It is
+written for this project; the code table is Recommendation ITU-R M.1677-1.
+
+1. **Find the carriers.** Peaks of the averaged spectrum in the band,
+   compared with the noise beside them. Weak peaks close to a strong one are
+   its keying clicks and are left out. A box may hold up to 12 signals.
+2. **Read the keying and the timing together.** Each signal is shifted to
+   0 Hz at 1000 samples/s. For each speed, dynamic programming finds the most
+   likely sequence of dots, dashes and gaps from the level at each instant
+   (key down or only noise) and from how long each part should last. The
+   level follows fading. The speed that fits best wins, and the dots, dashes
+   and short gaps found then measure it more closely.
+3. **Spacing.** Practice transmissions send quick characters with longer gaps
+   between them; gaps stretched up to about 3 times are read as such.
+4. **Refuse what is not Morse.** Noise, voice and data signals give dots and
+   dashes too. Text is shown only if there are at least 3 characters, the
+   lengths fit, at least 8 in 10 patterns exist, and at most half the
+   characters are single dots or dashes. So a lone "K" or "R" with a long
+   pause around it is not shown, nor is very uneven hand keying.
+
+A pattern that is no character shows as `*`. Procedural signals sent as one
+character show as `<AR>`, `<SK>`, `<KN>`, `<AS>` and `<BK>`; `=` is the break
+sign. "SNR" is for the key-down level in 2500 Hz, as for FT8.
+
+On synthetic signals at 20 words a minute it makes no errors at -6 dB SNR and
+about one character error in 20 at -9 dB. Not handled yet: two signals less than about
+100 Hz apart, and fading much faster than once in 5 s.
+
 ## D-STAR
 
 `DStarDecoder` is written from the published standard ("Technical
@@ -211,9 +241,9 @@ band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
-Live D-STAR, all off by default) works while a receiver streams; turning
+Live D-STAR / Live CW to Text, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
-Meshtastic and Live D-STAR also work on a recording being played, with the
+Meshtastic, Live D-STAR and Live CW to Text also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -225,7 +255,9 @@ even-minute slot, both from a window starting 1 s before the slot.
 Meshtastic is decoded continuously in windows that overlap by the longest
 packet, and each packet is kept once. D-STAR is decoded the same way on the
 Listen frequency, in a 12.5 kHz channel; a header or message repeated
-within 10 s is listed once, and slow data grows on one line. Times come from the wall clock at
+within 10 s is listed once, and slow data grows on one line. Morse is read from the strongest signal within
+250 Hz of the Listen frequency, about 5 s behind; its text grows on one line,
+and a pause of 3 s starts a new one. Times come from the wall clock at
 the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log.
