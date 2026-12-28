@@ -36,6 +36,22 @@ final class AnnotationLayoutTests: XCTestCase {
         for x in [400, 800, 1_200] as [CGFloat] { XCTAssertTrue(isShaded(x, for: wide), "\(x)") }
     }
 
+    func testTheReadoutNeverCoversTheHoverTag() {
+        let tag = CGSize(width: 180, height: 50), readout = CGSize(width: 190, height: 15)
+        let bounds = CGRect(x: 0, y: 0, width: 2_000, height: 500)
+        for x in stride(from: 1, to: 2_000, by: 37) as StrideTo<CGFloat> {
+            for y in stride(from: 101, to: 500, by: 7) as StrideTo<CGFloat> {
+                let point = CGPoint(x: x, y: y)
+                let place = layout.tagPlace(at: point, size: tag)
+                XCTAssertTrue(layout.area.contains(place), "\(point)")
+                XCTAssertFalse(place.contains(point), "\(point)")
+                let line = AnnotationLayout.readoutPlace(at: point, size: readout, tag: place, bounds: bounds)
+                XCTAssertFalse(line.intersects(place), "\(point)")
+                XCTAssertTrue(bounds.contains(line), "\(point)")
+            }
+        }
+    }
+
     func testLabelsSitOverTheirSignalAndNotOnEachOther() throws {
         let size = CGSize(width: 300, height: 14)
         var taken: [CGRect] = []

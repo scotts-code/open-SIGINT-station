@@ -165,10 +165,10 @@ that doesn't do what Docs/controls.md says.
 - [ ] Shift-drag a box on the waterfall that spans the point where the file
   loops back to its start. Inspect should open on the whole box.
 - [ ] Open `synthetic_radar.sigmf-meta`: each radar's pulses are inside one
-  thin orange outline (its tag says how many annotations it stands for), and
-  the pulses show through. Each label sits over its signal. Hold the pointer
-  on each radar in turn: only that one keeps its colors, also at 100.6 MHz,
-  whose box reaches over two others. Where the green "raw IQ limit" line crosses the
+  thin orange outline with one label over it, and the pulses show through.
+  Hold the pointer on each radar in turn: only that one keeps its colors, also
+  at 100.6 MHz, whose box reaches over two others. The orange tag and the white
+  time, frequency and level do not cover each other, also near the edges. Where the green "raw IQ limit" line crosses the
   time axis (set the buffer to 5 s to see it soon), its label is in front.
 
 **Report:** whether playback was smooth and the sweeps show as steady bands;
