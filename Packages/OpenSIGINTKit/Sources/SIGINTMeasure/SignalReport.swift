@@ -39,6 +39,24 @@ public struct PulseTrainReport: Sendable, Codable, Equatable {
     }
 }
 
+/// Where a line that moves was, hertz (in the frame of `centerFrequency`,
+/// which is then the mean of its track).
+public struct FrequencyDrift: Sendable, Codable, Equatable {
+    public var start: Double
+    public var end: Double
+    public var lowest: Double
+    public var highest: Double
+    public var standardUncertainty: Double
+
+    public init(start: Double, end: Double, lowest: Double, highest: Double, standardUncertainty: Double) {
+        self.start = start
+        self.end = end
+        self.lowest = lowest
+        self.highest = highest
+        self.standardUncertainty = standardUncertainty
+    }
+}
+
 /// The measurement report for one emission or emitter (requirement A-06):
 /// every parameter with its uncertainty, or the reason it was not measured.
 public struct SignalReport: Sendable, Codable, Equatable, Identifiable {
@@ -60,6 +78,11 @@ public struct SignalReport: Sendable, Codable, Equatable, Identifiable {
     public var pulses: PulseTrainReport?
     public var sweep: SweepAnalysis?
     public var scan: ScanAnalysis?
+    /// Set for a narrow line that moved while it was on.
+    public var drift: FrequencyDrift?
+    /// What a steady signal looks like, where that was found out: "carrier"
+    /// or "narrowband FM". No claim about who sends it.
+    public var shapeName: String?
     /// True when the receiver profile lists a spur at this frequency.
     public var possibleSpur: Bool
     public var notes: [String]

@@ -52,6 +52,21 @@ final class SweepTrackingTests: XCTestCase {
         XCTAssertTrue(summary.hasPrefix("Sweep "), summary)
         XCTAssertTrue(summary.contains("display data"))
     }
+
+    /// A voice signal's strongest frequency wanders: that is no sweep.
+    func testAWanderingPeakIsNotASweep() {
+        var state: UInt64 = 99
+        let wandering = lines().enumerated().map { n, line in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            var levels = [Float](repeating: -100, count: 4_096)
+            levels[1_400 + Int(state >> 40) % 60] = -80
+            return HistoryLine(time: line.time, sampleIndex: n, samplesPerLine: 4_096, centerFrequency: 10e6, sampleRate: 2e6,
+                               levels: DisplayHistory.quantize(levels), floorDB: -120, ceilingDB: -40)
+        }
+        let result = DisplaySweepTrack.rows(lines: wandering, band: 9.6e6 ... 9.8e6, receiver: nil, settings: nil, antenna: nil)
+        XCTAssertTrue(result.rows.isEmpty, "\(result.rows)")
+        XCTAssertEqual(result.notes.count, 1)
+    }
 }
 
 final class SawtoothTrackingTests: XCTestCase {

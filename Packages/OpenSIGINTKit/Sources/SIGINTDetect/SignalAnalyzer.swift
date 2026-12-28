@@ -172,6 +172,31 @@ public struct SignalAnalyzer: Sendable {
         }
         /// Mean power of a steady signal, full scale 1.
         func steadyPower(_ run: ClosedRange<Int>) -> Double { detection.noise[run].reduce(0, +) / Spectrogram.hannENBW }
+        // Signals that are on for a while, but not for the whole box, or too
+        // weak for the detector's wide bins, are measured as one each.
+        var transmissions: [Transmission] = []
+        var transmissionReports: [SignalReport] = []
+        if let reference {
+            let taken = steady.map { run in
+                let skirt = max(2, run.count / 4)
+                return spectrogram.frequency(ofBin: Double(run.lowerBound - skirt)) ... spectrogram.frequency(ofBin: Double(run.upperBound + skirt))
+            }
+            for t in TransmissionFinder().find(samples: work, sampleRate: workRate, density: reference.density, halfWidth: context.halfWidth, excluded: taken) {
+                if isMadeOfSweeps(t, emissions: detection.emissions, spectrogram: spectrogram, startTime: startTime) { continue }
+                guard let report = measureTransmission(t, noiseDensity: reference.density, work: work, context: context,
+                                                       accuracy: accuracy, frameDuration: spectrogram.frameDuration) else { continue }
+                transmissions.append(t)
+                transmissionReports.append(report)
+            }
+        }
+        /// Whether something no stronger than a transmission's own peaks is part of it.
+        func isPart(time: ClosedRange<Double>, frequency: ClosedRange<Double>, power: Double, margin: Double) -> Bool {
+            let time = (time.lowerBound - startTime) ... (time.upperBound - startTime)
+            return zip(transmissions, transmissionReports).contains { t, report in
+                guard let level = report.power.value?.value else { return false }
+                return power < pow(10, (level + extractor.thresholdDB) / 10) && t.holds(time: time, frequency: frequency, margin: margin)
+            }
+        }
         // Signals beside the band are measured too, so that each pulse goes
         // to the signal it came from; only the band's own are reported.
         let inside = detection.emissions.indices.filter { i in
@@ -182,6 +207,8 @@ public struct SignalAnalyzer: Sendable {
             // moment, as FM does when it sweeps by. Only what rises above
             // its whole power by the pulse threshold is something else.
             let e = detection.emissions[i]
+            if isPart(time: e.time, frequency: e.frequency, power: pow(10, e.peakSNRDB / 10) * (detection.noise[e.bins].max() ?? 0),
+                      margin: 2 * spectrogram.binWidth) { return false }
             guard let run = steady.first(where: { run in
                 // Its skirts too, where it only passes now and then.
                 let skirt = max(2, run.count / 8)
@@ -279,6 +306,7 @@ public struct SignalAnalyzer: Sendable {
                 reports.append(report)
             }
         }
+        reports += transmissionReports
         if faint > 0 {
             notes.append(faint == 1 ? "1 faint patch that never rose far enough above the noise to measure is not listed"
                          : "\(faint) faint patches that never rose far enough above the noise to measure are not listed")
@@ -372,6 +400,12 @@ public struct SignalAnalyzer: Sendable {
                 let bin = Int(((p.frequency - context.center) / spectrogram.binWidth).rounded()) + spectrogram.fftSize / 2
                 guard let run = steady.first(where: { $0.contains(bin) }) else { return false }
                 return pow(10, p.amplitudeDBFS / 10) < steadyPower(run) * pow(10, extractor.thresholdDB / 10)
+            }
+        }
+        if !transmissions.isEmpty {
+            allPulses.removeAll { p in
+                isPart(time: p.timeOfArrival ... (p.timeOfArrival + p.pulseWidth), frequency: (p.frequency - context.center) ... (p.frequency - context.center),
+                       power: pow(10, p.amplitudeDBFS / 10), margin: 2 * spectrogram.binWidth)
             }
         }
         // A signal further out still leaks in.
@@ -1420,6 +1454,7 @@ public struct SignalAnalyzer: Sendable {
                                  firstFrequency: spectrum.frequency(ofBin: Double(lo)), binWidth: spectrum.binWidth,
                                  resolutionBandwidth: spectrum.resolutionBandwidth, averages: spectrum.averages)
         var line = report
+        line.shapeName = "carrier"
         let bandwidth = bandwidthEstimator.measure(part, accuracy: accuracy)
         line.bandwidth = bandwidth
         if let centroid = bandwidth.centroid.value { line.centerFrequency = .measured(centroid) }

@@ -407,7 +407,7 @@ public enum RegionMeasurement {
     /// window when that would list it as a radar.
     static func typeName(_ report: SignalReport, duration: Double) -> String {
         if isBursty(report) { return "bursty signal" }
-        return RadarAnalyzer.kind(of: report, duration: duration)?.name ?? report.family.rawValue
+        return RadarAnalyzer.kind(of: report, duration: duration)?.name ?? report.shapeName ?? report.family.rawValue
     }
 
     /// A run of bursts, not one or two: at least 6 in any 10 seconds on
@@ -425,6 +425,7 @@ public enum RegionMeasurement {
             return min(a, b) ... max(a, b)
         }
         guard let center = report.centerFrequency.value?.value else { return nil }
+        if let drift = report.drift { return drift.lowest ... drift.highest }
         let width = report.bandwidth?.occupied99.value?.value ?? report.bandwidth?.minus3dB.value?.value ?? 0
         let half = max(width / 2, 0)
         return (center - half) ... (center + half)
@@ -438,7 +439,15 @@ public enum RegionMeasurement {
             rows.append(MeasurementRow(signal: signal, name: name, value: formatted.value, uncertainty: formatted.uncertainty,
                                        note: formatted.reason ?? note, signalID: report.id))
         }
-        add("Center frequency", report.centerFrequency)
+        add("Center frequency", report.centerFrequency, note: report.drift == nil ? "" : "mean over the time it was on")
+        if let drift = report.drift {
+            add("Frequency drift", .measured(MeasuredValue(drift.highest - drift.lowest, uncertainty: 2.0.squareRoot() * drift.standardUncertainty, unit: .hertz)),
+                note: "from \(FrequencyFormatting.string(hertz: drift.start)) at the start to \(FrequencyFormatting.string(hertz: drift.end)) at the end")
+        }
+        if report.family == .continuous, report.lastSeen - report.firstSeen < 0.98 * duration {
+            rows.append(MeasurementRow(signal: signal, name: "On time", value: String(format: "%.1f s", report.lastSeen - report.firstSeen), uncertainty: "",
+                                       note: String(format: "from %.1f s to %.1f s after the box starts", report.firstSeen, report.lastSeen), signalID: report.id))
+        }
         if let bandwidth = report.bandwidth {
             add("Occupied bandwidth (99%)", bandwidth.occupied99, note: "ITU-R SM.328")
             add("−3 dB bandwidth", bandwidth.minus3dB)
@@ -473,6 +482,10 @@ public enum RegionMeasurement {
     /// Value, uncertainty and the reason a value is missing, as text.
     public static func format(_ parameter: Parameter) -> (value: String, uncertainty: String, reason: String?) {
         guard let v = parameter.value else { return ("not measured", "", parameter.reason) }
+        // A time or a rate that is less certain than its own size says nothing.
+        if v.unit == .seconds || v.unit == .hertzPerSecond, v.bound == .estimate, !(v.standardUncertainty <= abs(v.value)) {
+            return ("not measured", "", "the uncertainty is larger than the value itself")
+        }
         let prefix: String
         switch v.bound {
         case .estimate: prefix = ""

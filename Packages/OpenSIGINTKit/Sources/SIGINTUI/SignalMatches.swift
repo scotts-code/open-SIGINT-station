@@ -45,6 +45,8 @@ public struct SignalMatches: Sendable, Equatable {
     private var unnamed: String {
         let report = identification.report
         if report.family == .impulsive { return "Impulse noise" }
+        if report.shapeName == "narrowband FM" { return "Narrowband FM" }
+        if report.shapeName == "carrier" { return "Narrow carrier" }
         return RegionMeasurement.isBursty(report) ? "Bursty signal" : "Unknown"
     }
 
