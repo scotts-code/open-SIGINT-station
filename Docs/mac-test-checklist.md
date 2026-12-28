@@ -749,9 +749,10 @@ whether the messages made sense.
   stays, an orange note says it is outside, and Move Receiver There retunes
   the receiver and listens on it; Cancel keeps things as they were. Type
   one the receiver can't tune to (5000 MHz on the RSPduo): no Move button.
-- [ ] Retune the receiver (Receiver section) away from the VFO: the Listen
-  section and the zoom's header say nothing is heard; Bring VFO Back
-  returns it to the middle of the span.
+- [ ] Type a receiver frequency far from the VFO: Listen follows to the new
+  center. Then put the VFO in the filtered strip near an edge (type it in
+  the Listen field, or drag the receiver slowly): the Listen section and the
+  zoom's header say nothing is heard; Bring VFO Back returns it inside.
 - [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
   2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
   held just inside the edge (not at the very edge). With the VFO near an

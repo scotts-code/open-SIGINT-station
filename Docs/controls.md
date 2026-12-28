@@ -106,7 +106,9 @@ either side of the center), shown under the Listen section's VFO field as
 that span is not taken: the VFO stays put and the Listen section offers
 Move Receiver There, which retunes the receiver (just below the frequency on
 receivers with a center spike) and listens there. If a retune leaves the VFO
-outside, the section and the zoom's header say so, with Bring VFO Back.
+far outside the span, Listen follows to the new center. If it leaves the VFO
+in the filtered strip at an edge, the section and the zoom's header say
+nothing is heard there, with Bring VFO Back.
 "Receiver hears" is the clean part of the capture (the receiver's usable
 bandwidth, 1.6 MHz at 2 MS/s); the filtered edges are left out. Sliding the
 receiver keeps the VFO where it is while it stays in that part, then holds
