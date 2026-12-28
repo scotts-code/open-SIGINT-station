@@ -32,7 +32,7 @@ struct HDRadioTab: View {
                     .help("Plays the program's sound in place of the FM sound while Listen is on. FM plays until there is digital sound, and again when it drops out.")
                 if hd.isOn, hd.playsInListen { Text(soundStatus).font(.callout).foregroundStyle(.secondary) }
             } footer: {
-                Text("Put the Listen frequency on an FM station. The receiver must hear 200 kHz each side of it, with its broadcast FM filter off.")
+                Text("Put the Listen frequency on an FM station. The receiver must hear 200 kHz each side of it, with the MW and FM broadcast notch off.")
             }
             if case .decoding = hd.state { stationSection }
             decoderSection

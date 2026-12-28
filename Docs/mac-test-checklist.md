@@ -898,8 +898,8 @@ Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these
   window should open on the HD Radio tab and say nrsc5 is not installed.
   Follow its steps, then press Look Again: the tab should show where nrsc5 is.
 - [ ] **HD Radio, station:** tune the receiver near a strong FM station that
-  has HD Radio, at 2 MS/s, with the broadcast FM filter (notch) off, and put
-  the Listen frequency on it. Within about 5 seconds the tab should say
+  has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
+  put the Listen frequency on it. Within about 5 seconds the tab should say
   "receiving the digital signal" and show the name, then the title.
 - [ ] **HD Radio, sound:** turn on Listen in WFM. FM should play first, then
   change to the digital sound with no click or gap, and the Listen section
