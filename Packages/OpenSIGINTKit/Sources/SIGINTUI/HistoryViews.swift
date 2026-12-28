@@ -298,6 +298,14 @@ struct EventsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // The title stays where the folded section shows it, on a row of
+            // its own so the buttons can't squeeze it.
+            HStack {
+                Text(SidebarSection.events.title).font(.headline)
+                Text("(\(listCount))").foregroundStyle(.secondary)
+                Spacer()
+            }
+            .lineLimit(1)
             Picker("List", selection: $controller.historySettings.eventListMode) {
                 ForEach(EventListMode.allCases) { mode in Text(mode.name).tag(mode) }
             }
@@ -311,13 +319,17 @@ struct EventsSection: View {
         }
     }
 
+    /// How many the list below the title has.
+    private var listCount: Int {
+        controller.historySettings.eventListMode == .events
+            ? controller.shownEvents.count : controller.sortedCarriers(by: carrierSort).count
+    }
+
     private var carriersList: some View {
         let all = controller.sortedCarriers(by: carrierSort)
         let shown = Array(all.prefix(Self.sidebarRows))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Carriers").font(.headline)
-                Text("(\(all.count))").foregroundStyle(.secondary)
                 if !controller.historySettings.inventoryEnabled {
                     Text("tracking off").font(.caption).foregroundStyle(.orange)
                 }
@@ -363,9 +375,6 @@ struct EventsSection: View {
         let events = Array(all.prefix(Self.sidebarRows))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                // Same title as the folded section header.
-                Text("Detections").font(.headline)
-                Text("(\(controller.shownEvents.count))").foregroundStyle(.secondary)
                 if !controller.historySettings.detectionEnabled {
                     Text("detection off").font(.caption).foregroundStyle(.orange)
                 }

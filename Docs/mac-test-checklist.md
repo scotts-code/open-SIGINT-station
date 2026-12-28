@@ -211,6 +211,9 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   Analysis > Selections: it should come back, with its signal.
 - [ ] The sidebar section is now "Signal & Waterfall Buffer". Fold it: the
   title and "15 min · raw 30 s" should fit on one line.
+- [ ] Open the sidebar's Detections section. Its name and count should stay
+  beside the arrow, uncut, with Events and Carriers On Now below. The same
+  with Carriers On Now chosen.
 - [ ] Draw a second box over another radar. It should be Selection 2 in
   another color, with Selection 1 still there. Inspect it and analyze it as
   radar: you should have two Inspector and two Radar Analysis windows, each
