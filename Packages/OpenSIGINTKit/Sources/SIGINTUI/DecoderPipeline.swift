@@ -146,7 +146,7 @@ final class DecoderPipeline {
     /// Live text: end of the last character read, per job.
     private var readTo: [String: Double] = [:]
     /// Live radioteletype: the shift, and whether a new line is due, per job.
-    private var teleprinter: [String: (text: RTTYText, newLine: Bool)] = [:]
+    private var teleprinter: [String: (text: RTTYText, newLine: Bool, hz: Double)] = [:]
     /// Decoders that give a live text one character at a time.
     static let byCharacter: Set<String> = [CWDecoder.liveID, RTTYDecoder.liveID]
     /// Heard again within this many seconds, it is the same transmission.
@@ -167,6 +167,23 @@ final class DecoderPipeline {
             taps[job.id] = NarrowbandTap(inputRate: sampleRate, offsetHz: job.tapCenterHz - centerHz, bandwidthHz: job.tapBandwidthHz,
                                          decimation: job.decimation, keepSeconds: job.keepSeconds)
         }
+    }
+
+    /// Goes on reading live text where another pipeline for the same capture
+    /// left off, after the Listen frequency or filter moved a little.
+    /// Returns the jobs that go on, by the ID of the one before.
+    func goOn(from old: DecoderPipeline) -> [String: String] {
+        guard old.centerHz == centerHz, old.sampleRate == sampleRate else { return [:] }
+        var out: [String: String] = [:]
+        for job in plan.jobs where Self.byCharacter.contains(job.decoderID) {
+            guard let before = old.plan.jobs.first(where: { $0.decoderID == job.decoderID }), before.lowerHz < job.upperHz, job.lowerHz < before.upperHz,
+                  let from = old.acceptFrom[before.id] else { continue }
+            acceptFrom[job.id] = from
+            readTo[job.id] = old.readTo[before.id]
+            teleprinter[job.id] = old.teleprinter[before.id]
+            out[job.id] = before.id
+        }
+        return out
     }
 
     /// Moves the time reference (for example after the sample clock has
@@ -238,7 +255,10 @@ final class DecoderPipeline {
         guard let value = m.fields["code"].flatMap(Int.init), let baud = m.fields["baud"].flatMap(Double.init),
               let shift = m.fields["shift"].flatMap(Double.init) else { return nil }
         let format = RTTYFormat(baud: baud, shiftHz: shift)
-        var state = teleprinter[job.id] ?? (RTTYText(format), false)
+        var state = teleprinter[job.id] ?? (RTTYText(format), false, m.frequencyHz)
+        // Another signal starts with letters, on its own line.
+        if abs(state.hz - m.frequencyHz) > 40 { state = (RTTYText(format), false, m.frequencyHz) }
+        state.hz = m.frequencyHz
         (state.text.code, state.text.lettersAfterSpace) = (format.code, format.isAmateur)
         if afterPause { state.text.figures = false }
         defer { teleprinter[job.id] = state }

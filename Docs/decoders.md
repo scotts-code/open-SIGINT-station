@@ -201,8 +201,8 @@ expect. The frequency shown is the mark tone. "SNR" is in 2500 Hz.
 
 On synthetic signals it makes about 2 errors in 100 characters at -5 dB SNR,
 and about 3 in 100 when each tone fades by 26 dB in turn. It reads signals made by the
-program minimodem, and minimodem reads the test signals made here. It has not
-yet read RTTY off the air. Not handled: RTTY sent as audio tones on an FM channel, and
+program minimodem, and minimodem reads the test signals made here. Off the air it
+has read W1AW's bulletins on 80 m, live and from saved boxes. Not handled: RTTY sent as audio tones on an FM channel, and
 speeds or shifts outside the list.
 
 ## D-STAR
@@ -356,7 +356,8 @@ Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the li
 are those that were sent. Times come from the wall clock at
 the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
-log.
+log. Moving the Listen frequency or filter a little does the same, but live
+Morse and RTTY then go on after the last character, on the same line.
 
 ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not

@@ -5,6 +5,8 @@
 import Foundation
 @testable import SIGINTDecode
 import SIGINTMesh
+import SIGINTCore
+import SIGINTStation
 @testable import SIGINTUI
 import XCTest
 
@@ -13,6 +15,14 @@ final class RTTYLiveTests: XCTestCase {
     private let rate = 48_000.0, center = 14.09e6, listen = 14.0975e6
     /// The LSB filter: the signal lies below the Listen frequency.
     private let filter = -2_900.0 ... -200.0
+
+    private func noise(_ seconds: Double) -> [Float] {
+        var state: UInt32 = 7
+        return (0 ..< 2 * Int(seconds * rate)).map { _ in
+            state = state &* 1_664_525 &+ 1_013_904_223
+            return Float(state >> 8) / Float(1 << 24) - 0.5
+        }
+    }
 
     private func log(_ texts: [(text: String, start: Double)], seconds: Double, format: RTTYFormat = RTTYFormat(), markFromListen: Double = -2_125,
                      shiftAfterSpace: Bool = true, controller: DecoderController) async -> [DecoderPipelineEvent] {
@@ -24,11 +34,7 @@ final class RTTYLiveTests: XCTestCase {
         XCTAssertEqual(plan.jobs.first?.upperHz ?? 0, listen - 200, accuracy: 1)
         let pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: center, sampleRate: rate,
                                        timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: 1_000, sampleRate: rate))
-        var state: UInt32 = 7
-        var iq = (0 ..< 2 * Int(seconds * rate)).map { _ -> Float in
-            state = state &* 1_664_525 &+ 1_013_904_223
-            return Float(state >> 8) / Float(1 << 24) - 0.5
-        }
+        var iq = noise(seconds)
         for t in texts {
             RTTYModulator.add(RTTYModulator.elements(format.code.codes(t.text, shiftAfterSpace: shiftAfterSpace), format: format), to: &iq,
                               sampleRate: rate, markOffsetHz: listen - center + markFromListen, format: format, startTime: t.start) { _, _ in 0.4 }
@@ -78,6 +84,41 @@ final class RTTYLiveTests: XCTestCase {
         }
         XCTAssertTrue(heard.contains(true))
         XCTAssertEqual(heard.last, false, "nothing sent for the last 7 s")
+    }
+
+    /// While the user tunes by ear, the text goes on: no line is broken up,
+    /// nothing is lost or repeated, and the count of lines goes on too.
+    func testTuningALittleKeepsTheText() async {
+        let seconds = 28.0, lines = ["CQ CQ DE K1ABC K1ABC PSE K", "W9XYZ DE K1ABC UR 599 599 NAME IS TEST"]
+        var iq = noise(seconds)
+        RTTYModulator.add(RTTYModulator.elements(BaudotCode.american.codes(lines.joined(separator: "\n")), format: RTTYFormat()), to: &iq, sampleRate: rate,
+                          markOffsetHz: listen - center - 2_125, format: RTTYFormat(), startTime: 9) { _, _ in 0.4 }
+        CWModulator.add(CWModulator.marks("CQ CQ DE N0CALL N0CALL K", keying: .init(wordsPerMinute: 25)), to: &iq, sampleRate: rate,
+                        offsetHz: listen - center + 60, amplitude: 0.4, startTime: 10)
+        var settings = DecoderSettings()
+        (settings.rttyLive, settings.cwLive) = (true, true)
+        let controller = DecoderController(directory: nil), capture = SourceEngine(rollingSeconds: 40), engine = DecoderEngine()
+        let block = Int(rate / 10)
+        var plans = 0
+        for i in 0 ..< iq.count / 2 / block {
+            capture.ingest(IQBlock(samples: Array(iq[(2 * i * block) ..< (2 * (i + 1) * block)]), sampleRate: rate, centerFrequency: center, startIndex: i * block))
+            guard i % 7 == 6 else { continue }
+            // Tuned by 20 Hz at a time from second 13 to second 20; the clock is read a little late or early.
+            let at = Double(i + 1) / 10, moved = 20 * (min(max(at, 13), 20) - 13).rounded(.down)
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                           usableHalfWidth: rate / 2, listenHz: listen + moved, listenFilter: filter,
+                                           now: 1_000 + at + 0.1 * sin(5 * at))
+            if let plan = result.newPlan {
+                plans += 1
+                controller.applyPlan(plan, goingOn: result.goingOn)
+            }
+            controller.apply(result.events)
+        }
+        XCTAssertEqual(plans, 8)
+        XCTAssertEqual(controller.entries.filter { $0.decoderID == RTTYDecoder.liveID }.map(\.text), lines)
+        XCTAssertEqual(controller.entries.filter { $0.decoderID == CWDecoder.liveID }.map(\.text), ["CQ CQ DE N0CALL N0CALL K"])
+        XCTAssertEqual(controller.jobs.map(\.total), [1, 2])
+        XCTAssertEqual(controller.jobs.last?.label, "RTTY " + FrequencyLabel.mhz(listen + 140))
     }
 
     func testStatusAlwaysSaysSomething() async {

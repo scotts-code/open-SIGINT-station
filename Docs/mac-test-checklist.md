@@ -1115,6 +1115,9 @@ The Decode menu is right after the Listen menu.
   filter and turn on Decode > Live RTTY to Text. The Decoders window should say
   "RTTY signal, reading it", and each line sent should be a line in the log,
   2 to 3 s behind the sound. Weekends bring contest stations near 14.080-14.100 MHz.
+- [ ] **RTTY while tuning:** with text coming in, move the VFO by 100 Hz a few
+  times, both tones still inside the filter. The line should go on, without
+  pieces on lines of their own.
 - [ ] **RTTY in a box:** draw a box over 5 s or more of both tones and use
   Decode > Decode Selection > RTTY. Hold the pointer over the RTTY Settings menu: Speed,
   Shift and Tones should each say Automatic.

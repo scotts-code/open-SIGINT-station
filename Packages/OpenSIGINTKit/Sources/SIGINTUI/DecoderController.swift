@@ -285,12 +285,18 @@ public final class DecoderController {
                                        listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil,
                                        listenFilter: filter.low ... filter.high, now: Date().timeIntervalSince1970,
                                        isRecording: isRecording)
-        if let plan = result.newPlan { applyPlan(plan) }
+        if let plan = result.newPlan { applyPlan(plan, goingOn: result.goingOn) }
         apply(result.events)
     }
 
-    private func applyPlan(_ plan: DecoderPlan) {
-        jobs = plan.jobs.map { DecodeJobStatus(id: $0.id, label: $0.label) }
+    /// - Parameter goingOn: jobs that go on with the text of an earlier one, by its ID.
+    func applyPlan(_ plan: DecoderPlan, goingOn: [String: String] = [:]) {
+        let before = jobs
+        jobs = plan.jobs.map { job in
+            guard var status = before.first(where: { $0.id == goingOn[job.id] }) else { return DecodeJobStatus(id: job.id, label: job.label) }
+            (status.id, status.label, status.problem) = (job.id, job.label, nil)
+            return status
+        }
         planNotes = plan.blocked.map { "\($0.label): not decoded, " + $0.reasons.joined(separator: "; ") } + plan.notes
         let names = plan.jobs.map(\.label).joined(separator: ", ")
         station?.log(names.isEmpty ? "Live decoding: nothing to decode in this capture" : "Live decoding: " + names)
@@ -352,7 +358,10 @@ public final class DecoderController {
     /// Whether a D-STAR line or a character of live text is in the log already, at the same time.
     private func isListed(_ new: DecodeLogEntry) -> Bool {
         if DecoderPipeline.byCharacter.contains(new.decoderID) {
-            return entries.contains { $0.decoderID == new.decoderID && $0.source == new.source && $0.time <= new.time && new.time < morseEnd($0) }
+            return entries.contains {
+                $0.decoderID == new.decoderID && ($0.source == new.source || abs($0.frequencyHz - new.frequencyHz) < 30)
+                    && $0.time <= new.time && new.time < morseEnd($0)
+            }
         }
         guard new.decoderID == DStarDecoder.id, let kind = new.fields["kind"] else { return false }
         let t = new.time.timeIntervalSince1970
@@ -374,7 +383,8 @@ public final class DecoderController {
     /// continues; false when it starts a new one: after a pause of 3 s (15
     /// dots, if longer), or on another frequency.
     private func joinMorse(_ piece: DecodeLogEntry) -> Bool {
-        guard let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID && $0.source == piece.source }),
+        // The source names the Listen frequency, which may move meanwhile.
+        guard let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID }),
               abs(entries[i].frequencyHz - piece.frequencyHz) < 30, entries[i].text.count < 1_000 else { return false }
         let speed = piece.fields["wpm"].flatMap(Double.init) ?? 20
         let gap = piece.time.timeIntervalSince(morseEnd(entries[i]))
@@ -390,7 +400,7 @@ public final class DecoderController {
     /// where the sender ended it, or after a pause.
     private func joinTeleprint(_ piece: DecodeLogEntry) -> Bool {
         if piece.fields["line"] != "new",
-           let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID && $0.source == piece.source }),
+           let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID }),
            abs(entries[i].frequencyHz - piece.frequencyHz) < 40, entries[i].text.count < 1_000 {
             let gap = piece.time.timeIntervalSince(morseEnd(entries[i]))
             // Characters may overlap a little where the sender runs fast.
@@ -810,6 +820,8 @@ actor DecoderEngine {
         var events: [DecoderPipelineEvent] = []
         /// Set when the capture changed and a new plan was made.
         var newPlan: DecoderPlan?
+        /// Jobs of the new plan that go on with the text of an earlier one, by its ID.
+        var goingOn: [String: String] = [:]
     }
 
     private var pipeline: DecoderPipeline?
@@ -850,9 +862,15 @@ actor DecoderEngine {
                 case let .continuous(longest, preamble): return longest + preamble + 1
                 }
             }.max() ?? 0
-            cursor = max(range.lowerBound, range.upperBound - Int(back * rate))
-            pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: rate,
-                                       timeBase: DecoderTimeBase(referenceIndex: range.upperBound, referenceTime: now, sampleRate: rate))
+            // Tuning a little should not break up a text: then the new
+            // pipeline keeps the old one's clock and goes on after its last character.
+            let old = pipeline.flatMap { $0.centerHz == fc && $0.sampleRate == rate ? $0 : nil }
+            let new = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: rate,
+                                      timeBase: old?.timeBase ?? DecoderTimeBase(referenceIndex: range.upperBound, referenceTime: now, sampleRate: rate))
+            result.goingOn = old.map(new.goOn) ?? [:]
+            // The old one may have been a few seconds behind.
+            cursor = max(range.lowerBound, range.upperBound - Int((back + (result.goingOn.isEmpty ? 0 : 3)) * rate))
+            pipeline = new
             result.newPlan = plan
         }
         guard let pipeline, var position = cursor else { return result }
