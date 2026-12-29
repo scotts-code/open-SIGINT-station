@@ -23,12 +23,25 @@ public struct DecoderMenuItems: View {
 
     public var body: some View {
         let decoders = controller.decoders
-        Toggle("Live FT8", isOn: binding(\.ft8Live))
+        Toggle("Live FT8", isOn: live(\.ft8Live))
             .help("Decodes FT8 on every standard FT8 frequency inside the capture, each 15 s slot.")
-        Toggle("Live WSPR", isOn: binding(\.wsprLive))
+        Toggle("Live WSPR", isOn: live(\.wsprLive))
             .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
-        Toggle("Live Meshtastic", isOn: binding(\.meshLive))
+        Toggle("Live Meshtastic", isOn: live(\.meshLive))
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
+        Toggle("Live D-STAR", isOn: live(\.dstarLive))
+            .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
+        #if os(macOS)
+        Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
+            decoders.hdRadio.setOn(on)
+            guard on else { return }
+            decoders.tab = "hdradio"
+            openWindow(id: DecoderWindow.windowID)
+        }))
+        .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, which you install.")
+        #endif
+        Toggle("Include MARS and CAP Bands", isOn: binding(\.marsAndCAP))
+            .help("D-STAR is decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
         Divider()
         Menu("Decode Selection") {
             // With several boxes: which one. Choosing one makes it active.
@@ -37,11 +50,19 @@ public struct DecoderMenuItems: View {
                 Divider()
             }
             ForEach(decoders.selectionDecoders) { item in
-                Button(item.name) { Task { await decoders.decodeSelection(decoderID: item.id) } }
+                Button(item.name) {
+                    openWindow(id: DecoderWindow.windowID)
+                    Task { await decoders.decodeSelection(decoderID: item.id) }
+                }
             }
         }
         .disabled(controller.selections.isEmpty)
         .help("Runs a decoder on the active box, from its raw signal.")
+        Button("Send Channel to Another Program…") {
+            decoders.tab = "outside"
+            openWindow(id: DecoderWindow.windowID)
+        }
+        .help("Lets a decoder you installed read the signal at the Listen frequency.")
         #if os(macOS)
         Button("Decode Recording…") {
             if let url = DecoderPanels.open(types: [.sigmfMeta, .sigmfData], title: "Decode a SigMF recording") {
@@ -66,6 +87,18 @@ public struct DecoderMenuItems: View {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { decoders.settings[keyPath: path] = $0 })
     }
+
+    /// A live decoder's switch: turned on, it also opens the window that
+    /// shows what the decoder is doing.
+    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+        let decoders = controller.decoders
+        return Binding(get: { decoders.settings[keyPath: path] }, set: { on in
+            decoders.settings[keyPath: path] = on
+            guard on else { return }
+            decoders.tab = "log"
+            openWindow(id: DecoderWindow.windowID)
+        })
+    }
 }
 
 /// The Decode menu.
@@ -88,16 +121,21 @@ public struct DecoderScene: Scene {
     public init(controller: StationController) { self.controller = controller }
 
     public var body: some Scene {
+        // One window on the Mac: opening it again brings it to the front.
+        #if os(macOS)
+        Window("Decoders", id: DecoderWindow.windowID) {
+            DecoderWindow(controller: controller)
+                .secondaryWindow()
+                .environment(controller)
+                .frame(minWidth: 640, minHeight: 420)
+        }
+        .defaultSize(width: 860, height: 600)
+        #else
         WindowGroup("Decoders", id: DecoderWindow.windowID) {
             DecoderWindow(controller: controller)
                 .secondaryWindow()
                 .environment(controller)
-                #if os(macOS)
-                .frame(minWidth: 640, minHeight: 420)
-                #endif
         }
-        #if os(macOS)
-        .defaultSize(width: 860, height: 600)
         #endif
     }
 }
@@ -159,10 +197,75 @@ struct DecoderWindow: View {
                 WiFiTab(controller: controller)
                     .tabItem { Text("Wi-Fi") }
                     .tag("wifi")
+                #if os(macOS)
+                HDRadioTab(controller: controller, hd: decoders.hdRadio)
+                    .tabItem { Text("HD Radio") }
+                    .tag("hdradio")
+                #endif
+                OutsideDecoderTab(link: decoders.link)
+                    .tabItem { Text("Outside Decoder") }
+                    .tag("outside")
             }
             .padding(8)
         }
         .navigationTitle("Decoders")
+    }
+}
+
+/// Sends the Listen channel to a decoder the user installed, with the
+/// command that connects it.
+private struct OutsideDecoderTab: View {
+    @Bindable var link: ChannelLink
+    @State private var problem: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Send the Listen channel to another program", isOn: Binding(get: { link.isOn }, set: { problem = link.setOn($0) }))
+                Text(status).font(.callout).foregroundStyle(.secondary)
+                if let problem { Text(problem).font(.callout).foregroundStyle(.orange) }
+                TextField("Port", value: $link.port, format: .number.grouping(.never))
+                    .disabled(link.isOn)
+                    .help("The number both programs use to find each other. Change it only if another program uses it.")
+            } footer: {
+                Text("Only programs on this Mac can connect. This app has no such decoder in it; you install one yourself. Private bands are never sent.")
+            }
+            Section("Connect DSD-neo") {
+                Text("1. Download the Mac version from its page and copy its folder out of the disk image.")
+                Link("DSD-neo on GitHub", destination: URL(string: "https://github.com/arancormonk/dsd-neo")!)
+                Picker("2. Choose the signal's type", selection: $link.mode) {
+                    ForEach(OutsideMode.allCases) { Text($0.name).tag($0) }
+                }
+                Text("3. Turn on the switch above, open Terminal in that folder and paste this command:")
+                HStack {
+                    Text(link.command ?? "The command appears once a receiver is running and the switch is on.")
+                        .font(.body.monospaced())
+                        .textSelection(.enabled)
+                    Spacer()
+                    #if os(macOS)
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(link.command ?? "", forType: .string)
+                    }
+                    .disabled(link.command == nil)
+                    #endif
+                }
+                Text("DSD-neo shows the calls in Terminal and plays the voice. Its documentation says it keeps encrypted calls muted. Moving the Listen frequency moves the signal it gets; for TETRA, copy the command again after moving.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var status: String {
+        switch link.state {
+        case .off: return "Off"
+        case let .waiting(reason): return reason
+        case let .sending(hz, programs):
+            let who = programs == 0 ? "no program connected yet" : programs == 1 ? "1 program connected" : "\(programs) programs connected"
+            return "Sending \(FrequencyLabel.mhz(hz)), 30 kHz wide: \(who)"
+        }
     }
 }
 
@@ -195,17 +298,25 @@ private struct DecodeLogTab: View {
                     Text(DecoderFormat.clock.string(from: entry.time)).monospacedDigit()
                 }
                 .width(min: 70, ideal: 80)
-                TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.source) }
+                TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
                     .width(min: 90, ideal: 140)
                 TableColumn("Frequency") { (entry: DecodeLogEntry) in
-                    Text(FrequencyFormatting.string(hertz: entry.frequencyHz, decimals: 0)).monospacedDigit()
+                    Text(FrequencyLabel.mhz(entry.frequencyHz)).monospacedDigit()
                 }
                 .width(min: 90, ideal: 120)
                 TableColumn("SNR") { (entry: DecodeLogEntry) in
-                    Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "").monospacedDigit()
+                    Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "–").monospacedDigit()
                 }
                 .width(min: 50, ideal: 60)
-                TableColumn("Message") { (entry: DecodeLogEntry) in Text(entry.text).textSelection(.enabled) }
+                TableColumn("Message") { (entry: DecodeLogEntry) in
+                    // Wraps, and the row grows with it.
+                    Text(entry.text)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .help(entry.text)
+                }
+                .width(min: 200, ideal: 380)
             }
         }
     }
@@ -219,16 +330,24 @@ private struct LiveStatusView: View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR or Meshtastic in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic or D-STAR in the Decode menu, or decode a selection or a recording.")
+                    .foregroundStyle(.secondary)
+            } else if controller.sourceName == nil {
+                Text("Live decoding waits for a receiver or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.receiver == nil {
-                Text("Live decoding waits for a receiver. Recordings are decoded with Decode > Decode Recording.")
-                    .foregroundStyle(.secondary)
+                if !controller.isPlayingFile {
+                    Text("The recording is paused. Press play to decode it.").foregroundStyle(.orange)
+                }
+                if decoders.settings.ft8Live || decoders.settings.wsprLive {
+                    Text("FT8 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
+                        .foregroundStyle(.secondary)
+                }
             }
             ForEach(decoders.jobs) { job in
                 HStack {
                     Text(job.label).bold()
-                    Text(status(job)).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
+                    Text(job.text { DecoderFormat.clock.string(from: $0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
                 }
                 .font(.callout)
             }
@@ -236,12 +355,6 @@ private struct LiveStatusView: View {
                 Text(note).font(.callout).foregroundStyle(.orange)
             }
         }
-    }
-
-    private func status(_ job: DecodeJobStatus) -> String {
-        if let problem = job.problem { return problem }
-        guard let last = job.lastWindow else { return "listening, first decode at the end of the slot" }
-        return "\(job.lastCount) in the window to \(DecoderFormat.clock.string(from: last)) UTC, \(job.total) in all"
     }
 }
 

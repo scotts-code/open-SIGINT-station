@@ -22,6 +22,22 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
     public var lastCount = 0
     public var total = 0
     public var problem: String?
+    /// D-STAR: whether the last window held that kind of signal, readable or not.
+    public var hearsSignal = false
+
+    /// What the job is doing, in a few words. `clock` writes a time of day in UTC.
+    func text(clock: (Date) -> String) -> String {
+        if let problem { return problem }
+        guard id.hasPrefix("dstar") else {
+            guard let lastWindow else { return "listening, first decode at the end of the slot" }
+            return "\(lastCount) in the window to \(clock(lastWindow)) UTC, \(total) in all"
+        }
+        let read = total == 0 ? "" : ", \(total) listed"
+        if lastWindow == nil { return "listening" }
+        if lastCount > 0 { return "D-STAR signal, reading it" + read }
+        if hearsSignal { return "D-STAR signal, " + (total == 0 ? "nothing readable in it yet" : "nothing new in it") + read }
+        return "listening, no D-STAR signal now" + read
+    }
 }
 
 /// A Meshtastic sender heard, built from the decoded packets.
@@ -80,8 +96,14 @@ public final class DecoderController {
     public internal(set) var lastResult: String?
     public private(set) var isDecodingRecording = false
     public private(set) var recordingProgress: Double = 0
-    /// The Decoders window's open tab: "log", "mesh" or "wifi".
+    /// The Decoders window's open tab: "log", "mesh", "wifi", "hdradio" or "outside".
     public var tab = "log"
+    /// Sends the Listen channel to a decoder the user installed.
+    public let link = ChannelLink()
+    #if os(macOS) || os(Linux)
+    /// HD Radio on the Listen frequency, with nrsc5 installed by the user.
+    public let hdRadio = HDRadio()
+    #endif
     /// Search text for the log.
     public var filter = ""
 
@@ -116,6 +138,10 @@ public final class DecoderController {
 
     func attach(_ station: StationController) {
         self.station = station
+        link.station = station
+        #if os(macOS) || os(Linux)
+        hdRadio.station = station
+        #endif
         policy = station.privacyPolicy
         rebuildRegistry()
         updateLoop()
@@ -126,9 +152,13 @@ public final class DecoderController {
     private func settingsChanged(from old: DecoderSettings) {
         save(settings, to: settingsURL, privateFile: false)
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
-                     ("Meshtastic", old.meshLive, settings.meshLive)]
+                     ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
+        }
+        if old.marsAndCAP != settings.marsAndCAP {
+            station?.log("Decoding in the MARS and CAP bands: \(settings.marsAndCAP ? "on" : "off")")
+            rebuildRegistry()
         }
         restartLive()
     }
@@ -166,7 +196,7 @@ public final class DecoderController {
     }
 
     private func rebuildRegistry() {
-        registry = .station(policy: policy, keyring: keyring)
+        registry = .station(policy: policy, keyring: keyring, marsAndCAP: settings.marsAndCAP)
     }
 
     private func save(_ value: some Encodable, to url: URL?, privateFile: Bool) {
@@ -211,13 +241,23 @@ public final class DecoderController {
 
     /// One pass of the live loop: new samples into the bands, decode what is due.
     func step() async {
-        guard settings.anyLive, let station, station.receiver != nil else {
+        // A recording plays at its own times, so the decoders that go by the
+        // clock (FT8 and WSPR) wait for a receiver.
+        guard settings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
             if !jobs.isEmpty { jobs = [] }
             await engine.reset()
             return
         }
+        let isRecording = station.receiver == nil
+        var settings = settings
+        if isRecording {
+            settings.ft8Live = false
+            settings.wsprLive = false
+        }
         let result = await engine.step(capture: station.capture, channel: station.displayedChannel, settings: settings,
-                                       registry: registry, usableHalfWidth: station.usableWidth / 2, now: Date().timeIntervalSince1970)
+                                       registry: registry, usableHalfWidth: (isRecording ? 0.9 * station.captureRate : station.usableWidth) / 2,
+                                       listenHz: settings.dstarLive ? station.audio.demod.vfoFrequency : nil, now: Date().timeIntervalSince1970,
+                                       isRecording: isRecording)
         if let plan = result.newPlan { applyPlan(plan) }
         apply(result.events)
     }
@@ -233,13 +273,14 @@ public final class DecoderController {
     func apply(_ events: [DecoderPipelineEvent]) {
         for event in events {
             switch event {
-            case let .decoded(_, list):
-                add(list)
-            case let .window(jobID, end, count):
+            case let .decoded(jobID, list):
+                let listed = add(list)
+                if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].total += listed }
+            case let .window(jobID, end, count, heard):
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) {
                     jobs[i].lastWindow = end
                     jobs[i].lastCount = count
-                    jobs[i].total += count
+                    jobs[i].hearsSignal = heard
                     jobs[i].problem = nil
                 }
             case let .failed(jobID, text):
@@ -248,17 +289,52 @@ public final class DecoderController {
         }
     }
 
-    private func add(_ list: [DecodeLogEntry]) {
-        var list = list
+    /// Returns how many lines it added: repeats and pieces of a line do not count.
+    @discardableResult
+    private func add(_ list: [DecodeLogEntry]) -> Int {
+        var list = list, added = 0
         if !settings.showUndecodedLoRa { list.removeAll { $0.fields["status"] == "undecoded" } }
-        guard !list.isEmpty else { return }
+        // A recording that plays in a loop brings the same signals again.
+        list.removeAll(where: isListed)
+        guard !list.isEmpty else { return 0 }
         for i in list.indices {
+            if joinData(list[i]) { continue }
             list[i].id = nextID
             nextID += 1
+            entries.append(list[i])
+            added += 1
         }
-        entries += list
         if entries.count > Self.maximumEntries { entries.removeFirst(entries.count - Self.maximumEntries) }
         for entry in list where entry.decoderID == MeshtasticSignalDecoder.id { recordNode(entry) }
+        return added
+    }
+
+    /// Whether a D-STAR line is in the log already, at the same time.
+    private func isListed(_ new: DecodeLogEntry) -> Bool {
+        guard new.decoderID == DStarDecoder.id, let kind = new.fields["kind"] else { return false }
+        let t = new.time.timeIntervalSince1970
+        return entries.contains { old in
+            guard old.decoderID == new.decoderID, old.source == new.source, old.fields["kind"] == kind else { return false }
+            let start = old.time.timeIntervalSince1970
+            if kind == "data" { return t >= start - 0.05 && t <= (old.fields["until"].flatMap(Double.init) ?? start) + 0.05 }
+            return old.text == new.text && abs(t - start) < 0.05
+        }
+    }
+
+    /// D-STAR slow data comes in pieces of 0.42 s. Adds a piece to the
+    /// log line it continues; false when it starts a new one.
+    private func joinData(_ piece: DecodeLogEntry) -> Bool {
+        guard piece.decoderID == DStarDecoder.id, piece.fields["kind"] == "data",
+              let i = entries.lastIndex(where: { $0.source == piece.source && $0.fields["kind"] == "data" }),
+              entries[i].text.count < 1_000 else { return false }
+        let last = entries[i].fields["until"].flatMap(Double.init) ?? entries[i].time.timeIntervalSince1970
+        let gap = piece.time.timeIntervalSince1970 - last
+        guard gap > 0, gap < 0.6 else { return false }
+        let hex = (entries[i].fields["hex"] ?? "") + (piece.fields["hex"] ?? "")
+        entries[i].fields["hex"] = hex
+        entries[i].fields["until"] = String(piece.time.timeIntervalSince1970)
+        entries[i].text = DStarDecoder.dataText(hex: hex)
+        return true
     }
 
     private func recordNode(_ entry: DecodeLogEntry) {
@@ -299,7 +375,8 @@ public final class DecoderController {
 
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
-        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR")]
+        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
+                                        SelectionDecoder(id: DStarDecoder.id, name: "D-STAR")]
         for preset in settings.meshPresets {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
         }
@@ -310,53 +387,124 @@ public final class DecoderController {
     /// raw IQ buffer. For Meshtastic the box's center is taken as the
     /// channel frequency.
     public func decodeSelection(decoderID: String) async {
+        let registry = registry
+        let name = registry.decoders[decoderID]?.descriptor.name ?? decoderID
+        tab = "log"
+        lastResult = "Looking for \(name) in the box…"
         guard let station, let region = station.selection else {
             lastResult = "Draw a box on the waterfall first (⇧-drag over the signal)."
             return
         }
         let source = station.activeSelection?.name ?? "Selection"
         guard let signal = await station.rawSignal(of: region), let fc = signal.slice.centerFrequency else {
-            lastResult = "The raw signal of \(source) is no longer in memory. Draw a box on newer signal, or lengthen the raw IQ buffer in the Signal & Waterfall Buffer section."
+            lastResult = "\(name): nothing was decoded, because the raw signal of \(source) is no longer in memory. Draw a box on newer signal, "
+                + "or raise Raw I/Q buffer (now \(Int(station.historySettings.iqSeconds)) s) in the Signal & Waterfall Buffer section."
+            station.log("\(name) on \(source): the raw signal is no longer in memory")
             return
         }
         let slice = signal.slice
-        let registry = registry
-        let name = registry.decoders[decoderID]?.descriptor.name ?? decoderID
-        var lo = region.frequency.lowerBound, hi = region.frequency.upperBound
+        let part = Double(slice.count) / Double(max(region.samples.count, 1))
+        let lo = region.frequency.lowerBound, hi = region.frequency.upperBound
+        // A recording's own time, or the clock's for a receiver.
+        let anchor = signal.anchor.flatMap { $0.source == .recording ? $0 : nil }
+        let length = station.fileSource?.recording.sampleCount
+        let start = anchor.map { Self.recordedTime(ofSample: slice.startIndex, anchor: $0, length: length) }
+            ?? signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
+        var (outcome, text) = await Task.detached(priority: .userInitiated) {
+            Self.decodeBox(registry: registry, decoderID: decoderID, samples: slice.samples, sampleRate: slice.sampleRate,
+                           captureCenter: fc, lowerHz: lo, upperHz: hi, startTime: start)
+        }.value
+        var found: [DecodeLogEntry] = []
+        if case let .decoded(messages) = outcome {
+            for m in messages {
+                let time = anchor.map {
+                    Self.recordedTime(ofSample: slice.startIndex + Int(m.timeOffset * slice.sampleRate), anchor: $0, length: length)
+                } ?? start + m.timeOffset
+                let entry = DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: time), decoderID: m.decoderID, source: source,
+                                           frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
+                // A box over the point where a recording starts again holds the same signal twice.
+                if anchor != nil, found.contains(where: { $0.text == entry.text && abs($0.time.timeIntervalSince(entry.time)) < 0.05 }) { continue }
+                found.append(entry)
+            }
+            if found.count < messages.count {
+                outcome = .decoded(Array(messages.prefix(found.count)))
+                text = Self.resultText(outcome, decoderID: decoderID, name: name)
+                    + " The recording starts again inside the box; what repeats is counted once."
+            }
+        }
+        lastResult = text + (part < 0.95 ? " Only \(Int(100 * part))% of the box was still in memory." : "")
+        station.log("Decode Selection on \(source): " + text)
+        add(found)
+    }
+
+    /// When a sample of a played recording was recorded, seconds since 1970.
+    /// Each time round, the stream's samples count on past the recording's `length`.
+    nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor, length: Int?) -> Double {
+        var position = index - anchor.sampleIndex
+        if let length, length > 0, position >= length { position %= length }
+        return anchor.time(ofSample: anchor.sampleIndex + position)
+    }
+
+    /// Runs one decoder on a box cut from any raw signal (the raw IQ buffer,
+    /// or the samples an inspector holds), and says how it went. For
+    /// Meshtastic the box's center is taken as the channel frequency.
+    nonisolated static func decodeBox(registry: DecoderRegistry, decoderID: String, samples: [Float], sampleRate: Double, captureCenter: Double,
+                                      lowerHz: Double, upperHz: Double, startTime: Double?) -> (outcome: DecodeOutcome, text: String) {
+        guard let descriptor = registry.decoders[decoderID]?.descriptor else {
+            return (.unknownDecoder(decoderID), resultText(.unknownDecoder(decoderID), decoderID: decoderID, name: decoderID))
+        }
+        let name = descriptor.name
+        func failed(_ text: String) -> (DecodeOutcome, String) { (.failed(text), text) }
+        var lo = lowerHz, hi = upperHz
         var decimation: Int?
         if let preset = MeshtasticPreset.allCases.first(where: { DecoderPlan.meshID($0) == decoderID }) {
             let center = (lo + hi) / 2
             lo = center - preset.bandwidthHz / 2
             hi = center + preset.bandwidthHz / 2
-            decimation = DecoderPlan.meshDecimation(sampleRate: slice.sampleRate, bandwidthHz: preset.bandwidthHz)
+            decimation = DecoderPlan.meshDecimation(sampleRate: sampleRate, bandwidthHz: preset.bandwidthHz)
             if decimation == nil {
-                lastResult = "Meshtastic needs a sample rate that is a whole multiple of \(FrequencyLabel.khz(preset.bandwidthHz))."
-                return
+                return failed("\(name) could not look: it needs a sample rate that is a whole multiple of \(FrequencyLabel.khz(preset.bandwidthHz)), "
+                    + "at least twice it, and this signal has \(FrequencyLabel.khz(sampleRate)).")
             }
         }
-        let start: Double? = signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
-        let low = lo, high = hi, fixed = decimation
-        let outcome = await Task.detached(priority: .userInitiated) {
-            Self.decodeBand(registry: registry, decoderID: decoderID, samples: slice.samples, sampleRate: slice.sampleRate,
-                            captureCenter: fc, lowerHz: low, upperHz: high, decimation: fixed, startTime: start)
-        }.value
-        switch outcome {
-        case let .decoded(messages):
-            let t0 = start ?? Date().timeIntervalSince1970
-            add(messages.map { m in
-                DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: t0 + m.timeOffset), decoderID: m.decoderID, source: source,
-                               frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
-            })
-            lastResult = "\(name): \(messages.count) decoded in \(source)."
-        case let .blocked(reasons):
-            lastResult = "\(name) is not allowed here: " + reasons.joined(separator: "; ")
-            station.log("\(name) on \(source) blocked by the privacy policy")
-        case let .unknownDecoder(id):
-            lastResult = "No decoder \(id)."
-        case let .failed(text):
-            lastResult = "\(name) failed: \(text)"
+        if sampleRate < descriptor.minimumSampleRate {
+            return failed("\(name) could not look: it needs a sample rate of at least \(FrequencyLabel.khz(descriptor.minimumSampleRate)), "
+                + "and this signal has \(FrequencyLabel.khz(sampleRate)).")
         }
-        tab = "log"
+        let outcome = decodeBand(registry: registry, decoderID: decoderID, samples: samples, sampleRate: sampleRate,
+                                 captureCenter: captureCenter, lowerHz: lo, upperHz: hi, decimation: decimation, startTime: startTime)
+        // Only looked at when it matters, and only where decoding is allowed.
+        var hears = false
+        if case .decoded([]) = outcome, decoderID == DStarDecoder.id {
+            let block = IQBlock(samples: samples, sampleRate: sampleRate, centerFrequency: captureCenter, startIndex: 0)
+            hears = DStarDecoder.hearsSignal(DecoderInput(block: block, lowerHz: lo, upperHz: hi, startTime: nil))
+        }
+        return (outcome, resultText(outcome, decoderID: decoderID, name: name, hearsSignal: hears))
+    }
+
+    /// One or two sentences on how a one-off decode of a box went, for
+    /// wherever it was asked for.
+    nonisolated static func resultText(_ outcome: DecodeOutcome, decoderID: String, name: String, hearsSignal: Bool = false) -> String {
+        switch outcome {
+        case let .decoded(messages) where !messages.isEmpty:
+            return "\(name): read \(messages.count) \(messages.count == 1 ? "message" : "messages") in this box."
+        case .decoded where hearsSignal:
+            return "There is a \(name) signal in this box, but nothing in it could be read. It is too weak, or the box leaves out its start."
+        case .decoded:
+            var text = "No \(name) found in this box."
+            switch decoderID {
+            case "ft8": text += " The box must take in a whole 15-second transmission."
+            case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
+            default: text += " The signal may be another kind, or too weak."
+            }
+            return text
+        case let .blocked(reasons):
+            return "\(name) is not allowed here: " + reasons.joined(separator: "; ") + "."
+        case let .unknownDecoder(id):
+            return "No decoder \(id)."
+        case let .failed(text):
+            return "\(name) failed: \(text)"
+        }
     }
 
     /// Cuts a band out of wideband IQ and runs a decoder on it.
@@ -406,7 +554,7 @@ public final class DecoderController {
                 apply(events)
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
-                text += plan.jobs.isEmpty ? ". No FT8, WSPR or Meshtastic frequency is inside this recording." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                text += plan.jobs.isEmpty ? ". No FT8, WSPR or Meshtastic frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
                 lastResult = text
@@ -498,9 +646,12 @@ actor DecoderEngine {
 
     private var pipeline: DecoderPipeline?
     private var cursor: Int?
+    /// The Listen frequency the plan was made for.
+    private var planListenHz: Double?
 
     func reset() {
         pipeline = nil
+        planListenHz = nil
         cursor = nil
     }
 
@@ -509,14 +660,16 @@ actor DecoderEngine {
     static let maximumBacklogSeconds = 30.0
 
     func step(capture: SourceEngine, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
-              usableHalfWidth: Double?, now: Double) -> StepResult {
+              usableHalfWidth: Double?, listenHz: Double? = nil, now: Double, isRecording: Bool = false) -> StepResult {
         var result = StepResult()
         guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
               let fc = probe.centerFrequency, probe.sampleRate > 0 else { return result }
         let rate = probe.sampleRate
-        if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate {
-            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth, registry: registry)
+        if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate || planListenHz != listenHz {
+            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth,
+                                        listenHz: listenHz, registry: registry)
+            planListenHz = listenHz
             // Start far enough back to decode the slot under way, if the
             // buffer still holds it.
             let back = plan.jobs.map { job -> Double in
@@ -548,15 +701,37 @@ actor DecoderEngine {
                 reset()
                 return result
             }
-            result.events += events
+            result.events += isRecording ? events.map { atRecordedTime($0, pipeline.timeBase, capture, channel) } : events
             position = slice.startIndex + slice.count
         }
         cursor = position
         // Keep slot timing on the wall clock if the sample clock wanders.
-        if abs(pipeline.timeBase.time(ofSample: position) - now) > 0.5 {
+        // A recording can pause, so its count of samples is the only clock.
+        if !isRecording, abs(pipeline.timeBase.time(ofSample: position) - now) > 0.5 {
             pipeline.retime(DecoderTimeBase(referenceIndex: position, referenceTime: now, sampleRate: rate))
         }
         return result
+    }
+
+    /// Puts an event at the time it was recorded, if the recording says when.
+    private func atRecordedTime(_ event: DecoderPipelineEvent, _ base: DecoderTimeBase, _ capture: SourceEngine, _ channel: Int) -> DecoderPipelineEvent {
+        func recorded(_ date: Date) -> Date {
+            let index = base.referenceIndex + Int(((date.timeIntervalSince1970 - base.referenceTime) * base.sampleRate).rounded())
+            guard let anchor = capture.timeAnchor(channel: channel, near: index) else { return date }
+            return Date(timeIntervalSince1970: anchor.time(ofSample: index))
+        }
+        switch event {
+        case let .decoded(jobID, list):
+            return .decoded(jobID: jobID, list.map { entry in
+                var entry = entry
+                entry.time = recorded(entry.time)
+                return entry
+            })
+        case let .window(jobID, end, count, heard):
+            return .window(jobID: jobID, end: recorded(end), count: count, heard: heard)
+        case .failed:
+            return event
+        }
     }
 }
 #endif
