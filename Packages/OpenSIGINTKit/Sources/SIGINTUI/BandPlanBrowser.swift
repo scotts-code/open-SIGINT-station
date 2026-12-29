@@ -281,8 +281,9 @@ struct BandPlanReceiver: Equatable, Identifiable {
                 part.append(receiver.name)
             }
         }
-        let texts = [none.isEmpty ? nil : "Out of range for " + none.joined(separator: " and ") + ".",
-                     part.isEmpty ? nil : "Partly out of range for " + part.joined(separator: " and ") + "."].compactMap { $0 }
+        var texts: [String] = []
+        if !none.isEmpty { texts.append("Out of range for \(none.joined(separator: " and ")).") }
+        if !part.isEmpty { texts.append("Partly out of range for \(part.joined(separator: " and ")).") }
         return texts.isEmpty ? nil : texts.joined(separator: " ")
     }
 

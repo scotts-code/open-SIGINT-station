@@ -208,7 +208,8 @@ final class BandBarLayoutTests: XCTestCase {
             for band in plan.bands {
                 XCTAssertNotNil(scheme.swatch(kind: band.bandKind ?? ""), "\(scheme) \(band.name)")
             }
-            let swatches = BandPlanColors.kinds.compactMap { scheme.swatch(kind: $0.kind) } + BandPlanColors.families.map(scheme.swatch)
+            var swatches: [BandBarSwatch] = BandPlanColors.kinds.compactMap { scheme.swatch(kind: $0.kind) }
+            for family in BandPlanColors.families { swatches.append(scheme.swatch(family)) }
             XCTAssertEqual(swatches.count, 18)
             XCTAssertEqual(Set(swatches.map(\.hex)).count, 18, "\(scheme) uses a color twice")
             for swatch in swatches {
