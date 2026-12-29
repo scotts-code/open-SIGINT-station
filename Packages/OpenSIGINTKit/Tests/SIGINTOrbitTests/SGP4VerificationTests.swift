@@ -1,5 +1,5 @@
 // open-SIGINT-station: SGP4 checked against the authors' verification set.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // SGP4-VER.TLE and tcppver.out come with the reference code of Vallado,
 // Crawford, Hujsak and Kelso, "Revisiting Spacetrack Report #3" (AIAA

@@ -1,6 +1,5 @@
 // open-SIGINT-station: C++ DSP core, detection and pulse measurement.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Sample-level building blocks of the Phase 2 "detect and measure externals"
 // pipeline. Everything here works on a whole buffer at once (a capture or a

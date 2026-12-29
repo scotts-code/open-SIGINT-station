@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 
@@ -62,7 +62,7 @@ extension ReceiverProfile {
                         sampleFormat: "8-bit signed, I then Q interleaved",
                         control: "libhackrf vendor requests on the same USB link",
                         driverStatus: .available,
-                        driverNotes: "libhackrf (BSD-3-Clause, so no linking exception needed; packaged by Homebrew) gives receive streaming, tuning, gains, the baseband filter and clock status (hackrf_clock -i). The driver must never start transmit or set transmit gain. Firmware sweep mode (hackrf_sweep) can feed the power-sweep source too."),
+                        driverNotes: "libhackrf (BSD-3-Clause; packaged by Homebrew) gives receive streaming, tuning, gains, the baseband filter and clock status (hackrf_clock -i). The driver must never start transmit or set transmit gain. Firmware sweep mode (hackrf_sweep) can feed the power-sweep source too."),
         ],
         sources: [
             ProfileSource(title: "HackRF One (Great Scott Gadgets documentation)", url: "https://hackrf.readthedocs.io/en/latest/hackrf_one.html",

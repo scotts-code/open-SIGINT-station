@@ -108,7 +108,9 @@ Monitoring* (2026 edition).
 ## Licence
 
 The text of this guide (everything in `Docs/teaching/`) is licensed under
-[Creative Commons Attribution 4.0 International (CC BY 4.0)](LICENSE.md).
-You may copy and adapt it for your own course, including a paid one. Credit
-"open-SIGINT-station contributors" and link to the original. The app's code
-stays under the GPL (see the repository's [LICENSE](../../LICENSE)).
+[Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](LICENSE.md).
+You may copy and adapt it for noncommercial use, such as a club or school
+course. Credit "open-SIGINT-station contributors" and link to the original.
+Commercial use, such as a paid training course, needs a
+[paid license](../../COMMERCIAL-LICENSE.md). The app's code
+has its own license, for noncommercial use (see [LICENSE](../../LICENSE)).

@@ -1,6 +1,5 @@
 // open-SIGINT-station: C++ DSP core, zoom band extraction.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #ifndef OPEN_SIGINT_DSP_ZOOM_H
 #define OPEN_SIGINT_DSP_ZOOM_H

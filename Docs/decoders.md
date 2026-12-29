@@ -458,9 +458,9 @@ export them with Export CSV; nothing is written to disk on its own.
 
 ## Next
 
-* HFDL: the plan was to reuse dumphfdl (GPLv3). That needs a decision on
-  how to keep it apart from the SDRplay-loading code under the license
-  exception, as for rtl_433 and rxx_lora.
+* HFDL: the plan was to reuse dumphfdl (GPLv3). GPL code can't be
+  built in, so either dumphfdl runs as a separate program the user installs,
+  or we write our own decoder.
 * A synthetic FT8 and WSPR emitter in SIGINTSynthesis, so the full
   pipeline (detect, measure, identify, decode) runs end to end on one
   scene.

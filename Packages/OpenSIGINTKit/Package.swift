@@ -1,6 +1,6 @@
 // swift-tools-version: 5.10
 // open-SIGINT-station: shared code for the Mac, iPad and iPhone apps.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import PackageDescription
 
@@ -58,9 +58,8 @@ let package = Package(
         // SDRplay API headers when they are installed in /usr/local/include
         // and loads the API library at run time; without them it builds as a
         // stub that reports the API missing. Neither the headers nor the
-        // library are in this repository (LICENSE-EXCEPTION.md). Driver
-        // isolation: these two targets must never depend on third-party GPL
-        // code (CONTRIBUTING.md).
+        // library are in this repository. Driver
+        // isolation: only these two targets touch the API (CONTRIBUTING.md).
         .target(
             name: "CSDRplayShim",
             cSettings: [

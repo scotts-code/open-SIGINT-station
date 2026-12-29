@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /// Finds the signal a click was aimed at, so the VFO can land on its
 /// carrier rather than a few hundred hertz off.
