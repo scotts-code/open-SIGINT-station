@@ -1,6 +1,7 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import CDSPCore
 import Foundation
 import SIGINTCore
 import SIGINTProfiles
@@ -114,7 +115,8 @@ public struct SimulatedSignalGenerator: Sendable {
     public var frontEnd: SimulatedFrontEnd?
     public private(set) var channelSettings: [ReceiverSettings]
 
-    private var random: SplitMix64
+    /// State of the noise generator.
+    private var noiseState: UInt64
     /// Samples produced so far, per channel.
     private var produced: [Int]
     /// Carrier phase of each emitter on each channel, in cycles.
@@ -126,7 +128,7 @@ public struct SimulatedSignalGenerator: Sendable {
         self.emitters = emitters
         self.noiseDBFS = noiseDBFS
         self.channelSettings = channelSettings
-        random = SplitMix64(seed: seed)
+        noiseState = seed
         produced = Array(repeating: 0, count: channelSettings.count)
         phases = Array(repeating: Array(repeating: 0, count: emitters.count), count: channelSettings.count)
     }
@@ -161,46 +163,26 @@ public struct SimulatedSignalGenerator: Sendable {
         // Complex Gaussian noise: each of I and Q carries half the power.
         let noise = noiseDBFS + (frontEnd?.gainChangeDB(settings) ?? 0)
         let sigma = (pow(10, noise / 10) / 2).squareRoot()
-        var i = 0
-        while i < 2 * count {
-            let (a, b) = random.nextGaussianPair()
-            samples[i] = Float(a * sigma)
-            samples[i + 1] = Float(b * sigma)
-            i += 2
-        }
+        dsp_synth_noise(&noiseState, sigma, &samples, count)
 
         for (index, emitter) in emitters.enumerated() {
             let offset = emitter.frequencyHz - settings.centerFrequencyHz
-            // The anti-alias filter removes anything outside the sampled band.
-            var span = 0.0
-            if case .sweep(let width, _) = emitter.kind { span = width / 2 }
-            guard abs(offset) - span < rate / 2 else { continue }
-            let amplitude = pow(10, (emitter.levelDBFS + (frontEnd?.changeDB(settings, atHz: emitter.frequencyHz) ?? 0)) / 20)
-            var phase = phases[channel][index]
-            for n in 0 ..< count {
-                let t = Double(start + n) / rate
-                var frequency = offset
-                var on = true
-                switch emitter.kind {
-                case .carrier:
-                    break
-                case .keyed(let period, let onTime):
-                    on = t.truncatingRemainder(dividingBy: period) < onTime
-                case .pulsed(let period, let width):
-                    on = t.truncatingRemainder(dividingBy: period) < width
-                case .sweep(let width, let period):
-                    let fraction = t.truncatingRemainder(dividingBy: period) / period
-                    frequency += width * (fraction - 0.5)
-                }
-                if on && abs(frequency) < rate / 2 {
-                    let angle = 2 * Double.pi * phase
-                    samples[2 * n] += Float(amplitude * cos(angle))
-                    samples[2 * n + 1] += Float(amplitude * sin(angle))
-                }
-                phase += frequency / rate
-                phase -= phase.rounded(.down)
+            var heard = dsp_synth_emitter()
+            heard.offset_hz = offset
+            heard.amplitude = pow(10, (emitter.levelDBFS + (frontEnd?.changeDB(settings, atHz: emitter.frequencyHz) ?? 0)) / 20)
+            switch emitter.kind {
+            case .carrier:
+                break
+            case .keyed(let period, let onTime), .pulsed(let period, let onTime):
+                heard.period_seconds = period
+                heard.on_seconds = onTime
+            case .sweep(let width, let period):
+                heard.period_seconds = period
+                heard.sweep_hz = width
             }
-            phases[channel][index] = phase
+            // The anti-alias filter removes anything outside the sampled band.
+            guard abs(offset) - heard.sweep_hz / 2 < rate / 2 else { continue }
+            dsp_synth_add(&heard, rate, Int64(start), &phases[channel][index], &samples, count)
         }
 
         produced[channel] = start + count
@@ -362,34 +344,5 @@ public struct SimulatedReceiverDriver: ReceiverDriver {
     public func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
         guard device.driverName == name else { throw ReceiverError.deviceNotFound(device.name) }
         return try SimulatedReceiver(profile: profile ?? self.profile, deviceName: device.name, settings: settings, emitters: emitters)
-    }
-}
-
-/// A small, fast, seedable generator (Steele, Lea and Flood, "Fast
-/// splittable pseudorandom number generators", OOPSLA 2014), with
-/// Box-Muller Gaussian pairs.
-struct SplitMix64: Sendable {
-    private var state: UInt64
-
-    init(seed: UInt64) { state = seed }
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
-
-    /// Uniform in (0, 1], never 0, so the logarithm below is finite.
-    mutating func nextUnit() -> Double {
-        (Double(next() >> 11) + 1) / 9_007_199_254_740_992.0
-    }
-
-    /// Two independent standard normal values (Box and Muller, 1958).
-    mutating func nextGaussianPair() -> (Double, Double) {
-        let radius = (-2 * log(nextUnit())).squareRoot()
-        let angle = 2 * Double.pi * nextUnit()
-        return (radius * cos(angle), radius * sin(angle))
     }
 }

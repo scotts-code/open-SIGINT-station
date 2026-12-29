@@ -140,6 +140,8 @@ final class SelfTestTests: XCTestCase {
     func testADeafGainControlAndDeadNotchesFail() async throws {
         let controller = try makeController(driver: BrokenDriver(kind: .ignoresGainAndNotches))
         defer { controller.close() }
+        // This receiver never says that anything changed.
+        controller.selfTest.limits.tagSeconds = 0.3
         let report = try await run(controller, [.gain, .notches])
         XCTAssertEqual(outcomes(report), [.gain: .failed, .notches: .failed], report.text())
     }
@@ -284,6 +286,18 @@ final class SelfTestTests: XCTestCase {
         let controller = try makeController()
         defer { controller.close() }
         try await wait { controller.captureCenter != nil }
+        XCTAssertNil(controller.selfTest.unavailableReason)
+        #if os(macOS) || os(Linux)
+        // Programs fed from the Listen frequency would be dragged along.
+        controller.decoders.hdRadio.setOn(true)
+        XCTAssertTrue(controller.selfTest.unavailableReason?.contains("HD Radio") == true)
+        controller.decoders.hdRadio.setOn(false)
+        controller.decoders.link.port = 0
+        XCTAssertNil(controller.decoders.link.setOn(true))
+        XCTAssertTrue(controller.selfTest.unavailableReason?.contains("another program") == true)
+        controller.decoders.link.setOn(false)
+        XCTAssertNil(controller.selfTest.unavailableReason)
+        #endif
         controller.startRecording()
         XCTAssertNotNil(controller.selfTest.unavailableReason)
         controller.selfTest.start()
@@ -492,10 +506,19 @@ private struct BrokenDriver: ReceiverDriver {
 
     func devices() throws -> [ReceiverDeviceInfo] { try SimulatedReceiverDriver().devices() }
 
+    /// An RSPduo without the DAB notch: the scene has nothing for that one,
+    /// and looking through its band is most of the notch check's time. The
+    /// run with every check has it.
+    static let profile: ReceiverProfile = {
+        var profile = ReceiverProfile.rspduo
+        profile.switchableFilters?.removeAll { $0.id == "rspduo-dab-notch" }
+        return profile
+    }()
+
     func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
         if log.opened() > 1 && kind == .opensOnce { throw ReceiverError.deviceNotFound(device.name) }
         log.note(settings)
-        return try BrokenReceiver(inner: SimulatedReceiver(settings: settings), kind: kind, log: log)
+        return try BrokenReceiver(inner: SimulatedReceiver(profile: Self.profile, settings: settings), kind: kind, log: log)
     }
 }
 

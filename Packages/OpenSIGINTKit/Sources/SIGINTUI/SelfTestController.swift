@@ -130,6 +130,10 @@ public final class SelfTestController {
         if let run = station.guidedRun, !run.finished { return "Finish or cancel the guided calibration first." }
         if !station.monitorSessions.isEmpty { return "A scheduled session is running." }
         if !station.decoders.jobs.isEmpty { return "Turn off live decoding first (the Decode menu)." }
+        #if os(macOS) || os(Linux)
+        if station.decoders.hdRadio.isOn { return "Turn off Live HD Radio first (the Decode menu)." }
+        if station.decoders.link.isOn { return "Stop sending the channel to another program first (the Decoders window)." }
+        #endif
         if station.chirps.settings.live { return "Turn off Listen for Chirps first (the Analysis menu)." }
         return nil
     }
@@ -425,8 +429,8 @@ public final class SelfTestController {
 
     /// Whether samples from after a change of gain, filter or input are in
     /// the buffer. When the computer is busy, samples from before it can
-    /// still be arriving. A driver that doesn't tag a change is given two
-    /// seconds.
+    /// still be arriving. A driver that doesn't tag a change is given
+    /// `limits.tagSeconds`.
     private func hasArrived(after mark: Int, in station: StationController) -> Bool {
         guard let ring = station.capture.ring(channel: expectedChannel) else { return false }
         let end = ring.indexRange.upperBound
@@ -503,7 +507,7 @@ public final class SelfTestController {
             if let range = station.capture.sampleRange(channel: expectedChannel), range.upperBound != ringMark,
                let newest = station.capture.slice(channel: expectedChannel, range: max(range.lowerBound, range.upperBound - 64) ..< range.upperBound),
                newest.sampleRate == wanted.sampleRate, abs((newest.centerFrequency ?? 0) - wanted.centerFrequencyHz) < 1,
-               changeMark.map({ hasArrived(after: $0, in: station) || Self.seconds(since: start) > 2 }) ?? true {
+               changeMark.map({ hasArrived(after: $0, in: station) || Self.seconds(since: start) > limits.tagSeconds }) ?? true {
                 break
             }
             guard Self.seconds(since: start) < limits.startTimeout else {

@@ -208,6 +208,9 @@ public struct SelfTestLimits: Sendable {
     public var settleSeconds = 0.25
     /// Longest wait for samples after a change or a start.
     public var startTimeout = 6.0
+    /// How long samples are expected to say that the gain, a filter or the
+    /// input changed. After that they are measured anyway.
+    public var tagSeconds = 2.0
     /// Samples averaged for one level reading.
     public var levelSeconds = 0.2
     /// Largest error of a gain step, dB.
