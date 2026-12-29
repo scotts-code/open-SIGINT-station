@@ -1950,6 +1950,7 @@ public final class StationController {
         let settingsBox = self.settingsBox
         let detailBox = self.detailBox
         let capture = self.capture
+        let streamNumber = capture.beginStream()
         let channelBox = self.channelBox
         let audioBox = self.audioBox
         let audioSink = self.audioSink
@@ -1976,7 +1977,7 @@ public final class StationController {
                                                          bufferingPolicy: .bufferingNewest(Self.displayBacklog))
             let ingest = Task.detached(priority: .userInitiated) {
                 for await block in stream {
-                    capture.ingest(block)
+                    capture.ingest(block, stream: streamNumber)
                     feed.yield(block)
                 }
                 feed.finish()
@@ -2111,6 +2112,8 @@ public final class StationController {
         statusTask = nil
         receiver?.stop()
         fileSource?.stop()
+        // Nothing the old stream still holds gets into the buffer.
+        capture.beginStream()
     }
 
     /// Takes the lines the processing task has left since the last drain.
