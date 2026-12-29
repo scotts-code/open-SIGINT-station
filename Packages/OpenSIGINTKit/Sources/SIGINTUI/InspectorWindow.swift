@@ -138,7 +138,7 @@ struct InspectorView: View {
                 .navigationTitle(inspector.title)
                 .onDisappear { station.closeInspector(id: id) }
         } else {
-            Text("This inspector is closed. Open a new one from a selection or the Signal & Waterfall Buffer section.")
+            Text("This inspector is closed. Open a new one from a selection, or with Inspect Band Live in the sidebar's Signals tab.")
                 .foregroundStyle(.secondary)
                 .padding()
         }

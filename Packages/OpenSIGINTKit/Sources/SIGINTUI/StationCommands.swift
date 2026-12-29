@@ -133,6 +133,11 @@ public struct StationCommands: Commands {
             Toggle("Channels", isOn: displayChoice(\.showChannels))
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
             Divider()
+            ForEach(Array(SidebarTab.allCases.enumerated()), id: \.element) { index, tab in
+                Toggle("Sidebar: " + tab.title, isOn: Binding(get: { controller.sidebarTab == tab },
+                                                              set: { if $0 { controller.sidebarTab = tab } }))
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+            }
             Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }
             Button("Open All Sidebar Sections") { controller.setAllCollapsed(false) }
             Divider()

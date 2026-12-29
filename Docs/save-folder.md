@@ -4,7 +4,7 @@ The first time you save something, the app asks where your files should go. It
 saves first and asks afterwards, so the question never delays a recording. Pick
 a folder and the file you just saved moves there; everything you save later
 follows. The app then says where the file is, with a Show in Finder button.
-The Recordings section in the sidebar has one for the last recording too. Change it at any time with File > Save Folder….
+The Raw Signal section, in the sidebar's Signals tab, has one for the last recording too. Change it at any time with File > Save Folder….
 
 ## What goes where
 

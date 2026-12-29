@@ -31,7 +31,7 @@ struct AntennaCalibrationView: View {
                 if let antenna = controller.activeAntenna {
                     LabeledContent("Profile", value: antenna.name)
                 } else {
-                    Text("No antenna profile on this input. Choose or make one in the sidebar's Antenna section first.")
+                    Text("No antenna profile on this input. Choose or make one under Receiver in the sidebar's Radio tab first.")
                         .foregroundStyle(.secondary)
                 }
                 NumberField(title: "Frequency", value: $probeMHz, unit: "MHz",

@@ -251,7 +251,7 @@ extension StationController {
     /// removed, so the saved match is the antenna's at its feed point.
     public func importAntennaMatch(from url: URL, deembedding componentID: String? = nil) {
         guard var antenna = activeAntenna else {
-            errorMessage = "Choose an antenna profile for this input first (sidebar, Antenna)."
+            errorMessage = "Choose an antenna profile for this input first (sidebar, Radio tab, Receiver)."
             return
         }
         let part = componentID.flatMap { id in activeChain?.stages.first { $0.component.id == id }?.component }
@@ -327,7 +327,7 @@ extension StationController {
     /// antenna's profile.
     public func importAntennaFactor(from url: URL, uncertaintyDB: Double? = nil) {
         guard var antenna = activeAntenna else {
-            errorMessage = "Choose an antenna profile for this input first (sidebar, Antenna)."
+            errorMessage = "Choose an antenna profile for this input first (sidebar, Radio tab, Receiver)."
             return
         }
         perform {

@@ -26,7 +26,7 @@ outline and a badge, and the status bar lists what the mouse does.
 
 Up to three narrow bars lie between the spectrum and the waterfall. Switch
 each with View > Band Names, View > Expected Modes and View > Channels, or in
-the sidebar's Display section.
+the sidebar's View tab, under Spectrum > Band plan bars.
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
 - **Expected modes** says what is usual there: CW, data, SSB, FM. The color
@@ -81,8 +81,8 @@ the sidebar's Display section.
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
   Analysis > Selections shows it again.
 - **Space.** The tool bar says how much the box takes, and all boxes together.
-  Analysis > Selections, also in the sidebar's Signal & Waterfall Buffer
-  section, deletes one or all of them. The copies are temporary files on the
+  Analysis > Selections, also under Raw Signal in the
+  sidebar's Signals tab, deletes one or all of them. The copies are temporary files on the
   internal drive that vanish when the box is deleted or the app quits. In a
   band where recording is not allowed they are kept in memory only.
 - **When you quit**, the app lists the selections so you can tick the ones to
@@ -148,6 +148,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
+| ⌘1, ⌘2, ⌘3 | Sidebar tab: Radio, View, Signals | View |
 | ⌘L | Listening on/off | Listen |
 | ⌥⌘M | Mute | Listen |
 | ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Listen |
@@ -193,7 +194,7 @@ recording's view stops at its edge.
 Zooming in on the main display sharpens it by itself: once the part on
 screen holds fewer than about 800 FFT bins, that part gets its own finer
 analysis, as a larger FFT size would give, and zooming out goes back. The
-caption under the Zoom buttons shows the bin width and resolution bandwidth
+caption under Spectrum in the sidebar's View tab shows the bin width and resolution bandwidth
 (RBW) now on screen, with "(zoomed)" while the finer analysis is showing.
 
 - New lines arrive sharp from about 0.2 s after a zoom at the latest. Lines
@@ -206,7 +207,7 @@ caption under the Zoom buttons shows the bin width and resolution bandwidth
   out of peak searches and snapping, zoomed or not.
 - The FFT size setting, detections, the carrier list and scans stay as they
   are: they work on the whole capture.
-- To have zooming only enlarge, turn off Display, "Finer detail when zoomed".
+- To have zooming only enlarge, turn off Spectrum, "Finer detail when zoomed".
 
 ## Listen Zoom
 
@@ -314,6 +315,22 @@ Tuning steps: 10 Hz in CW, 100 Hz in USB and LSB, 1 kHz in AM, 2.5 kHz in
 NFM, 50 kHz in WFM. Steps land on the step grid.
 
 ## Sidebar
+
+Zoom and the Listen switch, with its mode, frequency and mute button, stay in
+view at the top. Below them, three tabs hold the rest:
+
+| Tab | Shortcut | Sections |
+|---|---|---|
+| Radio | ⌘1 | Source, Receiver (with the antenna profile), Listen, Propagation |
+| View | ⌘2 | Spectrum, Waterfall |
+| Signals | ⌘3 | Analysis (band and background zones), Detections, Raw Signal |
+
+The tab you used last is remembered between launches. In Spectrum, the first
+group of settings (FFT size, Finer detail, Window, Average) also changes what
+markers, peak search and detections read. The second group changes only the
+picture. Saving the raw signal around detected events is in the Detection
+settings (the gear beside Detections). "Keep Mac awake while streaming" is in
+the Receiver menu.
 
 Each sidebar section has a disclosure arrow. A folded section keeps one line
 with its key values (for example the analysis band limits or the listening

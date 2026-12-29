@@ -655,6 +655,8 @@ struct HistoryOverlay: View {
                 .shadow(color: .black.opacity(0.6), radius: 3)
         }
         .buttonStyle(.plain)
+        // On this button, not the sidebar's, which goes away with its tab.
+        .keyboardShortcut(.end, modifiers: [])
         .help("Back to the newest line (End). The dot is green while new lines are arriving; the time is how much has arrived since the line at the top.")
     }
 }

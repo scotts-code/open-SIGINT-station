@@ -4,23 +4,53 @@
 import Foundation
 import SIGINTCore
 
+/// The sidebar's tabs. **The whole layout is here**: which sections each tab
+/// shows, in order. To move a section, move it in `sections`; for one long
+/// list, give a single tab every section.
+public enum SidebarTab: String, CaseIterable, Identifiable, Sendable, Hashable {
+    case radio, view, signals
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .radio: return "Radio"
+        case .view: return "View"
+        case .signals: return "Signals"
+        }
+    }
+
+    public var help: String {
+        "\(title): " + sections.map(\.title).joined(separator: ", ")
+    }
+
+    public var sections: [SidebarSection] {
+        switch self {
+        case .radio: return [.source, .receiver, .audio, .propagation]
+        case .view: return [.display, .waterfall]
+        case .signals: return [.analysisBand, .events, .recording]
+        }
+    }
+}
+
 /// The sidebar's sections. Each can fold down to one header line that
-/// still shows its key values (`StationController.summary(for:)`).
+/// still shows its key values (`StationController.summary(for:)`). Saved
+/// sessions name a folded section by its raw value, so those stay as they
+/// are when a title changes.
 public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
-    case source, receiver, audio, antenna, display, analysisBand, history, events, propagation, recording
+    case source, receiver, audio, display, waterfall, analysisBand, events, recording, propagation
 
     public var title: String {
         switch self {
         case .source: return "Source"
         case .receiver: return "Receiver"
         case .audio: return "Listen"
-        case .antenna: return "Antenna"
-        case .display: return "Display"
-        case .analysisBand: return "Analysis band"
-        case .history: return "Signal & Waterfall Buffer"
+        case .display: return "Spectrum"
+        case .waterfall: return "Waterfall"
+        case .analysisBand: return "Analysis"
         case .events: return "Detections"
         case .propagation: return "Propagation"
-        case .recording: return "Recordings"
+        case .recording: return "Raw Signal"
         }
     }
 }
@@ -43,13 +73,13 @@ extension StationController {
             let demod = audio.demod
             let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
             return demod.mode.name + " " + vfo + (audio.muted ? " · muted" : "")
-        case .antenna:
-            return activeAntenna?.name ?? "None"
         case .display:
             let range: String = waterfall.autoScale
                 ? "auto range"
                 : String(format: "%.0f to %.0f dB", waterfall.scale.floorDB, waterfall.scale.ceilingDB)
             return "FFT \(waterfall.fftSize) · " + range
+        case .waterfall:
+            return historySettings.depth.name + String(format: " · %.0f lines/s", waterfall.rowsPerSecond)
         case .analysisBand:
             switch analysisBand.mode {
             case .auto:
@@ -59,18 +89,21 @@ extension StationController {
                 let high: String = FrequencyFormatting.string(hertz: upper, decimals: 3)
                 return low + " to " + high
             }
-        case .history:
-            // How far back each goes; the title leaves room for little more.
-            let raw = captureRate > 0 ? min(historySettings.iqSeconds, iqReach) : historySettings.iqSeconds
-            let reach: String = raw >= 60 ? String(format: "%.0f min", raw / 60) : String(format: "%.0f s", raw)
-            return historySettings.depth.name + " · raw " + reach
         case .events:
             return "\(shownEvents.count)"
         case .propagation:
             return propagationSummary
         case .recording:
-            return isRecording ? String(format: "Recording %.0f s", recordingSeconds) : sessionRecordings.summary
+            return isRecording ? String(format: "Recording %.0f s", recordingSeconds) : rawSignalSummary
         }
+    }
+
+    /// How far back the raw I/Q goes, and what was recorded: "raw 30 s · 3
+    /// this session, 1.2 GB".
+    var rawSignalSummary: String {
+        let raw = captureRate > 0 ? min(historySettings.iqSeconds, iqReach) : historySettings.iqSeconds
+        let reach: String = raw >= 60 ? String(format: "raw %.0f min", raw / 60) : String(format: "raw %.0f s", raw)
+        return [reach, sessionRecordings.summary].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// "Kp 2.33 · C1.4 · MUF 21.3 MHz", or "Off".
