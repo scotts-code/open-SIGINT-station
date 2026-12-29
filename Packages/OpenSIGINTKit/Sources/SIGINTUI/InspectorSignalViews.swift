@@ -505,7 +505,17 @@ struct SliceProfilePlot: View {
     }
 }
 
-/// Whether Shift is held (snaps a slice flat or upright).
+/// Whether Option is held (snaps a slice flat or upright).
+@MainActor
+func optionIsDown() -> Bool {
+    #if os(macOS)
+    return NSEvent.modifierFlags.contains(.option)
+    #else
+    return false
+    #endif
+}
+
+/// Whether Shift is held (draws a box).
 @MainActor
 func shiftIsDown() -> Bool {
     #if os(macOS)

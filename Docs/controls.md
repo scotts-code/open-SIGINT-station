@@ -37,6 +37,10 @@ outline and a badge, and the status bar lists what the mouse does.
 - **The active box** has the tool bar and is the one ⌘I and ⌥⌘A use. Click a
   box's name to make it active. With several boxes, the menu commands list
   them so you can choose.
+- **Narrow it down in the Inspector.** ⇧-drag a smaller box on the
+  Inspector's waterfall. The plots, measurements, Listen and Save I/Q then use
+  only that part. **Back to All of Selection 1** returns to the whole box, and
+  **Make New Selection** turns the part into a selection of its own.
 - **Windows** show their box's name. Click the name in a window to go to the
   box. Each box has its own Radar Analysis window.
 - **From one tool to the next.** The tool bar and the Inspector have a Radar
@@ -58,6 +62,20 @@ outline and a badge, and the status bar lists what the mouse does.
   save as recordings. Return, or closing that window, deletes the others.
 
 You can also press Save I/Q at any time to keep a selection for good.
+
+## The Inspector's waterfall
+
+Click for straight cuts through a point, drag a line at any angle to see the
+level along it (hold ⌥ to keep it flat or upright), and ⇧-drag to narrow down.
+Above it:
+
+- **Smoothing** averages neighboring frequencies and times. The noise settles,
+  so a faint signal that is wide and lasts a while stands out. Narrow lines
+  and short clicks blur. It changes the picture only, not the measurements.
+- **Colors** is a color map for this waterfall only.
+- **Darkest** and **Brightest** set the levels of the color map's two ends.
+  Bring Brightest down towards the noise to show faint signals. **Auto range**
+  fits both again.
 
 ## Markers
 

@@ -243,6 +243,14 @@ With the `oth` recording playing:
 - [ ] Click each column heading twice. The list should sort high to low, then
   low to high, with an arrow in the heading, and each heading should line up
   with its numbers. **Strongest First** should bring back the first order.
+- [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
+  out from the noise. Move **Brightest** down: **Auto range** should turn off
+  and the colors change at once. The main waterfall should not change.
+- [ ] ⇧-drag a smaller box on the inspector's waterfall. The plots should show
+  only that part, and a bar above them should say so. **Measure** should list
+  only what is in it. **Back to All of Selection 1** should bring the rest
+  back, and **Make New Selection** should open a second inspector on the part.
+- [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.

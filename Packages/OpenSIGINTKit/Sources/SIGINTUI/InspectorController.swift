@@ -28,10 +28,27 @@ public final class InspectorController: Identifiable {
     /// A live inspector follows the analysis band as it moves.
     public var followsAnalysisBand = true
     public var fftSize = 1_024 {
-        didSet { if fftSize != oldValue { fftChanged() } }
+        didSet { if fftSize != oldValue, !settingFFT { fftChanged() } }
     }
-    public var autoScale = true
-    public var scale = DisplayScale.default
+    /// The colors fit the picture by themselves.
+    public var autoScale = true {
+        didSet { if autoScale, !oldValue { fitColors() } }
+    }
+    /// The spectrum's vertical axis, always fitted.
+    public private(set) var scale = DisplayScale.default
+    /// The levels of the waterfall's darkest and brightest colors.
+    public private(set) var colorScale = DisplayScale.default
+    /// The levels its sliders run over, nil with nothing to show.
+    public private(set) var colorRange: ClosedRange<Double>?
+    public var look = WaterfallLook() {
+        didSet {
+            station?.inspectorLook = look
+            if look.smoothing != oldValue.smoothing { smooth() }
+        }
+    }
+    /// The lines as drawn: `lines`, smoothed as `look` says.
+    public private(set) var shownLines: [[Float]] = []
+    @ObservationIgnored private(set) var smoothing: Task<Void, Never>?
     /// A frozen live inspector stops taking new lines.
     public var frozen = false
     /// Spectrum lines, newest first, dBFS, lowest frequency first.
@@ -122,6 +139,10 @@ public final class InspectorController: Identifiable {
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored var liveEnd: Int?
     @ObservationIgnored private var region: WaterfallRegion?
+    /// The whole box and its FFT size, while only a part of it is shown.
+    private var whole: (extract: ExtractedRegion, fftSize: Int)?
+    @ObservationIgnored private var settingFFT = false
+    @ObservationIgnored private(set) var refining: Task<Void, Never>?
     /// Measure as soon as the region is cut out (Identify Selection).
     @ObservationIgnored var measuresWhenLoaded = false
     /// The box on the waterfall it was opened on, by number.
@@ -134,6 +155,7 @@ public final class InspectorController: Identifiable {
         self.station = station
         source = .live
         self.band = band
+        look = station.inspectorLook
     }
 
     init(id: Int, station: StationController, region: WaterfallRegion) {
@@ -143,6 +165,7 @@ public final class InspectorController: Identifiable {
         band = region.frequency
         self.region = region
         followsAnalysisBand = false
+        look = station.inspectorLook
     }
 
     public var title: String {
@@ -245,7 +268,7 @@ public final class InspectorController: Identifiable {
     func setBand(_ newBand: ClosedRange<Double>) {
         guard newBand != band, newBand.upperBound > newBand.lowerBound else { return }
         band = newBand
-        lines.removeAll()
+        clearLines()
         liveEnd = nil
     }
 
@@ -317,6 +340,81 @@ public final class InspectorController: Identifiable {
             notes = [station.coverage(of: region).summary]
             return
         }
+        whole = nil
+        adopt(extracted)
+        await computePictures()
+        if measuresWhenLoaded {
+            measuresWhenLoaded = false
+            await measure()
+        }
+    }
+
+    /// Shows the inspector's signal, already cut out (see `openInspector(for:with:)`).
+    func load(_ extracted: ExtractedRegion) async {
+        isWorking = true
+        defer { isWorking = false }
+        fitFFT(to: extracted, from: fftSize, at: extracted.sampleRate)
+        adopt(extracted)
+        await computePictures()
+        if measuresWhenLoaded {
+            measuresWhenLoaded = false
+            await measure()
+        }
+    }
+
+    // MARK: Part of the box
+
+    /// The inspector shows and uses only a part of its box.
+    public var isRefined: Bool { whole != nil }
+
+    /// Narrows everything the inspector shows and does to a smaller box
+    /// inside the one shown. Returns false when that would be too small.
+    @discardableResult
+    func refine(to part: BoxPart) -> Bool {
+        guard source == .region, let shown = extract else { return false }
+        guard var smaller = shown.part(part) else {
+            notes = ["That part is too small to use: it holds too few samples. Draw it wider or longer."]
+            return false
+        }
+        if let station { smaller.region = station.withItsLines(smaller.region, in: shown.region.lines) }
+        if whole == nil { whole = (shown, fftSize) }
+        fitFFT(to: smaller, from: fftSize, at: shown.sampleRate)
+        replace(with: smaller)
+        return true
+    }
+
+    /// Goes back to the whole box.
+    func showWholeBox() {
+        guard let (extracted, size) = whole else { return }
+        whole = nil
+        settingFFT = true
+        fftSize = size
+        settingFFT = false
+        replace(with: extracted)
+    }
+
+    private func replace(with extracted: ExtractedRegion) {
+        let again = hasMeasured || isMeasuring
+        adopt(extracted)
+        isMeasuring = again
+        refining?.cancel()
+        refining = Task { [weak self] in
+            await self?.computePictures()
+            if again, !Task.isCancelled { await self?.measure() }
+        }
+    }
+
+    private func fitFFT(to extracted: ExtractedRegion, from size: Int, at rate: Double) {
+        settingFFT = true
+        fftSize = extracted.fftSize(like: size, at: rate)
+        settingFFT = false
+    }
+
+    /// Takes a cut-out signal as the one to show, and forgets what was found
+    /// in the one before.
+    private func adopt(_ extracted: ExtractedRegion) {
+        region = extracted.region
+        band = extracted.region.frequency
         extract = extracted
         channelRate = extracted.sampleRate
         frameAnalysis = nil
@@ -338,11 +436,6 @@ public final class InspectorController: Identifiable {
         slice = nil
         traceWindow = nil
         modulation = nil
-        await computePictures()
-        if measuresWhenLoaded {
-            measuresWhenLoaded = false
-            await measure()
-        }
     }
 
     /// Uses an already extracted region (tests).
@@ -364,6 +457,8 @@ public final class InspectorController: Identifiable {
             let envelope = InspectorMath.envelope(samples: extracted.samples, sampleRate: extracted.sampleRate, points: 600)
             return (lines, envelope.values, envelope.interval)
         }.value
+        // Another part may have been picked meanwhile.
+        guard extract?.region == extracted.region, extract?.startIndex == extracted.startIndex, self.fftSize == fftSize else { return }
         lines = result.0.reversed()
         lineInterval = result.0.isEmpty ? 0 : extracted.duration / Double(result.0.count)
         envelope = result.1
@@ -375,7 +470,7 @@ public final class InspectorController: Identifiable {
     private func fftChanged() {
         switch source {
         case .live:
-            lines.removeAll()
+            clearLines()
         case .region:
             Task { await computePictures() }
         }
@@ -543,9 +638,57 @@ public final class InspectorController: Identifiable {
 
     // MARK: Helpers
 
+    private func clearLines() {
+        smoothing?.cancel()
+        lines.removeAll()
+        shownLines.removeAll()
+    }
+
     private func fitScale() {
-        guard autoScale, let fitted = InspectorMath.fittedScale(lines) else { return }
-        scale = fitted
+        if let fitted = InspectorMath.fittedScale(lines) { scale = fitted }
+        smooth()
+    }
+
+    /// Redraws the waterfall from `lines`. Smoothing a full picture takes a
+    /// moment, so it runs beside the main thread.
+    private func smooth() {
+        smoothing?.cancel()
+        let level = look.smoothing, lines = lines
+        guard level != .off else {
+            smoothing = nil
+            show(lines)
+            return
+        }
+        smoothing = Task { [weak self] in
+            let smoothed = await Task.detached(priority: .userInitiated) { InspectorMath.smoothed(lines, level) }.value
+            guard !Task.isCancelled else { return }
+            self?.show(smoothed)
+        }
+    }
+
+    private func show(_ picture: [[Float]]) {
+        shownLines = picture
+        colorRange = InspectorMath.sliderRange(picture)
+        if autoScale { fitColors() }
+    }
+
+    private func fitColors() {
+        let fitted = look.smoothing == .off ? InspectorMath.fittedScale(shownLines) : InspectorMath.fittedScale(smoothed: shownLines)
+        if let fitted { colorScale = fitted }
+    }
+
+    /// Sets the darkest or brightest level by hand. The two stay at least
+    /// 1 dB apart: one pushes the other along.
+    func setColorLimit(_ key: WritableKeyPath<DisplayScale, Float>, to level: Float) {
+        autoScale = false
+        var new = colorScale
+        new[keyPath: key] = level
+        if key == \DisplayScale.floorDB {
+            new.ceilingDB = max(new.ceilingDB, level + 1)
+        } else {
+            new.floorDB = min(new.floorDB, level - 1)
+        }
+        colorScale = new
     }
 
     static func average(_ lines: [[Float]]) -> [Float] {

@@ -549,6 +549,8 @@ public final class StationController {
     public internal(set) var periodicity: PeriodicityEstimate?
     /// Open inspector windows.
     public internal(set) var inspectors: [InspectorController] = []
+    /// How the next inspector starts out drawing its waterfall.
+    @ObservationIgnored var inspectorLook = WaterfallLook()
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
     /// Event detection and the carrier inventory, on a queue of their own
