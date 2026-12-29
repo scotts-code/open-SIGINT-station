@@ -144,6 +144,7 @@ struct BandPlanWindow: View {
     /// Adding and files, kept small below the list.
     private var footer: some View {
         let count = model.store.edits.count
+        let listed = model.store.edits(in: model.result.entries)
         return HStack(spacing: 6) {
             Menu {
                 Button("Add Band") { model.startAdding(.band) }
@@ -162,14 +163,17 @@ struct BandPlanWindow: View {
             #if os(macOS)
             Menu {
                 Button("Import…") { importFile() }
-                Button("Export…") { export() }.disabled(count == 0)
+                Button("Export Listed Entries (\(listed.count))…") { export(listed, name: "band-plan-listed.json") }
+                    .disabled(listed.isEmpty)
+                Button("Export All My Entries (\(count))…") { export(model.store.edits, name: "band-plan-changes.json") }
+                    .disabled(count == 0)
             } label: {
                 Image(systemName: "ellipsis")
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Import and Export\nImport adds entries from a file, after showing how many. Export saves yours to share.")
+            .help("Import and Export\nImport adds entries from a file, after showing how many. Export saves entries you added or changed: those in the list now, or all.")
             .accessibilityLabel("Import and export")
             #endif
             Spacer(minLength: 4)
@@ -236,14 +240,14 @@ struct BandPlanWindow: View {
     // MARK: Files
 
     #if os(macOS)
-    private func export() {
+    private func export(_ entries: [BandPlanEdit], name: String) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "band-plan-changes.json"
+        panel.nameFieldStringValue = name
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try model.store.exported().write(to: url, options: .atomic)
-            model.status = "Saved your changes to \(url.lastPathComponent)."
+            try BandPlanEdits(entries: entries).data().write(to: url, options: .atomic)
+            model.status = "Saved \(entries.count) \(entries.count == 1 ? "entry" : "entries") to \(url.lastPathComponent)."
         } catch {
             fileProblem = error.localizedDescription
         }

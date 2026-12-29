@@ -76,7 +76,10 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   waterfall show the result at once, with a thin line under your own entries.
   Revert to Built-In undoes a change.
 - **Import and Export**, in the … button beside it, share your entries as
-  a file. Import says how many entries it would add or replace before it does.
+  a file: Export Listed Entries saves those of yours in the list now, after the
+  search, tag and Only in range; Export All My Entries saves every one. Built-in
+  entries are not in the file. Import says how many entries it would add or
+  replace before it does.
 
 ## Selections
 

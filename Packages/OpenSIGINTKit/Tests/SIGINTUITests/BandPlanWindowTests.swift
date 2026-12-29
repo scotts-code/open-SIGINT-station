@@ -272,6 +272,22 @@ final class BandPlanWindowTests: XCTestCase {
         XCTAssertNil(model.result.lit, "No receiver is attached")
     }
 
+    func testListedEntriesToExport() async throws {
+        let model = makeModel()
+        let one = BandPlanEdit(kind: .channel, name: "Club repeater", megahertz: 146.94, tags: ["Repeaters"])
+        let two = BandPlanEdit(kind: .channel, name: "Beacon", megahertz: 1296.1)
+        model.store.save(one)
+        model.store.save(two)
+        func listed() -> [String] { model.store.edits(in: model.result.entries).map(\.name) }
+        model.search.tag = .own
+        XCTAssertEqual(listed(), ["Club repeater", "Beacon"])
+        model.search.text = "club"
+        XCTAssertEqual(listed(), ["Club repeater"])
+        model.search = BandPlanSearch(text: "marine 16")
+        XCTAssertFalse(model.result.entries.isEmpty)
+        XCTAssertEqual(listed(), [], "Built-in entries are not exported")
+    }
+
     func testTuneAndListenHere() async throws {
         let model = makeModel(), controller = model.controller
         XCTAssertEqual(model.tuneRefusal, "Open a receiver to tune from here.")

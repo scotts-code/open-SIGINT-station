@@ -225,7 +225,9 @@ Open the simulated receiver first, then View > Band Plan.
 - [ ] Edit 20 meter amateur, change its name, Save, then Revert to Built-In.
 - [ ] Letters without a number for a frequency give a message, and nothing is
   saved. Return saves, Esc cancels.
-- [ ] Add an entry, quit and reopen the app: it is still there. Export it,
+- [ ] In the … menu, Export Listed Entries counts only your own entries in the
+  list, follows a search, and is dimmed at 0. Export All My Entries counts all.
+- [ ] Add an entry, quit and reopen the app: it is still there. Export all,
   delete it, then Import the file: it says "1 new" and brings it back.
 - [ ] Select Cellular: there is no Edit button, and Listen Here is off.
 

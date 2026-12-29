@@ -52,6 +52,13 @@ public final class BandPlanStore {
 
     public func exported() throws -> Data { try BandPlanEdits(entries: edits).data() }
 
+    /// The user's own entries among `entries`. Built-in ones are left out, so
+    /// they don't come back as changes when the file is imported.
+    func edits(in entries: [BandBarEntry]) -> [BandPlanEdit] {
+        let ids = Set(entries.map(\.id))
+        return edits.filter { ids.contains($0.id) }
+    }
+
     /// How many of `incoming` are new and how many replace an edit here.
     public func effect(of incoming: BandPlanEdits) -> (new: Int, replaced: Int) {
         let known = Dictionary(uniqueKeysWithValues: edits.map { ($0.id, $0) })
