@@ -22,10 +22,6 @@ public struct ListenSuggestion: Equatable, Sendable {
     }
 }
 
-/// The band's usual listening at a frequency: mode, filter (nil for the
-/// mode's default) and the band plan entry's name.
-public typealias UsualListeningLookup = @MainActor (Double) -> (mode: DemodMode, bandwidth: Double?, entry: String)?
-
 extension StationController {
     /// Wider than this, FM is broadcast (WFM).
     static let wideFMWidthHz = 100_000.0
@@ -59,13 +55,10 @@ extension StationController {
         }
     }
 
-    /// Where the band plan's usual listening comes from (the shared band
-    /// table, PR 108, once it is in).
-    static let usualListeningLookup: UsualListeningLookup = { _ in nil }
-
-    /// The band plan's usual listening at `frequency` (nil where it has none).
+    /// The band plan's usual listening at `frequency` (nil where it has
+    /// none, and in the private bands).
     func usualListening(at frequency: Double) -> (mode: DemodMode, bandwidth: Double?, entry: String)? {
-        Self.usualListeningLookup(frequency)
+        BandPlan.usualListening(at: frequency).map { ($0.mode, $0.filterWidth, $0.entry) }
     }
 
     /// Sets the Listen mode and filter for a signal and says why, or keeps
