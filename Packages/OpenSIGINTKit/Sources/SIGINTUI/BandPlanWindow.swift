@@ -80,11 +80,6 @@ struct BandPlanWindow: View {
         .environment(\.colorScheme, .dark)
         .background(Color(red: 0.11, green: 0.114, blue: 0.125))
         .navigationTitle("Band Plan")
-        .toolbar {
-            Button("Add Band") { model.startAdding(.band) }.help("Add Band\nAdd a band of your own.")
-            Button("Add Expected Use") { model.startAdding(.use) }.help("Add Expected Use\nAdd a stretch with the kind of signal to expect.")
-            Button("Add Channel") { model.startAdding(.channel) }.help("Add Channel\nAdd a single frequency.")
-        }
         .onAppear {
             model.refreshReceivers()
             if let problem = model.store.problem { model.status = problem }
@@ -142,22 +137,55 @@ struct BandPlanWindow: View {
                 }
             }
             Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                let count = model.store.edits.count
-                Text("\(count) \(count == 1 ? "change" : "changes") of yours, kept in a separate file")
-                    .fixedSize(horizontal: false, vertical: true)
-                #if os(macOS)
-                HStack {
-                    Button("Export…") { export() }
-                        .disabled(count == 0)
-                        .help("Export\nSaves your entries and changes as a file to share.")
-                    Button("Import…") { importFile() }
-                        .help("Import\nAdds entries from a file, after showing how many.")
-                }
-                #endif
-            }
-            .padding(12)
+            footer
         }
+    }
+
+    /// Adding and files, kept small below the list.
+    private var footer: some View {
+        let count = model.store.edits.count
+        return HStack(spacing: 6) {
+            Menu {
+                Button("Add Band") { model.startAdding(.band) }
+                Button("Add Expected Use") { model.startAdding(.use) }
+                Button("Add Channel") { model.startAdding(.channel) }
+            } label: {
+                Image(systemName: "plus")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            // An open form is saved or canceled first.
+            .disabled(model.draft != nil)
+            .help("Add\nAdds a band, an expected use or a channel of your own.")
+            .accessibilityLabel("Add")
+            #if os(macOS)
+            Menu {
+                Button("Import…") { importFile() }
+                Button("Export…") { export() }.disabled(count == 0)
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Import and Export\nImport adds entries from a file, after showing how many. Export saves yours to share.")
+            .accessibilityLabel("Import and export")
+            #endif
+            Spacer(minLength: 4)
+            if count > 0 {
+                Button(count == 1 ? "1 change of yours" : "\(count) changes of yours") {
+                    model.search.text = ""
+                    model.search.tag = .own
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help("Your Changes\nLists what you added or changed. It is kept in a separate file.")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
     }
 
     private func row(_ entry: BandBarEntry) -> some View {

@@ -71,11 +71,12 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   what no attached receiver can tune: it goes from the list and turns gray.
 - **Tune Here** moves the open receiver so that it receives the selected
   frequency. **Listen Here** also listens there, with the usual mode and filter.
-- **Editing:** Add Band, Add Expected Use, Add Channel, or Edit for a selected
-  entry. The bars above the waterfall show the result at once, with a thin line
-  under your own entries. Revert to Built-In undoes a change.
-- **Export and Import** share your entries as a file. Import says how many
-  entries it would add or replace before it does.
+- **Editing:** the + button below the list adds a band, an expected use or a
+  channel. Edit, in an entry's details, changes that one. The bars above the
+  waterfall show the result at once, with a thin line under your own entries.
+  Revert to Built-In undoes a change.
+- **Import and Export**, in the … button beside it, share your entries as
+  a file. Import says how many entries it would add or replace before it does.
 
 ## Selections
 

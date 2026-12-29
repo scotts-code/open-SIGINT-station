@@ -219,7 +219,8 @@ Open the simulated receiver first, then View > Band Plan.
   attached the checkbox is dimmed, and its tooltip says why.
 - [ ] Click FT8 at 7.074 MHz, then Tune Here: the receiver moves there. Listen
   Here listens in USB. Close the receiver: both buttons are off and say why.
-- [ ] Add Channel: name it, 146.55 MHz, 16 kHz wide, Save. It appears here and on
+- [ ] The + and … buttons at the lower left are small and have tooltips.
+- [ ] + > Add Channel: name it, 146.55 MHz, 16 kHz wide, Save. It appears here and on
   the bars above the waterfall, with a thin line under it. Edit it, then Delete.
 - [ ] Edit 20 meter amateur, change its name, Save, then Revert to Built-In.
 - [ ] Letters without a number for a frequency give a message, and nothing is
