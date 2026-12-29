@@ -215,9 +215,9 @@ signature with the same `id` replaces the bundled one.
 
 ## The bundled library
 
-`Resources/signatures-hf.json` covers the v1 focus (HF, including OTH
-radar): PLUTO II, ROTHR, JORN, the 29B6 Kontayner and its sounder, CODAR,
-Digisonde, chirp sounders, SuperDARN, WWV/WWVH, FT8, FT4, WSPR, HFDL, DRM and
+`Resources/signatures-othr.json` holds the over-the-horizon radars and is
+described in [Repeating HF sweeps](othr-identification.md).
+`Resources/signatures-hf.json` covers the rest of HF: CODAR, Digisonde, chirp sounders, SuperDARN, WWV/WWVH, FT8, FT4, WSPR, HFDL, DRM and
 AM broadcasting. CHU was removed after it left the air on 2026-06-22.
 Radar figures come from the
 [Signal Identification Wiki](https://www.sigidwiki.com/wiki/Category:Radar)
@@ -232,7 +232,7 @@ beacons, cell towers, Wi-Fi and S-band and L-band radars. They are matched
 only on frequency, bandwidth, pulses and scan, so a match says "this fits",
 not "nothing else could". Aircraft voice and ACARS bursts, for example, have
 about the same width. Cell towers and Wi-Fi are named and measured, never
-decoded. `SignatureLibrary.bundled()` joins both files.
+decoded. `SignatureLibrary.bundled()` joins the three files.
 
 ## The allocation table
 
@@ -257,8 +257,7 @@ coarse measurements, limits, optional parameters, ambiguity) and end to
 end: synthetic scenes from `SIGINTSynthesis` go through the Phase 2
 pipeline and the identifier. A 20 kHz, 50 sweeps/s FMCW signal is
 identified as PLUTO II, a 100 kHz, 42 sweeps/s one as ROTHR, a 16 kHz, 32
-sweeps/s one is reported as ambiguous between ROTHR and JORN (both fit
-every measured external; the intro tone would separate them), and a
+sweeps/s one also as ROTHR (JORN stays in the over-the-horizon ranking), and a
 25 kHz, 30 sweeps/s sweep is logged as unidentified. A 10 MHz carrier is
 identified as WWV and 533 us pulses at 200 per second as a Digisonde.
 `RegionNoiseTests` checks SNR, width and a steady line among clicks in a cut-out box.

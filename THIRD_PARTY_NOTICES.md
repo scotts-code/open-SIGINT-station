@@ -35,8 +35,8 @@ chain.
 
 ### Signal parameters in the signature library
 
-The bundled signature library (`SIGINTIdentify/Resources/signatures-hf.json`)
-records published parameter values (frequency ranges, bandwidths, sweep and
+The bundled signature library (`signatures-hf.json` and `signatures-othr.json` in
+`SIGINTIdentify/Resources`) records published parameter values (frequency ranges, bandwidths, sweep and
 pulse rates) with a source link for each signature. No text, images or
 recordings are copied from these sources; descriptions are written for this
 project.
@@ -44,6 +44,7 @@ project.
 | Source | Used for | License of the source |
 |--------|----------|-----------------------|
 | [Signal Identification Wiki](https://www.sigidwiki.com/) (pages linked in each signature) | OTH radar, ionosonde, CODAR, SuperDARN and HFDL parameter values | No license stated; only facts are used |
+| IARU Region 1 Intruder Watch, W. Hadel (DK2OM), D. L. Wilson (UDXF), A. L. Saverino's thesis, a University of Adelaide thesis, FAS and others, linked in each radar's entry | Over-the-horizon radar parameter values | Facts only |
 | UMass Lowell Center for Atmospheric Research, [Digisonde Portable Sounder](https://ulcar.uml.edu/DPS.htm) | Digisonde pulse width and pulse rates | Facts only |
 | [ZL1BPU, Chirp Sounding](https://www.qsl.net/zl1bpu/IONO/chirps.htm) | Chirp sounder sweep rate | Facts only |
 | FCC 47 CFR 2.106 and ITU Radio Regulations (Article 5, Appendix 27) | Allocation table extract, band limits | Public domain (US government) / facts |
