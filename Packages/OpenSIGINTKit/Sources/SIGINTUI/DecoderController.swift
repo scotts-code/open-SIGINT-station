@@ -24,6 +24,8 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
     public var problem: String?
     /// D-STAR and CW: whether the last window held that kind of signal, readable or not.
     public var hearsSignal = false
+    /// ADS-B: aircraft on the list.
+    public var aircraft = 0
 
     /// What the job is doing, in a few words. `clock` writes a time of day in UTC.
     func text(clock: (Date) -> String) -> String {
@@ -32,6 +34,12 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             let read = total == 0 ? "" : ", \(total) \(total == 1 ? "line" : "lines") so far"
             if lastWindow == nil { return "listening" }
             return (hearsSignal ? "Morse signal, reading it" : "listening, no Morse found now") + read
+        }
+        if id.hasPrefix("adsb") {
+            let list = aircraft == 1 ? "1 aircraft on the list" : "\(aircraft) aircraft on the list"
+            if lastWindow == nil { return "listening" }
+            if lastCount == 0 { return "listening, no aircraft heard now" + (total == 0 ? "" : ", " + list) }
+            return "reading aircraft, " + list + ", \(total) messages so far"
         }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
@@ -96,12 +104,14 @@ public final class DecoderController {
     /// Bands left out of the live plan and why (privacy policy, coverage, sample rate).
     public private(set) var planNotes: [String] = []
     public private(set) var meshNodes: [MeshNodeSummary] = []
+    /// Aircraft heard in the last 5 minutes, in the order they were first heard.
+    public private(set) var aircraft: [Aircraft] = []
     public private(set) var wifi: WiFiImport?
     /// The result of the last one-off action (selection or recording decode, import).
     public internal(set) var lastResult: String?
     public private(set) var isDecodingRecording = false
     public private(set) var recordingProgress: Double = 0
-    /// The Decoders window's open tab: "log", "mesh", "wifi", "hdradio" or "outside".
+    /// The Decoders window's open tab: "log", "aircraft", "mesh", "wifi", "hdradio" or "outside".
     public var tab = "log"
     /// Sends the Listen channel to a decoder the user installed.
     public let link = ChannelLink()
@@ -123,6 +133,7 @@ public final class DecoderController {
     @ObservationIgnored private let engine = DecoderEngine()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var nextID = 1
+    @ObservationIgnored private var tracker = AircraftTracker()
     @ObservationIgnored var tick: Duration = .seconds(1)
 
     /// - Parameter directory: the session folder in Application Support;
@@ -158,7 +169,8 @@ public final class DecoderController {
         save(settings, to: settingsURL, privateFile: false)
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
                      ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
-                     ("CW", old.cwLive, settings.cwLive)]
+                     ("CW", old.cwLive, settings.cwLive),
+                     ("ADS-B", old.adsbLive, settings.adsbLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
         }
@@ -279,15 +291,28 @@ public final class DecoderController {
     func apply(_ events: [DecoderPipelineEvent]) {
         for event in events {
             switch event {
+            case let .decoded(jobID, list) where list.first?.decoderID == ADSBDecoder.id:
+                // Thousands of frames a minute: they go in the aircraft list, not the log.
+                Self.track(list, in: &tracker)
+                aircraft = tracker.aircraft
+                if let i = jobs.firstIndex(where: { $0.id == jobID }) {
+                    jobs[i].total += list.count
+                    jobs[i].aircraft = aircraft.count
+                }
             case let .decoded(jobID, list):
                 let listed = add(list)
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].total += listed }
             case let .window(jobID, end, count, heard):
+                if jobID.hasPrefix(ADSBDecoder.id) {
+                    tracker.forget(before: end)
+                    aircraft = tracker.aircraft
+                }
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) {
                     jobs[i].lastWindow = end
                     jobs[i].lastCount = count
                     jobs[i].hearsSignal = heard
                     jobs[i].problem = nil
+                    if jobID.hasPrefix(ADSBDecoder.id) { jobs[i].aircraft = aircraft.count }
                 }
             case let .failed(jobID, text):
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].problem = text }
@@ -369,6 +394,33 @@ public final class DecoderController {
         return true
     }
 
+    nonisolated static func track(_ list: [DecodeLogEntry], in tracker: inout AircraftTracker) {
+        for entry in list {
+            guard let frame = entry.fields["raw"].flatMap(ModeSFrame.init(hex:)) else { continue }
+            tracker.add(frame, at: entry.time, powerDBFS: entry.fields["powerDBFS"].flatMap(Double.init), snrDB: entry.snrDB)
+        }
+    }
+
+    /// One log line per aircraft for the frames of a box.
+    nonisolated static func perAircraft(_ list: [DecodeLogEntry]) -> [DecodeLogEntry] {
+        var tracker = AircraftTracker()
+        track(list, in: &tracker)
+        return tracker.all.compactMap { aircraft in
+            guard var line = list.first else { return nil }
+            line.time = aircraft.firstHeard
+            line.snrDB = aircraft.snrDB
+            line.text = aircraft.summary
+            line.fields = ["address": aircraft.id]
+            return line
+        }
+    }
+
+    public func clearAircraft() {
+        tracker.clear()
+        aircraft = []
+        for i in jobs.indices { jobs[i].aircraft = 0 }
+    }
+
     private func recordNode(_ entry: DecodeLogEntry) {
         guard let sender = entry.fields["sender"] else { return }
         var node = meshNodes.first { $0.id == sender } ?? MeshNodeSummary(
@@ -408,7 +460,8 @@ public final class DecoderController {
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
         var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
-                                        SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"), SelectionDecoder(id: DStarDecoder.id, name: "D-STAR")]
+                                        SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"), SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
+                                        SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B")]
         for preset in settings.meshPresets {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
         }
@@ -447,6 +500,7 @@ public final class DecoderController {
                            captureCenter: fc, lowerHz: lo, upperHz: hi, startTime: start)
         }.value
         var found: [DecodeLogEntry] = []
+        var times: [String: [Date]] = [:]
         if case let .decoded(messages) = outcome {
             for m in messages {
                 let time = anchor.map {
@@ -455,7 +509,10 @@ public final class DecoderController {
                 let entry = DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: time), decoderID: m.decoderID, source: source,
                                            frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
                 // A box over the point where a recording starts again holds the same signal twice.
-                if anchor != nil, found.contains(where: { $0.text == entry.text && abs($0.time.timeIntervalSince(entry.time)) < 0.05 }) { continue }
+                // Aircraft may say the same again within milliseconds, so for them it must be the same moment.
+                let content = m.fields["raw"] ?? m.text, margin = decoderID == ADSBDecoder.id ? 5e-6 : 0.05
+                if anchor != nil, times[content, default: []].contains(where: { abs($0.timeIntervalSince(entry.time)) < margin }) { continue }
+                times[content, default: []].append(entry.time)
                 found.append(entry)
             }
             if found.count < messages.count {
@@ -466,7 +523,7 @@ public final class DecoderController {
         }
         lastResult = text + (part < 0.95 ? " Only \(Int(100 * part))% of the box was still in memory." : "")
         station.log("Decode Selection on \(source): " + text)
-        add(found)
+        add(decoderID == ADSBDecoder.id ? Self.perAircraft(found) : found)
     }
 
     /// When a sample of a played recording was recorded, seconds since 1970.
@@ -504,6 +561,12 @@ public final class DecoderController {
             let center = (lo + hi) / 2
             (lo, hi) = (center - 200, center + 200)
         }
+        if decoderID == ADSBDecoder.id, lo < ADSBDecoder.band.upperBound, hi > ADSBDecoder.band.lowerBound {
+            // One channel, wider than most boxes: the box only says when.
+            lo = ADSBDecoder.band.lowerBound
+            hi = ADSBDecoder.band.upperBound
+            decimation = max(1, Int(sampleRate / 2.9e6))
+        }
         if sampleRate < descriptor.minimumSampleRate {
             return failed("\(name) could not look: it needs a sample rate of at least \(FrequencyLabel.khz(descriptor.minimumSampleRate)), "
                 + "and this signal has \(FrequencyLabel.khz(sampleRate)).")
@@ -533,6 +596,7 @@ public final class DecoderController {
             case "ft8": text += " The box must take in a whole 15-second transmission."
             case CWDecoder.id: text += " The box must take in at least 3 characters, with evenly sent dots and dashes."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
+            case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
             default: text += " The signal may be another kind, or too weak."
             }
             return text
@@ -554,7 +618,7 @@ public final class DecoderController {
         if case let .blocked(reasons) = registry.policy.check(descriptor, lowerHz: lowerHz, upperHz: upperHz) {
             return .blocked(reasons: reasons)
         }
-        let bandwidth = max(upperHz - lowerHz, 1)
+        let bandwidth = decoderID == ADSBDecoder.id ? DecoderFrequencies.adsbFilterHz : max(upperHz - lowerHz, 1)
         let center = (lowerHz + upperHz) / 2
         let d = decimation ?? max(1, Int((sampleRate / max(2.5 * bandwidth, 1.25 * descriptor.minimumSampleRate)).rounded(.down)))
         guard let channel = Channel(from: samples, sampleRate: sampleRate, offset: center - captureCenter, bandwidth: bandwidth,
@@ -565,7 +629,8 @@ public final class DecoderController {
 
     /// Decodes a whole SigMF recording with every decoder whose band it
     /// covers: FT8 and WSPR on their standard frequencies (in UTC slots
-    /// from the recording's start time), Meshtastic on the chosen presets.
+    /// from the recording's start time), Meshtastic on the chosen presets,
+    /// ADS-B on 1090 MHz.
     /// Only the first capture segment is used if the recording was retuned.
     public func decodeRecording(url: URL) {
         guard !isDecodingRecording else { return }
@@ -577,6 +642,7 @@ public final class DecoderController {
         all.ft8Live = true
         all.wsprLive = true
         all.meshLive = true
+        all.adsbLive = true
         let registry = registry
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in self?.recordingProgress = fraction }
@@ -592,9 +658,10 @@ public final class DecoderController {
                 apply(events)
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
-                text += plan.jobs.isEmpty ? ". No FT8, WSPR or Meshtastic frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                text += plan.jobs.isEmpty ? ". No FT8, WSPR, Meshtastic or ADS-B frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
+                if plan.jobs.contains(where: { $0.decoderID == ADSBDecoder.id }) { text += " The Aircraft tab lists \(aircraft.count) aircraft." }
                 lastResult = text
                 station?.log("Decoded recording \(url.lastPathComponent): \(count) messages")
             case let .failure(error):
@@ -668,6 +735,25 @@ public final class DecoderController {
             let snr = e.snrDB.map { String(format: "%.1f", $0) } ?? ""
             lines.append([formatter.string(from: e.time), e.decoderID, quote(e.source), String(format: "%.1f", e.frequencyHz), snr,
                           quote(e.text)].joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The aircraft list as CSV (UTC times).
+    public func aircraftCSV() -> String {
+        let formatter = ISO8601DateFormatter()
+        var lines = ["address,flight,registration,type,altitude_ft,altitude_source,on_ground,speed_kn,speed_kind,direction_deg,vertical_rate_ft_min,"
+            + "latitude,longitude,position_time_utc,squawk,relayed,snr_db,messages,first_heard_utc,last_heard_utc"]
+        func number(_ x: Double?, _ digits: Int = 0) -> String { x.map { String(format: "%.\(digits)f", $0) } ?? "" }
+        for a in aircraft {
+            var row: [String] = [a.id, a.flight ?? "", a.registration ?? "", a.category.map { "\"\($0)\"" } ?? ""]
+            row += [a.altitudeFeet.map(String.init) ?? "", a.altitudeFeet == nil ? "" : a.altitudeIsGPS ? "gps" : "pressure", a.onGround ? "yes" : "no"]
+            row += [number(a.velocity?.knots), a.velocity?.knots == nil ? "" : a.velocity?.kind == .ground ? "ground" : "air"]
+            row += [number(a.velocity?.direction), number(a.velocity?.verticalRate)]
+            row += [number(a.position?.latitude, 5), number(a.position?.longitude, 5), a.positionTime.map(formatter.string) ?? ""]
+            row += [a.squawk ?? "", a.origin == .aircraft ? "no" : "yes", number(a.snrDB, 1), String(a.frames)]
+            row += [formatter.string(from: a.firstHeard), formatter.string(from: a.lastHeard)]
+            lines.append(row.joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"
     }

@@ -20,6 +20,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var dstarLive = false
     /// Morse code on the Listen frequency as text, continuously.
     public var cwLive = false
+    /// Aircraft (ADS-B and Mode S) on 1090 MHz, continuously.
+    public var adsbLive = false
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
     /// The nrsc5 program the user chose for HD Radio; nil looks in the usual folders.
@@ -37,7 +39,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public var anyLive: Bool { ft8Live || wsprLive || meshLive || onListenFrequency }
+    public var anyLive: Bool { ft8Live || wsprLive || meshLive || adsbLive || onListenFrequency }
     /// Whether any live decoder works on the Listen frequency.
     public var onListenFrequency: Bool { dstarLive || cwLive }
 
@@ -51,6 +53,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         meshLive = try c.decodeIfPresent(Bool.self, forKey: .meshLive) ?? d.meshLive
         dstarLive = try c.decodeIfPresent(Bool.self, forKey: .dstarLive) ?? d.dstarLive
         cwLive = try c.decodeIfPresent(Bool.self, forKey: .cwLive) ?? d.cwLive
+        adsbLive = try c.decodeIfPresent(Bool.self, forKey: .adsbLive) ?? d.adsbLive
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
         nrsc5Path = try c.decodeIfPresent(String.self, forKey: .nrsc5Path)
         meshPresets = try c.decodeIfPresent([MeshtasticPreset].self, forKey: .meshPresets) ?? d.meshPresets
@@ -98,6 +101,8 @@ public enum DecoderFrequencies {
     public static let dstarChannelHz = 12_500.0
     /// Width searched around the Listen frequency for Morse, as wide as the usual CW filter.
     public static let cwChannelHz = 500.0
+    /// Filter width for ADS-B, whose pulses last 0.5 microseconds.
+    public static let adsbFilterHz = 2.4e6
 }
 
 /// When a decoder looks at its band.
@@ -219,6 +224,26 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: 4.5, preamble: 9), keepSeconds: 20))
             }
         }
+        if settings.adsbLive {
+            let f = ADSBDecoder.frequencyHz, bw = DecoderFrequencies.adsbFilterHz
+            let label = "ADS-B 1090 MHz"
+            if !inside(f - 500e3, f + 500e3) || sampleRate < 1.95e6 {
+                // Said only for a receiver: most recordings are of something else.
+                if usableHalfWidth != nil {
+                    plan.notes.append("\(label) is outside the capture: tune to it with Band > Aviation & marine > ADS-B 1090, at 2 MS/s or more.")
+                }
+            } else if allowed(ADSBDecoder.id, label, ADSBDecoder.band.lowerBound, ADSBDecoder.band.upperBound) {
+                if !inside(f - 1e6, f + 1e6) {
+                    plan.notes.append("Only the strongest aircraft can be read now, because the received band is too narrow around 1090 MHz. "
+                        + "Tune to 1090 MHz with a sample rate of 5 MS/s or more (8 MS/s or more with a HackRF).")
+                }
+                plan.jobs.append(DecodeJob(id: "adsb@1090", decoderID: ADSBDecoder.id, label: label,
+                                           lowerHz: ADSBDecoder.band.lowerBound, upperHz: ADSBDecoder.band.upperBound,
+                                           tapCenterHz: f, tapBandwidthHz: bw, decimation: max(1, Int(sampleRate / 2.9e6)),
+                                           // A message lasts 0.12 ms.
+                                           timing: .continuous(longest: 0.001, preamble: 0), keepSeconds: 3))
+            }
+        }
         if settings.meshLive {
             let region = settings.region
             for preset in settings.meshPresets {
@@ -297,11 +322,11 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, WSPR, D-STAR, Morse and Meshtastic (every preset, with the user's keyring)
+    /// FT8, WSPR, D-STAR, Morse, ADS-B and Meshtastic (every preset, with the user's keyring)
     /// behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false) -> DecoderRegistry {
         var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
-                                                                           CWDecoder(), CWDecoder(byCharacter: true)])
+                                                                           CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder()])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))
         }

@@ -1062,7 +1062,7 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1109,6 +1109,21 @@ The Decode menu is right after the Listen menu.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.
+- [ ] **ADS-B:** connect an antenna that works near 1 GHz, near a window or
+  outdoors. Set 6 MS/s, then choose Decode > Live ADS-B Aircraft. The Decoders
+  window should open on the Aircraft tab. Press Tune to 1090 MHz: the status
+  should read "listening", then "reading aircraft", with a row per aircraft.
+  Flight, altitude, speed and position fill in within about 10 seconds for a
+  near one. Compare a few with a flight tracking site or another ADS-B
+  receiver. If nothing shows, turn the gain up, then down: near aircraft can
+  overload the receiver.
+- [ ] **ADS-B, narrow:** set 2 MS/s. An orange line should say that only the
+  strongest aircraft can be read. Tune to 100 MHz: it should say 1090 MHz is
+  outside the capture. Click each column header: the list should sort by it.
+- [ ] **ADS-B from a recording:** record 10 s at 1090 MHz and 6 MS/s, open the
+  recording and play it with Live ADS-B on: the same aircraft should show. Then
+  try Decode Selection > ADS-B on a box: the Messages tab should list one line
+  per aircraft.
 - [ ] **Outside decoder:** install DSD-neo from its GitHub page. Put the
   Listen frequency on an unencrypted digital voice signal (your own D-STAR
   radio, or a P25 or DMR channel) and choose Decode > Send Channel to Another

@@ -19,7 +19,8 @@ time:
   checked;
 * a decoder that names its own bands (`allowedBands`) runs only inside
   them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
-  when that switch is on; HD Radio only in the FM broadcast band.
+  when that switch is on; HD Radio only in the FM broadcast band; ADS-B only
+  at 1089-1091 MHz.
 
 This is enforced in code, not by convention: `decode` takes a
 `DecodeClearance`, and only the registry can create one. A blocked signal
@@ -232,6 +233,65 @@ Not yet handled:
 * slow data and late joining on signals that only the weak-signal receiver
   can read: those give the header and the message.
 
+## ADS-B
+
+Aircraft say where they are twice a second on 1090 MHz, in the clear.
+`ADSBDecoder` reads those messages (ADS-B) and the other replies of the same
+kind (Mode S) that aircraft send when a radar asks. It is written from the
+public description of the signal (J. Sun, ["The 1090 Megahertz
+Riddle"](https://mode-s.org/1090mhz/), 2nd edition), not from another
+program's code.
+
+What it shows for each aircraft: flight, US registration, type, altitude,
+climb, speed, direction, position, squawk and when it was last heard. The
+registration is worked out from the aircraft's address, because the FAA
+hands both out in the same order. Nothing is looked up on, or sent to, the
+internet.
+
+The receiver (`dsp_modes.cpp`):
+
+1. cuts out 2.4 MHz around 1090 MHz and interpolates it to about 8 MS/s, so
+   that a message can be read at the right moment whatever the receiver's
+   sample timing;
+2. looks for the preamble, four 0.5 microsecond pulses;
+3. reads each bit as the stronger half of its microsecond, at a few start
+   moments, until the 24-bit parity check holds;
+4. puts one wrong bit right, but only for an aircraft already heard.
+
+Most replies hide the aircraft's address in the parity check, so noise could
+pass for one. They count only for addresses heard openly in the last minute,
+and an aircraft is listed only after its second message.
+
+`AircraftTracker` puts the messages together. A position is sent in two
+halves, even and odd; the first position must come up twice, and a jump
+faster than 1,500 knots is not believed until it repeats. An aircraft leaves
+the list 5 minutes after its last message.
+
+**The sample rate matters.** The pulses need about 2 MHz of clean bandwidth.
+The share of messages read in simulated signals, by signal-to-noise ratio in
+2 MHz:
+
+| Capture | 10 dB | 12 dB | 15 dB | 20 dB | 30 dB |
+| --- | --- | --- | --- | --- | --- |
+| 2.4 MHz wide, 3 MS/s | 52% | 97% | 100% | 100% | 100% |
+| 1.5 MHz wide, 2 MS/s (RSPduo at 2 MS/s) | 0% | 1% | 3% | 9% | 25% |
+
+So use 5 MS/s or more with an RSPduo, where its filter opens to 5 MHz, and
+8 MS/s or more with a HackRF. The app says so when the band is too narrow.
+
+Checks: the worked examples in the book; 9,000 random messages gave the
+same fields as pyModeS 3.7; and on the same simulated file at 2.4 MS/s it
+read 89% of the messages at 12 dB where dump1090-mutability 1.15 read 39%
+(both without repairing bits). **Not yet tried on a real signal.**
+
+Not yet handled:
+
+* 978 MHz (UAT), which many small US aircraft use instead. Ground stations
+  repeat most of those on 1090 MHz near busy airspace, and they are listed;
+* positions of aircraft first heard on the ground, and the distance to an
+  aircraft: both need the station's location, which the app does not ask for;
+* a map.
+
 ## In the app
 
 Everything here is reachable from the **Decode** menu and the **Decoders**
@@ -241,9 +301,9 @@ band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
-Live D-STAR / Live CW to Text, all off by default) works while a receiver streams; turning
+Live D-STAR / Live CW to Text / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
-Meshtastic, Live D-STAR and Live CW to Text also work on a recording being played, with the
+Meshtastic, Live D-STAR, Live CW to Text and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -262,9 +322,14 @@ the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log.
 
+ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
+thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
+in the message log. The list is kept in memory only, until you export it.
+
 **Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
 its raw signal: the box's band and time. For Meshtastic the box's center
-is taken as the channel. The Decoders window opens and always says how it
+is taken as the channel. For ADS-B only the box's time counts, and the log
+gets one line per aircraft. The Decoders window opens and always says how it
 went: what was read, that nothing was found, that a D-STAR signal is there
 but cannot be read, or that the raw signal has left memory.
 

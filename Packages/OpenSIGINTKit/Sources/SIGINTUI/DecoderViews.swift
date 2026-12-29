@@ -33,6 +33,8 @@ public struct DecoderMenuItems: View {
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
         Toggle("Live CW to Text", isOn: live(\.cwLive))
             .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
+        Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive, tab: "aircraft"))
+            .help("Lists the aircraft heard on 1090 MHz: flight, altitude, speed and position. Tune to 1090 MHz at 5 MS/s or more.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -92,12 +94,12 @@ public struct DecoderMenuItems: View {
 
     /// A live decoder's switch: turned on, it also opens the window that
     /// shows what the decoder is doing.
-    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>, tab: String = "log") -> Binding<Bool> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { on in
             decoders.settings[keyPath: path] = on
             guard on else { return }
-            decoders.tab = "log"
+            decoders.tab = tab
             openWindow(id: DecoderWindow.windowID)
         })
     }
@@ -193,6 +195,9 @@ struct DecoderWindow: View {
                 DecodeLogTab(controller: controller)
                     .tabItem { Text("Messages") }
                     .tag("log")
+                AircraftTab(controller: controller)
+                    .tabItem { Text("Aircraft") }
+                    .tag("aircraft")
                 MeshTab(controller: controller)
                     .tabItem { Text("Meshtastic") }
                     .tag("mesh")
@@ -325,14 +330,14 @@ private struct DecodeLogTab: View {
 }
 
 /// What the live decoders are doing.
-private struct LiveStatusView: View {
+struct LiveStatusView: View {
     let controller: StationController
 
     var body: some View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR or CW in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")
