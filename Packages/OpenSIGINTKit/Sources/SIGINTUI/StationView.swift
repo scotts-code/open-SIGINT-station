@@ -1364,7 +1364,7 @@ struct ListenControls: View {
                          range: demod.mode.bandwidthRange, logarithmic: true,
                          display: { FrequencyFormatting.string(hertz: $0, decimals: 1) },
                          help: "Width of the channel filter. Narrower cuts noise and neighbors; too narrow muffles the signal. Typical: AM 6–10 kHz, SSB 2.4–3 kHz, CW 200–500 Hz, NFM 12.5 kHz, WFM 180 kHz. Type 2.7k for 2.7 kHz.",
-                         fieldWidth: 82, valueColumn: Self.listenValueColumn)
+                         fieldWidth: 90, valueColumn: Self.listenValueColumn)
             FilterResetButton(controller: controller)
                 .frame(width: Self.listenAccessoryWidth)
         }
@@ -1378,7 +1378,7 @@ struct ListenControls: View {
 
     /// The Listen rows' value column (field and unit) and the button
     /// after it, the same in every row so the sliders line up.
-    static let listenValueColumn: CGFloat = 82
+    static let listenValueColumn: CGFloat = 90
     static let listenAccessoryWidth: CGFloat = 22
 
     private var volumeRow: some View {

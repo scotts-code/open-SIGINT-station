@@ -172,5 +172,21 @@ final class ListenRangeTests: XCTestCase {
             XCTAssertFalse(controller.listeningOnReceiverCenter)
         }
     }
+
+    /// A gain slider drag goes to the receiver off the main thread, newest
+    /// first, and ends with the receiver on the last value.
+    func testGainDragReachesTheReceiverWithTheLastValue() async throws {
+        let controller = try listeningController()
+        defer { controller.close() }
+        for dB in stride(from: 20.0, through: 50.0, by: 1) {
+            controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
+        }
+        XCTAssertEqual(controller.channelSettings.first?.gain, .fixed(dB: 50))
+        for _ in 0 ..< 100 where controller.receiver?.channelSettings.first?.gain != .fixed(dB: 50) || controller.gainSendRunning {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, .fixed(dB: 50))
+        XCTAssertFalse(controller.gainSendRunning)
+    }
 }
 #endif

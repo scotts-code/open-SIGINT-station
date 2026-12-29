@@ -652,6 +652,10 @@ public final class StationController {
     /// Set while Receiver follows Listen is moving the receiver or the VFO,
     /// so the moves it makes don't start another.
     @ObservationIgnored var followingListen = false
+    /// The newest gain settings for the receiver, and whether a send is
+    /// under way (`sendGainChange`).
+    @ObservationIgnored let gainSettingsBox = LockedBox<[ReceiverSettings]>([])
+    @ObservationIgnored var gainSendRunning = false
     @ObservationIgnored var scanRecordTag: CarrierScanContext?
     @ObservationIgnored var scanReturnFrequency: Double?
     @ObservationIgnored var scanLineTick = 0
@@ -971,6 +975,13 @@ public final class StationController {
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
+        // A gain step (a slider drag sends many) goes to the receiver off the
+        // main thread, newest first: the SDRplay API waits on its service for
+        // each, which held up the screen with both tuners running.
+        if Self.differOnlyInGain(receiver.channelSettings, channelSettings) {
+            sendGainChange(to: receiver)
+            return
+        }
         do {
             let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
             let oldCenter = receiver.channelSettings.indices.contains(displayedChannel)
@@ -1013,6 +1024,59 @@ public final class StationController {
         guard audio.enabled, !scannerIsTuning, let settings = displayedSettings else { return }
         if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
             setVFO(settings.centerFrequencyHz)
+        }
+    }
+
+    /// Whether two sets of channel settings differ only in gain: IF gain,
+    /// AGC or the LNA state.
+    static func differOnlyInGain(_ a: [ReceiverSettings]?, _ b: [ReceiverSettings]) -> Bool {
+        guard let a, a.count == b.count, a != b else { return false }
+        for (x, y) in zip(a, b) {
+            var x = x
+            x.gain = y.gain
+            var options = x.driverOptions ?? [:]
+            options[SDRplayConfiguration.Option.lnaState] = y.driverOptions?[SDRplayConfiguration.Option.lnaState]
+            x.driverOptions = options.isEmpty && y.driverOptions == nil ? nil : options
+            if x != y { return false }
+        }
+        return true
+    }
+
+    /// Sends the newest gain settings to the receiver on a thread of its
+    /// own; steps that arrive meanwhile are folded into the next send.
+    private func sendGainChange(to receiver: any ReceiverSource) {
+        gainSettingsBox.value = channelSettings
+        capture.settingsChanged(channelSettings, antenna: activeAntenna)
+        lastChange = Date()
+        settleRetune()
+        guard !gainSendRunning else { return }
+        gainSendRunning = true
+        let box = gainSettingsBox
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var failure: String?
+            var sent: [ReceiverSettings]?
+            while failure == nil {
+                let wanted = box.value
+                if wanted == sent { break }
+                do {
+                    try receiver.apply(wanted)
+                    sent = wanted
+                } catch {
+                    failure = error.localizedDescription
+                }
+            }
+            await MainActor.run {
+                guard let self else { return }
+                self.gainSendRunning = false
+                if let failure {
+                    self.errorMessage = failure
+                    self.channelSettings = receiver.channelSettings
+                } else if self.receiver === receiver, receiver.channelSettings != self.channelSettings,
+                          Self.differOnlyInGain(receiver.channelSettings, self.channelSettings) {
+                    // A step came in as this one finished.
+                    self.sendGainChange(to: receiver)
+                }
+            }
         }
     }
 
