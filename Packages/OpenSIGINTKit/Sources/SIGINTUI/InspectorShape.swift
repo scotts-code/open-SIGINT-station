@@ -32,9 +32,9 @@ struct PictureSize: Equatable {
     var heightened = 1.0
 
     static let fillHeight = 260.0
-    static let maximumHeight = 480.0
+    static let maximumHeight = 600.0
     /// Narrower or lower than this, a signal can hardly be seen or clicked.
-    static let minimumWidth = 120.0
+    static let minimumWidth = 200.0
     static let minimumHeight = 80.0
 
     /// The largest picture with `aspect` (width over height) that fits.

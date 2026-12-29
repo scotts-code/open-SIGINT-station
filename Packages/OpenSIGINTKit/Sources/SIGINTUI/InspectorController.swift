@@ -56,6 +56,10 @@ public final class InspectorController: Identifiable {
     public var frozen = false
     /// Spectrum lines, newest first, dBFS, lowest frequency first.
     public private(set) var lines: [[Float]] = []
+    /// Counts the pictures shown, so a view can tell a new one.
+    @ObservationIgnored private(set) var pictureNumber = 0
+    /// How many spectra each line of a box is the mean of.
+    @ObservationIgnored private var framesPerLine = 1
     /// Seconds between lines.
     public private(set) var lineInterval: Double = 0
     /// The latest (live) or the average (region) spectrum.
@@ -152,6 +156,10 @@ public final class InspectorController: Identifiable {
     public internal(set) var selectionID: Int?
     /// Most lines kept.
     public nonisolated static let maximumLines = 400
+    /// Most lines of a box: about one for each row of pixels of the tallest
+    /// picture on a Retina display. A smaller box drawn inside gets as many
+    /// again, so it shows finer time.
+    public nonisolated static let maximumBoxLines = 1_200
 
     init(id: Int, station: StationController, band: ClosedRange<Double>) {
         self.id = id
@@ -314,6 +322,7 @@ public final class InspectorController: Identifiable {
             guard let (newLines, interval, rate) = result, !newLines.isEmpty, !self.frozen else { return }
             self.channelRate = rate
             self.lineInterval = interval
+            self.framesPerLine = 1
             self.lines.insert(contentsOf: newLines.reversed(), at: 0)
             if self.lines.count > Self.maximumLines { self.lines.removeLast(self.lines.count - Self.maximumLines) }
             self.spectrum = newLines[newLines.count - 1]
@@ -459,9 +468,12 @@ public final class InspectorController: Identifiable {
     private func computePictures() async {
         guard let extracted = extract else { return }
         let fftSize = self.fftSize
+        // Fewer with a very fine FFT, to stay within some 10 million cells.
+        let most = min(Self.maximumBoxLines, max(Self.maximumLines, 10_000_000 / InspectorMath.keptBins(
+            of: fftSize, sampleRate: extracted.sampleRate, bandwidth: extracted.bandwidth).count))
         let result = await Task.detached(priority: .userInitiated) { () -> ([[Float]], [Float], Double) in
             let lines = InspectorMath.spectrogram(samples: extracted.samples, sampleRate: extracted.sampleRate, fftSize: fftSize,
-                                                  maximumLines: InspectorController.maximumLines, bandwidth: extracted.bandwidth)
+                                                  maximumLines: most, bandwidth: extracted.bandwidth)
             let envelope = InspectorMath.envelope(samples: extracted.samples, sampleRate: extracted.sampleRate, points: 600)
             return (lines, envelope.values, envelope.interval)
         }.value
@@ -471,6 +483,7 @@ public final class InspectorController: Identifiable {
         lineInterval = result.0.isEmpty ? 0 : extracted.duration / Double(result.0.count)
         envelope = result.1
         envelopeInterval = result.2
+        framesPerLine = InspectorMath.framesPerLine(count: extracted.count, fftSize: fftSize, maximumLines: most)
         spectrum = Self.average(result.0)
         fitScale()
     }
@@ -653,7 +666,11 @@ public final class InspectorController: Identifiable {
     }
 
     private func fitScale() {
-        if let fitted = InspectorMath.fittedScale(lines) { scale = fitted }
+        if var fitted = InspectorMath.fittedScale(lines) {
+            // A narrow carrier is too few cells to count in the fit.
+            if let peak = spectrum.max() { fitted.ceilingDB = max(fitted.ceilingDB, peak + 3) }
+            scale = fitted
+        }
         smooth()
     }
 
@@ -662,7 +679,7 @@ public final class InspectorController: Identifiable {
     private func smooth() {
         smoothing?.cancel()
         let level = look.smoothing, lines = lines
-        guard level != .off else {
+        guard level != .off, !lines.isEmpty else {
             smoothing = nil
             show(lines)
             return
@@ -676,12 +693,14 @@ public final class InspectorController: Identifiable {
 
     private func show(_ picture: [[Float]]) {
         shownLines = picture
+        pictureNumber += 1
         colorRange = InspectorMath.sliderRange(picture)
         if autoScale { fitColors() }
     }
 
     private func fitColors() {
-        let fitted = look.smoothing == .off ? InspectorMath.fittedScale(shownLines) : InspectorMath.fittedScale(smoothed: shownLines)
+        // The mean of several spectra is as steady as a smoothed picture.
+        let fitted = look.smoothing == .off && framesPerLine < 4 ? InspectorMath.fittedScale(shownLines) : InspectorMath.fittedScale(smoothed: shownLines)
         if let fitted { colorScale = fitted }
     }
 

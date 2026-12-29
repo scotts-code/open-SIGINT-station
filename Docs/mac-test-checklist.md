@@ -246,6 +246,10 @@ With the `oth` recording playing:
 - [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
   out from the noise. Move **Brightest** down: **Auto range** should turn off
   and the colors change at once. The main waterfall should not change.
+- [ ] Box a signal that shows on the main waterfall as repeating stripes for
+  20 s or more, and inspect it. It should stand out from the noise at least as
+  well as on the main waterfall. ⇧-drag a second or two of it in the
+  inspector: the single sweeps should show.
 - [ ] Inspect a tall, narrow box. The inspector's waterfall should have the
   same shape as the box, only larger, with times at its left that match the
   main waterfall's. Set **Shape** to Fill window: it should stretch to the

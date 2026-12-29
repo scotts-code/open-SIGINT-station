@@ -67,7 +67,8 @@ You can also press Save I/Q at any time to keep a selection for good.
 
 Click for straight cuts through a point, drag a line at any angle to see the
 level along it (hold ⌥ to keep it flat or upright), and ⇧-drag to narrow down.
-The scale at its left shows the time of day, or the time since the box starts
+Every line uses all of the signal in its stretch of time, up to 1,200 lines, so
+a smaller box also shows finer detail in time. The scale at its left shows the time of day, or the time since the box starts
 when the marks are less than a second apart. Above it:
 
 - **Smoothing** averages neighboring frequencies and times. The noise settles,

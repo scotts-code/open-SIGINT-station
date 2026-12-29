@@ -10,10 +10,10 @@ import XCTest
 @MainActor
 final class InspectorShapeTests: XCTestCase {
     func testThePictureKeepsTheBoxesShape() {
-        // Tall and narrow, as a box 42 points wide and 130 tall.
-        let tall = PictureSize.fitting(aspect: 42.0 / 130, width: 800)
-        XCTAssertEqual(tall.height, 480)
-        XCTAssertEqual(tall.width / tall.height, 42.0 / 130, accuracy: 1e-9)
+        // Tall and narrow, as a box 45 points wide and 130 tall.
+        let tall = PictureSize.fitting(aspect: 45.0 / 130, width: 800)
+        XCTAssertEqual(tall.height, 600)
+        XCTAssertEqual(tall.width / tall.height, 45.0 / 130, accuracy: 1e-9)
         XCTAssertNil(tall.note)
         let wide = PictureSize.fitting(aspect: 4, width: 800)
         XCTAssertEqual(wide, PictureSize(width: 800, height: 200))
@@ -22,10 +22,10 @@ final class InspectorShapeTests: XCTestCase {
 
     func testExtremeBoxesStayUsableAndSaySo() throws {
         let narrow = PictureSize.fitting(aspect: 0.01, width: 800)
-        XCTAssertEqual(narrow.width, 120)
-        XCTAssertEqual(narrow.height, 480)
-        XCTAssertEqual(narrow.widened, 25, accuracy: 1e-9)
-        XCTAssertTrue(try XCTUnwrap(narrow.note).contains("25.0 times wider"))
+        XCTAssertEqual(narrow.width, 200)
+        XCTAssertEqual(narrow.height, 600)
+        XCTAssertEqual(narrow.widened, 200.0 / 6, accuracy: 1e-9)
+        XCTAssertTrue(try XCTUnwrap(narrow.note).contains("33.3 times wider"))
         let short = PictureSize.fitting(aspect: 40, width: 800)
         XCTAssertEqual(short, PictureSize(width: 800, height: 80, widened: 1, heightened: 4))
         XCTAssertTrue(try XCTUnwrap(short.note).contains("4.0 times taller"))

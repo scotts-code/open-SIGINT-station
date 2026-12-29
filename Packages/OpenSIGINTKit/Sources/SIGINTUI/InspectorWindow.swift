@@ -479,6 +479,7 @@ private struct InspectorWaterfall: View {
     @State private var dragStart: CGPoint?
     /// The smaller box being drawn, nil while drawing a slice line.
     @State private var drawnBox: CGRect?
+    @State private var cache = PictureCache()
 
     var body: some View {
         // Read in body so SwiftUI redraws when the lines arrive (see InspectorSpectrum).
@@ -490,9 +491,9 @@ private struct InspectorWaterfall: View {
         let band = inspector.shownBand
         let duration = inspector.extract?.duration ?? 0
         let slice = inspector.slice
-        // Built once per change of lines or scale, not on every redraw, so
-        // resizing the window only rescales the picture.
-        let image = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colorMap: colorMap)
+        // Built once per change of lines or colors, not on every redraw, so
+        // drawing on it or resizing the window only rescales the picture.
+        let image = cache.image(number: inspector.pictureNumber, lines: lines, scale: scale, colorMap: colorMap)
         GeometryReader { geometry in
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
@@ -571,6 +572,21 @@ private struct InspectorWaterfall: View {
                                        timeSlack: 3 * duration / Double(size.height))
                 inspector.slice = WaterfallSlice(x: x, y: y)
             }
+    }
+}
+
+/// Keeps the last picture drawn.
+@MainActor
+private final class PictureCache {
+    private var key: (number: Int, scale: DisplayScale, colorMap: ColorMap)?
+    private var picture: CGImage?
+
+    func image(number: Int, lines: [[Float]], scale: DisplayScale, colorMap: ColorMap) -> CGImage? {
+        guard !lines.isEmpty else { return nil }
+        if let key, key.number == number, key.scale == scale, key.colorMap == colorMap { return picture }
+        key = (number, scale, colorMap)
+        picture = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colorMap: colorMap)
+        return picture
     }
 }
 

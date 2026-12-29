@@ -70,6 +70,57 @@ final class InspectorColorTests: XCTestCase {
         XCTAssertTrue(InspectorMath.smoothed([], .strong).isEmpty)
     }
 
+    /// Short sweeps, 5.7 a second, weaker than the noise in their width, for
+    /// 12 s: skipping most of the signal leaves only noise to see.
+    func testEverySampleCountsInALongBox() throws {
+        let rate = 50_000.0, count = Int(12 * rate)
+        var state: UInt64 = 5
+        func uniform() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(state >> 11) / Double(1 << 53)
+        }
+        var x = [Float](repeating: 0, count: 2 * count)
+        for i in 0 ..< count {
+            let r = 0.01 * (-log(max(uniform(), 1e-12))).squareRoot(), a = 2 * .pi * uniform()
+            // 8 kHz in 175 ms, over and over.
+            let t = (Double(i) / rate).truncatingRemainder(dividingBy: 0.175)
+            let phase = 2 * .pi * (-4_000 * t + 0.5 * 8_000 / 0.175 * t * t)
+            x[2 * i] = Float(r * cos(a) + 0.004 * cos(phase))
+            x[2 * i + 1] = Float(r * sin(a) + 0.004 * sin(phase))
+        }
+        let lines = InspectorMath.spectrogram(samples: x, sampleRate: rate, fftSize: 512, maximumLines: 400, bandwidth: 20_000)
+        XCTAssertEqual(lines.count, 400)
+        XCTAssertEqual(lines[0].count, 205)
+        XCTAssertEqual(InspectorMath.framesPerLine(count: count, fftSize: 512, maximumLines: 400), 6)
+        // The line in the middle of a sweep (its center frequency) against
+        // half a sweep later, over all the sweeps.
+        var on = 0.0, off = 0.0
+        for sweep in 1 ..< 60 {
+            func level(_ time: Double) -> Double { Double(lines[min(Int(time / 12 * 400), 399)][100 ... 104].reduce(0, +)) / 5 }
+            on += level((Double(sweep) + 0.5) * 0.175) / 59
+            off += level(Double(sweep) * 0.175) / 59
+        }
+        XCTAssertGreaterThan(on - off, 3)
+        // The noise has settled: one spectrum alone jumps about by 5.6 dB.
+        let cells = lines.flatMap { $0[0 ..< 40] }.map(Double.init), mean = cells.reduce(0, +) / Double(cells.count)
+        XCTAssertLessThan((cells.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(cells.count)).squareRoot(), 2.7)
+        // Power is kept: 2 x 10^-4 / 2 of noise in 50 kHz, by bin.
+        XCTAssertEqual(mean, 10 * log10(1e-4 * 1.5 / 512) - 0.5, accuracy: 0.5)
+    }
+
+    func testShortBoxesAndAwkwardLengths() {
+        for (count, fft, most) in [(256, 256, 400), (300, 256, 400), (5_000, 256, 400), (51_333, 256, 400), (4_100, 4_096, 1_200), (100_001, 1_024, 3)] {
+            let x = [Float](repeating: 0.1, count: 2 * count)
+            let lines = InspectorMath.spectrogram(samples: x, sampleRate: 1e5, fftSize: fft, maximumLines: most)
+            XCTAssertEqual(lines.count, min(most, count / (fft / 2)), "\(count), \(fft)")
+            for line in lines { XCTAssertEqual(line[fft / 2], 10 * log10(0.02), accuracy: 0.01) }
+        }
+        XCTAssertTrue(InspectorMath.spectrogram(samples: [Float](repeating: 0, count: 100), sampleRate: 1e5, fftSize: 256, maximumLines: 4).isEmpty)
+        // The smoothing patch covers the same part of a taller picture.
+        XCTAssertEqual(WaterfallSmoothing.medium.height(rows: 400), 7)
+        XCTAssertEqual(WaterfallSmoothing.medium.height(rows: 1_200), 21)
+    }
+
     @MainActor
     func testLimitsAndLookBelongToTheInspector() {
         let station = StationController()

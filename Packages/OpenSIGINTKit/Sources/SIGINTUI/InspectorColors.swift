@@ -22,7 +22,8 @@ public enum WaterfallSmoothing: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The patch: lines high, and its width as a part of the box's.
+    /// The patch: lines high in a picture of up to 400, and its width as a
+    /// part of the box's.
     var patch: (lines: Int, width: Double) {
         switch self {
         case .off: return (1, 0)
@@ -32,9 +33,15 @@ public enum WaterfallSmoothing: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The patch in hertz and seconds, for a box.
-    func size(bandwidth: Double, lineInterval: Double) -> (hertz: Double, seconds: Double) {
-        (patch.width * bandwidth, Double(patch.lines) * lineInterval)
+    /// The patch's height in a picture of `rows` lines: the same part of a
+    /// taller picture. Always odd, to have a middle.
+    func height(rows: Int) -> Int {
+        rows <= 400 ? patch.lines : 2 * Int((Double(patch.lines * rows) / 800).rounded(.down)) + 1
+    }
+
+    /// The patch in hertz and seconds, for a box shown in `rows` lines.
+    func size(bandwidth: Double, lineInterval: Double, rows: Int) -> (hertz: Double, seconds: Double) {
+        (patch.width * bandwidth, Double(height(rows: rows)) * lineInterval)
     }
 }
 
@@ -88,7 +95,7 @@ extension InspectorMath {
     static func smoothed(_ lines: [[Float]], _ smoothing: WaterfallSmoothing) -> [[Float]] {
         guard smoothing != .off, let count = lines.first?.count else { return lines }
         let width = max(Int((smoothing.patch.width * Double(count)).rounded()), 1)
-        return smoothed(lines, height: smoothing.patch.lines, width: width)
+        return smoothed(lines, height: smoothing.height(rows: lines.count), width: width)
     }
 
     /// Colors for a smoothed picture. The noise takes up only a decibel or
@@ -186,7 +193,7 @@ struct InspectorColorControls: View {
     private var smoothingHelp: String {
         let text = "Averages neighboring frequencies and times, so a faint signal wider and longer than the averaged patch stands out from the noise. Narrow lines and short clicks blur. It changes the picture only, not the measurements."
         guard inspector.look.smoothing != .off, inspector.lineInterval > 0 else { return text }
-        let size = inspector.look.smoothing.size(bandwidth: inspector.bandwidth, lineInterval: inspector.lineInterval)
+        let size = inspector.look.smoothing.size(bandwidth: inspector.bandwidth, lineInterval: inspector.lineInterval, rows: inspector.lines.count)
         return text + " Patch now: \(FrequencyFormatting.string(hertz: size.hertz, decimals: 0)) by \(HistoryFormat.seconds(size.seconds))."
     }
 
