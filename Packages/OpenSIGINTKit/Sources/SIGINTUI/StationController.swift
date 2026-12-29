@@ -1128,6 +1128,8 @@ public final class StationController {
 
     /// Audio samples demodulated since launch, and how many were not silence.
     var audioTotals: (received: Int, audible: Int) { audioSink.totals() }
+    /// How often the sound to the speakers broke since launch.
+    var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
     public func seekFile(toFraction fraction: Double) {
         fileSource?.seek(toFraction: fraction)
@@ -1824,7 +1826,7 @@ public final class StationController {
     /// devices and the SDRplay service do not survive sleep with a stream
     /// running. It is reopened on wake.
     public func systemWillSleep() {
-        selfTest.stop(reason: "the Mac went to sleep.")
+        selfTest.macWillSleep()
         guard let device = openDevice, receiver != nil else {
             log("System going to sleep")
             return
@@ -1837,6 +1839,7 @@ public final class StationController {
     /// The Mac woke: reset the driver's connection and reopen the receiver
     /// that was streaming before the sleep.
     public func systemDidWake() {
+        selfTest.macDidWake()
         guard let resume = resumeAfterWake else {
             log("System woke")
             return

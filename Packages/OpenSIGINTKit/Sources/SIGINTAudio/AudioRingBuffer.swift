@@ -16,6 +16,7 @@ public final class AudioRingBuffer: @unchecked Sendable {
     private var readIndex = 0
     private var count = 0
     private var playing = false
+    private var breakCount = 0
     public let startLevel: Int
     public let maxLevel: Int
 
@@ -26,6 +27,10 @@ public final class AudioRingBuffer: @unchecked Sendable {
     }
 
     public var level: Int { lock.withLock { count } }
+
+    /// How often the sound broke since launch: the queue ran dry while
+    /// playing, or had to skip ahead.
+    public var breaks: Int { lock.withLock { breakCount } }
 
     public func write(_ samples: [Float]) {
         lock.withLock {
@@ -40,6 +45,7 @@ public final class AudioRingBuffer: @unchecked Sendable {
             }
             if count > maxLevel {
                 let skip = count - startLevel
+                if playing { breakCount += 1 }
                 readIndex = (readIndex + skip) % capacity
                 count -= skip
             }
@@ -60,7 +66,10 @@ public final class AudioRingBuffer: @unchecked Sendable {
                     n += 1
                 }
                 count -= available
-                if count == 0 && available < frames { playing = false }
+                if count == 0 && available < frames {
+                    playing = false
+                    breakCount += 1
+                }
             }
             while n < frames {
                 out[n] = 0

@@ -99,10 +99,10 @@ final class SelfTestTests: XCTestCase {
         let settings = controller.channelSettings, audio = controller.audio
         let logged = controller.recentCarrierRecords.count
 
-        let report = try await run(controller, SelfTestCheck.allCases)
+        let report = try await run(controller, SelfTestCheck.allCases.filter { !$0.isGuided })
         let text = report.text()
         var wanted: [SelfTestCheck: SelfTestOutcome] = [:]
-        for check in SelfTestCheck.allCases { wanted[check] = .passed }
+        for check in SelfTestCheck.allCases where !check.isGuided { wanted[check] = .passed }
         wanted[.display] = .notTested  // no window here
         XCTAssertEqual(outcomes(report), wanted, text)
         XCTAssertNil(report.stopped)
