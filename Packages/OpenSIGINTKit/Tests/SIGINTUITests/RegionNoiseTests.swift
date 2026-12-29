@@ -71,7 +71,7 @@ final class RegionNoiseTests: XCTestCase {
 
     func testAWeakStationHasAWidthThatAdmitsWhatTheNoiseHides() throws {
         // The Mac's station at 104.1 MHz: 6 dB, and no width at all.
-        let report = try measure(program(snrDB: 4, seed: 8), low: 190_000, high: 410_000)
+        let report = try measure(program(snrDB: 4, seed: 8, seconds: 2.5), low: 190_000, high: 410_000)
         let width = try XCTUnwrap(report.bandwidth?.occupied99.value)
         XCTAssertLessThan(try XCTUnwrap(report.bandwidth?.peakSNRDB), 10)
         XCTAssertLessThan(abs(148_000 - width.value), 3 * width.standardUncertainty)
@@ -85,9 +85,10 @@ final class RegionNoiseTests: XCTestCase {
     func testAStationsSwingsAreNotSignals() throws {
         // A wider box, as in the second try on the Mac: a swept signal
         // 48 kHz from the station's center. At 40 dB its skirts were listed
-        // as the same station two more times.
-        for snr in [12.0, 40] {
-            let report = try measure(program(snrDB: snr, seed: 8), low: 153_000, high: 447_000)
+        // as the same station two more times. The swing that looks like a
+        // sweep comes only in the longer one.
+        for (snr, seconds) in [(12.0, 5.0), (40, 2)] {
+            let report = try measure(program(snrDB: snr, seed: 8, seconds: seconds), low: 153_000, high: 447_000)
             XCTAssertEqual(report.family, .continuous)
             XCTAssertEqual(report.centerFrequency.value?.value ?? 0, captureCenter + 300_000, accuracy: 2_000)
         }

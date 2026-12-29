@@ -25,7 +25,7 @@ public struct StationCommands: Commands {
         fileMenu
         viewMenu
         receiverMenu
-        audioMenu
+        listenAndDecodeMenus
         analysisMenu
         radarMenu
         calibrationMenu
@@ -128,6 +128,10 @@ public struct StationCommands: Commands {
             Toggle("Peak Hold", isOn: displayChoice(\.showPeakHold))
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Toggle("Auto Range", isOn: displayChoice(\.autoScale))
+            Toggle("Band Names", isOn: displayChoice(\.showBandNames))
+            Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
+            Toggle("Channels", isOn: displayChoice(\.showChannels))
+            Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
             Divider()
             Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }
             Button("Open All Sidebar Sections") { controller.setAllCollapsed(false) }
@@ -177,6 +181,14 @@ public struct StationCommands: Commands {
     }
 
     // MARK: Listen
+
+    /// Side by side: to a radio operator, a digital mode is one more way to
+    /// listen.
+    @CommandsBuilder
+    private var listenAndDecodeMenus: some Commands {
+        audioMenu
+        DecoderCommands(controller: controller)
+    }
 
     /// The Listen menu: demodulating the signal under the VFO to audio
     /// (the sidebar's Listen section and Listen Here), not the Mac's sound

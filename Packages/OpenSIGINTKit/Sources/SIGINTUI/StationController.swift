@@ -54,12 +54,17 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showMarkerBar = true
     /// While zoomed in, analyze the part on screen with finer bins.
     public var zoomDetail = true
+    /// The band plan bars between the spectrum and the waterfall: the band's
+    /// name, the modes to expect, and single channels.
+    public var showBandNames = true
+    public var showExpectedModes = true
+    public var showChannels = true
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -79,6 +84,9 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         snapMarkersToPeaks = (try? c.decodeIfPresent(Bool.self, forKey: .snapMarkersToPeaks)) ?? d.snapMarkersToPeaks
         showMarkerBar = (try? c.decodeIfPresent(Bool.self, forKey: .showMarkerBar)) ?? d.showMarkerBar
         zoomDetail = (try? c.decodeIfPresent(Bool.self, forKey: .zoomDetail)) ?? d.zoomDetail
+        showBandNames = (try? c.decodeIfPresent(Bool.self, forKey: .showBandNames)) ?? d.showBandNames
+        showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
+        showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
     }
 }
 
@@ -208,6 +216,8 @@ public final class StationController {
             }
         }
     }
+    /// The color key of the band plan bars is open over the waterfall.
+    public var showBandColorKey = false
     public private(set) var history: WaterfallHistory
     /// The latest averaged spectrum in dBFS, lowest frequency first.
     public private(set) var spectrum: [Float] = []
@@ -719,6 +729,8 @@ public final class StationController {
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
     @ObservationIgnored private let audioSink = AudioSink()
+    /// HD Radio sound for Listen, from the decoder the user installed.
+    @ObservationIgnored let hdRadioAudio = HDRadioAudio()
     #if canImport(AVFoundation)
     @ObservationIgnored private var speaker: SpeakerOutput?
     #endif
@@ -1938,6 +1950,7 @@ public final class StationController {
         let channelBox = self.channelBox
         let audioBox = self.audioBox
         let audioSink = self.audioSink
+        let hdRadioAudio = self.hdRadioAudio
         let zoomFeed = listenZoom.feed
         let policy = privacyPolicy
         let zoomTiming = listenZoom.timing
@@ -2026,6 +2039,7 @@ public final class StationController {
                     var audio = demod.process(chunk.block)
                     // Outside the capture there is nothing to hear.
                     if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
+                    audio = hdRadioAudio.replace(audio)
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
                     if let span {

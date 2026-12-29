@@ -1,0 +1,141 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+import SIGINTCore
+@testable import SIGINTDecode
+import SIGINTStation
+@testable import SIGINTUI
+import XCTest
+
+final class ChannelLinkTests: XCTestCase {
+    /// A stand-in for the user's decoder: connects and reads what comes.
+    private final class Program {
+        let socket: Int32
+
+        init?(port: UInt16) {
+            #if canImport(Darwin)
+            let kind = SOCK_STREAM
+            #else
+            let kind = Int32(SOCK_STREAM.rawValue)
+            #endif
+            #if canImport(Darwin)
+            socket = Darwin.socket(AF_INET, kind, 0)
+            #else
+            socket = Glibc.socket(AF_INET, kind, 0)
+            #endif
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = UInt32(0x7F00_0001).bigEndian
+            let s = socket
+            let ok = withUnsafePointer(to: &address) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 }
+            }
+            guard ok else { return nil }
+            _ = fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK)
+        }
+
+        deinit { close(socket) }
+
+        /// Everything that has arrived.
+        func read() -> Data {
+            var out = Data()
+            var buffer = [UInt8](repeating: 0, count: 65_536)
+            while true {
+                let got = recv(socket, &buffer, buffer.count, 0)
+                guard got > 0 else { return out }
+                out.append(contentsOf: buffer[0 ..< got])
+            }
+        }
+    }
+
+    private let rate = 240_000.0
+
+    /// Runs a signal through the raw buffer and the link in 0.1 s steps.
+    private func run(centerHz: Double, listenHz: Double) async throws -> (data: Data, last: ChannelLink.State, rate: Double?) {
+        let server = try LocalSampleServer(port: 0)
+        let program = try XCTUnwrap(Program(port: server.port))
+        let engine = ChannelLinkEngine(server: server)
+        let iq = DStarModulator.waveform(header: DStarHeader(caller: "N0CALL"), message: "HELLO", offsetHz: listenHz - centerHz,
+                                         sampleRate: rate, startTime: 0.4, duration: 2.4)
+        let capture = SourceEngine(rollingSeconds: 5)
+        var data = Data()
+        var result = ChannelLinkEngine.StepResult(state: .off)
+        let block = 24_000
+        for at in stride(from: 0, to: iq.count / 2, by: block) {
+            capture.ingest(IQBlock(samples: Array(iq[(2 * at) ..< (2 * (at + block))]), sampleRate: rate, centerFrequency: centerHz, startIndex: at))
+            result = await engine.step(capture: capture, channel: 0, listenHz: listenHz, usableHalfWidth: 100_000, policy: .usDefault)
+            try await Task.sleep(for: .milliseconds(2))
+            data += program.read()
+        }
+        return (data, result.state, result.sampleRate)
+    }
+
+    func testAProgramGetsADecodableChannel() async throws {
+        let (data, state, outputRate) = try await run(centerHz: 145.7e6, listenHz: 145.67e6)
+        XCTAssertEqual(state, .sending(frequencyHz: 145.67e6, programs: 1))
+        XCTAssertEqual(outputRate, 48_000)
+        XCTAssertEqual(data.count % 8, 0, "whole samples")
+        XCTAssertEqual(Double(data.count / 8) / 48_000, 2.4, accuracy: 0.05)
+        var samples = [Float](repeating: 0, count: data.count / 4)
+        _ = samples.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+        let block = IQBlock(samples: samples, sampleRate: 48_000, centerFrequency: 145.67e6, startIndex: 0)
+        let input = DecoderInput(block: block, lowerHz: 145.66e6, upperHz: 145.68e6, startTime: nil)
+        let decoded = DecoderRegistry(decoders: [DStarDecoder()]).run(DStarDecoder.id, on: input).messages
+        XCTAssertEqual(decoded.map(\.text), ["N0CALL to CQCQCQ, direct", "N0CALL: \"HELLO\""])
+    }
+
+    func testAPrivateBandIsNeverSent() async throws {
+        let (data, state, _) = try await run(centerHz: 881.5e6, listenHz: 881.53e6)
+        XCTAssertTrue(data.isEmpty)
+        guard case let .waiting(reason) = state else { return XCTFail("\(state)") }
+        XCTAssertTrue(reason.hasPrefix("Not sent: touches"), reason)
+    }
+
+    func testOutsideTheCaptureNothingIsSent() async throws {
+        let (data, state, _) = try await run(centerHz: 145.7e6, listenHz: 145.79e6)
+        XCTAssertTrue(data.isEmpty)
+        XCTAssertEqual(state, .waiting("The Listen frequency is outside what the receiver hears."))
+    }
+
+    func testAPortInUseIsReported() async throws {
+        let first = try LocalSampleServer(port: 0)
+        XCTAssertThrowsError(try LocalSampleServer(port: first.port)) { error in
+            XCTAssertEqual((error as? LocalSampleServer.Failure)?.text,
+                           "Port \(first.port) is in use by another program. Choose another port.")
+        }
+    }
+
+    func testProgramsThatLeaveOrStallAreDropped() async throws {
+        let server = try LocalSampleServer(port: 0, maximumWaiting: 100_000)
+        var leaves = Program(port: server.port)
+        let stalls = try XCTUnwrap(Program(port: server.port))
+        XCTAssertNotNil(leaves)
+        server.acceptWaiting()
+        XCTAssertEqual(server.clientCount, 2)
+        leaves = nil
+        try await Task.sleep(for: .milliseconds(20))
+        server.send(Data(count: 1_000))
+        XCTAssertEqual(server.clientCount, 1)
+        for _ in 0 ..< 200 where server.clientCount > 0 { server.send(Data(count: 100_000)) }
+        XCTAssertEqual(server.clientCount, 0, "it never reads")
+        _ = stalls
+    }
+
+    func testRatesAndCommand() async {
+        XCTAssertEqual(ChannelLinkEngine.decimation(sampleRate: 2e6), 40)
+        XCTAssertEqual(ChannelLinkEngine.decimation(sampleRate: 2.048e6), 40)
+        XCTAssertEqual(ChannelLinkEngine.decimation(sampleRate: 48_000), 1)
+        XCTAssertNil(ChannelLinkEngine.decimation(sampleRate: 32_000))
+        XCTAssertEqual(ChannelLink.command(mode: .p25Phase1, port: 7_355, sampleRate: 50_000, frequencyHz: 155.01e6),
+                       "./dsd-neo.sh -f1 -i iqtcp:127.0.0.1:7355:50000:cf32:155010000")
+    }
+}
+#endif

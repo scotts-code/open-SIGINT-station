@@ -157,17 +157,23 @@ private struct DecoderOffer: View {
     let station: StationController
     @Environment(\.openWindow) private var openWindow
 
+    /// The Decoders window may be on another tab, such as HD Radio.
+    private func showLog() {
+        station.decoders.tab = "log"
+        openWindow(id: DecoderWindow.windowID)
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             if station.receiver == nil {
                 Text("\(decoder.name) can be decoded: choose Decode > Decode Recording.").foregroundStyle(.secondary)
             } else if station.decoders.isLive(decoder) {
                 Text("Live \(decoder.name) decoding is on.").foregroundStyle(.secondary)
-                Button("Show Messages") { openWindow(id: "decoders") }
+                Button("Show Messages") { showLog() }
             } else {
                 Button("Turn On Live \(decoder.name)") {
                     station.decoders.turnOn(decoder)
-                    openWindow(id: "decoders")
+                    showLog()
                 }
                 .help("Decodes \(decoder.name) on its standard frequencies inside the capture, as the Decode menu does.")
             }
