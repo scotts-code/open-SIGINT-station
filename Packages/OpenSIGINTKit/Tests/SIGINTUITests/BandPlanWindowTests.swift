@@ -229,6 +229,21 @@ final class BandPlanWindowTests: XCTestCase {
         XCTAssertEqual(hf.rangeText, "150 kHz to 240 MHz and 420 MHz to 1900 MHz")
     }
 
+    func testOutOfRangeIsSaidInWords() async throws {
+        let duo = BandPlanReceiver(id: "a", name: "RSPduo", ranges: [1e3 ... 1e9, 1e9 ... 2e9])
+        let dongle = BandPlanReceiver(id: "b", name: "Dongle", ranges: [150e3 ... 240e6, 420e6 ... 1.9e9])
+        let unknown = BandPlanReceiver(id: "c", name: "Other", ranges: [])
+        func text(_ stretch: ClosedRange<Double>, _ receivers: [BandPlanReceiver]) -> String? { BandPlanReceiver.outOfRangeText(stretch, receivers) }
+        XCTAssertNil(text(0.9e9 ... 1.1e9, [duo]))
+        XCTAssertNil(text(1.9e9 ... 2e9, [duo]), "Up to the limit is in range")
+        XCTAssertEqual(text(2.4e9 ... 2.5e9, [duo]), "Out of range for RSPduo.")
+        XCTAssertEqual(text(1.98e9 ... 2.1e9, [duo]), "Partly out of range for RSPduo.")
+        XCTAssertEqual(text(300e6 ... 300e6, [duo, dongle]), "Out of range for Dongle.", "A single frequency")
+        XCTAssertEqual(text(2.4e9 ... 2.5e9, [duo, dongle, unknown]), "Out of range for RSPduo and Dongle.")
+        XCTAssertNil(text(2.4e9 ... 2.5e9, []))
+        XCTAssertNil(text(2.4e9 ... 2.5e9, [unknown]))
+    }
+
     func testTuneAndListenHere() async throws {
         let model = makeModel(), controller = model.controller
         XCTAssertEqual(model.tuneRefusal, "Open a receiver to tune from here.")

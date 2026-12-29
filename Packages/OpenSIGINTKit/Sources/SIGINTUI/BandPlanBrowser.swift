@@ -246,6 +246,28 @@ struct BandPlanReceiver: Equatable, Identifiable {
         return gaps
     }
 
+    /// Where this one can't tune; nothing when its limits are not known.
+    var gaps: [ClosedRange<Double>] { Self.unreachable(by: [self]) }
+
+    /// Which receivers can't tune a stretch: "Out of range for SDRplay
+    /// RSPduo.", "Partly out of range for ...", or nil when all of them can.
+    static func outOfRangeText(_ stretch: ClosedRange<Double>, _ receivers: [BandPlanReceiver]) -> String? {
+        var none: [String] = [], part: [String] = []
+        for receiver in receivers {
+            // A shared edge is not an overlap.
+            let out = receiver.gaps.filter { $0.lowerBound < stretch.upperBound && $0.upperBound > stretch.lowerBound }
+            guard !out.isEmpty else { continue }
+            if out.contains(where: { $0.lowerBound <= stretch.lowerBound && $0.upperBound >= stretch.upperBound }) {
+                none.append(receiver.name)
+            } else {
+                part.append(receiver.name)
+            }
+        }
+        let texts = [none.isEmpty ? nil : "Out of range for " + none.joined(separator: " and ") + ".",
+                     part.isEmpty ? nil : "Partly out of range for " + part.joined(separator: " and ") + "."].compactMap { $0 }
+        return texts.isEmpty ? nil : texts.joined(separator: " ")
+    }
+
     /// "1 kHz to 2000 MHz", "150 kHz to 240 MHz and 420 to 1900 MHz".
     var rangeText: String {
         ranges.map { BandPlanView.label($0.lowerBound) + " to " + BandPlanView.label($0.upperBound) }.joined(separator: " and ")

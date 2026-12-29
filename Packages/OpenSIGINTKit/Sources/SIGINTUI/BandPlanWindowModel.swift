@@ -197,6 +197,11 @@ final class BandPlanWindowModel {
         return [BandPlanReceiver(id: "open", name: receiver.profile.name, ranges: Self.ranges(receiver.profile), receiving: spans)] + attached
     }
 
+    /// Which attached receivers can't tune `entry`, or nil.
+    func outOfRangeText(_ entry: BandBarEntry) -> String? {
+        BandPlanReceiver.outOfRangeText(entry.lowerHz ... entry.upperHz, receivers)
+    }
+
     private static func ranges(_ profile: ReceiverProfile) -> [ClosedRange<Double>] {
         profile.frequencyRanges.filter { $0.lowerHz < $0.upperHz }.map { $0.lowerHz ... $0.upperHz }
     }
