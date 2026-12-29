@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # open-SIGINT-station: personal-information leak check.
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Blocks personal information from entering the repository.
 
 Runs as git pre-commit, commit-msg and pre-push hooks (see
@@ -173,7 +173,7 @@ SYNTHETIC_RECORDERS = {
     "open-SIGINT-station SIGINTSynthesis",
 }
 MAX_FILE_BYTES = 5 * 1024 * 1024
-SKIP_CONTENT = {"LICENSE"}  # the GPL text, unchanged from the FSF
+SKIP_CONTENT = {"LICENSE", "GPL-3.0-or-later.txt"}  # license texts, unchanged from their publishers
 SELF_TEST_FILES = {"privacy_check.py", "test_privacy_check.py"}  # hold the example patterns they enforce
 
 
@@ -196,6 +196,11 @@ def repo_root():
     return git("rev-parse", "--show-toplevel").decode().strip()
 
 
+# The public business address for commercial licenses (COMMERCIAL-LICENSE.md).
+# This exact address may appear in files; it is still refused as a commit
+# email, and its domain or any other address there is still caught.
+LICENSING_CONTACT = "licensing@kepler-ridge.com"
+
 # The project's own public GitHub identity: the account name, its noreply
 # email and links to its repositories. They are public by definition (they are
 # in every link to the repository), so they are hidden from the blocklist
@@ -203,7 +208,8 @@ def repo_root():
 # hostname, is still caught.
 PUBLIC_IDENTITY = re.compile(
     r"283060031\+scotts-code@users\.noreply\.github\.com"
-    r"|(?<![A-Za-z0-9_-])scotts-code(?![A-Za-z0-9_-])",
+    r"|(?<![A-Za-z0-9_-])scotts-code(?![A-Za-z0-9_-])"
+    r"|(?<![A-Za-z0-9._%+-])" + re.escape(LICENSING_CONTACT) + r"(?![A-Za-z0-9-]|\.[A-Za-z0-9])",
     re.I,
 )
 
@@ -241,6 +247,8 @@ def load_blocklist(root):
 # MARK: - Checks
 
 def check_email(where, email, report, role="email"):
+    if role == "email" and email.lower() == LICENSING_CONTACT:
+        return
     if not ALLOWED_EMAIL.match(email):
         report.add(where, f"{role} {email!r} is not a GitHub noreply address")
 

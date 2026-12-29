@@ -1,6 +1,6 @@
 // open-SIGINT-station: general perturbations (GP) mean elements, read from
 // two-line element sets (TLE) or CCSDS Orbit Mean-elements Messages (OMM).
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // The two formats carry the same numbers. OMM is the main format: catalog
 // numbers past 69999 cannot be written in a TLE at all (CelesTrak,

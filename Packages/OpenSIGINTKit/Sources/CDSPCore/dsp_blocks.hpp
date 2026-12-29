@@ -1,6 +1,5 @@
 // open-SIGINT-station: filter building blocks shared by the C++ DSP files.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Internal to CDSPCore (not in include/). Filters are Kaiser-windowed sinc
 // designs (Kaiser, "Nonrecursive digital filter design using the I0-sinh
