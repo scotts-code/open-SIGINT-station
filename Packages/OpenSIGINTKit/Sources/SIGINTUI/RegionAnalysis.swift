@@ -40,6 +40,23 @@ public struct WaterfallRegion: Sendable, Equatable {
     public var duration: Double { time.upperBound - time.lowerBound }
     public var bandwidth: Double { frequency.upperBound - frequency.lowerBound }
 
+    /// How much time the box covers: "850 ms", "12.4 s", "1 min 5.0 s".
+    public var durationText: String { Self.durationText(duration) }
+
+    /// How wide the box is: "1.95 MHz", "12.5 kHz", "800 Hz".
+    public var widthText: String {
+        if bandwidth >= 999_950 { return String(format: "%.2f MHz", bandwidth / 1e6) }
+        if bandwidth >= 999.5 { return String(format: "%.1f kHz", bandwidth / 1e3) }
+        return String(format: "%.0f Hz", bandwidth)
+    }
+
+    static func durationText(_ seconds: Double) -> String {
+        if seconds < 0.9995 { return String(format: "%.0f ms", max(seconds, 0) * 1_000) }
+        let tenths = Int((seconds * 10).rounded())
+        if tenths < 600 { return String(format: "%.1f s", Double(tenths) / 10) }
+        return String(format: "%d min %.1f s", tenths / 600, Double(tenths % 600) / 10)
+    }
+
     /// The region between two history lines (in either order) and two
     /// frequencies, or nil if a line is no longer held.
     public static func between(_ a: Int, _ b: Int, frequencies f0: Double, _ f1: Double, in history: DisplayHistory,
@@ -132,6 +149,9 @@ public struct ExtractedRegion: Sendable {
     public var startTime: Double
     /// Source sample index of the first sample.
     public var startIndex: Int
+    /// What the signal was received with, when that was kept with the box
+    /// (settings may have changed since).
+    var reception: SignalReception?
     public var notes: [String]
 
     public var count: Int { samples.count / 2 }

@@ -19,15 +19,17 @@ which the Phase 2 pipeline now does for every signal.
 | Command | Where | What it analyzes |
 |---|---|---|
 | Radar Analysis Window (⌥⌘R) | Radar menu | Opens the window |
-| Analyze Selection as Radar (⌥⌘A) | Radar and Analysis menus, and the window | The box drawn on the waterfall: its band and its time, from the raw signal buffer |
+| Analyze Selection as Radar (⌥⌘A) | Radar and Analysis menus, and the window | A box drawn on the waterfall: its band and its time. With several boxes the menu lists them. Each box has its own window |
 | Analyze Recent Signal as Radar | Radar menu, and **Analyze Recent** in the window | The newest 1 to 60 seconds of raw signal (10 by default), in the analysis band, or the whole capture when the band is automatic |
 | Save Pulse Table and Reports | Radar menu, and **Save** in the window | Writes the pulse table (`.csv`, with a `.json` that says what its columns refer to) and one observation per emitter (`.observations.json`) to the recordings folder, in the [signal characteristics format](signal-characteristics-format.md) |
 | Stop Radar Analysis | Radar menu, and **Stop** (Esc) in the window | Ends the running analysis. Closing the window does too |
 | Clear Radar Results | Radar menu | Empties the window |
 
-**Analyze Selection** needs the raw signal behind the box. When it is gone,
-the window says why: the box is older than the raw signal buffer, or the
-signal has started over since (a recording was moved back, or the source
+**Analyze Selection** needs the raw signal behind the box. It is copied with
+the box when you draw it (see [Selections](controls.md#selections)), so the
+box can be analyzed at any time after. When there is none, the window says
+why: the box was drawn on signal older than the raw signal buffer, or the
+signal had started over since (a recording was moved back, or the source
 restarted). A recording that loops keeps its raw signal: a box can reach
 across the point where it starts again. While a new analysis
 runs, and after one that was stopped or could not run, the title marks what
@@ -65,7 +67,7 @@ measure them.
 A rotating radar needs at least three main-beam hits to time its scan, so
 give it at least three scan periods: about 15 seconds for an airport radar
 turning in 4.8 seconds, a minute or more for a slow long-range radar. The
-**Raw I/Q buffer** setting in the sidebar's history section has to reach back that far (30 seconds by default).
+**Raw I/Q buffer** setting in the sidebar's Signal & Waterfall Buffer section has to reach back that far (30 seconds by default).
 
 ## The window
 
