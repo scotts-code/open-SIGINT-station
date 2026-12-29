@@ -27,6 +27,8 @@ final class BandPlanWindowModel {
     var status = "The band plan is a guide to what to expect, not a record of what was received."
     /// What the pointer is on.
     var hover: String?
+    /// The entry last under the pointer in the picture, for its context menu.
+    var pointed: BandBarEntry?
     /// The attached receivers and what they tune, from `refreshReceivers()`.
     private(set) var attached: [BandPlanReceiver] = []
 
@@ -104,12 +106,15 @@ final class BandPlanWindowModel {
     func select(_ entry: BandBarEntry, at place: Double? = nil) {
         guard draft == nil else { return }
         selectedID = entry.id
-        if let channel = entry.channelHertz {
-            hertz = channel
-        } else {
-            let wanted = place ?? (entry.lowerHz + entry.upperHz) / 2
-            hertz = min(max(BandPlanDraft.rounded(wanted), entry.lowerHz), entry.upperHz)
-        }
+        hertz = Self.hertz(for: entry, at: place)
+    }
+
+    /// Where Tune Here goes for `entry`: a channel's own frequency, else the
+    /// place clicked, else the middle.
+    static func hertz(for entry: BandBarEntry, at place: Double? = nil) -> Double {
+        if let channel = entry.channelHertz { return channel }
+        let wanted = place ?? (entry.lowerHz + entry.upperHz) / 2
+        return min(max(BandPlanDraft.rounded(wanted), entry.lowerHz), entry.upperHz)
     }
 
     func deselect() {
@@ -165,12 +170,35 @@ final class BandPlanWindowModel {
         status = store.problem ?? "Saved. The bars above the waterfall show it too."
     }
 
-    /// Deletes an added entry, or goes back to the built-in one.
+    /// The entry whose deletion, or return to the built-in one, waits for a
+    /// yes.
+    var toRemove: BandBarEntry?
+
+    /// Asks first: what the user typed can't be brought back.
+    func askToRemove(_ entry: BandBarEntry) {
+        guard entry.isOwn, draft == nil else { return }
+        toRemove = entry
+    }
+
+    static func removeTitle(_ entry: BandBarEntry) -> String { entry.isAdded ? "Delete" : "Revert to Built-In" }
+
+    static func removeQuestion(_ entry: BandBarEntry) -> String {
+        let name = "\u{201C}\(BandPlanSearch.title(of: entry))\u{201D}"
+        return entry.isAdded ? "Delete \(name)?" : "Revert \(name) to the built-in entry?"
+    }
+
+    static func removeWarning(_ entry: BandBarEntry) -> String {
+        entry.isAdded ? "This entry of yours, \(rangeText(entry)), is deleted for good." : "Your changes to it are lost."
+    }
+
+    /// Deletes an added entry, or brings the built-in one back.
     func revert(_ entry: BandBarEntry) {
         guard entry.isOwn else { return }
         store.remove(id: entry.id)
-        if let builtIn = selected { select(builtIn) } else { selectedID = nil }
-        status = store.problem ?? (selectedID == nil ? "Entry deleted." : "The built-in entry is back.")
+        if selectedID == entry.id {
+            if let builtIn = selected { select(builtIn) } else { selectedID = nil }
+        }
+        status = store.problem ?? (entry.isAdded ? "Entry deleted." : "The built-in entry is back.")
     }
 
     /// What the built-in entry said, for a changed one.
@@ -224,7 +252,9 @@ final class BandPlanWindowModel {
     // MARK: Going there
 
     /// Why Tune Here would not work, or nil.
-    var tuneRefusal: String? {
+    var tuneRefusal: String? { tuneRefusal(at: hertz) }
+
+    func tuneRefusal(at hertz: Double) -> String? {
         guard let receiver = controller.receiver else { return "Open a receiver to tune from here." }
         guard controller.receiverCanReach(hertz) else {
             let row = BandPlanReceiver(id: "", name: receiver.profile.name, ranges: Self.ranges(receiver.profile))
@@ -255,6 +285,19 @@ final class BandPlanWindowModel {
         guard listenRefusal == nil else { return }
         controller.listenAsExpected(at: hertz)
         status = "Listening at \(BandPlanView.label(hertz)) in \(controller.audio.demod.mode.name)."
+    }
+
+    /// The context menu's Tune Here and Listen Here: they select the entry too.
+    func tune(to entry: BandBarEntry) {
+        guard draft == nil else { return }
+        select(entry)
+        tuneHere()
+    }
+
+    func listen(to entry: BandBarEntry) {
+        guard draft == nil else { return }
+        select(entry)
+        listenHere()
     }
 
     /// Shows what the open receiver receives, with some room around it.

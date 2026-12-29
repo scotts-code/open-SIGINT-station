@@ -107,6 +107,12 @@ struct BandPlanWindow: View {
             let effect = model.store.effect(of: edits)
             Text("\(effect.new) new, and \(effect.replaced) that replace changes of yours. The built-in plan stays as it is.")
         }
+        .alert(model.toRemove.map(BandPlanWindowModel.removeQuestion) ?? "",
+               isPresented: Binding(get: { model.toRemove != nil }, set: { if !$0 { model.toRemove = nil } }),
+               presenting: model.toRemove) { entry in
+            Button(BandPlanWindowModel.removeTitle(entry), role: .destructive) { model.revert(entry) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(BandPlanWindowModel.removeWarning($0)) }
         .alert("The file could not be used", isPresented: Binding(get: { fileProblem != nil }, set: { if !$0 { fileProblem = nil } }),
                presenting: fileProblem) { _ in
             Button("OK") {}
@@ -159,9 +165,11 @@ struct BandPlanWindow: View {
         let listed = model.store.edits(in: model.result.entries)
         return HStack(spacing: 6) {
             Menu {
-                Button("Add Band") { model.startAdding(.band) }
-                Button("Add Expected Use") { model.startAdding(.use) }
-                Button("Add Channel") { model.startAdding(.channel) }
+                Section("My Entries") {
+                    Button("Add Band") { model.startAdding(.band) }
+                    Button("Add Expected Use") { model.startAdding(.use) }
+                    Button("Add Channel") { model.startAdding(.channel) }
+                }
             } label: {
                 Image(systemName: "plus")
             }
@@ -174,11 +182,13 @@ struct BandPlanWindow: View {
             .accessibilityLabel("Add")
             #if os(macOS)
             Menu {
-                Button("Import…") { importFile() }
-                Button("Export Listed Entries (\(listed.count))…") { export(listed, name: "band-plan-listed.json") }
-                    .disabled(listed.isEmpty)
-                Button("Export All My Entries (\(count))…") { export(model.store.edits, name: "band-plan-changes.json") }
-                    .disabled(count == 0)
+                Section("My Entries") {
+                    Button("Import…") { importFile() }
+                    Button("Export Listed Entries (\(listed.count))…") { export(listed, name: "band-plan-listed.json") }
+                        .disabled(listed.isEmpty)
+                    Button("Export All My Entries (\(count))…") { export(model.store.edits, name: "band-plan-changes.json") }
+                        .disabled(count == 0)
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -220,6 +230,7 @@ struct BandPlanWindow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { BandPlanEntryMenu(model: model, entry: entry) }
     }
 
     // MARK: View buttons
@@ -532,10 +543,15 @@ private struct BandPlanDetail: View {
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let point):
-                    model.hover = entry(at: point, scale: scale).map(hoverText)
+                    let hit = entry(at: point, scale: scale)
+                    model.hover = hit.map(hoverText)
+                    if model.pointed != hit { model.pointed = hit }
+                // The pointer leaves for the context menu, which still needs
+                // the entry.
                 case .ended: model.hover = nil
                 }
             }
+            .contextMenu { BandPlanPictureMenu(model: model) }
             #if os(macOS)
             .background(BandPlanScrollCatcher { amount, isSideways, x in
                 if isSideways {
@@ -714,7 +730,7 @@ private struct BandPlanEntryDetails: View {
                 Button("Zoom to This") { model.show(entry) }
                 if model.canEdit(entry) { Button("Edit…") { model.startEditing(entry) } }
                 if entry.isOwn {
-                    Button(BandPlanWindowModel.isAdded(entry) ? "Delete" : "Revert to Built-In") { model.revert(entry) }
+                    Button(BandPlanWindowModel.removeTitle(entry) + "…") { model.askToRemove(entry) }
                 }
             }
             .padding(.top, 6)
@@ -735,6 +751,53 @@ private struct BandPlanEntryDetails: View {
             }
             .buttonStyle(.borderedProminent)
             Text(model.goText).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The context menu of an entry, in the list and in the picture.
+private struct BandPlanEntryMenu: View {
+    let model: BandPlanWindowModel
+    let entry: BandBarEntry
+
+    var body: some View {
+        let hertz = BandPlanWindowModel.hertz(for: entry)
+        Group {
+            Section(BandPlanSearch.title(of: entry)) {
+                Button("Zoom to This") {
+                    model.select(entry)
+                    model.show(entry)
+                }
+                Button("Tune Here") { model.tune(to: entry) }
+                    .disabled(model.tuneRefusal(at: hertz) != nil)
+                Button("Listen Here") { model.listen(to: entry) }
+                    .disabled(model.controller.listenRefusal(at: hertz) != nil)
+            }
+            if model.canEdit(entry) {
+                Divider()
+                Button("Edit…") {
+                    model.select(entry)
+                    model.startEditing(entry)
+                }
+            }
+            if entry.isOwn {
+                Button(BandPlanWindowModel.removeTitle(entry) + "…", role: .destructive) { model.askToRemove(entry) }
+            }
+        }
+        // An open form is saved or canceled first.
+        .disabled(model.draft != nil)
+    }
+}
+
+/// The picture's context menu, for the entry the pointer was on.
+private struct BandPlanPictureMenu: View {
+    let model: BandPlanWindowModel
+
+    var body: some View {
+        if let entry = model.pointed {
+            BandPlanEntryMenu(model: model, entry: entry)
+        } else {
+            Text("Nothing here")
         }
     }
 }

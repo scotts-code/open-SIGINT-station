@@ -310,6 +310,37 @@ final class BandPlanWindowTests: XCTestCase {
         XCTAssertNotEqual(model.view.range, shown, "otherwise a click goes there")
     }
 
+    func testDeletingAsksFirst() async throws {
+        let model = makeModel()
+        model.store.save(BandPlanEdit(kind: .channel, name: "Club repeater", megahertz: 146.94))
+        model.store.save(BandPlanEdit(kind: .channel, name: "Beacon", megahertz: 1296.1))
+        let club = try XCTUnwrap(model.plan.mine.first { $0.name == "Club repeater" })
+        let beacon = try XCTUnwrap(model.plan.mine.first { $0.name == "Beacon" })
+        model.select(beacon)
+        model.askToRemove(club)
+        XCTAssertEqual(model.plan.mine.count, 2, "only asked")
+        XCTAssertEqual(model.toRemove, club)
+        XCTAssertEqual(BandPlanWindowModel.removeQuestion(club), "Delete \u{201C}Club repeater\u{201D}?")
+        model.revert(club)
+        XCTAssertEqual(model.plan.mine, [beacon])
+        XCTAssertEqual(model.selected, beacon, "another entry stays selected")
+        XCTAssertEqual(model.status, "Entry deleted.")
+
+        let band = try XCTUnwrap(model.plan.bands.first { $0.name == "20 meter amateur" })
+        model.toRemove = nil
+        model.askToRemove(band)
+        XCTAssertNil(model.toRemove, "built-in entries can't be deleted")
+        model.startEditing(band)
+        model.draft?.name = "Twenty"
+        model.saveDraft()
+        let changed = try XCTUnwrap(model.plan.bands.first { $0.id == band.id })
+        model.askToRemove(changed)
+        XCTAssertEqual(BandPlanWindowModel.removeQuestion(changed), "Revert \u{201C}Twenty\u{201D} to the built-in entry?")
+        model.revert(changed)
+        XCTAssertEqual(model.plan.bands.first { $0.id == band.id }, band)
+        XCTAssertEqual(model.status, "The built-in entry is back.")
+    }
+
     func testListedEntriesToExport() async throws {
         let model = makeModel()
         let one = BandPlanEdit(kind: .channel, name: "Club repeater", megahertz: 146.94, tags: ["Repeaters"])

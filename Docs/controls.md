@@ -84,7 +84,10 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **Editing:** the + button below the list adds a band, an expected use or a
   channel. Edit, in an entry's details, changes that one. The bars above the
   waterfall show the result at once: what you add is in the Mine row, and a changed
-  built-in entry stays in its row with a thin line under it. Revert to Built-In undoes a change.
+  built-in entry stays in its row with a thin line under it. Revert to Built-In
+  undoes a change. Both it and Delete ask first.
+- **Context menu:** right-click or Control-click an entry, in the list or in
+  the larger picture, for Zoom to This, Tune Here, Listen Here, Edit and Delete.
 - **Import and Export**, in the … button beside it, share your entries as
   a file: Export Listed Entries saves those of yours in the list now, after the
   search, tag, Only in range and Only in view; Export All My Entries saves every one. Built-in

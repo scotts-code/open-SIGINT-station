@@ -236,6 +236,11 @@ Open the simulated receiver first, then View > Band Plan.
   color key change together, and every name is easy to read. Quit and reopen:
   the choice is kept. Reset Settings to Defaults lists it.
 - [ ] Click an entry on each row: its outline shows in every scheme.
+- [ ] Right-click an entry of yours in the list, then in the Mine row: the menu has
+  its name, Zoom to This, Tune Here, Listen Here, Edit and Delete. Delete asks
+  first and names the entry; Cancel keeps it. A left click still selects.
+- [ ] Right-click a built-in entry: there is no Delete. The + and … menus both
+  have the header My Entries.
 - [ ] Edit 20 meter amateur, change its name, Save: it stays in the Band row with
   a thin line under it. Then Revert to Built-In.
 - [ ] Letters without a number for a frequency give a message, and nothing is
