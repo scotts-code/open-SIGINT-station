@@ -85,7 +85,7 @@ final class RTTYLiveTests: XCTestCase {
         func say(_ job: DecodeJobStatus) -> String { job.text { _ in "12:00:00" } }
         XCTAssertEqual(say(job), "listening")
         job.lastWindow = Date()
-        XCTAssertEqual(say(job), "listening, no RTTY found now")
+        XCTAssertEqual(say(job), "listening, no pair of RTTY tones found now")
         job.hearsSignal = true
         XCTAssertEqual(say(job), "two-tone signal, but no RTTY text in it now")
         (job.lastCount, job.total) = (9, 1)

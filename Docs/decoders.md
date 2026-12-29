@@ -190,7 +190,8 @@ the American figures for amateur signals.
 4. **Speed and sense.** Every speed is tried with either tone as mark. The
    reading that explains the most signal wins.
 5. **Refuse what is not RTTY.** Start and stop must be in place nearly
-   everywhere, and exactly one tone must be on. If two tones are there but no
+   everywhere, exactly one tone must be on, and little may be sent between
+   the tones, which tells RTTY from MFSK16 and its 16 tones. If two tones are there but no
    text, the app says that: the signal may be encrypted or use another code.
 
 Signals of about 45 baud with a narrow shift are taken as amateur ones: a
@@ -200,8 +201,8 @@ expect. The frequency shown is the mark tone. "SNR" is in 2500 Hz.
 
 On synthetic signals it makes about 2 errors in 100 characters at -5 dB SNR,
 and about 3 in 100 when each tone fades by 26 dB in turn. It reads signals made by the
-program minimodem, and minimodem reads the test signals made here. Not yet
-tried on the air. Not handled: RTTY sent as audio tones on an FM channel, and
+program minimodem, and minimodem reads the test signals made here. It has not
+yet read RTTY off the air. Not handled: RTTY sent as audio tones on an FM channel, and
 speeds or shifts outside the list.
 
 ## D-STAR

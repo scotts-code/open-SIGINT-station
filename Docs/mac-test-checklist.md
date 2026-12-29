@@ -1106,9 +1106,12 @@ The Decode menu is right after the Listen menu.
 - [ ] **CW in a box:** draw a box over 10 s or more of one or several Morse
   signals and use Decode > Decode Selection > CW (Morse). Each signal should
   give a line with its own frequency.
-- [ ] **RTTY to text:** W1AW sends RTTY bulletins Monday to Friday at 6 PM and 9 PM
-  Eastern on 7.095 and 14.095 MHz (check the times on arrl.org; PSK31 and MFSK16
-  follow on the same frequency). Set mode LSB, put both tones inside the Listen
+- [ ] **RTTY to text:** W1AW sends bulletins Monday to Friday at 6 PM and 9 PM
+  Eastern on 3.5975, 7.095 and 14.095 MHz, in RTTY, PSK31 and MFSK16, about 1.5 kHz
+  above those frequencies. RTTY comes first on Monday and Thursday, second on
+  Wednesday and Friday, and last on Tuesday (check arrl.org/digital-transmissions).
+  RTTY shows as two lines 170 Hz apart; during PSK31 (one line) and MFSK16 (a band
+  250 Hz wide) no text should appear. Set mode LSB, put both tones inside the Listen
   filter and turn on Decode > Live RTTY to Text. The Decoders window should say
   "RTTY signal, reading it", and each line sent should be a line in the log,
   2 to 3 s behind the sound. Weekends bring contest stations near 14.080-14.100 MHz.

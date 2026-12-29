@@ -63,7 +63,7 @@ public struct RTTYDecoder: SignalDecoder {
                                shiftHz: choice.shiftHz) {
             // A tone belongs to one signal.
             if taken.contains(where: { abs($0 - pair.upper) < 40 || abs($0 - pair.lower) < 40 }) { continue }
-            guard let reading = read(pair, input) else { continue }
+            guard Self.isTwoTones(pair, input), let reading = read(pair, input) else { continue }
             taken += [pair.upper, pair.lower]
             let markHz = fc + (reading.format.reversed ? pair.lower : pair.upper) + reading.correctionHz
             out += messages(reading, markHz: markHz, noiseDensity: pair.noiseDensity)
@@ -133,11 +133,13 @@ public struct RTTYDecoder: SignalDecoder {
     /// Shift in hertz of a signal that switches between two tones, whatever
     /// it sends; nil when there is none. Two-tone signals often carry
     /// encrypted text or other codes, and then the user should hear that
-    /// instead of nothing. For the band a decode was allowed in.
+    /// instead of nothing. For the band a decode was allowed in. Signals of
+    /// many tones, such as MFSK16, are not two-tone signals.
     public static func twoToneShift(_ input: DecoderInput, choice: RTTYChoice = RTTYChoice()) -> Double? {
         guard let fc = input.block.centerFrequency, input.block.count > 0 else { return nil }
         for pair in pairs(input.block.samples, sampleRate: input.block.sampleRate, from: input.lowerHz - fc, to: input.upperHz - fc,
                           shiftHz: choice.shiftHz).prefix(6) {
+            guard Self.isTwoTones(pair, input) else { continue }
             let shift = pair.upper - pair.lower, rate = max(1_000, 2.5 * (shift + 300))
             let iq = Resampler.baseband(input.block.samples, sampleRate: input.block.sampleRate, shiftHz: (pair.upper + pair.lower) / 2,
                                         outputRate: rate)
@@ -146,6 +148,28 @@ public struct RTTYDecoder: SignalDecoder {
             if shared.single > 0.85, shared.upper > 0.15, shared.upper < 0.85, shared.strength > 4 { return shift + reader.shiftError }
         }
         return nil
+    }
+
+    /// Whether nothing is sent between the tones. MFSK16 fills 250 Hz with 16
+    /// tones; its lower and upper halves can pass for two tones 170 Hz apart,
+    /// and even for characters. RTTY stays below 0.14, MFSK16 above 0.25.
+    static func isTwoTones(_ pair: Pair, _ input: DecoderInput) -> Bool { filling(pair, input) < 0.2 }
+
+    /// Power per hertz midway between the tones, over that at the tones. Two
+    /// tones leave the middle nearly empty; many tones fill it.
+    static func filling(_ pair: Pair, _ input: DecoderInput) -> Double {
+        let shift = pair.upper - pair.lower
+        guard let spectrum = AveragedSpectrum(input.block.samples, sampleRate: input.block.sampleRate,
+                                              from: pair.lower - 20, to: pair.upper + 20) else { return 1 }
+        func bins(_ lo: Double, _ hi: Double) -> [Double] {
+            spectrum.density.enumerated().filter { i, _ in lo ... hi ~= Double(spectrum.first + i) * spectrum.bin }.map(\.element)
+        }
+        let tones = bins(pair.lower - 18, pair.lower + 18) + bins(pair.upper - 18, pair.upper + 18)
+        // The median, so that a carrier or Morse between the tones does not count.
+        let middle = bins(pair.lower + shift / 3, pair.upper - shift / 3).sorted()
+        guard !tones.isEmpty, !middle.isEmpty else { return 1 }
+        let level = tones.reduce(0, +) / Double(tones.count) - pair.noiseDensity
+        return max(0, middle[middle.count / 2] - pair.noiseDensity) / max(level, 1e-30)
     }
 
     // MARK: Reading one signal

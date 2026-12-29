@@ -45,7 +45,7 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             let read = total == 0 ? "" : ", \(total) \(total == 1 ? "line" : "lines") so far"
             if lastWindow == nil { return "listening" }
             if lastCount > 0 { return "RTTY signal, reading it" + read }
-            return (hearsSignal ? "two-tone signal, but no RTTY text in it now" : "listening, no RTTY found now") + read
+            return (hearsSignal ? "two-tone signal, but no RTTY text in it now" : "listening, no pair of RTTY tones found now") + read
         }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }

@@ -241,3 +241,58 @@ final class RTTYDecoderTests: XCTestCase {
         }
     }
 }
+
+extension RTTYDecoderTests {
+    /// W1AW sends these on the frequency of its RTTY bulletins.
+    func testBulletinModesAreNotTwoTones() {
+        let rate = 4_000.0
+        // The live check looks at 2 s.
+        for seconds in [2.0, 11] {
+            let cases = Self.together(64) { i -> (String, Double?, [String]) in
+                let many = i % 2 == 0, amplitude = i % 4 < 2 ? 10.0 : 1.5
+                var rng = LCG(seed: UInt64(i + 1)), iq = Self.capture([], seconds: seconds, seed: UInt64(i + 1)).samples
+                let slots = (0 ... Int(seconds * 32)).map { _ in rng.next() }
+                var phase = 0.0, sign = 1.0, signs = [1.0]
+                for s in slots { sign = s < 0.5 ? -sign : sign; signs.append(sign) }
+                for k in 0 ..< iq.count / 2 {
+                    let t = Double(k) / rate
+                    var a = amplitude
+                    if many {
+                        // MFSK16: 16 tones and as many symbols a second, 15.625 apart.
+                        phase += 2 * Double.pi * (-120 + 15.625 * Double(Int(slots[Int(t * 15.625)] * 16))) / rate
+                    } else {
+                        // PSK31: the amplitude goes through zero where the phase turns.
+                        let bit = t * 31.25, n = Int(bit), f = bit - Double(n)
+                        phase += 2 * Double.pi * 40 / rate
+                        a *= signs[n] + (signs[n + 1] - signs[n]) * (1 - cos(Double.pi * f)) / 2
+                    }
+                    iq[2 * k] += Float(a * cos(phase))
+                    iq[2 * k + 1] += Float(a * sin(phase))
+                }
+                return ("\(many ? "MFSK16" : "PSK31"), amplitude \(amplitude), \(seconds) s, case \(i)", Self.shift(iq),
+                        Self.decode(IQBlock(samples: iq, sampleRate: rate, centerFrequency: Self.center, startIndex: 0)).map(\.text))
+            }
+            for (name, shift, texts) in cases {
+                XCTAssertNil(shift, name)
+                XCTAssertEqual(texts, [], name)
+            }
+        }
+    }
+
+    func testReadsAcrossACarrierBetweenTheTones() {
+        for shift in [170.0, 450] {
+            // No figures: a wide shift keeps them after a space.
+            var signal = Signal(text: "RYRYRY CQ CQ DE KABC KABC PSE K")
+            signal.format = RTTYFormat(shiftHz: shift)
+            var iq = Self.capture([signal]).samples
+            let middle = signal.markOffsetHz - shift / 2
+            for k in 0 ..< iq.count / 2 {
+                let phase = 2 * Double.pi * middle * Double(k) / 4_000
+                iq[2 * k] += Float(3 * cos(phase))
+                iq[2 * k + 1] += Float(3 * sin(phase))
+            }
+            let m = Self.decode(IQBlock(samples: iq, sampleRate: 4_000, centerFrequency: Self.center, startIndex: 0))
+            XCTAssertEqual(m.map(\.text), [signal.text], "\(shift) Hz")
+        }
+    }
+}
