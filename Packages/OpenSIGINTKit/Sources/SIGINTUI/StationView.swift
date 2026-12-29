@@ -1531,6 +1531,12 @@ private struct DisplaySection: View {
                 .help("On: after a retune, older waterfall lines slide sideways to stay under their own frequencies, so a signal stays in one column. Off: the classic screen-fixed waterfall of hardware radios, where older lines stay where they were drawn and only lines since the last retune match the frequency scale.")
             Toggle("Peak hold", isOn: $controller.waterfall.showPeakHold)
                 .help("Keep the highest level seen in each bin, in orange, to catch intermittent signals.")
+            Toggle("Band names", isOn: $controller.waterfall.showBandNames)
+                .help("A narrow bar above the waterfall with the name of each band, such as 2 meter amateur. Point at it for details.")
+            Toggle("Expected modes", isOn: $controller.waterfall.showExpectedModes)
+                .help("A narrow bar above the waterfall with the modes to expect, from the band plans. It says what is usual there, not what was detected.")
+            Toggle("Channels", isOn: $controller.waterfall.showChannels)
+                .help("A narrow bar above the waterfall with calling frequencies and the channels of CB, FRS and GMRS, MURS, marine and weather radio. Zoom in for their numbers. It is there only when the receiver's span has channels.")
             Toggle("Auto range", isOn: $controller.waterfall.autoScale)
                 .help("Fit the color range to the noise floor and the strongest signal, slowly. Each waterfall line keeps the colors it was drawn with. Off lets you set the range yourself.")
             if !controller.waterfall.autoScale {

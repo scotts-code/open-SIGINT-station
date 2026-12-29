@@ -154,6 +154,41 @@ whole interface before any hardware is involved.
 more); any samples dropped while scrolling, dragging or tuning; any control
 that doesn't do what Docs/controls.md says.
 
+### A2b. Band plan bars
+
+A simulated receiver is enough; tune it to 14.2 MHz, then 146 MHz.
+
+- [ ] Three narrow bars lie between the spectrum and the waterfall. At 14.2 MHz
+  the first says 20 meter amateur, the second CW, data and SSB stretches, each
+  kind in its own color, the third marks FT8, WSPR and the calling
+  frequencies. Labels never overlap or run under the tags at the left.
+- [ ] At 146 MHz, FM and SSB stretches have different colors. Click a tag at the
+  left: the color key opens, and Close or a second click closes it.
+- [ ] Tune to 27.2 MHz: every CB channel has a mark, channels 9 and 19 a name.
+  Zoom in: all numbers appear together. Point at one for its details.
+- [ ] Tune to 467.64 MHz and zoom in until the numbers show: 15R to 22R have a
+  box (GMRS only), 8 to 14 do not. At 462.64 MHz no number has a box.
+- [ ] Tune to 177 MHz: the channels bar shows TV channel numbers from 7 up. Point at
+  one for its edges and pilot frequency.
+- [ ] Click FT8, then Listen Here: Listen goes to 14.074 MHz in USB. Channel 19
+  gives AM. A click on a bar without Listen Here never retunes.
+- [ ] Point at a bar: details appear below it and end with "Expected here, not
+  detected". Click: they stay, and Zoom to This and Close work. A second click
+  on the same place closes them.
+- [ ] View > Band Names, Expected Modes and Channels each remove one bar, and
+  the waterfall fills the space with no gap or black line. The choices survive
+  a restart. At 99 MHz the channels bar goes away by itself.
+- [ ] With all bars on: ⇧-drag a box on the waterfall and it lands exactly
+  under the pointer. ⌥-click a short signal: the marker's time is the one the
+  pointer read. The history bar's marks line up with the waterfall.
+- [ ] Drag the divider up and down, also from just above the first bar.
+  Double-click it to reset.
+- [ ] Drag sideways and ⌘-scroll with the pointer on a bar: the view moves and
+  zooms, and the bars follow without lagging behind the spectrum.
+- [ ] Tune to 882 MHz: the band says Cellular and the modes LTE, 5G. Its details
+  say private band, Listen Here is off, and recording and listening are still
+  refused.
+
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 
 - [ ] Fold a few sidebar sections with their arrows. Each folded header

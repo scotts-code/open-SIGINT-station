@@ -4,8 +4,9 @@
 says what to expect on a frequency in the United States. It is a guide, not a
 record of what was received, and not the full rules.
 
-It feeds the Band menu and `BandPlan.usualListening(at:)`, which gives the
-usual listening mode on a frequency.
+It feeds the Band menu, the [band plan bars](controls.md#band-plan-bars) above
+the waterfall, and `BandPlan.usualListening(at:)`, which gives the usual
+listening mode on a frequency.
 
 ## What is in it
 
@@ -15,14 +16,35 @@ usual listening mode on a frequency.
 | `rules` | What the FCC allows amateurs to send there | 14.000 to 14.150 MHz: CW, RTTY, data |
 | `segments` | How a band is divided and the modes to expect | 14.070 to 14.095 MHz: RTTY, data |
 | `channels` | Single frequencies with a known use | 146.520 MHz: FM simplex calling |
+| `tags` | Every tag an entry may carry, and other words that should find it | Trains: railroad, railway, rail |
 | `sources` | The title and link behind each entry's `source` | ARRL band plan |
 
 Segments and channels carry a `basis`: `rule` when a rule or the service sets
 the use, `plan` when it is a voluntary band plan or common practice.
 
+`family` sets the color: `cw`, `data`, `voice` (SSB and AM), `fm` (FM
+and the digital voice used on the same channels),
+`mixed` or `other`.
+
+A channel with a `number` also names its `service`, such as CB channel 19.
+`minor` channels get a mark and a number but no name on the bar. `boxed` puts
+a box around the number, for GMRS channels that FRS does not share.
+
 A channel's `MHz` is the frequency people quote. `widthkHz` is a width around
 it. Data modes sent through an SSB radio give `signalkHz` instead: where the
 signals sit above the dial frequency.
+
+## Tags
+
+Every band, segment and channel has `tags` that say what it is about, such as
+"Aircraft", "Trains", "Emergency" or "Science project". They are for searching,
+sorting and highlighting, and do not change the bars above the waterfall. An
+entry can have several. A tag must be listed at the top of the file, so a
+misspelled one fails the test.
+
+"Science project" marks signals that volunteers record for research, such as
+WWV (HamSCI), weather balloons (SondeHub), Jupiter (Radio JOVE) and Navy
+VLF stations (solar flares).
 
 ## One place for each fact
 
@@ -49,4 +71,12 @@ On 2026-12-28 the amateur entries were checked against 47 CFR 97.305 (with the
 60 m change of 2026-02-13), the ARRL band plan and the IARU Region 2 plan, and
 the marine and GMRS channels and most of the VHF and UHF bands against their
 sources. The US table's text for 225 to 399.9 MHz could not be read, so those
-entries still need a check.
+entries still need a check. On 2026-12-29 the CB, FRS, GMRS and MURS channels
+were checked against 47 CFR part 95, and the marine and weather channels
+against the Coast Guard's lists.
+
+The signals added on 2026-12-29 for hobby listeners and science projects rest on
+the pages in `sources`. The Navy VLF list has no date and says it may contain
+errors; a second list agrees on those four stations. Left out: the NOAA 137 MHz
+picture satellites, shut down in 2025; CHU, off the air since 2026-06-22; and
+Coast Guard weather fax, which the Weather Service proposed ending in late 2026.
