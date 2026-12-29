@@ -55,15 +55,16 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     /// While zoomed in, analyze the part on screen with finer bins.
     public var zoomDetail = true
     /// The band plan bars between the spectrum and the waterfall: the band's
-    /// name, and the modes to expect.
+    /// name, the modes to expect, and single channels.
     public var showBandNames = true
     public var showExpectedModes = true
+    public var showChannels = true
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -85,6 +86,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         zoomDetail = (try? c.decodeIfPresent(Bool.self, forKey: .zoomDetail)) ?? d.zoomDetail
         showBandNames = (try? c.decodeIfPresent(Bool.self, forKey: .showBandNames)) ?? d.showBandNames
         showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
+        showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
     }
 }
 
@@ -214,6 +216,8 @@ public final class StationController {
             }
         }
     }
+    /// The color key of the band plan bars is open over the waterfall.
+    public var showBandColorKey = false
     public private(set) var history: WaterfallHistory
     /// The latest averaged spectrum in dBFS, lowest frequency first.
     public private(set) var spectrum: [Float] = []

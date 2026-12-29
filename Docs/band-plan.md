@@ -21,6 +21,12 @@ listening mode on a frequency.
 Segments and channels carry a `basis`: `rule` when a rule or the service sets
 the use, `plan` when it is a voluntary band plan or common practice.
 
+`family` sets the color: `cw`, `data`, `fm`, `voice` (any other voice),
+`mixed` or `other`.
+
+A channel with a `number` also names its `service`, such as CB channel 19.
+`minor` channels get a mark and a number but no name on the bar.
+
 A channel's `MHz` is the frequency people quote. `widthkHz` is a width around
 it. Data modes sent through an SSB radio give `signalkHz` instead: where the
 signals sit above the dial frequency.
@@ -50,4 +56,6 @@ On 2026-12-28 the amateur entries were checked against 47 CFR 97.305 (with the
 60 m change of 2026-02-13), the ARRL band plan and the IARU Region 2 plan, and
 the marine and GMRS channels and most of the VHF and UHF bands against their
 sources. The US table's text for 225 to 399.9 MHz could not be read, so those
-entries still need a check.
+entries still need a check. On 2026-12-29 the CB, FRS, GMRS and MURS channels
+were checked against 47 CFR part 95, and the marine and weather channels
+against the Coast Guard's lists.

@@ -3,6 +3,8 @@
 
 #if canImport(Observation)
 import Foundation
+import SIGINTAudio
+import SIGINTCore
 
 extension StationController {
     /// Where the spectrum ends, the band plan bars lie and the waterfall
@@ -10,7 +12,40 @@ extension StationController {
     /// waterfall starts at `waterfallTop`, not at the spectrum's bottom.
     public func barGeometry(height: Double) -> BandBarGeometry {
         BandBarGeometry(split: height * spectrumFraction, showsBands: displayChoices.showBandNames,
-                        showsModes: displayChoices.showExpectedModes)
+                        showsModes: displayChoices.showExpectedModes,
+                        // By the captured span, not the view, so zooming and
+                        // panning never move the waterfall.
+                        showsChannels: displayChoices.showChannels && BandBarPlan.us.hasChannels(in: viewport.span))
+    }
+
+    /// The mode and filter to use at a place on the band plan bars, or nil
+    /// where the plan does not say.
+    public func usualListening(at hertz: Double) -> BandPlan.UsualListening? {
+        BandPlan.usualListening(at: hertz, policy: privacyPolicy)
+    }
+
+    /// Listens at `hertz` with the mode and filter the band plan expects
+    /// there, or the current ones where it does not say. Moves the receiver
+    /// only when it can't hear that frequency now.
+    public func listenAsExpected(at hertz: Double) {
+        if let usual = usualListening(at: hertz) {
+            setDemodMode(usual.mode)
+            setFilterWidth(usual.filterWidth ?? usual.mode.defaultBandwidth)
+        }
+        if canListen(at: hertz) {
+            listen(at: hertz)
+        } else {
+            moveReceiver(toListenAt: hertz)
+        }
+    }
+
+    /// Why "Listen Here" on the bars would not work at `hertz`, or nil.
+    public func listenRefusal(at hertz: Double) -> String? {
+        if privacyPolicy.blocksListening, privacyPolicy.blockedBands.contains(where: { $0.lowerHz <= hertz && hertz <= $0.upperHz }) {
+            return "Listening is off in private bands."
+        }
+        if !canListen(at: hertz) && !receiverCanReach(hertz) { return "This source doesn't cover that frequency." }
+        return nil
     }
 }
 #endif
@@ -21,24 +56,33 @@ struct BandBarPick: Equatable {
     var hertz: Double
     /// Clicked: the details stay until closed.
     var isPinned: Bool
+
+    /// Where "Listen Here" goes: a channel's own frequency, else the place
+    /// that was clicked.
+    var listenHertz: Double {
+        if case .channel(let channel) = entry.role { return channel }
+        return hertz
+    }
 }
 
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTDisplay
+import SIGINTIdentify
 import SwiftUI
 
+extension BandBarColors.Swatch {
+    var color: Color { Color(red: red, green: green, blue: blue) }
+}
+
 /// The band plan bars between the spectrum and the waterfall: band names,
-/// then the modes to expect. Only drawn here; the overlay above takes the
+/// the modes to expect, then channels. Only drawn here; the overlay above takes the
 /// pointer.
 struct BandPlanBars: View {
     let controller: StationController
     let pick: BandBarPick?
 
     private static let background = Color(red: 0.09, green: 0.094, blue: 0.106)
-    private static let modeFill = Color(red: 0.212, green: 0.224, blue: 0.255)
-    private static let modeHighlight = Color(red: 0.353, green: 0.369, blue: 0.408)
-    private static let modeEdge = Color(red: 0.663, green: 0.678, blue: 0.718)
-    private static let channelFill = Color(red: 0.91, green: 0.757, blue: 0.353)
+    private static let channelBackground = Color(white: 0.05)
 
     var body: some View {
         let visible = controller.viewport.visible
@@ -51,8 +95,9 @@ struct BandPlanBars: View {
                         let resolved = context.resolve(Self.text(text, .white))
                         return Double(resolved.measure(in: CGSize(width: 1_000, height: 40)).width)
                     }
-                    if bars.showsBands { drawBands(context, layout, y: CGFloat(bars.split), width: size.width) }
-                    if bars.showsModes { drawModes(context, layout, y: CGFloat(bars.modesTop), width: size.width) }
+                    if let y = bars.top(of: .bands) { drawBands(context, layout, y: CGFloat(y), width: size.width) }
+                    if let y = bars.top(of: .modes) { drawModes(context, layout, y: CGFloat(y), width: size.width) }
+                    if let y = bars.top(of: .channels) { drawChannels(context, layout, y: CGFloat(y), width: size.width) }
                 }
                 .accessibilityLabel("Band plan bars")
             }
@@ -77,7 +122,7 @@ struct BandPlanBars: View {
     private func drawTag(_ context: GraphicsContext, _ name: String, y: CGFloat) {
         context.fill(Path(CGRect(x: 0, y: y, width: CGFloat(BandBarLayout.tagWidth), height: Self.height - 1)),
                      with: .color(Color(white: 0.05)))
-        context.draw(Self.text(name, Color(white: 0.77)), at: CGPoint(x: 6, y: y + Self.height / 2 - 0.5), anchor: .leading)
+        context.draw(Self.text(name, Color(white: 0.77)), at: CGPoint(x: 5, y: y + Self.height / 2 - 0.5), anchor: .leading)
     }
 
     private func drawBands(_ context: GraphicsContext, _ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
@@ -96,57 +141,131 @@ struct BandPlanBars: View {
 
     private func drawModes(_ context: GraphicsContext, _ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
         context.fill(Path(CGRect(x: 0, y: y, width: width, height: Self.height)), with: .color(Self.background))
+        for piece in layout.modePieces {
+            let rect = block(piece.lower, piece.upper, y: y)
+            context.fill(Path(rect), with: .color(BandBarColors.swatch(piece.entry.family).color))
+            if pick?.entry == piece.entry {
+                context.stroke(Path(rect.insetBy(dx: 1, dy: 1)), with: .color(.white), lineWidth: 2)
+            }
+        }
         for block in layout.modes {
-            let rect = self.block(block.lower, block.upper, y: y)
-            let picked = block.count == 1 && pick?.entry == block.entry
-            context.fill(Path(rect), with: .color(picked ? Self.modeHighlight : Self.modeFill))
             // Dotted edges where the division is voluntary.
             let dotted = block.count == 1 && block.entry.basis == .plan
             var edges = Path()
-            for x in [rect.minX, rect.maxX] {
-                edges.move(to: CGPoint(x: x, y: rect.minY))
-                edges.addLine(to: CGPoint(x: x, y: rect.maxY))
+            for x in [CGFloat(block.lower), CGFloat(block.upper)] {
+                edges.move(to: CGPoint(x: x, y: y))
+                edges.addLine(to: CGPoint(x: x, y: y + Self.height - 1))
             }
-            context.stroke(edges, with: .color(Self.modeEdge), style: StrokeStyle(lineWidth: 1, dash: dotted ? [2, 2] : []))
+            context.stroke(edges, with: .color(Self.background), style: StrokeStyle(lineWidth: 1, dash: dotted ? [2, 2] : []))
         }
         for x in layout.ruleEdges {
-            context.fill(Path(CGRect(x: CGFloat(x) - 0.75, y: y, width: 1.5, height: Self.height - 1)), with: .color(.white))
-        }
-        for mark in layout.marks {
-            let rect = block(mark.lower, mark.upper, y: y).insetBy(dx: 0, dy: 1)
-            context.fill(Path(rect), with: .color(pick?.entry == mark.entry ? .white : Self.channelFill))
-        }
-        for mark in layout.markLabels {
-            if !mark.isOnMark {
-                let half = mark.label.width / 2 + 3
-                context.fill(Path(block(mark.label.x - half, mark.label.x + half, y: y)), with: .color(Self.modeFill))
-            }
-            draw(context, mark.label, y: y, color: mark.isOnMark ? .black : Color(red: 1, green: 0.88, blue: 0.54))
+            context.fill(Path(CGRect(x: CGFloat(x) - 2, y: y, width: 4, height: Self.height - 1)), with: .color(.black))
+            context.fill(Path(CGRect(x: CGFloat(x) - 1, y: y, width: 2, height: Self.height - 1)), with: .color(.white))
         }
         for block in layout.modes {
-            if let label = block.label { draw(context, label, y: y, color: Color(white: 0.94)) }
+            guard let label = block.label else { continue }
+            if block.count > 1 {
+                // Several colors lie under it.
+                let half = label.width / 2 + 5
+                context.fill(Path(self.block(label.x - half, label.x + half, y: y).insetBy(dx: 0, dy: 1)), with: .color(Self.background))
+            }
+            draw(context, label, y: y, color: block.count > 1 ? .white : .black)
         }
         drawTag(context, "Expect", y: y)
     }
 
-    private static func color(of entry: BandBarEntry) -> Color {
-        guard case .band(let kind) = entry.role else { return Color(white: 0.33) }
-        let rgb: (Double, Double, Double)
-        switch kind {
-        case "amateur": rgb = (0.173, 0.373, 0.541)
-        case "broadcast": rgb = (0.42, 0.29, 0.525)
-        case "aviation": rgb = (0.184, 0.42, 0.4)
-        case "marine": rgb = (0.165, 0.365, 0.612)
-        case "land": rgb = (0.416, 0.353, 0.208)
-        case "private": rgb = (0.478, 0.247, 0.271)
-        case "satellite": rgb = (0.29, 0.333, 0.588)
-        case "science": rgb = (0.247, 0.427, 0.275)
-        case "personal": rgb = (0.502, 0.349, 0.173)
-        case "ism": rgb = (0.361, 0.416, 0.184)
-        case "time": rgb = (0.427, 0.373, 0.478)
-        default: rgb = (0.341, 0.357, 0.388)
+    private func drawChannels(_ context: GraphicsContext, _ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
+        context.fill(Path(CGRect(x: 0, y: y, width: width, height: Self.height)), with: .color(Self.channelBackground))
+        for mark in layout.channels {
+            let picked = pick?.entry == mark.entry
+            let color: Color = picked ? .white : BandBarColors.swatch(mark.entry.family).color
+            let rect = block(mark.lower, mark.upper, y: y)
+            if mark.entry.isMinor {
+                // A line as wide as the channel, and a tick where there is no number.
+                context.fill(Path(CGRect(x: rect.minX, y: y + Self.height - 4, width: rect.width, height: 2)),
+                             with: .color(color.opacity(picked ? 1 : 0.6)))
+                if mark.number == nil {
+                    context.fill(Path(CGRect(x: rect.midX - 0.75, y: y + 4, width: 1.5, height: Self.height - 6)),
+                                 with: .color(color.opacity(picked ? 1 : 0.6)))
+                }
+            } else {
+                var box = rect.insetBy(dx: 0, dy: 1)
+                if let number = mark.number, CGFloat(number.width) + 4 > box.width {
+                    box = CGRect(x: CGFloat(number.x - number.width / 2) - 2, y: box.minY, width: CGFloat(number.width) + 4, height: box.height)
+                }
+                context.fill(Path(box), with: .color(color))
+            }
         }
-        return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
+        // Text last: a name may cover plain marks.
+        for mark in layout.channels {
+            if let number = mark.number { draw(context, number, y: mark.entry.isMinor ? y - 1 : y, color: mark.entry.isMinor ? .white : .black) }
+            if let name = mark.name {
+                let half = name.width / 2 + 3
+                context.fill(Path(CGRect(x: CGFloat(name.x - half), y: y, width: CGFloat(half * 2), height: Self.height)),
+                             with: .color(Self.channelBackground))
+                draw(context, name, y: y, color: BandBarColors.swatch(mark.entry.family).color)
+            }
+        }
+        drawTag(context, "Channel", y: y)
+    }
+
+    private static func color(of entry: BandBarEntry) -> Color {
+        guard case .band(let kind) = entry.role, let swatch = BandBarColors.swatch(kind: kind) else { return Color(white: 0.33) }
+        return swatch.color
+    }
+}
+
+/// What the bars' colors and lines mean.
+struct BandColorKey: View {
+    let controller: StationController
+
+    var body: some View {
+        GeometryReader { geometry in
+            let bars = controller.barGeometry(height: Double(geometry.size.height))
+            if controller.showBandColorKey, bars.barsHeight > 0 {
+                key.offset(x: 8, y: CGFloat(bars.waterfallTop) + 8)
+            }
+        }
+    }
+
+    private var key: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Expect and Channel").font(.headline)
+                    ForEach(BandPlanTable.Family.allCases, id: \.self) { row(BandBarColors.swatch($0)) }
+                    Text("White line: FCC rule change")
+                    Text("Dotted edge: voluntary plan")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Band").font(.headline)
+                    ForEach(BandBarColors.kinds, id: \.kind) { row($0.swatch) }
+                }
+            }
+            Button("Close") { controller.showBandColorKey = false }
+        }
+        .font(.callout)
+        .fixedSize()
+        .bandCard()
+    }
+
+    private func row(_ swatch: BandBarColors.Swatch) -> some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(swatch.color).frame(width: 26, height: 12)
+            Text(swatch.name)
+        }
+    }
+}
+
+extension View {
+    /// The dark panel the bars' details and color key share.
+    fileprivate func bandCard() -> some View {
+        padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .background(Color(red: 0.204, green: 0.212, blue: 0.235), in: RoundedRectangle(cornerRadius: 8))
+            .foregroundStyle(Color.white)
+            .environment(\.colorScheme, .dark)
+            .shadow(color: .black.opacity(0.6), radius: 12, y: 6)
     }
 }
 
@@ -171,6 +290,7 @@ struct BandBarCard: View {
         }
         .onChange(of: controller.displayChoices.showBandNames) { pick = nil }
         .onChange(of: controller.displayChoices.showExpectedModes) { pick = nil }
+        .onChange(of: controller.displayChoices.showChannels) { pick = nil }
     }
 
     private func card(_ pick: BandBarPick, _ details: BandBarDetails) -> some View {
@@ -185,7 +305,15 @@ struct BandBarCard: View {
                 .font(.caption)
                 .foregroundStyle(Color(white: 0.77))
             if pick.isPinned {
+                let refusal = controller.listenRefusal(at: pick.listenHertz)
+                if let refusal { Text(refusal) }
                 HStack(spacing: 8) {
+                    Button("Listen Here") {
+                        controller.listenAsExpected(at: pick.listenHertz)
+                        self.pick = nil
+                    }
+                    .disabled(refusal != nil)
+                    .help(listenHelp(pick))
                     Button("Zoom to This") {
                         controller.zoom(to: pick.entry.zoomRange)
                         self.pick = nil
@@ -198,13 +326,17 @@ struct BandBarCard: View {
         }
         .font(.callout)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 13)
-        .padding(.vertical, 11)
-        .frame(width: Self.width, alignment: .leading)
-        .background(Color(red: 0.204, green: 0.212, blue: 0.235), in: RoundedRectangle(cornerRadius: 8))
-        .foregroundStyle(Color.white)
-        .environment(\.colorScheme, .dark)
-        .shadow(color: .black.opacity(0.6), radius: 12, y: 6)
+        .frame(width: Self.width - 26, alignment: .leading)
+        .bandCard()
+    }
+
+    private func listenHelp(_ pick: BandBarPick) -> String {
+        let place = FrequencyFormatting.string(hertz: pick.listenHertz)
+        guard let usual = controller.usualListening(at: pick.listenHertz) else {
+            return "Listen at \(place) with the mode and filter you have now. The band plan has no usual mode here."
+        }
+        let width = FrequencyFormatting.compact(hertz: usual.filterWidth ?? usual.mode.defaultBandwidth)
+        return "Listen at \(place) in \(usual.mode.name) with a \(width) filter, as usual for \(usual.entry)."
     }
 }
 #endif

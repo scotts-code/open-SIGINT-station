@@ -17,18 +17,20 @@ final class BandBarLayoutTests: XCTestCase {
     }
 
     func testBarsTakeNoRoomWhenOff() async {
-        var geometry = BandBarGeometry(split: 200, showsBands: false, showsModes: false)
+        var geometry = BandBarGeometry(split: 200, showsBands: false, showsModes: false, showsChannels: false)
         XCTAssertEqual(geometry.waterfallTop, 200)
         XCTAssertNil(geometry.bar(at: 200))
-        geometry.showsModes = true
+        geometry.showsChannels = true
         XCTAssertEqual(geometry.waterfallTop, 217)
-        XCTAssertEqual(geometry.modesTop, 200)
-        XCTAssertEqual(geometry.bar(at: 200), .modes)
+        XCTAssertEqual(geometry.top(of: .channels), 200)
+        XCTAssertEqual(geometry.bar(at: 200), .channels)
         geometry.showsBands = true
-        XCTAssertEqual(geometry.waterfallTop, 234)
+        geometry.showsModes = true
+        XCTAssertEqual(geometry.waterfallTop, 251)
         XCTAssertEqual(geometry.bar(at: 216), .bands)
         XCTAssertEqual(geometry.bar(at: 217), .modes)
-        XCTAssertNil(geometry.bar(at: 234))
+        XCTAssertEqual(geometry.bar(at: 250.9), .channels)
+        XCTAssertNil(geometry.bar(at: 251))
         XCTAssertNil(geometry.bar(at: 199))
     }
 
@@ -50,7 +52,7 @@ final class BandBarLayoutTests: XCTestCase {
         }
         XCTAssertEqual(label(1240), "2 meter amateur")
         let short = try XCTUnwrap(BandPlan.table.bands.first { $0.name == "2 meter amateur" }).short
-        XCTAssertEqual(label(48 + 10 + Double(short.count) * 6), short)
+        XCTAssertEqual(label(BandBarLayout.tagWidth + 2 + 10 + Double(short.count) * 6), short)
         XCTAssertNil(label(60))
     }
 
@@ -72,11 +74,12 @@ final class BandBarLayoutTests: XCTestCase {
 
     func testChannelsAreMarkedWhereTheirSignalsAre() async throws {
         let data = layout(14.064, 14.105)
-        let wspr = try XCTUnwrap(data.marks.first { $0.entry.name == "WSPR" })
+        let wspr = try XCTUnwrap(data.channels.first { $0.entry.name == "WSPR" })
         XCTAssertEqual((wspr.lower + wspr.upper) / 2, (14.0971 - 14.064) / 0.041 * 1240, accuracy: 0.5)
         let x = (14.0755 - 14.064) / 0.041 * 1240
-        let ft8 = try XCTUnwrap(data.entry(at: x, in: .modes))
+        let ft8 = try XCTUnwrap(data.entry(at: x, in: .channels))
         XCTAssertEqual(ft8.name, "FT8")
+        XCTAssertEqual(data.entry(at: x, in: .modes)?.family, .data, "the modes bar keeps its own entry there")
         let details = BandBarDetails(ft8, plan: plan)
         XCTAssertEqual(details.range, "14.074 MHz")
         XCTAssertEqual(details.basis, "Custom or voluntary plan, not a rule")
@@ -84,10 +87,72 @@ final class BandBarLayoutTests: XCTestCase {
         XCTAssertTrue(ft8.zoomRange.contains(14.0755e6))
     }
 
-    func testCloseChannelsShareALabelInWords() async {
-        let texts = layout(13.96, 14.39).markLabels.map(\.label.text)
-        XCTAssertTrue(texts.contains { $0.hasSuffix(" more") }, "\(texts)")
-        XCTAssertFalse(texts.contains { $0.contains("+") })
+    /// Two calling frequencies 1 kHz apart: one named to the left, the other
+    /// to the right.
+    func testCloseChannelsAreNamedOnBothSides() async throws {
+        let phone = layout(14.144, 14.366)
+        func name(_ text: String) throws -> (mark: BandBarLayout.Mark, label: BandBarLayout.Label) {
+            let mark = try XCTUnwrap(phone.channels.first { $0.entry.name == text }, text)
+            return (mark, try XCTUnwrap(mark.name, text))
+        }
+        let qrp = try name("QRP SSB calling"), am = try name("AM calling")
+        XCTAssertLessThan(qrp.label.x, qrp.mark.lower)
+        XCTAssertGreaterThan(am.label.x, am.mark.upper)
+        XCTAssertEqual(try name("Digital voice").label.text, "Digital voice")
+        XCTAssertTrue(BandBarDetails(qrp.mark.entry, plan: plan).note?.contains("10 W peak") ?? false)
+    }
+
+    func testChannelNumbersAppearTogetherWhenTheyFit() async throws {
+        let near = layout(26.93, 27.44)
+        let numbers = near.channels.compactMap { $0.number?.text }
+        XCTAssertEqual(numbers.count, 40)
+        // CB's numbers are not in frequency order.
+        XCTAssertEqual(Array(numbers[21 ... 25]), ["22", "24", "25", "23", "26"])
+        let far = layout(26.4, 28.0)
+        XCTAssertTrue(far.channels.allSatisfy { $0.number == nil })
+        let names = far.channels.compactMap { $0.name?.text }
+        XCTAssertTrue(names.contains("Highway calling, ch. 19"), "\(names)")
+        XCTAssertTrue(names.contains("Emergency, ch. 9"), "\(names)")
+        let four = try XCTUnwrap(near.channels.first { $0.number?.text == "4" })
+        XCTAssertNil(four.name)
+        XCTAssertEqual(BandBarDetails(four.entry, plan: plan).title, "CB channel 4")
+        XCTAssertEqual(BandBarDetails(four.entry, plan: plan).range, "27.005 MHz, 8 kHz wide")
+    }
+
+    /// GMRS channels are wider than their spacing; their marks must not run
+    /// into each other, and each can be pointed at.
+    func testOverlappingChannelsStayApart() async throws {
+        let gmrs = layout(462.52, 462.755)
+        XCTAssertEqual(gmrs.channels.compactMap { $0.number?.text },
+                       ["15", "1", "16", "2", "17", "3", "18", "4", "19", "5", "20", "6", "21", "7", "22"])
+        for (a, b) in zip(gmrs.channels, gmrs.channels.dropFirst()) { XCTAssertLessThan(a.upper, b.lower) }
+        for mark in gmrs.channels {
+            XCTAssertEqual(gmrs.entry(at: (mark.lower + mark.upper) / 2, in: .channels), mark.entry)
+        }
+    }
+
+    /// SSB and FM sit side by side on 10 and 2 meters.
+    func testFMAndOtherVoiceDiffer() async {
+        let entries = BandPlan.table.segments.map { ($0.label, $0.family, $0.mode) } + BandPlan.table.channels.map { ($0.label, $0.family, $0.mode) }
+        for (label, family, mode) in entries where family == .voice || family == .fm {
+            XCTAssertEqual(family == .fm, mode == "nfm" || mode == "wfm", label)
+        }
+    }
+
+    func testChannelBarIsOnlyThereForChannels() async {
+        XCTAssertTrue(plan.hasChannels(in: 14.0e6 ... 14.3e6))
+        XCTAssertFalse(plan.hasChannels(in: 98e6 ... 100e6))
+    }
+
+    func testEveryKindHasItsOwnColor() async {
+        var used = Set<String>()
+        for band in plan.bands {
+            guard case .band(let kind) = band.role else { continue }
+            XCTAssertNotNil(BandBarColors.swatch(kind: kind), kind)
+        }
+        let swatches = BandBarColors.kinds.map(\.swatch) + BandPlanTable.Family.allCases.map(BandBarColors.swatch)
+        for swatch in swatches { used.insert("\(swatch.red) \(swatch.green) \(swatch.blue)") }
+        XCTAssertEqual(used.count, swatches.count)
     }
 
     /// At every zoom, on every band: labels stay inside the view, clear of
@@ -97,7 +162,8 @@ final class BandBarLayoutTests: XCTestCase {
             for zoom in [0.05, 0.3, 1.2, 8.0] {
                 let half = band.widthHz * zoom / 2, middle = (band.lowerHz + band.upperHz) / 2
                 let layout = BandBarLayout(plan: plan, lowHz: middle - half, highHz: middle + half, width: 900) { Double($0.count) * 6 }
-                for labels in [layout.bands.compactMap(\.label), layout.modes.compactMap(\.label) + layout.markLabels.map(\.label)] {
+                for labels in [layout.bands.compactMap(\.label), layout.modes.compactMap(\.label),
+                               layout.channels.compactMap(\.number) + layout.channels.compactMap(\.name)] {
                     let sorted = labels.sorted { $0.x < $1.x }
                     for label in sorted {
                         XCTAssertGreaterThanOrEqual(label.x - label.width / 2, BandBarLayout.tagWidth, "\(band.name) \(label)")

@@ -6,14 +6,14 @@ import SIGINTCore
 import SIGINTIdentify
 
 /// One thing a band plan bar can show: a band, a stretch of modes, or a
-/// single channel. It says what to expect there, not what was received.
+/// channel. It says what to expect there, not what was received.
 public struct BandBarEntry: Equatable, Sendable {
     public enum Role: Equatable, Sendable {
         /// On the band names bar. The kind of use picks its color.
         case band(kind: String)
         /// On the expected modes bar.
         case modes
-        /// A mark on the expected modes bar.
+        /// On the channels bar.
         case channel(hertz: Double)
     }
 
@@ -26,13 +26,20 @@ public struct BandBarEntry: Equatable, Sendable {
     public var basis: BandPlanTable.Basis
     public var note: String?
     public var source: String
+    /// The kind of signal, which picks the color of modes and channels.
+    public var family = BandPlanTable.Family.other
+    /// A numbered channel: "CB channel" and "19".
+    public var service: String?
+    public var number: String?
+    /// Never named on the bar, only marked and numbered.
+    public var isMinor = false
     /// Only fills what the band plan leaves empty.
     public var isFiller = false
 
     public var widthHz: Double { upperHz - lowerHz }
 }
 
-/// The band plan arranged for the two bars, with the limits of private
+/// The band plan arranged for the bars, with the limits of private
 /// bands taken from the privacy policy and gaps filled from the allocation
 /// table.
 public struct BandBarPlan: Sendable {
@@ -62,6 +69,7 @@ public struct BandBarPlan: Sendable {
                 entry.role = .modes
                 entry.name = text
                 entry.short = text
+                entry.family = .data
                 modes.append(entry)
             }
         }
@@ -78,13 +86,20 @@ public struct BandBarPlan: Sendable {
         }
         modes += table.segments.map {
             BandBarEntry(role: .modes, lowerHz: $0.lowerMHz * 1e6, upperHz: $0.upperMHz * 1e6, name: $0.label, short: $0.short,
-                         basis: $0.basis, note: $0.note, source: title($0.source))
+                         basis: $0.basis, note: $0.note, source: title($0.source), family: $0.family)
         }
         channels = table.channels.map {
             BandBarEntry(role: .channel(hertz: $0.hertz), lowerHz: $0.spanHz.lowerBound, upperHz: $0.spanHz.upperBound,
-                         name: $0.label, short: $0.short, basis: $0.basis, note: $0.note, source: title($0.source))
+                         name: $0.label, short: $0.short, basis: $0.basis, note: $0.note, source: title($0.source),
+                         family: $0.family, service: $0.service, number: $0.number, isMinor: $0.minor ?? false)
         }
         rules = table.rules
+    }
+
+    /// Whether any channel lies in `range`, so the channels bar has something
+    /// to show.
+    public func hasChannels(in range: ClosedRange<Double>) -> Bool {
+        channels.contains { $0.upperHz >= range.lowerBound && $0.lowerHz <= range.upperBound }
     }
 
     static func kind(ofServices services: [String]) -> String {
@@ -109,12 +124,14 @@ public struct BandBarDetails: Equatable, Sendable {
     public static let disclaimer = "Expected here, not detected."
 
     public init(_ entry: BandBarEntry, plan: BandBarPlan) {
-        title = entry.name
+        title = entry.number.flatMap { number in entry.service.map { "\($0) \(number)" } } ?? entry.name
         note = entry.note
         source = entry.source
         var isBand = false
         switch entry.role {
-        case .channel(let hertz): range = Self.megahertz(hertz) + " MHz"
+        case .channel(let hertz):
+            let width = entry.number == nil ? "" : String(format: ", %g kHz wide", entry.widthHz / 1e3)
+            range = Self.megahertz(hertz) + " MHz" + width
         case .band: isBand = true; fallthrough
         case .modes: range = Self.megahertz(entry.lowerHz) + " to " + Self.megahertz(entry.upperHz) + " MHz"
         }

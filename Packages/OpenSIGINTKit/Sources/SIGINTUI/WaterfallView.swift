@@ -45,6 +45,7 @@ public struct WaterfallView: View {
                 CombMarks(controller: controller)
                 // The divider's drag owns the pointer: no crosshair readout meanwhile.
                 HistoryOverlay(controller: controller, hover: controller.dividerActive ? nil : hover)
+                BandColorKey(controller: controller)
                 BandBarCard(controller: controller, pick: $barPick)
             }
             .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
@@ -575,7 +576,7 @@ private struct WaterfallOverlay: View {
 
     /// The band plan entry at a point of the display on the bars.
     private func barEntry(at point: CGPoint, bars: BandBarGeometry, width: CGFloat) -> BandBarEntry? {
-        guard let bar = bars.bar(at: Double(point.y)) else { return nil }
+        guard let bar = bars.bar(at: Double(point.y)), Double(point.x) >= BandBarLayout.tagWidth else { return nil }
         let visible = controller.viewport.visible
         // Labels don't matter here, so nothing needs measuring.
         let layout = BandBarLayout(plan: .us, lowHz: visible.lowerBound, highHz: visible.upperBound, width: Double(width)) { _ in .infinity }
@@ -591,6 +592,12 @@ private struct WaterfallOverlay: View {
 
     /// Keeps the details open; a second click on the same entry closes them.
     private func pinBar(at point: CGPoint, bars: BandBarGeometry, width: CGFloat) {
+        // The tags at the left open the color key.
+        if Double(point.x) < BandBarLayout.tagWidth {
+            barPick = nil
+            controller.showBandColorKey.toggle()
+            return
+        }
         let entry = barEntry(at: point, bars: bars, width: width)
         if let old = barPick, old.isPinned, old.entry == entry {
             barPick = nil

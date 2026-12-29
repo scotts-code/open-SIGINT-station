@@ -213,6 +213,9 @@ extension StationController {
         list.add(.display, "display.expectedModes", "Expected modes", now.showExpectedModes, standard.showExpectedModes, Self.onOff) {
             $0.waterfall.showExpectedModes = standard.showExpectedModes
         }
+        list.add(.display, "display.channels", "Channels", now.showChannels, standard.showChannels, Self.onOff) {
+            $0.waterfall.showChannels = standard.showChannels
+        }
         // The floor and ceiling only matter while Auto range is off; turning
         // it on fits them again.
         let manual: String = String(format: "%.0f to %.0f dB", now.scale.floorDB, now.scale.ceilingDB)

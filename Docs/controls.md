@@ -24,18 +24,29 @@ outline and a badge, and the status bar lists what the mouse does.
 
 ## Band plan bars
 
-Two narrow bars lie between the spectrum and the waterfall. Switch each with
-View > Band Names and View > Expected Modes, or in the sidebar's Display
-section.
+Up to three narrow bars lie between the spectrum and the waterfall. Switch
+each with View > Band Names, View > Expected Modes and View > Channels, or in
+the sidebar's Display section.
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
-- **Expected modes** says what is usual there: CW, data, SSB, a calling
-  frequency. A solid white line is where the FCC's amateur rules change, a
-  dotted edge is a voluntary band plan, and yellow marks a single channel.
+- **Expected modes** says what is usual there: CW, data, SSB, FM. The color
+  shows the kind of signal. A solid white line is where the FCC's amateur
+  rules change, and a dotted edge is a voluntary band plan.
+- **Channels** marks single frequencies such as FT8 or a calling frequency,
+  and every channel of CB, FRS, GMRS, MURS, marine and weather radio. Only the
+  best known have names; numbers appear for all when you zoom in. The bar
+  shows only when the receiver's span has channels.
+- **Color key:** View > Band Plan Color Key, or click a tag at the left of the
+  bars.
 - **They are a guide, not a detection.** Nothing on them comes from the signals
   you receive. The entries are in the [band plan](band-plan.md).
 - **Point at a bar** for the range, how binding it is and its source. Click to
   keep that open; Zoom to This shows the stretch without retuning.
+- **Listen Here**, in the details, listens with the mode and filter usual
+  there. The receiver moves only if it can't hear that frequency now. It is
+  off in private bands. Clicking the bar itself never retunes.
+- **QRP** means low power: by custom, 5 W or less for CW and 10 W peak or less
+  for SSB.
 - Labels shorten or disappear when there is no room. "4 uses, zoom in" means
   several narrow stretches share the space.
 - Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
