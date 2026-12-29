@@ -45,8 +45,9 @@ extension StationController {
         isCheckingSpace = true
         let recording = isRecording ? lastRecording : nil
         let folder = recording?.deletingLastPathComponent() ?? recordingsDirectory
+        let known = recording == nil ? nil : saveFolder.drive?.purgeable
         Task { [weak self] in
-            let drive = await Task.detached(priority: .utility) { DriveSpace.read(at: folder) }.value
+            let drive = await onDiskThread { DriveSpace.read(at: folder, purgeable: known) }
             guard let self else { return }
             self.isCheckingSpace = false
             if self.saveFolder.drive != drive { self.saveFolder.drive = drive }
@@ -108,7 +109,7 @@ extension StationController {
     /// False, with the reason in `recordingProblem`, when `url`'s drive has no
     /// room for `seconds` of what is already in memory and a little more.
     func hasRoomToRecord(at url: URL, bufferedSeconds seconds: Double = 0) -> Bool {
-        guard let drive = DriveSpace.read(at: url.deletingLastPathComponent()), let rate = displayedSettings?.sampleRate else { return true }
+        guard let drive = DriveSpace.read(at: url.deletingLastPathComponent(), purgeable: saveFolder.drive?.purgeable ?? 0), let rate = displayedSettings?.sampleRate else { return true }
         saveFolder.drive = drive
         let needed = StorageCheck.streamRate(sampleRate: rate) * (seconds + 2 * Self.recordingSpaceCheckSeconds)
         guard drive.free - needed <= drive.reserve else { return true }
@@ -123,11 +124,11 @@ extension StationController {
         saveFolder.isMeasuring = true
         defer { saveFolder.isMeasuring = false }
         let folder = saveFolder.active ?? saveFolder.libraryRecordings
-        let result = await Task.detached(priority: .userInitiated) { () -> Double? in
+        let result = await onDiskThread { () -> Double? in
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             guard let drive = DriveSpace.read(at: folder), drive.free > drive.reserve + 1.1e9 else { return nil }
             return try? StorageCheck.measureWriteSpeed(in: folder)
-        }.value
+        }
         // The folder may have been changed meanwhile.
         guard (saveFolder.active ?? saveFolder.libraryRecordings) == folder else { return }
         saveFolder.noteWriteSpeed(result)

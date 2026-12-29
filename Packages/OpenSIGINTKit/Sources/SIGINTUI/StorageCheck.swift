@@ -89,14 +89,25 @@ enum StorageCheck {
     }
 }
 
+/// Runs work that waits for a disk on a thread of its own. Swift's shared
+/// threads are few, and the receiver's samples need them.
+func onDiskThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global(qos: .utility).async { continuation.resume(returning: work()) }
+    }
+}
+
 /// The room on a folder's drive.
 struct DriveSpace: Equatable, Sendable {
+    /// Includes `purgeable`.
     var free: Double
     var total: Double
     /// The drive the user's home folder is on. macOS needs room there.
     var isHomeDrive: Bool
     /// Largest file the drive's format can hold, when that is small (FAT32).
     var fileLimit: Double?
+    /// What macOS would clear by itself when room is needed.
+    var purgeable = 0.0
 
     /// Recording stops with this much left.
     var reserve: Double { isHomeDrive ? 5e9 : min(2e9, total * 0.1) }
@@ -110,24 +121,31 @@ struct DriveSpace: Equatable, Sendable {
         return (room, false)
     }
 
+    /// With this much free, `purgeable` need not be asked for again.
+    static let plenty = 20e9
+
     /// Looks at the drive `folder` is on, or its nearest folder that exists.
-    static func read(at folder: URL) -> DriveSpace? {
+    /// Asking macOS what it can clear can take seconds: pass the figure from
+    /// before as `purgeable`, and it is asked only when room is short.
+    static func read(at folder: URL, purgeable known: Double? = nil) -> DriveSpace? {
         let files = FileManager.default
         var path = folder.standardizedFileURL
         while !files.fileExists(atPath: path.path), path.pathComponents.count > 1 { path.deleteLastPathComponent() }
         guard let attributes = try? files.attributesOfFileSystem(forPath: path.path),
-              var free = (attributes[.systemFreeSize] as? NSNumber)?.doubleValue,
+              let free = (attributes[.systemFreeSize] as? NSNumber)?.doubleValue,
               let total = (attributes[.systemSize] as? NSNumber)?.doubleValue else { return nil }
-        #if canImport(Darwin)
-        // Counts what macOS clears by itself when room is needed. Zero on
-        // some external drives.
-        if let important = try? URL(fileURLWithPath: path.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            .volumeAvailableCapacityForImportantUsage { free = max(free, Double(important)) }
-        #endif
         let home = try? files.attributesOfFileSystem(forPath: NSHomeDirectory())
         let number = attributes[.systemNumber] as? NSNumber
-        return DriveSpace(free: free, total: total, isHomeDrive: number != nil && number == home?[.systemNumber] as? NSNumber,
-                          fileLimit: isFAT(path.path) ? 4_294_967_295 : nil)
+        let isHomeDrive = number != nil && number == home?[.systemNumber] as? NSNumber
+        var purgeable = known ?? 0
+        #if canImport(Darwin)
+        if isHomeDrive, known == nil || free < plenty,
+           let important = try? URL(fileURLWithPath: path.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage { purgeable = max(Double(important) - free, 0) }
+        #endif
+        if !isHomeDrive { purgeable = 0 }
+        return DriveSpace(free: free + purgeable, total: total, isHomeDrive: isHomeDrive,
+                          fileLimit: isFAT(path.path) ? 4_294_967_295 : nil, purgeable: purgeable)
     }
 
     private static func isFAT(_ path: String) -> Bool {

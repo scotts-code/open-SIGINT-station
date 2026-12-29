@@ -1358,9 +1358,9 @@ public final class StationController {
             let start = pending
             pending = Task { [weak self] in
                 await start?.value
-                let failure = await Task.detached(priority: .userInitiated) { () -> Error? in
+                let failure = await onDiskThread { () -> Error? in
                     do { try finish(); return nil } catch { return error }
-                }.value
+                }
                 if let failure { self?.errorMessage = failure.localizedDescription }
             }
         } else {
