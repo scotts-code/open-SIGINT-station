@@ -91,7 +91,7 @@ extension StationController {
     func makeSelection(fromPartOf inspector: InspectorController) -> Int? {
         guard inspector.isRefined, let extracted = inspector.extract else { return nil }
         addSelection(extracted.region)
-        let id = openInspector(for: extracted.region, with: extracted)
+        let id = openInspector(for: extracted.region, with: extracted, scale: inspector.secondsPerHertz)
         self.inspector(id: id)?.measuresWhenLoaded = inspector.hasMeasured
         inspector.showWholeBox()
         return id

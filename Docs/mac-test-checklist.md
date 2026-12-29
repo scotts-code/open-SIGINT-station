@@ -246,6 +246,11 @@ With the `oth` recording playing:
 - [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
   out from the noise. Move **Brightest** down: **Auto range** should turn off
   and the colors change at once. The main waterfall should not change.
+- [ ] Inspect a tall, narrow box. The inspector's waterfall should have the
+  same shape as the box, only larger, with times at its left that match the
+  main waterfall's. Set **Shape** to Fill window: it should stretch to the
+  full width. Try a very narrow box: a note should say how much wider it is
+  drawn.
 - [ ] ⇧-drag a smaller box on the inspector's waterfall. The plots should show
   only that part, and a bar above them should say so. **Measure** should list
   only what is in it. **Back to All of Selection 1** should bring the rest

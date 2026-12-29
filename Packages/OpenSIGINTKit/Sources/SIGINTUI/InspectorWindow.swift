@@ -173,6 +173,8 @@ private struct InspectorContent: View {
     let station: StationController
     @Bindable var inspector: InspectorController
     @State private var referenceText = ""
+    /// Room for the plots, points.
+    @State private var contentWidth: CGFloat = 612
 
     private static let fftSizes = [256, 512, 1_024, 2_048, 4_096, 8_192, 16_384]
 
@@ -231,17 +233,26 @@ private struct InspectorContent: View {
                     }
                 }
             }
+            // Never wider than the window (0, not the plots' own width), so
+            // the plots shrink with it.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.onChange(of: geometry.size.width, initial: true) { contentWidth = geometry.size.width }
+                }
+            }
             .padding(14)
         }
     }
 
     @ViewBuilder private var signalContent: some View {
         if inspector.isRefined { RefinedBar(station: station, inspector: inspector) }
+        // In line with the waterfall when that fills the window.
         InspectorSpectrum(inspector: inspector)
             .frame(height: 140)
+            .padding(.leading, axisWidth)
         InspectorColorControls(station: station, inspector: inspector)
-        InspectorWaterfall(inspector: inspector, colorMap: inspector.look.colorMap ?? station.waterfall.colorMap)
-            .frame(height: 260)
+        waterfallWithAxis
         if inspector.source == .region {
             Text(inspector.signals.isEmpty
                  ? "Click the waterfall for straight cuts through a point, or drag a line at any angle to profile along it (hold ⌥ to keep it flat or upright). ⇧-drag a smaller box to use only that part. Measure marks each signal in its own colour."
@@ -266,6 +277,26 @@ private struct InspectorContent: View {
     }
 
     // MARK: Parts
+
+    private var axisWidth: CGFloat { inspector.source == .region ? InspectorTimeAxis.width : 0 }
+
+    private var waterfallWithAxis: some View {
+        let size = PictureSize.fitting(aspect: inspector.pictureAspect, width: Double(contentWidth - axisWidth))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 0) {
+                if inspector.source == .region {
+                    InspectorTimeAxis(start: inspector.extract?.startTime ?? 0, duration: inspector.extract?.duration ?? 0)
+                        .frame(width: axisWidth, height: size.height)
+                }
+                InspectorWaterfall(inspector: inspector, colorMap: inspector.look.colorMap ?? station.waterfall.colorMap)
+                    .frame(width: size.width, height: size.height)
+            }
+            if let note = size.note {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
 
     private var toolbar: some View {
         HStack(spacing: 10) {

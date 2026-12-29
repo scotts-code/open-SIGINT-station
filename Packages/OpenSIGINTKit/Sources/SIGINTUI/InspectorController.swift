@@ -46,6 +46,9 @@ public final class InspectorController: Identifiable {
             if look.smoothing != oldValue.smoothing { smooth() }
         }
     }
+    /// Seconds to a point over hertz to a point on the main waterfall when
+    /// the inspector opened, nil when not known.
+    @ObservationIgnored let secondsPerHertz: Double?
     /// The lines as drawn: `lines`, smoothed as `look` says.
     public private(set) var shownLines: [[Float]] = []
     @ObservationIgnored private(set) var smoothing: Task<Void, Never>?
@@ -155,11 +158,16 @@ public final class InspectorController: Identifiable {
         self.station = station
         source = .live
         self.band = band
+        secondsPerHertz = nil
         look = station.inspectorLook
     }
 
-    init(id: Int, station: StationController, region: WaterfallRegion) {
+    /// `scale` is `secondsPerHertz`, for a box that isn't on the waterfall
+    /// as it is; nil works it out.
+    init(id: Int, station: StationController, region: WaterfallRegion, scale: Double? = nil) {
         self.id = id
+        let duration = region.time.upperBound - region.time.lowerBound, width = region.frequency.upperBound - region.frequency.lowerBound
+        secondsPerHertz = scale ?? (duration > 0 && width > 0 ? station.shapeOnWaterfall(region).map { $0 * duration / width } : nil)
         self.station = station
         source = .region
         band = region.frequency

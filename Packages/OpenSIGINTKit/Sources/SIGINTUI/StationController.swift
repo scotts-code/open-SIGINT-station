@@ -551,6 +551,8 @@ public final class StationController {
     public internal(set) var inspectors: [InspectorController] = []
     /// How the next inspector starts out drawing its waterfall.
     @ObservationIgnored var inspectorLook = WaterfallLook()
+    /// The main spectrum and waterfall together, points.
+    @ObservationIgnored var mainDisplaySize: (width: Double, height: Double) = (0, 0)
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
     /// Event detection and the carrier inventory, on a queue of their own

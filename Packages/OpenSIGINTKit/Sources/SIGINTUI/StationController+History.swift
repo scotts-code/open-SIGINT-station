@@ -882,8 +882,8 @@ extension StationController {
 
     /// Opens an inspector on a region (from the buffer) and returns its id.
     @discardableResult
-    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal, with extracted: ExtractedRegion? = nil) -> Int {
-        let inspector = InspectorController(id: nextInspectorID, station: self, region: region)
+    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal, with extracted: ExtractedRegion? = nil, scale: Double? = nil) -> Int {
+        let inspector = InspectorController(id: nextInspectorID, station: self, region: region, scale: scale)
         inspector.tab = tab
         if let owner = selections.first(where: { $0.region == region }) {
             inspector.selectionID = owner.id

@@ -44,10 +44,12 @@ public struct WaterfallLook: Sendable, Equatable {
     /// Nil: the main display's.
     public var colorMap: ColorMap?
     public var smoothing = WaterfallSmoothing.off
+    public var shape = PictureShape.asOnWaterfall
 
-    public init(colorMap: ColorMap? = nil, smoothing: WaterfallSmoothing = .off) {
+    public init(colorMap: ColorMap? = nil, smoothing: WaterfallSmoothing = .off, shape: PictureShape = .asOnWaterfall) {
         self.colorMap = colorMap
         self.smoothing = smoothing
+        self.shape = shape
     }
 }
 
@@ -131,22 +133,16 @@ struct InspectorColorControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 14) {
-                Picker("Smoothing", selection: $inspector.look.smoothing) {
-                    ForEach(WaterfallSmoothing.allCases) { Text($0.name).tag($0) }
+            // Two rows in a narrow window.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    colorPickers
+                    shapeAndRange
                 }
-                .frame(width: 170)
-                .help(smoothingHelp)
-                Picker("Colors", selection: $inspector.look.colorMap) {
-                    Text("As main display").tag(ColorMap?.none)
-                    Divider()
-                    ForEach(ColorMap.allCases) { Text($0.name).tag(Optional($0)) }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 14) { colorPickers }
+                    HStack(spacing: 14) { shapeAndRange }
                 }
-                .frame(width: 210)
-                .help("Color map for this waterfall only.")
-                Toggle("Auto range", isOn: $inspector.autoScale)
-                    .help("On: fits the colors to this box. Moving Darkest or Brightest turns it off.")
-                Spacer(minLength: 0)
             }
             if let range = inspector.colorRange {
                 HStack(spacing: 14) {
@@ -158,6 +154,33 @@ struct InspectorColorControls: View {
             }
         }
         .controlSize(.small)
+    }
+
+    @ViewBuilder private var colorPickers: some View {
+        Picker("Smoothing", selection: $inspector.look.smoothing) {
+            ForEach(WaterfallSmoothing.allCases) { Text($0.name).tag($0) }
+        }
+        .frame(width: 170)
+        .help(smoothingHelp)
+        Picker("Colors", selection: $inspector.look.colorMap) {
+            Text("As main display").tag(ColorMap?.none)
+            Divider()
+            ForEach(ColorMap.allCases) { Text($0.name).tag(Optional($0)) }
+        }
+        .frame(width: 210)
+        .help("Color map for this waterfall only.")
+    }
+
+    @ViewBuilder private var shapeAndRange: some View {
+        if inspector.source == .region {
+            Picker("Shape", selection: $inspector.look.shape) {
+                ForEach(PictureShape.allCases) { Text($0.name).tag($0) }
+            }
+            .frame(width: 180)
+            .help("As on waterfall: the box keeps the shape it had on the main waterfall when this inspector opened. Fill window: stretched to the window's width.")
+        }
+        Toggle("Auto range", isOn: $inspector.autoScale)
+            .help("On: fits the colors to this box. Moving Darkest or Brightest turns it off.")
     }
 
     private var smoothingHelp: String {

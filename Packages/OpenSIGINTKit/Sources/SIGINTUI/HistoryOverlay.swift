@@ -65,6 +65,7 @@ struct HistoryOverlay: View {
                     }
                 }
             }
+            .onChange(of: size, initial: true) { controller.mainDisplaySize = (Double(size.width), Double(size.height)) }
         }
     }
 

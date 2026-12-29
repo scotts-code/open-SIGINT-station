@@ -67,12 +67,16 @@ You can also press Save I/Q at any time to keep a selection for good.
 
 Click for straight cuts through a point, drag a line at any angle to see the
 level along it (hold ⌥ to keep it flat or upright), and ⇧-drag to narrow down.
-Above it:
+The scale at its left shows the time of day, or the time since the box starts
+when the marks are less than a second apart. Above it:
 
 - **Smoothing** averages neighboring frequencies and times. The noise settles,
   so a faint signal that is wide and lasts a while stands out. Narrow lines
   and short clicks blur. It changes the picture only, not the measurements.
 - **Colors** is a color map for this waterfall only.
+- **Shape** keeps the box's own shape, as it looked on the main waterfall when
+  the Inspector opened, or stretches it to fill the window. A very narrow or
+  very short box is widened enough to use, and a note says by how much.
 - **Darkest** and **Brightest** set the levels of the color map's two ends.
   Bring Brightest down towards the noise to show faint signals. **Auto range**
   fits both again.
