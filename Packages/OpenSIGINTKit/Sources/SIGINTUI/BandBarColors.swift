@@ -43,7 +43,7 @@ enum BandBarColors {
         switch family {
         case .cw: return Swatch("CW", 0xD1B548)
         case .data: return Swatch("Data", 0x66B88F)
-        case .voice: return Swatch("SSB and AM voice", 0xDC8F7D)
+        case .voice: return Swatch("SSB and AM voice", 0x86BDEB)
         case .fm: return Swatch("FM and digital voice", 0xE08FB5)
         case .mixed: return Swatch("Mixed", 0xB3A6DA)
         case .other: return Swatch("Other", 0xA6ABB4)
