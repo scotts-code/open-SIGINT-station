@@ -147,7 +147,7 @@ final class BandBarLayoutTests: XCTestCase {
     func testADSBLeadsOnItsFrequencies() async throws {
         for megahertz in [978.0, 1090.0] {
             let near = layout(megahertz - 3, megahertz + 3)
-            for bar in BandBarGeometry.Bar.allCases {
+            for bar in [BandBarGeometry.Bar.bands, .modes, .channels] {
                 let entry = try XCTUnwrap(near.entry(at: 620, in: bar), "\(megahertz)")
                 XCTAssertTrue(entry.name.hasPrefix("ADS-B"), entry.name)
             }
@@ -167,6 +167,39 @@ final class BandBarLayoutTests: XCTestCase {
     func testChannelBarIsOnlyThereForChannels() async {
         XCTAssertTrue(plan.hasChannels(in: 14.0e6 ... 14.3e6))
         XCTAssertFalse(plan.hasChannels(in: 98e6 ... 100e6))
+    }
+
+    private func planWithMine(_ edits: [BandPlanEdit]) -> BandBarPlan {
+        BandBarPlan(table: BandPlan.table.applying(edits), allocations: BandBarPlan.allocations, policy: .usDefault)
+    }
+
+    func testAddedEntriesHaveTheirOwnBar() async throws {
+        var changed = BandPlanEdit(kind: .channel, name: "My FT8", megahertz: 14.074)
+        changed.id = try XCTUnwrap(plan.channels.first { $0.name == "FT8" && $0.channelHertz == 14.074e6 }).id
+        let mine = planWithMine([BandPlanEdit(kind: .band, name: "Club band", lowerMHz: 14, upperMHz: 14.35),
+                                 BandPlanEdit(kind: .use, name: "Net", lowerMHz: 14.28, upperMHz: 14.32),
+                                 BandPlanEdit(kind: .channel, name: "Beacon", megahertz: 14.15), changed])
+        XCTAssertEqual(Set(mine.mine.map(\.name)), ["Club band", "Net", "Beacon"])
+        XCTAssertEqual(mine.bands, plan.bands, "the built-in plan is untouched")
+        XCTAssertEqual(mine.modes, plan.modes)
+        XCTAssertTrue(mine.channels.contains { $0.name == "My FT8" && $0.isOwn }, "a change stays where the entry was")
+        XCTAssertEqual(mine.channels.count, plan.channels.count)
+        XCTAssertTrue(mine.hasMine(in: 14.1e6 ... 14.2e6))
+        XCTAssertFalse(mine.hasMine(in: 7e6 ... 7.3e6))
+        XCTAssertFalse(plan.hasMine(in: 0 ... 6e9))
+
+        let layout = BandBarLayout(plan: mine, lowHz: 13.9e6, highHz: 14.4e6, width: 1000) { Double($0.count) * 6 }
+        XCTAssertEqual(layout.entry(at: 500, in: .mine)?.name, "Beacon")
+        XCTAssertEqual(layout.entry(at: 800, in: .mine)?.name, "Net")
+        XCTAssertEqual(layout.entry(at: 300, in: .mine)?.name, "Club band")
+        XCTAssertNil(layout.entry(at: 950, in: .mine))
+        XCTAssertEqual(layout.mineChannels.first?.name?.text, "Beacon")
+        let spans = (layout.mineBlocks.compactMap(\.label) + layout.mineChannels.compactMap(\.name)).sorted { $0.x < $1.x }
+        XCTAssertEqual(Set(spans.map(\.text)), ["Club band", "Net", "Beacon"])
+        for (a, b) in zip(spans, spans.dropFirst()) { XCTAssertLessThanOrEqual(a.x + a.width / 2, b.x - b.width / 2) }
+        let builtIn = BandBarLayout(plan: plan, lowHz: 13.9e6, highHz: 14.4e6, width: 1000) { Double($0.count) * 6 }
+        XCTAssertEqual(layout.bands, builtIn.bands)
+        XCTAssertEqual(layout.modes, builtIn.modes)
     }
 
     func testEveryKindHasItsOwnColor() async {

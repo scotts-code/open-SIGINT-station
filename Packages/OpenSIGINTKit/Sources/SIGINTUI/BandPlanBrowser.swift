@@ -44,8 +44,8 @@ struct BandPlanSearch: Equatable {
             // One that is partly in range counts as in range.
             return entries.filter { entry in !gaps.contains { $0.lowerBound <= entry.lowerHz && $0.upperBound >= entry.upperHz } }
         }
-        let bands = inRange(plan.bands)
-        let all = bands + inRange(plan.modes) + inRange(plan.channels)
+        let all = inRange(plan.all)
+        let bands = all.filter { $0.bandKind != nil }
         var result = found(in: all, bands: bands, words: words, view: view)
         result.found = result.lit
         if receivers != nil, result.lit == nil { result.lit = Set(all.map(\.id)) }

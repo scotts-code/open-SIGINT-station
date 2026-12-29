@@ -13,15 +13,17 @@ public struct BandBarGeometry: Equatable, Sendable {
     public var showsBands: Bool
     public var showsModes: Bool
     public var showsChannels: Bool
+    public var showsMine: Bool
 
-    public init(split: Double, showsBands: Bool, showsModes: Bool, showsChannels: Bool) {
+    public init(split: Double, showsBands: Bool, showsModes: Bool, showsChannels: Bool, showsMine: Bool = false) {
         self.split = split
         self.showsBands = showsBands
         self.showsModes = showsModes
         self.showsChannels = showsChannels
+        self.showsMine = showsMine
     }
 
-    public enum Bar: Equatable, Sendable, CaseIterable { case bands, modes, channels }
+    public enum Bar: Equatable, Sendable, CaseIterable { case bands, modes, channels, mine }
 
     /// The bars shown, top to bottom.
     public var bars: [Bar] {
@@ -30,6 +32,7 @@ public struct BandBarGeometry: Equatable, Sendable {
             case .bands: return showsBands
             case .modes: return showsModes
             case .channels: return showsChannels
+            case .mine: return showsMine
             }
         }
     }
@@ -92,8 +95,11 @@ public struct BandBarLayout: Equatable, Sendable {
     /// Where the amateur rules change.
     public private(set) var ruleEdges: [Double] = []
     public private(set) var channels: [Mark] = []
+    /// The user's own bands and uses, then the channels drawn over them.
+    public private(set) var mineBlocks: [Block] = []
+    public private(set) var mineChannels: [Mark] = []
 
-    /// Room for the "Band", "Expect" and "Channel" tags at the left.
+    /// Room for the "Band", "Expect", "Channel" and "Mine" tags at the left.
     public static let tagWidth = 50.0
     static let thinnest = 22.0
     static let labelPadding = 10.0
@@ -119,7 +125,40 @@ public struct BandBarLayout: Equatable, Sendable {
         for i in modes.indices { modes[i].label = Self.label(for: modes[i], measure: measure) }
         ruleEdges = Array(Set(plan.rules.flatMap { [x($0.lowerMHz * 1e6), x($0.upperMHz * 1e6)] })).filter { $0 > 0 && $0 < width }.sorted()
 
-        for channel in plan.channels {
+        // The user's channels are placed with the same steps, then set aside.
+        placeChannels(plan.mine.filter { $0.channelHertz != nil }, width: width, x: x, names: names, measure: measure)
+        mineChannels = channels
+        placeChannels(plan.channels, width: width, x: x, names: names, measure: measure)
+
+        var used: [(Double, Double)] = []
+        for mark in mineChannels {
+            used.append((mark.lower, mark.upper))
+            guard let name = mark.name else { continue }
+            let half: Double = name.width / 2 + 3
+            used.append((name.x - half, name.x + half))
+        }
+        mineBlocks = Self.pieces(plan.mine.filter { $0.channelHertz == nil }, width: width, x: x)
+        for i in mineBlocks.indices {
+            var free = mineBlocks[i]
+            (free.lower, free.upper) = Self.widestGap(from: max(free.lower, Self.tagWidth + 2), to: free.upper, between: used)
+            mineBlocks[i].label = Self.label(for: free, measure: measure)
+        }
+    }
+
+    /// The widest stretch that `used` leaves empty.
+    private static func widestGap(from lower: Double, to upper: Double, between used: [(Double, Double)]) -> (Double, Double) {
+        var best = (lower, lower), start = lower
+        for (left, right) in used.sorted(by: { $0.0 < $1.0 }) where right > lower && left < upper {
+            if left - start > best.1 - best.0 { best = (start, left) }
+            start = max(start, right)
+        }
+        return upper - start > best.1 - best.0 ? (start, upper) : best
+    }
+
+    private mutating func placeChannels(_ entries: [BandBarEntry], width: Double, x: (Double) -> Double,
+                                        names: (BandBarEntry) -> Bool, measure: (String) -> Double) {
+        channels = []
+        for channel in entries {
             let lower = x(channel.lowerHz), upper = x(channel.upperHz)
             guard upper > Self.tagWidth, lower < width else { continue }
             let middle = (lower + upper) / 2
@@ -131,14 +170,19 @@ public struct BandBarLayout: Equatable, Sendable {
         nameChannels(width: width, numbered: numbered, names: names, measure: measure)
     }
 
-    /// The entry under `x`; on the channels bar, the channel within 7 points
-    /// whose middle is nearest.
+    /// The entry under `x`; for channels, the one within 7 points whose
+    /// middle is nearest.
     public func entry(at x: Double, in bar: BandBarGeometry.Bar) -> BandBarEntry? {
-        if bar == .channels {
-            let near = channels.filter { $0.lower - 7 < x && x < $0.upper + 7 }
-            return near.min { abs($0.middle - x) < abs($1.middle - x) }?.entry
+        func nearest(_ marks: [Mark]) -> BandBarEntry? {
+            marks.filter { $0.lower - 7 < x && x < $0.upper + 7 }.min { abs($0.middle - x) < abs($1.middle - x) }?.entry
         }
-        return (bar == .bands ? bands : modePieces).first { $0.lower <= x && x <= $0.upper }?.entry
+        func block(_ blocks: [Block]) -> BandBarEntry? { blocks.first { $0.lower <= x && x <= $0.upper }?.entry }
+        switch bar {
+        case .bands: return block(bands)
+        case .modes: return block(modePieces)
+        case .channels: return nearest(channels)
+        case .mine: return nearest(mineChannels) ?? block(mineBlocks)
+        }
     }
 
     // MARK: - Steps

@@ -220,9 +220,16 @@ Open the simulated receiver first, then View > Band Plan.
 - [ ] Click FT8 at 7.074 MHz, then Tune Here: the receiver moves there. Listen
   Here listens in USB. Close the receiver: both buttons are off and say why.
 - [ ] The + and … buttons at the lower left are small and have tooltips.
-- [ ] + > Add Channel: name it, 146.55 MHz, 16 kHz wide, Save. It appears here and on
-  the bars above the waterfall, with a thin line under it. Edit it, then Delete.
-- [ ] Edit 20 meter amateur, change its name, Save, then Revert to Built-In.
+- [ ] + > Add Channel: name it, 146.55 MHz, 16 kHz wide, Save. A fourth row,
+  Mine, appears here, and above the waterfall when the receiver's span has it.
+- [ ] Add a band of 144 to 146 MHz and a use of 145 to 145.5 MHz: all are in the Mine row,
+  names don't overlap, and a click on each gives its details. The other rows
+  look the same as before.
+- [ ] Zoom the main display to where Mine has nothing: the waterfall doesn't move.
+  Turn off My band plan entries in the sidebar's Display section: Mine goes away
+  there and stays in the Band Plan window. Delete all: the row is gone.
+- [ ] Edit 20 meter amateur, change its name, Save: it stays in the Band row with
+  a thin line under it. Then Revert to Built-In.
 - [ ] Letters without a number for a frequency give a message, and nothing is
   saved. Return saves, Esc cancels.
 - [ ] In the … menu, Export Listed Entries counts only your own entries in the

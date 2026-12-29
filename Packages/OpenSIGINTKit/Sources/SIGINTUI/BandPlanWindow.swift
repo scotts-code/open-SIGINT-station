@@ -54,7 +54,7 @@ struct BandPlanWindow: View {
             VStack(spacing: 0) {
                 BandPlanOverview(model: model, lit: result.lit, found: result.found).frame(height: overviewHeight)
                 toolbar
-                BandPlanDetail(model: model, lit: result.lit).frame(height: BandPlanDetail.height(receivers: model.receivers.count))
+                BandPlanDetail(model: model, lit: result.lit).frame(height: BandPlanDetail.height(receivers: model.receivers.count, hasMine: !model.plan.mine.isEmpty))
                 Divider()
                 ScrollView {
                     Group {
@@ -211,7 +211,7 @@ struct BandPlanWindow: View {
     }
 
     private static func color(of entry: BandBarEntry) -> Color {
-        entry.bandKind == nil ? BandBarColors.swatch(entry.family).color : BandBarPainter.color(of: entry)
+        BandBarPainter.anyColor(of: entry)
     }
 
     // MARK: View buttons
@@ -454,9 +454,9 @@ private struct BandPlanOverview: View {
                     context.fill(Path(CGRect(x: low, y: 36, width: max(band.upper - low, 1), height: 24)), with: .color(painter.fill(band.entry)))
                 }
                 if let found {
-                    for entry in plan.modes + plan.channels where found.contains(entry.id) {
+                    for entry in plan.modes + plan.channels + plan.mine where found.contains(entry.id) {
                         let low = scale.x(entry.lowerHz), width = max(scale.x(entry.upperHz) - low, 2)
-                        context.fill(Path(CGRect(x: low, y: 40, width: width, height: 16)), with: .color(BandBarColors.swatch(entry.family).color))
+                        context.fill(Path(CGRect(x: low, y: 40, width: width, height: 16)), with: .color(BandBarPainter.anyColor(of: entry)))
                     }
                 }
                 context.draw(label("Bands", Color(white: 0.82)), at: CGPoint(x: 8, y: 48), anchor: .leading)
@@ -474,17 +474,22 @@ private struct BandPlanOverview: View {
     }
 }
 
-/// The part in view: frequencies, bands, expected uses, channels, then a row
-/// per receiver.
+/// The part in view: frequencies, bands, expected uses, channels, the user's
+/// own entries if there are any, then a row per receiver.
 private struct BandPlanDetail: View {
     let model: BandPlanWindowModel
     let lit: Set<String>?
     @State private var dragStart: BandPlanView?
 
-    private static let rows: [(bar: BandBarGeometry.Bar, y: CGFloat, height: CGFloat)] = [(.bands, 26, 32), (.modes, 60, 26), (.channels, 88, 26)]
-    private static let lanes: CGFloat = 126
+    private static let allRows: [(bar: BandBarGeometry.Bar, y: CGFloat, height: CGFloat)] = [
+        (.bands, 26, 32), (.modes, 60, 26), (.channels, 88, 26), (.mine, 116, 26),
+    ]
+    private var rows: ArraySlice<(bar: BandBarGeometry.Bar, y: CGFloat, height: CGFloat)> {
+        Self.allRows.prefix(model.plan.mine.isEmpty ? 3 : 4)
+    }
+    private static func lanes(hasMine: Bool) -> CGFloat { hasMine ? 154 : 126 }
 
-    static func height(receivers: Int) -> CGFloat { lanes + CGFloat(max(receivers, 1)) * 34 }
+    static func height(receivers: Int, hasMine: Bool) -> CGFloat { lanes(hasMine: hasMine) + CGFloat(max(receivers, 1)) * 34 }
 
     var body: some View {
         let receivers = model.receivers, plan = model.plan
@@ -494,12 +499,13 @@ private struct BandPlanDetail: View {
                 drawTicks(context, scale: scale, size: size)
                 var painter = BandBarPainter(context: context, picked: model.selected?.id, lit: lit)
                 let layout = BandBarLayout(plan: plan, width: Double(size.width), x: scale.x, names: painter.isLit, measure: painter.measure)
-                for row in Self.rows {
+                for row in rows {
                     painter.height = row.height
                     switch row.bar {
                     case .bands: painter.drawBands(layout, y: row.y, width: size.width)
                     case .modes: painter.drawModes(layout, y: row.y, width: size.width)
                     case .channels: painter.drawChannels(layout, y: row.y, width: size.width)
+                    case .mine: painter.drawMine(layout, y: row.y, width: size.width)
                     }
                 }
                 drawReceivers(context, receivers, scale: scale)
@@ -558,12 +564,12 @@ private struct BandPlanDetail: View {
     }
 
     private func drawReceivers(_ context: GraphicsContext, _ receivers: [BandPlanReceiver], scale: BandPlanScale) {
-        let left = BandPlanScale.tag
+        let left = BandPlanScale.tag, lanes = Self.lanes(hasMine: !model.plan.mine.isEmpty)
         if receivers.isEmpty {
-            context.draw(label("No receiver is attached.", Color(white: 0.76)), at: CGPoint(x: left, y: Self.lanes + 12), anchor: .leading)
+            context.draw(label("No receiver is attached.", Color(white: 0.76)), at: CGPoint(x: left, y: lanes + 12), anchor: .leading)
         }
         for (index, receiver) in receivers.enumerated() {
-            let y = Self.lanes + CGFloat(index) * 34
+            let y = lanes + CGFloat(index) * 34
             drawOutOfRange(context, receiver, scale: scale, y: y, height: 10)
             drawLane(context, receiver, scale: scale, y: y, height: 10)
             var text = receiver.name
@@ -602,7 +608,7 @@ private struct BandPlanDetail: View {
     }
 
     private func entry(at point: CGPoint, scale: BandPlanScale) -> BandBarEntry? {
-        guard point.x > BandPlanScale.tag, let row = Self.rows.first(where: { point.y >= $0.y && point.y < $0.y + $0.height }) else { return nil }
+        guard point.x > BandPlanScale.tag, let row = rows.first(where: { point.y >= $0.y && point.y < $0.y + $0.height }) else { return nil }
         let layout = BandBarLayout(plan: model.plan, width: Double(scale.width), x: scale.x, names: { _ in false }, measure: { _ in .infinity })
         return layout.entry(at: Double(point.x), in: row.bar)
     }

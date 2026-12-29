@@ -24,9 +24,9 @@ outline and a badge, and the status bar lists what the mouse does.
 
 ## Band plan bars
 
-Up to three narrow bars lie between the spectrum and the waterfall. Switch
-each with View > Band Names, View > Expected Modes and View > Channels, or in
-the sidebar's Display section.
+Up to four narrow bars lie between the spectrum and the waterfall. Switch
+each with View > Band Names, View > Expected Modes, View > Channels and
+View > My Band Plan Entries, or in the sidebar's Display section.
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
 - **Expected modes** says what is usual there: CW, data, SSB, FM. The color
@@ -36,6 +36,10 @@ the sidebar's Display section.
   and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
+- **Mine** holds everything you added or imported in the Band Plan window, so
+  it never hides the built-in plan. It shows only when the receiver's span has
+  some of it. A built-in entry you changed stays on its own bar, with a thin
+  line under it.
 - **FRS and GMRS** share channels 1 to 22. A box around a number marks the
   eight channels only GMRS has: 15R to 22R, the repeater inputs.
 - **Color key:** View > Band Plan Color Key, or click a tag at the left of the
@@ -73,8 +77,8 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   frequency. **Listen Here** also listens there, with the usual mode and filter.
 - **Editing:** the + button below the list adds a band, an expected use or a
   channel. Edit, in an entry's details, changes that one. The bars above the
-  waterfall show the result at once, with a thin line under your own entries.
-  Revert to Built-In undoes a change.
+  waterfall show the result at once: what you add is in the Mine row, and a changed
+  built-in entry stays in its row with a thin line under it. Revert to Built-In undoes a change.
 - **Import and Export**, in the … button beside it, share your entries as
   a file: Export Listed Entries saves those of yours in the list now, after the
   search, tag and Only in range; Export All My Entries saves every one. Built-in

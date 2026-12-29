@@ -64,7 +64,8 @@ Revert to Built-In brings back any entry. Export and Import use the same format:
 - A changed entry carries the key of the built-in one, made from its limits and
   name. If an update moves or renames that entry, your version stays as an
   entry of your own.
-- An added entry has a key that begins with `mine/`.
+- An added entry has a key that begins with `mine/`, which puts it on the Mine
+  bar.
 - Private bands cannot be changed, and an entry of yours inside one lifts no
   block.
 

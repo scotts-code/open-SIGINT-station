@@ -47,6 +47,9 @@ public struct BandBarEntry: Equatable, Sendable {
     /// Added or changed by the user: underlined.
     public var isOwn = false
 
+    /// The user's own, not in the built-in plan.
+    public var isAdded: Bool { id.hasPrefix(BandPlanEdit.addedPrefix) }
+
     /// The frequency a click on it means, where it has one.
     public var channelHertz: Double? {
         if case .channel(let hertz) = role { return hertz }
@@ -69,6 +72,12 @@ public struct BandBarPlan: Sendable {
     public private(set) var bands: [BandBarEntry] = []
     public private(set) var modes: [BandBarEntry] = []
     public private(set) var channels: [BandBarEntry] = []
+    /// What the user added or imported, of every kind, on a bar of its own so
+    /// it never hides the built-in plan. A changed built-in entry stays with
+    /// the others.
+    public private(set) var mine: [BandBarEntry] = []
+    /// Every entry on any bar.
+    public var all: [BandBarEntry] { bands + modes + channels + mine }
     /// Where the amateur rules change what may be sent.
     public private(set) var rules: [BandPlanTable.Rule] = []
 
@@ -131,6 +140,15 @@ public struct BandBarPlan: Sendable {
                          isOwn: $0.editID != nil)
         }
         rules = table.rules
+        mine = all.filter(\.isAdded)
+        bands.removeAll(where: \.isAdded)
+        modes.removeAll(where: \.isAdded)
+        channels.removeAll(where: \.isAdded)
+    }
+
+    /// Whether any entry of the user's own lies in `range`.
+    public func hasMine(in range: ClosedRange<Double>) -> Bool {
+        mine.contains { $0.upperHz >= range.lowerBound && $0.lowerHz <= range.upperBound }
     }
 
     /// Whether any channel lies in `range`, so the channels bar has something
@@ -179,7 +197,7 @@ public struct BandBarDetails: Equatable, Sendable {
         case .band: isBand = true; fallthrough
         case .modes: range = Self.megahertz(entry.lowerHz) + " to " + Self.megahertz(entry.upperHz) + " MHz"
         }
-        if entry.id.hasPrefix(BandPlanEdit.addedPrefix) {
+        if entry.isAdded {
             basis = "Your own entry"
         } else if entry.role == .band(kind: "private") {
             basis = "Private band: no recording or listening"

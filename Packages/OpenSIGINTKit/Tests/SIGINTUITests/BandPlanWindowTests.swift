@@ -121,13 +121,13 @@ final class BandPlanWindowTests: XCTestCase {
 
     func testEveryEntryCanBeOpened() async {
         let model = makeModel()
-        for entry in model.plan.bands + model.plan.modes + model.plan.channels {
+        for entry in model.plan.all {
             model.open(entry)
             XCTAssertEqual(model.selected?.id, entry.id)
             let inView = entry.upperHz >= model.view.low - 1 && entry.lowerHz <= model.view.high + 1
             XCTAssertTrue(inView, entry.name)
         }
-        let ids = (model.plan.bands + model.plan.modes + model.plan.channels).map(\.id)
+        let ids = (model.plan.all).map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count)
     }
 
@@ -167,7 +167,7 @@ final class BandPlanWindowTests: XCTestCase {
         XCTAssertEqual(again.result.entries.count, 2)
         again.revert(try XCTUnwrap(again.plan.channels.first { $0.id == ft8.id }))
         XCTAssertEqual(again.plan.channels.first { $0.id == ft8.id }, ft8)
-        again.revert(try XCTUnwrap(again.plan.channels.first { $0.id == added.id }))
+        again.revert(try XCTUnwrap(again.plan.mine.first { $0.id == added.id }))
         XCTAssertNil(again.selected)
         XCTAssertEqual(again.store.edits, [])
     }

@@ -90,7 +90,7 @@ final class BandPlanWindowModel {
 
     var selected: BandBarEntry? {
         guard let selectedID else { return nil }
-        return plan.bands.first { $0.id == selectedID } ?? plan.modes.first { $0.id == selectedID } ?? plan.channels.first { $0.id == selectedID }
+        return plan.all.first { $0.id == selectedID }
     }
 
     /// Selects `entry`; `place` is where it was clicked.
@@ -168,14 +168,14 @@ final class BandPlanWindowModel {
     /// What the built-in entry said, for a changed one.
     func builtInText(for entry: BandBarEntry) -> String? {
         guard entry.isOwn, !Self.isAdded(entry) else { return nil }
-        let all = BandBarPlan.us.bands + BandBarPlan.us.modes + BandBarPlan.us.channels
+        let all = BandBarPlan.us.all
         guard let old = all.first(where: { $0.id == entry.id }) else {
             return "Changed by you. The built-in plan no longer has this entry."
         }
         return "Changed by you. Built in: \(old.name), \(Self.rangeText(old))"
     }
 
-    static func isAdded(_ entry: BandBarEntry) -> Bool { entry.id.hasPrefix(BandPlanEdit.addedPrefix) }
+    static func isAdded(_ entry: BandBarEntry) -> Bool { entry.isAdded }
 
     static func rangeText(_ entry: BandBarEntry) -> String {
         if let hertz = entry.channelHertz { return BandPlanView.label(hertz) }

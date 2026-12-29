@@ -15,7 +15,8 @@ extension StationController {
                         showsModes: displayChoices.showExpectedModes,
                         // By the captured span, not the view, so zooming and
                         // panning never move the waterfall.
-                        showsChannels: displayChoices.showChannels && bandPlan.bars.hasChannels(in: viewport.span))
+                        showsChannels: displayChoices.showChannels && bandPlan.bars.hasChannels(in: viewport.span),
+                        showsMine: displayChoices.showMine && bandPlan.bars.hasMine(in: viewport.span))
     }
 
     /// The mode and filter to use at a place on the band plan bars, or nil
@@ -75,7 +76,7 @@ extension BandBarColors.Swatch {
 }
 
 /// The band plan bars between the spectrum and the waterfall: band names,
-/// the modes to expect, then channels. Only drawn here; the overlay above takes the
+/// the modes to expect, channels, then the user's own entries. Only drawn here; the overlay above takes the
 /// pointer.
 struct BandPlanBars: View {
     let controller: StationController
@@ -93,6 +94,7 @@ struct BandPlanBars: View {
                     if let y = bars.top(of: .bands) { painter.drawBands(layout, y: CGFloat(y), width: size.width) }
                     if let y = bars.top(of: .modes) { painter.drawModes(layout, y: CGFloat(y), width: size.width) }
                     if let y = bars.top(of: .channels) { painter.drawChannels(layout, y: CGFloat(y), width: size.width) }
+                    if let y = bars.top(of: .mine) { painter.drawMine(layout, y: CGFloat(y), width: size.width) }
                 }
                 .accessibilityLabel("Band plan bars")
             }
@@ -201,7 +203,30 @@ struct BandBarPainter {
 
     func drawChannels(_ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
         context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.channelBackground))
-        for mark in layout.channels {
+        drawMarks(layout.channels, y: y)
+        drawTag("Channel", y: y)
+    }
+
+    /// The user's own bands and uses, with their channels on top.
+    func drawMine(_ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
+        context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.channelBackground))
+        for piece in layout.mineBlocks {
+            let rect = block(piece.lower, piece.upper, y: y)
+            context.fill(Path(rect), with: .color(isLit(piece.entry) ? Self.anyColor(of: piece.entry) : Self.dim))
+            context.fill(Path(CGRect(x: rect.maxX - 0.5, y: y, width: 1, height: height)), with: .color(.black))
+            if picked == piece.entry.id {
+                context.stroke(Path(rect.insetBy(dx: 1, dy: 1)), with: .color(.white), lineWidth: 2)
+            }
+            if let label = piece.label {
+                draw(label, y: y, color: !isLit(piece.entry) ? Self.dimText : piece.entry.bandKind == nil ? .black : .white)
+            }
+        }
+        drawMarks(layout.mineChannels, y: y)
+        drawTag("Mine", y: y)
+    }
+
+    private func drawMarks(_ marks: [BandBarLayout.Mark], y: CGFloat) {
+        for mark in marks {
             let isPicked = picked == mark.entry.id
             let color: Color = isPicked ? .white : isLit(mark.entry) ? BandBarColors.swatch(mark.entry.family).color : Color(white: 0.3)
             let rect = block(mark.lower, mark.upper, y: y)
@@ -225,17 +250,23 @@ struct BandBarPainter {
             }
         }
         // Text last: a name may cover plain marks.
-        for mark in layout.channels {
+        for mark in marks {
             if let number = mark.number { draw(number, y: mark.entry.isMinor ? y - 1 : y, color: mark.entry.isMinor || !isLit(mark.entry) ? .white : .black) }
             if let name = mark.name {
                 let half = name.width / 2 + 3
                 context.fill(Path(CGRect(x: CGFloat(name.x - half), y: y, width: CGFloat(half * 2), height: height)),
                              with: .color(Self.channelBackground))
                 draw(name, y: y, color: BandBarColors.swatch(mark.entry.family).color)
+                // On the user's own bar everything is theirs.
+                guard !mark.entry.isAdded else { continue }
                 underline(mark.entry, CGRect(x: CGFloat(name.x - name.width / 2), y: y, width: CGFloat(name.width), height: height), color: .white)
             }
         }
-        drawTag("Channel", y: y)
+    }
+
+    /// The color of an entry of any kind.
+    static func anyColor(of entry: BandBarEntry) -> Color {
+        entry.bandKind == nil ? BandBarColors.swatch(entry.family).color : color(of: entry)
     }
 
     static func color(of entry: BandBarEntry) -> Color {
@@ -321,6 +352,7 @@ struct BandBarCard: View {
         .onChange(of: controller.displayChoices.showBandNames) { pick = nil }
         .onChange(of: controller.displayChoices.showExpectedModes) { pick = nil }
         .onChange(of: controller.displayChoices.showChannels) { pick = nil }
+        .onChange(of: controller.displayChoices.showMine) { pick = nil }
     }
 
     private func card(_ pick: BandBarPick, _ details: BandBarDetails) -> some View {
