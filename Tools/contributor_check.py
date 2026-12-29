@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # open-SIGINT-station: contributor check for pull requests.
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fails a pull request whose commits come from anyone who has not signed
 the Contributor Assignment Agreement.
 

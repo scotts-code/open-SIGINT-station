@@ -7,7 +7,7 @@ against the hardware.
 ## How it is built
 
 The SDRplay API is proprietary, so neither its headers nor its library are in
-this repository (see [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)).
+this repository.
 
 - `Sources/CSDRplayShim` is a small C interface written for this project
   (`oss_sdrplay.h`). It is compiled against the SDRplay API headers only when
@@ -18,8 +18,8 @@ this repository (see [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)).
   else, including the simulated receiver, still works.
 - `Sources/SIGINTSDRplay` is the Swift driver: `SDRplayDriver` finds
   receivers and `SDRplayReceiver` streams from one through the app's
-  `ReceiverSource` interface. Driver isolation: these two targets must never
-  depend on third-party GPL code (see CONTRIBUTING.md).
+  `ReceiverSource` interface. Driver isolation: only these two targets touch the
+  API (see CONTRIBUTING.md).
 - The macOS app's hardened runtime normally refuses libraries signed by
   another developer, so `Config/OpenSIGINTStation-macOS.entitlements`
   allows the SDRplay-signed library to load.

@@ -1,5 +1,5 @@
 // open-SIGINT-station: sigint-rx, a command-line receiver check.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Lists receivers and streams from one for a few seconds, printing what
 // arrives each second: sample rate achieved, dropped samples, overloads and

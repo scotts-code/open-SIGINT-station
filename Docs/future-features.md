@@ -94,7 +94,7 @@ to 5 of its build order are in v1 (see the order above). These are the rest.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| HFDL (HF Data Link) | Taken out of v1 on 2026-12-10 | Will be a separate effort later: study the [dumphfdl](https://github.com/szpajder/dumphfdl) code and the HFDL protocol in detail, then decide how to add HFDL. dumphfdl is GPL-3.0, so its code can't go into any component that loads the SDRplay API ([LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md), [CONTRIBUTING.md](../CONTRIBUTING.md)). The two clean options are running dumphfdl as a separate program, or writing our own decoder from the protocol specs. Any third-party code that is used must be listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). When it's built, it runs behind the privacy gate like every other decoder ([decoders and the privacy gate](decoders.md)). |
+| HFDL (HF Data Link) | Taken out of v1 on 2026-12-10 | Will be a separate effort later: study the [dumphfdl](https://github.com/szpajder/dumphfdl) code and the HFDL protocol in detail, then decide how to add HFDL. dumphfdl is GPL-3.0, so its code can't be built in ([CONTRIBUTING.md](../CONTRIBUTING.md)). The two clean options are running dumphfdl as a separate program, or writing our own decoder from the protocol specs. Any third-party code that is used must be listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). When it's built, it runs behind the privacy gate like every other decoder ([decoders and the privacy gate](decoders.md)). |
 | WSPR drift search | Not built | The WSPR decoder handles only a constant frequency for now. |
 | On-air check of FT8 and WSPR against WSJT-X | Not done | Both decoders pass their own tests on synthetic signals, but haven't yet been compared with WSJT-X on real recordings. |
 | Streaming LoRa decoding | Not built | The LoRa PHY works in batches for now ([LoRa and Meshtastic](lora-and-meshtastic.md)). |
@@ -127,7 +127,7 @@ already. None of them has a driver yet.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Icom IC-7610 and IC-7760 USB I/Q | Not built | USB 3 FTDI FT60x bulk reader plus CI-V on the same link. FTDI's D3XX library is binary-only, so check it against the [linking exception](../LICENSE-EXCEPTION.md) or use libusb if the bridge allows it. |
+| Icom IC-7610 and IC-7760 USB I/Q | Not built | USB 3 FTDI FT60x bulk reader plus CI-V on the same link. FTDI's D3XX library is binary-only, so check its license terms or use libusb if the bridge allows it. |
 | Icom IC-R8600 USB I/Q | Not built | libusb bulk reader (Windows uses the generic WinUSB class), I/Q enable and rate commands, and 16 or 24-bit unpacking. |
 | Sound card I/Q source | Not built | Core Audio stereo capture with I/Q balance correction, plus serial CAT for the center frequency. Covers the Elecraft KX3 RX I/Q jack (with its roll-off correction) and K3/K3S IF output boards such as the LP-PAN. |
 | FlexRadio DAX IQ | Not built | SmartSDR discovery, the TCP command API (port 4992), a VITA-49 parser for UDP port 4991, and DAX IQ channels tied to a panadapter. One driver covers the FLEX-6000, FLEX-8000 and Aurora radios. |

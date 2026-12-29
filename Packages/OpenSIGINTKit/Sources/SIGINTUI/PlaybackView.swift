@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // SwiftUI exists only on Apple platforms; elsewhere this module is empty so
 // the rest of the package still builds and tests (for example on Linux CI).

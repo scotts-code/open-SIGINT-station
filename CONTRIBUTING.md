@@ -134,10 +134,11 @@ agreement those terms would need. So:
    from AI coding tools (for example `noreply@anthropic.com`) are allowed on
    the owner's pull requests: those tools are not copyright holders.
 
-Everything merged is released under the GNU GPL version 3 or later with the
-additional permission in [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md); the
-teaching guide in `Docs/teaching/` is released under
-[CC BY 4.0](Docs/teaching/LICENSE.md).
+Everything merged is released under the
+[PolyForm Noncommercial License 1.0.0](LICENSE), and may also be released
+under [commercial licenses](COMMERCIAL-LICENSE.md). The teaching guide in
+`Docs/teaching/` is released under [CC BY-NC 4.0](Docs/teaching/LICENSE.md), and
+may also be released under commercial licenses.
 
 This policy records a design decision; it is not legal advice.
 
@@ -147,21 +148,21 @@ If you add code from another project:
 
 1. Ask the owner first. Prefer writing the code from a published
    description or specification, as the LoRa and Meshtastic decoders were.
-   Permissively licensed code (MIT, BSD, Apache 2.0) can go in any edition;
-   GPL code from another project cannot go into a separately licensed one,
-   so it needs the owner's approval and must stay out of the core modules.
-2. Check that its license is compatible with GPLv3.
+   Permissively licensed code (MIT, BSD, Apache 2.0) can be used.
+2. Check that its license allows both noncommercial and paid versions. GPL and
+   AGPL code, and code, data or models licensed for noncommercial use only,
+   cannot be built in. A GPL program can still be run as a separate program
+   that the user installs, as nrsc5 is.
 3. Keep it in its own directory with its license file.
 4. Add a row to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) in the same
    pull request.
 
 ### Driver isolation
 
-The vendor library exception covers only code written for this project.
-Third-party GPL code (for example rtl_433 or rxx_lora) does not carry it.
-So code that loads a vendor SDR library lives in its own driver component,
-which must not link against or include third-party GPL code. It passes IQ
-samples to the rest of the app through the app's source interface.
+Code that loads a vendor SDR library lives in its own driver component. It
+passes IQ samples to the rest of the app through the app's source interface,
+so a build without the vendor's library still works. The library itself is
+never included.
 
 ## Making a change
 

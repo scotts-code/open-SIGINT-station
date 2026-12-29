@@ -121,8 +121,8 @@ receiver menu and in `Tools/sigint-rx` next to the SDRplay driver.
 functions. Its function table has no transmit entry, and a test fails if any
 transmit call appears in the driver's source.
 
-**Install libhackrf** with `brew install hackrf`. libhackrf is BSD-3-Clause,
-so it needs no licence exception. The app loads it when it starts, so it
+**Install libhackrf** with `brew install hackrf`. libhackrf is BSD-3-Clause.
+The app loads it when it starts, so it
 builds and runs without it, and the receiver list then says how to install
 it.
 
