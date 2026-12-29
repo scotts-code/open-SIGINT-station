@@ -168,6 +168,8 @@ A simulated receiver is enough; tune it to 14.2 MHz, then 146 MHz.
   Zoom in: all numbers appear together. Point at one for its details.
 - [ ] Tune to 467.64 MHz and zoom in until the numbers show: 15R to 22R have a
   box (GMRS only), 8 to 14 do not. At 462.64 MHz no number has a box.
+- [ ] Tune to 177 MHz: the channels bar shows TV channel numbers from 7 up. Point at
+  one for its edges and pilot frequency.
 - [ ] Click FT8, then Listen Here: Listen goes to 14.074 MHz in USB. Channel 19
   gives AM. A click on a bar without Listen Here never retunes.
 - [ ] Point at a bar: details appear below it and end with "Expected here, not

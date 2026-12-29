@@ -219,4 +219,21 @@ final class BandBarLayoutTests: XCTestCase {
         XCTAssertTrue(layout(10, 10).bands.isEmpty)
         XCTAssertTrue(layout(10, 11, width: 0).modes.isEmpty)
     }
+
+    func testEveryTVChannelIsNumbered() throws {
+        let tv = plan.channels.filter { $0.service == "TV channel" }
+        XCTAssertEqual(tv.compactMap { $0.number.flatMap(Int.init) }.sorted(), Array(2...36))
+        for band in plan.bands where band.name.hasPrefix("TV channels") {
+            let inside = tv.filter { $0.lowerHz >= band.lowerHz && $0.upperHz <= band.upperHz }.sorted { $0.lowerHz < $1.lowerHz }
+            XCTAssertEqual(inside.first?.lowerHz, band.lowerHz, band.name)
+            XCTAssertEqual(inside.last?.upperHz, band.upperHz, band.name)
+            for (a, b) in zip(inside, inside.dropFirst()) { XCTAssertEqual(a.upperHz, b.lowerHz, band.name) }
+        }
+        let seven = BandBarDetails(try XCTUnwrap(tv.first { $0.number == "7" }), plan: plan)
+        XCTAssertEqual(seven.title, "TV channel 7")
+        XCTAssertEqual(seven.range, "174 to 180 MHz")
+        XCTAssertTrue(try XCTUnwrap(seven.note).contains("174.309 MHz"))
+        let layout = BandBarLayout(plan: plan, lowHz: 174e6, highHz: 216e6, width: 900) { Double($0.count) * 6 }
+        XCTAssertEqual(layout.channels.compactMap { $0.number?.text }, ["7", "8", "9", "10", "11", "12", "13"])
+    }
 }

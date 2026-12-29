@@ -134,7 +134,10 @@ public struct BandBarDetails: Equatable, Sendable {
         switch entry.role {
         case .channel(let hertz):
             let width = entry.number == nil ? "" : String(format: ", %g kHz wide", entry.widthHz / 1e3)
-            range = Self.megahertz(hertz) + " MHz" + width
+            range = entry.number != nil && entry.widthHz >= 1e6
+                // A TV channel is known by its edges.
+                ? Self.megahertz(entry.lowerHz) + " to " + Self.megahertz(entry.upperHz) + " MHz"
+                : Self.megahertz(hertz) + " MHz" + width
         case .band: isBand = true; fallthrough
         case .modes: range = Self.megahertz(entry.lowerHz) + " to " + Self.megahertz(entry.upperHz) + " MHz"
         }

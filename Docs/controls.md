@@ -33,7 +33,7 @@ the sidebar's Display section.
   shows the kind of signal. A solid white line is where the FCC's amateur
   rules change, and a dotted edge is a voluntary band plan.
 - **Channels** marks single frequencies such as FT8 or a calling frequency,
-  and every channel of CB, FRS, GMRS, MURS, marine and weather radio. Only the
+  and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
 - **FRS and GMRS** share channels 1 to 22. A box around a number marks the
