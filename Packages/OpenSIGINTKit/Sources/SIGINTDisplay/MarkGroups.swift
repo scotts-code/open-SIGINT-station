@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /// Marks down the waterfall that are too close together to label one by one.
 public struct MarkGroup: Equatable, Sendable {
