@@ -1,6 +1,5 @@
 // open-SIGINT-station: C++ DSP core, detection and pulse measurement.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // The algorithms and their sources are described in include/dsp_detect.h.
 // No C++ exception crosses the C boundary: every entry point that allocates

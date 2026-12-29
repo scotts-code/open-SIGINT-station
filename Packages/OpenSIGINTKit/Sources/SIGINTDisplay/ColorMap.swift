@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /// Color maps for the waterfall: each turns a level between the display
 /// floor (0) and ceiling (1) into a color.

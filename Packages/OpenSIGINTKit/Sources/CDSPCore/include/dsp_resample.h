@@ -1,6 +1,5 @@
 // open-SIGINT-station: streaming resampler, C interface.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Changes the rate of a stream of sample pairs (I and Q, or left and
 // right), block after block, by any ratio: a windowed-sinc low-pass read

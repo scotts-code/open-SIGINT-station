@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 AND MIT
 //
 // The tables in this file are protocol constants of the FT8/FT4 (174,91)
 // LDPC code, taken from ft8_lib (https://github.com/kgoba/ft8_lib,

@@ -1,5 +1,5 @@
 // open-SIGINT-station: Julian dates and sidereal time for orbit work.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // jday, days2mdhms and gstime follow the SGP4 reference code (Vallado et al.,
 // AIAA 2006-6753) so epochs and Greenwich sidereal time match it exactly.

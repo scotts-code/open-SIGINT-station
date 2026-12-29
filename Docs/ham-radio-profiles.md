@@ -115,7 +115,7 @@ Record that as a calibration.
 
 | Transport | Radios | What a driver needs |
 |-----------|--------|---------------------|
-| USB 3 FTDI FT60x bulk + CI-V | IC-7610, IC-7760 | A bulk reader for the FT60x bridge, CI-V on the same link to start the stream and tune, and a USB 3 port. FTDI's D3XX library is binary-only, so its license has to be checked against [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md). |
+| USB 3 FTDI FT60x bulk + CI-V | IC-7610, IC-7760 | A bulk reader for the FT60x bridge, CI-V on the same link to start the stream and tune, and a USB 3 port. FTDI's D3XX library is binary-only, so its license terms have to be checked. |
 | USB bulk (WinUSB-class) + CI-V | IC-R8600 | A libusb bulk reader, I/Q enable and rate commands, and 16 or 24-bit unpacking. |
 | Core Audio stereo capture + CAT | KX3; K3 or K3S with a sound card I/Q board | A stereo capture source with I/Q balance correction (and the KX3 roll-off correction), plus serial CAT for the center frequency. |
 | IF output into an SDR | K3/K3S, FTDX5000, Kenwood RX OUT taps | The SDR's own driver, plus CAT so the app can map the IF offset back to the radio's dial. |

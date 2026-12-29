@@ -1,5 +1,5 @@
 // open-SIGINT-station: the station's position, kept on this Mac only.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Doppler and pass prediction need to know where the station is. The project
 // keeps locations out of every shared file, so:
