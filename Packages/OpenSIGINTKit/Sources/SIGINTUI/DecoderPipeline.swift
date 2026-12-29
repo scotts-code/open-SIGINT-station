@@ -148,7 +148,7 @@ final class DecoderPipeline {
     /// Live radioteletype: the shift, and whether a new line is due, per job.
     private var teleprinter: [String: (text: RTTYText, newLine: Bool, hz: Double)] = [:]
     /// Decoders that give a live text one character at a time.
-    static let byCharacter: Set<String> = [CWDecoder.liveID, RTTYDecoder.liveID]
+    static let byCharacter: Set<String> = [CWDecoder.liveID, RTTYDecoder.liveID, PSK31Decoder.liveID, MFSK16Decoder.liveID]
     /// Heard again within this many seconds, it is the same transmission.
     static let repeatSeconds = 10.0
     private var nextEntryID = 1
@@ -181,6 +181,7 @@ final class DecoderPipeline {
             acceptFrom[job.id] = from
             readTo[job.id] = old.readTo[before.id]
             teleprinter[job.id] = old.teleprinter[before.id]
+            if old.lineEnded.contains(before.id) { lineEnded.insert(job.id) }
             out[job.id] = before.id
         }
         return out
@@ -276,6 +277,28 @@ final class DecoderPipeline {
         return out
     }
 
+    /// Live PSK31 and MFSK16: whether a new line is due, per job.
+    private var lineEnded: Set<String> = []
+
+    /// A live PSK31 or MFSK16 character as it prints; nil for a line end or
+    /// another control character. A backspace is passed on, for the line it
+    /// takes a character from.
+    private func keyboardText(_ m: DecodedMessage, job: DecodeJob) -> DecodedMessage? {
+        guard let c = m.text.first else { return nil }
+        if c.isNewline {
+            lineEnded.insert(job.id)
+            return nil
+        }
+        let ended = lineEnded.contains(job.id)
+        // A line does not begin with spaces, and a sent line stays.
+        guard c == DecoderController.backspace || c.unicodeScalars.allSatisfy({ $0.value >= 32 && !(127 ... 159).contains($0.value) }),
+              !(ended && (c == " " || c == DecoderController.backspace)) else { return nil }
+        lineEnded.remove(job.id)
+        var out = m
+        if ended { out.fields["line"] = "new" }
+        return out
+    }
+
     private func isRepeat(_ m: DecodedMessage, job: DecodeJob, at t: Double) -> Bool {
         guard m.decoderID == DStarDecoder.id, let kind = m.fields["kind"], kind != "data" else { return false }
         let what = kind == "header" ? [m.fields["caller"], m.fields["called"]] : [m.fields["message"]]
@@ -315,6 +338,10 @@ final class DecoderPipeline {
                     readTo[job.id] = t + length
                     if m.decoderID == RTTYDecoder.liveID {
                         guard let printed = teleprint(m, job: job, afterPause: t - last > RTTYDecoder.pause) else { return nil }
+                        m = printed
+                    }
+                    if m.decoderID == PSK31Decoder.liveID || m.decoderID == MFSK16Decoder.liveID {
+                        guard let printed = keyboardText(m, job: job) else { return nil }
                         m = printed
                     }
                 }

@@ -205,6 +205,55 @@ program minimodem, and minimodem reads the test signals made here. Off the air i
 has read W1AW's bulletins on 80 m, live and from saved boxes. Not handled: RTTY sent as audio tones on an FM channel, and
 speeds or shifts outside the list.
 
+## PSK31
+
+`PSK31Decoder` reads two-phase PSK31 (BPSK31) keyboard text. It is written
+for this project; the code table is Recommendation ITU-R M.2034.
+
+1. **Find the signals.** Peaks about 40 Hz wide in the averaged spectrum,
+   compared with the noise beside them. A box may hold up to 12 signals.
+2. **Frequency and timing.** Squaring a two-phase signal leaves a steady line
+   at twice its frequency error. The timing comes from the dips in amplitude
+   where the phase turns over.
+3. **Bits.** A filter shaped like one symbol takes the noise off. The phase of
+   each symbol is compared with that of the 10 on each side, which follows
+   slow drift. The most likely whole sequence is chosen, because symbols
+   overlap a little. A phase that stays is a one; a phase that turns is a zero.
+4. **Refuse what is not PSK31.** The phase must fit, the signal must stand
+   above the noise, at least 85% of the bits must be in codes that exist, and
+   there must be 5 characters or more.
+
+On synthetic signals it makes under 1 error in 100 characters at -8 dB SNR (in
+2500 Hz) and about 15 in 100 at -12 dB. It has read a bulletin from W1AW off the
+air. Not handled: QPSK31, PSK63 and
+faster, and PSK31 sent as audio tones on an FM channel.
+
+## MFSK16
+
+`MFSK16Decoder` reads MFSK16 keyboard text: one of 16 tones at a time,
+15.625 a second and 15.625 Hz apart, with error correction. It is written for
+this project from the description and code table its authors published.
+
+1. **Find the tones.** The place, timing and fine frequency where one of 16
+   neighboring tones stands out most, all the time.
+2. **Soft bits.** Each tone carries four bits (Gray coded). How much stronger
+   one tone is than the others says how sure each bit is.
+3. **Undo the spreading.** Each character is spread over 30 tones (about 2 s),
+   so a short fade or crash of static takes only a part of it.
+4. **Correct errors.** A soft Viterbi decoder finds the bits that fit the rate
+   1/2, length 7 convolutional code best. Either order of the tones is tried.
+5. **Refuse what is not MFSK16.** Nearly everything received must fit the
+   code; noise and other signals fit to about 80%.
+
+On synthetic signals it makes no errors at -8 dB SNR and under 1 in 100
+characters at -12 dB; at -16 dB it shows nothing. It has read a bulletin from W1AW
+off the air at about -3 dB. Not handled: MFSK8, MFSK32,
+Olivia and other modes with many tones, and pictures.
+
+Both show the lowest frequency they use: PSK31's carrier and MFSK16's lowest
+tone. A backspace takes the last character away. Long signals are read in
+pieces of 20 s, so slow drift does no harm.
+
 ## D-STAR
 
 `DStarDecoder` is written from the published standard ("Technical
@@ -335,9 +384,11 @@ band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
-Live D-STAR / Live CW to Text / Live RTTY to Text / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
+Live D-STAR / Live CW to Text / Live RTTY to Text /
+Live PSK31 to Text / Live MFSK16 to Text / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
-Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text and Live ADS-B also work on a recording being played, with the
+Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
+Live MFSK16 to Text and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -353,7 +404,9 @@ within 10 s is listed once, and slow data grows on one line. Morse is read from 
 250 Hz of the Listen frequency, about 5 s behind; its text grows on one line,
 and a pause of 3 s starts a new one. RTTY is read from the strongest signal inside the
 Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the lines
-are those that were sent. Times come from the wall clock at
+are those that were sent. PSK31 and MFSK16 are read the same way (at least 200 and
+500 Hz of the filter), about 2 s and 5 s behind. With several PSK31 signals in the filter
+the strongest is read; narrow the filter to choose one. Times come from the wall clock at
 the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log. Moving the Listen frequency or filter a little does the same, but live

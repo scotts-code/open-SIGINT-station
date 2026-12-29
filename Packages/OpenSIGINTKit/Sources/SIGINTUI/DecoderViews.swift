@@ -53,6 +53,10 @@ public struct DecoderMenuItems: View {
             }
         }
         .help("Leave these on Automatic unless the text is wrong. Radio amateurs use 45.45 baud, 170 Hz shift and normal tones.")
+        Toggle("Live PSK31 to Text", isOn: live(\.psk31Live))
+            .help("Reads the strongest PSK31 signal inside the Listen filter as text, live or in a recording being played. Narrow the filter to choose one signal.")
+        Toggle("Live MFSK16 to Text", isOn: live(\.mfsk16Live))
+            .help("Reads the strongest MFSK16 signal inside the Listen filter as text, live or in a recording being played. The text comes about 5 s behind.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -355,7 +359,7 @@ struct LiveStatusView: View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

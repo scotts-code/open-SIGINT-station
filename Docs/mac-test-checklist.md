@@ -1062,7 +1062,7 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1124,6 +1124,15 @@ The Decode menu is right after the Listen menu.
 - [ ] **Two tones without text:** box a steady two-tone signal that is not RTTY.
   The result should say there is a two-tone signal and how far apart its tones
   are, with no garbage text in the log.
+- [ ] **PSK31 and MFSK16 to text:** during W1AW's bulletins (above), turn on
+  Decode > Live PSK31 to Text and Decode > Live MFSK16 to Text as well. PSK31 is one
+  narrow line about 1.5 kHz above the published frequency, MFSK16 a band about
+  250 Hz wide. The text should grow line by line, PSK31 about 2 s behind the
+  sound and MFSK16 about 5 s, and only the decoder of the mode being sent should
+  show text. PSK31 is also heard most days at 14.070-14.073 MHz (USB): narrow the
+  Listen filter to choose one signal.
+- [ ] **PSK31 and MFSK16 in a box:** box 10 s of each and use Decode > Decode
+  Selection. A box over several PSK31 signals should give a line or more for each.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.

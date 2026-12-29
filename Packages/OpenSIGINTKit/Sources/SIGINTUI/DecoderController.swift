@@ -47,6 +47,11 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             if lastCount > 0 { return "RTTY signal, reading it" + read }
             return (hearsSignal ? "two-tone signal, but no RTTY text in it now" : "listening, no pair of RTTY tones found now") + read
         }
+        for (prefix, name) in [("psk31", "PSK31"), ("mfsk16", "MFSK16")] where id.hasPrefix(prefix) {
+            let read = total == 0 ? "" : ", \(total) \(total == 1 ? "line" : "lines") so far"
+            if lastWindow == nil { return "listening" }
+            return (lastCount > 0 ? "\(name) signal, reading it" : "listening, no \(name) text found now") + read
+        }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
             return "\(lastCount) in the window to \(clock(lastWindow)) UTC, \(total) in all"
@@ -176,6 +181,7 @@ public final class DecoderController {
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
                      ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
                      ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
+                     ("PSK31", old.psk31Live, settings.psk31Live), ("MFSK16", old.mfsk16Live, settings.mfsk16Live),
                      ("ADS-B", old.adsbLive, settings.adsbLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
@@ -396,8 +402,10 @@ public final class DecoderController {
         return true
     }
 
-    /// Live radioteletype also comes a character at a time. A line ends
-    /// where the sender ended it, or after a pause.
+    nonisolated static let backspace: Character = "\u{8}"
+
+    /// Live radioteletype, PSK31 and MFSK16 also come a character at a time.
+    /// A line ends where the sender ended it, or after a pause.
     private func joinTeleprint(_ piece: DecodeLogEntry) -> Bool {
         if piece.fields["line"] != "new",
            let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID }),
@@ -405,20 +413,20 @@ public final class DecoderController {
             let gap = piece.time.timeIntervalSince(morseEnd(entries[i]))
             // Characters may overlap a little where the sender runs fast.
             if gap > -0.05, gap < RTTYDecoder.pause {
-                entries[i].text += piece.text
+                if piece.text.first == Self.backspace { _ = entries[i].text.popLast() } else { entries[i].text += piece.text }
                 entries[i].fields["until"] = String(morseEnd(piece).timeIntervalSince1970)
                 entries[i].snrDB = piece.snrDB
                 return true
             }
         }
-        return piece.text == " "
+        return piece.text == " " || piece.text.first == Self.backspace
     }
 
     /// D-STAR slow data comes in pieces of 0.42 s. Adds a piece to the
     /// log line it continues; false when it starts a new one.
     private func joinData(_ piece: DecodeLogEntry) -> Bool {
         if piece.decoderID == CWDecoder.liveID { return joinMorse(piece) }
-        if piece.decoderID == RTTYDecoder.liveID { return joinTeleprint(piece) }
+        if [RTTYDecoder.liveID, PSK31Decoder.liveID, MFSK16Decoder.liveID].contains(piece.decoderID) { return joinTeleprint(piece) }
         guard piece.decoderID == DStarDecoder.id, piece.fields["kind"] == "data",
               let i = entries.lastIndex(where: { $0.source == piece.source && $0.fields["kind"] == "data" }),
               entries[i].text.count < 1_000 else { return false }
@@ -499,7 +507,9 @@ public final class DecoderController {
     public var selectionDecoders: [SelectionDecoder] {
         var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
                                         SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"),
-                                        SelectionDecoder(id: RTTYDecoder.id, name: "RTTY"), SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
+                                        SelectionDecoder(id: RTTYDecoder.id, name: "RTTY"),
+                                        SelectionDecoder(id: PSK31Decoder.id, name: "PSK31"), SelectionDecoder(id: MFSK16Decoder.id, name: "MFSK16"),
+                                        SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
                                         SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B")]
         for preset in settings.meshPresets {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
@@ -610,6 +620,10 @@ public final class DecoderController {
             // Room for noise beside the tones, and for a box drawn on one side of them.
             (lo, hi) = (lo - 150, hi + 150)
         }
+        if decoderID == PSK31Decoder.id || decoderID == MFSK16Decoder.id, hi - lo < 3_000 {
+            // Room for noise beside the signal, and for a box drawn a little off it.
+            (lo, hi) = (lo - 100, hi + 100)
+        }
         if sampleRate < descriptor.minimumSampleRate {
             return failed("\(name) could not look: it needs a sample rate of at least \(FrequencyLabel.khz(descriptor.minimumSampleRate)), "
                 + "and this signal has \(FrequencyLabel.khz(sampleRate)).")
@@ -649,6 +663,8 @@ public final class DecoderController {
             case CWDecoder.id: text += " The box must take in at least 3 characters, with evenly sent dots and dashes."
             case RTTYDecoder.id:
                 text += " The box must take in both tones and at least 5 characters. If RTTY Settings are not on Automatic, they must match the signal."
+            case PSK31Decoder.id: text += " The box must take in at least 5 characters, about 2 seconds of typing."
+            case MFSK16Decoder.id: text += " The box must take in all 16 tones (about 250 Hz) and at least 5 seconds."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
             default: text += " The signal may be another kind, or too weak."
@@ -849,7 +865,7 @@ actor DecoderEngine {
               let fc = probe.centerFrequency, probe.sampleRate > 0 else { return result }
         let rate = probe.sampleRate
         if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate || planListenHz != listenHz
-            || (settings.rttyLive && planFilter != listenFilter) {
+            || (settings.inListenFilter && planFilter != listenFilter) {
             let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth,
                                         listenHz: listenHz, listenFilter: listenFilter, registry: registry)
             planListenHz = listenHz
