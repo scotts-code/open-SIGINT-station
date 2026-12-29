@@ -89,12 +89,13 @@ struct HistorySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Signal History").font(.headline)
+            Text(SidebarSection.history.title).font(.headline)
             Text("Shift-drag on the waterfall to select a time and frequency box.")
                 .font(.caption).foregroundStyle(.secondary)
             liveRow
             depthRows
             iqRows
+            selectionRow
             autoSaveRows
             traceRows
             zoneRows
@@ -128,6 +129,19 @@ struct HistorySection: View {
             Text("About \(formattedBytes(bytes)) at \(Int(rate)) lines/s, display data only")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Hidden boxes still take space, so it shows here too.
+    @ViewBuilder private var selectionRow: some View {
+        if !controller.selections.isEmpty {
+            HStack {
+                SelectionsMenu(controller: controller).fixedSize()
+                let bytes = controller.heldSignalBytes
+                Text("\(controller.selections.count) take \(StationController.megabytes(bytes.disk + bytes.memory))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -288,6 +302,14 @@ struct EventsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // The title stays where the folded section shows it, on a row of
+            // its own so the buttons can't squeeze it.
+            HStack {
+                Text(SidebarSection.events.title).font(.headline)
+                Text("(\(listCount))").foregroundStyle(.secondary)
+                Spacer()
+            }
+            .lineLimit(1)
             Picker("List", selection: $controller.historySettings.eventListMode) {
                 ForEach(EventListMode.allCases) { mode in Text(mode.name).tag(mode) }
             }
@@ -301,6 +323,13 @@ struct EventsSection: View {
         }
     }
 
+    /// How many the list below the title has.
+    private var listCount: Int {
+        if controller.historySettings.eventListMode == .events { return controller.shownEvents.count }
+        let interference = controller.interference
+        return interference.ungrouped(controller.sortedCarriers(by: carrierSort)).count + interference.groupedCombs.count
+    }
+
     private var carriersList: some View {
         // A comb's lines are one item, not a carrier each.
         let combs = controller.interference.groupedCombs
@@ -309,8 +338,6 @@ struct EventsSection: View {
         let shown = Array(all.prefix(max(Self.sidebarRows - combs.count, 0)))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Carriers").font(.headline)
-                Text("(\(all.count + combs.count))").foregroundStyle(.secondary)
                 if !controller.historySettings.inventoryEnabled {
                     Text("tracking off").font(.caption).foregroundStyle(.orange)
                 }
@@ -377,9 +404,6 @@ struct EventsSection: View {
         let events = Array(all.prefix(Self.sidebarRows))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                // Same title as the folded section header.
-                Text("Detections").font(.headline)
-                Text("(\(controller.shownEvents.count))").foregroundStyle(.secondary)
                 if !controller.historySettings.detectionEnabled {
                     Text("detection off").font(.caption).foregroundStyle(.orange)
                 }

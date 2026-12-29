@@ -314,10 +314,12 @@ public final class DecoderController {
             lastResult = "Draw a box on the waterfall first (⇧-drag over the signal)."
             return
         }
-        guard let slice = await station.sliceOffMain(channel: region.channel, range: region.samples), let fc = slice.centerFrequency else {
-            lastResult = "That part of the waterfall is no longer in the raw IQ buffer. Lengthen it in the Signal History section."
+        let source = station.activeSelection?.name ?? "Selection"
+        guard let signal = await station.rawSignal(of: region), let fc = signal.slice.centerFrequency else {
+            lastResult = "The raw signal of \(source) is no longer in memory. Draw a box on newer signal, or lengthen the raw IQ buffer in the Signal & Waterfall Buffer section."
             return
         }
+        let slice = signal.slice
         let registry = registry
         let name = registry.decoders[decoderID]?.descriptor.name ?? decoderID
         var lo = region.frequency.lowerBound, hi = region.frequency.upperBound
@@ -332,7 +334,7 @@ public final class DecoderController {
                 return
             }
         }
-        let start: Double? = region.time.lowerBound + Date.timeIntervalBetween1970AndReferenceDate
+        let start: Double? = signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
         let low = lo, high = hi, fixed = decimation
         let outcome = await Task.detached(priority: .userInitiated) {
             Self.decodeBand(registry: registry, decoderID: decoderID, samples: slice.samples, sampleRate: slice.sampleRate,
@@ -342,13 +344,13 @@ public final class DecoderController {
         case let .decoded(messages):
             let t0 = start ?? Date().timeIntervalSince1970
             add(messages.map { m in
-                DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: t0 + m.timeOffset), decoderID: m.decoderID, source: "Selection",
+                DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: t0 + m.timeOffset), decoderID: m.decoderID, source: source,
                                frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
             })
-            lastResult = "\(name): \(messages.count) decoded in the selection."
+            lastResult = "\(name): \(messages.count) decoded in \(source)."
         case let .blocked(reasons):
             lastResult = "\(name) is not allowed here: " + reasons.joined(separator: "; ")
-            station.log("\(name) on the selection blocked by the privacy policy")
+            station.log("\(name) on \(source) blocked by the privacy policy")
         case let .unknownDecoder(id):
             lastResult = "No decoder \(id)."
         case let .failed(text):

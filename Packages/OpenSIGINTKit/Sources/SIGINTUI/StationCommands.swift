@@ -245,27 +245,26 @@ public struct StationCommands: Commands {
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(controller.analysisBand.mode == .auto)
             Divider()
-            Button("Inspect Selection") {
-                if let region = controller.selection {
+            SelectionCommand(controller: controller, title: "Inspect Selection",
+                             shortcut: KeyboardShortcut("i", modifiers: .command)) { id in
+                if let region = controller.selection(id: id)?.region {
                     openWindow(id: InspectorScene.windowID, value: controller.openInspector(for: region))
                 }
             }
-            .keyboardShortcut("i", modifiers: .command)
-            .disabled(controller.selection == nil)
-            Button("Open Selection as Bits") {
-                if let region = controller.selection {
+            SelectionCommand(controller: controller, title: "Open Selection as Bits") { id in
+                if let region = controller.selection(id: id)?.region {
                     openWindow(id: InspectorScene.windowID, value: controller.openBits(for: region))
                 }
             }
-            .disabled(controller.selection == nil)
             Button("Inspect Live Signal") {
                 openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
             }
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(controller.sourceName == nil)
             AnalyzeSelectionAsRadarButton(controller: controller)
-            Button("Clear Selection") { controller.clearSelection() }
+            Button("Hide Selection") { if let id = controller.activeSelectionID { controller.hideSelection(id: id) } }
                 .disabled(controller.selection == nil)
+            SelectionsMenu(controller: controller)
             Divider()
             Button("Marker List…") { controller.showingMarkerList = true }
                 .disabled(controller.markers.isEmpty)
