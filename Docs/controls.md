@@ -150,7 +150,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
 | ⌘L | Listening on/off | Listen |
 | ⌥⌘M | Mute | Listen |
-| ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Listen |
+| ⌥⌘1 to ⌥⌘7 | AM, USB, LSB, CW, NFM, WFM, D-STAR | Listen |
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
 | ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |

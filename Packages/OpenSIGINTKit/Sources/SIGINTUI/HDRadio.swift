@@ -26,13 +26,23 @@ public final class HDRadio {
     /// Listen is playing the station's digital sound now.
     public private(set) var isPlaying = false
     /// The program decoded: 0 is HD1.
-    public var program = 0
+    public var program = 0 {
+        didSet {
+            guard program != oldValue else { return }
+            isPlaying = false
+            droppedOut = false
+        }
+    }
     /// Play the program's sound in Listen in place of the FM sound.
     public var playsInListen = true {
         didSet { updateSound() }
     }
+    /// The digital sound of this program was heard and then ran out.
+    public private(set) var droppedOut = false
     /// Where nrsc5 was found; nil when it is not installed.
     public private(set) var decoder: URL?
+    /// Installs nrsc5 when the user asks.
+    let installer = HDRadioInstaller()
 
     @ObservationIgnored weak var station: StationController? {
         didSet { updateSound() }
@@ -83,14 +93,46 @@ public final class HDRadio {
         }
     }
 
+    /// The programs to offer: the station's own, and always HD1 and the one chosen.
+    var programs: [HDRadioInfo.Program] {
+        var list = info.programs
+        for number in Set([0, program]) where !list.contains(where: { $0.number == number }) {
+            list.append(HDRadioInfo.Program(number: number, type: ""))
+        }
+        return list.sorted { $0.number < $1.number }
+    }
+
+    /// Whether the Listen section has HD Radio controls: on an FM station.
+    static func isOffered(_ audio: AudioSettings) -> Bool {
+        audio.digital == nil && audio.demod.mode == .wfm && HDRadioEngine.station(near: audio.demod.vfoFrequency) != nil
+    }
+
+    /// What is heard in Listen and why, for the Listen section.
+    var listenStatus: String {
+        let name = "HD\(program + 1)"
+        if isPlaying { return "Playing \(name)" + (info.stationName.map { " of \($0)" } ?? "") + "." }
+        guard playsInListen else { return "Playing FM. \"Play it in Listen\" is off in the HD Radio tab." }
+        switch state {
+        case .off: return "Playing FM."
+        case let .waiting(reason): return "Playing FM. " + reason
+        case .decoding:
+            if droppedOut { return "Playing FM: the \(name) signal dropped out. It comes back by itself." }
+            return info.synchronized ? "Playing FM until \(name) is ready." : "Playing FM. Looking for a digital signal."
+        }
+    }
+
     private func updateSound() {
         station?.hdRadioAudio.enabled = isOn && playsInListen
-        if !isOn || !playsInListen, isPlaying { isPlaying = false }
+        if !isOn || !playsInListen {
+            if isPlaying { isPlaying = false }
+            if droppedOut { droppedOut = false }
+        }
     }
 
     func step() async {
         guard let engine else { return }
         if decoder == nil { findDecoder() }
+        var startedProgram = program
         var next: State
         var nextInfo = HDRadioInfo()
         if let decoder, let station, station.sourceName != nil {
@@ -99,7 +141,10 @@ public final class HDRadio {
             if let hz = HDRadioEngine.station(near: listenHz), hz != stationHz {
                 if stationHz != nil, program != 0 { program = 0 }
                 stationHz = hz
+                isPlaying = false
+                droppedOut = false
             }
+            startedProgram = program
             // A recording has no receiver filter to stay inside of.
             let width = station.receiver == nil ? station.captureRate : station.usableWidth
             (next, nextInfo) = await engine.step(capture: station.capture, channel: station.displayedChannel, listenHz: listenHz,
@@ -112,7 +157,11 @@ public final class HDRadio {
         guard self.engine === engine else { return }
         if next != state { state = next }
         if nextInfo != info { info = nextInfo }
-        let playing = station.map { $0.audio.enabled && $0.hdRadioAudio.isPlaying } ?? false
+        // A program picked meanwhile starts in the next step.
+        guard program == startedProgram else { return }
+        let playing = station.map { $0.audio.enabled && $0.audio.digital == nil && $0.hdRadioAudio.isPlaying } ?? false
+        let dropped = !playing && playsInListen && (isPlaying || droppedOut)
+        if dropped != droppedOut { droppedOut = dropped }
         if playing != isPlaying { isPlaying = playing }
     }
 }

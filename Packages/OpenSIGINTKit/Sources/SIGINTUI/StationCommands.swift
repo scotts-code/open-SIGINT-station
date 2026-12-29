@@ -201,10 +201,10 @@ public struct StationCommands: Commands {
             Toggle("Mute", isOn: $controller.audio.muted)
                 .keyboardShortcut("m", modifiers: [.command, .option])
             Divider()
-            ForEach(Array(DemodMode.allCases.enumerated()), id: \.element) { index, mode in
+            ForEach(Array(ListenMode.allCases.enumerated()), id: \.element) { index, mode in
                 Toggle(mode.name, isOn: Binding(
-                    get: { controller.audio.demod.mode == mode },
-                    set: { on in if on { controller.setDemodMode(mode) } }
+                    get: { controller.audio.mode == mode },
+                    set: { on in if on { controller.setListenMode(mode) } }
                 ))
                 .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
             }

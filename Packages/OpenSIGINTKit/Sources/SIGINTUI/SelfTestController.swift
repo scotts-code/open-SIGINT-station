@@ -785,6 +785,8 @@ public final class SelfTestController {
         drive {
             station.audio.output = .fileOnly
             station.audio.demod.squelchDB = nil
+            // A digital mode is silent, and its filter is fixed.
+            station.setListenMode(.analog(station.audio.demod.mode))
             station.setAudioEnabled(true)
         }
     }

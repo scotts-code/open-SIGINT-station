@@ -105,6 +105,9 @@ public enum AudioOutput: String, CaseIterable, Identifiable, Sendable, Codable {
 public struct AudioSettings: Equatable, Sendable, Codable {
     public var enabled = false
     public var demod = DemodSettings(mode: .am)
+    /// A digital mode in place of `demod.mode`, or nil. Set it with
+    /// `StationController.setListenMode`.
+    public var digital: DigitalMode?
     /// The last filter width used in each mode.
     public var bandwidths: [DemodMode: Double] = [:]
     /// 0 to 1.
@@ -408,7 +411,7 @@ public final class StationController {
         let vfo: String = FrequencyFormatting.string(hertz: d.vfoFrequency)
         let width: String = FrequencyFormatting.string(hertz: d.bandwidth, decimals: 1)
         let squelch: String = d.squelchDB.map { String(format: "squelch %.0f dB", $0) } ?? "squelch off"
-        return "\(d.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
+        return "\(audio.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
     }
 
     static func describe(_ band: AnalysisBand) -> String {
@@ -680,6 +683,7 @@ public final class StationController {
             if !restoring && audio.enabled && audio.demod.vfoFrequency != oldValue.demod.vfoFrequency {
                 noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
             }
+            if audio.readsDStar != oldValue.readsDStar { decoders.listenModeChanged() }
             scheduleSave()
         }
     }
@@ -1534,7 +1538,7 @@ public final class StationController {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         var band = BandPreset(trimmed.isEmpty ? FrequencyFormatting.string(hertz: center) : trimmed, group: "Mine",
                               lowerMHz: (center - width / 2) / 1e6, upperMHz: (center + width / 2) / 1e6)
-        band.mode = audio.enabled ? audio.demod.mode : nil
+        band.mode = audio.enabled && audio.digital == nil ? audio.demod.mode : nil
         userBands.removeAll { $0.name == band.name }
         userBands.append(band)
         scheduleSave()
@@ -1635,14 +1639,20 @@ public final class StationController {
     }
 
     /// Changes the mode and restores the filter width last used with it.
-    public func setDemodMode(_ mode: DemodMode) {
-        guard mode != audio.demod.mode else { return }
-        audio.bandwidths[audio.demod.mode] = audio.demod.bandwidth
-        audio.demod.mode = mode
-        audio.demod.bandwidth = audio.bandwidths[mode] ?? mode.defaultBandwidth
+    public func setDemodMode(_ mode: DemodMode) { setListenMode(.analog(mode)) }
+
+    /// Changes the mode, analog or digital. Picking either kind ends the other.
+    public func setListenMode(_ mode: ListenMode) {
+        guard mode != audio.mode else { return }
+        var settings = audio
+        settings.setMode(mode)
+        audio = settings
+        // A digital mode is silent, so there is nothing more to record.
+        if audio.digital != nil, isRecordingAudio { stopAudioRecording() }
     }
 
     public func setFilterWidth(_ hertz: Double) {
+        guard audio.digital == nil else { return }
         let range = audio.demod.mode.bandwidthRange
         audio.demod.bandwidth = min(max(hertz, range.lowerBound), range.upperBound)
     }
@@ -1671,6 +1681,10 @@ public final class StationController {
         selfTest.stop(reason: "an audio recording was started.")
         if let block = listeningBlock {
             errorMessage = block.localizedDescription
+            return
+        }
+        if let digital = audio.digital {
+            errorMessage = "\(digital.name) makes no sound to record. Pick another mode first."
             return
         }
         do {
@@ -2040,6 +2054,8 @@ public final class StationController {
                     // Outside the capture there is nothing to hear.
                     if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
                     audio = hdRadioAudio.replace(audio)
+                    // A digital mode heard as FM is only a buzz.
+                    if listening.digital != nil { audio = [Float](repeating: 0, count: audio.count) }
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
                     if let span {

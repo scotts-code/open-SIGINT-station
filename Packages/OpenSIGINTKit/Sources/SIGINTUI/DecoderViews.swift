@@ -29,7 +29,8 @@ public struct DecoderMenuItems: View {
             .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
         Toggle("Live Meshtastic", isOn: live(\.meshLive))
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
-        Toggle("Live D-STAR", isOn: live(\.dstarLive))
+        Toggle("Live D-STAR", isOn: Binding(get: { decoders.isDStarLive }, set: { live(\.dstarLive).wrappedValue = $0 }))
+            .disabled(controller.audio.readsDStar)
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in

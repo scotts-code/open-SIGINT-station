@@ -214,6 +214,44 @@ public final class DecoderController {
 
     // MARK: Live decoding
 
+    /// The settings with D-STAR added while it is the Listen mode.
+    private var liveSettings: DecoderSettings {
+        var live = settings
+        if station?.audio.readsDStar == true { live.dstarLive = true }
+        return live
+    }
+
+    /// D-STAR is being decoded, by its switch or as the Listen mode.
+    public var isDStarLive: Bool { liveSettings.dstarLive }
+
+    /// D-STAR became the Listen mode, or stopped being it.
+    func listenModeChanged() {
+        guard !settings.dstarLive else { return }
+        restartLive()
+    }
+
+    /// How D-STAR on the Listen frequency is doing, for the Listen section.
+    var dstarListenStatus: String {
+        guard let station, station.sourceName != nil else { return "Waiting for a receiver or a recording." }
+        if let job = jobs.first(where: { $0.id.hasPrefix("dstar") }) { return Self.sentence(job.text { _ in "" }) }
+        return Self.sentence(planNotes.first { $0.contains("D-STAR") } ?? "starting")
+    }
+
+    private static func sentence(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst() + (text.hasSuffix(".") ? "" : ".")
+    }
+
+    /// The last D-STAR transmission on the Listen frequency: its callsigns,
+    /// and the message and data that came with them.
+    var dstarListenEntries: [DecodeLogEntry] {
+        guard let vfo = station?.audio.demod.vfoFrequency else { return [] }
+        let here = entries.suffix(200).filter {
+            $0.decoderID == DStarDecoder.id && abs($0.frequencyHz - vfo) <= DecoderFrequencies.dstarChannelHz / 2
+        }
+        guard let start = here.lastIndex(where: { $0.fields["kind"] == "header" }) else { return Array(here.suffix(3)) }
+        return Array(here[start...].prefix(1) + here[(start + 1)...].suffix(2))
+    }
+
     private func restartLive() {
         let engine = engine
         Task { await engine.reset() }
@@ -223,7 +261,7 @@ public final class DecoderController {
     }
 
     private func updateLoop() {
-        guard settings.anyLive else {
+        guard liveSettings.anyLive else {
             loop?.cancel()
             loop = nil
             jobs = []
@@ -243,13 +281,13 @@ public final class DecoderController {
     func step() async {
         // A recording plays at its own times, so the decoders that go by the
         // clock (FT8 and WSPR) wait for a receiver.
-        guard settings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
+        guard liveSettings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
             if !jobs.isEmpty { jobs = [] }
             await engine.reset()
             return
         }
         let isRecording = station.receiver == nil
-        var settings = settings
+        var settings = liveSettings
         if isRecording {
             settings.ft8Live = false
             settings.wsprLive = false

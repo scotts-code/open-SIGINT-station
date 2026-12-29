@@ -1096,6 +1096,10 @@ The Decode menu is right after the Listen menu.
   put the Listen frequency on it and turn on Live D-STAR. The callsigns should
   appear while it plays, with the recording's times, and be listed once
   however often it loops. Pause it: the window should say so.
+- [ ] **D-STAR as a Listen mode:** turn on Listen, set NFM with a 10 kHz filter,
+  then press D-STAR on the Digital row. The sound should stop, the filter show
+  12.5 kHz, and callsigns and messages appear in the Listen section. Press NFM:
+  the sound and the 10 kHz filter come back. ⌥⌘7 also picks D-STAR.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.
@@ -1109,7 +1113,11 @@ The Decode menu is right after the Listen menu.
   "Not sent" and why.
 - [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
   window should open on the HD Radio tab and say nrsc5 is not installed.
-  Follow its steps, then press Look Again: the tab should show where nrsc5 is.
+  Press Install nrsc5…: a sheet shows the lines first. Press Install: a
+  Terminal window runs them and asks whether to trust the recipe. When it ends
+  the tab should show where nrsc5 is by itself. (With nrsc5 already installed,
+  `brew uninstall nrsc5` first.) Without Homebrew the button is dimmed and the
+  tab says why.
   Installing takes the version named in the recipe, `5c0de4d`.
 - [ ] **HD Radio, station:** tune the receiver near a strong FM station that
   has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
@@ -1119,6 +1127,12 @@ The Decode menu is right after the Listen menu.
   change to the digital sound with no click or gap, and the Listen section
   should say it is playing HD1. Pick HD2 in the tab: FM plays for about 5
   seconds, then HD2. Turn off "Play it in Listen": FM comes back.
+- [ ] **HD Radio in the Listen section:** on the same station in WFM, turn on HD
+  Radio there. The label should change from FM to HD1, with filter and squelch
+  dimmed and a short note. Pick HD2 beside it: FM, then HD2. Weaken the
+  signal (shorter antenna, less gain) until it drops out: the label should say
+  FM and the text that the HD signal dropped out. In NFM, or outside the FM
+  band, the row is not there.
 - [ ] **HD Radio, away and back:** move the Listen frequency to a station
   without HD Radio, then to 120 MHz: FM (or nothing) plays and the tab says
   why. Turn Live HD Radio off, and check in Activity Monitor that no nrsc5

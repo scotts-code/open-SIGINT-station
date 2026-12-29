@@ -112,7 +112,7 @@ extension StationController {
     }
 
     /// The filter is at the nominal width for the mode.
-    public var isFilterAtDefault: Bool { audio.demod.bandwidth == audio.demod.mode.defaultBandwidth }
+    public var isFilterAtDefault: Bool { audio.digital != nil || audio.demod.bandwidth == audio.demod.mode.defaultBandwidth }
 
     /// Puts the filter back to the nominal width for the mode (12.5 kHz for
     /// NFM, 180 kHz for WFM), without touching the frequency.

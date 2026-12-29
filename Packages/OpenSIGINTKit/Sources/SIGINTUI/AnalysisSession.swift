@@ -150,7 +150,7 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
     /// The Listen controls that belong to a signal. Volume and output are
     /// global.
     public struct Listen: Codable, Equatable, Sendable {
-        /// `DemodMode` raw value: "am", "nfm", "usb" and so on.
+        /// `ListenMode` id: "am", "nfm", "dstar" and so on.
         public var mode: String
         public var vfoHz: Double
         public var filterHz: Double

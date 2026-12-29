@@ -975,7 +975,7 @@ private struct WaterfallOverlay: View {
         line.move(to: CGPoint(x: xv, y: 0))
         line.addLine(to: CGPoint(x: xv, y: size.height))
         context.stroke(line, with: .color(Color.orange), lineWidth: 1.5)
-        let label = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name
+        let label = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + controller.audio.mode.name
         context.draw(Text(label).font(.caption.monospacedDigit()).foregroundColor(.orange),
                      at: CGPoint(x: xv + 6, y: 4), anchor: .topLeading)
     }

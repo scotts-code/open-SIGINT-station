@@ -363,7 +363,7 @@ extension StatusBar {
         let demod = controller.audio.demod
         let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
         let width: String = FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1)
-        return "\(demod.mode.name) \(vfo) · \(width)"
+        return "\(controller.audio.mode.name) \(vfo) · \(width)"
     }
 }
 
@@ -1159,36 +1159,21 @@ struct ListenControls: View {
                 if let hit = controller.notchAtVFO, hit != controller.notchAtReceiverCenter {
                     NotchWarning(controller: controller, hit: hit, what: "The listening frequency")
                 }
-                #if os(macOS)
-                if controller.decoders.hdRadio.isPlaying {
-                    Text("Playing HD\(controller.decoders.hdRadio.program + 1) of the station (Decode > Live HD Radio). Mode, filter and squelch do not change it.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                #endif
-                Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.setDemodMode($0) })) {
-                    ForEach(DemodMode.allCases) { Text($0.name).tag($0) }
+                Picker("Mode", selection: Binding(get: { controller.audio.mode }, set: { controller.setListenMode($0) })) {
+                    ForEach(DemodMode.allCases) { Text($0.name).tag(ListenMode.analog($0)) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)
                 .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
-                filterRow
-                volumeRow
-                squelchRow
-                if demod.mode != .nfm && demod.mode != .wfm {
-                    Picker("AGC", selection: $controller.audio.demod.agc) {
-                        ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .help("Audio level control. Fast follows fading and CW quickly; Slow keeps SSB voice steady; Off uses a fixed gain, so loudness follows signal strength.")
+                digitalModeRow
+                if controller.audio.digital == .dstar {
+                    DStarListenRow(decoders: controller.decoders)
+                    LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: nil, open: true)
+                        .frame(height: 6)
+                } else {
+                    soundControls
                 }
-                Picker("Output", selection: $controller.audio.output) {
-                    ForEach(AudioOutput.allCases) { Text($0.name).tag($0) }
-                }
-                .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
-                recordRow
                 Text("Click the display to move the VFO; drag the cyan passband to move it, or its edge to change the width. The Listen Zoom under the waterfall shows the signal close up (drag the bar above it to resize; the white bracket on the spectrum marks what it covers).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1199,6 +1184,53 @@ struct ListenControls: View {
         .onChange(of: controller.listenRange) {
             if let wanted = outsideEntry, controller.canListen(at: wanted) { outsideEntry = nil }
         }
+    }
+
+    /// The digital modes, on a row of their own: the sidebar has no room for
+    /// more segments. Picking one ends the analog mode, and the other way round.
+    private var digitalModeRow: some View {
+        HStack(spacing: 6) {
+            Text("Digital").font(.callout).foregroundStyle(.secondary)
+            ForEach(DigitalMode.allCases) { mode in
+                Toggle(mode.name, isOn: Binding(get: { controller.audio.digital == mode },
+                                                set: { if $0 { controller.setListenMode(.digital(mode)) } }))
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                    .help("\(mode.name) radios: shows callsigns, messages and data. The voice is not played. Pick AM to WFM to go back to sound.")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The controls for sound, which a digital mode without sound leaves out.
+    @ViewBuilder private var soundControls: some View {
+        #if os(macOS)
+        let hd = controller.decoders.hdRadio
+        if hd.isOn || HDRadio.isOffered(controller.audio) { HDRadioListenRow(controller: controller, hd: hd) }
+        let playsHD = hd.isPlaying
+        #else
+        let playsHD = false
+        #endif
+        filterRow.disabled(playsHD)
+        if playsHD {
+            Text("Mode, filter and squelch act on the FM signal, not on HD sound.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        volumeRow
+        squelchRow.disabled(playsHD)
+        if demod.mode != .nfm && demod.mode != .wfm {
+            Picker("AGC", selection: $controller.audio.demod.agc) {
+                ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .help("Audio level control. Fast follows fading and CW quickly; Slow keeps SSB voice steady; Off uses a fixed gain, so loudness follows signal strength.")
+        }
+        Picker("Output", selection: $controller.audio.output) {
+            ForEach(AudioOutput.allCases) { Text($0.name).tag($0) }
+        }
+        .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
+        recordRow
     }
 
     private func syncVFO() {
