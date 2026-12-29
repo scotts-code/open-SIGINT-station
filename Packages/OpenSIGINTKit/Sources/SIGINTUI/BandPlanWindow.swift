@@ -116,7 +116,9 @@ struct BandPlanWindow: View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                BandPlanSearchField(text: $model.search.text)
+                BandPlanSearchField(model: model)
+                    // The recent searches open over what is below.
+                    .zIndex(1)
                 Picker("Tag", selection: $model.search.tag) {
                     Text("All tags").tag(BandPlanSearch.TagChoice.all)
                     Text("My changes").tag(BandPlanSearch.TagChoice.own)
@@ -130,6 +132,7 @@ struct BandPlanWindow: View {
                 Text(result.title).foregroundStyle(.secondary)
             }
             .padding(12)
+            .zIndex(1)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(result.entries, id: \.id) { row($0) }
@@ -238,22 +241,41 @@ struct BandPlanWindow: View {
 }
 
 /// Looks like the search field of a browser or the Finder: a magnifying glass
-/// at the left, and a button that clears the text.
+/// at the left and a button that clears the text. Clicking the empty field
+/// lists recent searches; the magnifying glass has them at any time.
 private struct BandPlanSearchField: View {
-    @Binding var text: String
+    @Bindable var model: BandPlanWindowModel
     @FocusState private var isFocused: Bool
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField("Search the band plan", text: $text)
+            Menu {
+                if model.recentSearches.isEmpty {
+                    Text("No Recent Searches")
+                } else {
+                    Section("Recent Searches") {
+                        ForEach(model.recentSearches, id: \.self) { text in
+                            Button(text) { model.searchAgain(text) }
+                        }
+                    }
+                    Divider()
+                    Button("Clear Recent Searches") { model.clearRecentSearches() }
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Recent Searches")
+            .accessibilityLabel("Recent searches")
+            TextField("Search the band plan", text: $model.search.text)
                 .textFieldStyle(.plain)
                 .focused($isFocused)
+                .onSubmit { model.rememberSearch() }
                 .accessibilityLabel("Search the band plan")
-            if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                .help("Search\nFinds a name, a tag, a channel such as marine 16, or a frequency such as 146.52.")
+            if !model.search.text.isEmpty {
+                Button { model.search.text = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                     .help("Clear Search")
@@ -264,9 +286,45 @@ private struct BandPlanSearchField: View {
         .padding(.vertical, 5)
         .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(isFocused ? Color.accentColor : Color.white.opacity(0.25), lineWidth: isFocused ? 2 : 1))
-        .contentShape(Rectangle())
-        .onTapGesture { isFocused = true }
-        .help("Search\nFinds a name, a tag, a channel such as marine 16, or a frequency such as 146.52.")
+        .overlay(alignment: .topLeading) {
+            if isFocused, model.search.text.isEmpty, !model.recentSearches.isEmpty {
+                recents.offset(y: 32)
+            }
+        }
+        // A new window gives its first text field the keyboard, which would
+        // open the list unasked.
+        .onAppear { DispatchQueue.main.async { isFocused = false } }
+    }
+
+    private var recents: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(model.recentSearches, id: \.self) { text in
+                row(text, systemImage: "clock.arrow.circlepath") { model.searchAgain(text) }
+            }
+            Divider().padding(.vertical, 4)
+            row("Clear Recent Searches", systemImage: "trash") { model.clearRecentSearches() }
+        }
+        .padding(.vertical, 5)
+        .frame(width: 246, alignment: .leading)
+        .background(Color(red: 0.204, green: 0.212, blue: 0.235), in: RoundedRectangle(cornerRadius: 6))
+        .shadow(color: .black.opacity(0.6), radius: 10, y: 5)
+    }
+
+    private func row(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            isFocused = false
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: systemImage).foregroundStyle(.secondary).frame(width: 16)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

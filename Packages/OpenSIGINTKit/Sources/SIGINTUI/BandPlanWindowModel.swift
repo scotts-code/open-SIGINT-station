@@ -30,7 +30,17 @@ final class BandPlanWindowModel {
     /// The attached receivers and what they tune, from `refreshReceivers()`.
     private(set) var attached: [BandPlanReceiver] = []
 
-    init(controller: StationController) { self.controller = controller }
+    /// Searches that were used, the newest first.
+    private(set) var recentSearches: [String]
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let recentsKey = "bandPlan.recentSearches"
+    static let recentsLimit = 10
+
+    init(controller: StationController, defaults: UserDefaults = .standard) {
+        self.controller = controller
+        self.defaults = defaults
+        recentSearches = defaults.stringArray(forKey: Self.recentsKey) ?? []
+    }
 
     var store: BandPlanStore { controller.bandPlan }
     var plan: BandBarPlan { store.bars }
@@ -39,6 +49,28 @@ final class BandPlanWindowModel {
 
     var result: BandPlanSearch.Result {
         search.result(in: plan, words: store.table.tags ?? [:], view: view.range)
+    }
+
+    /// Keeps the search in the recent ones. Called when it was used (Return,
+    /// or a result was opened), not for every letter typed.
+    func rememberSearch() {
+        let text = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let others = recentSearches.filter { $0.caseInsensitiveCompare(text) != .orderedSame }
+        recentSearches = Array(([text] + others).prefix(Self.recentsLimit))
+        defaults.set(recentSearches, forKey: Self.recentsKey)
+    }
+
+    /// Searches for `text` again, in everything.
+    func searchAgain(_ text: String) {
+        search.text = text
+        search.tag = .all
+        rememberSearch()
+    }
+
+    func clearRecentSearches() {
+        recentSearches = []
+        defaults.removeObject(forKey: Self.recentsKey)
     }
 
     /// Shows everything with `tag`.
@@ -77,6 +109,7 @@ final class BandPlanWindowModel {
     /// A click on a list row.
     func open(_ entry: BandBarEntry) {
         guard draft == nil else { return }
+        rememberSearch()
         select(entry, at: result.hertz)
         show(entry)
     }

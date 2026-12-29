@@ -63,7 +63,8 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   drag to move, and double-click an entry to zoom to it.
 - **Search:** type a name, a channel ("marine 16"), a tag ("railroad") or a
   frequency ("146.52", "518 kHz"). Pick a tag to see everything that has it.
-  Matches keep their color and the rest turns gray.
+  Matches keep their color and the rest turns gray. Click the empty field, or
+  its magnifying glass, for the last 10 searches.
 - **Receivers:** each attached receiver has a row. Gray is what it can tune,
   light blue what it receives now. What no attached receiver can tune is dark.
 - **Tune Here** moves the open receiver so that it receives the selected

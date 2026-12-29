@@ -18,12 +18,16 @@ final class BandPlanWindowTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
+    override func tearDown() async throws {
+        UserDefaults.standard.removePersistentDomain(forName: "BandPlanWindowTests")
+        try? FileManager.default.removeItem(at: directory)
+    }
 
     private func makeModel() -> BandPlanWindowModel {
         BandPlanWindowModel(controller: StationController(drivers: [SimulatedReceiverDriver()], profileDirectory: directory.appendingPathComponent("Profiles"),
                                                           recordingsDirectory: directory.appendingPathComponent("Recordings"), historyRows: 64,
-                                                          sessionURL: directory.appendingPathComponent("session.json")))
+                                                          sessionURL: directory.appendingPathComponent("session.json")),
+                            defaults: UserDefaults(suiteName: "BandPlanWindowTests") ?? .standard)
     }
 
     func testSearch() async throws {
@@ -43,6 +47,34 @@ final class BandPlanWindowTests: XCTestCase {
         XCTAssertEqual(names("no such thing"), [])
         XCTAssertNil(model.result.lit, "With no match, nothing is grayed out")
         XCTAssertEqual(names("weather", .tag("Satellite")).filter { $0.contains("GOES") }.count, 1)
+    }
+
+    func testRecentSearches() async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let controller = makeModel().controller
+        let model = BandPlanWindowModel(controller: controller, defaults: defaults)
+        XCTAssertEqual(model.recentSearches, [])
+        model.search.text = "mar"
+        XCTAssertEqual(model.recentSearches, [], "Typing alone is not kept")
+        model.search.text = " marine 16 "
+        model.open(try XCTUnwrap(model.result.entries.first))
+        model.search.text = "railroad"
+        model.rememberSearch()
+        model.search.text = "Marine 16"
+        model.rememberSearch()
+        XCTAssertEqual(model.recentSearches, ["Marine 16", "railroad"])
+        model.search.text = ""
+        model.rememberSearch()
+        model.pick(tag: "Ships")
+        model.searchAgain("railroad")
+        XCTAssertEqual(model.search, BandPlanSearch(text: "railroad"))
+        XCTAssertEqual(BandPlanWindowModel(controller: controller, defaults: defaults).recentSearches, ["railroad", "Marine 16"])
+        for i in 0 ..< 20 { model.searchAgain("ch \(i)") }
+        XCTAssertEqual(model.recentSearches.count, BandPlanWindowModel.recentsLimit)
+        model.clearRecentSearches()
+        XCTAssertEqual(BandPlanWindowModel(controller: controller, defaults: defaults).recentSearches, [])
     }
 
     func testTagsLightUpAndSort() async throws {

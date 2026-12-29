@@ -199,7 +199,11 @@ Open the simulated receiver first, then View > Band Plan.
   scrolling and dragging move, double-click zooms to an entry. No label runs
   over another or under the tags at the left.
 - [ ] The search field has a magnifying glass, and an x that clears it once there
-  is text.
+  is text. It is not active when the window opens.
+- [ ] Search for two things, pressing Return each time, then clear the field and
+  click it: both are listed, newest first, over the controls below. Click one: it
+  runs again. The magnifying glass has the same list. Reopen the app: they are
+  still there. Clear Recent Searches empties the list.
 - [ ] Search for "marine 16", "railroad" and "146.52": the right entries are
   listed, matches keep their color and the rest turns gray. Click a row: the
   picture goes there and the details appear.
