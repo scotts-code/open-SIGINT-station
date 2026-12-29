@@ -1062,9 +1062,10 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
-### C9. Live FT8, WSPR and Meshtastic (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
+The Decode menu is right after the Listen menu.
 
 - [ ] **FT8:** Hi-Z, 14.074 MHz, 2 MS/s. Turn on Decode > Live FT8. The
   Messages tab should list "FT8 14.074 MHz" as a live band, and decodes
@@ -1073,14 +1074,57 @@ Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these
 - [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
-  Decode > Decode Selection > FT8.
+  Decode > Decode Selection > FT8. The Decoders window should open and say
+  how many messages it read. Then choose D-STAR on the same box: it should say
+  none was found.
+  There should be one Decoders window, however it is opened. Make the window
+  narrow: a long message should wrap, so all of it can be read.
 - [ ] **Meshtastic:** with your own node on LongFast, put tuner 2 on 906.5 MHz
   at 2 MS/s and turn on Live Meshtastic. Before adding a channel, packets
   show header only. After Add Default LongFast Channel, your node should
   show with its ID, name, hops and level. At 2.048 MS/s the window should
   say the rate must leave a whole multiple of 250 kHz.
+- [ ] **D-STAR:** put the Listen frequency on a D-STAR repeater or your own
+  radio's frequency and turn on Decode > Live D-STAR. For your own radio use
+  its lowest power (1 W or less) from at least 20 m away, and never connect it
+  to the receiver by cable. Each transmission should list your callsign and
+  the called one, then your 20-character message if the radio sends one.
+  Key up before turning Live D-STAR on once too: the callsign should still
+  show, marked "joined after the start". The line at the top should change
+  from "listening, no D-STAR signal now" to "D-STAR signal, reading it".
+- [ ] **D-STAR from a recording:** open a recording of a D-STAR transmission,
+  put the Listen frequency on it and turn on Live D-STAR. The callsigns should
+  appear while it plays, with the recording's times, and be listed once
+  however often it loops. Pause it: the window should say so.
+- [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
+  D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
+  MARS and CAP Bands: it should now say it is listening there. Turn it off.
+- [ ] **Outside decoder:** install DSD-neo from its GitHub page. Put the
+  Listen frequency on an unencrypted digital voice signal (your own D-STAR
+  radio, or a P25 or DMR channel) and choose Decode > Send Channel to Another
+  Program…. Pick the signal's type, turn on the switch, press Copy and paste
+  the command in Terminal, in DSD-neo's folder. The tab should say "1 program
+  connected", and DSD-neo should list the call and play the voice. Then move
+  the Listen frequency to 880 MHz or another blocked band: the tab should say
+  "Not sent" and why.
+- [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
+  window should open on the HD Radio tab and say nrsc5 is not installed.
+  Follow its steps, then press Look Again: the tab should show where nrsc5 is.
+  Installing takes the version named in the recipe, `5c0de4d`.
+- [ ] **HD Radio, station:** tune the receiver near a strong FM station that
+  has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
+  put the Listen frequency on it. Within about 5 seconds the tab should say
+  "receiving the digital signal" and show the name, then the title.
+- [ ] **HD Radio, sound:** turn on Listen in WFM. FM should play first, then
+  change to the digital sound with no click or gap, and the Listen section
+  should say it is playing HD1. Pick HD2 in the tab: FM plays for about 5
+  seconds, then HD2. Turn off "Play it in Listen": FM comes back.
+- [ ] **HD Radio, away and back:** move the Listen frequency to a station
+  without HD Radio, then to 120 MHz: FM (or nothing) plays and the tab says
+  why. Turn Live HD Radio off, and check in Activity Monitor that no nrsc5
+  is left running. Do the same after quitting the app with it on.
 - [ ] **Privacy gate:** tune tuner 2 into a blocked band, for example
-  850 MHz. Nothing should decode, and the window and system log should give
+  880 MHz. Nothing should decode, and the window and system log should give
   the reason.
 - [ ] Record 2 minutes of IQ around 14.074 MHz (⇧⌘R) and run Decode >
   Decode Recording… on it: the decodes should match the live ones. Keep real

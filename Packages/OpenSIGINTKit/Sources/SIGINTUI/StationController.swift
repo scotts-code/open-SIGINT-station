@@ -729,6 +729,8 @@ public final class StationController {
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
     @ObservationIgnored private let audioSink = AudioSink()
+    /// HD Radio sound for Listen, from the decoder the user installed.
+    @ObservationIgnored let hdRadioAudio = HDRadioAudio()
     #if canImport(AVFoundation)
     @ObservationIgnored private var speaker: SpeakerOutput?
     #endif
@@ -1948,6 +1950,7 @@ public final class StationController {
         let channelBox = self.channelBox
         let audioBox = self.audioBox
         let audioSink = self.audioSink
+        let hdRadioAudio = self.hdRadioAudio
         let zoomFeed = listenZoom.feed
         let policy = privacyPolicy
         let zoomTiming = listenZoom.timing
@@ -2036,6 +2039,7 @@ public final class StationController {
                     var audio = demod.process(chunk.block)
                     // Outside the capture there is nothing to hear.
                     if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
+                    audio = hdRadioAudio.replace(audio)
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
                     if let span {

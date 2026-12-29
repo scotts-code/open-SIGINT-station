@@ -19,6 +19,10 @@ public struct DecodeLogEntry: Identifiable, Equatable, Sendable {
     public var snrDB: Double?
     public var text: String
     public var fields: [String: String]
+
+    /// The source as the log shows it. D-STAR's is its own frequency, which
+    /// has a column already; FT8's and WSPR's is the band's dial frequency.
+    var shownSource: String { decoderID == DStarDecoder.id && source.hasPrefix("D-STAR ") ? "D-STAR" : source }
 }
 
 /// Sample index to UTC: `referenceTime` (seconds since 1970) at
@@ -115,8 +119,9 @@ final class NarrowbandTap {
 /// What the pipeline reports.
 public enum DecoderPipelineEvent: Sendable {
     case decoded(jobID: String, [DecodeLogEntry])
-    /// A window was decoded; `count` messages (for the job's status line).
-    case window(jobID: String, end: Date, count: Int)
+    /// A window was decoded; `count` new messages (for the job's status
+    /// line). `heard`: the kind of signal was there (D-STAR only).
+    case window(jobID: String, end: Date, count: Int, heard: Bool)
     case failed(jobID: String, String)
 }
 
@@ -135,6 +140,11 @@ final class DecoderPipeline {
     private var nextSlot: [String: Double] = [:]
     /// Continuous jobs: packets whose sync is before this time are done.
     private var acceptFrom: [String: Double] = [:]
+    /// D-STAR radios repeat the header and message all through a
+    /// transmission: when each was last heard, per job and content.
+    private var lastHeard: [String: Double] = [:]
+    /// Heard again within this many seconds, it is the same transmission.
+    static let repeatSeconds = 10.0
     private var nextEntryID = 1
     /// Name used in place of the band label (a recording).
     let sourceName: String?
@@ -206,10 +216,28 @@ final class DecoderPipeline {
             let from = acceptFrom[job.id] ?? (oldest + preamble)
             guard final || newest - from >= longest + 1 else { break }
             let acceptUntil = final ? Double.infinity : newest - longest
-            events += run(job, tap: tap, from: from - preamble - 0.05, to: newest) { t in t >= from && t < acceptUntil }
+            events += run(job, tap: tap, from: from - preamble - job.lookback - 0.05, to: newest) { t in t >= from && t < acceptUntil }
             acceptFrom[job.id] = final ? newest : newest - longest
         }
         return events
+    }
+
+    private func isRepeat(_ m: DecodedMessage, job: DecodeJob, at t: Double) -> Bool {
+        guard m.decoderID == DStarDecoder.id, let kind = m.fields["kind"], kind != "data" else { return false }
+        let what = kind == "header" ? [m.fields["caller"], m.fields["called"]] : [m.fields["message"]]
+        let key = ([job.id, kind] + what.map { $0 ?? "" }).joined(separator: "|")
+        let last = lastHeard[key]
+        lastHeard[key] = t
+        // A header at the start of a transmission is always news.
+        if kind == "header", m.fields["late"] == nil { return false }
+        return last.map { t - $0 < Self.repeatSeconds } ?? false
+    }
+
+    /// Whether the last 2 s hold the job's kind of signal, readable or not.
+    private func hears(_ job: DecodeJob, tap: NarrowbandTap, to: Double) -> Bool {
+        guard job.decoderID == DStarDecoder.id, let (iq, _) = tap.samples(output(tap, at: to - 2) ..< output(tap, at: to)) else { return false }
+        let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
+        return DStarDecoder.hearsSignal(DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: nil))
     }
 
     private func run(_ job: DecodeJob, tap: NarrowbandTap, from: Double, to: Double,
@@ -217,19 +245,21 @@ final class DecoderPipeline {
         guard let (iq, start) = tap.samples(output(tap, at: from) ..< output(tap, at: to)) else { return [] }
         let startTime = time(tap, start)
         let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
-        let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: startTime)
+        let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: startTime,
+                                 alreadyRead: max(0, from + job.lookback - startTime))
         let endDate = Date(timeIntervalSince1970: to)
         switch registry.run(job.decoderID, on: input) {
         case let .decoded(messages):
             let entries: [DecodeLogEntry] = messages.compactMap { m in
                 let t = startTime + m.timeOffset
-                guard accept(t) else { return nil }
+                guard accept(t), !isRepeat(m, job: job, at: t) else { return nil }
                 defer { nextEntryID += 1 }
                 return DecodeLogEntry(id: nextEntryID, time: Date(timeIntervalSince1970: t), decoderID: m.decoderID,
                                       source: sourceName ?? job.label, frequencyHz: m.frequencyHz, snrDB: m.snrDB,
                                       text: m.text, fields: m.fields)
             }
-            var out: [DecoderPipelineEvent] = [.window(jobID: job.id, end: endDate, count: entries.count)]
+            var out: [DecoderPipelineEvent] = [.window(jobID: job.id, end: endDate, count: entries.count,
+                                                      heard: !entries.isEmpty || hears(job, tap: tap, to: to))]
             if !entries.isEmpty { out.append(.decoded(jobID: job.id, entries)) }
             return out
         case let .blocked(reasons):
