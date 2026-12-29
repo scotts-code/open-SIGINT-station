@@ -166,7 +166,10 @@ public struct AllocationTable: Sendable, Codable, Equatable {
         } else {
             fit = .acrossBands
         }
-        let span = SignatureMatcher.format(lo, .hertz) + " to " + SignatureMatcher.format(hi, .hertz)
+        // Enough digits to tell the two ends apart.
+        let digits = hi > lo && lo > 0 ? min(max(4, Int(log10(hi / (hi - lo)).rounded(.up)) + 1), 12) : 9
+        let span = SignatureMatcher.format(lo, .hertz, digits: digits)
+            + (hi > lo ? " to " + SignatureMatcher.format(hi, .hertz, digits: digits) : "")
         var sentence: String
         switch fit {
         case .withinBand:

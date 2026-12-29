@@ -1084,6 +1084,18 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
+### C8c. A box on a saved region
+
+- [ ] Save a region that holds a signal you know (⇧-drag a box, **Save
+  I/Q**), then open the saved file. Draw a box over all of the waterfall's
+  width and choose **Identify**. The list should show the same signal as a
+  box on the signal alone, and a note should give the limits of the band the
+  file holds.
+- [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
+  with where it started and ended.
+
+**Report:** the list and the notes for both boxes.
+
 ### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
