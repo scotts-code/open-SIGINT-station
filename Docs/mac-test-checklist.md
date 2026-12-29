@@ -560,8 +560,12 @@ use (light or dark), and anything cut off or hard to read.
   tick shows that impulse; the Detections list still has them all.
 - [ ] Still there, after about six bursts the marks give way to one "bursty
   signal" outline with its band, count and share of time on, and one row in
-  the Detections list. Clicks across the whole band (a light switch) stay
-  separate impulses.
+  the Detections list. No impulse marks stay on top of it, also in strong
+  bursts or when only a part of the signal is loaded. Clicks across the
+  whole band (a light switch) stay separate impulses.
+- [ ] Still there, put two markers inside the wide signal: both keep reading
+  levels while the traffic comes and goes. One beside the signal, on the dark
+  part, reads "no signal".
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for

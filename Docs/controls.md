@@ -105,7 +105,9 @@ measurement bar or its text.
   the two signals' peaks (both on the spectrum), or it says which marker has
   no signal. Levels are averaged over the last second and refreshed twice a
   second, the same reading in the chip, the bar and the list. "No signal"
-  comes or goes only once the change has lasted 1.5 seconds. The diamonds on
+  comes or goes only once the change has lasted 1.5 seconds. Inside a signal
+  that fills most of the display, the level is compared with the quieter part
+  of the band. The diamonds on
   the trace move with every line.
 - **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the

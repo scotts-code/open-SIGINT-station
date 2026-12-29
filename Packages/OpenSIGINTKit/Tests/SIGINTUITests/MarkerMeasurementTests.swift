@@ -213,7 +213,7 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertNil(controller.pairMeasurement?.fromSignal, "the quiet part stays quiet")
         // With the carrier gone it says so: the filter's slopes are not
         // taken for the noise.
-        for number in 120 ..< 180 { line(number, carrier: false) }
+        for number in 120 ..< 240 { line(number, carrier: false) }
         XCTAssertEqual(controller.markers.last?.id, inside.id)
         XCTAssertNil(controller.pairMeasurement?.toSignal)
     }
