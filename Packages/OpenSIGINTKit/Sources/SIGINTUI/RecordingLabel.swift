@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 import SIGINTCore
@@ -30,6 +30,24 @@ public enum RecordingLabel {
     static func clock(_ seconds: Double) -> String {
         let total = max(0, Int(seconds))
         return String(format: "%d:%02d:%02d", total / 3_600, total / 60 % 60, total % 60)
+    }
+
+    /// Audio recordings are 48 kHz, 16-bit mono.
+    static let audioBytesPerSecond = 96_000.0
+
+    /// "0:00:12 · 192 MB", beside the Stop button.
+    static func progress(seconds: Double, bytesPerSecond: Double) -> String {
+        clock(seconds) + " · " + SessionRecordings.size(Int64(max(seconds * bytesPerSecond, 0)))
+    }
+
+    /// What the status bar says while something records, and its tooltip.
+    static func indicator(iq: Bool, audio: Bool) -> (text: String, help: String)? {
+        switch (iq, audio) {
+        case (true, true): return ("Recording", "Recording I/Q and audio")
+        case (true, false): return ("Recording", "Recording the I/Q of the whole captured span")
+        case (false, true): return ("Recording audio", "Recording what you hear as a WAV file")
+        case (false, false): return nil
+        }
     }
 
     /// The start time and frequency in a name such as

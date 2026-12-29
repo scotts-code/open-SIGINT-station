@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTAnalysis
@@ -231,9 +231,12 @@ private struct StatusBar: View {
                 Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange).fixedSize()
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
-            if controller.isRecording {
-                RecordingClock(title: "Rec I/Q", symbol: "record.circle", seconds: controller.recordingSeconds)
-                    .help("Recording the I/Q of the whole captured span: the length so far. A recording from memory starts with the seconds it saved.")
+            // The word alone: the time and size are beside the Stop button.
+            if let recording = RecordingLabel.indicator(iq: controller.isRecording, audio: controller.isRecordingAudio) {
+                Label(recording.text, systemImage: "record.circle.fill")
+                    .foregroundStyle(.red)
+                    .fixedSize()
+                    .help(recording.help)
             }
             #if os(macOS)
             if let saved = controller.savedRecording, !controller.isRecording {
@@ -280,10 +283,6 @@ private struct StatusBar: View {
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
-            }
-            if controller.isRecordingAudio {
-                RecordingClock(title: "Rec audio", symbol: "waveform", seconds: controller.audioRecordingSeconds)
-                    .help("Recording what you hear as a WAV file: the length so far.")
             }
             TimerStrip(controller: controller, showsTimers: detail.rawValue >= Detail.timers.rawValue,
                        showsClock: detail.rawValue >= Detail.clock.rawValue)
@@ -1365,7 +1364,7 @@ struct ListenControls: View {
             if controller.isRecordingAudio {
                 HStack {
                     Button("Stop Audio Recording") { controller.stopAudioRecording() }
-                    RecordingClock(symbol: "waveform", seconds: controller.audioRecordingSeconds)
+                    RecordingProgress(seconds: controller.audioRecordingSeconds, bytesPerSecond: RecordingLabel.audioBytesPerSecond)
                 }
             } else {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
@@ -1678,19 +1677,19 @@ private struct AnalysisBandSection: View {
     }
 }
 
-/// How long a recording has run. Its digits are all as wide, and it is
-/// never cut short to make room for its neighbors.
-private struct RecordingClock: View {
-    var title = ""
-    var symbol = "record.circle"
+/// How long a recording has run and its size, beside its Stop button. Its
+/// digits are all as wide, so it stays still while it counts.
+private struct RecordingProgress: View {
     let seconds: Double
+    let bytesPerSecond: Double
 
     var body: some View {
-        Label(title.isEmpty ? RecordingLabel.clock(seconds) : title + " " + RecordingLabel.clock(seconds), systemImage: symbol)
-            .monospacedDigit()
+        Text(RecordingLabel.progress(seconds: seconds, bytesPerSecond: bytesPerSecond))
+            .font(.callout.monospacedDigit())
             .foregroundStyle(.red)
             .lineLimit(1)
-            .fixedSize()
+            .minimumScaleFactor(0.8)
+            .help("Time and size of this recording so far. A recording from memory starts with the seconds it saved.")
     }
 }
 
@@ -1725,7 +1724,8 @@ private struct RecordingSection: View {
                 if controller.isRecording {
                     HStack {
                         Button("Stop I/Q Recording") { controller.stopRecording() }
-                        RecordingClock(seconds: controller.recordingSeconds)
+                        RecordingProgress(seconds: controller.recordingSeconds,
+                                          bytesPerSecond: StorageCheck.streamRate(sampleRate: controller.displayedSettings?.sampleRate ?? 0))
                     }
                 } else {
                     Button("Record I/Q") { controller.startRecording() }

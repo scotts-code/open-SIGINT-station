@@ -31,16 +31,14 @@ linked, and a useful test oracle in the development tools.
 
 ## Licences, and what each one allows
 
-open-SIGINT-station is GPL-3.0-or-later **with a linking exception** for
-SDR vendor libraries such as the SDRplay API
-([LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)). The exception covers only
-code its own contributors wrote, which is why third-party GPL code is kept
-out of anything that loads the SDRplay API.
+open-SIGINT-station is under a [noncommercial license](../LICENSE), with paid
+licenses for commercial use. Permissively licensed code can be built in with
+its notice; third-party GPL code can't (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 
 | Source | Licence | Port code? | Use it as a dependency? |
 |--------|---------|------------|-------------------------|
-| scikit-rf | BSD-3-Clause | **Yes.** BSD code may be combined into a GPL program. A Swift translation of a scikit-rf function is still a derived work, so it keeps scikit-rf's copyright notice: list it in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), keep the BSD licence text beside the ported file, and say "ported from scikit-rf `<module>`" in the file header. BSD is permissive, so the SDR vendor exception still works on that code. | No. The app has no Python runtime and should not grow one. Use it **offline** instead, as below. |
-| GNU Radio 3.x | GPL-3.0-or-later | **No.** Same rule as URH and inspectrum: ideas only, reimplemented from papers and textbooks. GPL code from outside would not carry our exception, so it could never sit in the same process as the SDRplay API. | No. Linking it brings the same problem, plus Python, Boost, Qt and a heavy macOS install. |
+| scikit-rf | BSD-3-Clause | **Yes.** BSD code may be built in. A Swift translation of a scikit-rf function is still a derived work, so it keeps scikit-rf's copyright notice: list it in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), keep the BSD licence text beside the ported file, and say "ported from scikit-rf `<module>`" in the file header. | No. The app has no Python runtime and should not grow one. Use it **offline** instead, as below. |
+| GNU Radio 3.x | GPL-3.0-or-later | **No.** Same rule as URH and inspectrum: ideas only, reimplemented from papers and textbooks. GPL code from outside can't be built in. | No. Linking it brings the same problem, plus Python, Boost, Qt and a heavy macOS install. |
 | GNU Radio 4 core | MIT | Possible, with a notice, like scikit-rf. But blocks ported from GNU Radio 3 into GR4 **stay GPL-3.0**, so each file's licence header has to be checked one by one. | Not now: it is a release candidate, and the project says macOS still needs maintainers. Look again after 4.0 is released. |
 | VOLK (GNU Radio's SIMD kernels) | LGPL-3.0-or-later (from VOLK 3.0) | Not needed. | Not needed: Apple's Accelerate already does this job in `CDSPCore`. |
 

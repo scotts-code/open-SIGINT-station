@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 import SIGINTSources
@@ -38,6 +38,14 @@ final class StorageCheckTests: XCTestCase {
         XCTAssertEqual(RecordingLabel.clock(0), "0:00:00")
         XCTAssertEqual(RecordingLabel.clock(59.9), "0:00:59")
         XCTAssertEqual(RecordingLabel.clock(3_723), "1:02:03")
+    }
+
+    func testTimeAndSizeWhileRecording() async {
+        XCTAssertEqual(RecordingLabel.progress(seconds: 12, bytesPerSecond: 16e6), "0:00:12 · 192 MB")
+        XCTAssertEqual(RecordingLabel.progress(seconds: 90, bytesPerSecond: RecordingLabel.audioBytesPerSecond), "0:01:30 · 9 MB")
+        XCTAssertNil(RecordingLabel.indicator(iq: false, audio: false))
+        XCTAssertEqual(RecordingLabel.indicator(iq: true, audio: true)?.text, "Recording")
+        XCTAssertEqual(RecordingLabel.indicator(iq: false, audio: true)?.text, "Recording audio")
     }
 
     func testRecordingTimeKeepsAReserveAndMindsTheFormat() async {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # open-SIGINT-station: Hatanaka compression test vectors.
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Writes CRINEXFixtures.swift for SIGINTIonosphereTests.
 
 Makes two small synthetic RINEX files (versions 2.11 and 3.04) and compresses
@@ -109,7 +109,7 @@ def version3():
 def main():
     parts = [
         "// open-SIGINT-station",
-        "// SPDX-License-Identifier: GPL-3.0-or-later",
+        "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0",
         "",
         "// Made by Tools/crinex_oracle.py with RNXCMP: do not edit by hand.",
         "// Synthetic values, no real station.",
