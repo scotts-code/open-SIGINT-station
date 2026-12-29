@@ -33,12 +33,17 @@ final class BandPlanWindowModel {
     /// Searches that were used, the newest first.
     private(set) var recentSearches: [String]
     @ObservationIgnored private let defaults: UserDefaults
+    /// Leaves out what no attached receiver can tune. Has no effect while
+    /// none is attached.
+    var onlyInRange: Bool { didSet { defaults.set(onlyInRange, forKey: Self.inRangeKey) } }
+    private static let inRangeKey = "bandPlan.onlyInRange"
     private static let recentsKey = "bandPlan.recentSearches"
     static let recentsLimit = 10
 
     init(controller: StationController, defaults: UserDefaults = .standard) {
         self.controller = controller
         self.defaults = defaults
+        onlyInRange = defaults.bool(forKey: Self.inRangeKey)
         recentSearches = defaults.stringArray(forKey: Self.recentsKey) ?? []
     }
 
@@ -48,7 +53,9 @@ final class BandPlanWindowModel {
     // MARK: Search
 
     var result: BandPlanSearch.Result {
-        search.result(in: plan, words: store.table.tags ?? [:], view: view.range)
+        let receivers = receivers
+        return search.result(in: plan, words: store.table.tags ?? [:], view: view.range,
+                             inRangeOf: onlyInRange && !receivers.isEmpty ? receivers : nil)
     }
 
     /// Keeps the search in the recent ones. Called when it was used (Return,

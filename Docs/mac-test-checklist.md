@@ -211,10 +211,12 @@ Open the simulated receiver first, then View > Band Plan.
   details: the list changes to that tag.
 - [ ] The receiver has a row: gray for what it can tune, light blue for what it
   receives. Nothing so far has moved the receiver.
-- [ ] Go to 1500 to 3000 MHz with an RSPduo: above 2000 MHz the bars and the
-  receiver's row have diagonal stripes, and the row says "Out of range for". An
-  entry there says the same in its details. Entries grayed out by a search have
-  no stripes.
+- [ ] Go to 1500 to 3000 MHz with an RSPduo. The receiver's row says "Out of
+  range for" above 2000 MHz, and so do the details of an entry there. Nothing
+  else looks different.
+- [ ] Turn on Only in range: entries above 2000 MHz leave the list and turn gray.
+  It works together with a search and a tag, and is remembered. With no receiver
+  attached the checkbox is dimmed, and its tooltip says why.
 - [ ] Click FT8 at 7.074 MHz, then Tune Here: the receiver moves there. Listen
   Here listens in USB. Close the receiver: both buttons are off and say why.
 - [ ] Add Channel: name it, 146.55 MHz, 16 kHz wide, Save. It appears here and on

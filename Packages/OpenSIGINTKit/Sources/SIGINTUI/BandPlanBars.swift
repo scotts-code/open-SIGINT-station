@@ -109,8 +109,6 @@ struct BandBarPainter {
     /// The ids that keep their colors; nil lights everything.
     var lit: Set<String>?
     var height = CGFloat(BandBarGeometry.barHeight)
-    /// Stretches that are out of range, points from the left.
-    var striped: [ClosedRange<Double>] = []
 
     static let background = Color(red: 0.09, green: 0.094, blue: 0.106)
     private static let channelBackground = Color(white: 0.05)
@@ -119,35 +117,6 @@ struct BandBarPainter {
 
     /// A band's color, or gray when it is not lit.
     func fill(_ entry: BandBarEntry) -> Color { isLit(entry) ? Self.color(of: entry) : Self.dim }
-
-    /// Dark with diagonal stripes: out of range. A search grays entries out
-    /// without stripes, so the two can't be mixed up.
-    static func drawStripes(_ context: GraphicsContext, in rect: CGRect) {
-        var clipped = context
-        clipped.clip(to: Path(rect))
-        clipped.fill(Path(rect), with: .color(.black.opacity(0.55)))
-        var lines = Path()
-        let step: CGFloat = 14
-        var x = ((rect.minX - rect.height) / step).rounded(.down) * step
-        while x < rect.maxX {
-            lines.move(to: CGPoint(x: x, y: rect.maxY))
-            lines.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
-            x += step
-        }
-        clipped.stroke(lines, with: .color(.white.opacity(0.35)), lineWidth: 1.5)
-    }
-
-    /// Between a bar's blocks and its names, so the names stay readable.
-    private func drawStripes(y: CGFloat) {
-        for stretch in striped {
-            Self.drawStripes(context, in: CGRect(x: CGFloat(stretch.lowerBound), y: y, width: CGFloat(stretch.upperBound - stretch.lowerBound), height: height - 1))
-        }
-    }
-
-    /// A name's color; white on stripes, which are dark in every scheme.
-    private func ink(_ color: Color, at label: BandBarLayout.Label) -> Color {
-        striped.contains { $0.contains(label.x) } ? .white : color
-    }
 
     func isLit(_ entry: BandBarEntry) -> Bool { lit?.contains(entry.id) ?? true }
 
@@ -188,11 +157,8 @@ struct BandBarPainter {
             if picked == band.entry.id {
                 context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.white), lineWidth: 1)
             }
+            if let label = band.label { draw(label, y: y, color: isLit(band.entry) ? .white : Self.dimText) }
             underline(band.entry, rect, color: .white)
-        }
-        drawStripes(y: y)
-        for band in layout.bands {
-            if let label = band.label { draw(label, y: y, color: ink(isLit(band.entry) ? .white : Self.dimText, at: label)) }
         }
         drawTag("Band", y: y)
     }
@@ -221,7 +187,6 @@ struct BandBarPainter {
             context.fill(Path(CGRect(x: CGFloat(x) - 2, y: y, width: 4, height: height - 1)), with: .color(.black))
             context.fill(Path(CGRect(x: CGFloat(x) - 1, y: y, width: 2, height: height - 1)), with: .color(.white))
         }
-        drawStripes(y: y)
         for block in layout.modes {
             guard let label = block.label else { continue }
             if block.count > 1 {
@@ -229,14 +194,13 @@ struct BandBarPainter {
                 let half = label.width / 2 + 5
                 context.fill(Path(self.block(label.x - half, label.x + half, y: y).insetBy(dx: 0, dy: 1)), with: .color(Self.background))
             }
-            draw(label, y: y, color: ink(block.count > 1 ? .white : isLit(block.entry) ? .black : Self.dimText, at: label))
+            draw(label, y: y, color: block.count > 1 ? .white : isLit(block.entry) ? .black : Self.dimText)
         }
         drawTag("Expect", y: y)
     }
 
     func drawChannels(_ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
         context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.channelBackground))
-        drawStripes(y: y)
         for mark in layout.channels {
             let isPicked = picked == mark.entry.id
             let color: Color = isPicked ? .white : isLit(mark.entry) ? BandBarColors.swatch(mark.entry.family).color : Color(white: 0.3)

@@ -22,6 +22,9 @@ struct BandPlanSearch: Equatable {
         var entries: [BandBarEntry]
         /// The ids to light up, or nil when nothing was asked for.
         var lit: Set<String>?
+        /// The ids that a search or tag found, without those only lit for
+        /// being in range.
+        var found: Set<String>?
         /// The frequency searched for.
         var hertz: Double?
     }
@@ -33,13 +36,28 @@ struct BandPlanSearch: Equatable {
     /// - Parameters:
     ///   - words: other words that find a tag, by tag.
     ///   - view: the stretch shown, listed when nothing is searched for.
-    func result(in plan: BandBarPlan, words: [String: String], view: ClosedRange<Double>) -> Result {
+    ///   - receivers: leaves out what none of these can tune; nil keeps all.
+    func result(in plan: BandBarPlan, words: [String: String], view: ClosedRange<Double>, inRangeOf receivers: [BandPlanReceiver]? = nil) -> Result {
+        func inRange(_ entries: [BandBarEntry]) -> [BandBarEntry] {
+            guard let receivers else { return entries }
+            let gaps = BandPlanReceiver.unreachable(by: receivers)
+            // One that is partly in range counts as in range.
+            return entries.filter { entry in !gaps.contains { $0.lowerBound <= entry.lowerHz && $0.upperBound >= entry.upperHz } }
+        }
+        let bands = inRange(plan.bands)
+        let all = bands + inRange(plan.modes) + inRange(plan.channels)
+        var result = found(in: all, bands: bands, words: words, view: view)
+        result.found = result.lit
+        if receivers != nil, result.lit == nil { result.lit = Set(all.map(\.id)) }
+        return result
+    }
+
+    private func found(in all: [BandBarEntry], bands: [BandBarEntry], words: [String: String], view: ClosedRange<Double>) -> Result {
         var query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // "20m" is how people write the 20 meter band.
         if query.last == "m", query.dropLast().allSatisfy({ ("0" ... "9").contains($0) }), query.count > 1 {
             query.insert(" ", at: query.index(before: query.endIndex))
         }
-        let all = plan.bands + plan.modes + plan.channels
         func matchesTag(_ entry: BandBarEntry) -> Bool {
             switch tag {
             case .all: return true
@@ -49,7 +67,7 @@ struct BandPlanSearch: Equatable {
         }
         if query.isEmpty {
             guard tag != .all else {
-                let shown = plan.bands.filter { $0.upperHz > view.lowerBound && $0.lowerHz < view.upperBound }
+                let shown = bands.filter { $0.upperHz > view.lowerBound && $0.lowerHz < view.upperBound }
                 return Result(title: "Bands in view", entries: sorted(shown))
             }
             let found = all.filter(matchesTag)

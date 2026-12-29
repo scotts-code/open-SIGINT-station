@@ -244,6 +244,34 @@ final class BandPlanWindowTests: XCTestCase {
         XCTAssertNil(text(2.4e9 ... 2.5e9, [unknown]))
     }
 
+    func testOnlyInRange() async throws {
+        let model = makeModel(), plan = model.plan, words = model.store.table.tags ?? [:]
+        let radio = BandPlanReceiver(id: "a", name: "A", ranges: [1e6 ... 500e6])
+        func result(_ text: String, _ receivers: [BandPlanReceiver]?, _ tag: BandPlanSearch.TagChoice = .all) -> BandPlanSearch.Result {
+            BandPlanSearch(text: text, tag: tag).result(in: plan, words: words, view: 400e6 ... 2e9, inRangeOf: receivers)
+        }
+        let off = result("", nil), on = result("", [radio])
+        XCTAssertNil(off.lit)
+        XCTAssertTrue(off.entries.contains { $0.lowerHz > 500e6 })
+        XCTAssertTrue(on.entries.allSatisfy { $0.lowerHz < 500e6 })
+        XCTAssertTrue(on.entries.contains { $0.upperHz > 500e6 }, "TV 14 to 36 is partly in range")
+        XCTAssertNil(on.found)
+        let lit = try XCTUnwrap(on.lit)
+        XCTAssertEqual(plan.channels.filter { lit.contains($0.id) }.count, plan.channels.filter { $0.upperHz > 1e6 && $0.lowerHz < 500e6 }.count)
+        // With a search, a tag and a frequency.
+        XCTAssertFalse(result("ads-b", nil).entries.isEmpty)
+        XCTAssertTrue(result("ads-b", [radio]).entries.isEmpty)
+        XCTAssertNotNil(result("ads-b", [radio]).lit)
+        XCTAssertLessThan(result("", [radio], .tag("Satellite")).entries.count, result("", nil, .tag("Satellite")).entries.count)
+        XCTAssertEqual(result("146.52", [radio]).entries.first?.name, "FM simplex calling")
+        XCTAssertEqual(result("", [BandPlanReceiver(id: "b", name: "B", ranges: [])]).entries, off.entries, "Unknown limits rule nothing out")
+
+        XCTAssertFalse(model.onlyInRange)
+        model.onlyInRange = true
+        XCTAssertTrue(makeModel().onlyInRange, "Remembered")
+        XCTAssertNil(model.result.lit, "No receiver is attached")
+    }
+
     func testTuneAndListenHere() async throws {
         let model = makeModel(), controller = model.controller
         XCTAssertEqual(model.tuneRefusal, "Open a receiver to tune from here.")

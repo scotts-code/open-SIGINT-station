@@ -52,7 +52,7 @@ struct BandPlanWindow: View {
             sidebar(result).frame(width: 270)
             Divider()
             VStack(spacing: 0) {
-                BandPlanOverview(model: model, lit: result.lit).frame(height: overviewHeight)
+                BandPlanOverview(model: model, lit: result.lit, found: result.found).frame(height: overviewHeight)
                 toolbar
                 BandPlanDetail(model: model, lit: result.lit).frame(height: BandPlanDetail.height(receivers: model.receivers.count))
                 Divider()
@@ -129,6 +129,9 @@ struct BandPlanWindow: View {
                 Picker("Sort", selection: $model.search.sort) {
                     ForEach(BandPlanSearch.Sort.allCases) { Text($0.rawValue).tag($0) }
                 }
+                Toggle("Only in range", isOn: $model.onlyInRange)
+                    .disabled(model.receivers.isEmpty)
+                    .help(model.receivers.isEmpty ? "Only in Range\nNo receiver is attached." : "Only in Range\nLeaves out what your receiver can't tune.")
                 Text(result.title).foregroundStyle(.secondary)
             }
             .padding(12)
@@ -370,30 +373,18 @@ private func drawLane(_ context: GraphicsContext, _ receiver: BandPlanReceiver, 
     }
 }
 
-/// Stripes where `receiver` can't tune, and words where they fit.
+/// Says where `receiver` can't tune, in the empty parts of its row.
 private func drawOutOfRange(_ context: GraphicsContext, _ receiver: BandPlanReceiver, scale: BandPlanScale, y: CGFloat, height: CGFloat) {
     for gap in receiver.gaps {
         let low = max(scale.x(gap.lowerBound), Double(BandPlanScale.tag)), high = min(scale.x(gap.upperBound), Double(scale.width))
         guard high > low else { continue }
-        BandBarPainter.drawStripes(context, in: CGRect(x: low, y: Double(y), width: high - low, height: Double(height)))
         for words in ["Out of range for " + receiver.name, "Out of range"] {
-            let text = Text(words).font(.system(size: 11, weight: .medium)).foregroundColor(.white)
+            let text = label(words, Color(white: 0.76))
             let size = context.resolve(text).measure(in: CGSize(width: 1_000, height: 40))
             guard Double(size.width) + 16 <= high - low else { continue }
-            let middle = CGPoint(x: (low + high) / 2, y: Double(y + height / 2))
-            let box = CGRect(x: middle.x - size.width / 2 - 6, y: middle.y - 8, width: size.width + 12, height: 16)
-            context.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(Color(white: 0.16)))
-            context.draw(text, at: middle)
+            context.draw(text, at: CGPoint(x: (low + high) / 2, y: Double(y + height / 2)))
             break
         }
-    }
-}
-
-/// Where no attached receiver can tune, points from the left.
-private func outOfRange(_ receivers: [BandPlanReceiver], scale: BandPlanScale) -> [ClosedRange<Double>] {
-    BandPlanReceiver.unreachable(by: receivers).compactMap { gap in
-        let low = max(scale.x(gap.lowerBound), Double(BandPlanScale.tag)), high = min(scale.x(gap.upperBound), Double(scale.width))
-        return high > low ? low ... high : nil
     }
 }
 
@@ -402,6 +393,8 @@ private func outOfRange(_ receivers: [BandPlanReceiver], scale: BandPlanScale) -
 private struct BandPlanOverview: View {
     let model: BandPlanWindowModel
     let lit: Set<String>?
+    /// What a search or tag found.
+    let found: Set<String>?
 
     private static let ranges: [(String, Double, Double)] = [
         ("VLF", 0.01, 0.03), ("LF", 0.03, 0.3), ("MF", 0.3, 3), ("HF", 3, 30), ("VHF", 30, 300), ("UHF", 300, 3_000),
@@ -428,14 +421,11 @@ private struct BandPlanOverview: View {
                     let low = max(band.lower, Double(BandPlanScale.tag))
                     context.fill(Path(CGRect(x: low, y: 36, width: max(band.upper - low, 1), height: 24)), with: .color(painter.fill(band.entry)))
                 }
-                if let lit {
-                    for entry in plan.modes + plan.channels where lit.contains(entry.id) {
+                if let found {
+                    for entry in plan.modes + plan.channels where found.contains(entry.id) {
                         let low = scale.x(entry.lowerHz), width = max(scale.x(entry.upperHz) - low, 2)
                         context.fill(Path(CGRect(x: low, y: 40, width: width, height: 16)), with: .color(BandBarColors.swatch(entry.family).color))
                     }
-                }
-                for gap in outOfRange(receivers, scale: scale) {
-                    BandBarPainter.drawStripes(context, in: CGRect(x: gap.lowerBound, y: 36, width: gap.upperBound - gap.lowerBound, height: 24))
                 }
                 context.draw(label("Bands", Color(white: 0.82)), at: CGPoint(x: 8, y: 48), anchor: .leading)
                 for (index, receiver) in receivers.enumerated() {
@@ -471,7 +461,6 @@ private struct BandPlanDetail: View {
             Canvas { context, size in
                 drawTicks(context, scale: scale, size: size)
                 var painter = BandBarPainter(context: context, picked: model.selected?.id, lit: lit)
-                painter.striped = outOfRange(receivers, scale: scale)
                 let layout = BandBarLayout(plan: plan, width: Double(size.width), x: scale.x, names: painter.isLit, measure: painter.measure)
                 for row in Self.rows {
                     painter.height = row.height

@@ -66,8 +66,9 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   Matches keep their color and the rest turns gray. Click the empty field, or
   its magnifying glass, for the last 10 searches.
 - **Receivers:** each attached receiver has a row. Gray is what it can tune,
-  light blue what it receives now. Stripes
-  mark what is out of range, and an entry's details say it in words.
+  light blue what it receives now. An
+  entry's details say when it is out of range. **Only in range** leaves out
+  what no attached receiver can tune: it goes from the list and turns gray.
 - **Tune Here** moves the open receiver so that it receives the selected
   frequency. **Listen Here** also listens there, with the usual mode and filter.
 - **Editing:** Add Band, Add Expected Use, Add Channel, or Edit for a selected
