@@ -125,6 +125,13 @@ public struct StationCommands: Commands {
                 .keyboardShortcut("0", modifiers: .command)
                 .disabled(!controller.isZoomed)
             Divider()
+            Button("More Time on Screen") { controller.changeTimeScale(by: 1) }
+                .keyboardShortcut("[", modifiers: [.command, .option])
+                .disabled(!controller.canShowMoreTime)
+            Button("Less Time on Screen") { controller.changeTimeScale(by: -1) }
+                .keyboardShortcut("]", modifiers: [.command, .option])
+                .disabled(!controller.canShowLessTime)
+            Divider()
             Toggle("Peak Hold", isOn: displayChoice(\.showPeakHold))
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Toggle("Auto Range", isOn: displayChoice(\.autoScale))

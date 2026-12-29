@@ -149,6 +149,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘= / ⌘- | Zoom in / out | View |
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
+| ⌥⌘[ / ⌥⌘] | More / less time on screen (the waterfall's time scale) | View |
 | ⌥⌘P | Peak hold | View |
 | ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
@@ -192,6 +193,25 @@ slides the receiver along. The edge is that of the clean part of the capture
 fades signals out; ⌘-drag still reaches that strip and never retunes. At full
 span there is nothing to move, so dragging and scrolling retune as before. A
 recording's view stops at its edge.
+
+## More or less time on the waterfall
+
+The pop-up button at the bottom right of the waterfall, "Time on screen",
+says how much time the waterfall shows. Choose more to see many minutes at a
+glance, or less to stretch the lines out. ⌥⌘-scroll over the waterfall does
+the same and keeps the moment under the pointer in place, as do More Time on
+Screen (⌥⌘[) and Less Time on Screen (⌥⌘]) in the View menu.
+
+- Lines already on screen change too, back as far as the history goes. How
+  much history there is depends on the depth setting. What is recorded or
+  kept does not change, so going back shows every line again.
+- With more time on screen, each row stands for several lines. A row averages
+  the power over about a second at a time and shows the strongest of those
+  seconds, so a faint signal lasting a second or two stands out and a short
+  click stays visible. A row is therefore a little brighter than a plain
+  average of its lines.
+- Selections, markers, detections, time labels and the pointer readout follow
+  the time scale. A live view stays live.
 
 ## Finer detail when zoomed
 

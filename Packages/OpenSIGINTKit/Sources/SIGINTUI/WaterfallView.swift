@@ -283,6 +283,8 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
                     guard let self, event.window === self.window else { return false }
                     let point = self.convert(event.locationInWindow, from: nil)
                     guard self.bounds.contains(point) else { return false }
+                    // ⌥⌘ is the waterfall's time zoom (VerticalScrollCatcher).
+                    if event.modifierFlags.contains([.option, .command]) { return false }
                     // ⌥ with vertical scrolling fine-tunes the listening VFO.
                     if event.modifierFlags.contains(.option), let onFineTune = self.onFineTune,
                        abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
@@ -518,6 +520,13 @@ private struct WaterfallOverlay: View {
                 if controller.captureRate > 0 {
                     ZoomChip(controller: controller)
                         .padding(.top, 6)
+                        .padding(.trailing, 8)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if controller.captureRate > 0 {
+                    TimeScaleChip(controller: controller)
+                        .padding(.bottom, 6)
                         .padding(.trailing, 8)
                 }
             }
@@ -885,11 +894,14 @@ private struct WaterfallOverlay: View {
         // The catcher sums the scroll and reports it once a frame; whole
         // lines move, the remainder carries over, so a slow trackpad scroll
         // moves steadily instead of rounding to nothing.
-        VerticalScrollCatcher { points, precise in
-            let linesPerPoint = precise ? Double(controller.linesOnScreen) / Double(height) : 30
+        VerticalScrollCatcher(onScroll: { points, precise in
+            // A wheel notch moves 30 rows, however many lines they hold.
+            let linesPerPoint = precise ? Double(controller.linesOnScreen) / Double(height) : 30 * Double(controller.timeScale.linesPerRow)
             let lines = scrollRemainder.add(points: Double(points), linesPerPoint: linesPerPoint)
             if lines != 0 { controller.scrollHistory(byLines: lines) }
-        }
+        }, onTimeZoom: { steps, fraction in
+            controller.changeTimeScale(by: steps, keeping: fraction)
+        })
         #else
         Color.clear
         #endif
@@ -1352,6 +1364,54 @@ private enum PointerCursor {
         case .view: NSCursor.openHand.set()
         }
         #endif
+    }
+}
+
+// MARK: Time zoom
+
+/// A pop-up button at the bottom right of the waterfall: how much time it
+/// shows, and the choices.
+private struct TimeScaleChip: View {
+    let controller: StationController
+
+    var body: some View {
+        Menu {
+            TimeScaleMenuItems(controller: controller)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "clock")
+                Text("Time on screen: " + StationController.durationText(controller.secondsOnScreen()))
+                    .monospacedDigit()
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
+            }
+            .font(.caption)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color(white: 0.12).opacity(0.9), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("How much time the waterfall shows, lines already drawn included. More time squeezes lines together: each row averages about a second and keeps the strongest, so short signals stay visible. What is recorded doesn't change. Also ⌥⌘-scroll over the waterfall.")
+    }
+}
+
+/// The amounts of time to choose from, most first.
+struct TimeScaleMenuItems: View {
+    let controller: StationController
+
+    var body: some View {
+        Picker("Time on Screen", selection: Binding(get: { controller.timeScale.step },
+                                                    set: { controller.setTimeScale(step: $0) })) {
+            ForEach(controller.timeSteps, id: \.self) { step in
+                Text(StationController.durationText(controller.secondsOnScreen(step: step)) + (step == 0 ? " (each line once)" : ""))
+                    .tag(step)
+            }
+        }
+        .pickerStyle(.inline)
     }
 }
 

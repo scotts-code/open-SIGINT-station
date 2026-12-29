@@ -394,8 +394,8 @@ extension StationController {
     /// Time of the waterfall line `fraction` of the way down (0 is the
     /// newest line at the top), in seconds from the start of the stream.
     public func lineTime(atFraction fraction: Double) -> Double? {
-        let age = Int((min(max(fraction, 0), 1) * Double(history.capacity)).rounded(.down))
-        guard let row = history.row(age: min(age, history.capacity - 1)), row.sampleRate > 0 else { return nil }
+        guard let number = lineNumber(atFraction: fraction), let row = displayHistory.line(number: number),
+              row.sampleRate > 0 else { return nil }
         return Double(row.sampleIndex) / row.sampleRate
     }
 

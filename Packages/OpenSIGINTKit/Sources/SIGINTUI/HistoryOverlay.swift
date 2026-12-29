@@ -651,10 +651,8 @@ struct HistoryOverlay: View {
         if point.y > split {
             let fraction = Double((point.y - split) / max(size.height - split, 1))
             if let number = controller.lineNumber(atFraction: fraction), let stored = controller.displayHistory.line(number: number) {
-                let line = stored.placed(followingTuning: controller.waterfall.historyFollowsTuning,
-                                         currentCenter: controller.captureCenter)
-                lines.insert(HistoryFormat.clock(line.time), at: 0)
-                if let level = line.level(at: frequency, visible: controller.viewport.visible) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
+                lines.insert(HistoryFormat.clock(stored.time), at: 0)
+                if let level = controller.shownLevel(ofLine: number, at: frequency) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
             }
         } else if let level = controller.spectrumLevel(at: frequency) {
             lines.append(controller.levelText(dBFS: Double(level), atHz: frequency))

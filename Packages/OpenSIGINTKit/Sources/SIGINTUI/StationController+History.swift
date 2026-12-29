@@ -369,6 +369,7 @@ extension StationController {
             displayHistory.resize(capacity: DisplayHistory.capacity(seconds: historySettings.depth.seconds,
                                                                     linesPerSecond: waterfall.rowsPerSecond))
             if let anchor = historyAnchor, let oldest = displayHistory.oldestNumber, anchor < oldest { historyAnchor = oldest }
+            if let most = timeSteps.first, timeScale.step > most { setTimeScale(step: most) }
         }
         if old.traceMetric != historySettings.traceMetric || old.occupancyThresholdDB != historySettings.occupancyThresholdDB
             || old.traceSide != historySettings.traceSide || old.backgroundZones != historySettings.backgroundZones
@@ -446,21 +447,18 @@ extension StationController {
 
     // MARK: Scrolling
 
-    /// Lines the waterfall shows top to bottom.
-    public var linesOnScreen: Int { history.capacity }
-
     /// The line at the top of the waterfall.
     public var topLineNumber: Int? { historyAnchor ?? displayHistory.newestNumber }
 
     /// The line at a height on the waterfall: 0 is the top, 1 the bottom.
     public func lineNumber(atFraction fraction: Double) -> Int? {
-        guard let top = topLineNumber else { return nil }
-        return top - Int((min(max(fraction, 0), 0.9999) * Double(linesOnScreen)).rounded(.down))
+        guard let top = topEdgeLine, let newest = displayHistory.newestNumber else { return nil }
+        return min(top - Int((min(max(fraction, 0), 0.9999) * Double(linesOnScreen)).rounded(.down)), newest)
     }
 
     /// Height on the waterfall of a line (0 top, 1 bottom; outside when off screen).
     public func fraction(ofLine number: Int) -> Double? {
-        guard let top = topLineNumber else { return nil }
+        guard let top = topEdgeLine else { return nil }
         return Double(top - number) / Double(max(linesOnScreen, 1))
     }
 
@@ -472,17 +470,15 @@ extension StationController {
     /// Spaced at least `minimumSpacing` points apart.
     public func timeTicks(height: Double, minimumSpacing: Double = 70) -> [TimeTicks.Tick] {
         guard height > 0, let top = topLineNumber else { return [] }
-        var lines: [(number: Int, time: Double)] = []
-        lines.reserveCapacity(linesOnScreen + 1)
-        // One line past the bottom, so a tick on the bottom line counts.
-        for number in stride(from: top, through: top - linesOnScreen, by: -1) {
-            guard let line = displayHistory.line(number: number) else { break }
-            lines.append((number, line.time))
+        var lines = sampledLinesOnScreen().map { (number: $0.number, time: $0.line.time) }
+        // One row past the bottom, so a tick on the bottom line counts.
+        if let last = lines.last, let next = displayHistory.line(number: last.number - timeScale.linesPerRow) {
+            lines.append((last.number - timeScale.linesPerRow, next.time))
         }
         guard lines.count > 1, let first = lines.first, let last = lines.last else { return [] }
         // Lines per second as received (the setting is a ceiling).
         let elapsed = first.time - last.time
-        let rate = elapsed > 0 ? Double(lines.count - 1) / elapsed : waterfall.rowsPerSecond
+        let rate = elapsed > 0 ? Double(first.number - last.number) / elapsed : waterfall.rowsPerSecond
         let pointsPerLine = height / Double(max(linesOnScreen, 1))
         let interval = TimeTicks.interval(pointsPerSecond: rate * pointsPerLine, minimumSpacing: minimumSpacing)
         return TimeTicks.ticks(lines: lines, interval: interval).filter { $0.line <= top && $0.line > top - linesOnScreen }
@@ -500,17 +496,30 @@ extension StationController {
               let top = topLineNumber else { return [] }
         let key = [top, displayHistory.newestNumber ?? -1, linesOnScreen, streamSession]
         if let cache = annotationBoxCache, cache.key == key { return cache.boxes }
+        // By row, so hours of lines cost no more than seconds: a row stands
+        // for the samples from its oldest line to its newest.
+        let scale = timeScale
         var lines: [(number: Int, samples: Range<Int>)] = []
-        var number = top
-        for line in displayHistory.lines(from: top, count: linesOnScreen) {
-            defer { number -= 1 }
+        for (number, line) in sampledLinesOnScreen() {
             guard line.session == streamSession, line.samplesPerLine > 0 else { continue }
-            lines.append((number, annotations.fileRange(max(line.sampleIndex - line.samplesPerLine, 0) ..< line.sampleIndex)))
+            var start = line.sampleIndex - line.samplesPerLine
+            if scale.linesPerRow > 1, let oldest = displayHistory.line(number: scale.lines(inRow: scale.row(ofLine: number)).lowerBound),
+               oldest.session == line.session {
+                start = min(start, oldest.sampleIndex - oldest.samplesPerLine)
+            }
+            lines.append((scale.linesPerRow > 1 ? scale.row(ofLine: number) : number,
+                          annotations.fileRange(max(start, 0) ..< line.sampleIndex)))
         }
-        // Six lines: close enough that separate boxes would run together.
-        let gap = Int(6 * (displayHistory.newest?.sampleRate ?? 0) / max(waterfall.rowsPerSecond, 1))
+        // Six rows: close enough that separate boxes would run together.
+        let gap = Int(6 * Double(scale.linesPerRow) * (displayHistory.newest?.sampleRate ?? 0) / max(waterfall.rowsPerSecond, 1))
         if joinedAnnotations?.gap != gap { joinedAnnotations = (gap, annotations.joined(gap: gap)) }
-        let boxes = joinedAnnotations?.annotations.boxes(lines: lines) ?? []
+        var boxes = joinedAnnotations?.annotations.boxes(lines: lines) ?? []
+        if scale.linesPerRow > 1 {
+            for i in boxes.indices {
+                boxes[i].topLine = scale.lines(inRow: boxes[i].topLine).upperBound
+                boxes[i].bottomLine = scale.lines(inRow: boxes[i].bottomLine).lowerBound
+            }
+        }
         annotationBoxCache = (key, boxes)
         return boxes
     }
@@ -553,7 +562,7 @@ extension StationController {
         while number >= bottom {
             guard let line = displayHistory.line(number: number) else { return number }
             if line.session != streamSession || line.sampleIndex - line.samplesPerLine < range.lowerBound { return number }
-            number -= 1
+            number -= timeScale.linesPerRow
         }
         return nil
     }
@@ -844,23 +853,18 @@ extension StationController {
     /// Recomputes the per-line trace for the lines on screen (after a change
     /// of metric, band or zones, or scrolling to lines it does not hold).
     func rebuildTraceRing() {
-        guard let top = topLineNumber else { return }
-        let count = min(linesOnScreen, displayHistory.count)
-        var lines: [(number: Int, line: HistoryLine)] = []
-        lines.reserveCapacity(count)
-        for number in stride(from: top - count + 1, through: top, by: 1) {
-            if let line = displayHistory.line(number: number) { lines.append((number, line)) }
-        }
+        guard topLineNumber != nil else { return }
+        let lines = Array(sampledLinesOnScreen().reversed())
         traceRing.rebuild(key: currentTraceKey, lines: lines, capacity: displayHistory.capacity)
     }
 
     func updateIntensityTrace() {
-        if historySettings.traceSide != .off, let top = topLineNumber,
+        if historySettings.traceSide != .off, let top = sampledLinesOnScreen().first?.number,
            traceRing.key != currentTraceKey || (traceRing.value(line: top) == nil && displayHistory.line(number: top) != nil) {
             rebuildTraceRing()
         }
-        guard historySettings.traceSide != .off, traceTask == nil, let top = topLineNumber else { return }
-        let lines = displayHistory.lines(from: top, count: linesOnScreen)
+        guard historySettings.traceSide != .off, traceTask == nil, topLineNumber != nil else { return }
+        let lines = sampledLinesOnScreen().map(\.line)
         let bands = traceBands
         let metric = historySettings.traceMetric
         let threshold = historySettings.occupancyThresholdDB

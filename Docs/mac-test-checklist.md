@@ -566,6 +566,14 @@ use (light or dark), and anything cut off or hard to read.
 - [ ] Still there, put two markers inside the wide signal: both keep reading
   levels while the traffic comes and goes. One beside the signal, on the dark
   part, reads "no signal".
+  the Detections list. Clicks across the whole band (a light switch) stay
+  separate impulses.
+- [ ] Time on the waterfall: let it run for five minutes, then choose the
+  longest time from **Time on screen** at the bottom right. All five minutes
+  show at once, new lines still come in at the top, and the clock times, boxes
+  and detections sit where they belong. Choose the shortest: lines are tall
+  and sharp. ⌥⌘-scroll steps through the times; scrolled back in the history,
+  the moment under the pointer stays put. Scrolling and menus stay smooth.
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
