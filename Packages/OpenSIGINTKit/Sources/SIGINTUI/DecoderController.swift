@@ -32,7 +32,7 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
             return "\(lastCount) in the window to \(clock(lastWindow)) UTC, \(total) in all"
         }
-        let read = total == 0 ? "" : ", \(total) read so far"
+        let read = total == 0 ? "" : ", \(total) listed"
         if lastWindow == nil { return "listening" }
         if lastCount > 0 { return "D-STAR signal, reading it" + read }
         if hearsSignal { return "D-STAR signal, " + (total == 0 ? "nothing readable in it yet" : "nothing new in it") + read }
@@ -273,14 +273,14 @@ public final class DecoderController {
     func apply(_ events: [DecoderPipelineEvent]) {
         for event in events {
             switch event {
-            case let .decoded(_, list):
-                add(list)
+            case let .decoded(jobID, list):
+                let listed = add(list)
+                if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].total += listed }
             case let .window(jobID, end, count, heard):
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) {
                     jobs[i].lastWindow = end
                     jobs[i].lastCount = count
                     jobs[i].hearsSignal = heard
-                    jobs[i].total += count
                     jobs[i].problem = nil
                 }
             case let .failed(jobID, text):
@@ -289,20 +289,24 @@ public final class DecoderController {
         }
     }
 
-    private func add(_ list: [DecodeLogEntry]) {
-        var list = list
+    /// Returns how many lines it added: repeats and pieces of a line do not count.
+    @discardableResult
+    private func add(_ list: [DecodeLogEntry]) -> Int {
+        var list = list, added = 0
         if !settings.showUndecodedLoRa { list.removeAll { $0.fields["status"] == "undecoded" } }
         // A recording that plays in a loop brings the same signals again.
         list.removeAll(where: isListed)
-        guard !list.isEmpty else { return }
+        guard !list.isEmpty else { return 0 }
         for i in list.indices {
             if joinData(list[i]) { continue }
             list[i].id = nextID
             nextID += 1
             entries.append(list[i])
+            added += 1
         }
         if entries.count > Self.maximumEntries { entries.removeFirst(entries.count - Self.maximumEntries) }
         for entry in list where entry.decoderID == MeshtasticSignalDecoder.id { recordNode(entry) }
+        return added
     }
 
     /// Whether a D-STAR line is in the log already, at the same time.
@@ -401,22 +405,44 @@ public final class DecoderController {
         let slice = signal.slice
         let part = Double(slice.count) / Double(max(region.samples.count, 1))
         let lo = region.frequency.lowerBound, hi = region.frequency.upperBound
-        let start = signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
-        let (outcome, text) = await Task.detached(priority: .userInitiated) {
+        // A recording's own time, or the clock's for a receiver.
+        let anchor = signal.anchor.flatMap { $0.source == .recording ? $0 : nil }
+        let length = station.fileSource?.recording.sampleCount
+        let start = anchor.map { Self.recordedTime(ofSample: slice.startIndex, anchor: $0, length: length) }
+            ?? signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
+        var (outcome, text) = await Task.detached(priority: .userInitiated) {
             Self.decodeBox(registry: registry, decoderID: decoderID, samples: slice.samples, sampleRate: slice.sampleRate,
                            captureCenter: fc, lowerHz: lo, upperHz: hi, startTime: start)
         }.value
+        var found: [DecodeLogEntry] = []
+        if case let .decoded(messages) = outcome {
+            for m in messages {
+                let time = anchor.map {
+                    Self.recordedTime(ofSample: slice.startIndex + Int(m.timeOffset * slice.sampleRate), anchor: $0, length: length)
+                } ?? start + m.timeOffset
+                let entry = DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: time), decoderID: m.decoderID, source: source,
+                                           frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
+                // A box over the point where a recording starts again holds the same signal twice.
+                if anchor != nil, found.contains(where: { $0.text == entry.text && abs($0.time.timeIntervalSince(entry.time)) < 0.05 }) { continue }
+                found.append(entry)
+            }
+            if found.count < messages.count {
+                outcome = .decoded(Array(messages.prefix(found.count)))
+                text = Self.resultText(outcome, decoderID: decoderID, name: name)
+                    + " The recording starts again inside the box; what repeats is counted once."
+            }
+        }
         lastResult = text + (part < 0.95 ? " Only \(Int(100 * part))% of the box was still in memory." : "")
         station.log("Decode Selection on \(source): " + text)
-        switch outcome {
-        case let .decoded(messages):
-            add(messages.map { m in
-                DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: start + m.timeOffset), decoderID: m.decoderID, source: source,
-                               frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
-            })
-        case .blocked, .unknownDecoder, .failed:
-            break
-        }
+        add(found)
+    }
+
+    /// When a sample of a played recording was recorded, seconds since 1970.
+    /// Each time round, the stream's samples count on past the recording's `length`.
+    nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor, length: Int?) -> Double {
+        var position = index - anchor.sampleIndex
+        if let length, length > 0, position >= length { position %= length }
+        return anchor.time(ofSample: anchor.sampleIndex + position)
     }
 
     /// Runs one decoder on a box cut from any raw signal (the raw IQ buffer,

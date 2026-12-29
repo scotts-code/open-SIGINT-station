@@ -19,6 +19,10 @@ public struct DecodeLogEntry: Identifiable, Equatable, Sendable {
     public var snrDB: Double?
     public var text: String
     public var fields: [String: String]
+
+    /// The source as the log shows it. D-STAR's is its own frequency, which
+    /// has a column already; FT8's and WSPR's is the band's dial frequency.
+    var shownSource: String { decoderID == DStarDecoder.id && source.hasPrefix("D-STAR ") ? "D-STAR" : source }
 }
 
 /// Sample index to UTC: `referenceTime` (seconds since 1970) at

@@ -60,7 +60,16 @@ public struct DStarDecoder: SignalDecoder {
             return nil
         }
         events += DStarWeakReceiver(iq: iq).run(besides: read)
+        var headerSNR: Double?
         return events.sorted { $0.sample < $1.sample }.map { event in
+            // A transmission's level, from its header where it was read.
+            var snr = headerSNR
+            if case .header = event.content {
+                snr = Self.snrDB(iq, from: event.sample, offsetHz: event.offsetHz)
+                headerSNR = snr
+            } else if snr == nil {
+                snr = Self.snrDB(iq, from: event.sample, offsetHz: event.offsetHz)
+            }
             var fields: [String: String] = [:]
             var text: String
             switch event.content {
@@ -87,8 +96,45 @@ public struct DStarDecoder: SignalDecoder {
                 text = Self.dataText(bytes)
             }
             return DecodedMessage(decoderID: Self.id, timeOffset: Double(event.sample) / Self.rate, frequencyHz: center + event.offsetHz,
-                                  snrDB: nil, text: text, fields: fields)
+                                  snrDB: snr, text: text, fields: fields)
         }
+    }
+
+    /// Signal-to-noise ratio in 6.25 kHz over a header's length from `start`.
+    /// The signal's envelope is steady and noise makes it vary, so the mean
+    /// power and the mean of its square tell the two apart (the M2M4
+    /// estimate). nil when there is too little signal, or none stands out.
+    static func snrDB(_ iq: [Float], from start: Int, offsetHz: Double) -> Double? {
+        let half = 32
+        let taps = (-half ... half).map { Float(Resampler.kernel(Double($0), cutoff: 4_500 / rate, halfWidth: Double(half + 1))) }
+        let first = max(0, start), end = min(iq.count / 2, start + (DStarCodec.headerSync.count + DStarCodec.headerBits) * samplesPerBit)
+        guard end - first > 2_000 else { return nil }
+        var x = [Float](repeating: 0, count: 2 * (end - first))
+        let w = -2 * Double.pi * offsetHz / rate
+        for k in 0 ..< end - first {
+            let c = Float(cos(w * Double(k))), s = Float(sin(w * Double(k)))
+            let a = iq[2 * (first + k)], b = iq[2 * (first + k) + 1]
+            x[2 * k] = a * c - b * s
+            x[2 * k + 1] = a * s + b * c
+        }
+        var square = 0.0, fourth = 0.0
+        let count = end - first - 2 * half
+        for k in 0 ..< count {
+            var a: Float = 0, b: Float = 0
+            for j in taps.indices {
+                a += taps[j] * x[2 * (k + j)]
+                b += taps[j] * x[2 * (k + j) + 1]
+            }
+            let power = Double(a * a + b * b)
+            square += power / Double(count)
+            fourth += power * power / Double(count)
+        }
+        let signal = max(0, 2 * square * square - fourth).squareRoot()
+        guard signal > 0.05 * square else { return nil }
+        // At least 0.1 %: above 30 dB the filter's own ripple would be measured.
+        let noise = max(square - signal, 1e-3 * signal)
+        let bandwidth = rate * taps.reduce(0) { $0 + Double($1 * $1) }
+        return 10 * log10(signal / noise * bandwidth / 6_250)
     }
 
     /// Slow data as text, or its length when most of it is not text.

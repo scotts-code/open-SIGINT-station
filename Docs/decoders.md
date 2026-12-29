@@ -183,6 +183,10 @@ at least 5 of 6 with the weak-signal receiver (at most 1 without it). By hand it
 three recordings of real transmissions, one of them weak (not kept here): callsigns, a
 message and position lines came out of them.
 
+The SNR is in 6.25 kHz, over the header: the signal's level is steady and
+noise makes it vary, which tells the two apart. The header's corrected bits
+are in the CSV export as `bitErrorRate`.
+
 Bands: the US amateur bands. **Decode > Include MARS and CAP Bands** adds
 138-144 and 148-149.9 MHz, where NTIA's [federal spectrum use
 summary](https://www.ntia.gov/files/ntia/Spectrum_Use_Summary_Master-06212010.pdf)
@@ -193,8 +197,6 @@ Not yet handled:
 
 * the 128 kbit/s data mode on 1.2 GHz (DD) and fast data in the voice
   frames;
-* an SNR figure; the header's corrected bits are in the CSV export as
-  `bitErrorRate`;
 * Decode Recording, because D-STAR has no standard frequency to look on:
   open the recording and use Live D-STAR or Decode Selection.
 * slow data and late joining on signals that only the weak-signal receiver

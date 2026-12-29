@@ -330,6 +330,46 @@ final class DecoderControllerTests: XCTestCase {
         XCTAssertTrue(heard.contains(false), "the gap between two rounds")
     }
 
+    func testTheSecondRoundOfARecordingHasTheSameTimes() {
+        let anchor = TimeAnchor(sampleIndex: 5_000, time: 1_800_000_000, sampleRate: 1_000, uncertainty: 1, source: .recording)
+        func time(_ index: Int, _ length: Int?) -> Double {
+            DecoderController.recordedTime(ofSample: index, anchor: anchor, length: length) - 1_800_000_000
+        }
+        XCTAssertEqual(time(5_700, 5_000), 0.7, accuracy: 1e-6)
+        XCTAssertEqual(time(10_700, 5_000), 0.7, accuracy: 1e-6)
+        XCTAssertEqual(time(10_700, nil), 5.7, accuracy: 1e-6)
+    }
+
+    /// A box drawn over the point where a looping recording starts again.
+    func testABoxOverTwoRoundsOfARecordingCountsATransmissionOnce() async throws {
+        let rate = 48_000.0, center = 145.6e6
+        let iq = DStarModulator.waveform(header: DStarHeader(caller: "N0CALL"), superframes: 1, repeatsHeader: false, sampleRate: rate,
+                                         startTime: 0.3, duration: 1.2)
+        let started = Date(timeIntervalSince1970: 1_800_000_000)
+        let writer = try SigMFWriter(baseURL: directory.appendingPathComponent("loop"), sampleRate: rate, centerFrequency: center, startDate: started)
+        try writer.append(iq)
+        _ = try writer.finish()
+        let controller = StationController(drivers: [], profileDirectory: directory.appendingPathComponent("Profiles"),
+                                           recordingsDirectory: directory.appendingPathComponent("Recordings"), historyRows: 512,
+                                           sessionURL: directory.appendingPathComponent("session.json"))
+        defer { controller.close() }
+        controller.openRecording(url: directory.appendingPathComponent("loop.sigmf-meta"))
+        controller.fileSource?.loops = true
+        let deadline = Date().addingTimeInterval(30)
+        while (controller.displayHistory.newest?.sampleIndex ?? 0) < 2 * iq.count / 2 {
+            guard Date() < deadline else { return XCTFail("the recording did not loop") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let oldest = try XCTUnwrap(controller.displayHistory.oldestNumber), newest = try XCTUnwrap(controller.displayHistory.newestNumber)
+        controller.selectRegion(fromLine: newest, toLine: oldest, frequencies: center - 6_250, center + 6_250)
+        let decoders = controller.decoders
+        await decoders.decodeSelection(decoderID: "dstar")
+        XCTAssertEqual(decoders.entries.map(\.text), ["N0CALL to CQCQCQ, direct"], decoders.lastResult ?? "")
+        XCTAssertEqual(decoders.entries.first?.time.timeIntervalSince(started) ?? 0, 0.31, accuracy: 0.05)
+        XCTAssertTrue(decoders.lastResult?.hasPrefix("D-STAR: read 1 message in this box. The recording starts again") ?? false,
+                      decoders.lastResult ?? "")
+    }
+
     func testEveryDecodeSaysHowItWent() async {
         func text(_ outcome: DecodeOutcome, _ id: String = "dstar", _ name: String = "D-STAR", hears: Bool = false) -> String {
             DecoderController.resultText(outcome, decoderID: id, name: name, hearsSignal: hears)
@@ -354,7 +394,7 @@ final class DecoderControllerTests: XCTestCase {
         job.hearsSignal = true
         XCTAssertEqual(say(job), "D-STAR signal, nothing readable in it yet")
         (job.lastCount, job.total) = (1, 1)
-        XCTAssertEqual(say(job), "D-STAR signal, reading it, 1 read so far")
+        XCTAssertEqual(say(job), "D-STAR signal, reading it, 1 listed")
     }
 
     func testRecordingDecode() async throws {

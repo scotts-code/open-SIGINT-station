@@ -1042,6 +1042,8 @@ The Decode menu is right after the Listen menu.
   Decode > Decode Selection > FT8. The Decoders window should open and say
   how many messages it read. Then choose D-STAR on the same box: it should say
   none was found.
+  There should be one Decoders window, however it is opened. Make the window
+  narrow: a long message should wrap, so all of it can be read.
 - [ ] **Meshtastic:** with your own node on LongFast, put tuner 2 on 906.5 MHz
   at 2 MS/s and turn on Live Meshtastic. Before adding a channel, packets
   show header only. After Add Default LongFast Channel, your node should

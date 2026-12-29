@@ -121,16 +121,21 @@ public struct DecoderScene: Scene {
     public init(controller: StationController) { self.controller = controller }
 
     public var body: some Scene {
+        // One window on the Mac: opening it again brings it to the front.
+        #if os(macOS)
+        Window("Decoders", id: DecoderWindow.windowID) {
+            DecoderWindow(controller: controller)
+                .secondaryWindow()
+                .environment(controller)
+                .frame(minWidth: 640, minHeight: 420)
+        }
+        .defaultSize(width: 860, height: 600)
+        #else
         WindowGroup("Decoders", id: DecoderWindow.windowID) {
             DecoderWindow(controller: controller)
                 .secondaryWindow()
                 .environment(controller)
-                #if os(macOS)
-                .frame(minWidth: 640, minHeight: 420)
-                #endif
         }
-        #if os(macOS)
-        .defaultSize(width: 860, height: 600)
         #endif
     }
 }
@@ -293,17 +298,25 @@ private struct DecodeLogTab: View {
                     Text(DecoderFormat.clock.string(from: entry.time)).monospacedDigit()
                 }
                 .width(min: 70, ideal: 80)
-                TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.source) }
+                TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
                     .width(min: 90, ideal: 140)
                 TableColumn("Frequency") { (entry: DecodeLogEntry) in
-                    Text(FrequencyFormatting.string(hertz: entry.frequencyHz, decimals: 0)).monospacedDigit()
+                    Text(FrequencyLabel.mhz(entry.frequencyHz)).monospacedDigit()
                 }
                 .width(min: 90, ideal: 120)
                 TableColumn("SNR") { (entry: DecodeLogEntry) in
-                    Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "").monospacedDigit()
+                    Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "–").monospacedDigit()
                 }
                 .width(min: 50, ideal: 60)
-                TableColumn("Message") { (entry: DecodeLogEntry) in Text(entry.text).textSelection(.enabled) }
+                TableColumn("Message") { (entry: DecodeLogEntry) in
+                    // Wraps, and the row grows with it.
+                    Text(entry.text)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .help(entry.text)
+                }
+                .width(min: 200, ideal: 380)
             }
         }
     }

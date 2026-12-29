@@ -128,6 +128,13 @@ final class DStarTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(found, 3)
     }
 
+    func testSNR() throws {
+        for snr in [3.0, 10, 20] {
+            let list = messages(decode(signal(offsetHz: 1_000, snrDB: snr)))
+            XCTAssertEqual(try XCTUnwrap(list.first?.snrDB, "\(snr) dB"), snr, accuracy: 1.5)
+        }
+    }
+
     func testHearsASignalItCannotRead() {
         func hears(_ iq: [Float]) -> Bool {
             let block = IQBlock(samples: iq, sampleRate: 48_000, centerFrequency: center, startIndex: 0)
