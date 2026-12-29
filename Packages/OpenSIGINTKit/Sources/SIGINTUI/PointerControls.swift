@@ -62,7 +62,7 @@ public enum PointerSet: String, CaseIterable, Sendable {
     public var legend: String {
         switch self {
         case .navigate:
-            return "Click: listen · Drag or scroll sideways: slide tuner · Double-click spectrum: tune · Right-click: menu"
+            return "Click: listen · Drag or scroll sideways: move the zoomed view, slide the tuner past its edge · Double-click spectrum: tune · Right-click: menu"
         case .analyze:
             return "⇧ Drag on waterfall: time × frequency box (sets the band) · on spectrum: band only · at a band edge: move it"
         case .measure:
@@ -73,10 +73,18 @@ public enum PointerSet: String, CaseIterable, Sendable {
     }
 }
 
+/// The markers and bars as they were before a clear.
+struct ClearedMarkers {
+    var markers: [MeasureMarker]
+    var bars: [MeasurementBar]
+    var referenceID: UUID?
+    var activeID: UUID?
+}
+
 /// A measurement marker: a vertical line at a frequency, with a name ("A",
 /// "B", or one the user gives it). When placed on the waterfall it also
 /// carries the time of that line; on the spectrum, the level there.
-/// Pinned markers stay when the others are cleared. Any marker can be
+/// A locked marker can't be moved, changed or cleared. Any marker can be
 /// used in a frequency field in the app.
 public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
     public var id: UUID
@@ -87,16 +95,16 @@ public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
     /// Spectrum level in dBFS, for markers on the spectrum.
     public var levelDB: Float?
     /// Kept when the markers are cleared.
-    public var pinned: Bool
+    public var locked: Bool
 
     public init(id: UUID = UUID(), name: String = "", frequency: Double, time: Double? = nil,
-                levelDB: Float? = nil, pinned: Bool = false) {
+                levelDB: Float? = nil, locked: Bool = false) {
         self.id = id
         self.name = name
         self.frequency = frequency
         self.time = time
         self.levelDB = levelDB
-        self.pinned = pinned
+        self.locked = locked
     }
 
     /// "A 7.074 000 MHz", for menus.
@@ -153,9 +161,10 @@ extension StationController {
     public func marker(id: UUID) -> MeasureMarker? { markers.first { $0.id == id } }
 
     /// Moves a marker (dragging its line). On the waterfall the time
-    /// follows the pointer's line; on the spectrum the level does.
+    /// follows the pointer's line; on the spectrum the level does. A locked
+    /// marker stays.
     public func moveMarker(id: UUID, to frequency: Double, waterfallFraction: Double? = nil) {
-        guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
         var marker = markers[index]
         marker.frequency = frequency
         if let fraction = waterfallFraction {
@@ -171,38 +180,78 @@ extension StationController {
     /// Gives a marker a new name; an empty name is ignored.
     public func renameMarker(id: UUID, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        guard !trimmed.isEmpty, let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
         markers[index].name = trimmed
     }
 
     /// Sets a marker's frequency exactly (typed in the marker list).
     public func setMarkerFrequency(id: UUID, to frequency: Double) {
-        guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
         markers[index].frequency = frequency
         markers[index].levelDB = nil
         markers[index].time = nil
     }
 
-    /// Pins a marker so Clear Markers leaves it, or unpins it.
-    public func setMarkerPinned(id: UUID, _ pinned: Bool) {
+    /// Locks a marker, so it can't be moved, changed or cleared, or unlocks it.
+    public func setMarkerLocked(id: UUID, _ locked: Bool) {
         guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
-        markers[index].pinned = pinned
+        markers[index].locked = locked
     }
 
     public func removeMarker(id: UUID) {
+        guard marker(id: id)?.locked != true else { return }
         markers.removeAll { $0.id == id }
         if referenceMarkerID == id { referenceMarkerID = nil }
         if activeMarkerID == id { activeMarkerID = nil }
         pruneMeasurementBars()
     }
 
-    /// Clears the markers that are not pinned. Pinned markers stay until
-    /// removed in the marker list.
+    /// Clears every marker that is not locked, those being measured too.
+    /// Locked markers stay until unlocked.
     public func clearMarkers() {
-        markers.removeAll { !$0.pinned }
+        clearMarkers(keeping: Set(markers.filter(\.locked).map(\.id)))
+    }
+
+    /// Clears the markers that are not being used: the readout's two, those
+    /// with a kept measurement bar, and locked ones stay.
+    public func clearOtherMarkers() {
+        clearMarkers(keeping: Set(markers.map(\.id)).subtracting(otherMarkerIDs))
+    }
+
+    /// Whether `clearOtherMarkers` has anything to clear.
+    public var hasOtherMarkers: Bool { !otherMarkerIDs.isEmpty }
+
+    private var otherMarkerIDs: Set<UUID> {
+        var used = Set(markers.filter(\.locked).map(\.id))
+        if let pair = markerPair { used.formUnion([pair.reference.id, pair.other.id]) }
+        for bar in measurementBars { used.formUnion([bar.fromID, bar.toID]) }
+        return Set(markers.map(\.id)).subtracting(used)
+    }
+
+    private func clearMarkers(keeping kept: Set<UUID>) {
+        guard markers.contains(where: { !kept.contains($0.id) }) else { return }
+        clearedMarkers.append(ClearedMarkers(markers: markers, bars: measurementBars,
+                                             referenceID: referenceMarkerID, activeID: activeMarkerID))
+        if clearedMarkers.count > 20 { clearedMarkers.removeFirst() }
+        markers.removeAll { !kept.contains($0.id) }
         if let id = referenceMarkerID, marker(id: id) == nil { referenceMarkerID = nil }
         if let id = activeMarkerID, marker(id: id) == nil { activeMarkerID = nil }
         pruneMeasurementBars()
+        markerClearCount += 1
+    }
+
+    public var canRestoreMarkers: Bool { !clearedMarkers.isEmpty }
+
+    /// Brings back what the last clear took away. Markers still there, and
+    /// ones added since, stay as they are now.
+    public func restoreClearedMarkers() {
+        guard let cleared = clearedMarkers.popLast() else { return }
+        let old = Set(cleared.markers.map(\.id))
+        markers = cleared.markers.map { marker(id: $0.id) ?? $0 } + markers.filter { !old.contains($0.id) }
+        let bars = Set(measurementBars.map(\.id))
+        measurementBars += cleared.bars.filter { !bars.contains($0.id) }
+        referenceMarkerID = cleared.referenceID
+        activeMarkerID = cleared.activeID
     }
 
     /// Measures the readout from this marker (nil: the one placed before
@@ -247,22 +296,42 @@ extension StationController {
         return low ... high
     }
 
-    /// "B−A Δf 1.600 kHz · Δt 0.832 s · ΔdB 12.3", for the readout's two
-    /// markers.
+    /// "B−A Δf 1.600 kHz · Δt 0.832 s", or for two spectrum markers
+    /// "B−A Δf 1.600 kHz · Δpk +12.3 dB" (or "· B: no signal"), for the
+    /// readout's two markers.
     public var markerReadout: String? {
         guard let (a, b) = markerPair else { return nil }
+        guard a.time == nil, b.time == nil, let measurement = measurement(from: a.id, to: b.id) else { return readout(a, b, level: nil) }
+        // The same reading as the measurement bar and the marker list.
+        let level: String
+        switch (measurement.fromSignal, measurement.toSignal) {
+        case (nil, nil): level = "no signal"
+        case (nil, _): level = a.name + ": no signal"
+        case (_, nil): level = b.name + ": no signal"
+        default: level = Self.peakDifference(measurement.deltaPeakDB ?? 0)
+        }
+        return readout(a, b, level: level)
+    }
+
+    /// Each form `markerReadout` can take for these two markers, to leave
+    /// room for the widest, so the chip keeps its size as signals come and go.
+    public var markerReadoutForms: [String] {
+        guard let (a, b) = markerPair else { return [] }
+        guard a.time == nil, b.time == nil else { return [readout(a, b, level: nil)] }
+        return [Self.peakDifference(0), a.name + ": no signal", b.name + ": no signal"].map { readout(a, b, level: $0) }
+    }
+
+    private static func peakDifference(_ decibels: Double) -> String {
+        "Δpk " + MarkerMeasurement.steady(decibels, signed: true) + " dB"
+    }
+
+    private func readout(_ a: MeasureMarker, _ b: MeasureMarker, level: String?) -> String {
         var parts = ["Δf " + FrequencyFormatting.string(hertz: abs(b.frequency - a.frequency), decimals: 3)]
         if let t0 = a.time, let t1 = b.time {
             let dt = abs(t1 - t0)
             parts.append(dt < 1 ? String(format: "Δt %.1f ms", dt * 1_000) : String(format: "Δt %.3f s", dt))
         }
-        if let l0 = a.levelDB, let l1 = b.levelDB {
-            // Each level referred to the chosen plane at its own frequency,
-            // so the chain's slope between the markers is taken out too.
-            let c0 = calibratedLevelOffset(atHz: a.frequency), c1 = calibratedLevelOffset(atHz: b.frequency)
-            let shift = (c0 != nil && c1 != nil) ? c1! - c0! : 0
-            parts.append(String(format: "ΔdB %.1f", Double(l1 - l0) + shift))
-        }
+        if let level { parts.append(level) }
         return b.name + "−" + a.name + " " + parts.joined(separator: " · ")
     }
 
@@ -311,8 +380,8 @@ extension StationController {
 
     /// The averaged spectrum's level at `frequency`, if it is on screen.
     public func spectrumLevel(at frequency: Double) -> Float? {
-        guard !spectrum.isEmpty else { return nil }
-        let span = viewport.span
+        guard !self.spectrum.isEmpty else { return nil }
+        let (spectrum, span) = finestSpectrum(covering: frequency ... frequency)
         let fraction = (frequency - span.lowerBound) / (span.upperBound - span.lowerBound)
         guard fraction >= 0, fraction <= 1 else { return nil }
         let index = min(Int(fraction * Double(spectrum.count)), spectrum.count - 1)
@@ -336,5 +405,20 @@ extension StationController {
     /// Text copied by "Copy Frequency", such as "7.074500 MHz".
     public static func copyText(frequency: Double) -> String {
         String(format: "%.6f MHz", frequency / 1e6)
+    }
+}
+
+// MARK: The foot of the spectrum
+
+extension StationController {
+    /// Height the marker chip takes above the frequency labels.
+    public var markerChipRow: CGFloat { markers.isEmpty ? 0 : 26 }
+
+    /// Height taken above the frequency labels by the marker chip and, over
+    /// it, the "receiver center" caption. Comb marks start above this, since
+    /// they come and go and the others shouldn't move with them.
+    public var spectrumFootHeight: CGFloat {
+        let caption: CGFloat = receiverCenterZone.map { $0.overlaps(viewport.visible) } == true ? 16 : 0
+        return markerChipRow + caption
     }
 }

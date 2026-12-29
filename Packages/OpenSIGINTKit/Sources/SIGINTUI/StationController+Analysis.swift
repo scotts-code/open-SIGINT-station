@@ -80,7 +80,7 @@ extension StationController {
             session.created = saved.created
         }
         session.notes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
-        session.markers = markers.map { AnalysisSession.Marker(name: $0.name, frequencyHz: $0.frequency, pinned: $0.pinned) }
+        session.markers = markers.map { AnalysisSession.Marker(name: $0.name, frequencyHz: $0.frequency, locked: $0.locked) }
         let bars = measurementBars.compactMap { bar -> AnalysisSession.BarPair? in
             guard let from = marker(id: bar.fromID), let to = marker(id: bar.toID) else { return nil }
             return AnalysisSession.BarPair(from: from.name, to: to.name)
@@ -231,7 +231,8 @@ extension StationController {
             historySettings.backgroundZones = zones.map(\.range).sorted { $0.lowerBound < $1.lowerBound }
         }
         if wanted.contains(.markers), let saved = session.markers {
-            markers = saved.map { MeasureMarker(name: $0.name, frequency: $0.frequencyHz, pinned: $0.pinned) }
+            clearedMarkers = []
+            markers = saved.map { MeasureMarker(name: $0.name, frequency: $0.frequencyHz, locked: $0.locked) }
             referenceMarkerID = nil
             activeMarkerID = markers.last?.id
             measurementBars = (session.measurementBars ?? []).compactMap { pair -> MeasurementBar? in

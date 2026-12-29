@@ -77,21 +77,21 @@ public struct StationCommands: Commands {
             Toggle("Ask to Save Analysis When Quitting", isOn: $controller.askToSaveAnalysisOnQuit)
             Divider()
             if controller.isRecording {
-                Button("Stop IQ Recording") { controller.stopRecording() }
+                Button("Stop I/Q Recording") { controller.stopRecording() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
             } else {
-                Button("Record IQ") { controller.startRecording() }
+                Button("Record I/Q") { controller.startRecording() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(controller.receiver == nil)
             }
-            Button("Save Last \(Int(controller.rollingBufferSeconds)) s of IQ") {
+            Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds)) of I/Q") {
                 controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
             }
             .disabled(controller.receiver == nil)
             if controller.isRecordingAudio {
                 Button("Stop Audio Recording") { controller.stopAudioRecording() }
             } else {
-                Button("Record Audio") { controller.startAudioRecording() }
+                Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .disabled(!controller.audio.enabled)
             }
             Divider()
@@ -209,7 +209,7 @@ public struct StationCommands: Commands {
                 Button("Reset Filter to \(controller.defaultFilterText)") { controller.resetFilterWidth() }
                     .keyboardShortcut("0", modifiers: [.command, .option])
                     .disabled(controller.isFilterAtDefault)
-                Button("Snap to Nearest Signal") { controller.snapVFOToSignal() }
+                Button("Tune to Carrier Center") { controller.snapVFOToSignal() }
                     .keyboardShortcut("j", modifiers: [.command, .option])
                 Toggle("Snap Clicks to Signals", isOn: Binding(
                     get: { controller.listenZoom.snapClicks },
@@ -245,27 +245,26 @@ public struct StationCommands: Commands {
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(controller.analysisBand.mode == .auto)
             Divider()
-            Button("Inspect Selection") {
-                if let region = controller.selection {
+            SelectionCommand(controller: controller, title: "Inspect Selection",
+                             shortcut: KeyboardShortcut("i", modifiers: .command)) { id in
+                if let region = controller.selection(id: id)?.region {
                     openWindow(id: InspectorScene.windowID, value: controller.openInspector(for: region))
                 }
             }
-            .keyboardShortcut("i", modifiers: .command)
-            .disabled(controller.selection == nil)
-            Button("Open Selection as Bits") {
-                if let region = controller.selection {
+            SelectionCommand(controller: controller, title: "Open Selection as Bits") { id in
+                if let region = controller.selection(id: id)?.region {
                     openWindow(id: InspectorScene.windowID, value: controller.openBits(for: region))
                 }
             }
-            .disabled(controller.selection == nil)
             Button("Inspect Live Signal") {
                 openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
             }
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(controller.sourceName == nil)
             AnalyzeSelectionAsRadarButton(controller: controller)
-            Button("Clear Selection") { controller.clearSelection() }
+            Button("Hide Selection") { if let id = controller.activeSelectionID { controller.hideSelection(id: id) } }
                 .disabled(controller.selection == nil)
+            SelectionsMenu(controller: controller)
             Divider()
             Button("Marker List…") { controller.showingMarkerList = true }
                 .disabled(controller.markers.isEmpty)
@@ -275,8 +274,8 @@ public struct StationCommands: Commands {
                 .disabled(controller.markers.count < 2)
             Menu("Use Markers") { MarkerPairActions(controller: controller) }
                 .disabled(controller.markerRange == nil)
-            Button("Clear Markers") { controller.clearMarkers() }
-                .disabled(!controller.markers.contains { !$0.pinned })
+            Menu("Clear Markers") { ClearMarkerItems(controller: controller) }
+                .disabled(controller.markers.isEmpty && !controller.canRestoreMarkers)
             Menu("Detection") { DetectionMenuItems(controller: controller) }
             Menu("Propagation") { PropagationMenuItems(controller: controller) }
             Menu("Scan") { ScanMenuItems(controller: controller) }

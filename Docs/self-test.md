@@ -22,7 +22,7 @@ Before you start:
 | Antenna inputs | Opens each input in turn | Each gives samples that are not silent |
 | Gain control | Finds a strong station and turns the gain down 10 and 20 dB | The station weakens by as much, within 3 dB. It must stand at least 12 dB above the noise |
 | Notch filters | Finds the strongest signal in each notch's band and switches the notch on | It drops by at least 60% of the datasheet's figure, or into the noise. It must stand at least 15 dB above the noise |
-| Tuning while listening | Jumps between bands, then steps one bandwidth at a time, with Listen on | The waterfall and the sound follow every time |
+| Tuning while listening | Jumps between bands, steps one bandwidth at a time, then tunes to far-off frequencies, with Listen on | The waterfall and the sound follow every time |
 | Stop and start | Stops and starts the receiver ten times, half of them by closing it | Samples come back every time |
 | Recording | Records two seconds and reads the file back | The file matches what was received |
 | Frequency accuracy | Measures the carrier of WWV or CHU | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |

@@ -48,6 +48,7 @@ final class SelfTestTests: XCTestCase {
         limits.levelSeconds = 0.05
         limits.bandJumps = 4
         limits.bandSteps = 2
+        limits.plainRetunes = 2
         limits.restarts = 4
         limits.recordingSeconds = 0.5
         limits.carrierSeconds = 1
@@ -66,12 +67,14 @@ final class SelfTestTests: XCTestCase {
         }
     }
 
-    private func run(_ controller: StationController, _ checks: [SelfTestCheck], timeout: Double = 120) async throws -> SelfTestReport {
+    /// A whole run takes about a minute on a hosted Mac, and has taken two
+    /// when that Mac was busy.
+    private func run(_ controller: StationController, _ checks: [SelfTestCheck]) async throws -> SelfTestReport {
         controller.selfTest.chosenChecks = checks
         XCTAssertNil(controller.selfTest.unavailableReason)
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
-        try await wait(timeout) { !controller.selfTest.isRunning }
+        try await wait(240) { !controller.selfTest.isRunning }
         return try XCTUnwrap(controller.selfTest.report)
     }
 
@@ -146,7 +149,7 @@ final class SelfTestTests: XCTestCase {
     func testSamplesFromBeforeAChangeAreNotMeasured() async throws {
         let controller = try makeController(driver: BrokenDriver(kind: .lagsBehind))
         defer { controller.close() }
-        let report = try await run(controller, [.notches], timeout: 240)
+        let report = try await run(controller, [.notches])
         XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
     }
 
@@ -199,6 +202,45 @@ final class SelfTestTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(controller.channelSettings, settings)
         XCTAssertFalse(controller.audio.enabled)
+    }
+
+    /// With Listen on, a band picked during the test ends it and leaves
+    /// listening where the user had it, not at a band that isn't tuned.
+    func testPickingABandEndsTheTestAndKeepsListening() async throws {
+        let controller = try makeController()
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        let settings = controller.channelSettings
+        let audio = controller.audio
+        controller.selfTest.chosenChecks = [.tuning]
+        controller.selfTest.start()
+        try await wait { controller.selfTest.results.first?.outcome == .running }
+        controller.tune(toBand: BandPreset("Test band", group: "Test", lowerMHz: 14.0, upperMHz: 14.35))
+        XCTAssertFalse(controller.selfTest.isRunning)
+        XCTAssertEqual(controller.channelSettings, settings)
+        XCTAssertEqual(controller.audio, audio)
+        let center = try XCTUnwrap(controller.displayedSettings)
+        XCTAssertLessThan(abs(controller.audio.demod.vfoFrequency - center.centerFrequencyHz), center.sampleRate / 2)
+    }
+
+    /// Recording in a private band while the test runs: the test ends, then
+    /// the recording is refused for the user's own tuning.
+    func testAPrivateBandRefusalEndsTheTestFirst() async throws {
+        let controller = try makeController()
+        let center = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
+        controller.privacyPolicy.blockedBands.append(BlockedBand(name: "test band", lowerHz: center - 1e4, upperHz: center + 1e4, reason: "test"))
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        for record in [{ controller.startRecording() }, { controller.startAudioRecording() }] {
+            controller.selfTest.chosenChecks = [.streaming]
+            controller.selfTest.start()
+            try await wait { controller.selfTest.results.first?.outcome == .running }
+            record()
+            XCTAssertFalse(controller.selfTest.isRunning)
+            XCTAssertFalse(controller.isRecording)
+            XCTAssertFalse(controller.isRecordingAudio)
+            XCTAssertTrue(controller.errorMessage?.contains("private band") == true, controller.errorMessage ?? "no message")
+        }
     }
 
     func testStopKeepsTheUsersSettingsForNextTime() async throws {

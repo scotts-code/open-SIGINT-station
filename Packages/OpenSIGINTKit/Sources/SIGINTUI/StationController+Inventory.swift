@@ -405,7 +405,11 @@ extension StationController {
         let base = carrierDataDirectory.appendingPathComponent(String(format: "carrier_%@_%.3fkHz", stamp, center / 1e3))
         let finished: @MainActor (Error?) -> Void = { [weak self] error in
             guard let self else { return }
-            if let error {
+            if let block = error as? PrivacyBlock {
+                // A picture is still saved; the raw signal is not.
+                self.log("Carrier saved without its raw signal. \(block.localizedDescription)")
+                guard pending.image else { return }
+            } else if let error {
                 self.errorMessage = "Could not save carrier data: \(error.localizedDescription)"
                 return
             }
@@ -422,8 +426,8 @@ extension StationController {
                     }
                 } ?? []).filter { pending.time.contains($0.time) }
                 if let picture = WaterfallPicture.render(lines: lines, frequency: (center - margin) ... (center + margin), width: 400,
-                                                       colorMap: waterfall.colorMap, floorDB: waterfall.scale.floorDB,
-                                                       ceilingDB: waterfall.scale.ceilingDB) {
+                                                       colorMap: waterfall.colorMap, floorDB: coarseScale.floorDB,
+                                                       ceilingDB: coarseScale.ceilingDB) {
                     try WaterfallPicture.png(width: picture.width, height: picture.height, rgb: picture.rgb)
                         .write(to: base.appendingPathExtension("png"))
                 }

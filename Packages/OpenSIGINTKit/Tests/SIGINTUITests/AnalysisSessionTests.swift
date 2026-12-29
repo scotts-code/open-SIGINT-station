@@ -32,7 +32,7 @@ final class AnalysisSessionTests: XCTestCase {
     private func setUpAnalysis(_ controller: StationController) {
         let a = controller.placeMarker(MeasureMarker(frequency: 7.074e6))
         controller.renameMarker(id: a.id, to: "FT8")
-        controller.setMarkerPinned(id: a.id, true)
+        controller.setMarkerLocked(id: a.id, true)
         _ = controller.placeMarker(MeasureMarker(frequency: 7.0475e6))
         controller.analysisBand.mode = .manual(lower: 7.07e6, upper: 7.08e6)
         controller.addBackgroundZone(7.01e6 ... 7.02e6)
@@ -63,7 +63,7 @@ final class AnalysisSessionTests: XCTestCase {
 
         second.restoreLastAnalysis()
         XCTAssertEqual(second.markers.map(\.name), ["FT8", "A"])
-        XCTAssertEqual(second.markers.map(\.pinned), [true, false])
+        XCTAssertEqual(second.markers.map(\.locked), [true, false])
         XCTAssertEqual(second.markers.first?.frequency, 7.074e6)
         XCTAssertEqual(second.analysisBand.mode, .manual(lower: 7.07e6, upper: 7.08e6))
         XCTAssertEqual(second.historySettings.backgroundZones, [7.01e6 ... 7.02e6])
@@ -155,7 +155,7 @@ final class AnalysisSessionTests: XCTestCase {
 
     func testFormatIsVersionedAndToleratesUnknownOrBrokenParts() async throws {
         var session = AnalysisSession(name: "Test", created: Date(timeIntervalSince1970: 1_800_000_000))
-        session.markers = [.init(name: "A", frequencyHz: 10e6, pinned: false)]
+        session.markers = [.init(name: "A", frequencyHz: 10e6, locked: false)]
         let data = try AnalysisSession.encoder().encode(session)
         let text = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertTrue(text.contains("\"format\" : \"open-SIGINT-station analysis\""))

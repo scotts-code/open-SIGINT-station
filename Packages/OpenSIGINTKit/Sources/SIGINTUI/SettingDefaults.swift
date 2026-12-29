@@ -165,9 +165,9 @@ extension StationController {
               let standard = Self.startingSettings(for: profile).first else { return }
         let isHackRF = profile.id == ReceiverProfile.hackrfOne.id
         // Higher is less gain on an SDRplay, more on a HackRF.
-        list.add(.receiver, "receiver.gain", isHackRF ? "Gain" : "Gain reduction", settings.gain, standard.gain,
+        list.add(.receiver, "receiver.gain", isHackRF ? "Gain" : "IF gain", settings.gain, standard.gain,
                  { (gain: GainSetting) -> String in
-                     if case .fixed(let dB) = gain { return String(format: "%.0f dB", dB) }
+                     if case .fixed(let dB) = gain { return String(format: isHackRF ? "%.0f dB" : "%.0f dB less", dB) }
                      return "Receiver AGC"
                  }) { $0.receiver?.gain = standard.gain }
 
@@ -197,6 +197,9 @@ extension StationController {
         }
         list.add(.display, "display.rows", "Lines/s", now.rowsPerSecond, standard.rowsPerSecond, { String(format: "%.0f", $0) }) {
             $0.waterfall.rowsPerSecond = standard.rowsPerSecond
+        }
+        list.add(.display, "display.zoomDetail", "Finer detail when zoomed", now.zoomDetail, standard.zoomDetail, Self.onOff) {
+            $0.waterfall.zoomDetail = standard.zoomDetail
         }
         list.add(.display, "display.follows", "History follows tuning", now.historyFollowsTuning, standard.historyFollowsTuning, Self.onOff) {
             $0.waterfall.historyFollowsTuning = standard.historyFollowsTuning

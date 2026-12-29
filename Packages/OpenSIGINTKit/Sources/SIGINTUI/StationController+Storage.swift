@@ -64,8 +64,7 @@ extension StationController {
         if drive.free - margin <= drive.reserve {
             let message = "Recording stopped because the drive is almost full (\(SessionRecordings.size(Int64(max(drive.free, 0)))) left). What was recorded is saved."
             stopRecording()
-            errorMessage = message
-            log(message)
+            recordingFailed(message, ended: true)
             if let session {
                 monitorSessions[session].wantsRecording = false
                 monitorSessions[session].notes.append(message)
@@ -73,14 +72,14 @@ extension StationController {
         } else if let limit = drive.fileLimit, recordingSeconds * perSecond + margin >= limit {
             let message = "Recording stopped at the 4 GB that a FAT32 drive allows in one file."
             stopRecording()
-            log(message)
             if let session {
+                log(message)
                 // Nobody is there to start another: go on in a new file.
                 monitorSessions[session].notes.append(message + " It goes on in a new file.")
                 monitorSessions[session].recording = nil
                 startPendingRecordings()
             } else {
-                errorMessage = message + " What was recorded is saved."
+                recordingFailed(message + " What was recorded is saved.", ended: true)
             }
         }
     }
@@ -106,14 +105,14 @@ extension StationController {
             && saveFolder.inspector.syncService(for: saveFolder.active ?? saveFolder.libraryRecordings) == nil
     }
 
-    /// False, with the reason in `errorMessage`, when `url`'s drive has no
+    /// False, with the reason in `recordingProblem`, when `url`'s drive has no
     /// room for `seconds` of what is already in memory and a little more.
     func hasRoomToRecord(at url: URL, bufferedSeconds seconds: Double = 0) -> Bool {
         guard let drive = DriveSpace.read(at: url.deletingLastPathComponent()), let rate = displayedSettings?.sampleRate else { return true }
         saveFolder.drive = drive
         let needed = StorageCheck.streamRate(sampleRate: rate) * (seconds + 2 * Self.recordingSpaceCheckSeconds)
         guard drive.free - needed <= drive.reserve else { return true }
-        errorMessage = "Not enough room to record: \(SessionRecordings.size(Int64(drive.free))) left on the drive, and the app keeps \(SessionRecordings.size(Int64(drive.reserve))) free. Choose another in File > Save Folder…."
+        recordingFailed("Not enough room to record: \(SessionRecordings.size(Int64(drive.free))) left on the drive, and the app keeps \(SessionRecordings.size(Int64(drive.reserve))) free. Choose another in File > Save Folder….")
         return false
     }
 

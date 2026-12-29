@@ -482,7 +482,7 @@ public enum MonitorAction: String, Codable, Sendable, CaseIterable, Identifiable
     public var name: String {
         switch self {
         case .watch: return "Watch"
-        case .record: return "Record"
+        case .record: return "Record I/Q"
         case .survey: return "Survey"
         case .scan: return "Scan"
         }
@@ -491,7 +491,7 @@ public enum MonitorAction: String, Codable, Sendable, CaseIterable, Identifiable
     public var help: String {
         switch self {
         case .watch: return "Keeps the receiver running: the carrier log, alerts and summary cover the session. Stores no raw signal."
-        case .record: return "Records the raw signal of the displayed channel for the whole session. Recordings get large quickly."
+        case .record: return "Records the raw I/Q of the displayed channel, its whole captured span, for the whole session. Recordings get large quickly."
         case .survey: return "At the end, saves a background survey (floor, percentiles, occupancy) of the session for comparing later."
         case .scan: return "Runs the automatic scanner over the range, or over the Scan window's plan when no range is set. Stops it at the end."
         }

@@ -25,6 +25,9 @@ final class RecordingQueue: @unchecked Sendable {
     let queue = DispatchQueue(label: "open-SIGINT-station.recording", qos: .userInitiated)
     /// Only touched on `queue`.
     private let recorder: IQRecorder
+    private let policy: PrivacyPolicy
+    /// The last center found recordable.
+    private var allowedCenter: Double?
 
     private let lock = NSLock()
     private var waitingSamples = 0
@@ -36,6 +39,7 @@ final class RecordingQueue: @unchecked Sendable {
         self.recorder = recorder
         self.limit = limit
         channel = recorder.channel
+        policy = recorder.context.policy
         sampleRate = recorder.context.settings.sampleRate
         acceptedSamples = recorder.samplesWritten
     }
@@ -44,6 +48,19 @@ final class RecordingQueue: @unchecked Sendable {
     var skipped: Int { lock.withLock { skippedSamples } }
     /// Seconds taken in, written or about to be.
     var duration: Double { Double(lock.withLock { acceptedSamples }) / sampleRate }
+
+    /// Why the recording must end at a new center: a private band. The
+    /// recorder refuses it as well, but only once the disk has caught up.
+    func refusal(center: Double?) -> String? {
+        guard let center, center != allowedCenter else { return nil }
+        do {
+            try policy.requireRecordable(centerFrequency: center, sampleRate: sampleRate)
+            allowedCenter = center
+            return nil
+        } catch {
+            return "Recording stopped: \(error.localizedDescription)"
+        }
+    }
 
     /// Hands over a block. Returns a message when writing has failed: the
     /// recording is over then, and its file closed.
@@ -83,10 +100,16 @@ final class RecordingQueue: @unchecked Sendable {
         }
     }
 
-    /// The same without waiting for it.
-    func finishLater() {
-        queue.async { [self] in perform { _ = try recorder.finish() } }
+    /// The same without waiting for it; `done` runs once the file is closed.
+    func finishLater(done: @escaping @Sendable () -> Void) {
+        queue.async { [self] in
+            perform { _ = try recorder.finish() }
+            done()
+        }
     }
+
+    /// Waits for everything handed over so far.
+    func waitUntilWritten() { queue.sync {} }
 
     private func perform(_ work: () throws -> Void) {
         guard lock.withLock({ failure == nil }) else { return }

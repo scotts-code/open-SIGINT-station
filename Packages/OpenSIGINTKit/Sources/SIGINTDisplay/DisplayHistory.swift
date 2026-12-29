@@ -33,6 +33,9 @@ public struct HistoryLine: Sendable, Equatable {
     /// Run of lines made with the same settings (FFT size, window,
     /// averaging, rate, tuning, gain): levels only compare within one.
     public var segment: Int
+    /// The part that was zoomed in on when the line arrived, at finer
+    /// resolution. For display only: measurements use `levels`.
+    public var detail: HistoryDetail?
 
     public init(time: Double, sampleIndex: Int, samplesPerLine: Int, channel: Int = 0, session: Int = 0,
                 centerFrequency: Double?, sampleRate: Double, levels: [UInt8], floorDB: Float, ceilingDB: Float,
@@ -56,6 +59,15 @@ public struct HistoryLine: Sendable, Equatable {
         return (center - sampleRate / 2) ... (center + sampleRate / 2)
     }
 
+    /// Level in dBFS at `frequency` as drawn in a view of `visible`: from
+    /// the fine part where that is shown, else the line's own levels.
+    public func level(at frequency: Double, visible: ClosedRange<Double>) -> Float? {
+        guard let detail, detail.shows(in: visible), detail.span.contains(frequency) else { return level(at: frequency) }
+        let width = detail.span.upperBound - detail.span.lowerBound
+        let index = min(Int((frequency - detail.span.lowerBound) / width * Double(detail.levels.count)), detail.levels.count - 1)
+        return DisplayHistory.level(byte: detail.levels[index])
+    }
+
     /// Level in dBFS at `frequency`, or nil outside the line's span.
     public func level(at frequency: Double) -> Float? {
         let span = self.span
@@ -70,8 +82,11 @@ public struct HistoryLine: Sendable, Equatable {
     /// its frequencies. Moves the line's span to center on `center`; a line
     /// with no known center, or no `center` given, is returned as is.
     public func placed(followingTuning: Bool, currentCenter center: Double?) -> HistoryLine {
-        guard !followingTuning, let center, centerFrequency != nil, centerFrequency != center else { return self }
+        guard !followingTuning, let center, let old = centerFrequency, old != center else { return self }
         var copy = self
+        if let span = detail?.span {
+            copy.detail?.span = (span.lowerBound + center - old) ... (span.upperBound + center - old)
+        }
         copy.centerFrequency = center
         return copy
     }
@@ -87,6 +102,9 @@ public struct DisplayHistory: Sendable {
     /// about 0 dBFS.
     public static let floorDB: Float = -170
     public static let stepDB: Float = 170.0 / 255.0
+    /// Lines that keep their fine part (`HistoryLine.detail`): 15 minutes at
+    /// 30 lines a second, about 50 MB. Older lines keep their own levels.
+    public static let detailLines = 27_000
 
     public private(set) var capacity: Int
     private var storage: [HistoryLine] = []
@@ -124,6 +142,11 @@ public struct DisplayHistory: Sendable {
             head = (head + 1) % capacity
         }
         appendedCount += 1
+        let expired = appendedCount - 1 - Self.detailLines
+        if let oldest = oldestNumber, expired >= oldest {
+            let start = storage.count < capacity ? 0 : head
+            storage[(start + expired - oldest) % storage.count].detail = nil
+        }
     }
 
     /// Changes how many lines are kept, keeping the newest.

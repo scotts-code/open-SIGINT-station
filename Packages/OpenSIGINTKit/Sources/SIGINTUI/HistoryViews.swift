@@ -89,12 +89,13 @@ struct HistorySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Signal History").font(.headline)
+            Text(SidebarSection.history.title).font(.headline)
             Text("Shift-drag on the waterfall to select a time and frequency box.")
                 .font(.caption).foregroundStyle(.secondary)
             liveRow
             depthRows
             iqRows
+            selectionRow
             autoSaveRows
             traceRows
             zoneRows
@@ -131,6 +132,19 @@ struct HistorySection: View {
         }
     }
 
+    /// Hidden boxes still take space, so it shows here too.
+    @ViewBuilder private var selectionRow: some View {
+        if !controller.selections.isEmpty {
+            HStack {
+                SelectionsMenu(controller: controller).fixedSize()
+                let bytes = controller.heldSignalBytes
+                Text("\(controller.selections.count) take \(StationController.megabytes(bytes.disk + bytes.memory))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var iqRows: some View {
         let rate = controller.captureRate
         let seconds = controller.historySettings.iqSeconds
@@ -138,7 +152,7 @@ struct HistorySection: View {
         let bytes = Int(seconds * rate) * perSample
         let reach = controller.iqReach
         return VStack(alignment: .leading, spacing: 2) {
-            Picker("Raw IQ buffer", selection: $controller.historySettings.iqSeconds) {
+            Picker("Raw I/Q buffer", selection: $controller.historySettings.iqSeconds) {
                 ForEach(HistorySettings.iqChoices, id: \.self) { value in Text(HistoryFormat.seconds(value)).tag(value) }
             }
             if rate > 0 {
@@ -156,7 +170,7 @@ struct HistorySection: View {
 
     private var autoSaveRows: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Auto-save raw signal around events", isOn: $controller.historySettings.autoSave)
+            Toggle("Auto-save I/Q around events", isOn: $controller.historySettings.autoSave)
             if controller.historySettings.autoSave {
                 Stepper("Before: \(HistoryFormat.seconds(controller.historySettings.autoSaveBefore))",
                         value: $controller.historySettings.autoSaveBefore, in: 0.5 ... 10, step: 0.5)
@@ -165,6 +179,7 @@ struct HistorySection: View {
                 Toggle("Impulses", isOn: kindBinding(.impulse, in: \.autoSaveKinds))
                 Toggle("New carriers", isOn: kindBinding(.newCarrier, in: \.autoSaveKinds))
                 Text(autoSaveNote).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(3, reservesSpace: true)
             }
         }
     }
@@ -197,7 +212,10 @@ struct HistorySection: View {
                     ForEach([3, 5, 9, 15], id: \.self) { n in Text("\(n) lines").tag(n) }
                 }
                 .help("Averages the drawn trace over a few lines. Periodicity and analysis use the raw values.")
+                // Two lines kept whatever it says, so the controls below
+                // don't move as the estimate comes and goes.
                 Text(periodicityText).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2, reservesSpace: true)
                 Button("Inspect Band Live") {
                     openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
                 }
@@ -284,6 +302,14 @@ struct EventsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // The title stays where the folded section shows it, on a row of
+            // its own so the buttons can't squeeze it.
+            HStack {
+                Text(SidebarSection.events.title).font(.headline)
+                Text("(\(listCount))").foregroundStyle(.secondary)
+                Spacer()
+            }
+            .lineLimit(1)
             Picker("List", selection: $controller.historySettings.eventListMode) {
                 ForEach(EventListMode.allCases) { mode in Text(mode.name).tag(mode) }
             }
@@ -297,15 +323,21 @@ struct EventsSection: View {
         }
     }
 
+    /// How many the list below the title has.
+    private var listCount: Int {
+        if controller.historySettings.eventListMode == .events { return controller.shownEvents.count }
+        let interference = controller.interference
+        return interference.ungrouped(controller.sortedCarriers(by: carrierSort)).count + interference.groupedCombs.count
+    }
+
     private var carriersList: some View {
         // A comb's lines are one item, not a carrier each.
         let combs = controller.interference.groupedCombs
         let all = controller.interference.ungrouped(controller.sortedCarriers(by: carrierSort))
-        let shown = Array(all.prefix(Self.sidebarRows))
+        // Combs take rows too, so the list keeps its height.
+        let shown = Array(all.prefix(max(Self.sidebarRows - combs.count, 0)))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Carriers").font(.headline)
-                Text("(\(all.count + combs.count))").foregroundStyle(.secondary)
                 if !controller.historySettings.inventoryEnabled {
                     Text("tracking off").font(.caption).foregroundStyle(.orange)
                 }
@@ -320,30 +352,50 @@ struct EventsSection: View {
                         InventorySettingsView(controller: controller)
                     }
             }
+            Text("New, returning or changed; ⋯ to listen, save or analyze.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            // A row of its own, labelled, as in the events list: beside the
+            // note it pushed the section wider than the sidebar, which hid
+            // the gear above and the pop-up button's arrows.
             HStack {
-                Text("New, returning or changed; ⋯ to listen, save or analyze.").font(.caption2).foregroundStyle(.secondary)
-                Spacer()
+                Text("Sort")
                 Picker("Sort", selection: $carrierSort) {
                     ForEach(CarrierSort.allCases) { sort in Text(sort.name).tag(sort) }
                 }
                 .labelsHidden()
                 .fixedSize()
-                .font(.caption)
+                .help("Order of the list")
+                Spacer()
             }
-            ForEach(combs) { CombRow(controller: controller, item: $0) }
-            if all.isEmpty, combs.isEmpty {
-                Text(controller.historySettings.inventoryEnabled ? "No carriers above the floor." : "Carrier tracking is off.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            .font(.caption)
+            // A steady height whatever the list holds: always room for
+            // sidebarRows rows (each a fixed height), inside a light outline
+            // so the empty part reads as the list, and the line under it
+            // always there. Live updates then never move the controls.
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(combs) { CombRow(controller: controller, item: $0) }
+                if all.isEmpty, combs.isEmpty {
+                    Text(controller.historySettings.inventoryEnabled ? "No carriers above the floor." : "Carrier tracking is off.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(4)
+                }
+                ForEach(shown) { carrier in
+                    CarrierRow(controller: controller, carrier: carrier)
+                }
+                ForEach(0 ..< max(Self.sidebarRows - combs.count - shown.count - (all.isEmpty && combs.isEmpty ? 1 : 0), 0), id: \.self) { _ in
+                    ListRowPlaceholder()
+                }
             }
-            ForEach(shown) { carrier in
-                CarrierRow(controller: controller, carrier: carrier)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.25)))
+            Button(all.count > shown.count ? "\(all.count - shown.count) more in the Detections window…" : "All carriers in the Detections window…") {
+                openWindow(id: EventsWindow.windowID)
             }
-            if all.count > shown.count {
-                Button("\(all.count - shown.count) more in the Detections window…") { openWindow(id: EventsWindow.windowID) }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-            }
+            .buttonStyle(.borderless)
+            .font(.caption)
         }
     }
 
@@ -352,9 +404,6 @@ struct EventsSection: View {
         let events = Array(all.prefix(Self.sidebarRows))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                // Same title as the folded section header.
-                Text("Detections").font(.headline)
-                Text("(\(controller.shownEvents.count))").foregroundStyle(.secondary)
                 if !controller.historySettings.detectionEnabled {
                     Text("detection off").font(.caption).foregroundStyle(.orange)
                 }
@@ -398,26 +447,36 @@ struct EventsSection: View {
                 Spacer()
             }
             .font(.caption)
-            if let summary = controller.repetition(of: .impulse) {
-                Text(repetitionText(summary)).font(.caption).foregroundStyle(.secondary)
-            }
-            if events.isEmpty {
-                Text("Nothing marked yet.").font(.caption).foregroundStyle(.secondary)
-            }
+            // Two lines kept, said or not, so nothing below moves.
+            Text(controller.repetition(of: .impulse).map(repetitionText) ?? "No repeating impulses yet.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2, reservesSpace: true)
             Text("Events older than the waterfall depth (\(controller.historySettings.depth.name)) are dropped with the history.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-            ForEach(events) { event in
-                EventRow(event: event, selected: event.id == controller.selectedEventID,
-                         iq: controller.iqState(of: event)) {
-                    controller.show(event)
+            // Steady height, as in the carriers list.
+            VStack(alignment: .leading, spacing: 0) {
+                if events.isEmpty {
+                    Text("Nothing marked yet.").font(.caption).foregroundStyle(.secondary).padding(4)
+                }
+                ForEach(events) { event in
+                    EventRow(event: event, selected: event.id == controller.selectedEventID,
+                             iq: controller.iqState(of: event)) {
+                        controller.show(event)
+                    }
+                }
+                ForEach(0 ..< max(Self.sidebarRows - events.count - (events.isEmpty ? 1 : 0), 0), id: \.self) { _ in
+                    ListRowPlaceholder()
                 }
             }
-            if all.count > events.count {
-                Button("\(all.count - events.count) more in the Detections window…") { openWindow(id: EventsWindow.windowID) }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.25)))
+            Button(all.count > events.count ? "\(all.count - events.count) more in the Detections window…" : "All events in the Detections window…") {
+                openWindow(id: EventsWindow.windowID)
             }
+            .buttonStyle(.borderless)
+            .font(.caption)
         }
     }
 
@@ -434,6 +493,20 @@ struct EventsSection: View {
                 if on { controller.historySettings.shownKinds.insert(kind) } else { controller.historySettings.shownKinds.remove(kind) }
             }
         )
+    }
+}
+
+/// An empty slot the height of an event or carrier row (a caption line,
+/// two caption2 lines, the rows' padding), so a short list keeps its height.
+struct ListRowPlaceholder: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(" ").font(.caption)
+            Text(" ").font(.caption2).lineLimit(2, reservesSpace: true)
+        }
+        .padding(4)
+        .hidden()
+        .accessibilityHidden(true)
     }
 }
 
@@ -455,6 +528,7 @@ private struct EventRow: View {
                     }
                     .font(.caption)
                     Text(HistoryFormat.eventDetail(event)).font(.caption2).foregroundStyle(.secondary)
+                        .lineLimit(2, reservesSpace: true)
                 }
                 Spacer(minLength: 4)
                 Text(badge).font(.caption2).foregroundStyle(iq == .displayOnly ? Color.secondary : Color.green)
@@ -523,7 +597,11 @@ struct IntensityTraceStrip: View {
             .font(.caption2)
             .foregroundStyle(Color.white.opacity(0.85))
         }
-        .menuStyle(.borderlessButton)
+        // The borderless style draws its label in the system's text color,
+        // black on this dark strip in light appearance; a plain button keeps
+        // the label's own.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .padding(.leading, 4)

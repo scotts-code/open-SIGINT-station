@@ -868,6 +868,17 @@ public final class SelfTestController {
                 if problems.count >= 3 { break }
             }
         }
+        if problems.isEmpty {
+            // A frequency typed in, far outside the old span: nothing here
+            // moves the VFO, so Listen has to follow by itself.
+            for band in Self.jumpBands(count: limits.plainRetunes, input: input, rate: base.sampleRate, policy: station.privacyPolicy) {
+                let center = BandPlan.tuningCenter(for: band, usableWidth: 0.8 * base.sampleRate, captureWidth: base.sampleRate)
+                activity = String(format: "Retuning to %.3f MHz", center / 1e6)
+                drive { station.tune(to: center) }
+                try await arrive(String(format: "Retune to %.3f MHz", center / 1e6))
+                if problems.count >= 3 { break }
+            }
+        }
         drive { station.setAudioEnabled(false) }
         guard problems.isEmpty else {
             return SelfTestResult(.tuning, .failed, "\(problems.count) of \(moves) moves went wrong.", details: problems)
@@ -950,8 +961,9 @@ public final class SelfTestController {
         let base = folder.appendingPathComponent("test")
         let capture = station.capture
         capture.resetDropCount()
-        try capture.startRecording(baseURL: base, context: RecordingContext(receiver: profile, settings: expected[0]), channel: 0,
-                                   fromBufferSeconds: nil)
+        var context = RecordingContext(receiver: profile, settings: expected[0])
+        context.policy = station.privacyPolicy
+        try capture.startRecording(baseURL: base, context: context, channel: 0, fromBufferSeconds: nil)
         let live = try await collect(limits.recordingSeconds)
         if let problem = capture.status().recorderProblem { throw Failed(reason: problem) }
         try capture.stopRecording()

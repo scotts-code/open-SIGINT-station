@@ -193,7 +193,7 @@ func stream(_ options: Options) async {
     }
     if let sdrplay = receiver as? SDRplayReceiver {
         sdrplay.onOverloadChange = { channel, overloaded in
-            print("channel \(channel): \(overloaded ? "OVERLOAD: raise the gain reduction or the LNA state" : "overload cleared")")
+            print("channel \(channel): \(overloaded ? "OVERLOAD: turn the gain down (raise the gain reduction or the LNA state)" : "overload cleared")")
         }
         if let version = SDRplayDriver.apiVersion { print("SDRplay API \(String(format: "%.2f", version))") }
     }

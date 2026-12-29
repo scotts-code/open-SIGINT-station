@@ -54,6 +54,8 @@ public final class SourceEngine: @unchecked Sendable {
     private var rings: [Int: SampleRing] = [:]
     private var ringRates: [Int: Double] = [:]
     private var recorder: RecordingQueue?
+    /// Ended by a new rate or a private band, and still being written.
+    private var closing: RecordingQueue?
     private var recorderProblem: String?
     private var recordedSeconds: Double = 0
     private var recorderSkipped = 0
@@ -141,11 +143,12 @@ public final class SourceEngine: @unchecked Sendable {
             guard let recorder else { return }
             // Only handed over here: a disk that pauses (a hard disk
             // spinning up) must not hold up the stream.
-            var problem = recorder.append(block)
-            if problem == nil, block.channel == recorder.channel, rate != recorder.sampleRate {
-                recorder.finishLater()
-                problem = "Recording stopped: the sample rate changed."
+            if block.channel == recorder.channel,
+               let reason = rate != recorder.sampleRate ? Self.rateChanged : recorder.refusal(center: block.centerFrequency) {
+                close(recorder, reason: reason)
+                return
             }
+            let problem = recorder.append(block)
             if problem != nil { self.recorder = nil }
             let seconds = recorder.duration, skipped = recorder.skipped
             lock.withLock {
@@ -175,32 +178,7 @@ public final class SourceEngine: @unchecked Sendable {
     /// Samples `range` of a tuner, as far as they are still buffered and on
     /// the newest tuning. Nil when none of the range is held.
     public func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {
-        guard let ring = ring(channel: channel), !range.isEmpty else { return nil }
-        let held = ring.indexRange
-        let segments = ring.segments(in: range)
-        guard let newest = segments.last else { return nil }
-        // After a retune, keep only the part since the last change.
-        let retuned = segments.count > 1
-        let lower = max(range.lowerBound, held.lowerBound, newest.startIndex)
-        let upper = min(range.upperBound, held.upperBound)
-        guard upper > lower else { return nil }
-        let (samples, got) = ring.floats(lower ..< upper)
-        guard !got.isEmpty else { return nil }
-        var missing = 0
-        // A gap is tagged at the first sample after it, which can lie past
-        // the end of the slice: look as far as the newest sample.
-        for tag in ring.tags(in: (got.lowerBound + 1) ..< max(got.upperBound, ring.indexRange.upperBound) + 1) {
-            guard case .samplesDropped(let lost) = tag.kind else { continue }
-            let gap = (tag.sampleIndex - lost) ..< tag.sampleIndex
-            missing += max(0, min(gap.upperBound, got.upperBound) - max(gap.lowerBound, got.lowerBound))
-        }
-        // The writer may have moved on past the oldest samples asked for
-        // while they were copied: those count as too old too.
-        let oldest = got.lowerBound > lower ? got.lowerBound : held.lowerBound
-        return RollingIQBuffer.Slice(samples: samples, sampleRate: newest.sampleRate, centerFrequency: newest.centerFrequency,
-                                     startIndex: got.lowerBound, channel: channel, missingSamples: missing,
-                                     tooOldSamples: max(0, min(oldest, range.upperBound) - range.lowerBound),
-                                     retuned: retuned)
+        ring(channel: channel)?.slice(channel: channel, range: range)
     }
 
     // MARK: Recording
@@ -214,7 +192,7 @@ public final class SourceEngine: @unchecked Sendable {
         unfinished.enter()
         defer { unfinished.leave() }
         let (previous, generation) = writeLock.withLock { () -> (RecordingQueue?, Int) in
-            defer { recorder = nil }
+            defer { recorder = nil; closing = nil }
             recordingGeneration += 1
             return (recorder, recordingGeneration)
         }
@@ -227,7 +205,7 @@ public final class SourceEngine: @unchecked Sendable {
             return
         }
         let held = ring.indexRange
-        let back = min(held.count, Int((bufferSeconds * rate).rounded()))
+        let back = Self.recordable(ring, held: held, back: min(held.count, Int((bufferSeconds * rate).rounded())), policy: context.policy)
         var position = held.upperBound - back
         var context = context
         context.settings.sampleRate = rate
@@ -295,7 +273,7 @@ public final class SourceEngine: @unchecked Sendable {
     /// Seconds of the recording still waiting for the disk. Stopping waits
     /// for them, so stop off the main thread when there are many.
     public func recordingBacklog() -> Double {
-        writeLock.withLock { recorder.map { Double($0.waiting) / $0.sampleRate } ?? 0 }
+        writeLock.withLock { (recorder ?? closing).map { Double($0.waiting) / $0.sampleRate } ?? 0 }
     }
 
     /// Ends the recording. A recording still writing out the buffer (a
@@ -308,13 +286,13 @@ public final class SourceEngine: @unchecked Sendable {
     /// the work: writing what still waits for the disk and closing the file.
     /// Run it off the main thread when `recordingBacklog` is long.
     public func endRecording() -> @Sendable () throws -> Void {
-        let ending = writeLock.withLock { () -> RecordingQueue? in
-            defer { recorder = nil }
+        let (ending, closing) = writeLock.withLock { () -> (RecordingQueue?, RecordingQueue?) in
+            defer { recorder = nil; self.closing = nil }
             recordingGeneration += 1
-            return recorder
+            return (recorder, self.closing)
         }
         lock.withLock { recordedSeconds = 0; recorderSkipped = 0 }
-        guard let ending else { return {} }
+        guard let ending else { return { closing?.waitUntilWritten() } }
         let unfinished = unfinished
         unfinished.enter()
         return {
@@ -333,13 +311,32 @@ public final class SourceEngine: @unchecked Sendable {
     public func settingsChanged(_ settings: [ReceiverSettings], antenna: AntennaProfile?) {
         writeLock.withLock {
             guard let recorder, settings.indices.contains(recorder.channel) else { return }
-            guard settings[recorder.channel].sampleRate != recorder.sampleRate else {
-                recorder.settingsChanged(settings[recorder.channel], antenna: antenna)
-                return
+            let new = settings[recorder.channel]
+            if let reason = new.sampleRate != recorder.sampleRate ? Self.rateChanged : recorder.refusal(center: new.centerFrequencyHz) {
+                close(recorder, reason: reason)
+            } else {
+                recorder.settingsChanged(new, antenna: antenna)
             }
-            recorder.finishLater()
-            self.recorder = nil
-            lock.withLock { recorderProblem = "Recording stopped: the sample rate changed."; recordedSeconds = 0 }
+        }
+    }
+
+    private static let rateChanged = "Recording stopped: the sample rate changed."
+
+    /// Ends a recording that can't go on, under `writeLock`. The reason is
+    /// reported once the file is closed, so it can be opened or moved then.
+    private func close(_ recorder: RecordingQueue, reason: String) {
+        self.recorder = nil
+        closing = recorder
+        unfinished.enter()
+        recorder.finishLater { [self] in
+            writeLock.withLock {
+                // Not if the user stopped it, or started another, meanwhile.
+                if closing === recorder {
+                    closing = nil
+                    lock.withLock { recorderProblem = reason; recordedSeconds = 0 }
+                }
+            }
+            unfinished.leave()
         }
     }
 
@@ -372,6 +369,7 @@ public final class SourceEngine: @unchecked Sendable {
         writeLock.withLock {
             _ = try? recorder?.finish()
             recorder = nil
+            closing = nil
             recordingGeneration += 1
         }
         lock.withLock {
@@ -387,6 +385,22 @@ public final class SourceEngine: @unchecked Sendable {
 
     private func ringRate(channel: Int) -> Double? {
         lock.withLock { ringRates[channel] }
+    }
+
+    /// How far back a recording from the buffer may start: after the last
+    /// stretch tuned to a private band. When the newest samples are in one,
+    /// just the last sample, which the recorder refuses with the reason.
+    private static func recordable(_ ring: SampleRing, held: Range<Int>, back: Int, policy: PrivacyPolicy) -> Int {
+        var start = held.upperBound
+        for segment in ring.segments(in: (held.upperBound - back) ..< held.upperBound).reversed() {
+            do {
+                try policy.requireRecordable(centerFrequency: segment.centerFrequency, sampleRate: segment.sampleRate)
+            } catch {
+                return max(1, held.upperBound - start)
+            }
+            start = segment.startIndex
+        }
+        return back
     }
 
     /// Writes `from ..< to` of a ring to a recorder, in blocks that each sit
@@ -425,5 +439,38 @@ public final class SourceEngine: @unchecked Sendable {
             _ = try recorder.append(block)
             index = got.upperBound
         }
+    }
+}
+
+extension SampleRing {
+    /// Samples `range` for analysis, as far as they are still held and on
+    /// the newest tuning. Nil when none of the range is held.
+    public func slice(channel: Int, range: Range<Int>) -> RollingIQBuffer.Slice? {
+        guard !range.isEmpty else { return nil }
+        let held = indexRange
+        let segments = segments(in: range)
+        guard let newest = segments.last else { return nil }
+        // After a retune, keep only the part since the last change.
+        let retuned = segments.count > 1
+        let lower = max(range.lowerBound, held.lowerBound, newest.startIndex)
+        let upper = min(range.upperBound, held.upperBound)
+        guard upper > lower else { return nil }
+        let (samples, got) = floats(lower ..< upper)
+        guard !got.isEmpty else { return nil }
+        var missing = 0
+        // A gap is tagged at the first sample after it, which can lie past
+        // the end of the slice: look as far as the newest sample.
+        for tag in tags(in: (got.lowerBound + 1) ..< max(got.upperBound, indexRange.upperBound) + 1) {
+            guard case .samplesDropped(let lost) = tag.kind else { continue }
+            let gap = (tag.sampleIndex - lost) ..< tag.sampleIndex
+            missing += max(0, min(gap.upperBound, got.upperBound) - max(gap.lowerBound, got.lowerBound))
+        }
+        // The writer may have moved on past the oldest samples asked for
+        // while they were copied: those count as too old too.
+        let oldest = got.lowerBound > lower ? got.lowerBound : held.lowerBound
+        return RollingIQBuffer.Slice(samples: samples, sampleRate: newest.sampleRate, centerFrequency: newest.centerFrequency,
+                                     startIndex: got.lowerBound, channel: channel, missingSamples: missing,
+                                     tooOldSamples: max(0, min(oldest, range.upperBound) - range.lowerBound),
+                                     retuned: retuned)
     }
 }

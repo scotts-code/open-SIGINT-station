@@ -52,6 +52,10 @@ public struct StationView: View {
                 }
                 StatusBar(controller: controller)
                 Divider()
+                if !controller.messages.isEmpty {
+                    MessageBar(controller: controller)
+                    Divider()
+                }
                 if controller.sourceName == nil {
                     emptyState
                 } else {
@@ -143,32 +147,93 @@ public struct StationView: View {
 
 // MARK: Status
 
-private struct StatusBar: View {
+/// Errors and refusals in full, on their own line under the status bar: it
+/// is often too full to show them, and the sidebar section they concern may
+/// be folded or scrolled away.
+private struct MessageBar: View {
     let controller: StationController
 
     var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(controller.messages, id: \.self) { message in
+                    Text(message)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            Button {
+                controller.dismissMessages()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Dismiss")
+            .help("Dismiss")
+        }
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.orange.opacity(0.15))
+    }
+}
+
+private struct StatusBar: View {
+    let controller: StationController
+
+    /// What the bar shows, from everything down to the essentials. In a
+    /// narrow window the least important items go first and whole, so
+    /// warnings and the receiver's name are never squeezed.
+    private enum Detail: Int {
+        case essentials, listening, clock, timers, all
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            bar(.all)
+            bar(.timers)
+            bar(.clock)
+            bar(.listening)
+            bar(.essentials)
+        }
+        .font(.callout)
+        // One line, always the same height: the display below never jumps as
+        // numbers change.
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 22)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    private func bar(_ detail: Detail) -> some View {
         HStack(spacing: 16) {
             Text(controller.sourceName ?? "No source").font(.headline).lineLimit(1)
             if let center = controller.captureCenter {
                 Text(FrequencyFormatting.string(hertz: center)).monospacedDigit().fixedSize()
             }
-            if controller.captureRate > 0 {
+            if controller.captureRate > 0, detail != .essentials {
                 Text(FrequencyFormatting.sampleRate(controller.captureRate)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
-            if controller.overloaded {
-                Label("Overload", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            if controller.overloaded || controller.receiver != nil {
+                // Its place is kept while there is no overload, so the other
+                // items don't come and go with it.
+                Label("Overload", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .fixedSize()
+                    .opacity(controller.overloaded ? 1 : 0)
+                    .accessibilityHidden(!controller.overloaded)
             }
             if controller.droppedSamples > 0 {
-                Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange)
+                Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange).fixedSize()
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
             if controller.isRecording {
-                RecordingClock(title: "Recording", symbol: "record.circle", seconds: controller.recordingSeconds)
-                    .help("Length of the I/Q recording so far. A recording from memory starts with the seconds it saved.")
-            }
-            if controller.isRecordingAudio {
-                RecordingClock(title: "Audio", symbol: "waveform", seconds: controller.audioRecordingSeconds)
-                    .help("Length of the audio recording so far.")
+                RecordingClock(title: "Rec I/Q", symbol: "record.circle", seconds: controller.recordingSeconds)
+                    .help("Recording the I/Q of the whole captured span: the length so far. A recording from memory starts with the seconds it saved.")
             }
             #if os(macOS)
             if let saved = controller.savedRecording, !controller.isRecording {
@@ -177,6 +242,7 @@ private struct StatusBar: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .frame(maxWidth: 220, alignment: .leading)
                         .help(saved.path)
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([StationController.recordingFiles(saved)[0]])
@@ -194,40 +260,46 @@ private struct StatusBar: View {
             }
             #endif
             if let stall = controller.stallMessage {
-                Label(stall, systemImage: "exclamationmark.arrow.triangle.2.circlepath").foregroundStyle(.orange)
+                Label(stall, systemImage: "exclamationmark.arrow.triangle.2.circlepath").foregroundStyle(.orange).help(stall)
                 if controller.needsManualRestart {
                     Button("Restart") { controller.restartAfterStall() }
                 }
             }
-            Spacer()
+            Spacer(minLength: 0)
             if controller.audio.enabled {
-                Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .truncationMode(.tail)
-                    .layoutPriority(1)
+                if let block = controller.listeningBlock {
+                    // In place of the summary, and a warning, so it stays in
+                    // a narrow window.
+                    Label("Private band: no audio", systemImage: "hand.raised")
+                        .foregroundStyle(.orange)
+                        .fixedSize()
+                        .help(block.localizedDescription)
+                } else if detail != .essentials {
+                    Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
             }
-            if let message = controller.errorMessage {
-                Text(message).foregroundStyle(.red).truncationMode(.tail).help(message)
+            if controller.isRecordingAudio {
+                RecordingClock(title: "Rec audio", symbol: "waveform", seconds: controller.audioRecordingSeconds)
+                    .help("Recording what you hear as a WAV file: the length so far.")
             }
-            TimerStrip(controller: controller)
-            if controller.sourceName != nil {
+            TimerStrip(controller: controller, showsTimers: detail.rawValue >= Detail.timers.rawValue,
+                       showsClock: detail.rawValue >= Detail.clock.rawValue)
+            if controller.sourceName != nil, detail == .all {
                 Text(controller.pointerSet == .navigate ? "Hold ⇧ analyze · ⌥ measure · ⌘ view" : controller.pointerSet.legend)
                     .font(.caption)
                     .foregroundStyle(controller.pointerSet == .navigate ? .secondary : .primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    // The same ideal width for every text, so holding a key
+                    // doesn't change which items fit.
+                    .frame(minWidth: 0, idealWidth: 220, alignment: .leading)
                     .help("Mouse and trackpad: plain clicks and drags navigate and listen, ⇧ analyzes, ⌥ measures, ⌘ works the view. "
                           + "Hold a key to see its commands here. Without a key: " + PointerSet.navigate.legend + ".")
             }
         }
-        .font(.callout)
-        // One line, always the same height: items truncate rather than
-        // wrap, so the display below never jumps as numbers change.
-        .lineLimit(1)
-        .frame(height: 22)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
     }
 }
 
@@ -235,13 +307,15 @@ private struct StatusBar: View {
 /// menu to choose them and open the event log.
 private struct TimerStrip: View {
     let controller: StationController
+    var showsTimers = true
+    var showsClock = true
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 10) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 HStack(spacing: 10) {
-                    ForEach(StationTimer.allCases.filter { controller.visibleTimers.contains($0) }) { timer in
+                    ForEach(StationTimer.allCases.filter { showsTimers && controller.visibleTimers.contains($0) }) { timer in
                         if let seconds = controller.elapsed(timer, at: context.date) {
                             Text(timer.name + " " + StationTimer.format(seconds))
                                 .monospacedDigit()
@@ -251,11 +325,13 @@ private struct TimerStrip: View {
                         }
                     }
                     // The wall clock, so a screenshot of a frozen screen shows when it froze.
-                    Text(context.date, format: .dateTime.hour().minute().second())
-                        .monospacedDigit()
-                        .foregroundStyle(.tertiary)
-                        .fixedSize()
-                        .help("Time of the last screen update. If it stops moving, the screen has frozen.")
+                    if showsClock {
+                        Text(context.date, format: .dateTime.hour().minute().second())
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                            .fixedSize()
+                            .help("Time of the last screen update. If it stops moving, the screen has frozen.")
+                    }
                 }
             }
             Menu {
@@ -354,13 +430,14 @@ private struct Collapsible<Content: View>: View {
                     Image(systemName: "chevron.right")
                         .font(.caption.bold())
                         .frame(width: 12)
-                    Text(section.title).font(.headline)
+                    Text(section.title).font(.headline).lineLimit(1).fixedSize()
                     if let summary = controller.summary(for: section) {
                         Text(summary)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .minimumScaleFactor(0.8)
                     }
                     Spacer(minLength: 0)
                 }
@@ -521,6 +598,7 @@ private struct TuningSection: View {
         frequencyText = String(format: "%.6f", settings.centerFrequencyHz / 1e6)
     }
 
+    @ViewBuilder
     private var frequencyRow: some View {
         HStack {
             Text("MHz")
@@ -537,6 +615,9 @@ private struct TuningSection: View {
                 .help("Retunes up or down by \(FrequencyFormatting.string(hertz: step)), about a tenth of the sample rate, onto round frequencies.")
         }
         .help("The receiver's center frequency in MHz. Type a value and press Return.")
+        TuningHistoryControls(history: controller.receiverHistory, what: "receiver",
+                              step: { controller.stepReceiverHistory($0) },
+                              go: { controller.goToReceiverHistory($0) })
     }
 
     private func tune(by hertz: Double) {
@@ -574,14 +655,110 @@ private struct TuningSection: View {
         }
     }
 
+    /// One "Gain" block, its controls top to bottom in the order the
+    /// signal meets them, built from what the receiver has: switchable
+    /// filters (notches) at the input, the front end (LNA state, RF amp),
+    /// the IF gain, then the overload status. The app applies no gain of
+    /// its own before the display; Listen's AGC and volume stay in Listen.
+    ///
+    /// The stages that are the receiver's own sit in a light outlined box
+    /// titled with its model, so they read apart from anything the app does;
+    /// software stages would go below the box (there are none yet).
     private var gainControls: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if isHackRF {
-                hackRFControls
-            } else {
-                sdrplayGainControls
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Gain")
+                .help("The receiver's gain stages, top to bottom in the order the signal meets them.")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("In the \(receiverModel)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ReceiverFilterToggles(controller: controller, channel: channel)
+                if isHackRF {
+                    hackRFControls
+                } else {
+                    sdrplayGainControls
+                }
+                overloadNote
             }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.3)))
         }
+    }
+
+    private var receiverModel: String {
+        guard let profile = controller.receiver?.profile else { return "receiver" }
+        return profile.model ?? profile.name
+    }
+
+    /// Whether the tuner shown here is overloaded now. Reading
+    /// `controller.overloaded` keeps the view updating.
+    private var tunerOverloaded: Bool {
+        guard controller.overloaded else { return false }
+        guard let reporting = controller.receiver as? any OverloadReporting else { return true }
+        return reporting.overloadedChannels.isEmpty || reporting.overloadedChannels.contains(channel)
+    }
+
+    /// The converter's level, last in the box as it is in the receiver:
+    /// "No ADC overload" in grey, or "ADC overload: <what to try first>" in
+    /// red (SDRplay's overload event and the HackRF's clipping check both
+    /// watch the ADC), one line either way so nothing
+    /// moves when it changes. Only for receivers that report overload.
+    @ViewBuilder
+    private var overloadNote: some View {
+        if controller.receiver is any OverloadReporting {
+            let on = tunerOverloaded
+            HStack(spacing: 6) {
+                Image(systemName: on ? "exclamationmark.triangle.fill" : "checkmark.circle")
+                    .foregroundStyle(on ? Color.red : Color.secondary)
+                Text(on ? "ADC overload: \(overloadAdvice)" : "No ADC overload")
+                    .font(.caption)
+                    .foregroundStyle(on ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .help(on
+                  ? "ADC overload: more signal reaches the receiver's analog-to-digital converter, the last stage in this box, than it can take. That makes false signals and raises the noise. \(overloadDetail) The status bar shows it too. " + Self.frontEndNote
+                  : "No ADC overload: the receiver's analog-to-digital converter, the last stage in this box, is not overloaded. If it is, this turns red and says what to change. " + Self.frontEndNote)
+        }
+    }
+
+    /// What the overload line cannot see.
+    static let frontEndNote = "An overload earlier, in the front end (the LNA), is not detected. Signs of one: signals where there shouldn't be any, and signals that drop by much more than the gain change when LNA state goes up one step."
+
+    /// Fits one line of the sidebar: the first thing to try, in "turn
+    /// down" words only (no "raise the reduction").
+    private var overloadAdvice: String {
+        if isHackRF { return "turn down Gain" }
+        if isSDRplay {
+            if controller.settings(forChannel: channel)?.gain.isFixed == true { return "turn down IF gain" }
+            return nextLNAState.map { "turn down the LNA (state \($0))" } ?? "turn down the LNA"
+        }
+        return "turn the gain down"
+    }
+
+    /// The fuller advice, for the tooltip: first the stage just before the
+    /// converter, then earlier ones if it doesn't clear.
+    private var overloadDetail: String {
+        if isHackRF { return "Turn down Gain first; if it stays, turn the RF amp off." }
+        if isSDRplay {
+            let lna = nextLNAState.map { "turn down the LNA too (state \($0))" } ?? "the LNA is already at its lowest gain"
+            let first = controller.settings(forChannel: channel)?.gain.isFixed == true
+                ? "Turn down IF gain first; if it stays, \(lna)"
+                : "Receiver AGC is on, so \(lna)"
+            return first + ", or switch on the notch for the strong band (top of this box)."
+        }
+        return "Turn the gain down."
+    }
+
+    /// The LNA state one step less gain than now, if there is one here.
+    private var nextLNAState: Int? {
+        let count = controller.lnaSteps(forChannel: channel).count
+        return lnaState + 1 < count ? lnaState + 1 : nil
+    }
+
+    private var isSDRplay: Bool {
+        controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id
     }
 
     private var isHackRF: Bool {
@@ -592,6 +769,8 @@ private struct TuningSection: View {
     /// antenna power, with the input-limit warning always in view.
     private var hackRFControls: some View {
         VStack(alignment: .leading, spacing: 4) {
+            Toggle("RF amp (+11 dB)", isOn: hackRFOption(HackRFConfiguration.Option.amp))
+                .help("Turns on the front-end amplifier. With it on, more than -5 dBm at the antenna port can destroy the HackRF.")
             NumberSlider(title: "Gain", value: Binding(
                 get: {
                     if case .fixed(let dB)? = controller.settings(forChannel: channel)?.gain { return dB }
@@ -602,8 +781,6 @@ private struct TuningSection: View {
                 }
             ), range: 0 ... 102, step: 2, unit: "dB",
             help: "IF (0 to 40 dB in 8 dB steps) plus baseband (0 to 62 dB in 2 dB steps) gain. Start near 32 dB; lower it if Overload appears.")
-            Toggle("RF amp (+11 dB)", isOn: hackRFOption(HackRFConfiguration.Option.amp))
-                .help("Turns on the front-end amplifier. With it on, more than -5 dBm at the antenna port can destroy the HackRF.")
             Label(HackRFConfiguration.inputLimitWarning(ampEnabled: hackRFFlag(HackRFConfiguration.Option.amp)),
                   systemImage: "exclamationmark.triangle")
                 .font(.caption)
@@ -635,6 +812,10 @@ private struct TuningSection: View {
 
     private var sdrplayGainControls: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // The LNA (front end) comes before the IF gain in the signal path.
+            if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
+                lnaPicker
+            }
             Toggle("Receiver AGC", isOn: Binding(
                 get: { !(controller.settings(forChannel: channel)?.gain.isFixed ?? true) },
                 set: { on in
@@ -643,7 +824,7 @@ private struct TuningSection: View {
             ))
             .help("Let the receiver set its own IF gain. Off gives a steady level, which measurements need.")
             if controller.settings(forChannel: channel)?.gain.isFixed == true {
-                NumberSlider(title: "Gain red.", value: Binding(
+                NumberSlider(title: "IF gain", value: Binding(
                     get: {
                         if case .fixed(let dB)? = controller.settings(forChannel: channel)?.gain { return dB }
                         return 0
@@ -651,23 +832,44 @@ private struct TuningSection: View {
                     set: { value in
                         controller.updateSettings(forChannel: channel) { $0.gain = .fixed(dB: value.rounded()) }
                     }
-                ), range: gainRange, step: 1, unit: "dB",
-                help: "IF gain reduction: higher means less gain. Lower it until weak signals show, raise it if Overload appears or the noise floor jumps.")
-            }
-            if controller.receiver is SDRplayReceiver || controller.receiver?.profile.id == ReceiverProfile.rspduo.id {
-                Stepper("LNA state \(lnaState)", value: Binding(
-                    get: { lnaState },
-                    set: { value in
-                        controller.updateSettings(forChannel: channel) { settings in
-                            var options = settings.driverOptions ?? [:]
-                            options[SDRplayConfiguration.Option.lnaState] = Double(value)
-                            settings.driverOptions = options
-                        }
-                    }
-                ), in: 0 ... 9)
-                .help("RF front-end attenuation step. 0 is the most gain; raise it near strong stations to avoid overload. The dB per step depends on frequency.")
+                ), range: gainRange, step: 1, unit: "dB less",
+                help: "IF gain\nSlide right for more gain. The number is how much less than full IF gain: 48 means 48 dB less gain. "
+                    + "SDRplay's own software calls this gain reduction, with the same number. "
+                    + "Turn it up until weak signals show; turn it down if ADC overload appears or the noise floor jumps.",
+                reversed: true)
             }
         }
+    }
+
+    /// The LNA state as a pop-up button listing the states that exist at
+    /// this frequency and input, each with its gain reduction (measured
+    /// where a guided level calibration covers it, else "≈" nominal).
+    private var lnaPicker: some View {
+        let steps = controller.lnaSteps(forChannel: channel)
+        return Picker("LNA state", selection: Binding(
+            get: { min(lnaState, max(steps.count - 1, 0)) },
+            set: { value in
+                controller.updateSettings(forChannel: channel) { settings in
+                    var options = settings.driverOptions ?? [:]
+                    options[SDRplayConfiguration.Option.lnaState] = Double(value)
+                    settings.driverOptions = options
+                }
+            }
+        )) {
+            ForEach(steps) { step in Text(step.title).tag(step.state) }
+        }
+        .help("LNA state\nRF front-end attenuation: how much gain each state takes away at this frequency and input. 0 is full gain; pick a state with less gain near strong stations to avoid overload. "
+              + Self.lnaSource(steps))
+    }
+
+    /// Where the LNA figures come from, for the tooltip.
+    static func lnaSource(_ steps: [LNAStep]) -> String {
+        let measured = steps.filter(\.measured).map(\.state)
+        if measured.isEmpty {
+            return "The figures are SDRplay's nominal values, so approximate; a guided level calibration (Levels tab) measures your unit's."
+        }
+        if measured.count == steps.count { return "The figures were measured on your unit by a guided level calibration." }
+        return "Measured on your unit for states \(measured.map(String.init).joined(separator: ", ")); the rest are SDRplay's nominal values."
     }
 
     private var gainRange: ClosedRange<Double> {
@@ -682,7 +884,7 @@ private struct TuningSection: View {
 
 /// The receiver's antenna inputs as a row of buttons, one per input, so every
 /// input is in view; the chosen input's own settings sit in the box below
-/// (coverage, bias-T or antenna power, notch filters, signal chain). Inputs
+/// (coverage, bias-T or antenna power, signal chain; the notches are under Gain). Inputs
 /// that can't receive the current frequency are greyed out with their limit.
 private struct InputSelector: View {
     @Bindable var controller: StationController
@@ -731,7 +933,6 @@ private struct InputSelector: View {
                 Toggle("Antenna power (3.3 V)", isOn: flag(HackRFConfiguration.Option.antennaPower))
                     .help("Powers an active antenna or LNA through the antenna port, up to 50 mA. Leave off for passive antennas.")
             }
-            ReceiverFilterToggles(controller: controller, channel: channel)
             Text(controller.activeChain.map { "Signal chain: \($0.name)" } ?? "No signal chain for this input")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -851,7 +1052,7 @@ private struct BandControls: View {
                     Label("Up " + stepText, systemImage: "chevron.right").labelStyle(.titleAndIcon)
                 }
             }
-            .help("Step the receiver by its usable bandwidth, so steps tile the spectrum without gaps (⌘← and ⌘→). You can also drag on the display, or scroll sideways (Shift with a mouse wheel).")
+            .help("Step the receiver by its usable bandwidth, so steps tile the spectrum without gaps (⌘← and ⌘→). You can also drag on the display, or scroll sideways (Shift with a mouse wheel); while zoomed in, that moves the view first and the receiver only past the edge.")
         }
         .alert("Save Current as Band", isPresented: $naming) {
             TextField("Name", text: $newName)
@@ -914,7 +1115,7 @@ struct NotchWarning: View {
             Spacer(minLength: 0)
             Button("Turn Off") { controller.turnOffNotch(hit) }
                 .controlSize(.small)
-                .help("Switch the \(hit.filter.name) off for this tuner. Turn it back on (under the antenna input) when you go back to frequencies it protects.")
+                .help("Switch the \(hit.filter.name) off for this tuner. Turn it back on (under Gain) when you go back to frequencies it protects.")
         }
     }
 }
@@ -922,6 +1123,9 @@ struct NotchWarning: View {
 struct ListenControls: View {
     @Bindable var controller: StationController
     @State private var vfoText = ""
+    /// A frequency entered outside the receiver's span, waiting on Move
+    /// Receiver There or Cancel.
+    @State private var outsideEntry: Double?
 
     private var demod: DemodSettings { controller.audio.demod }
 
@@ -938,6 +1142,12 @@ struct ListenControls: View {
             }
             if controller.audio.enabled {
                 vfoRow
+                if let block = controller.listeningBlock {
+                    Label(block.localizedDescription, systemImage: "hand.raised")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if controller.listeningOnReceiverCenter {
                     receiverCenterNote
                 }
@@ -975,6 +1185,9 @@ struct ListenControls: View {
         }
         .onAppear(perform: syncVFO)
         .onChange(of: controller.audio.demod.vfoFrequency) { syncVFO() }
+        .onChange(of: controller.listenRange) {
+            if let wanted = outsideEntry, controller.canListen(at: wanted) { outsideEntry = nil }
+        }
     }
 
     private func syncVFO() {
@@ -998,17 +1211,92 @@ struct ListenControls: View {
     }
 
     private var vfoRow: some View {
-        HStack {
-            Text("VFO MHz")
-            TextField("VFO", text: $vfoText)
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .help("The frequency being listened to. It moves within the capture without retuning the receiver; click the waterfall to set it.")
-                .onSubmit {
-                    if let mhz = Double(vfoText) { controller.setVFO(mhz * 1e6) }
-                    syncVFO()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("VFO MHz")
+                TextField("VFO", text: $vfoText)
+                    .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
+                    .help(vfoHelp)
+                    .onSubmit {
+                        if let mhz = Double(vfoText) { listen(at: mhz * 1e6) }
+                        syncVFO()
+                    }
+                MarkerFrequencyMenu { listen(at: $0) }
+            }
+            TuningHistoryControls(history: controller.listenHistory, what: "listening",
+                                  step: { controller.stepListenHistory($0) },
+                                  go: { controller.goToListenHistory($0) })
+            if let range = controller.listenRange {
+                Text("Receiver hears \(StationController.rangeText(range))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .help("The clean part of the span the receiver is tuned to: its center frequency (under Receiver) sets it, and the filtered edges of the capture are left out. Listen picks a frequency inside it.")
+            }
+            if let wanted = outsideEntry {
+                outsideNote(wanted: wanted, typed: true)
+            } else if controller.listeningOutsideReceiver {
+                outsideNote(wanted: demod.vfoFrequency, typed: false)
+            }
+        }
+    }
+
+    private var vfoHelp: String {
+        "The frequency being listened to. It moves within the span the receiver is tuned to without retuning the receiver; click the waterfall to set it. A frequency outside that span asks before moving the receiver."
+    }
+
+    /// Listens at `frequency` if the receiver's span holds it; otherwise
+    /// leaves the VFO where it is and asks what to do.
+    private func listen(at frequency: Double) {
+        if controller.canListen(at: frequency) {
+            outsideEntry = nil
+            controller.listen(at: frequency)
+        } else {
+            outsideEntry = frequency
+        }
+    }
+
+    /// Says a frequency is outside what the receiver hears, and offers to
+    /// move the receiver there. `typed` is an entry that was not taken; the
+    /// other case is a VFO left behind by a retune.
+    private func outsideNote(wanted: Double, typed: Bool) -> some View {
+        let reachable = controller.receiverCanReach(wanted)
+        let mhz = String(format: "%.6f MHz", wanted / 1e6)
+        let message: String
+        if typed {
+            message = reachable
+                ? "\(mhz) is outside what the receiver is tuned to. The VFO stayed where it was."
+                : "\(mhz) is outside what this receiver can tune to. The VFO stayed where it was."
+        } else {
+            message = "The VFO is outside what the receiver is tuned to, so nothing is heard."
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 6) {
+                Spacer(minLength: 0)
+                if reachable {
+                    Button("Move Receiver There") {
+                        outsideEntry = nil
+                        controller.moveReceiver(toListenAt: wanted)
+                    }
+                    .help("Retune the receiver so \(mhz) is inside its span, then listen there. On a receiver with a center spike the center goes a little below, off the signal.")
                 }
-            MarkerFrequencyMenu { controller.listen(at: $0) }
+                if typed {
+                    Button("Cancel") { outsideEntry = nil }
+                        .help("Keep listening where you were.")
+                } else {
+                    Button("Bring VFO Back") { controller.bringVFOIntoReceiverSpan() }
+                        .help("Move the VFO into the middle of the span the receiver is tuned to.")
+                }
+            }
+            .controlSize(.small)
         }
     }
 
@@ -1075,6 +1363,9 @@ struct ListenControls: View {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
             }
+            Text("Saves only what you hear: the signal inside the filter.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if let url = controller.lastAudioRecording {
                 Text(RecordingLabel.text(fileName: url.lastPathComponent, isRecording: controller.isRecordingAudio))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -1214,6 +1505,8 @@ private struct DisplaySection: View {
                 ForEach(SpectrumAnalyzer.supportedSizes, id: \.self) { Text("\($0)").tag($0) }
             }
             .help(fftHelp)
+            Toggle("Finer detail when zoomed", isOn: $controller.waterfall.zoomDetail)
+                .help("On: zooming in analyzes the part on screen with finer bins by itself, as a larger FFT size would, and zooming out goes back. New lines get the detail; lines already drawn keep what they had. FFT size stays as set for the full span, detections and scans. Off: zooming only enlarges.")
             Picker("Window", selection: $controller.waterfall.window) {
                 ForEach(SpectrumWindow.allCases) { Text($0.name).tag($0) }
             }
@@ -1284,11 +1577,11 @@ private struct DisplaySection: View {
     private var resolution: String {
         guard controller.captureRate > 0 else { return "" }
         let size = controller.waterfall.fftSize
-        let binWidth = controller.captureRate / Double(size)
+        let binWidth = controller.shownBinWidth
         let rbw = binWidth * controller.waterfall.window.enbwBins(size: size)
         let bin: String = FrequencyFormatting.string(hertz: binWidth, decimals: 1)
         let rbwText: String = FrequencyFormatting.string(hertz: rbw, decimals: 1)
-        return "Bin " + bin + " · RBW " + rbwText
+        return "Bin " + bin + " · RBW " + rbwText + (controller.spectrumDetail == nil ? "" : " (zoomed)")
     }
 }
 
@@ -1414,22 +1707,37 @@ private struct RecordingSection: View {
                         .help("I/Q recordings made since the app opened, and their size on disk. Automatic saves of detections and carriers aren't counted.")
                 }
             }
-            HStack {
+            VStack(alignment: .leading, spacing: 6) {
                 if controller.isRecording {
-                    Button("Stop Recording") { controller.stopRecording() }
-                    RecordingClock(seconds: controller.recordingSeconds)
+                    HStack {
+                        Button("Stop I/Q Recording") { controller.stopRecording() }
+                        RecordingClock(seconds: controller.recordingSeconds)
+                    }
                 } else {
-                    Button("Record") { controller.startRecording() }
-                        .help("Record the raw IQ of the displayed channel as SigMF, with the receiver and antenna profiles.")
-                    Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds))") {
+                    Button("Record I/Q") { controller.startRecording() }
+                        .help("Record the raw I/Q of the displayed channel as SigMF, with the receiver and antenna profiles.")
+                    Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds)) of I/Q") {
                         controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
                     }
+                    .help("Start an I/Q recording with what is already in memory. It keeps recording until you stop it.")
                 }
             }
-            Picker("Keep in memory", selection: $controller.rollingBufferSeconds) {
+            if let span = controller.recordedSpan {
+                Text("Saves everything the receiver captures, \(span), not only what you hear.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let problem = controller.recordingProblem {
+                Label(problem.message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Picker("I/Q kept in memory", selection: $controller.rollingBufferSeconds) {
                 ForEach(HistorySettings.iqChoices, id: \.self) { Text(HistoryFormat.seconds($0)).tag($0) }
             }
-            .help("How much recent IQ is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
+            .help("How much recent I/Q is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
             if let room = controller.recordingRoomText {
                 Text(room)
                     .font(.caption.monospacedDigit())

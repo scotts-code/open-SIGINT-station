@@ -60,9 +60,10 @@ public struct InspectorScene: Scene {
         .defaultSize(width: 980, height: 720)
         #endif
 
-        // The Radar Analysis window, here for the same reason.
-        WindowGroup("Radar Analysis", id: RadarWindow.windowID) {
-            RadarWindow(controller: controller)
+        // The Radar Analysis windows, one for each box and one for the
+        // newest signal, here for the same reason.
+        WindowGroup("Radar Analysis", id: RadarWindow.windowID, for: Int.self) { $id in
+            RadarWindow(controller: controller, id: id ?? 0)
                 .secondaryWindow()
                 .environment(controller)
                 #if os(macOS)
@@ -137,7 +138,7 @@ struct InspectorView: View {
                 .navigationTitle(inspector.title)
                 .onDisappear { station.closeInspector(id: id) }
         } else {
-            Text("This inspector is closed. Open a new one from a selection or the Signal History section.")
+            Text("This inspector is closed. Open a new one from a selection or the Signal & Waterfall Buffer section.")
                 .foregroundStyle(.secondary)
                 .padding()
         }
@@ -261,14 +262,17 @@ private struct InspectorContent: View {
             Button("Listen") { inspector.listen() }
                 .help("Moves the listening frequency and filter to this band and turns audio on.")
             Button("Measure") { Task { await inspector.measure() } }
-            Button("Save as SigMF") { Task { await inspector.save() } }
+            if let id = inspector.selectionID { RadarAnalysisButton(controller: station, id: id) }
+            Button("Save I/Q") { Task { await inspector.save() } }
                 .buttonStyle(.borderedProminent)
+                .help("Saves the raw I/Q of this region as a SigMF recording.")
         }
         .padding(10)
     }
 
     private var header: some View {
         HStack {
+            if let id = inspector.selectionID { SelectionBadge(controller: station, id: id) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(inspector.title).font(.headline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)

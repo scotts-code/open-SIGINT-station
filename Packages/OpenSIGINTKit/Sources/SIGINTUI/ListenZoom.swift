@@ -335,16 +335,35 @@ extension StationController {
     /// (the main spectrum or the zoom's line).
     public func clickVFO(at frequency: Double, tolerance: Double, spectrum: [Float]? = nil, span: ClosedRange<Double>? = nil) {
         guard audio.enabled else { return }
+        let shown: (levels: [Float], span: ClosedRange<Double>)
+        if let spectrum {
+            let range = span ?? viewport.span
+            shown = (withoutReceiverCenter(spectrum, span: range), range)
+        } else {
+            shown = snapSpectrum(near: frequency, reach: tolerance)
+        }
+        // The bins as they are without the finer zoomed part: its bins are
+        // so narrow that a wavering signal would never count as the same spot.
+        let bins = (spectrum ?? self.spectrum).count
+        let range = spectrum == nil ? viewport.span : shown.span
+        let bin = bins == 0 ? 1 : (range.upperBound - range.lowerBound) / Double(bins)
+        let demod = audio.demod
+        let passband = demod.mode.passband(bandwidth: demod.bandwidth)
+        let insidePassband = frequency >= demod.vfoFrequency + passband.low && frequency <= demod.vfoFrequency + passband.high
         if listenZoom.snapClicks,
-           let snapped = SignalSnap.find(snapShape, in: withoutReceiverCenter(spectrum ?? self.spectrum, span: span ?? viewport.span),
-                                         span: span ?? viewport.span, near: frequency, tolerance: tolerance) {
+           let snapped = SignalSnap.find(snapShape, in: shown.levels, span: shown.span, near: frequency, tolerance: tolerance),
+           !(insidePassband && Self.alreadyOn(snapped, vfo: demod.vfoFrequency, tolerance: max(bin / 4, 1))) {
             setVFOInsideCapture(snapped)
         } else {
+            // Nothing to snap to, or the VFO is already where Snap would put
+            // it (within a quarter bin) and the click is inside the passband: a
+            // click inside the signal you're on goes to the exact point,
+            // instead of snapping back and seeming to do nothing.
             setVFOInsideCapture(frequency)
         }
     }
 
-    /// To peak: puts the VFO on the signal in or beside the passband, placed
+    /// To carrier center: puts the VFO on the signal in or beside the passband, placed
     /// by the mode's shape, from the zoom's latest line if there is one,
     /// else the main spectrum. Leaves the VFO alone when nothing fits.
     public func snapVFOToSignal() {
@@ -363,9 +382,25 @@ extension StationController {
                 return
             }
         }
-        if let snapped = SignalSnap.find(snapShape, in: peakSearchSpectrum, span: viewport.span, near: middle, tolerance: reach) {
+        let shown = snapSpectrum(near: middle, reach: reach)
+        if let snapped = SignalSnap.find(snapShape, in: shown.levels, span: shown.span, near: middle, tolerance: reach) {
             setVFOInsideCapture(snapped)
         }
+    }
+
+    /// The main display's spectrum to look for a signal in: the finer zoomed
+    /// part when it reaches a filter and a half past where the signal may
+    /// be, so a wide signal is seen whole with the noise beside it, else the
+    /// whole capture.
+    private func snapSpectrum(near frequency: Double, reach: Double) -> (levels: [Float], span: ClosedRange<Double>) {
+        let room = reach + 1.5 * audio.demod.bandwidth
+        return peakSearchSpectrum(covering: (frequency - room) ... (frequency + room))
+    }
+
+    /// Whether the VFO already sits on the spot Snap picked, within
+    /// `tolerance` Hz.
+    nonisolated static func alreadyOn(_ snapped: Double, vfo: Double, tolerance: Double) -> Bool {
+        abs(snapped - vfo) <= tolerance
     }
 
     /// The listening mode's signal shape, for snapping.
@@ -441,10 +476,25 @@ extension StationController {
         return (vfo - span / 2) ... (vfo + span / 2)
     }
 
+    /// Puts the VFO back at a remembered frequency, if the span the receiver
+    /// is set to (which the stream may not have reached yet) holds it.
+    func setVFOInTunedSpan(_ frequency: Double) {
+        guard let settings = displayedSettings,
+              abs(frequency - settings.centerFrequencyHz) < settings.sampleRate / 2 else { return }
+        setVFO(frequency)
+    }
+
     /// Moves the VFO, kept inside the capture.
+    ///
+    /// Dragging, clicking and stepping stop at the edge of the clean span
+    /// ("Receiver hears", `listenRange`), not the capture's raw edge, where
+    /// the filtered edge leaves nothing to hear. A frequency typed further
+    /// out goes through the Listen section's note instead.
     func setVFOInsideCapture(_ frequency: Double) {
         var target = frequency
-        if let center = captureCenter, captureRate > 0 {
+        if let range = listenRange {
+            target = min(max(target, range.lowerBound), range.upperBound)
+        } else if let center = captureCenter, captureRate > 0 {
             let half = captureRate / 2
             target = min(max(target, center - half), center + half)
         }
