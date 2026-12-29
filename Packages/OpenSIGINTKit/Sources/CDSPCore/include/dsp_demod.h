@@ -1,6 +1,5 @@
 // open-SIGINT-station: audio demodulator, C interface.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Turns one channel of a wideband IQ capture into listenable mono audio:
 //

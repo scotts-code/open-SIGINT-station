@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # open-SIGINT-station: synthetic SigMF test recordings.
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Writes a synthetic SigMF recording (cf32_le) for testing playback and,
 later, measurements. Every signal's parameters are written into the metadata
 as annotations, so the "truth" is known exactly.

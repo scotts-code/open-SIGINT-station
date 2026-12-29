@@ -1,10 +1,10 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // A small C interface over the SDRplay API, written for this project.
 //
 // The SDRplay API is proprietary: neither its headers nor its library are in
-// this repository (see LICENSE-EXCEPTION.md). This shim is compiled against
+// this repository. This shim is compiled against
 // the API headers only when they are installed (normally in
 // /usr/local/include, by SDRplay's installer), and it loads the API library
 // at run time with dlopen. Without the headers every function here reports

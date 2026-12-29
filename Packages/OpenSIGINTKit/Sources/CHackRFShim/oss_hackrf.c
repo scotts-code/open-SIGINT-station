@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // See include/oss_hackrf.h. libhackrf is loaded at run time; its calls follow
 // the declarations in libhackrf's hackrf.h

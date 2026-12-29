@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # open-SIGINT-station: self-test for Tools/contributor_check.py.
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Runs the contributor check against made-up pull requests.
 
   python3 Tools/test_contributor_check.py

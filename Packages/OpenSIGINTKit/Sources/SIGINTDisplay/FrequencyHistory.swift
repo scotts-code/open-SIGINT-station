@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /// Frequencies visited, for Back and Forward, like a web browser's history:
 /// going back and then somewhere new drops the frequencies ahead. Kept for

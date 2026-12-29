@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Guided level calibration and passband measurement. A CW source of known
 // level (a tinySA Ultra+ in signal generator mode, say) is wired straight

@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Made by Tools/crinex_oracle.py with RNXCMP: do not edit by hand.
 // Synthetic values, no real station.
