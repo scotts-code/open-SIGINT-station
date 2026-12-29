@@ -660,16 +660,20 @@ extension StationController {
         guard let region = region(fromLine: a, toLine: b, frequencies: f0, f1) else { return }
         holdViewForSelection()
         addSelection(region)
-        if setBand && f0 != f1 { analysisBand.mode = .manual(lower: min(f0, f1), upper: max(f0, f1)) }
+        if setBand && f0 != f1 { analysisBand.mode = .manual(lower: region.frequency.lowerBound, upper: region.frequency.upperBound) }
     }
 
     /// The region a box between two lines and two frequencies covers, cut to
-    /// the lines still held. Also measures a box while it is being drawn.
+    /// the lines still held and, on a saved box played back, to the band it
+    /// was cut to. Nil if nothing is left. Also measures a box while it is
+    /// being drawn.
     public func region(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double) -> WaterfallRegion? {
         let low = min(a, b), high = max(a, b)
         let oldest = displayHistory.oldestNumber ?? low
         let newest = displayHistory.newestNumber ?? high
-        return WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: f0, f1,
+        // Off the ends of the capture is left to the extraction.
+        guard let kept = f0 == f1 ? f0 ... f1 : Self.clamp(f0, f1, to: savedBand(ofLine: min(high, newest))) else { return nil }
+        return WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: kept.lowerBound, kept.upperBound,
                                        in: displayHistory, linesPerSecond: waterfall.rowsPerSecond)
     }
 

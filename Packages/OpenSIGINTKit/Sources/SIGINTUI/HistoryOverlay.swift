@@ -648,15 +648,20 @@ struct HistoryOverlay: View {
         let frequency = controller.viewport.frequency(atFraction: Double(point.x / max(size.width, 1)))
         let decimals = controller.captureCenter == nil ? 1 : (controller.viewport.visibleWidth < 50_000 ? 5 : 4)
         var lines = [FrequencyFormatting.string(hertz: frequency, decimals: decimals)]
+        var savedBand = controller.savedBand
         if point.y > split {
+            savedBand = nil
             let fraction = Double((point.y - split) / max(size.height - split, 1))
             if let number = controller.lineNumber(atFraction: fraction), let stored = controller.displayHistory.line(number: number) {
                 lines.insert(HistoryFormat.clock(stored.time), at: 0)
+                savedBand = controller.savedBand(ofLine: number)
                 if let level = controller.shownLevel(ofLine: number, at: frequency) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
             }
         } else if let level = controller.spectrumLevel(at: frequency) {
             lines.append(controller.levelText(dBFS: Double(level), atHz: frequency))
         }
+        // A side too narrow for its label says it here.
+        if let savedBand, !savedBand.contains(frequency) { lines.append(StationController.artifactWarning) }
         var cross = Path()
         cross.move(to: CGPoint(x: point.x, y: 0))
         cross.addLine(to: CGPoint(x: point.x, y: size.height))

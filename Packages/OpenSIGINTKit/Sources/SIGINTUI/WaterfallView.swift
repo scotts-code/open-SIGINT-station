@@ -41,6 +41,7 @@ public struct WaterfallView: View {
             }
             ZStack {
                 MetalWaterfall(controller: controller)
+                SavedBandShade(controller: controller)
                 BandPlanBars(controller: controller, pick: barPick)
                 WaterfallOverlay(controller: controller, barPick: $barPick)
                 CombMarks(controller: controller)
@@ -475,7 +476,7 @@ private struct WaterfallOverlay: View {
                     drawStopbands(context, size: canvasSize, split: split, labelY: belowBars)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
-                    drawBoxInProgress(context, split: top)
+                    drawBoxInProgress(context, size: canvasSize, split: top)
                 }
                 .allowsHitTesting(false)
 
@@ -853,6 +854,11 @@ private struct WaterfallOverlay: View {
         }
         let f0 = frequency(atX: start.x, width: width)
         let f1 = frequency(atX: end.x, width: width)
+        guard controller.region(fromLine: lines.older, toLine: lines.newer, frequencies: f0, f1) != nil else {
+            // Wholly in the grayed-out side of a saved box.
+            if boxHeldView { controller.goLive() }
+            return
+        }
         controller.selectRegion(fromLine: lines.older, toLine: lines.newer, frequencies: f0, f1)
     }
 
@@ -865,10 +871,24 @@ private struct WaterfallOverlay: View {
         return (older, newer)
     }
 
-    private func drawBoxInProgress(_ context: GraphicsContext, split: CGFloat) {
+    /// The box being drawn, stopped at the edges of a saved box's band. It
+    /// has no width when it lies wholly outside them.
+    private func boxRect(from start: CGPoint, to end: CGPoint, newerLine: Int?, width: CGFloat, split: CGFloat) -> CGRect {
+        var x0 = min(start.x, end.x), x1 = max(start.x, end.x)
+        if let band = newerLine.flatMap({ controller.savedBand(ofLine: $0) }) {
+            let low: CGFloat = CGFloat(controller.viewport.fraction(of: band.lowerBound)) * width
+            let high: CGFloat = CGFloat(controller.viewport.fraction(of: band.upperBound)) * width
+            x0 = min(max(x0, low), high)
+            x1 = min(max(x1, low), high)
+        }
+        return CGRect(x: x0, y: split + min(start.y, end.y), width: x1 - x0, height: abs(end.y - start.y))
+    }
+
+    private func drawBoxInProgress(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let start = boxStart, let end = boxEnd, WaterfallGeometry.isBox(from: start, to: end) else { return }
-        let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
-                          width: abs(end.x - start.x), height: abs(end.y - start.y))
+        let lines = boxLines(from: start, to: end, height: size.height - split)
+        let rect = boxRect(from: start, to: end, newerLine: lines?.newer, width: size.width, split: split)
+        guard rect.width > 0 else { return }
         context.fill(Path(rect), with: .color(Color.yellow.opacity(0.12)))
         context.stroke(Path(rect), with: .color(Color.yellow), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
     }
@@ -876,15 +896,22 @@ private struct WaterfallOverlay: View {
     /// What the box being dragged covers, for the label the overlay above
     /// draws, where nothing hides it.
     private func updateBoxLabel(width: CGFloat, height: CGFloat, split: CGFloat) {
-        guard let start = boxStart, let end = boxEnd, WaterfallGeometry.isBox(from: start, to: end), let lines = boxLines(from: start, to: end, height: height),
-              let region = controller.region(fromLine: lines.older, toLine: lines.newer,
+        guard let start = boxStart, let end = boxEnd, WaterfallGeometry.isBox(from: start, to: end),
+              let lines = boxLines(from: start, to: end, height: height) else {
+            controller.boxLabel = nil
+            return
+        }
+        let rect = boxRect(from: start, to: end, newerLine: lines.newer, width: width, split: split)
+        if rect.width <= 0 {
+            controller.boxLabel = BoxLabel(box: rect, text: StationController.artifactWarning)
+            return
+        }
+        guard let region = controller.region(fromLine: lines.older, toLine: lines.newer,
                                              frequencies: frequency(atX: start.x, width: width),
                                              frequency(atX: end.x, width: width)) else {
             controller.boxLabel = nil
             return
         }
-        let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
-                          width: abs(end.x - start.x), height: abs(end.y - start.y))
         controller.boxLabel = BoxLabel(box: rect, text: controller.drawingSummary(of: region))
     }
 
@@ -1142,10 +1169,9 @@ private struct WaterfallOverlay: View {
     }
 
     private func setBand(_ a: Double, _ b: Double) {
-        let lower = min(a, b)
-        let upper = max(a, b)
-        guard upper > lower else { return }
-        controller.analysisBand.mode = .manual(lower: lower, upper: upper)
+        // Stops at the edges of a saved box's band, as a box does.
+        guard let kept = StationController.clamp(a, b, to: controller.savedBand), kept.upperBound > kept.lowerBound else { return }
+        controller.analysisBand.mode = .manual(lower: kept.lowerBound, upper: kept.upperBound)
     }
 
     /// The band edge within a few points of `x`, if any.

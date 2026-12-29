@@ -568,6 +568,11 @@ use (light or dark), and anything cut off or hard to read.
   part, reads "no signal".
   the Detections list. Clicks across the whole band (a light switch) stay
   separate impulses.
+- [ ] Save a selection with Save I/Q and open that recording. Both sides,
+  beyond the band you saved, are gray on the spectrum and the waterfall, with
+  a line at each edge and "Processing artifacts: do not use". Zoom until a
+  side is narrow: the words wrap, then turn sideways. ⇧-drag across an edge:
+  the box stops there. Lines from before you opened it are not gray.
 - [ ] Time on the waterfall: let it run for five minutes, then choose the
   longest time from **Time on screen** at the bottom right. All five minutes
   show at once, new lines still come in at the top, and the clock times, boxes

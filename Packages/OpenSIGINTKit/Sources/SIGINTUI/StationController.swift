@@ -137,6 +137,11 @@ public final class StationController {
     public var pendingRawImport: RawImportDraft?
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
+    /// The band the open recording was cut to, when it is a saved box: beyond
+    /// it there is only what the cutting filter left.
+    public internal(set) var savedBand: ClosedRange<Double>? { didSet { noteSavedBand() } }
+    /// The waterfall lines from saved boxes, oldest first.
+    var savedBandRuns: [SavedBandRun] = []
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     /// `recordingAnnotations` with the crowded ones joined, for a line gap.
     @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?

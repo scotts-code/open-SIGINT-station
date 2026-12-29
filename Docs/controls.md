@@ -90,6 +90,14 @@ the sidebar's Display section.
 
 You can also press Save I/Q at any time to keep a selection for good.
 
+**Playing back a saved box.** The file holds the box's own band and, beyond
+it on both sides, only what the cutting filter left. Those sides are grayed
+out on the spectrum and the waterfall, with a line at each edge, and say
+"Processing artifacts: do not use". A new selection or analysis band stops at
+the edges. A little real signal can show just past them, but the filter has
+already weakened it. Where a side is too narrow for the words, point at it to
+read them.
+
 ## Markers
 
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the
