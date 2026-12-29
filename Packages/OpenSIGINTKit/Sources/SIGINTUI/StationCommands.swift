@@ -131,6 +131,7 @@ public struct StationCommands: Commands {
             Toggle("Band Names", isOn: displayChoice(\.showBandNames))
             Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
             Toggle("Channels", isOn: displayChoice(\.showChannels))
+            BandPlanMenuItem()
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
             Divider()
             Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }

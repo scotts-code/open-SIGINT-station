@@ -753,6 +753,8 @@ public final class StationController {
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
+    /// The band plan with the user's edits (View > Band Plan…).
+    @ObservationIgnored public let bandPlan: BandPlanStore
     /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
     @ObservationIgnored public let interference: InterferenceController
     /// Electron content from GNSS observation files (the Ionosphere window).
@@ -810,6 +812,7 @@ public final class StationController {
         recentRadar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
+        bandPlan = BandPlanStore(url: sessionURL?.deletingLastPathComponent().appendingPathComponent("band-plan-edits.json"))
         interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers

@@ -1,0 +1,214 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import Observation
+import SIGINTAudio
+import SIGINTCore
+import SIGINTIdentify
+import SIGINTProfiles
+import SIGINTSources
+
+/// What the Band Plan window shows. Browsing never moves a receiver; only
+/// Tune Here and Listen Here do.
+@MainActor
+@Observable
+final class BandPlanWindowModel {
+    @ObservationIgnored let controller: StationController
+    var view = BandPlanView()
+    var search = BandPlanSearch()
+    private(set) var selectedID: String?
+    /// Where Tune Here and Listen Here go.
+    private(set) var hertz = 14.175e6
+    var draft: BandPlanDraft?
+    /// Why the draft was not saved.
+    private(set) var draftProblem: String?
+    var status = "The band plan is a guide to what to expect, not a record of what was received."
+    /// What the pointer is on.
+    var hover: String?
+    /// The attached receivers and what they tune, from `refreshReceivers()`.
+    private(set) var attached: [BandPlanReceiver] = []
+
+    init(controller: StationController) { self.controller = controller }
+
+    var store: BandPlanStore { controller.bandPlan }
+    var plan: BandBarPlan { store.bars }
+
+    // MARK: Search
+
+    var result: BandPlanSearch.Result {
+        search.result(in: plan, words: store.table.tags ?? [:], view: view.range)
+    }
+
+    /// Shows everything with `tag`.
+    func pick(tag: String) {
+        search.text = ""
+        search.tag = .tag(tag)
+    }
+
+    // MARK: Selection
+
+    var selected: BandBarEntry? {
+        guard let selectedID else { return nil }
+        return plan.bands.first { $0.id == selectedID } ?? plan.modes.first { $0.id == selectedID } ?? plan.channels.first { $0.id == selectedID }
+    }
+
+    /// Selects `entry`; `place` is where it was clicked.
+    func select(_ entry: BandBarEntry, at place: Double? = nil) {
+        guard draft == nil else { return }
+        selectedID = entry.id
+        if let channel = entry.channelHertz {
+            hertz = channel
+        } else {
+            let wanted = place ?? (entry.lowerHz + entry.upperHz) / 2
+            hertz = min(max(BandPlanDraft.rounded(wanted), entry.lowerHz), entry.upperHz)
+        }
+    }
+
+    func deselect() {
+        guard draft == nil else { return }
+        selectedID = nil
+    }
+
+    /// Brings `entry` into view.
+    func show(_ entry: BandBarEntry) { view.show(BandPlanView.range(around: entry)) }
+
+    /// A click on a list row.
+    func open(_ entry: BandBarEntry) {
+        guard draft == nil else { return }
+        select(entry, at: result.hertz)
+        show(entry)
+    }
+
+    // MARK: Editing
+
+    /// Private bands' limits come from the privacy policy, and nothing here
+    /// may change them.
+    func canEdit(_ entry: BandBarEntry) -> Bool { entry.bandKind != "private" && !entry.id.hasSuffix("/modes") }
+
+    func startAdding(_ kind: BandPlanEdit.Kind) {
+        draft = BandPlanDraft(new: kind, view: view)
+        draftProblem = nil
+    }
+
+    func startEditing(_ entry: BandBarEntry) {
+        guard canEdit(entry) else { return }
+        draft = BandPlanDraft(editing: entry)
+        draftProblem = nil
+    }
+
+    func cancelDraft() {
+        draft = nil
+        draftProblem = nil
+    }
+
+    func saveDraft() {
+        guard let draft else { return }
+        let edit = draft.edit(knownTags: store.tagNames)
+        if let problem = edit.problem {
+            draftProblem = problem
+            return
+        }
+        store.save(edit)
+        cancelDraft()
+        selectedID = edit.id
+        if let entry = selected { select(entry) }
+        status = store.problem ?? "Saved. The bars above the waterfall show it too."
+    }
+
+    /// Deletes an added entry, or goes back to the built-in one.
+    func revert(_ entry: BandBarEntry) {
+        guard entry.isOwn else { return }
+        store.remove(id: entry.id)
+        if let builtIn = selected { select(builtIn) } else { selectedID = nil }
+        status = store.problem ?? (selectedID == nil ? "Entry deleted." : "The built-in entry is back.")
+    }
+
+    /// What the built-in entry said, for a changed one.
+    func builtInText(for entry: BandBarEntry) -> String? {
+        guard entry.isOwn, !Self.isAdded(entry) else { return nil }
+        let all = BandBarPlan.us.bands + BandBarPlan.us.modes + BandBarPlan.us.channels
+        guard let old = all.first(where: { $0.id == entry.id }) else {
+            return "Changed by you. The built-in plan no longer has this entry."
+        }
+        return "Changed by you. Built in: \(old.name), \(Self.rangeText(old))"
+    }
+
+    static func isAdded(_ entry: BandBarEntry) -> Bool { entry.id.hasPrefix(BandPlanEdit.addedPrefix) }
+
+    static func rangeText(_ entry: BandBarEntry) -> String {
+        if let hertz = entry.channelHertz { return BandPlanView.label(hertz) }
+        return BandPlanView.label(entry.lowerHz) + " to " + BandPlanView.label(entry.upperHz)
+    }
+
+    // MARK: Receivers
+
+    /// Reads which receivers are attached and what they can tune. A
+    /// simulated one only counts while it is open.
+    func refreshReceivers() {
+        attached = controller.catalog.flatMap(\.devices).filter { !$0.id.hasPrefix("simulated") }.compactMap { device in
+            guard device != controller.openDevice,
+                  let profile = (try? controller.profileStore.receiver(id: device.profileID)) ?? ReceiverProfile.builtIn(id: device.profileID)
+            else { return nil }
+            return BandPlanReceiver(id: device.driverName + "/" + device.id, name: device.name, ranges: Self.ranges(profile))
+        }
+    }
+
+    /// The open receiver first, with what it receives now, then the others.
+    var receivers: [BandPlanReceiver] {
+        guard let receiver = controller.receiver else { return attached }
+        let spans = controller.channelSettings.map { settings in
+            settings.centerFrequencyHz - settings.sampleRate / 2 ... settings.centerFrequencyHz + settings.sampleRate / 2
+        }
+        return [BandPlanReceiver(id: "open", name: receiver.profile.name, ranges: Self.ranges(receiver.profile), receiving: spans)] + attached
+    }
+
+    private static func ranges(_ profile: ReceiverProfile) -> [ClosedRange<Double>] {
+        profile.frequencyRanges.filter { $0.lowerHz < $0.upperHz }.map { $0.lowerHz ... $0.upperHz }
+    }
+
+    // MARK: Going there
+
+    /// Why Tune Here would not work, or nil.
+    var tuneRefusal: String? {
+        guard let receiver = controller.receiver else { return "Open a receiver to tune from here." }
+        guard controller.receiverCanReach(hertz) else {
+            let row = BandPlanReceiver(id: "", name: receiver.profile.name, ranges: Self.ranges(receiver.profile))
+            return "\(row.name) tunes \(row.rangeText), so it can't reach this."
+        }
+        return nil
+    }
+
+    var listenRefusal: String? { controller.listenRefusal(at: hertz) }
+
+    /// What the buttons will do, or why they can't.
+    var goText: String {
+        if let refusal = listenRefusal, controller.receiver == nil || tuneRefusal == nil { return tuneRefusal ?? refusal }
+        if let refusal = tuneRefusal { return refusal }
+        guard let usual = controller.usualListening(at: hertz) else {
+            return "Listen Here keeps the mode you have now. The band plan has no usual mode here."
+        }
+        return "Listen Here uses \(usual.mode.name), as usual for \(usual.entry)."
+    }
+
+    func tuneHere() {
+        guard tuneRefusal == nil else { return }
+        controller.tune(to: controller.receiverCenter(toListenAt: hertz))
+        status = "Receiver moved to \(BandPlanView.label(hertz))."
+    }
+
+    func listenHere() {
+        guard listenRefusal == nil else { return }
+        controller.listenAsExpected(at: hertz)
+        status = "Listening at \(BandPlanView.label(hertz)) in \(controller.audio.demod.mode.name)."
+    }
+
+    /// Shows what the open receiver receives, with some room around it.
+    func showReceiver() {
+        guard let span = receivers.first?.receiving.first else { return }
+        let room = (span.upperBound - span.lowerBound) * 0.3
+        view.show(max(span.lowerBound - room, BandPlanView.limits.lowerBound) ... span.upperBound + room)
+    }
+}
+#endif

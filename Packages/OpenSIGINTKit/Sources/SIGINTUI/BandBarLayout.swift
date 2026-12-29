@@ -100,8 +100,16 @@ public struct BandBarLayout: Equatable, Sendable {
 
     /// - Parameter measure: the width of a text in the bars' font.
     public init(plan: BandBarPlan, lowHz: Double, highHz: Double, width: Double, measure: (String) -> Double) {
-        guard highHz > lowHz, width > 0 else { return }
-        func x(_ hertz: Double) -> Double { (hertz - lowHz) / (highHz - lowHz) * width }
+        self.init(plan: plan, width: highHz > lowHz ? width : 0, x: { ($0 - lowHz) / (highHz - lowHz) * width }, measure: measure)
+    }
+
+    /// With any scale, such as the Band Plan window's logarithmic one.
+    /// - Parameters:
+    ///   - x: where a frequency lies, points from the left.
+    ///   - names: whether a channel may get a name.
+    init(plan: BandBarPlan, width: Double, x: (Double) -> Double, names: (BandBarEntry) -> Bool = { _ in true },
+         measure: (String) -> Double) {
+        guard width > 0 else { return }
 
         bands = Self.pieces(plan.bands, width: width, x: x)
         for i in bands.indices { bands[i].label = Self.label(for: bands[i], measure: measure) }
@@ -120,7 +128,7 @@ public struct BandBarLayout: Equatable, Sendable {
         channels.sort { $0.middle < $1.middle }
         separateNumbered()
         let numbered = numberChannels(width: width, measure: measure)
-        nameChannels(width: width, numbered: numbered, measure: measure)
+        nameChannels(width: width, numbered: numbered, names: names, measure: measure)
     }
 
     /// The entry under `x`; on the channels bar, the channel within 7 points
@@ -234,7 +242,9 @@ public struct BandBarLayout: Equatable, Sendable {
     }
 
     /// Which channels get their name first.
-    static func importance(_ name: String) -> Int {
+    static func importance(_ entry: BandBarEntry) -> Int {
+        if entry.isOwn { return 4 }
+        let name = entry.name
         if ["FT8", "APRS", "ADS-B", "Distress", "mergency"].contains(where: name.contains) { return 3 }
         if name.contains("alling") { return 2 }
         return name.contains("WSPR") || name.contains("FT4") ? 1 : 0
@@ -243,14 +253,14 @@ public struct BandBarLayout: Equatable, Sendable {
     /// Names go right of their mark, else left, else are shortened, else
     /// left out. They may cover plain marks, but no number, name or mark of
     /// another named channel.
-    private mutating func nameChannels(width: Double, numbered: Set<String>, measure: (String) -> Double) {
+    private mutating func nameChannels(width: Double, numbered: Set<String>, names: (BandBarEntry) -> Bool, measure: (String) -> Double) {
         let named = channels.indices.filter { !channels[$0].entry.isMinor }
         var used: [(Double, Double)] = named.map { (channels[$0].lower - 1, channels[$0].upper + 1) }
         for mark in channels {
             if let number = mark.number { used.append((number.x - number.width / 2 - 2, number.x + number.width / 2 + 2)) }
         }
-        let order = named.sorted { a, b in
-            let rankA = Self.importance(channels[a].entry.name), rankB = Self.importance(channels[b].entry.name)
+        let order = named.filter { names(channels[$0].entry) }.sorted { a, b in
+            let rankA = Self.importance(channels[a].entry), rankB = Self.importance(channels[b].entry)
             return rankA == rankB ? a < b : rankA > rankB
         }
         for i in order {

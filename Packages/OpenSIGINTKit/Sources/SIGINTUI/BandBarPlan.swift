@@ -17,6 +17,8 @@ public struct BandBarEntry: Equatable, Sendable {
         case channel(hertz: Double)
     }
 
+    /// The entry's key in the band plan, the same before and after an edit.
+    public var id = ""
     public var role: Role
     public var lowerHz: Double
     public var upperHz: Double
@@ -37,6 +39,25 @@ public struct BandBarEntry: Equatable, Sendable {
     public var isBoxed = false
     /// Only fills what the band plan leaves empty.
     public var isFiller = false
+    public var tags: [String] = []
+    /// The mode usually listened to, by `DemodMode` name.
+    public var mode: String?
+    /// A channel's width, where the plan gives one.
+    public var widthkHz: Double?
+    /// Added or changed by the user: underlined.
+    public var isOwn = false
+
+    /// The frequency a click on it means, where it has one.
+    public var channelHertz: Double? {
+        if case .channel(let hertz) = role { return hertz }
+        return nil
+    }
+
+    /// "marine", for a band.
+    public var bandKind: String? {
+        if case .band(let kind) = role { return kind }
+        return nil
+    }
 
     public var widthHz: Double { upperHz - lowerHz }
 }
@@ -51,7 +72,9 @@ public struct BandBarPlan: Sendable {
     /// Where the amateur rules change what may be sent.
     public private(set) var rules: [BandPlanTable.Rule] = []
 
-    public static let us = BandBarPlan(table: BandPlan.table, allocations: try? AllocationTable.bundledUS(), policy: .usDefault)
+    static let allocations = try? AllocationTable.bundledUS()
+    /// The built-in plan, without the user's edits.
+    public static let us = BandBarPlan(table: BandPlan.table, allocations: allocations, policy: .usDefault)
 
     public init(table: BandPlanTable, allocations: AllocationTable? = nil, policy: PrivacyPolicy) {
         func title(_ source: String) -> String { table.sources[source]?.title ?? source }
@@ -64,10 +87,14 @@ public struct BandBarPlan: Sendable {
                 guard let lower = band.lowerHz, let upper = band.upperHz else { continue }
                 limits = (lower, upper)
             }
-            var entry = BandBarEntry(role: .band(kind: band.kind), lowerHz: limits.0, upperHz: limits.1, name: band.name,
+            var entry = BandBarEntry(id: band.key, role: .band(kind: band.kind), lowerHz: limits.0, upperHz: limits.1, name: band.name,
                                      short: band.short, basis: .rule, note: band.note, source: title(band.source))
+            entry.tags = band.tags ?? []
+            entry.mode = band.mode
+            entry.isOwn = band.editID != nil
             bands.append(entry)
             if let text = band.modes {
+                entry.id += "/modes"
                 entry.role = .modes
                 entry.name = text
                 entry.short = text
@@ -78,23 +105,30 @@ public struct BandBarPlan: Sendable {
         let listed = bands
         for allocation in allocations?.entries ?? [] {
             guard let uses = allocation.uses, let first = uses.first,
-                  !listed.contains(where: { $0.lowerHz <= allocation.lowerHz && allocation.upperHz <= $0.upperHz }) else { continue }
+                  !listed.contains(where: { !$0.isOwn && $0.lowerHz <= allocation.lowerHz && allocation.upperHz <= $0.upperHz }) else { continue }
             let services = allocation.services.map { $0.name.lowercased() }
             let kind = Self.kind(ofServices: services)
-            bands.append(BandBarEntry(role: .band(kind: kind), lowerHz: allocation.lowerHz,
+            let id = "band/\(allocation.lowerHz / 1e6)-\(allocation.upperHz / 1e6)/\(uses)"
+            // Changed by the user: that entry is in the table already.
+            guard !listed.contains(where: { $0.id == id }) else { continue }
+            var tags = Self.tags[kind].map { [$0] } ?? []
+            if uses.contains("ilitary") { tags.append("Military") }
+            bands.append(BandBarEntry(id: id, role: .band(kind: kind), lowerHz: allocation.lowerHz,
                                       upperHz: allocation.upperHz, name: first.uppercased() + uses.dropFirst(),
                                       short: kind == "land" ? "" : kind.capitalized, basis: .rule, note: nil,
-                                      source: allocations?.authority ?? "", isFiller: true))
+                                      source: allocations?.authority ?? "", isFiller: true, tags: tags))
         }
         modes += table.segments.map {
-            BandBarEntry(role: .modes, lowerHz: $0.lowerMHz * 1e6, upperHz: $0.upperMHz * 1e6, name: $0.label, short: $0.short,
-                         basis: $0.basis, note: $0.note, source: title($0.source), family: $0.family)
+            BandBarEntry(id: $0.key, role: .modes, lowerHz: $0.lowerMHz * 1e6, upperHz: $0.upperMHz * 1e6, name: $0.label, short: $0.short,
+                         basis: $0.basis, note: $0.note, source: title($0.source), family: $0.family,
+                         tags: $0.tags ?? [], mode: $0.mode, isOwn: $0.editID != nil)
         }
         channels = table.channels.map {
-            BandBarEntry(role: .channel(hertz: $0.hertz), lowerHz: $0.spanHz.lowerBound, upperHz: $0.spanHz.upperBound,
+            BandBarEntry(id: $0.key, role: .channel(hertz: $0.hertz), lowerHz: $0.spanHz.lowerBound, upperHz: $0.spanHz.upperBound,
                          name: $0.label, short: $0.short, basis: $0.basis, note: $0.note, source: title($0.source),
                          family: $0.family, service: $0.service, number: $0.number, isMinor: $0.minor ?? false,
-                         isBoxed: $0.boxed ?? false)
+                         isBoxed: $0.boxed ?? false, tags: $0.tags ?? [], mode: $0.mode, widthkHz: $0.widthkHz,
+                         isOwn: $0.editID != nil)
         }
         rules = table.rules
     }
@@ -104,6 +138,10 @@ public struct BandBarPlan: Sendable {
     public func hasChannels(in range: ClosedRange<Double>) -> Bool {
         channels.contains { $0.upperHz >= range.lowerBound && $0.lowerHz <= range.upperBound }
     }
+
+    /// Tags for bands that only the allocation table knows.
+    private static let tags = ["aviation": "Aircraft", "marine": "Ships", "amateur": "Amateur", "broadcast": "Broadcast",
+                               "satellite": "Satellite", "time": "Time signal", "land": "Land mobile"]
 
     static func kind(ofServices services: [String]) -> String {
         for (word, kind) in [("aero", "aviation"), ("maritime", "marine"), ("amateur", "amateur"), ("broadcast", "broadcast"),
@@ -141,7 +179,9 @@ public struct BandBarDetails: Equatable, Sendable {
         case .band: isBand = true; fallthrough
         case .modes: range = Self.megahertz(entry.lowerHz) + " to " + Self.megahertz(entry.upperHz) + " MHz"
         }
-        if entry.role == .band(kind: "private") {
+        if entry.id.hasPrefix(BandPlanEdit.addedPrefix) {
+            basis = "Your own entry"
+        } else if entry.role == .band(kind: "private") {
             basis = "Private band: no recording or listening"
         } else if isBand {
             basis = "Main use in the US"

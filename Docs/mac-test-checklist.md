@@ -189,6 +189,33 @@ A simulated receiver is enough; tune it to 14.2 MHz, then 146 MHz.
   say private band, Listen Here is off, and recording and listening are still
   refused.
 
+### A2c. Band Plan window
+
+Open the simulated receiver first, then View > Band Plan.
+
+- [ ] The strip at the top shows the whole range and a white box. Drag the box:
+  the larger picture follows. Whole Range, HF, VHF and UHF jump there.
+- [ ] In the larger picture: scroll up zooms in around the pointer, sideways
+  scrolling and dragging move, double-click zooms to an entry. No label runs
+  over another or under the tags at the left.
+- [ ] Search for "marine 16", "railroad" and "146.52": the right entries are
+  listed, matches keep their color and the rest turns gray. Click a row: the
+  picture goes there and the details appear.
+- [ ] Pick the tag Science project, then sort by name. Click a tag button in the
+  details: the list changes to that tag.
+- [ ] The receiver has a row: gray for what it can tune, light blue for what it
+  receives. Nothing so far has moved the receiver.
+- [ ] Click FT8 at 7.074 MHz, then Tune Here: the receiver moves there. Listen
+  Here listens in USB. Close the receiver: both buttons are off and say why.
+- [ ] Add Channel: name it, 146.55 MHz, 16 kHz wide, Save. It appears here and on
+  the bars above the waterfall, with a thin line under it. Edit it, then Delete.
+- [ ] Edit 20 meter amateur, change its name, Save, then Revert to Built-In.
+- [ ] Letters without a number for a frequency give a message, and nothing is
+  saved. Return saves, Esc cancels.
+- [ ] Add an entry, quit and reopen the app: it is still there. Export it,
+  delete it, then Import the file: it says "1 new" and brings it back.
+- [ ] Select Cellular: there is no Edit button, and Listen Here is off.
+
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 
 - [ ] Fold a few sidebar sections with their arrows. Each folded header

@@ -5,7 +5,7 @@ says what to expect on a frequency in the United States. It is a guide, not a
 record of what was received, and not the full rules.
 
 It feeds the Band menu, the [band plan bars](controls.md#band-plan-bars) above
-the waterfall, and `BandPlan.usualListening(at:)`, which gives the usual
+the waterfall, the [Band Plan window](controls.md#band-plan-window), and `BandPlan.usualListening(at:)`, which gives the usual
 listening mode on a frequency.
 
 ## What is in it
@@ -38,7 +38,7 @@ signals sit above the dial frequency.
 
 Every band, segment and channel has `tags` that say what it is about, such as
 "Aircraft", "Trains", "Emergency" or "Science project". They are for searching,
-sorting and highlighting, and do not change the bars above the waterfall. An
+sorting and highlighting in the Band Plan window, and do not change the bars above the waterfall. An
 entry can have several. A tag must be listed at the top of the file, so a
 misspelled one fails the test.
 
@@ -54,7 +54,23 @@ VLF stations (solar flares).
 - **Allocated services** stay in `allocations-us.json`. A test checks that the
   amateur band edges in both files agree.
 
-## Changing it
+## Your own entries and changes
+
+What you add or change in the Band Plan window is kept in a separate file,
+`band-plan-edits.json`, beside the app's session file. The built-in plan never
+changes, so an app update can improve it without touching your entries, and
+Revert to Built-In brings back any entry. Export and Import use the same format:
+
+- A changed entry carries the key of the built-in one, made from its limits and
+  name. If an update moves or renames that entry, your version stays as an
+  entry of your own.
+- An added entry has a key that begins with `mine/`.
+- Private bands cannot be changed, and an entry of yours inside one lifts no
+  block.
+
+A file the app cannot read is kept under another name, never overwritten.
+
+## Changing the built-in plan
 
 1. Check the entry against its source, and add the source if it is new.
 2. Edit the file, one entry to a line, and set `checked` to today.

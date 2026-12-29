@@ -15,13 +15,13 @@ extension StationController {
                         showsModes: displayChoices.showExpectedModes,
                         // By the captured span, not the view, so zooming and
                         // panning never move the waterfall.
-                        showsChannels: displayChoices.showChannels && BandBarPlan.us.hasChannels(in: viewport.span))
+                        showsChannels: displayChoices.showChannels && bandPlan.bars.hasChannels(in: viewport.span))
     }
 
     /// The mode and filter to use at a place on the band plan bars, or nil
     /// where the plan does not say.
     public func usualListening(at hertz: Double) -> BandPlan.UsualListening? {
-        BandPlan.usualListening(at: hertz, policy: privacyPolicy)
+        BandPlan.usualListening(at: hertz, policy: privacyPolicy, table: bandPlan.table)
     }
 
     /// Listens at `hertz` with the mode and filter the band plan expects
@@ -81,70 +81,95 @@ struct BandPlanBars: View {
     let controller: StationController
     let pick: BandBarPick?
 
-    private static let background = Color(red: 0.09, green: 0.094, blue: 0.106)
-    private static let channelBackground = Color(white: 0.05)
-
     var body: some View {
         let visible = controller.viewport.visible
         GeometryReader { geometry in
             let bars = controller.barGeometry(height: Double(geometry.size.height))
             if bars.barsHeight > 0 {
                 Canvas { context, size in
-                    let layout = BandBarLayout(plan: .us, lowHz: visible.lowerBound, highHz: visible.upperBound,
-                                               width: Double(size.width)) { text in
-                        let resolved = context.resolve(Self.text(text, .white))
-                        return Double(resolved.measure(in: CGSize(width: 1_000, height: 40)).width)
-                    }
-                    if let y = bars.top(of: .bands) { drawBands(context, layout, y: CGFloat(y), width: size.width) }
-                    if let y = bars.top(of: .modes) { drawModes(context, layout, y: CGFloat(y), width: size.width) }
-                    if let y = bars.top(of: .channels) { drawChannels(context, layout, y: CGFloat(y), width: size.width) }
+                    let painter = BandBarPainter(context: context, picked: pick?.entry.id)
+                    let layout = BandBarLayout(plan: controller.bandPlan.bars, lowHz: visible.lowerBound, highHz: visible.upperBound,
+                                               width: Double(size.width), measure: painter.measure)
+                    if let y = bars.top(of: .bands) { painter.drawBands(layout, y: CGFloat(y), width: size.width) }
+                    if let y = bars.top(of: .modes) { painter.drawModes(layout, y: CGFloat(y), width: size.width) }
+                    if let y = bars.top(of: .channels) { painter.drawChannels(layout, y: CGFloat(y), width: size.width) }
                 }
                 .accessibilityLabel("Band plan bars")
             }
         }
         .allowsHitTesting(false)
     }
+}
+
+/// Draws laid out bars, for the main display and the Band Plan window.
+struct BandBarPainter {
+    let context: GraphicsContext
+    /// The id of the entry to outline.
+    var picked: String?
+    /// The ids that keep their colors; nil lights everything.
+    var lit: Set<String>?
+    var height = CGFloat(BandBarGeometry.barHeight)
+
+    static let background = Color(red: 0.09, green: 0.094, blue: 0.106)
+    private static let channelBackground = Color(white: 0.05)
+    private static let dim = Color(red: 0.149, green: 0.157, blue: 0.176)
+    private static let dimText = Color(white: 0.62)
+
+    /// A band's color, or gray when it is not lit.
+    func fill(_ entry: BandBarEntry) -> Color { isLit(entry) ? Self.color(of: entry) : Self.dim }
+
+    func isLit(_ entry: BandBarEntry) -> Bool { lit?.contains(entry.id) ?? true }
+
+    func measure(_ text: String) -> Double {
+        Double(context.resolve(Self.text(text, .white)).measure(in: CGSize(width: 1_000, height: 40)).width)
+    }
+
+    /// The thin line that marks an entry the user added or changed.
+    private func underline(_ entry: BandBarEntry, _ rect: CGRect, color: Color) {
+        guard entry.isOwn else { return }
+        context.fill(Path(CGRect(x: rect.minX + 2, y: rect.maxY - 3, width: max(rect.width - 4, 2), height: 1.5)), with: .color(color))
+    }
 
     private static func text(_ string: String, _ color: Color) -> Text {
         Text(string).font(.system(size: 11)).foregroundColor(color)
     }
 
-    private static let height = CGFloat(BandBarGeometry.barHeight)
-
     private func block(_ lower: Double, _ upper: Double, y: CGFloat) -> CGRect {
-        CGRect(x: CGFloat(lower), y: y, width: max(CGFloat(upper - lower), 1), height: Self.height - 1)
+        CGRect(x: CGFloat(lower), y: y, width: max(CGFloat(upper - lower), 1), height: height - 1)
     }
 
-    private func draw(_ context: GraphicsContext, _ label: BandBarLayout.Label, y: CGFloat, color: Color) {
-        context.draw(Self.text(label.text, color), at: CGPoint(x: CGFloat(label.x), y: y + Self.height / 2 - 0.5), anchor: .center)
+    private func draw(_ label: BandBarLayout.Label, y: CGFloat, color: Color) {
+        context.draw(Self.text(label.text, color), at: CGPoint(x: CGFloat(label.x), y: y + height / 2 - 0.5), anchor: .center)
     }
 
-    private func drawTag(_ context: GraphicsContext, _ name: String, y: CGFloat) {
-        context.fill(Path(CGRect(x: 0, y: y, width: CGFloat(BandBarLayout.tagWidth), height: Self.height - 1)),
+    func drawTag(_ name: String, y: CGFloat) {
+        context.fill(Path(CGRect(x: 0, y: y, width: CGFloat(BandBarLayout.tagWidth), height: height - 1)),
                      with: .color(Color(white: 0.05)))
-        context.draw(Self.text(name, Color(white: 0.77)), at: CGPoint(x: 5, y: y + Self.height / 2 - 0.5), anchor: .leading)
+        context.draw(Self.text(name, Color(white: 0.77)), at: CGPoint(x: 5, y: y + height / 2 - 0.5), anchor: .leading)
     }
 
-    private func drawBands(_ context: GraphicsContext, _ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
-        context.fill(Path(CGRect(x: 0, y: y, width: width, height: Self.height)), with: .color(Self.background))
+    func drawBands(_ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
+        context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.background))
         for band in layout.bands {
             let rect = block(band.lower, band.upper, y: y)
-            context.fill(Path(rect), with: .color(Self.color(of: band.entry)))
-            context.fill(Path(CGRect(x: rect.maxX - 0.5, y: y, width: 1, height: Self.height)), with: .color(.black))
-            if pick?.entry == band.entry {
+            context.fill(Path(rect), with: .color(fill(band.entry)))
+            context.fill(Path(CGRect(x: rect.maxX - 0.5, y: y, width: 1, height: height)), with: .color(.black))
+            if picked == band.entry.id {
                 context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.white), lineWidth: 1)
             }
-            if let label = band.label { draw(context, label, y: y, color: .white) }
+            if let label = band.label { draw(label, y: y, color: isLit(band.entry) ? .white : Self.dimText) }
+            underline(band.entry, rect, color: .white)
         }
-        drawTag(context, "Band", y: y)
+        drawTag("Band", y: y)
     }
 
-    private func drawModes(_ context: GraphicsContext, _ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
-        context.fill(Path(CGRect(x: 0, y: y, width: width, height: Self.height)), with: .color(Self.background))
+    func drawModes(_ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
+        context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.background))
         for piece in layout.modePieces {
             let rect = block(piece.lower, piece.upper, y: y)
-            context.fill(Path(rect), with: .color(BandBarColors.swatch(piece.entry.family).color))
-            if pick?.entry == piece.entry {
+            context.fill(Path(rect), with: .color(isLit(piece.entry) ? BandBarColors.swatch(piece.entry.family).color : Self.dim))
+            underline(piece.entry, rect, color: isLit(piece.entry) ? .black : .white)
+            if picked == piece.entry.id {
                 context.stroke(Path(rect.insetBy(dx: 1, dy: 1)), with: .color(.white), lineWidth: 2)
             }
         }
@@ -154,13 +179,13 @@ struct BandPlanBars: View {
             var edges = Path()
             for x in [CGFloat(block.lower), CGFloat(block.upper)] {
                 edges.move(to: CGPoint(x: x, y: y))
-                edges.addLine(to: CGPoint(x: x, y: y + Self.height - 1))
+                edges.addLine(to: CGPoint(x: x, y: y + height - 1))
             }
             context.stroke(edges, with: .color(Self.background), style: StrokeStyle(lineWidth: 1, dash: dotted ? [2, 2] : []))
         }
         for x in layout.ruleEdges {
-            context.fill(Path(CGRect(x: CGFloat(x) - 2, y: y, width: 4, height: Self.height - 1)), with: .color(.black))
-            context.fill(Path(CGRect(x: CGFloat(x) - 1, y: y, width: 2, height: Self.height - 1)), with: .color(.white))
+            context.fill(Path(CGRect(x: CGFloat(x) - 2, y: y, width: 4, height: height - 1)), with: .color(.black))
+            context.fill(Path(CGRect(x: CGFloat(x) - 1, y: y, width: 2, height: height - 1)), with: .color(.white))
         }
         for block in layout.modes {
             guard let label = block.label else { continue }
@@ -169,27 +194,27 @@ struct BandPlanBars: View {
                 let half = label.width / 2 + 5
                 context.fill(Path(self.block(label.x - half, label.x + half, y: y).insetBy(dx: 0, dy: 1)), with: .color(Self.background))
             }
-            draw(context, label, y: y, color: block.count > 1 ? .white : .black)
+            draw(label, y: y, color: block.count > 1 ? .white : isLit(block.entry) ? .black : Self.dimText)
         }
-        drawTag(context, "Expect", y: y)
+        drawTag("Expect", y: y)
     }
 
-    private func drawChannels(_ context: GraphicsContext, _ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
-        context.fill(Path(CGRect(x: 0, y: y, width: width, height: Self.height)), with: .color(Self.channelBackground))
+    func drawChannels(_ layout: BandBarLayout, y: CGFloat, width: CGFloat) {
+        context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.channelBackground))
         for mark in layout.channels {
-            let picked = pick?.entry == mark.entry
-            let color: Color = picked ? .white : BandBarColors.swatch(mark.entry.family).color
+            let isPicked = picked == mark.entry.id
+            let color: Color = isPicked ? .white : isLit(mark.entry) ? BandBarColors.swatch(mark.entry.family).color : Color(white: 0.3)
             let rect = block(mark.lower, mark.upper, y: y)
             if mark.entry.isBoxed, let number = mark.number {
-                let box = CGRect(x: CGFloat(number.x - number.width / 2) - 3.5, y: y + 1.5, width: CGFloat(number.width) + 7, height: Self.height - 4)
+                let box = CGRect(x: CGFloat(number.x - number.width / 2) - 3.5, y: y + 1.5, width: CGFloat(number.width) + 7, height: height - 4)
                 context.stroke(Path(box), with: .color(color), lineWidth: 1)
             } else if mark.entry.isMinor {
                 // A line as wide as the channel, and a tick where there is no number.
-                context.fill(Path(CGRect(x: rect.minX, y: y + Self.height - 4, width: rect.width, height: 2)),
-                             with: .color(color.opacity(picked ? 1 : 0.6)))
+                context.fill(Path(CGRect(x: rect.minX, y: y + height - 4, width: rect.width, height: 2)),
+                             with: .color(color.opacity(isPicked ? 1 : 0.6)))
                 if mark.number == nil {
-                    context.fill(Path(CGRect(x: rect.midX - 0.75, y: y + 4, width: 1.5, height: Self.height - 6)),
-                                 with: .color(color.opacity(picked ? 1 : 0.6)))
+                    context.fill(Path(CGRect(x: rect.midX - 0.75, y: y + 4, width: 1.5, height: height - 6)),
+                                 with: .color(color.opacity(isPicked ? 1 : 0.6)))
                 }
             } else {
                 var box = rect.insetBy(dx: 0, dy: 1)
@@ -201,18 +226,19 @@ struct BandPlanBars: View {
         }
         // Text last: a name may cover plain marks.
         for mark in layout.channels {
-            if let number = mark.number { draw(context, number, y: mark.entry.isMinor ? y - 1 : y, color: mark.entry.isMinor ? .white : .black) }
+            if let number = mark.number { draw(number, y: mark.entry.isMinor ? y - 1 : y, color: mark.entry.isMinor || !isLit(mark.entry) ? .white : .black) }
             if let name = mark.name {
                 let half = name.width / 2 + 3
-                context.fill(Path(CGRect(x: CGFloat(name.x - half), y: y, width: CGFloat(half * 2), height: Self.height)),
+                context.fill(Path(CGRect(x: CGFloat(name.x - half), y: y, width: CGFloat(half * 2), height: height)),
                              with: .color(Self.channelBackground))
-                draw(context, name, y: y, color: BandBarColors.swatch(mark.entry.family).color)
+                draw(name, y: y, color: BandBarColors.swatch(mark.entry.family).color)
+                underline(mark.entry, CGRect(x: CGFloat(name.x - name.width / 2), y: y, width: CGFloat(name.width), height: height), color: .white)
             }
         }
-        drawTag(context, "Channel", y: y)
+        drawTag("Channel", y: y)
     }
 
-    private static func color(of entry: BandBarEntry) -> Color {
+    static func color(of entry: BandBarEntry) -> Color {
         guard case .band(let kind) = entry.role, let swatch = BandBarColors.swatch(kind: kind) else { return Color(white: 0.33) }
         return swatch.color
     }
@@ -287,7 +313,7 @@ struct BandBarCard: View {
             let visible = controller.viewport.visible
             if let pick, bars.barsHeight > 0, pick.entry.upperHz >= visible.lowerBound, pick.entry.lowerHz <= visible.upperBound {
                 let x = CGFloat(controller.viewport.fraction(of: pick.hertz)) * geometry.size.width - Self.width / 2
-                card(pick, BandBarDetails(pick.entry, plan: .us))
+                card(pick, BandBarDetails(pick.entry, plan: controller.bandPlan.bars))
                     .offset(x: max(min(x, geometry.size.width - Self.width - 8), 8), y: CGFloat(bars.waterfallTop) + 8)
                     .allowsHitTesting(pick.isPinned)
             }

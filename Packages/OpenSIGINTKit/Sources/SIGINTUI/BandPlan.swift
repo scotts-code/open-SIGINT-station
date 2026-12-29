@@ -77,7 +77,9 @@ public enum BandPlan {
 
     /// The usual listening mode at `hertz`, or nil when the plan does not
     /// say. Always nil in the private bands.
-    public static func usualListening(at hertz: Double, policy: PrivacyPolicy = .usDefault) -> UsualListening? {
+    /// - Parameter table: the plan with the user's edits, or the built-in one.
+    public static func usualListening(at hertz: Double, policy: PrivacyPolicy = .usDefault,
+                                      table: BandPlanTable = BandPlan.table) -> UsualListening? {
         guard !policy.blockedBands.contains(where: { $0.lowerHz <= hertz && hertz <= $0.upperHz }),
               let usual = table.usualMode(at: hertz), let mode = DemodMode(rawValue: usual.mode) else { return nil }
         return UsualListening(mode: mode, filterWidth: usual.filterWidthHz, entry: usual.entry)

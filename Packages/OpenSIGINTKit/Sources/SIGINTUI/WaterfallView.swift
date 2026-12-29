@@ -579,7 +579,7 @@ private struct WaterfallOverlay: View {
         guard let bar = bars.bar(at: Double(point.y)), Double(point.x) >= BandBarLayout.tagWidth else { return nil }
         let visible = controller.viewport.visible
         // Labels don't matter here, so nothing needs measuring.
-        let layout = BandBarLayout(plan: .us, lowHz: visible.lowerBound, highHz: visible.upperBound, width: Double(width)) { _ in .infinity }
+        let layout = BandBarLayout(plan: controller.bandPlan.bars, lowHz: visible.lowerBound, highHz: visible.upperBound, width: Double(width)) { _ in .infinity }
         return layout.entry(at: Double(point.x), in: bar)
     }
 

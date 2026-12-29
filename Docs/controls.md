@@ -53,6 +53,27 @@ the sidebar's Display section.
   several narrow stretches share the space.
 - Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
 
+## Band Plan window
+
+View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kHz to
+6000 MHz, to look around in. Browsing never moves a receiver.
+
+- **Moving around:** drag the white box in the strip at the top, or use Whole
+  Range, HF, VHF, UHF and Show Receiver. In the larger picture, scroll to zoom,
+  drag to move, and double-click an entry to zoom to it.
+- **Search:** type a name, a channel ("marine 16"), a tag ("railroad") or a
+  frequency ("146.52", "518 kHz"). Pick a tag to see everything that has it.
+  Matches keep their color and the rest turns gray.
+- **Receivers:** each attached receiver has a row. Gray is what it can tune,
+  light blue what it receives now. What no attached receiver can tune is dark.
+- **Tune Here** moves the open receiver so that it receives the selected
+  frequency. **Listen Here** also listens there, with the usual mode and filter.
+- **Editing:** Add Band, Add Expected Use, Add Channel, or Edit for a selected
+  entry. The bars above the waterfall show the result at once, with a thin line
+  under your own entries. Revert to Built-In undoes a change.
+- **Export and Import** share your entries as a file. Import says how many
+  entries it would add or replace before it does.
+
 ## Selections
 
 ⇧-drag draws a box on the waterfall: a selection. Boxes are named Selection
@@ -145,6 +166,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
 | ⌥⌘P | Peak hold | View |
+| ⇧⌘B | Open the [Band Plan window](#band-plan-window) | View |
 | ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
