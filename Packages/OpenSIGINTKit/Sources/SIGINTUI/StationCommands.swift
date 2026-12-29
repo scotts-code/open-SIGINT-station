@@ -25,7 +25,7 @@ public struct StationCommands: Commands {
         fileMenu
         viewMenu
         receiverMenu
-        audioMenu
+        listenAndDecodeMenus
         analysisMenu
         radarMenu
         calibrationMenu
@@ -182,6 +182,14 @@ public struct StationCommands: Commands {
     }
 
     // MARK: Listen
+
+    /// Side by side: to a radio operator, a digital mode is one more way to
+    /// listen.
+    @CommandsBuilder
+    private var listenAndDecodeMenus: some Commands {
+        audioMenu
+        DecoderCommands(controller: controller)
+    }
 
     /// The Listen menu: demodulating the signal under the VFO to audio
     /// (the sidebar's Listen section and Listen Here), not the Mac's sound

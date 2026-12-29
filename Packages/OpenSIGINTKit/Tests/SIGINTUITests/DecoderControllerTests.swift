@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTCore
+import SIGINTSources
 import SIGINTStation
 @testable import SIGINTDecode
 @testable import SIGINTMesh
@@ -283,6 +284,118 @@ final class DecoderControllerTests: XCTestCase {
         XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42"])
         XCTAssertEqual(controller.entries.first?.time.timeIntervalSince1970 ?? 0, slot + 0.5, accuracy: 0.2)
         XCTAssertTrue(controller.csv().contains("\"CQ K1ABC FN42\""))
+    }
+
+    /// Plays `iq` round and round into the live engine, as a looping recording does.
+    private func play(_ iq: [Float], rate: Double, center: Double, listenHz: Double, seconds: Double, startTime: Double,
+                      into controller: DecoderController) async -> [DecoderPipelineEvent] {
+        let capture = SourceEngine(rollingSeconds: 30)
+        let engine = DecoderEngine()
+        var settings = DecoderSettings()
+        settings.dstarLive = true
+        let block = Int(rate / 50), length = iq.count / 2
+        var all: [DecoderPipelineEvent] = [], at = 0
+        while Double(at) < seconds * rate {
+            let inFile = at % length
+            let size = min(block, length - inFile)
+            var piece = IQBlock(samples: Array(iq[(2 * inFile) ..< (2 * (inFile + size))]), sampleRate: rate, centerFrequency: center, startIndex: at)
+            if inFile == 0, let anchor = FileSource.recordingAnchor(startDate: Date(timeIntervalSince1970: startTime), sampleRate: rate, offset: at) {
+                piece.tags = [StreamTag(sampleIndex: at, .streamStart), StreamTag(sampleIndex: at, .time(anchor))]
+            }
+            capture.ingest(piece)
+            at += size
+            guard at / Int(rate) != (at - size) / Int(rate) else { continue }
+            // Wall clock at a standstill: only the recording's own time counts.
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                           usableHalfWidth: rate / 2, listenHz: listenHz, now: 2_000_000_000, isRecording: true)
+            controller.apply(result.events)
+            all += result.events
+        }
+        return all
+    }
+
+    func testLiveDStarReadsAPlayedRecordingOnceAtItsOwnTime() async throws {
+        let rate = 48_000.0, center = 145.6e6
+        let header = DStarHeader(caller: "N0CALL", callerNote: "TEST", called: "CQCQCQ")
+        let iq = DStarModulator.waveform(header: header, message: "HELLO FROM THE TEST", superframes: 1, offsetHz: 10_000, sampleRate: rate, startTime: 0.5,
+                                         duration: 4)
+        let controller = DecoderController(directory: nil)
+        let events = await play(iq, rate: rate, center: center, listenHz: center + 10_500, seconds: 10, startTime: 1_800_000_000, into: controller)
+        XCTAssertEqual(controller.entries.map(\.text), ["N0CALL/TEST to CQCQCQ, direct", "N0CALL: \"HELLO FROM THE TEST\""])
+        XCTAssertEqual(controller.entries.first?.time.timeIntervalSince1970 ?? 0, 1_800_000_000.5, accuracy: 0.05)
+        let heard = events.compactMap { event -> Bool? in
+            if case let .window(_, _, _, heard) = event { return heard }
+            return nil
+        }
+        XCTAssertTrue(heard.contains(true))
+        XCTAssertTrue(heard.contains(false), "the gap between two rounds")
+    }
+
+    func testTheSecondRoundOfARecordingHasTheSameTimes() {
+        let anchor = TimeAnchor(sampleIndex: 5_000, time: 1_800_000_000, sampleRate: 1_000, uncertainty: 1, source: .recording)
+        func time(_ index: Int, _ length: Int?) -> Double {
+            DecoderController.recordedTime(ofSample: index, anchor: anchor, length: length) - 1_800_000_000
+        }
+        XCTAssertEqual(time(5_700, 5_000), 0.7, accuracy: 1e-6)
+        XCTAssertEqual(time(10_700, 5_000), 0.7, accuracy: 1e-6)
+        XCTAssertEqual(time(10_700, nil), 5.7, accuracy: 1e-6)
+    }
+
+    /// A box drawn over the point where a looping recording starts again.
+    func testABoxOverTwoRoundsOfARecordingCountsATransmissionOnce() async throws {
+        let rate = 48_000.0, center = 145.6e6
+        let iq = DStarModulator.waveform(header: DStarHeader(caller: "N0CALL"), superframes: 1, repeatsHeader: false, sampleRate: rate,
+                                         startTime: 0.3, duration: 1.2)
+        let started = Date(timeIntervalSince1970: 1_800_000_000)
+        let writer = try SigMFWriter(baseURL: directory.appendingPathComponent("loop"), sampleRate: rate, centerFrequency: center, startDate: started)
+        try writer.append(iq)
+        _ = try writer.finish()
+        let controller = StationController(drivers: [], profileDirectory: directory.appendingPathComponent("Profiles"),
+                                           recordingsDirectory: directory.appendingPathComponent("Recordings"), historyRows: 512,
+                                           sessionURL: directory.appendingPathComponent("session.json"))
+        defer { controller.close() }
+        controller.openRecording(url: directory.appendingPathComponent("loop.sigmf-meta"))
+        controller.fileSource?.loops = true
+        let deadline = Date().addingTimeInterval(30)
+        while (controller.displayHistory.newest?.sampleIndex ?? 0) < 2 * iq.count / 2 {
+            guard Date() < deadline else { return XCTFail("the recording did not loop") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let oldest = try XCTUnwrap(controller.displayHistory.oldestNumber), newest = try XCTUnwrap(controller.displayHistory.newestNumber)
+        controller.selectRegion(fromLine: newest, toLine: oldest, frequencies: center - 6_250, center + 6_250)
+        let decoders = controller.decoders
+        await decoders.decodeSelection(decoderID: "dstar")
+        XCTAssertEqual(decoders.entries.map(\.text), ["N0CALL to CQCQCQ, direct"], decoders.lastResult ?? "")
+        XCTAssertEqual(decoders.entries.first?.time.timeIntervalSince(started) ?? 0, 0.31, accuracy: 0.05)
+        XCTAssertTrue(decoders.lastResult?.hasPrefix("D-STAR: read 1 message in this box. The recording starts again") ?? false,
+                      decoders.lastResult ?? "")
+    }
+
+    func testEveryDecodeSaysHowItWent() async {
+        func text(_ outcome: DecodeOutcome, _ id: String = "dstar", _ name: String = "D-STAR", hears: Bool = false) -> String {
+            DecoderController.resultText(outcome, decoderID: id, name: name, hearsSignal: hears)
+        }
+        XCTAssertTrue(text(.decoded([])).hasPrefix("No D-STAR found in this box."))
+        XCTAssertTrue(text(.decoded([]), hears: true).contains("too weak"))
+        XCTAssertTrue(text(.decoded([]), "ft8", "FT8").contains("15-second"))
+        // An inspector's cut can have too low a rate for a decoder.
+        let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
+        for (id, name) in [("dstar", "D-STAR"), ("meshtastic-LongFast", "Meshtastic LongFast")] {
+            let low = DecoderController.decodeBox(registry: registry, decoderID: id, samples: [Float](repeating: 0, count: 16_000), sampleRate: 8_000,
+                                                  captureCenter: 145.6e6, lowerHz: 145.598e6, upperHz: 145.602e6, startTime: nil)
+            XCTAssertTrue(low.text.hasPrefix("\(name) could not look: it needs a sample rate"), low.text)
+        }
+        XCTAssertTrue(text(.blocked(reasons: ["test"])).contains("not allowed here: test"))
+
+        var job = DecodeJobStatus(id: "dstar@1", label: "D-STAR")
+        func say(_ job: DecodeJobStatus) -> String { job.text { _ in "12:00:00" } }
+        XCTAssertEqual(say(job), "listening")
+        job.lastWindow = Date()
+        XCTAssertEqual(say(job), "listening, no D-STAR signal now")
+        job.hearsSignal = true
+        XCTAssertEqual(say(job), "D-STAR signal, nothing readable in it yet")
+        (job.lastCount, job.total) = (1, 1)
+        XCTAssertEqual(say(job), "D-STAR signal, reading it, 1 listed")
     }
 
     func testRecordingDecode() async throws {
