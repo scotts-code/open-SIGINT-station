@@ -180,7 +180,10 @@ struct BandPlanBars: View {
             let picked = pick?.entry == mark.entry
             let color: Color = picked ? .white : BandBarColors.swatch(mark.entry.family).color
             let rect = block(mark.lower, mark.upper, y: y)
-            if mark.entry.isMinor {
+            if mark.entry.isBoxed, let number = mark.number {
+                let box = CGRect(x: CGFloat(number.x - number.width / 2) - 3.5, y: y + 1.5, width: CGFloat(number.width) + 7, height: Self.height - 4)
+                context.stroke(Path(box), with: .color(color), lineWidth: 1)
+            } else if mark.entry.isMinor {
                 // A line as wide as the channel, and a tick where there is no number.
                 context.fill(Path(CGRect(x: rect.minX, y: y + Self.height - 4, width: rect.width, height: 2)),
                              with: .color(color.opacity(picked ? 1 : 0.6)))
@@ -236,6 +239,7 @@ struct BandColorKey: View {
                     ForEach(BandPlanTable.Family.allCases, id: \.self) { row(BandBarColors.swatch($0)) }
                     Text("White line: FCC rule change")
                     Text("Dotted edge: voluntary plan")
+                    Text("Boxed number: GMRS only, not FRS")
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Band").font(.headline)

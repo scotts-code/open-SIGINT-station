@@ -33,6 +33,8 @@ public struct BandBarEntry: Equatable, Sendable {
     public var number: String?
     /// Never named on the bar, only marked and numbered.
     public var isMinor = false
+    /// Its number gets a box: a GMRS channel FRS does not share.
+    public var isBoxed = false
     /// Only fills what the band plan leaves empty.
     public var isFiller = false
 
@@ -91,7 +93,8 @@ public struct BandBarPlan: Sendable {
         channels = table.channels.map {
             BandBarEntry(role: .channel(hertz: $0.hertz), lowerHz: $0.spanHz.lowerBound, upperHz: $0.spanHz.upperBound,
                          name: $0.label, short: $0.short, basis: $0.basis, note: $0.note, source: title($0.source),
-                         family: $0.family, service: $0.service, number: $0.number, isMinor: $0.minor ?? false)
+                         family: $0.family, service: $0.service, number: $0.number, isMinor: $0.minor ?? false,
+                         isBoxed: $0.boxed ?? false)
         }
         rules = table.rules
     }

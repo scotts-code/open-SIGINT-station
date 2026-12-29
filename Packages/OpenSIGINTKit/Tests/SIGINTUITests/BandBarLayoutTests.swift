@@ -131,6 +131,18 @@ final class BandBarLayoutTests: XCTestCase {
         }
     }
 
+    /// FRS and GMRS share 22 channels; only GMRS has the eight repeater inputs.
+    func testChannelsOnlyGMRSHasAreBoxed() async throws {
+        XCTAssertFalse(layout(462.52, 462.755).channels.contains { $0.entry.isBoxed })
+        let inputs = layout(467.52, 467.755)
+        XCTAssertEqual(inputs.channels.filter(\.entry.isBoxed).compactMap { $0.number?.text },
+                       (15 ... 22).map { "\($0)R" })
+        XCTAssertEqual(inputs.channels.filter { !$0.entry.isBoxed }.compactMap { $0.number?.text }, (8 ... 14).map(String.init))
+        let first = try XCTUnwrap(inputs.channels.first { $0.entry.number == "15R" })
+        XCTAssertEqual(BandBarDetails(first.entry, plan: plan).title, "GMRS channel 15R")
+        XCTAssertEqual(plan.channels.filter { $0.isBoxed }.count, 8)
+    }
+
     /// SSB and FM sit side by side on 10 and 2 meters.
     func testFMAndOtherVoiceDiffer() async {
         let entries = BandPlan.table.segments.map { ($0.label, $0.family, $0.mode) } + BandPlan.table.channels.map { ($0.label, $0.family, $0.mode) }

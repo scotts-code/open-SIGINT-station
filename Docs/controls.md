@@ -36,6 +36,8 @@ the sidebar's Display section.
   and every channel of CB, FRS, GMRS, MURS, marine and weather radio. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
+- **FRS and GMRS** share channels 1 to 22. A box around a number marks the
+  eight channels only GMRS has: 15R to 22R, the repeater inputs.
 - **Color key:** View > Band Plan Color Key, or click a tag at the left of the
   bars.
 - **They are a guide, not a detection.** Nothing on them comes from the signals

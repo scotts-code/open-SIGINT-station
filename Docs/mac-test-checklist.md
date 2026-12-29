@@ -166,6 +166,8 @@ A simulated receiver is enough; tune it to 14.2 MHz, then 146 MHz.
   left: the color key opens, and Close or a second click closes it.
 - [ ] Tune to 27.2 MHz: every CB channel has a mark, channels 9 and 19 a name.
   Zoom in: all numbers appear together. Point at one for its details.
+- [ ] Tune to 467.64 MHz and zoom in until the numbers show: 15R to 22R have a
+  box (GMRS only), 8 to 14 do not. At 462.64 MHz no number has a box.
 - [ ] Click FT8, then Listen Here: Listen goes to 14.074 MHz in USB. Channel 19
   gives AM. A click on a bar without Listen Here never retunes.
 - [ ] Point at a bar: details appear below it and end with "Expected here, not

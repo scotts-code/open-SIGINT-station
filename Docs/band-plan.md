@@ -26,7 +26,8 @@ and the digital voice used on the same channels),
 `mixed` or `other`.
 
 A channel with a `number` also names its `service`, such as CB channel 19.
-`minor` channels get a mark and a number but no name on the bar.
+`minor` channels get a mark and a number but no name on the bar. `boxed` puts
+a box around the number, for GMRS channels that FRS does not share.
 
 A channel's `MHz` is the frequency people quote. `widthkHz` is a width around
 it. Data modes sent through an SSB radio give `signalkHz` instead: where the
