@@ -61,6 +61,8 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         /// What runs there, where no segment says it.
         public var modes: String?
         public var note: String?
+        /// What it is about, for searching: names from the plan's `tags`.
+        public var tags: [String]?
 
         public var lowerHz: Double? { lowerMHz.map { $0 * 1e6 } }
         public var upperHz: Double? { upperMHz.map { $0 * 1e6 } }
@@ -89,6 +91,7 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         public var family: Family
         public var mode: String?
         public var note: String?
+        public var tags: [String]?
     }
 
     /// A single frequency with a known use: a calling frequency, or one
@@ -118,14 +121,15 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         public var minor: Bool?
         /// Its number is drawn in a box: a GMRS channel FRS does not share.
         public var boxed: Bool?
+        public var tags: [String]?
 
         private enum CodingKeys: String, CodingKey {
             case megahertz = "MHz"
-            case label, short, basis, source, mode, widthkHz, signalkHz, note, family, number, service, minor, boxed
+            case label, short, basis, source, mode, widthkHz, signalkHz, note, family, number, service, minor, boxed, tags
         }
 
         public init(megahertz: Double, label: String, short: String, basis: Basis, source: String, family: Family, mode: String? = nil,
-                    signalkHz: [Double]? = nil) {
+                    signalkHz: [Double]? = nil, tags: [String]? = nil) {
             self.megahertz = megahertz
             self.label = label
             self.short = short
@@ -134,6 +138,7 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
             self.family = family
             self.mode = mode
             self.signalkHz = signalkHz
+            self.tags = tags
         }
 
         /// The name with its number: "Highway calling, ch. 19".
@@ -163,6 +168,9 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
     public var checked: String
     public var summary: String
     public var sources: [String: Source]
+    /// Every tag an entry may carry, with other words that should find it:
+    /// "Trains" is also "railroad railway rail".
+    public var tags: [String: String]?
     public var bands: [Band]
     public var rules: [Rule]
     public var segments: [Segment]
@@ -211,6 +219,9 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
             if !(channel.megahertz > 0) { problems.append("\(channel.label) has no frequency") }
             if channel.number != nil && channel.service == nil { problems.append("\(channel.label) has a number but no service") }
             if sources[channel.source] == nil { problems.append("\(channel.label) has an unknown source: \(channel.source)") }
+        }
+        for (name, used) in bands.map({ ($0.name, $0.tags) }) + segments.map({ ($0.label, $0.tags) }) + channels.map({ ($0.label, $0.tags) }) {
+            for tag in used ?? [] where tags?[tag] == nil { problems.append("\(name) has an unknown tag: \(tag)") }
         }
         return problems
     }

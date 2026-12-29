@@ -50,11 +50,11 @@ public enum BandPlan {
         }
         for dial in DecoderFrequencies.ft8Dials {
             table.channels.append(.init(megahertz: dial / 1e6, label: "FT8", short: "FT8", basis: .plan, source: "wsjtx", family: .data, mode: "usb",
-                                        signalkHz: [0, 3]))
+                                        signalkHz: [0, 3], tags: ["Amateur", "Digital mode"]))
         }
         for dial in DecoderFrequencies.wsprDials {
             table.channels.append(.init(megahertz: dial / 1e6, label: "WSPR", short: "WSPR", basis: .plan, source: "wsjtx", family: .data, mode: "usb",
-                                        signalkHz: [1.4, 1.6]))
+                                        signalkHz: [1.4, 1.6], tags: ["Amateur", "Digital mode", "Beacon", "Science project"]))
         }
         table.channels.sort { $0.megahertz < $1.megahertz }
         return table
