@@ -32,33 +32,29 @@ extension StationController {
     /// The classifier can't tell USB from LSB or voice from data, so the
     /// sideband comes from the band plan; "fm" is told apart by its width.
     static func suggestListening(estimate: ModulationEstimate?, width: Double?, at frequency: Double,
-                                 usual: (mode: DemodMode, bandwidth: Double?, entry: String)?) -> ListenSuggestion? {
-        let fromPlan = usual.map { ListenSuggestion(mode: $0.mode, bandwidth: $0.bandwidth, reason: "usual for \($0.entry)") }
+                                 usual: BandPlan.UsualListening?) -> ListenSuggestion? {
+        let fromPlan = usual.map {
+            ListenSuggestion(mode: $0.mode, bandwidth: $0.filterWidth ?? $0.mode.defaultBandwidth, reason: "usual for \($0.entry)")
+        }
         switch estimate?.modulation {
         case .am:
             return ListenSuggestion(mode: .am, reason: "measured as AM")
         case .fm:
             if let width, width >= wideFMWidthHz { return ListenSuggestion(mode: .wfm, reason: "measured as wide FM") }
             if width == nil, let usual, usual.mode == .wfm { return fromPlan }
-            let bandwidth = usual?.mode == .nfm ? usual?.bandwidth : nil
+            let bandwidth = usual?.mode == .nfm ? usual?.filterWidth : nil
             return ListenSuggestion(mode: .nfm, bandwidth: bandwidth, reason: "measured as FM")
         case .carrier, .onOff:
             return ListenSuggestion(mode: .cw, reason: "measured as a carrier or on-off keying")
         case .psk, .fsk, .other:
             if let usual, usual.mode == .usb || usual.mode == .lsb {
-                return ListenSuggestion(mode: usual.mode, bandwidth: usual.bandwidth,
+                return ListenSuggestion(mode: usual.mode, bandwidth: usual.filterWidth,
                                         reason: "measured as data or voice; \(usual.mode.name) is usual for \(usual.entry)")
             }
             return ListenSuggestion(mode: .usb, reason: "measured as data or voice")
         case .unknown, nil:
             return fromPlan
         }
-    }
-
-    /// The band plan's usual listening at `frequency` (nil where it has
-    /// none, and in the private bands).
-    func usualListening(at frequency: Double) -> (mode: DemodMode, bandwidth: Double?, entry: String)? {
-        BandPlan.usualListening(at: frequency).map { ($0.mode, $0.filterWidth, $0.entry) }
     }
 
     /// Sets the Listen mode and filter for a signal and says why, or keeps

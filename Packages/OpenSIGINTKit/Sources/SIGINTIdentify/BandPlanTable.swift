@@ -30,6 +30,11 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         case plan
     }
 
+    /// The kind of signal, which picks the color on the band plan bars.
+    public enum Family: String, Sendable, Codable, Equatable, CaseIterable {
+        case cw, data, voice, fm, mixed, other
+    }
+
     /// A band and its main use.
     public struct Band: Sendable, Codable, Equatable {
         /// Absent when `privateBand` gives the limits.
@@ -56,6 +61,8 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         /// What runs there, where no segment says it.
         public var modes: String?
         public var note: String?
+        /// What it is about, for searching: names from the plan's `tags`.
+        public var tags: [String]?
 
         public var lowerHz: Double? { lowerMHz.map { $0 * 1e6 } }
         public var upperHz: Double? { upperMHz.map { $0 * 1e6 } }
@@ -81,11 +88,14 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         public var short: String
         public var basis: Basis
         public var source: String
+        public var family: Family
         public var mode: String?
         public var note: String?
+        public var tags: [String]?
     }
 
-    /// A single frequency with a known use, such as a calling frequency.
+    /// A single frequency with a known use: a calling frequency, or one
+    /// channel of a channelized service.
     public struct Channel: Sendable, Codable, Equatable {
         /// The frequency people quote: the channel's center, or the dial
         /// frequency for data modes sent through an SSB radio.
@@ -101,21 +111,40 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         /// upper.
         public var signalkHz: [Double]?
         public var note: String?
+        public var family: Family
+        /// The channel's number as its users say it: "19", "22A", "WX2".
+        public var number: String?
+        /// What the number counts: "CB channel".
+        public var service: String?
+        /// True for a channel nobody singles out: it is marked and numbered,
+        /// never named.
+        public var minor: Bool?
+        /// Its number is drawn in a box: a GMRS channel FRS does not share.
+        public var boxed: Bool?
+        public var tags: [String]?
 
         private enum CodingKeys: String, CodingKey {
             case megahertz = "MHz"
-            case label, short, basis, source, mode, widthkHz, signalkHz, note
+            case label, short, basis, source, mode, widthkHz, signalkHz, note, family, number, service, minor, boxed, tags
         }
 
-        public init(megahertz: Double, label: String, short: String, basis: Basis, source: String, mode: String? = nil,
-                    signalkHz: [Double]? = nil) {
+        public init(megahertz: Double, label: String, short: String, basis: Basis, source: String, family: Family, mode: String? = nil,
+                    signalkHz: [Double]? = nil, tags: [String]? = nil) {
             self.megahertz = megahertz
             self.label = label
             self.short = short
             self.basis = basis
             self.source = source
+            self.family = family
             self.mode = mode
             self.signalkHz = signalkHz
+            self.tags = tags
+        }
+
+        /// The name with its number: "Highway calling, ch. 19".
+        public var fullLabel: String {
+            guard let number, minor != true else { return label }
+            return "\(label), ch. \(number)"
         }
 
         public var hertz: Double { megahertz * 1e6 }
@@ -139,6 +168,9 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
     public var checked: String
     public var summary: String
     public var sources: [String: Source]
+    /// Every tag an entry may carry, with other words that should find it:
+    /// "Trains" is also "railroad railway rail".
+    public var tags: [String: String]?
     public var bands: [Band]
     public var rules: [Rule]
     public var segments: [Segment]
@@ -185,7 +217,11 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         for segment in segments { check(segment.label, segment.lowerMHz, segment.upperMHz, segment.source) }
         for channel in channels {
             if !(channel.megahertz > 0) { problems.append("\(channel.label) has no frequency") }
+            if channel.number != nil && channel.service == nil { problems.append("\(channel.label) has a number but no service") }
             if sources[channel.source] == nil { problems.append("\(channel.label) has an unknown source: \(channel.source)") }
+        }
+        for (name, used) in bands.map({ ($0.name, $0.tags) }) + segments.map({ ($0.label, $0.tags) }) + channels.map({ ($0.label, $0.tags) }) {
+            for tag in used ?? [] where tags?[tag] == nil { problems.append("\(name) has an unknown tag: \(tag)") }
         }
         return problems
     }
@@ -218,7 +254,7 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         if let channel = nearest?.channel, let mode = channel.mode {
             // Data through an SSB radio needs the whole signal range.
             let filter = channel.signalkHz.flatMap { $0.count == 2 && $0[1] > 2.7 ? $0[1] * 1e3 : nil }
-            return UsualMode(mode: mode, filterWidthHz: filter, entry: channel.label)
+            return UsualMode(mode: mode, filterWidthHz: filter, entry: channel.fullLabel)
         }
         let segment = segments.filter { $0.lowerMHz <= megahertz && megahertz < $0.upperMHz }
             .min { $0.upperMHz - $0.lowerMHz < $1.upperMHz - $1.lowerMHz }
