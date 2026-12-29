@@ -13,7 +13,7 @@ build/
 .swiftpm/
 Package.resolved
 
-# Proprietary SDR vendor libraries: never commit (see LICENSE-EXCEPTION.md)
+# Proprietary SDR vendor libraries: never commit
 **/sdrplay_api*.h
 **/libsdrplay_api*
 **/sdrplay_api*.dylib

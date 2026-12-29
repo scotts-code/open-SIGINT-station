@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import CSDRplayShim
 import Foundation
@@ -8,7 +8,7 @@ import SIGINTProfiles
 import SIGINTSources
 
 // Driver isolation (CONTRIBUTING.md): this module loads the proprietary
-// SDRplay API, so it must never depend on third-party GPL code. It hands IQ
+// SDRplay API and is the only one that does. It hands IQ
 // samples to the rest of the app only through `ReceiverSource`.
 
 /// Finds and opens SDRplay receivers through the SDRplay API, which is
