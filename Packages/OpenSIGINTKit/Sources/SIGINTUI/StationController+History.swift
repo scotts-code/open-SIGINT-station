@@ -629,7 +629,7 @@ extension StationController {
         showHistory(topLine: event.lastLine + linesOnScreen / 3)
         let margin = max(2, Int(waterfall.rowsPerSecond / 4))
         selectRegion(fromLine: event.firstLine - margin, toLine: event.lastLine + margin,
-                     frequencies: event.frequency.lowerBound, event.frequency.upperBound, setBand: false)
+                     frequencies: event.frequency.lowerBound, event.frequency.upperBound)
     }
 
     /// Steps to the next (older when `forward` is false) event of the kinds shown.
@@ -654,13 +654,12 @@ extension StationController {
 
     // MARK: Regions
 
-    /// Selects the box between two lines and two frequencies. Its frequency
-    /// edges also become the analysis band, unless `setBand` is false.
-    public func selectRegion(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double, setBand: Bool = true) {
+    /// Selects the box between two lines and two frequencies. The analysis
+    /// band stays as it is.
+    public func selectRegion(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double) {
         guard let region = region(fromLine: a, toLine: b, frequencies: f0, f1) else { return }
         holdViewForSelection()
         addSelection(region)
-        if setBand && f0 != f1 { analysisBand.mode = .manual(lower: region.frequency.lowerBound, upper: region.frequency.upperBound) }
     }
 
     /// The region a box between two lines and two frequencies covers, cut to
@@ -842,11 +841,8 @@ extension StationController {
     // MARK: Intensity trace
 
     /// The band the trace summarises: the analysis band when one is set,
-    /// otherwise what is on screen.
-    public var traceBand: ClosedRange<Double> {
-        if case .manual(let lower, let upper) = analysisBand.mode { return lower ... upper }
-        return viewport.visible
-    }
+    /// else the active box's, otherwise what is on screen.
+    public var traceBand: ClosedRange<Double> { chosenBand ?? viewport.visible }
 
     /// What the per-line trace is computed for now.
     var currentTraceKey: TraceRing.Key {
@@ -908,7 +904,7 @@ extension StationController {
         return inspector.id
     }
 
-    /// Opens a live inspector on the analysis band (or the view) and returns its id.
+    /// Opens a live inspector on the trace's band and returns its id.
     @discardableResult
     public func openLiveInspector() -> Int {
         let inspector = InspectorController(id: nextInspectorID, station: self, band: traceBand)

@@ -234,7 +234,7 @@ struct HistorySection: View {
                 Button("Inspect Band Live") {
                     openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
                 }
-                .help("Opens a window with a zoomed live view of the analysis band, its modulation spectrum and measurements.")
+                .help("Opens a window with a zoomed live view of the analysis band (without one, of the active box or what is on screen), its modulation spectrum and measurements.")
             }
         }
     }
@@ -621,7 +621,8 @@ struct IntensityTraceStrip: View {
         .fixedSize()
         .padding(.leading, 4)
         .padding(.top, 3)
-        .help("What the trace shows, its smoothing and side")
+        .help("What the trace shows, its smoothing and side. Now it looks at " + controller.chosenBandName
+            + ". An analysis band comes first, then the active box, then everything on screen.")
     }
 
     static func header(_ metric: IntensityMetric) -> String {

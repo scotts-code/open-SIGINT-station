@@ -1619,7 +1619,7 @@ private struct AnalysisBandSection: View {
                     }
                 }
             ))
-            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the display, to analyze only a band you choose.")
+            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the spectrum, to analyze only a band you choose.")
             if case .manual = controller.analysisBand.mode {
                 HStack {
                     TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
@@ -1636,7 +1636,7 @@ private struct AnalysisBandSection: View {
                 }
             } else {
                 HStack {
-                    Text("⇧-drag across the display to choose a band.").font(.caption).foregroundStyle(.secondary)
+                    Text("⇧-drag across the spectrum to choose a band.").font(.caption).foregroundStyle(.secondary)
                     MarkerRangeMenu(apply: setEdges)
                 }
             }

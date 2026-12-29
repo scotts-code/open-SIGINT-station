@@ -573,6 +573,11 @@ use (light or dark), and anything cut off or hard to read.
   a line at each edge and "Processing artifacts: do not use". Zoom until a
   side is narrow: the words wrap, then turn sideways. ⇧-drag across an edge:
   the box stops there. Lines from before you opened it are not gray.
+- [ ] ⇧-drag a box on the waterfall: no yellow lines appear, and the side plot
+  shows the box's band. ⇧-drag on the spectrum: two yellow lines appear, named
+  "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
+  draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
+  pointer over it is a two-way arrow. ✕ beside the name removes both lines.
 - [ ] Time on the waterfall: let it run for five minutes, then choose the
   longest time from **Time on screen** at the bottom right. All five minutes
   show at once, new lines still come in at the top, and the clock times, boxes

@@ -260,9 +260,13 @@ public struct StationCommands: Commands {
                 get: { controller.analysisBand.mode == .auto },
                 set: { auto in if auto { controller.analysisBand.mode = .auto } }
             ))
-            Button("Zoom to Analysis Band") { zoomToBand() }
-                .keyboardShortcut("b", modifiers: [.command, .option])
-                .disabled(controller.analysisBand.mode == .auto)
+            Button(controller.manualBand == nil && controller.selection != nil ? "Zoom to Selection" : "Zoom to Analysis Band") {
+                controller.zoomToChosenBand()
+            }
+            .keyboardShortcut("b", modifiers: [.command, .option])
+            .disabled(controller.manualBand == nil && controller.selection == nil)
+            Button("Remove Analysis Band") { controller.removeAnalysisBand() }
+                .disabled(controller.manualBand == nil)
             Divider()
             SelectionCommand(controller: controller, title: "Inspect Selection",
                              shortcut: KeyboardShortcut("i", modifiers: .command)) { id in
@@ -313,12 +317,6 @@ public struct StationCommands: Commands {
         CommandMenu("Radar") {
             RadarMenuItems(controller: controller)
         }
-    }
-
-    private func zoomToBand() {
-        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
-        let margin = (upper - lower) * 0.1
-        controller.zoom(to: (lower - margin) ... (upper + margin))
     }
 
     // MARK: Calibration

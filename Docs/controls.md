@@ -11,9 +11,9 @@ outline and a badge, and the status bar lists what the mouse does.
 |---|---|---|---|---|
 | Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
-| Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
+| Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector | | Pan the view |
 | Drag on spectrum | The same | Analysis band (no time limits) | | Pan the view |
-| Drag a band edge | | Move it | | |
+| Drag a yellow analysis band line, on the spectrum | | Move it | | |
 | Drag the cyan passband | Move the listening frequency with it | | | |
 | Drag the filter edge | Change the listening filter width (the grips at the top of the display show where; a narrow filter gets an 8-point grab zone each side whatever the zoom) | | | |
 | Drag a marker line | Move the marker | | Move the marker | |
@@ -98,6 +98,22 @@ the edges. A little real signal can show just past them, but the filter has
 already weakened it. Where a side is too narrow for the words, point at it to
 read them.
 
+## Analysis band
+
+Two yellow lines, with the name "Analysis band" on the spectrum, limit what the
+side plot, Inspect Band Live and live radar analysis look at. You need them
+only for that: a box on the waterfall has limits of its own.
+
+- **Set it:** ⇧-drag on the spectrum, or use the sidebar's Analysis band
+  section. To take over a box's limits, choose Use as Analysis Band in the
+  box's tool bar.
+- **Move a line:** ⇧-drag it on the spectrum, where it has a grip at the top.
+  On the waterfall a ⇧-drag always draws a box, also over a line.
+- **Remove it:** ✕ beside its name, Analysis > Remove Analysis Band, or the
+  right-click menu.
+- **Without one,** the side plot and Inspect Band Live look at the active box,
+  or with no box at everything on screen. ⌥⌘B then zooms to the box.
+
 ## Markers
 
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the
@@ -170,7 +186,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
 | ⌥⌘J | Tune to Carrier Center: move the listening frequency onto the nearest signal, placed for the mode | Listen |
 | ⌥⌘Z | Zoom the display to the listening frequency, and back out | Listen |
-| ⌥⌘B | Zoom to the analysis band | Analysis |
+| ⌥⌘B | Zoom to the analysis band, or without one to the active box | Analysis |
 | ⌘I | Inspect the selection | Analysis |
 | (none) | Open the selection as bits ([bits workspace](bits-workspace.md)) | Analysis |
 | ⇧⌘I | Inspect the live signal | Analysis |

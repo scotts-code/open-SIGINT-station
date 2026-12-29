@@ -660,6 +660,9 @@ struct HistoryOverlay: View {
         } else if let level = controller.spectrumLevel(at: frequency) {
             lines.append(controller.levelText(dBFS: Double(level), atHz: frequency))
         }
+        if controller.analysisBandEdge(nearX: Double(point.x), width: Double(size.width)) != nil {
+            lines.append(point.y > split ? "analysis band" : "analysis band: ⇧-drag to move")
+        }
         // A side too narrow for its label says it here.
         if let savedBand, !savedBand.contains(frequency) { lines.append(StationController.artifactWarning) }
         var cross = Path()
@@ -796,6 +799,7 @@ struct SelectionBar: View {
     private func moreButtons(_ region: WaterfallRegion) -> some View {
         Button("Track Sweep") { Task { await controller.trackSweep(region) } }
             .help("Measures a sweep's rate, start and stop from the display data, even after the raw signal has left the IQ buffer.")
+        Button("Use as Analysis Band") { controller.useSelectionAsAnalysisBand() }
         Button("Add as Background Zone") { controller.addSelectionAsBackgroundZone() }
             .help("Uses the box's frequency range as a signal-free zone for the trace, impulse marks and modulation spectrum.")
     }

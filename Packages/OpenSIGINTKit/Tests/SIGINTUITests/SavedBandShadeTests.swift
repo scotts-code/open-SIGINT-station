@@ -63,7 +63,6 @@ final class SavedBandShadeTests: XCTestCase {
         XCTAssertNil(controller.region(fromLine: 15, toLine: 35, frequencies: 7.2e6, 7.3e6), "nothing but artifacts")
         controller.selectRegion(fromLine: 15, toLine: 35, frequencies: 6.95e6, 7.3e6)
         XCTAssertEqual(controller.selection?.frequency, 6.95e6 ... 7.1e6)
-        XCTAssertEqual(controller.analysisBand.mode, .manual(lower: 6.95e6, upper: 7.1e6))
         // Lines from before the file are whole.
         XCTAssertEqual(controller.region(fromLine: 1, toLine: 8, frequencies: 6.6e6, 7.3e6)?.frequency, 6.6e6 ... 7.3e6)
     }

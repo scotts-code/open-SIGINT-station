@@ -47,7 +47,8 @@ extension StationController {
 
     /// Zooms by `factor` (the buttons and ⌘= / ⌘-) and centers the display on
     /// what you are working on: the listening frequency if it is on screen,
-    /// else a manual analysis band on screen, else the middle of the display.
+    /// else a manual analysis band or the active box on screen, else the
+    /// middle of the display.
     public func zoom(by factor: Double) {
         guard factor > 0 else { return }
         let target = zoomTarget
@@ -61,8 +62,8 @@ extension StationController {
         if audio.enabled, visible.contains(audio.demod.vfoFrequency) {
             return audio.demod.vfoFrequency
         }
-        if case .manual(let lower, let upper) = analysisBand.mode {
-            let middle = (lower + upper) / 2
+        if let band = chosenBand {
+            let middle = (band.lowerBound + band.upperBound) / 2
             if visible.contains(middle) { return middle }
         }
         return viewport.frequency(atFraction: 0.5)

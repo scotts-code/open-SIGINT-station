@@ -26,7 +26,7 @@ import UIKit
 public struct WaterfallView: View {
     @Bindable var controller: StationController
     @State private var hover: CGPoint?
-    @State private var displayWidth: CGFloat = 0
+    @State private var displaySize = CGSize.zero
     @State private var barPick: BandBarPick?
 
     public init(controller: StationController) {
@@ -53,8 +53,8 @@ public struct WaterfallView: View {
             .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
             .background(GeometryReader { geometry in
                 Color.clear
-                    .onAppear { displayWidth = geometry.size.width }
-                    .onChange(of: geometry.size.width) { displayWidth = geometry.size.width }
+                    .onAppear { displaySize = geometry.size }
+                    .onChange(of: geometry.size) { displaySize = geometry.size }
             })
             .onContinuousHover { phase in
                 switch phase {
@@ -79,8 +79,12 @@ public struct WaterfallView: View {
 
     /// The pointer for what a drag from here would do.
     private func updateCursor() {
-        let grab = hover.flatMap { controller.markerGrab(atX: Double($0.x), width: Double(displayWidth)) }
-        PointerCursor.update(controller.pointerSet, inside: hover != nil, over: grab)
+        let width = Double(displaySize.width)
+        let grab = hover.flatMap { controller.markerGrab(atX: Double($0.x), width: width) }
+        // Above the waterfall, a ⇧-drag moves the analysis band's lines.
+        let top = controller.barGeometry(height: Double(displaySize.height)).waterfallTop
+        let onEdge = hover.map { Double($0.y) < top && controller.analysisBandEdge(nearX: Double($0.x), width: width) != nil } ?? false
+        PointerCursor.update(controller.pointerSet, inside: hover != nil, over: grab, onBandEdge: onEdge)
     }
 }
 
@@ -429,7 +433,7 @@ private struct WaterfallOverlay: View {
     /// The band plan bar entry whose details are shown.
     @Binding var barPick: BandBarPick?
     @State private var dragStart: Double?
-    @State private var draggedEdge: Edge?
+    @State private var draggedEdge: AnalysisBandEdge?
     @State private var panStart: FrequencyViewport?
     @State private var zoomStart: FrequencyViewport?
     @State private var tuneDrag: Double?
@@ -453,7 +457,6 @@ private struct WaterfallOverlay: View {
     /// Scrolling not yet worth a whole waterfall line.
     @State private var scrollRemainder = ScrollAccumulator()
 
-    private enum Edge { case lower, upper }
     private static let space = "waterfallOverlay"
     private enum DragAction: Equatable { case filter, passband, band, box, pan, tune, marker(UUID), ignore }
 
@@ -517,6 +520,7 @@ private struct WaterfallOverlay: View {
                         .frame(height: max(split - 20, 24), alignment: .bottomLeading)
                 }
             }
+            .overlay(alignment: .topLeading) { AnalysisBandChip(controller: controller, width: size.width, split: split) }
             .overlay(alignment: .topTrailing) {
                 if controller.captureRate > 0 {
                     ZoomChip(controller: controller)
@@ -762,13 +766,14 @@ private struct WaterfallOverlay: View {
             // With nothing to retune (a recording), a plain drag pans.
             return controller.receiver != nil ? .tune : .pan
         case .analyze:
-            // Near a band edge: move it. On the waterfall: a time and
-            // frequency box (which also sets the band). On the spectrum: a
-            // band with no time limits.
-            draggedEdge = edge(near: x, width: width)
-            if draggedEdge != nil { return .band }
-            if inWaterfall { return .box }
-            dragStart = frequency(atX: x, width: width)
+            // On the waterfall: always a time and frequency box. On the
+            // spectrum: a band with no time limits, or near one of its
+            // lines, that line.
+            switch controller.analyzeDrag(fromX: Double(x), width: Double(width), inWaterfall: inWaterfall) {
+            case .box: return .box
+            case .edge(let edge): draggedEdge = edge
+            case .newBand: dragStart = frequency(atX: x, width: width)
+            }
             return .band
         case .view:
             return .pan
@@ -807,7 +812,11 @@ private struct WaterfallOverlay: View {
             MarkerMenuItems(controller: controller)
         }
         if controller.selection != nil {
+            Button("Use Selection as Analysis Band") { controller.useSelectionAsAnalysisBand() }
             Button("Add Selection as Background Zone") { controller.addSelectionAsBackgroundZone() }
+        }
+        if controller.manualBand != nil {
+            Button("Remove Analysis Band") { controller.removeAnalysisBand() }
         }
         Divider()
         Menu("Detection") { DetectionMenuItems(controller: controller) }
@@ -1174,16 +1183,6 @@ private struct WaterfallOverlay: View {
         controller.analysisBand.mode = .manual(lower: kept.lowerBound, upper: kept.upperBound)
     }
 
-    /// The band edge within a few points of `x`, if any.
-    private func edge(near x: CGFloat, width: CGFloat) -> Edge? {
-        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return nil }
-        let lowerX = CGFloat(controller.viewport.fraction(of: lower)) * width
-        let upperX = CGFloat(controller.viewport.fraction(of: upper)) * width
-        if abs(x - lowerX) < 8 { return .lower }
-        if abs(x - upperX) < 8 { return .upper }
-        return nil
-    }
-
     private func zoomGesture(width: CGFloat) -> some Gesture {
         MagnifyGesture()
             .onChanged { value in
@@ -1275,6 +1274,9 @@ private struct WaterfallOverlay: View {
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: size.height))
             context.stroke(line, with: .color(Color.yellow.opacity(0.8)), lineWidth: 1.5)
+            // A grip on the spectrum, where ⇧-drag moves the line.
+            let grip = CGRect(x: x - 3, y: 0, width: 6, height: 12)
+            context.fill(Path(roundedRect: grip, cornerRadius: 2), with: .color(Color.yellow))
         }
     }
 
@@ -1373,7 +1375,7 @@ private struct PointerModeBadge: View {
 /// ⌥ (measurement) is held, an open hand while ⌘ (view: drag pans).
 @MainActor
 private enum PointerCursor {
-    static func update(_ set: PointerSet, inside: Bool, over grab: MarkerGrab? = nil) {
+    static func update(_ set: PointerSet, inside: Bool, over grab: MarkerGrab? = nil, onBandEdge: Bool = false) {
         #if os(macOS)
         guard inside else { return }
         // Over a marker's line: a drag moves it, or it is locked.
@@ -1386,10 +1388,66 @@ private enum PointerCursor {
         }
         switch set {
         case .navigate: NSCursor.arrow.set()
+        case .analyze where onBandEdge: NSCursor.resizeLeftRight.set()
         case .analyze, .measure: NSCursor.crosshair.set()
         case .view: NSCursor.openHand.set()
         }
         #endif
+    }
+}
+
+// MARK: Analysis band chip
+
+/// Names the two yellow lines, on the spectrum between them or beside a
+/// narrow band, with a button that removes them.
+private struct AnalysisBandChip: View {
+    let controller: StationController
+    let width: CGFloat
+    /// The bottom of the spectrum.
+    let split: CGFloat
+    @State private var chipWidth: CGFloat = 130
+
+    var body: some View {
+        if let band = controller.manualBand, split > 90 {
+            let x0: CGFloat = CGFloat(controller.viewport.fraction(of: band.lowerBound)) * width
+            let x1: CGFloat = CGFloat(controller.viewport.fraction(of: band.upperBound)) * width
+            if x1 > 0, x0 < width {
+                HStack(spacing: 5) {
+                    Text("Analysis band " + FrequencyFormatting.string(hertz: band.upperBound - band.lowerBound))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.yellow)
+                    Button { controller.removeAnalysisBand() } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Color.white.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove the analysis band and its two yellow lines. The whole capture is analyzed again.")
+                    .accessibilityLabel("Remove Analysis Band")
+                }
+                .font(.caption)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.black.opacity(0.75), in: Capsule())
+                .background(GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { chipWidth = geometry.size.width }
+                        .onChange(of: geometry.size.width) { chipWidth = geometry.size.width }
+                })
+                .help("The two yellow lines limit what the side plot, Inspect Band Live and live radar analysis look at. To move a line, ⇧-drag it here on the spectrum. Boxes drawn on the waterfall have limits of their own.")
+                // Above the frequency labels, the receiver center caption
+                // and the marker chip.
+                .offset(x: place(from: x0, to: x1), y: split - 64 - controller.markerChipRow)
+            }
+        }
+    }
+
+    /// Between the lines when there is room, else right of them, else left.
+    private func place(from x0: CGFloat, to x1: CGFloat) -> CGFloat {
+        let left: CGFloat = max(x0, 40), right: CGFloat = min(x1, width)
+        if right - left >= chipWidth + 12 { return (left + right - chipWidth) / 2 }
+        if x1 + 8 + chipWidth <= width { return x1 + 8 }
+        return max(x0 - 8 - chipWidth, 0)
     }
 }
 
