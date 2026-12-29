@@ -17,7 +17,11 @@ struct HistoryOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let split = size.height * CGFloat(controller.spectrumFraction)
+            // Everything here is on the waterfall, so `split` is its top,
+            // below the band plan bars; only the level plane's tag belongs
+            // to the spectrum.
+            let bars = controller.barGeometry(height: Double(size.height))
+            let split = CGFloat(bars.waterfallTop)
             ZStack(alignment: .topLeading) {
                 // Redrawn every frame so marks and times move with the
                 // waterfall line by line.
@@ -42,11 +46,12 @@ struct HistoryOverlay: View {
                         // Over the annotations' outlines.
                         if let limit { draw(context, limit) }
                         drawSelection(context, marks: marks)
-                        if controller.boxLabel == nil {
+                        let onBars = hover.map { bars.bar(at: Double($0.y)) != nil } ?? false
+                        if controller.boxLabel == nil, !onBars {
                             drawHover(context, size: canvasSize, split: split, avoiding: tag, obstacles: taken)
                         }
                         drawBarHover(context, size: canvasSize, split: split)
-                        drawLevelPlaneTag(context, size: canvasSize, split: split)
+                        drawLevelPlaneTag(context, size: canvasSize, split: CGFloat(bars.split))
                         // Last, so no other label covers it.
                         drawBoxLabel(context, size: canvasSize, split: split)
                     }
