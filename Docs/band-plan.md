@@ -1,0 +1,52 @@
+# Band plan
+
+`Packages/OpenSIGINTKit/Sources/SIGINTIdentify/Resources/band-plan-us.json`
+says what to expect on a frequency in the United States. It is a guide, not a
+record of what was received, and not the full rules.
+
+It feeds the Band menu and `BandPlan.usualListening(at:)`, which gives the
+usual listening mode on a frequency.
+
+## What is in it
+
+| Part | Holds | Example |
+|---|---|---|
+| `bands` | A band and its main use, and its place in the Band menu | 144 to 148 MHz, 2 meter amateur |
+| `rules` | What the FCC allows amateurs to send there | 14.000 to 14.150 MHz: CW, RTTY, data |
+| `segments` | How a band is divided and the modes to expect | 14.070 to 14.095 MHz: RTTY, data |
+| `channels` | Single frequencies with a known use | 146.520 MHz: FM simplex calling |
+| `sources` | The title and link behind each entry's `source` | ARRL band plan |
+
+Segments and channels carry a `basis`: `rule` when a rule or the service sets
+the use, `plan` when it is a voluntary band plan or common practice.
+
+A channel's `MHz` is the frequency people quote. `widthkHz` is a width around
+it. Data modes sent through an SSB radio give `signalkHz` instead: where the
+signals sit above the dial frequency.
+
+## One place for each fact
+
+- **Private bands** name a band of the privacy policy and take its limits.
+  They never carry their own, and naming one lifts no block.
+- **FT8 and WSPR** frequencies come from the decoders (`DecoderFrequencies`).
+- **Allocated services** stay in `allocations-us.json`. A test checks that the
+  amateur band edges in both files agree.
+
+## Changing it
+
+1. Check the entry against its source, and add the source if it is new.
+2. Edit the file, one entry to a line, and set `checked` to today.
+3. Run `swift test --filter BandPlan`.
+
+Renaming a band that has a `menu`, or changing its limits, affects saved
+sessions. `BandPlanTests` lists those bands so it cannot happen by accident.
+
+Another country's plan would be another file in the same format.
+
+## What was checked
+
+On 2026-12-28 the amateur entries were checked against 47 CFR 97.305 (with the
+60 m change of 2026-02-13), the ARRL band plan and the IARU Region 2 plan, and
+the marine and GMRS channels and most of the VHF and UHF bands against their
+sources. The US table's text for 225 to 399.9 MHz could not be read, so those
+entries still need a check.

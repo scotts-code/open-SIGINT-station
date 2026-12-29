@@ -124,6 +124,35 @@ final class ListenZoomTests: XCTestCase {
         XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_500, accuracy: 1)
     }
 
+    /// Zoomed in, the finer spectrum places the signal, but a click inside
+    /// the signal you're on still goes to the exact point, though the
+    /// signal wavers by more than one of the finer bins.
+    func testAClickInsideTheSignalGoesToTheExactPointWhenZoomed() {
+        let controller = makeController()
+        listening(controller)
+        controller.setDemodMode(.am)
+        controller.setVFO(7_060_000) // off the signal
+        controller.zoom(to: 7.03e6 ... 7.07e6)
+        /// 1 kHz bins of the whole capture, 10 Hz bins of 7.0 to 7.1 MHz.
+        func line(carrier fineBin: Int) {
+            var power = [Float](repeating: -100, count: 2_000)
+            power[1_050] = -40
+            var fine = [Float](repeating: -120, count: 10_000)
+            fine[fineBin] = -40
+            controller.receive(WaterfallRow(powerDB: power, centerFrequency: 7e6, sampleRate: 2e6, sampleIndex: 0,
+                                            detail: WaterfallDetail(powerDB: fine, span: 7.0e6 ... 7.1e6)))
+        }
+        line(carrier: 5_020)
+        controller.clickVFO(at: 7_046_000, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_205, accuracy: 1, "placed by the finer bins")
+        line(carrier: 5_026)
+        controller.clickVFO(at: 7_051_200, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_051_200)
+        // From there, a click snaps back onto it.
+        controller.clickVFO(at: 7_052_000, tolerance: 8_000)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 7_050_265, accuracy: 1)
+    }
+
     func testSSBClicksLandBesideTheVoice() {
         let controller = makeController()
         var power = [Float](repeating: -100, count: 2_000)

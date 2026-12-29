@@ -9,8 +9,11 @@ public struct WaterfallRow: Sendable, Equatable {
     public var sampleRate: Double
     /// Index of the last sample that went into this row.
     public var sampleIndex: Int
+    /// The zoomed-in part at finer resolution, while the display is zoomed.
+    public var detail: WaterfallDetail?
 
-    public init(powerDB: [Float], centerFrequency: Double?, sampleRate: Double, sampleIndex: Int) {
+    public init(powerDB: [Float], centerFrequency: Double?, sampleRate: Double, sampleIndex: Int, detail: WaterfallDetail? = nil) {
+        self.detail = detail
         self.powerDB = powerDB
         self.centerFrequency = centerFrequency
         self.sampleRate = sampleRate

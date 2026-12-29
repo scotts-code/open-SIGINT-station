@@ -124,6 +124,8 @@ public final class InspectorController: Identifiable {
     @ObservationIgnored private var region: WaterfallRegion?
     /// Measure as soon as the region is cut out (Identify Selection).
     @ObservationIgnored var measuresWhenLoaded = false
+    /// The box on the waterfall it was opened on, by number.
+    public internal(set) var selectionID: Int?
     /// Most lines kept.
     public nonisolated static let maximumLines = 400
 
@@ -147,7 +149,8 @@ public final class InspectorController: Identifiable {
         let center = (band.lowerBound + band.upperBound) / 2
         let width = FrequencyFormatting.string(hertz: band.upperBound - band.lowerBound)
         let kind = source == .live ? (frozen ? "frozen" : "live") : "region"
-        return "Inspector \(id): \(FrequencyFormatting.string(hertz: center, decimals: 3)), \(width) (\(kind))"
+        let owner = selectionID.map { WaterfallSelection.name($0) + ", " } ?? ""
+        return "\(owner)Inspector \(id): \(FrequencyFormatting.string(hertz: center, decimals: 3)), \(width) (\(kind))"
     }
 
     public var bandwidth: Double { band.upperBound - band.lowerBound }
@@ -392,9 +395,11 @@ public final class InspectorController: Identifiable {
         measurementNumber += 1
         let number = measurementNumber
         let threshold = pulseThresholdDB
-        let receiver = station.receiver?.profile
-        let settings = station.displayedSettings
-        let antenna = station.activeAntenna
+        // As it was when the box was drawn, if that was noted.
+        let reception = extracted.reception
+        let receiver = reception == nil ? station.receiver?.profile : reception?.profile
+        let settings = reception == nil ? station.displayedSettings : reception?.settings
+        let antenna = reception == nil ? station.activeAntenna : reception?.antenna
         let work = Task.detached(priority: .userInitiated) {
             // Measure first; names are only compared with what was measured.
             let measured = RegionMeasurement.measure(extracted, receiver: receiver, settings: settings, antenna: antenna,

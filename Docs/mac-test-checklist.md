@@ -55,29 +55,63 @@ whole interface before any hardware is involved.
 - [ ] Hold each modifier over the display: ⇧ (analyze), ⌥ (measure), ⌘
   (view). Each should give a colored outline, a badge, and a status-bar
   line saying what the mouse does.
-- [ ] Plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
+- [ ] At full span, plain drag slides the tuner; ⇧-drag on the waterfall draws a box;
   ⌥-click three times places markers A, B and C (the chip shows C−B Δf and
   Δt); dragging a marker line moves it and updates the readout; ⌘-scroll and
   pinch zoom at the pointer; ⌘0 or Esc returns to full span; ⌘[ zooms back.
-- [ ] Open the marker list from the chip: rename a marker, pin it, pick it
-  as the reference (Ⓡ), then Clear Markers. The pinned one should stay.
+- [ ] Zoom in on a signal to about 15 kHz across with FFT size 4,096. The
+  spectrum should turn from wide steps into a fine trace within a fraction
+  of a second, new waterfall lines should be sharp, and the caption under
+  the Zoom buttons should read bins of about 10 Hz and "(zoomed)". Keep
+  zooming and panning: no stall, no blank lines, and no "FFT" change mark on
+  the waterfall. ⌘0 goes back to the normal view with unchanged colors.
+- [ ] While zoomed, scroll sideways and drag: the view moves smoothly, the MHz
+  field keeps its value and no "retuned" mark appears. Keep going past the
+  edge: the receiver follows. At full span both retune at once.
+- [ ] Make the window narrow while listening: the status bar drops the key
+  hint first, then the timers, the clock and the listening summary, each
+  whole. The receiver's name and "Overload" (raise the gain to see it) stay
+  readable, and nothing moves when Overload comes and goes.
+- [ ] While zoomed, the frequency labels are evenly spaced round numbers and
+  none covers a dB label. Peak Search puts the marker on the tip of the fine
+  trace.
+- [ ] On the RSPduo (single tuner), zoom in around the dashed "receiver
+  center" mark: Peak Search never lands on the spike inside it, and its
+  caption stays above the frequency labels at every zoom.
+- [ ] The marker chip sits at the bottom left of the spectrum, above the
+  frequency labels, and its list opens down over the waterfall. Rename a
+  marker and pick a reference (Ⓡ).
+- [ ] With the marker list open, switch to another app and back, then add and
+  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a click
+  in the list) and a click on the chip each close it. While a marker's level
+  comes and goes, neither the chip's buttons nor the open list move.
+- [ ] Measure to a weak line, barely over the noise: the numbers change about
+  twice a second and can be read, don't flicker to "no signal", and are the
+  same in the chip, on the bar and in the list.
+- [ ] Lock a marker (padlock): its line can't be dragged, and its name,
+  frequency and Delete are grey until you unlock it. Clear Others leaves it
+  and the two in the readout; Clear All but Locked leaves only it. Undo Clear
+  and ⌘Z bring the rest back.
 - [ ] With two markers placed, the map-pin button beside the analysis band
   fields sets the band; in the Scan window, Add > Between Markers adds a
   range; right-click > Use Markers > Select on Screen makes a selection.
 - [ ] Peak search and the measurement bar (PR for delta markers): with two
   or more signals on screen, Analysis > Peak Search > Marker to Highest Peak
-  (⇧⌘P) puts a marker on the strongest; ⌃⌘← and ⌃⌘→ step it to the next
+  on Screen (⇧⌘P) puts a marker on the strongest you can see; ⌃⌘← and ⌃⌘→ step it to the next
   peak left and right, skipping the ripples on one wide signal. ⌥-click a
   few points beside a carrier: the marker should land on its peak (turn
   Snap Markers to Peaks off and it lands where clicked).
-- [ ] With two markers, a dashed bar should join them over the stronger
-  signal, labelled B−A Δf, Δpk and Δavg, with a diamond on each peak, a
+- [ ] With two markers, a dashed bar should join them near the top of the
+  spectrum, labelled B−A Δf, Δpk and Δavg; the text holds still while the
+  levels change, and a marker on plain noise reads "no signal". The bar,
+  the chip and the marker list give the same Δpk. Zoom until one marker is off screen: the bar ends in an
+  arrow, with "A is off screen at …" by it. There is a diamond on each peak, a
   dashed line at each signal's average level, and "pk … avg …" at each
   end. Keep Measurement Bar (right-click or the marker list) makes it solid
   and it stays while a third marker is compared; dragging its markers moves
-  it; deleting one removes it. Peak Search > Measure Two Strongest Peaks
-  does it in one go. Check the levels match the trace, and read dBm when a
-  level calibration is active.
+  it; deleting one removes it. Peak Search > Measure Two Strongest
+  Peaks on Screen does it in one go. Check the levels match the trace, and
+  read dBm when a level calibration is active.
 - [ ] Save an analysis with Markers ticked and reopen it: kept bars should
   come back between the same marker names.
 - [ ] Right-click the spectrum: Listen Here, Tune Here, Zoom In Here, Full
@@ -218,6 +252,64 @@ With the `oth` recording playing:
 **Report:** the measured sweep rates and bandwidths; screenshots of anything
 blank or obviously wrong.
 
+### A5b. Several selections, each with its own signal and windows
+
+Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
+
+- [ ] ⇧-drag a box over one radar. While you drag, a label at the box should
+  count its time, its width and the space it will take, such as "1.8 s, 400.0
+  kHz wide, 29 MB". Near the top of the waterfall it should stay readable,
+  over the radar labels. When you let go, "Selection 1 · 1.8 s" should show in the
+  box's corner, and the tool bar should say in green that the raw signal
+  stays with the box, with its size "on disk".
+- [ ] Press **Inspect**, wait until the box has left the buffer (below the
+  green raw IQ limit line), then press ⌥⌘A. The radar analysis should run
+  all the same. Both windows should show the Selection 1 badge.
+- [ ] Close both windows. Press **Radar Analysis** in the tool bar: the
+  results should show again. Press **Inspect** there, then **Radar Analysis**
+  in the Inspector: it should bring the first window forward, not open a
+  second one. Make the main window narrow: the tool bar's last buttons should
+  move into a More menu.
+- [ ] Draw three boxes in a row without using a tool on any of them. All three
+  should stay on the waterfall. A tiny ⇧-drag should not make a box.
+- [ ] Move the recording's slider back, then draw a box on the older lines.
+  The label, the box's name and the tool bar should say it has no raw signal.
+  The quit window should list it grayed out.
+- [ ] While the waterfall is paused with a box on it, nothing should be drawn
+  half over something else: the Live button, the radar labels, the box's name
+  and frequencies, the tool bar, the "raw IQ limit" label and the pointer's
+  time and frequency each stay readable, near the top of the waterfall too.
+  Scroll back past the raw IQ limit: the "Display data only" line should be
+  clear of the Live button.
+- [ ] Press ✕ (or Esc): the box should leave the waterfall. Choose it in
+  Analysis > Selections: it should come back, with its signal.
+- [ ] The sidebar section is now "Signal & Waterfall Buffer". Fold it: the
+  title and "15 min · raw 30 s" should fit on one line.
+- [ ] Open the sidebar's Detections section. Its name and count should stay
+  beside the arrow, uncut, with Events and Carriers On Now below. The same
+  with Carriers On Now chosen.
+- [ ] Draw a second box over another radar. It should be Selection 2 in
+  another color, with Selection 1 still there. Inspect it and analyze it as
+  radar: you should have two Inspector and two Radar Analysis windows, each
+  pair with its own name and results.
+- [ ] Click the Selection 1 name on the waterfall: its tool bar should show.
+  Click the badge in a Selection 2 window: the waterfall should go to that
+  box. Press Live: the names should scroll down with their boxes.
+- [ ] Analysis > Inspect Selection, Radar > Analyze Selection as Radar, and
+  **Analyze Selection** in the recent-signal radar window should each list
+  both boxes.
+- [ ] Close Selection 1's windows. The box should stay, and open again with
+  Inspect. Close the recording: Inspect should still work.
+- [ ] Analysis > Selections, and the same menu in the sidebar's Signal &
+  Waterfall Buffer section, should show the space used. Delete one box: the
+  space should drop, open windows should keep their results, and the next box
+  should get a new number.
+- [ ] Quit with two or more boxes, one hidden. The window should list them all
+  with time, frequency and size, none ticked. Tick one and press **Save and
+  Quit**: a file starting with "selection-" should be in the recordings
+  folder. Quit again with a box and press Return: the app should quit without
+  saving it. Try closing the window too.
+
 ### A6. Propagation feeds (PR 24)
 
 Needs only the network.
@@ -341,8 +433,8 @@ the frames.
   99.8 MHz (10 µs, stagger), 100.2 MHz (40 µs, jitter, LFM) and 100.6 MHz
   (13 µs, dwell-and-switch, Barker-13).
 - [ ] Draw a box, drag the playback slider back to the start, and analyze
-  the box. The window should say that the signal has started over, not ask
-  for a box.
+  the box. It should be analyzed all the same, from the signal kept with the
+  box.
 - [ ] With results showing, start another analysis and press **Stop**: the
   title should start with "Earlier result".
 
@@ -471,7 +563,7 @@ carrier list.
 
 ### A12. Saved analyses (PR 54)
 
-- [ ] Open a recording, ⌥-click three markers, rename one and pin it, set a
+- [ ] Open a recording, ⌥-click three markers, rename one and lock it, set a
   manual analysis band, add a background zone, zoom in, and open a live
   inspector.
 - [ ] File > Save Analysis… (⌘S). Each element should have a tile with a
@@ -855,7 +947,7 @@ whether the sidebar's Filter row still fits.
   none of its bands can be tuned. With the RSPduo (1 kHz to 2 GHz) every
   band is enabled.
 - [ ] Step through a band with ⌘← and ⌘→; slide the tuner by scrolling
-  sideways.
+  sideways at full span.
 - [ ] Check the Stream and Since change timers reset when they should.
 - [ ] Open the system log from the timer menu and with ⌥⌘L. It should open
   as a separate window you can move and resize, and the main window should

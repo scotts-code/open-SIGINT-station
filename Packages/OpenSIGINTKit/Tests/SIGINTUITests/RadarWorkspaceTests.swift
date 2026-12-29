@@ -146,10 +146,28 @@ final class RadarWorkspaceTests: XCTestCase {
         }
         guard controller.displayHistory.line(number: line) != nil else { return XCTFail("the line has left the history") }
         XCTAssertTrue(controller.canAnalyzeSelectionAsRadar, "the box is still there")
+        // The box has its own copy of the signal, so the loop does no harm.
+        await controller.holdTask?.value
+        await controller.analyzeSelectionAsRadar()
+        XCTAssertNotNil(controller.radar.analysis, controller.radar.problem ?? "")
+        // Without the copy (no memory for it), it says why it can't.
+        controller.releaseHeldSignals()
         await controller.analyzeSelectionAsRadar()
         let problem = try XCTUnwrap(controller.radar.problem)
         XCTAssertTrue(problem.contains("started over"), problem)
         XCTAssertTrue(problem.contains("newer signal"), problem)
+        // So do the tool bar, the menus and the quit window, for a box drawn
+        // on that part now.
+        controller.selectRegion(fromLine: line, toLine: line, frequencies: 9.98e6, 10.02e6)
+        await controller.holdTask?.value
+        let empty = try XCTUnwrap(controller.activeSelection)
+        let drawing = controller.drawingSummary(of: empty.region)
+        XCTAssertTrue(drawing.hasSuffix("no raw signal"), drawing)
+        let summary = controller.signalSummary(of: empty)
+        XCTAssertTrue(summary.contains("no raw signal") && summary.contains("moved back"), summary)
+        XCTAssertTrue(controller.menuTitle(of: empty).contains("no raw signal"))
+        XCTAssertEqual(controller.savingDetail(empty), "no raw signal to save")
+        XCTAssertFalse(controller.selectionsWorthSaving.contains { $0.id == empty.id })
         controller.close()
         XCTAssertFalse(controller.hasRawSignal)
         XCTAssertFalse(controller.canAnalyzeRecentAsRadar)

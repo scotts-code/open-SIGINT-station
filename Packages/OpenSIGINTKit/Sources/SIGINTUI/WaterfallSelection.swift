@@ -1,0 +1,484 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#if canImport(Observation)
+import Foundation
+import Observation
+import SIGINTCore
+import SIGINTDecode
+import SIGINTDetect
+import SIGINTProfiles
+import SIGINTSources
+import SIGINTStation
+
+/// What a box's signal was received with, noted when the box was drawn: by
+/// the time a tool runs, the settings may have changed or the receiver or
+/// recording may have been closed.
+struct SignalReception: Sendable {
+    var profile: ReceiverProfile?
+    var settings: ReceiverSettings?
+    var antenna: AntennaProfile?
+    /// The recording that was playing, if one was.
+    var recording: SigMFRecording?
+    /// What goes into the metadata when the box is saved.
+    var context: RecordingContext
+    /// Which opened source it was (`StationController.sourceNumber`).
+    var source: Int
+}
+
+/// The raw signal of a box, copied out of the IQ buffer when the box is
+/// drawn, so every tool can use it after the buffer has moved on. The copy is
+/// a temporary file on the Mac's internal drive, or in memory where the
+/// signal may not be written to disk.
+struct HeldSignal: Sendable {
+    /// The box it was copied for (another with the same lines can share it).
+    var region: WaterfallRegion
+    var ring: SampleRing
+    var reception: SignalReception
+    /// The box was longer than the memory left for boxes, so only its newest
+    /// part was copied.
+    var shortened: Bool
+
+    var bytes: Int { ring.bytes }
+
+    /// Whether this is the signal of `other`: the same tuner, and the same
+    /// lines or some of them. Line numbers are never reused, but a box
+    /// across a restart holds only the part after it, so there only the very
+    /// same lines will do.
+    func belongs(to other: WaterfallRegion) -> Bool {
+        guard other.channel == region.channel else { return false }
+        if other.lines == region.lines { return true }
+        return !region.restarted && !other.restarted
+            && region.lines.contains(other.lines.lowerBound) && region.lines.contains(other.lines.upperBound)
+    }
+}
+
+/// A box on the waterfall, by number, with its raw signal. Several can be
+/// there at once; one of them is the active one, which the commands use.
+public struct WaterfallSelection: Identifiable, Sendable {
+    /// Its number, as shown on the waterfall and in window titles.
+    public let id: Int
+    public internal(set) var region: WaterfallRegion
+    /// Off the waterfall, with its signal kept: Analysis > Selections shows
+    /// it again.
+    public internal(set) var isHidden = false
+    var held: HeldSignal?
+
+    public var name: String { Self.name(id) }
+
+    static func name(_ id: Int) -> String { "Selection \(id)" }
+
+    /// "Selection 2: 850 kHz around 99.644 MHz, 1.8 s".
+    public var summary: String {
+        String(format: "%@: %@ around %@, %@", name, FrequencyFormatting.string(hertz: region.bandwidth),
+               FrequencyFormatting.string(hertz: (region.frequency.lowerBound + region.frequency.upperBound) / 2, decimals: 3),
+               region.durationText)
+    }
+
+    /// Space its raw signal takes, on disk or in memory.
+    public var heldBytes: Int { held?.bytes ?? 0 }
+}
+
+/// A box's raw signal, ready for a tool, with when it was received.
+struct BoxSignal: Sendable {
+    var slice: RollingIQBuffer.Slice
+    /// Wall-clock time of the slice's first sample (seconds since 2001-01-01).
+    var startTime: Double
+    var anchor: TimeAnchor?
+    /// Set when the signal came from the box's own copy.
+    var reception: SignalReception?
+}
+
+extension StationController {
+    // MARK: The boxes
+
+    /// The active box: the one the commands and the tool bar use.
+    public var activeSelection: WaterfallSelection? {
+        activeSelectionID.flatMap { selection(id: $0) }
+    }
+
+    /// The active box's lines and frequencies.
+    public var selection: WaterfallRegion? { activeSelection?.region }
+
+    public func selection(id: Int) -> WaterfallSelection? { selections.first { $0.id == id } }
+
+    /// Adds a box and makes it the active one. The others stay until they
+    /// are deleted. Numbers are never used twice in a session, so a box can't
+    /// be mistaken for an earlier one.
+    func addSelection(_ region: WaterfallRegion) {
+        // The active box drawn again with other frequencies has its signal
+        // already: share it, or copy it if the buffer now has more.
+        let shared = selections.compactMap(\.held).filter { $0.belongs(to: region) }
+            .max { held($0, covers: region) < held($1, covers: region) }
+        let id = nextSelectionID
+        nextSelectionID += 1
+        var added = WaterfallSelection(id: id, region: region)
+        let buffered = bufferCoverage(of: region).availableSeconds
+        if let shared, held(shared, covers: region) >= buffered { added.held = shared }
+        selections.append(added)
+        activeSelectionID = id
+        if added.held == nil, buffered > 0 { hold(region, for: id) }
+    }
+
+    /// Makes a box the active one, showing it if hidden and scrolling the
+    /// waterfall to it if it is not on screen.
+    public func activateSelection(id: Int) {
+        guard let i = selections.firstIndex(where: { $0.id == id }) else { return }
+        if selections[i].isHidden { selections[i].isHidden = false }
+        let picked = selections[i]
+        activeSelectionID = id
+        let newest = picked.region.lines.upperBound
+        guard displayHistory.line(number: newest) != nil else { return }
+        holdViewForSelection()
+        if let top = topLineNumber, newest > top || newest <= top - linesOnScreen { showHistory(topLine: newest + linesOnScreen / 3) }
+    }
+
+    /// Removes a box and frees its raw signal. Windows opened on it keep
+    /// what they already show.
+    public func removeSelection(id: Int) {
+        selections.removeAll { $0.id == id }
+        if radarWorkspaces[id]?.openWindows == 0 { radarWorkspaces[id] = nil }
+        deactivateSelection(id: id)
+    }
+
+    /// Takes a box off the waterfall. It keeps its raw signal, its results
+    /// and its place in the menus.
+    public func hideSelection(id: Int) {
+        guard let i = selections.firstIndex(where: { $0.id == id }) else { return }
+        selections[i].isHidden = true
+        deactivateSelection(id: id)
+    }
+
+    private func deactivateSelection(id: Int) {
+        guard activeSelectionID == id else { return }
+        activeSelectionID = nil
+        // Back to live if the view was held only for the selection and has
+        // not been moved since.
+        if let hold = selectionHold, historyAnchor == hold { goLive() }
+        selectionHold = nil
+    }
+
+    /// Removes every box.
+    public func removeAllSelections() {
+        for id in selections.map(\.id) { removeSelection(id: id) }
+    }
+
+    // MARK: Saving them when quitting
+
+    /// The boxes with raw signal that would be lost at quit.
+    public var selectionsWorthSaving: [WaterfallSelection] {
+        selections.filter { !hasNoRawSignal($0) }
+    }
+
+    /// Why a box can't be saved: it has no raw signal, or its band is one
+    /// where recording is blocked. Nil when it can.
+    func savingBlocked(_ selection: WaterfallSelection) -> String? {
+        if hasNoRawSignal(selection) { return "no raw signal to save" }
+        // The file is somewhat wider than the box, and all of it counts.
+        let region = selection.region
+        let band = region.frequency
+        let bandwidth = band.upperBound - band.lowerBound
+        let rate = region.sampleRate / Double(Channel.decimation(sampleRate: region.sampleRate, bandwidth: bandwidth))
+        let half = max(rate, bandwidth) / 2, middle = (band.lowerBound + band.upperBound) / 2
+        return privacyPolicy.checkRecording(lowerHz: middle - half, upperHz: middle + half).isAllowed
+            ? nil : "recording is blocked in this band"
+    }
+
+    /// What the quit window says after a box's name: its size, or why it
+    /// can't be saved.
+    func savingDetail(_ selection: WaterfallSelection) -> String {
+        savingBlocked(selection) ?? Self.megabytes(selection.held?.bytes ?? bytesToHold(selection.region))
+    }
+
+    /// Saves a box's raw signal as SigMF in the recordings folder, writing
+    /// off the main thread. Returns what went wrong, or nil.
+    func saveForQuit(_ selection: WaterfallSelection) async -> String? {
+        if let reason = savingBlocked(selection) { return "\(selection.name) was not saved: \(reason)." }
+        guard let extracted = await extract(selection.region) else { return "\(selection.name) has no raw signal left to save." }
+        let context = savingContext(extracted)
+        do {
+            let url = try newRecordingURL(prefix: "selection-\(selection.id)", centerFrequency: extracted.centerFrequency)
+            _ = try await Task.detached(priority: .userInitiated) { try extracted.save(baseURL: url, context: context) }.value
+            lastRecording = url
+            noteSessionRecording(url)
+            return nil
+        } catch {
+            return "\(selection.name) was not saved: \(error.localizedDescription)"
+        }
+    }
+
+    /// The receiver settings a region's file is saved with: those it was
+    /// received with, under the recording policy in force now.
+    func savingContext(_ extracted: ExtractedRegion) -> RecordingContext {
+        var context = extracted.reception?.context ?? regionContext(sampleRate: extracted.region.sampleRate)
+        context.policy = privacyPolicy
+        return context
+    }
+
+    // MARK: Their raw signal
+
+    /// Most memory the raw signal of all boxes together may take when it
+    /// can't go to disk: half of what one tuner's buffer may (2 GB on a 48 GB
+    /// Mac, about 0.7 GB on an 8 GB one).
+    var heldMemoryLimit: Int { heldMemoryLimitOverride ?? capture.maximumBytesPerTuner / 2 }
+
+    /// Space left free on the internal drive when boxes are written to it.
+    nonisolated static let diskReserve = 10_000_000_000
+
+    /// Space the raw signal of all boxes takes on disk and in memory (a copy
+    /// shared by two boxes counts once).
+    public var heldSignalBytes: (disk: Int, memory: Int) {
+        var seen: Set<ObjectIdentifier> = []
+        var disk = 0, memory = 0
+        for held in selections.compactMap(\.held) where seen.insert(ObjectIdentifier(held.ring)).inserted {
+            if held.ring.isInFile { disk += held.bytes } else { memory += held.bytes }
+        }
+        return (disk, memory)
+    }
+
+    /// "Raw signal kept: 1.2 GB on disk, 130 MB in memory", for the menu.
+    public var heldSignalSummary: String {
+        let bytes = heldSignalBytes
+        var parts: [String] = []
+        if bytes.disk > 0 || bytes.memory == 0 { parts.append(Self.megabytes(bytes.disk) + " on disk") }
+        if bytes.memory > 0 { parts.append("\(Self.megabytes(bytes.memory)) of \(Self.megabytes(heldMemoryLimit)) in memory") }
+        return "Raw signal kept: " + parts.joined(separator: ", ")
+    }
+
+    /// Space the raw signal of a box would take if it were drawn now: the
+    /// whole captured span, however narrow the box, for the part of its time
+    /// still in the IQ buffer. 0 when none of it is.
+    func bytesToHold(_ region: WaterfallRegion) -> Int {
+        guard bufferCoverage(of: region).availableSeconds > 0, let ring = capture.ring(channel: region.channel) else { return 0 }
+        let range = region.samples.clamped(to: ring.indexRange)
+        let bytes = range.count * ring.storage.bytesPerSample
+        if range.isEmpty || mayWriteToDisk(ring, range) { return bytes }
+        // In memory it gets what the other boxes leave.
+        return min(bytes, max(heldMemoryLimit - heldSignalBytes.memory, 0))
+    }
+
+    /// For the label of a box being drawn: "6.7 s, 1.95 MHz wide, 107 MB".
+    func drawingSummary(of region: WaterfallRegion) -> String {
+        let bytes = bytesToHold(region)
+        let size = bytes > 0 ? Self.megabytes(bytes) : "no raw signal"
+        return "\(region.durationText), \(region.widthText) wide, \(size)"
+    }
+
+    /// "128 MB", "1.2 GB".
+    nonisolated static func megabytes(_ bytes: Int) -> String {
+        let value = Double(bytes) / 1e6
+        if value >= 1_000 { return String(format: "%.1f GB", value / 1_000) }
+        return bytes == 0 ? "0 MB" : String(format: "%.0f MB", max(value, 1))
+    }
+
+    /// Whether a stretch of signal may be written to disk: no part of the
+    /// captured span may touch a band the privacy policy blocks, as for any
+    /// recording. A span at an unknown frequency can't be checked.
+    func mayWriteToDisk(_ ring: SampleRing, _ range: Range<Int>) -> Bool {
+        let tunings = ring.segments(in: range)
+        return !tunings.isEmpty && tunings.allSatisfy { tuning in
+            guard let center = tuning.centerFrequency else { return false }
+            let half = tuning.sampleRate / 2
+            return privacyPolicy.checkRecording(lowerHz: center - half, upperHz: center + half).isAllowed
+        }
+    }
+
+    /// Copies a box's raw signal out of the buffer, off the main thread. The
+    /// tools read the buffer until the copy is ready (well under a second for
+    /// most boxes).
+    private func hold(_ region: WaterfallRegion, for id: Int) {
+        guard let ring = capture.ring(channel: region.channel) else { return }
+        let held = ring.indexRange
+        let start = max(region.samples.lowerBound, held.lowerBound)
+        let end = min(region.samples.upperBound, held.upperBound)
+        guard end > start else { return }
+        let directory = mayWriteToDisk(ring, start ..< end) ? heldSignalDirectory : nil
+        // Without the disk, the newest part that fits in the memory left.
+        let room = max(heldMemoryLimit - heldSignalBytes.memory, 0) / ring.storage.bytesPerSample
+        let reception = SignalReception(profile: receiver?.profile ?? activeProfile, settings: displayedSettings, antenna: activeAntenna,
+                                        recording: fileSource?.recording, context: regionContext(sampleRate: region.sampleRate),
+                                        source: sourceNumber)
+        holdTask = Task { [weak self] in
+            let copy = await Task.detached(priority: .userInitiated) { () -> SampleRing? in
+                if let directory, Self.hasRoom(for: (end - start) * ring.storage.bytesPerSample, in: directory),
+                   let file = try? ring.copy(of: start ..< end, inFileAt: directory) { return file }
+                guard room > 0 else { return nil }
+                return try? ring.copy(of: max(start, end - room) ..< end)
+            }.value
+            // The box may have been cleared or replaced meanwhile.
+            guard let self, let copy,
+                  let i = self.selections.firstIndex(where: { $0.id == id && $0.region == region }) else { return }
+            self.selections[i].held = HeldSignal(region: region, ring: copy, reception: reception,
+                                                 shortened: !copy.isInFile && end - start > room)
+        }
+    }
+
+    /// Whether the drive has room for a copy with the reserve to spare.
+    private nonisolated static func hasRoom(for bytes: Int, in directory: URL) -> Bool {
+        let values = try? FileManager.default.attributesOfFileSystem(forPath: directory.path)
+        guard let free = (values?[.systemFreeSize] as? NSNumber)?.intValue else { return false }
+        return free - bytes > diskReserve
+    }
+
+    /// Frees every box's raw signal (tests).
+    func releaseHeldSignals() {
+        for i in selections.indices { selections[i].held = nil }
+    }
+
+    /// The copy that has the most of a region, if any box has some of it.
+    private func heldSignal(for region: WaterfallRegion) -> HeldSignal? {
+        selections.compactMap(\.held).filter { $0.belongs(to: region) && held($0, covers: region) > 0 }
+            .max { held($0, covers: region) < held($1, covers: region) }
+    }
+
+    /// Seconds of a region that a copy has.
+    private func held(_ held: HeldSignal, covers region: WaterfallRegion) -> Double {
+        IQCoverage(region: region, buffered: held.ring.indexRange).availableSeconds
+    }
+
+    /// How much of a region the IQ buffer has.
+    private func bufferCoverage(of region: WaterfallRegion) -> IQCoverage {
+        let line = displayHistory.line(number: region.lines.upperBound)
+        guard line?.session == streamSession else { return IQCoverage(region: region, buffered: nil) }
+        return IQCoverage(region: region, buffered: capture.sampleRange(channel: region.channel))
+    }
+
+    /// How much of a region's raw signal there is, in its box's own copy or
+    /// in the IQ buffer, whichever has more.
+    public func coverage(of region: WaterfallRegion) -> IQCoverage {
+        let buffer = bufferCoverage(of: region)
+        guard let own = heldSignal(for: region) else { return buffer }
+        let copy = IQCoverage(region: region, buffered: own.ring.indexRange)
+        return copy.availableSeconds >= buffer.availableSeconds ? copy : buffer
+    }
+
+    /// Whether the source has started over since a region was received, which
+    /// drops the raw signal from before (its lines stay on the waterfall).
+    func sourceRestarted(since region: WaterfallRegion) -> Bool {
+        displayHistory.line(number: region.lines.upperBound).map { $0.session != streamSession } ?? false
+    }
+
+    /// Whether a box has only display data, so there is nothing to save or
+    /// to analyze from raw signal.
+    public func hasNoRawSignal(_ selection: WaterfallSelection) -> Bool {
+        coverage(of: selection.region).state == .displayOnly
+    }
+
+    /// A box for the menus: its summary, and whether it is hidden or empty.
+    func menuTitle(of selection: WaterfallSelection) -> String {
+        selection.summary + (hasNoRawSignal(selection) ? ", no raw signal" : "") + (selection.isHidden ? " (hidden)" : "")
+    }
+
+    /// One line for the tool bar: how much raw signal the box has, and
+    /// whether it stays.
+    public func signalSummary(of selection: WaterfallSelection) -> String {
+        let coverage = coverage(of: selection.region)
+        guard let held = selection.held else {
+            if coverage.state == .displayOnly {
+                return "This box has no raw signal, only the picture. " + (sourceRestarted(since: selection.region)
+                    ? "The recording was moved back, or the source restarted, after this part was received."
+                    : "This part is older than the raw IQ buffer.")
+            }
+            return coverage.summary + (heldSignalBytes.memory >= heldMemoryLimit
+                ? " There is no room to keep it with the box, so tools work only until it leaves the raw IQ buffer. Delete a selection to make room."
+                : "")
+        }
+        let place = held.ring.isInFile ? "on disk" : "in memory"
+        let size = "\(Self.megabytes(held.bytes)) \(place)"
+        let all = heldSignalBytes
+        let total = selections.count > 1 ? ", \(Self.megabytes(all.disk + all.memory)) for all selections" : ""
+        if held.shortened {
+            let seconds = Double(held.ring.indexRange.count) / max(selection.region.sampleRate, 1)
+            return coverage.summary + String(format: " Only its newest %.1f s stay with the box (%@): there is no room for more.",
+                                             seconds, size + total)
+        }
+        if coverage.state == .full { return "The raw signal stays with this box, for every tool (\(size)\(total))." }
+        return coverage.summary
+    }
+
+    /// The raw signal of a region, for any tool: from its box's own copy, or
+    /// from the IQ buffer when that has more. Copied off the main thread.
+    func rawSignal(of region: WaterfallRegion) async -> BoxSignal? {
+        let buffer = bufferCoverage(of: region).availableSeconds
+        let own = heldSignal(for: region)
+        let useOwn = own.map { held($0, covers: region) >= buffer } ?? false
+        guard useOwn || buffer > 0, let ring = useOwn ? own?.ring : capture.ring(channel: region.channel) else { return nil }
+        let reception = useOwn ? own?.reception : nil
+        return await Task.detached(priority: .userInitiated) { () -> BoxSignal? in
+            guard let slice = ring.slice(channel: region.channel, range: region.samples), slice.sampleRate > 0 else { return nil }
+            // The box's last line gives the time, so it stays right after
+            // the source starts over and its sample indices with it.
+            let start = region.time.upperBound - Double(region.samples.upperBound - slice.startIndex) / slice.sampleRate
+            return BoxSignal(slice: slice, startTime: start,
+                             anchor: ring.timeAnchor(atOrBefore: slice.startIndex) ?? ring.timeAnchor(atOrBefore: ring.indexRange.upperBound),
+                             reception: reception)
+        }.value
+    }
+
+    // MARK: Radar windows
+
+    /// The radar results of a box, or with 0 those of the newest signal.
+    /// Nil when the box is gone and no window shows its results.
+    public func radarWorkspace(id: Int) -> RadarWorkspace? {
+        if id == 0 { return recentRadar }
+        return radarWorkspaces[id]
+    }
+
+    /// The radar results the Radar menu acts on: those of the window used last.
+    public var radar: RadarWorkspace { radarWorkspaces[currentRadarID] ?? recentRadar }
+
+    /// Readies a box's own radar results; returns the id of their window.
+    @discardableResult
+    public func openRadar(forSelection id: Int) -> Int {
+        guard selection(id: id) != nil else {
+            currentRadarID = 0
+            return 0
+        }
+        if radarWorkspaces[id] == nil { radarWorkspaces[id] = RadarWorkspace(selectionID: id) }
+        currentRadarID = id
+        return id
+    }
+
+    /// Whether a box has radar results to show, or raw signal to analyze.
+    func canShowRadar(forSelection id: Int) -> Bool {
+        if let workspace = radarWorkspaces[id], workspace.analysis != nil || workspace.openWindows > 0 { return true }
+        return selection(id: id).map { coverage(of: $0.region).state != .displayOnly } ?? false
+    }
+
+    /// For the Radar Analysis buttons: readies a box's own radar window and
+    /// returns its id. Results already there are shown as they are; a box
+    /// not analyzed yet is analyzed.
+    func showRadar(forSelection id: Int) -> Int {
+        if selection(id: id) == nil, radarWorkspaces[id] != nil {
+            currentRadarID = id
+            return id
+        }
+        let window = openRadar(forSelection: id)
+        if let workspace = radarWorkspaces[window], workspace.analysis == nil, !workspace.isWorking {
+            Task { await analyzeSelectionAsRadar(id: window) }
+        }
+        return window
+    }
+
+    /// Whether a box has an inspector to show, or raw signal to open one on.
+    func canShowInspector(forSelection id: Int) -> Bool {
+        inspectors.contains { $0.selectionID == id }
+            || (selection(id: id).map { coverage(of: $0.region).state != .displayOnly } ?? false)
+    }
+
+    /// The id of a box's newest open inspector, or of a new one if it has
+    /// none. Nil when the box is gone.
+    func showInspector(forSelection id: Int) -> Int? {
+        if let open = inspectors.last(where: { $0.selectionID == id }) { return open.id }
+        return selection(id: id).map { openInspector(for: $0.region) }
+    }
+
+    func radarWindowClosed(id: Int) {
+        guard let workspace = radarWorkspace(id: id) else { return }
+        workspace.windowClosed()
+        guard workspace.openWindows == 0 else { return }
+        if id != 0, selection(id: id) == nil { radarWorkspaces[id] = nil }
+        if currentRadarID == id, radarWorkspaces[id] == nil { currentRadarID = 0 }
+    }
+}
+#endif

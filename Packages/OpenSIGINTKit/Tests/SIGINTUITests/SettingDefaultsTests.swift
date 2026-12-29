@@ -58,6 +58,14 @@ final class SettingDefaultsTests: XCTestCase {
         XCTAssertEqual(controller.audio.demod.vfoFrequency, 7.05e6)
     }
 
+    func testDisplayResetTurnsZoomDetailBackOn() async {
+        let controller = makeController()
+        controller.waterfall.zoomDetail = false
+        XCTAssertEqual(controller.changedSettings(in: .display).map(\.id), ["display.zoomDetail"])
+        controller.resetToDefaults(.display)
+        XCTAssertTrue(controller.waterfall.zoomDetail)
+    }
+
     func testListenResetCoversOtherModesAndKeepsTheRest() async {
         let controller = makeController()
         controller.setDemodMode(.usb)

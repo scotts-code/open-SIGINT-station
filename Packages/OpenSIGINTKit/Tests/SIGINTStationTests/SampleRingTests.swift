@@ -284,4 +284,59 @@ final class SampleRingTests: XCTestCase {
         print("SampleRing int16 write + read: \(String(format: "%.1f", nanosecondsPerSample)) ns per sample")
         XCTAssertEqual(reader.position, rounds * size)
     }
+
+    // MARK: Copies of a range
+
+    func testACopyMatchesTheRingInMemoryAndInAFile() throws {
+        for storage in SampleStorage.allCases {
+            // Wrapped round, over more than one chunk, with a retune and gaps.
+            let ring = SampleRing(storage: storage, capacity: 100_000)
+            let time = TimeAnchor(sampleIndex: 1_000, time: 5, sampleRate: 1e6, uncertainty: 0, source: .hostClock)
+            ring.append(Self.block(start: 0, count: 60_000, tags: [StreamTag(sampleIndex: 1_000, .time(time))]))
+            ring.append(Self.block(start: 60_100, count: 30_000))
+            ring.append(Self.block(start: 90_100, count: 9_900, center: 11e6))
+            for directory in [nil, FileManager.default.temporaryDirectory] {
+                let range = 20_000 ..< 95_000
+                let copy = try XCTUnwrap(try ring.copy(of: range, inFileAt: directory))
+                XCTAssertEqual(copy.isInFile, directory != nil)
+                XCTAssertEqual(copy.indexRange, range)
+                XCTAssertEqual(copy.floats(range).samples, ring.floats(range).samples)
+                XCTAssertEqual(copy.segments(in: range), ring.segments(in: range))
+                XCTAssertEqual(copy.timeAnchor(atOrBefore: 20_000), time, "an anchor from before the range is kept")
+                let part = 50_000 ..< 80_000
+                let own = try XCTUnwrap(copy.slice(channel: 0, range: part))
+                XCTAssertEqual(own.samples, ring.slice(channel: 0, range: part)?.samples)
+                XCTAssertEqual(own.missingSamples, 100)
+            }
+            // Ends inside the gap: the missing samples still count.
+            let short = try XCTUnwrap(try ring.copy(of: 50_000 ..< 60_040))
+            XCTAssertEqual(short.slice(channel: 0, range: 50_000 ..< 60_040)?.missingSamples, 40)
+        }
+    }
+
+    func testACopyOutlivesTheRingsSamples() throws {
+        let ring = SampleRing(storage: .int16, capacity: 1_000)
+        ring.append(Self.block(start: 0, count: 1_000))
+        let before = ring.floats(500 ..< 900).samples
+        let copy = try XCTUnwrap(try ring.copy(of: 500 ..< 900, inFileAt: FileManager.default.temporaryDirectory))
+        ring.append(Self.block(start: 1_000, count: 5_000))
+        XCTAssertEqual(copy.floats(500 ..< 900).samples, before)
+        XCTAssertNil(try ring.copy(of: 500 ..< 900), "nothing of it is left in the ring")
+        XCTAssertEqual(try ring.copy(of: 4_900 ..< 5_100)?.indexRange, 5_000 ..< 5_100)
+        XCTAssertThrowsError(try ring.copy(of: 5_000 ..< 5_100, inFileAt: URL(fileURLWithPath: "/nonexistent-folder")))
+    }
+
+    func testACopyMadeWhileTheRingIsWrittenHasNoTears() async throws {
+        let ring = SampleRing(storage: .float32, capacity: 200_000)
+        ring.append(Self.block(start: 0, count: 200_000))
+        let writer = Task.detached {
+            for i in 0 ..< 200 { ring.append(Self.block(start: 200_000 + i * 2_000, count: 2_000)) }
+        }
+        for _ in 0 ..< 10 {
+            guard let copy = try ring.copy(of: ring.indexRange) else { continue }
+            let held = copy.indexRange
+            XCTAssertEqual(copy.floats(held).samples, Self.ramp(start: held.lowerBound, count: held.count))
+        }
+        await writer.value
+    }
 }
