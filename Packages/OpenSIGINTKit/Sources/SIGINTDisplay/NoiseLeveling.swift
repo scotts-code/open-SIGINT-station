@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /// Evens out the noise floor of a waterfall. Filters, receiver spurs and
 /// steady carriers make some frequencies brighter than others for the whole

@@ -128,6 +128,7 @@ extension StationController {
         }
         if lastRecording == file { lastRecording = target }
         if savedRecording == file { savedRecording = target }
+        savedSignals.moved(file, to: target)
         if lastAudioRecording == file { lastAudioRecording = target }
         if lastSummaryURL == file { lastSummaryURL = target }
         if radar.lastExport == file { radar.lastExport = target }

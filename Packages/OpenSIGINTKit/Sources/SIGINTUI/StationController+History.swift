@@ -708,13 +708,17 @@ extension StationController {
         save(extracted)
     }
 
-    /// Writes an extracted region to the recordings folder.
+    /// Writes an extracted region to the recordings folder. Signal that was
+    /// saved before isn't written again: its file is returned.
     @discardableResult
     public func save(_ extracted: ExtractedRegion) -> URL? {
+        checkSavedSignals()
+        if let file = savedFile(of: extracted.region) { return file }
         do {
             let url = try newRecordingURL(prefix: "region")
             try extracted.save(baseURL: url, context: savingContext(extracted))
             lastRecording = url
+            savedSignals.note(extracted, in: url)
             noteSessionRecording(url)
             offerSaveFolder(for: url)
             return url

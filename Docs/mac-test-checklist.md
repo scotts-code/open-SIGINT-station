@@ -358,6 +358,15 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   Waterfall Buffer section, should show the space used. Delete one box: the
   space should drop, open windows should keep their results, and the next box
   should get a new number.
+- [ ] Press **Save I/Q** in the box's tool bar. The button should turn into a
+  grayed-out **Saved**, there and in the box's Inspector, with a folder button
+  that shows the file in Finder. ⇧-drag a smaller part in the Inspector: **Save
+  I/Q** should be back there, and **Saved** again after **Back to All of
+  Selection 1**. Delete the file in Finder and click the app: **Save I/Q**
+  should be back in both places.
+- [ ] Quit with one box saved and one not. Both should be listed, the saved one
+  with a checkmark. With only saved boxes, the boxes alone should not make the
+  window appear.
 - [ ] Quit with two or more boxes, one hidden. The window should list them all
   with time, frequency and size, none ticked. Tick one and press **Save and
   Quit**: a file starting with "selection-" should be in the recordings

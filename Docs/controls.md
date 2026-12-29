@@ -90,9 +90,13 @@ the sidebar's Display section.
   internal drive that vanish when the box is deleted or the app quits. In a
   band where recording is not allowed they are kept in memory only.
 - **When you quit**, the app lists the selections so you can tick the ones to
-  save as recordings. Return, or closing that window, deletes the others.
+  save as recordings; those already saved are marked. Return, or closing that window, deletes the others.
 
-You can also press Save I/Q at any time to keep a selection for good.
+You can also press Save I/Q at any time to keep a selection for good. The
+button then reads **Saved**, grayed out, in the tool bar and in the box's
+Inspector, and the folder button beside it shows the file in Finder. It is
+**Save I/Q** again for another box, for a smaller part chosen in the Inspector,
+or when the file is gone. Saving an analysis is separate and always possible.
 
 ## The Inspector's waterfall
 

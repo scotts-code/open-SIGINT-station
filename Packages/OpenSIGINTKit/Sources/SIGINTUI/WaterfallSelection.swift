@@ -167,9 +167,10 @@ extension StationController {
 
     // MARK: Saving them when quitting
 
-    /// The boxes with raw signal that would be lost at quit.
+    /// The boxes with raw signal that would be lost at quit: not those whose
+    /// signal is in a file already.
     public var selectionsWorthSaving: [WaterfallSelection] {
-        selections.filter { !hasNoRawSignal($0) }
+        selections.filter { !hasNoRawSignal($0) && savedFile(of: $0.region) == nil }
     }
 
     /// Why a box can't be saved: it has no raw signal, or its band is one
@@ -202,6 +203,7 @@ extension StationController {
             let url = try newRecordingURL(prefix: "selection-\(selection.id)", centerFrequency: extracted.centerFrequency)
             _ = try await Task.detached(priority: .userInitiated) { try extracted.save(baseURL: url, context: context) }.value
             lastRecording = url
+            savedSignals.note(extracted, in: url)
             noteSessionRecording(url)
             return nil
         } catch {

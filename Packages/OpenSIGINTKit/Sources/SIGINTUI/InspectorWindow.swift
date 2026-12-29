@@ -324,9 +324,8 @@ private struct InspectorContent: View {
                     RadarAnalysisButton(controller: station, id: id)
                 }
             }
-            Button("Save I/Q") { Task { await inspector.save() } }
-                .buttonStyle(.borderedProminent)
-                .help("Saves the raw I/Q of this region as a SigMF recording.")
+            SaveSignalButton(controller: station, region: inspector.source == .region ? inspector.extract?.region : nil,
+                             help: "Saves the raw I/Q of this region as a SigMF recording.") { await inspector.save() }
         }
         .padding(10)
     }

@@ -312,6 +312,8 @@ public final class StationController {
     public private(set) var isRecording = false
     public private(set) var recordingSeconds: Double = 0
     public internal(set) var lastRecording: URL?
+    /// The boxes whose raw signal is in a file already.
+    var savedSignals = SavedSignals()
     /// The IQ recording just saved, for the note in the status bar (with
     /// Show in Finder) until it is dismissed or another recording starts.
     public var savedRecording: URL? {
