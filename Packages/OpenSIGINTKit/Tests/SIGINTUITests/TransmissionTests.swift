@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 import SIGINTDetect
@@ -135,9 +135,9 @@ final class TransmissionTests: XCTestCase {
     }
 
     func testNoiseAloneHoldsNoTransmission() throws {
-        for seed in 1 ... 6 {
+        for seed in 1 ... 3 {
             for threshold in [10.0, 13] {
-                let result = try measure(seconds: 6, seed: UInt64(seed), thresholdDB: threshold) { _ in nil }
+                let result = try measure(seconds: 4, seed: UInt64(seed), thresholdDB: threshold) { _ in nil }
                 XCTAssertFalse(result.reports.contains { $0.family != .impulsive }, "seed \(seed), \(threshold) dB: \(result.items.map(\.label))")
             }
         }

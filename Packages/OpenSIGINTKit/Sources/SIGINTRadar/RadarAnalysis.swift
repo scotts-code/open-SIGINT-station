@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 import SIGINTDetect
@@ -119,13 +119,15 @@ public struct RadarAnalyzer: Sendable {
     ///     filtered channel), so clipping at full scale can be seen.
     ///   - rawSamples: false when `samples` were already filtered, which
     ///     turns the clipping check off.
+    ///   - recorded: the part of the spectrum a saved region holds, or nil.
     public func analyze<A: AccuracyModeling>(samples: [Float], sampleRate: Double, centerFrequency: Double?,
                                              band: AnalysisBand = .auto, usableBandwidth: Double? = nil,
-                                             rawSamples: Bool = true, accuracy: A) -> Result<RadarAnalysis, AnalysisBand.Problem> {
+                                             rawSamples: Bool = true, recorded: ClosedRange<Double>? = nil,
+                                             accuracy: A) -> Result<RadarAnalysis, AnalysisBand.Problem> {
         var analyzer = signalAnalyzer
         if !rawSamples { analyzer.clipLevel = nil }
         switch analyzer.analyze(samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency, band: band,
-                                usableBandwidth: usableBandwidth, accuracy: accuracy) {
+                                usableBandwidth: usableBandwidth, recorded: recorded, accuracy: accuracy) {
         case let .failure(problem):
             return .failure(problem)
         case let .success(output):

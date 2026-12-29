@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 @testable import SIGINTIdentify
@@ -216,6 +216,9 @@ final class AllocationTests: XCTestCase {
         let ft8 = t.lookup(centerHz: 14.0755e6, halfWidthHz: 25)
         XCTAssertEqual(ft8.fit, .withinBand)
         XCTAssertEqual(ft8.allocations.first?.services.first?.name, "Amateur")
+        // A narrow signal's two ends read differently, a wide one's stay short.
+        XCTAssertTrue(ft8.explanation.hasPrefix("14.07548 MHz to 14.07553 MHz lies in"), ft8.explanation)
+        XCTAssertTrue(t.lookup(centerHz: 14.1e6, halfWidthHz: 50e3).explanation.hasPrefix("14.05 MHz to 14.15 MHz"))
 
         let codar = t.lookup(Reports.swept(center: 4.463e6, span: 25e3, spanU: 100, repetition: 2, repetitionU: 0.01))
         XCTAssertEqual(codar.fit, .withinBand)

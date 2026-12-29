@@ -52,9 +52,9 @@ project.
 The Owner may license the project, including your Contributions, under any
 terms, including terms other than open-source licences. In return, the Owner
 promises that each Contribution will also remain available under the
-licence the project used when you submitted it: for code, the GNU General
-Public License version 3 or later with the additional permission in
-LICENSE-EXCEPTION.md; for `Docs/teaching/`, Creative Commons Attribution 4.0.
+licence the project used when you submitted it: for code, the licence in
+the repository's LICENSE file at that time; for `Docs/teaching/`, the
+licence in `Docs/teaching/LICENSE.md` at that time.
 
 ## 5. Your promises
 

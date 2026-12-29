@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 
@@ -73,13 +73,19 @@ enum Resampler {
         let cutoff = 0.45 * min(1, outputRate / inputRate)
         let halfWidth = 8 * max(1, step)
         var out = [Float](repeating: 0, count: 2 * count)
+        // The kernel from a table, in steps of 1/512 sample with straight
+        // lines between (within 1e-5 of the kernel itself).
+        let fine = 512.0
+        let table = (0 ... Int(halfWidth * fine) + 2).map { kernel(Double($0) / fine, cutoff: cutoff, halfWidth: halfWidth) }
         for k in 0 ..< count {
             let t = Double(k) * step
             let lo = max(0, Int((t - halfWidth).rounded(.up))), hi = min(re.count - 1, Int((t + halfWidth).rounded(.down)))
             var a = 0.0, b = 0.0
             if lo <= hi {
                 for j in lo ... hi {
-                    let h = kernel(Double(j) - t, cutoff: cutoff, halfWidth: halfWidth)
+                    let x = abs(Double(j) - t) * fine
+                    let i = Int(x)
+                    let h = table[i] + (x - Double(i)) * (table[i + 1] - table[i])
                     a += h * re[j]
                     b += h * im[j]
                 }

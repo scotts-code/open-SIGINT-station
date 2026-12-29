@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 import SIGINTAudio
@@ -49,12 +49,12 @@ public enum BandPlan {
             return .empty
         }
         for dial in DecoderFrequencies.ft8Dials {
-            table.channels.append(.init(megahertz: dial / 1e6, label: "FT8", short: "FT8", basis: .plan, source: "wsjtx", mode: "usb",
-                                        signalkHz: [0, 3]))
+            table.channels.append(.init(megahertz: dial / 1e6, label: "FT8", short: "FT8", basis: .plan, source: "wsjtx", family: .data, mode: "usb",
+                                        signalkHz: [0, 3], tags: ["Amateur", "Digital mode"]))
         }
         for dial in DecoderFrequencies.wsprDials {
-            table.channels.append(.init(megahertz: dial / 1e6, label: "WSPR", short: "WSPR", basis: .plan, source: "wsjtx", mode: "usb",
-                                        signalkHz: [1.4, 1.6]))
+            table.channels.append(.init(megahertz: dial / 1e6, label: "WSPR", short: "WSPR", basis: .plan, source: "wsjtx", family: .data, mode: "usb",
+                                        signalkHz: [1.4, 1.6], tags: ["Amateur", "Digital mode", "Beacon", "Science project"]))
         }
         table.channels.sort { $0.megahertz < $1.megahertz }
         return table

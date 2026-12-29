@@ -15,9 +15,8 @@ proposed build order.
   captured IQ files, built around a zoomable spectrogram, derived plots and
   measuring cursors.
 
-Both are GPL-3.0, and this app is GPL-3.0-or-later **with a linking
-exception** for the SDRplay API ([LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)).
-Third-party GPL code does not carry that exception, so nothing from either
+Both are GPL-3.0. Third-party GPL code can't be built into this app (see
+[CONTRIBUTING.md](../CONTRIBUTING.md)), so nothing from either
 project is copied: everything recommended below is an idea to reimplement
 from first principles or from published papers and specifications. Their
 source was read only to understand what each feature does.
@@ -287,8 +286,7 @@ so writing it later is cheap if asked for.
 URH drives AirSpy, BladeRF, FUNcube, HackRF, LimeSDR, PlutoSDR, RTL-SDR,
 rtl_tcp, SDRplay, sound cards and USRPs. Our receiver drivers are already
 planned one by one in [future features](future-features.md) (HackRF,
-RTL-SDR on iPad, sound card I/Q), written against each vendor's own library
-and the linking exception. URH's driver wrappers are Cython around the same
+RTL-SDR on iPad, sound card I/Q), written against each vendor's own library. URH's driver wrappers are Cython around the same
 libraries and add nothing we could reuse. One new idea worth a row in future
 features: an **rtl_tcp network source**, which lets any RTL-SDR on the
 local network feed the app.

@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(Observation)
 import Foundation
@@ -405,6 +405,7 @@ public extension StationController {
         settings.sampleRate = slice.sampleRate
         if let center = slice.centerFrequency { settings.centerFrequencyHz = center }
         let accuracy = ProfileAccuracy(receiver: profile, settings: settings, antenna: reception == nil ? activeAntenna : reception?.antenna)
+        let savedBand = signal == nil ? savedBand : signal?.savedBand
         let usable = profile.usableBandwidth(sampleRate: slice.sampleRate, modeName: settings.modeName)
         var notes: [String] = []
         if slice.tooOldSamples > 0 {
@@ -416,7 +417,7 @@ public extension StationController {
         if overloaded, reception.map({ $0.source == sourceNumber }) ?? true { notes.append("The receiver reports an overload now: pulse levels and the scan fit may be wrong. Turn down the IF gain.") }
         let result = await workspace.run {
             RadarAnalyzer().analyze(samples: slice.samples, sampleRate: slice.sampleRate, centerFrequency: slice.centerFrequency,
-                                    band: band, usableBandwidth: usable, accuracy: accuracy)
+                                    band: band, usableBandwidth: usable, recorded: savedBand, accuracy: accuracy)
         }
         guard let result else { return }
         switch result {

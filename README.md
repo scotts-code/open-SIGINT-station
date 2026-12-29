@@ -104,7 +104,7 @@ tests on Linux with Swift 6.1 or later.
 | `Packages/OpenSIGINTKit/Sources/SIGINTMeasure` | Phase 2 measurement models: values with uncertainty, PDWs, PRI (CDIF/SDIF, stagger, jitter, dwell), scan, bandwidth, sweeps, pulse grouping, reports |
 | `Packages/OpenSIGINTKit/Sources/SIGINTDetect` | Phase 2 pipeline from IQ to reports: band selection, spectrogram CFAR, channelized pulse extraction (C++ `dsp_detect`), receiver-profile accuracy |
 | `Packages/OpenSIGINTKit/Sources/SIGINTIdentify` | Phase 4 identification on top of the measurements: signature library format and matcher (uses each measurement's uncertainty), US allocation lookup, unidentified log |
-| `Packages/OpenSIGINTKit/Sources/SIGINTDecode` | Decoder plug-ins behind the privacy gate (N-12): the registry checks the blocklist before any decoder runs; FT8 and WSPR decoders |
+| `Packages/OpenSIGINTKit/Sources/SIGINTDecode` | Decoder plug-ins behind the privacy gate (N-12): the registry checks the blocklist before any decoder runs; FT8, WSPR and D-STAR (callsigns and text) decoders |
 | `Packages/OpenSIGINTKit/Sources/SIGINTPropagation` | Propagation context: NOAA SWPC space weather (Kp, solar flux, X-rays, flares) and ionosonde foF2/MUF, fetched only when turned on, cached, and explained for the timeline |
 | `Packages/OpenSIGINTKit/Sources/SIGINTIonosphere` | Electron content (TEC) and ROTI from GNSS observation files: RINEX 2 to 4 and compact RINEX readers, lost-cycle detection |
 | `Packages/OpenSIGINTKit/Sources/SIGINTAnalysis` | Signal processing in Swift: spectrum estimation now, measurements from Phase 2 |
@@ -112,7 +112,7 @@ tests on Linux with Swift 6.1 or later.
 | `Tools/` | Helper scripts: the privacy check and the synthetic recording generators (`make_test_signal.py`, `sigint-synth`), and `sigint-orbit` for satellite passes and Doppler tables |
 | `Design/icons/` | App icon sources (SVG). `Tools/make-app-icon Design/icons/<file>.svg` renders one into every AppIcon size; needs `brew install librsvg` |
 | `Samples/` | Sample recordings and where to find more |
-| `Docs/teaching/` | The [teaching guide](Docs/teaching/README.md) for the externals-first method: lessons on synthetic scenes with answers to check (text under CC BY 4.0) |
+| `Docs/teaching/` | The [teaching guide](Docs/teaching/README.md) for the externals-first method: lessons on synthetic scenes with answers to check (text under CC BY-NC 4.0) |
 | `Docs/` | How the decoders and measurements work, for students: [LoRa and Meshtastic](Docs/lora-and-meshtastic.md), [measuring signal externals](Docs/phase2-measurement.md), [the signal characteristics format](Docs/signal-characteristics-format.md) and [our SigMF fields](Docs/oss.sigmf-ext.md), [identifying signals](Docs/phase4-identification.md), [the band plan](Docs/band-plan.md), [decoders and the privacy gate](Docs/decoders.md), [amateur radio receiver profiles](Docs/ham-radio-profiles.md), [HackRF, tinySA and LBE-1421](Docs/sdr-and-analyzer-profiles.md), [propagation context](Docs/propagation-context.md), [automatic scanning](Docs/automatic-scanning.md), [the chirp finder](Docs/chirp-finder.md), [electron content from GPS files](Docs/ionosphere-tec.md), [finding local interference](Docs/interference.md), [unattended monitoring](Docs/unattended-monitoring.md), [the self-test](Docs/self-test.md), [exporting to Wireshark](Docs/wireshark-export.md), [opening raw IQ files](Docs/raw-iq-import.md), [the bits workspace](Docs/bits-workspace.md), [the station engine refactor](Docs/station-engine.md), [satellite orbits and Doppler](Docs/satellite-doppler.md) (step 1 of the [plan](Docs/satellite-doppler-assessment.md)); trying it on a Mac is in the [Mac test checklist](Docs/mac-test-checklist.md); planned work is in [future features](Docs/future-features.md) |
 
 Receiver drivers with proprietary licences, such as the SDRplay API, are never
@@ -128,8 +128,14 @@ keeps a single copyright holder. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 
-open-SIGINT-station is free software under the [GNU General Public License version 3](LICENSE),
-with an [additional permission](LICENSE-EXCEPTION.md) that lets it load
-proprietary SDR vendor libraries that users install themselves. Third-party
-components keep their own licences: see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+open-SIGINT-station is source available. You may read, use, change and share
+it for noncommercial purposes under the
+[PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use needs a
+[paid license](COMMERCIAL-LICENSE.md).
+
+Versions published before this license was adopted were released under the
+[GNU General Public License version 3](LICENSES/GPL-3.0-or-later.txt) or later
+and remain available on those terms. A few development tools stay under it;
+each file's header says which license applies. The teaching guide is under
+[CC BY-NC 4.0](Docs/teaching/LICENSE.md). Third-party components keep their own
+licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

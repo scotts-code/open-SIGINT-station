@@ -16,7 +16,10 @@ time:
 * a decoder never runs on a band that touches a blocked band (US cellular
   and PCS, DECT 6.0, 46/49 MHz cordless phones, 900 MHz paging);
 * a band with no known RF frequency is refused, because it cannot be
-  checked.
+  checked;
+* a decoder that names its own bands (`allowedBands`) runs only inside
+  them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
+  when that switch is on; HD Radio only in the FM broadcast band.
 
 This is enforced in code, not by convention: `decode` takes a
 `DecodeClearance`, and only the registry can create one. A blocked signal
@@ -137,6 +140,68 @@ Not yet handled:
 * type 2 and 3 messages (compound calls, 6-character locators);
 * a check against WSJT-X on the air.
 
+## D-STAR
+
+`DStarDecoder` is written from the published standard ("Technical
+Requirements for Wireless System of D-STAR", Japan Amateur Radio League,
+version 6.0). It reads the digital voice (DV) mode: 4800 bit/s GMSK in a
+channel about 6 kHz wide. It shows who is calling whom and through which
+repeaters, the 20-character message, and the slow data sent beside the
+voice. **The voice itself is not decoded.**
+
+The receiver:
+
+1. moves the band to 48 kHz, 10 samples a bit; a box wider than 15 kHz is
+   first narrowed to its strongest 6 kHz;
+2. takes the frequency of each sample and looks for the header's sync
+   pattern, either way up (an inverted spectrum works too). The sync also
+   gives the carrier offset and the deviation;
+3. undoes the header's scrambler and interleaver and decodes its rate 1/2
+   convolutional code with a soft Viterbi decoder;
+4. shows a header only if its CRC holds;
+5. follows the voice frames from one data sync (every 0.42 s) to the next
+   and reads the slow data between them, until the sync is lost;
+6. starts from two data syncs 0.42 s apart when the start was missed, and
+   takes the callsigns from the slow data, where radios repeat them
+   ("joined after the start");
+7. then tries again for transmissions too weak for that
+   (`DStarWeakReceiver`), from the carrier's phase instead of its frequency.
+   Squaring the signal leaves two steady lines 4800 Hz apart, which give the
+   carrier; the bits come from a matched filter and a phase followed over 25
+   ms. The header must still pass its CRC. A message that repeats through the
+   transmission is added up from its copies; a letter that is still in doubt
+   shows as `?`.
+
+Slow data has no error correction, so on a weak signal a message or data
+line can hold wrong characters. A header repeated in slow data still has
+to pass its CRC.
+
+Tests decode made-up signals with 25 dB SNR in 6.25 kHz, off tune by 1.5
+kHz, with an inverted spectrum, with the start missing and from an 80 kHz
+wide box; at 10 dB at least 5 of 6 headers decode, and at 3 dB
+at least 5 of 6 with the weak-signal receiver (at most 1 without it). By hand it was also run on
+three recordings of real transmissions, one of them weak (not kept here): callsigns, a
+message and position lines came out of them.
+
+The SNR is in 6.25 kHz, over the header: the signal's level is steady and
+noise makes it vary, which tells the two apart. The header's corrected bits
+are in the CSV export as `bitErrorRate`.
+
+Bands: the US amateur bands. **Decode > Include MARS and CAP Bands** adds
+138-144 and 148-149.9 MHz, where NTIA's [federal spectrum use
+summary](https://www.ntia.gov/files/ntia/Spectrum_Use_Summary_Master-06212010.pdf)
+(2010) lists the Military Auxiliary Radio System and the Civil Air Patrol.
+It is off by default.
+
+Not yet handled:
+
+* the 128 kbit/s data mode on 1.2 GHz (DD) and fast data in the voice
+  frames;
+* Decode Recording, because D-STAR has no standard frequency to look on:
+  open the recording and use Live D-STAR or Decode Selection.
+* slow data and late joining on signals that only the weak-signal receiver
+  can read: those give the header and the message.
+
 ## In the app
 
 Everything here is reachable from the **Decode** menu and the **Decoders**
@@ -145,8 +210,11 @@ policy is checked before any band is cut out or demodulated; a refused
 band is listed in the window and the system log, and nothing else happens
 to it.
 
-**Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic, all off
-by default) works while a receiver streams. For every standard frequency
+**Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
+Live D-STAR, all off by default) works while a receiver streams; turning
+one on opens the Decoders window, which says what each is doing. Live
+Meshtastic and Live D-STAR also work on a recording being played, with the
+recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
 a narrow band out of the raw IQ buffer once a second (`NarrowbandTap`:
@@ -155,19 +223,88 @@ mixer phase carried over, so it is the same as filtering the whole stream).
 FT8 is decoded at the end of each 15 s UTC slot, WSPR at the end of each
 even-minute slot, both from a window starting 1 s before the slot.
 Meshtastic is decoded continuously in windows that overlap by the longest
-packet, and each packet is kept once. Times come from the wall clock at
+packet, and each packet is kept once. D-STAR is decoded the same way on the
+Listen frequency, in a 12.5 kHz channel; a header or message repeated
+within 10 s is listed once, and slow data grows on one line. Times come from the wall clock at
 the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log.
 
 **Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
 its raw signal: the box's band and time. For Meshtastic the box's center
-is taken as the channel.
+is taken as the channel. The Decoders window opens and always says how it
+went: what was read, that nothing was found, that a D-STAR signal is there
+but cannot be read, or that the raw signal has left memory.
 
 **Decode Recording** decodes a whole SigMF recording with every decoder
 whose standard frequency it covers, in UTC slots from the recording's
 `core:datetime` (from the start of the file without one). Only the first
 capture segment of a retuned recording is used.
+
+**Send Channel to Another Program** opens the Outside Decoder tab. Its
+switch sends the 30 kHz around the Listen frequency, as raw I/Q, to a
+decoder you installed yourself; the app includes none. That is how to hear
+digital voice (D-STAR, DMR, System Fusion, P25, NXDN, TETRA): the app does
+not decode it.
+
+* The app listens on 127.0.0.1, port 7355 by default, so only programs on
+  the same computer can connect. It is off at every launch.
+* The stream has no header: interleaved I and Q as 32-bit floats,
+  little-endian. The rate is the receiver's rate divided by a whole number,
+  at least 48,000 samples a second and a whole number itself (2 MS/s gives
+  50,000).
+* The privacy policy is checked ten times a second. In a blocked band, or
+  with the Listen frequency outside the capture, nothing is sent and the tab
+  says why.
+* A program that falls about 10 s behind is disconnected.
+
+The tab builds the Terminal command for
+[DSD-neo](https://github.com/arancormonk/dsd-neo), from its documentation
+of `iqtcp` input. Other programs that read raw I/Q over TCP should work with
+the same rate, format and port. The app never gives a program a
+decryption key. You start these programs yourself, so the app cannot confine
+them as it does nrsc5.
+
+**Live HD Radio** (macOS) shows and plays the HD Radio programs of the FM
+station at the Listen frequency. The app has no HD Radio decoder in it: it
+runs [nrsc5](https://github.com/theori-io/nrsc5), which you install, as a
+separate program. It is off at every launch.
+
+* The app looks for nrsc5 in `/opt/homebrew/bin`, `/usr/local/bin`,
+  `/opt/local/bin` and the search path; Choose… in the HD Radio tab picks
+  another place. The tab has the lines to install it with Homebrew: a
+  recipe in a local tap (Homebrew no longer installs from a file) that names
+  the exact commits of nrsc5 and its sound library that were tested.
+* nrsc5 reads whatever is transmitted, so it runs confined
+  (`ConfinedProgram`). macOS's sandbox lets it read itself, the system's
+  libraries and the Homebrew or MacPorts library folders, and refuses the
+  network, all writing, the user's files and starting other programs. It
+  gets a bare environment. It is ended when it uses more than 300 MB or
+  falls 2 s behind, by force if it does not quit within 2 s. If the sandbox
+  is not there, it is not started.
+* The station is the US FM channel (87.9 to 107.9 MHz, every 0.2 MHz)
+  nearest the Listen frequency. The receiver must hear 200 kHz each side of
+  it. The privacy policy is checked ten times a second.
+* 420 kHz around the station is cut out of the raw IQ buffer
+  (`NarrowbandTap`), brought to nrsc5's 744,187.5 samples a second
+  (`StreamResampler`) and written to its standard input as 32-bit floats.
+  Text comes from its log, sound from its standard output. Nothing goes over
+  a network. It works on an open recording too.
+* The tab shows the name, slogan, message, title and artist, the programs,
+  the modulation error ratio (MER) below and above the station, and the bits
+  received wrong.
+* With "Play it in Listen" on, the program's sound (mixed to mono, 48 kHz)
+  replaces the FM sound in Listen and in audio recordings. FM plays until
+  0.4 s of digital sound is held, and again when it runs out, with a short
+  fade each way.
+* Changing the station or the program starts nrsc5 again, which takes about
+  5 seconds. If it quits, the tab shows its last log line and tries again
+  every 5 seconds.
+
+`HDRadioTests.testARecordingWithTheRealDecoder` runs the whole path on a
+SigMF recording when `HDRADIO_NRSC5`, `HDRADIO_RECORDING` and
+`HDRADIO_LISTEN_MHZ` are set. On a 2 MS/s off-air recording it gave the
+same MER and bit errors as nrsc5 on a file converted offline.
 
 **Meshtastic** needs a sample rate that is a whole multiple of the
 preset's bandwidth (2 MS/s works for every preset; 2.048 MS/s does not).
@@ -189,9 +326,9 @@ export them with Export CSV; nothing is written to disk on its own.
 
 ## Next
 
-* HFDL: the plan was to reuse dumphfdl (GPLv3). That needs a decision on
-  how to keep it apart from the SDRplay-loading code under the license
-  exception, as for rtl_433 and rxx_lora.
+* HFDL: the plan was to reuse dumphfdl (GPLv3). GPL code can't be
+  built in, so either dumphfdl runs as a separate program the user installs,
+  or we write our own decoder.
 * A synthetic FT8 and WSPR emitter in SIGINTSynthesis, so the full
   pipeline (detect, measure, identify, decode) runs end to end on one
   scene.

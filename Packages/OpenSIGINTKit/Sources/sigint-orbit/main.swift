@@ -1,5 +1,5 @@
 // open-SIGINT-station: satellite passes and Doppler from the command line.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 //   Tools/sigint-orbit station --set 12.34,-56.78,30     (saved on this Mac only)
 //   Tools/sigint-orbit elements --elements amateur.json

@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(Observation)
 import Foundation
@@ -206,6 +206,15 @@ extension StationController {
         }
         list.add(.display, "display.peakHold", "Peak hold", now.showPeakHold, standard.showPeakHold, Self.onOff) {
             $0.waterfall.showPeakHold = standard.showPeakHold
+        }
+        list.add(.display, "display.bandNames", "Band names", now.showBandNames, standard.showBandNames, Self.onOff) {
+            $0.waterfall.showBandNames = standard.showBandNames
+        }
+        list.add(.display, "display.expectedModes", "Expected modes", now.showExpectedModes, standard.showExpectedModes, Self.onOff) {
+            $0.waterfall.showExpectedModes = standard.showExpectedModes
+        }
+        list.add(.display, "display.channels", "Channels", now.showChannels, standard.showChannels, Self.onOff) {
+            $0.waterfall.showChannels = standard.showChannels
         }
         // The floor and ceiling only matter while Auto range is off; turning
         // it on fits them again.

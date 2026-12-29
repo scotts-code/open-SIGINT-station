@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(MetalKit) && canImport(SwiftUI)
 import MetalKit
@@ -109,8 +109,11 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         else { return }
 
         let spectrumHeight = Double(size.height) * snapshot.spectrumFraction
-        drawWaterfall(encoder, snapshot, viewport: MTLViewport(originX: 0, originY: spectrumHeight, width: Double(size.width),
-                                                                height: Double(size.height) - spectrumHeight, znear: 0, zfar: 1))
+        // The band plan bars, sized in points, lie between the two.
+        let pixelsPerPoint = Double(size.height) / max(Double(view.bounds.height), 1)
+        let waterfallTop = min(spectrumHeight + snapshot.barsHeight * pixelsPerPoint, Double(size.height) - 1)
+        drawWaterfall(encoder, snapshot, viewport: MTLViewport(originX: 0, originY: waterfallTop, width: Double(size.width),
+                                                                height: Double(size.height) - waterfallTop, znear: 0, zfar: 1))
         let traceViewport = MTLViewport(originX: 0, originY: 0, width: Double(size.width), height: spectrumHeight, znear: 0, zfar: 1)
         if snapshot.showPeakHold {
             drawTrace(encoder, levels: snapshot.peakHold, detail: snapshot.detailPeakHold, snapshot, viewport: traceViewport, color: SIMD4<Float>(1, 0.55, 0.2, 0.9))
@@ -370,6 +373,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var generation: Int
         var autoScale: Bool
         var spectrumFraction: Double
+        var barsHeight: Double
         var displayHistory: DisplayHistory
         var anchor: Int?
         var followTuning: Bool
@@ -394,6 +398,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             captureCenter = controller.captureCenter
             autoScale = controller.waterfall.autoScale
             spectrumFraction = controller.spectrumFraction
+            barsHeight = controller.barGeometry(height: 0).barsHeight
             displayHistory = controller.displayHistory
             anchor = controller.historyAnchor
         }

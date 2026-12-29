@@ -1,6 +1,6 @@
 // open-SIGINT-station: satellite passes over the station, and the Doppler
 // shift through each one.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 

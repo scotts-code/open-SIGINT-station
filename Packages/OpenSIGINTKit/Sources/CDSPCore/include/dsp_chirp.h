@@ -1,6 +1,5 @@
 // open-SIGINT-station: C++ DSP core, finding slow frequency sweeps (chirps).
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Finds chirp sounders: weak carriers that sweep upward through the whole
 // capture at tens to hundreds of kHz per second. Docs/chirp-finder.md

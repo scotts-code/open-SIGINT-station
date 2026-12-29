@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(SwiftUI) && canImport(Charts)
 import Charts
@@ -386,9 +386,7 @@ private struct RadarSummaryView: View {
                                        note: text.reason ?? note))
         }
         if let train = report.pulses {
-            for (index, level) in train.pri.staggerLevels.enumerated() {
-                add("Stagger position \(index + 1)", .measured(level))
-            }
+            rows += RegionMeasurement.staggerRows(train.pri.staggerLevels, signal: signal)
             for (index, dwell) in train.pri.dwells.enumerated() {
                 add("Dwell \(index + 1) PRI", .measured(dwell.pri), note: "\(dwell.pulses) pulses from \(String(format: "%.3f s", dwell.start))")
             }

@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(Observation)
 import Foundation
@@ -107,11 +107,50 @@ final class SettingDefaultsTests: XCTestCase {
         controller.waterfall.historyFollowsTuning = false
         controller.waterfall.snapMarkersToPeaks = false
         controller.waterfall.showMarkerBar = false
+        controller.waterfall.showBandNames = false
+        controller.waterfall.showExpectedModes = false
+        controller.waterfall.showChannels = false
         controller.historySettings.impulseThresholdDB = 9
-        XCTAssertEqual(controller.changedSettings(in: .display).count, 10)
+        XCTAssertEqual(controller.changedSettings(in: .display).count, 13)
         controller.resetToDefaults(.display)
         XCTAssertEqual(controller.waterfall, WaterfallSettings())
         XCTAssertEqual(controller.changedSettings.map(\.id), ["detection.impulseThreshold"], "other groups are left alone")
+    }
+
+    func testBandPlanBarsMoveTheWaterfallDownAndCanBeSwitchedOff() async throws {
+        let controller = makeController()
+        controller.spectrumFraction = 0.25
+        controller.viewport = FrequencyViewport(centerFrequency: 14.2e6, sampleRate: 400e3)
+        XCTAssertEqual(controller.barGeometry(height: 800).split, 200)
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 251, "all three are on to start with")
+        controller.viewport.show(14.16e6 ... 14.17e6)
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 251, "zooming never moves the waterfall")
+        controller.viewport = FrequencyViewport(centerFrequency: 99e6, sampleRate: 400e3)
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 234, "no channels to show")
+        controller.waterfall.showBandNames = false
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 217)
+        let saved = try JSONEncoder().encode(controller.waterfall)
+        let loaded = try JSONDecoder().decode(WaterfallSettings.self, from: saved)
+        XCTAssertFalse(loaded.showBandNames)
+        XCTAssertTrue(loaded.showExpectedModes)
+        controller.waterfall.showExpectedModes = false
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 200)
+        XCTAssertTrue(try JSONDecoder().decode(WaterfallSettings.self, from: Data("{}".utf8)).showChannels, "settings from before the bars")
+    }
+
+    func testListenHereUsesThePlansModeAndFilter() async {
+        let controller = makeController()
+        controller.setDemodMode(.am)
+        controller.listenAsExpected(at: 14.074e6)
+        XCTAssertTrue(controller.audio.enabled)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, 14.074e6)
+        XCTAssertEqual(controller.audio.demod.mode, .usb)
+        XCTAssertEqual(controller.audio.demod.bandwidth, 3_000)
+        controller.listenAsExpected(at: 27.185e6)
+        XCTAssertEqual(controller.audio.demod.mode, .am)
+        XCTAssertEqual(controller.audio.demod.bandwidth, DemodMode.am.defaultBandwidth)
+        XCTAssertNil(controller.listenRefusal(at: 27.185e6))
+        XCTAssertNotNil(controller.listenRefusal(at: 882e6), "private bands stay blocked")
     }
 
     func testAutoRangeMovingTheScaleIsNotAChange() async {

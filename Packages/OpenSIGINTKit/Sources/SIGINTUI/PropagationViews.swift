@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTDisplay
@@ -282,7 +282,7 @@ struct PropagationStrip: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let split = geometry.size.height * CGFloat(controller.spectrumFraction)
+            let split = CGFloat(controller.barGeometry(height: Double(geometry.size.height)).waterfallTop)
             Canvas { context, size in draw(context, size: size, split: split) }
                 .onContinuousHover { phase in
                     switch phase {

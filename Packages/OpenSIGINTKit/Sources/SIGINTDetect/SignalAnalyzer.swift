@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 import SIGINTMeasure
@@ -97,9 +97,12 @@ public struct SignalAnalyzer: Sendable {
     /// - Parameter noise: the noise level, when `samples` are already a
     ///   filtered cut-out: it can only be measured before the cut. Otherwise
     ///   it is measured here.
+    /// - Parameter recorded: the part of the spectrum that holds something
+    ///   real, in the same frequencies as `band`, when `samples` are a saved
+    ///   region: the rest is only what a filter left. Nil for all of it.
     public func analyze<A: AccuracyModeling>(samples: [Float], sampleRate: Double, centerFrequency: Double?,
                                              band: AnalysisBand = .auto, usableBandwidth: Double? = nil,
-                                             noise: NoiseReference? = nil,
+                                             noise: NoiseReference? = nil, recorded: ClosedRange<Double>? = nil,
                                              accuracy: A) -> Result<Output, AnalysisBand.Problem> {
         let resolved: AnalysisBand.Resolved
         switch band.resolve(sampleRate: sampleRate, sampleCount: samples.count / 2,
@@ -123,7 +126,15 @@ public struct SignalAnalyzer: Sendable {
         // would look like another radar at another frequency.
         // A cut-out holds nothing real beside its band.
         let half = 0.5 * sampleRate, reach = noise == nil ? 1.5 : 0.5
-        let low = max(-half, resolved.offset - reach * resolved.width), high = min(half, resolved.offset + reach * resolved.width)
+        var low = max(-half, resolved.offset - reach * resolved.width), high = min(half, resolved.offset + reach * resolved.width)
+        var real = recorded.map { ($0.lowerBound - center) ... ($0.upperBound - center) }
+        if let limits = real {
+            if limits.lowerBound < high, limits.upperBound > low {
+                (low, high) = (max(low, limits.lowerBound), min(high, limits.upperBound))
+            } else {
+                real = nil  // the band has none of it
+            }
+        }
         if high - low < 0.98 * sampleRate {
             guard let channel = Channel(from: slice, sampleRate: sampleRate, offset: (low + high) / 2, bandwidth: high - low) else {
                 return .success(Output(reports: [], pulses: [], band: resolved, spectrogram: nil, emissions: [], notes: notes + ["no samples to analyze"]))
@@ -136,9 +147,10 @@ public struct SignalAnalyzer: Sendable {
         // spectrum. Once a quarter of that is the channel filter's stopband,
         // the noise has to come from before the filter.
         var reference = noise
-        if reference == nil, high - low < 0.75 * workRate {
+        if reference == nil, real != nil || high - low < 0.75 * workRate {
             let half = resolved.width / 2
-            reference = NoiseReference(samples: slice, sampleRate: sampleRate, band: (resolved.offset - half) ... (resolved.offset + half))
+            reference = NoiseReference(samples: slice, sampleRate: sampleRate, band: (resolved.offset - half) ... (resolved.offset + half),
+                                       recorded: real)
         }
         let context = Context(center: center + workOffset, startTime: startTime, duration: duration,
                               band: resolved.frequencies, sampleRate: workRate,
@@ -172,16 +184,39 @@ public struct SignalAnalyzer: Sendable {
         }
         /// Mean power of a steady signal, full scale 1.
         func steadyPower(_ run: ClosedRange<Int>) -> Double { detection.noise[run].reduce(0, +) / Spectrogram.hannENBW }
+        var steadyReports: [[SignalReport]] = steady.map { run in
+            guard !Task.isCancelled, let report = measureSteady(run, noiseDensity: reference?.density ?? 0, spectrogram: spectrogram, work: work,
+                                                                context: context, accuracy: accuracy) else { return [] }
+            return [report]
+        }
         // Signals that are on for a while, but not for the whole box, or too
         // weak for the detector's wide bins, are measured as one each.
         var transmissions: [Transmission] = []
         var transmissionReports: [SignalReport] = []
         if let reference {
-            let taken = steady.map { run in
+            var spans = steady.map { run in
                 let skirt = max(2, run.count / 4)
                 return spectrogram.frequency(ofBin: Double(run.lowerBound - skirt)) ... spectrogram.frequency(ofBin: Double(run.upperBound + skirt))
             }
-            for t in TransmissionFinder().find(samples: work, sampleRate: workRate, density: reference.density, halfWidth: context.halfWidth, excluded: taken) {
+            // A lone line that is on all the time is looked for again in the
+            // finer bins, which can tell whether it drifts, and over the
+            // whole box: it may drift well away from where it mostly is.
+            let lines = steady.indices.filter { steadyReports[$0].first?.shapeName == "carrier" }
+            if !lines.isEmpty {
+                let tracks = TransmissionFinder().find(samples: work, sampleRate: workRate, density: reference.density, halfWidth: context.halfWidth,
+                                                       excluded: spans.indices.filter { !lines.contains($0) }.map { spans[$0] })
+                for i in lines {
+                    let own = tracks.filter { $0.isLine && $0.frequency.overlaps(spans[i]) }
+                    let pieces = own.compactMap {
+                        measureTransmission($0, noiseDensity: reference.density, work: work, context: context,
+                                            accuracy: accuracy, frameDuration: spectrogram.frameDuration)
+                    }
+                    guard pieces.contains(where: { $0.drift != nil }) else { continue }
+                    steadyReports[i] = pieces
+                    spans += own.map(\.frequency)
+                }
+            }
+            for t in TransmissionFinder().find(samples: work, sampleRate: workRate, density: reference.density, halfWidth: context.halfWidth, excluded: spans) {
                 if isMadeOfSweeps(t, emissions: detection.emissions, spectrogram: spectrogram, startTime: startTime) { continue }
                 guard let report = measureTransmission(t, noiseDensity: reference.density, work: work, context: context,
                                                        accuracy: accuracy, frameDuration: spectrogram.frameDuration) else { continue }
@@ -300,12 +335,7 @@ public struct SignalAnalyzer: Sendable {
             copies += m.pulses.map { PulseCopy(pulse: $0, channelCentre: m.channelCentre, channelWidth: m.channelWidth, candidate: index) }
             perCandidate.append(m.pulses.count)
         }
-        for run in steady where !Task.isCancelled {
-            if let report = measureSteady(run, noiseDensity: reference?.density ?? 0, spectrogram: spectrogram, work: work,
-                                          context: context, accuracy: accuracy) {
-                reports.append(report)
-            }
-        }
+        reports += steadyReports.joined()
         reports += transmissionReports
         if faint > 0 {
             notes.append(faint == 1 ? "1 faint patch that never rose far enough above the noise to measure is not listed"
@@ -415,7 +445,7 @@ public struct SignalAnalyzer: Sendable {
             let sides = source.sides(of: allPulses, samples: samples, offset: center)
             outside = sides.filter { $0 != nil }.count
             if outside > 0 {
-                notes.append("\(outside) pulse(s) were left out: they are the edge of a signal outside the band. "
+                notes.append((outside == 1 ? "1 pulse was left out: it is" : "\(outside) pulses were left out: they are") + " the edge of a signal outside the band. "
                     + "Widen the band, or tune closer to it, to measure it.")
             }
             allPulses = zip(allPulses, sides).filter { $0.1 == nil }.map(\.0)

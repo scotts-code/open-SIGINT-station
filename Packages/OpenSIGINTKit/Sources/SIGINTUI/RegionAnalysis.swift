@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 import SIGINTCore
@@ -162,12 +162,18 @@ public struct ExtractedRegion: Sendable {
 
     /// - Parameters:
     ///   - slice: the buffered samples for `region.samples`.
+    ///   - savedBand: the band the signal's recording really holds, when it
+    ///     is a saved region. The box is trimmed to it.
     ///   - timeOfSample: wall-clock time of a source sample index.
-    public init?(region: WaterfallRegion, slice: RollingIQBuffer.Slice, timeOfSample: (Int) -> Double) {
+    public init?(region: WaterfallRegion, slice: RollingIQBuffer.Slice, savedBand: ClosedRange<Double>? = nil, timeOfSample: (Int) -> Double) {
         let captureCenter = slice.centerFrequency ?? 0
-        let low = max(region.frequency.lowerBound, captureCenter - slice.sampleRate / 2)
-        let high = min(region.frequency.upperBound, captureCenter + slice.sampleRate / 2)
-        guard high > low else { return nil }
+        let spanLow = max(region.frequency.lowerBound, captureCenter - slice.sampleRate / 2)
+        let spanHigh = min(region.frequency.upperBound, captureCenter + slice.sampleRate / 2)
+        guard spanHigh > spanLow else { return nil }
+        var low = spanLow, high = spanHigh
+        // Beside a saved region's band there is only what its filter left.
+        let held = savedBand.flatMap { $0.lowerBound < spanHigh && $0.upperBound > spanLow ? $0 : nil }
+        if let held { (low, high) = (max(low, held.lowerBound), min(high, held.upperBound)) }
         let middle = (low + high) / 2
         guard let channel = Channel(from: slice.samples, sampleRate: slice.sampleRate, offset: middle - captureCenter,
                                     bandwidth: high - low) else { return nil }
@@ -178,7 +184,8 @@ public struct ExtractedRegion: Sendable {
         centerKnown = slice.centerFrequency != nil
         bandwidth = high - low
         noise = NoiseReference(samples: slice.samples, sampleRate: slice.sampleRate,
-                               band: (low - captureCenter) ... (high - captureCenter))
+                               band: (low - captureCenter) ... (high - captureCenter),
+                               recorded: held.map { ($0.lowerBound - captureCenter) ... ($0.upperBound - captureCenter) })
         startIndex = slice.startIndex
         startTime = timeOfSample(slice.startIndex)
         var notes: [String] = []
@@ -193,7 +200,13 @@ public struct ExtractedRegion: Sendable {
             notes.append("The recording started over inside the box: only the part after the restart is used.")
         }
         if slice.retuned { notes.append("The receiver was retuned inside the box: only the part after the retune is used.") }
-        if high - low < region.bandwidth - 1 { notes.append("The box reaches past the captured span: it is trimmed to the span.") }
+        if let savedBand, high - low < spanHigh - spanLow - 1 || held == nil {
+            let limits = String(format: "%.4f to %.4f MHz", savedBand.lowerBound / 1e6, savedBand.upperBound / 1e6)
+            notes.append(held == nil
+                ? "This box is outside the band this recording holds, \(limits). Nothing here was received: it is only what the filter left when the recording was saved."
+                : "This recording holds only \(limits). The rest of the box is left out: nothing was received there.")
+        }
+        if spanHigh - spanLow < region.bandwidth - 1 { notes.append("The box reaches past the captured span: it is trimmed to the span.") }
         self.notes = notes
     }
 
@@ -223,7 +236,8 @@ public struct ExtractedRegion: Sendable {
                                  FrequencyFormatting.string(hertz: bandwidth), FrequencyFormatting.string(hertz: centerFrequency, decimals: 3),
                                  FrequencyFormatting.sampleRate(region.sampleRate))
         let recorder = try IQRecorder(baseURL: baseURL, context: context, channel: region.channel,
-                                      startDate: Date(timeIntervalSinceReferenceDate: startTime), description: description)
+                                      startDate: Date(timeIntervalSinceReferenceDate: startTime), description: description,
+                                      extraGlobal: centerKnown ? SavedBand.fields((centerFrequency - bandwidth / 2) ... (centerFrequency + bandwidth / 2)) : [:])
         try recorder.append(IQBlock(samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency,
                                     startIndex: 0, channel: region.channel))
         return try recorder.finish()
@@ -498,7 +512,7 @@ public enum RegionMeasurement {
             add("−3 dB bandwidth", bandwidth.minus3dB)
         }
         add("Power", report.power)
-        add("SNR", report.snr, note: report.family == .continuous ? "over the noise in the signal's own width" : "")
+        add("SNR", report.snr, note: report.family == .continuous ? "over the noise in the signal's own width" : report.pulses == nil ? "" : "during the pulses only")
         if let pulses = report.pulses {
             add("Pulse width", pulses.pulseWidth, note: counted(pulses.pulseCount, "pulse") + ", 50% points")
             add("Rise time", pulses.riseTime, note: "10 to 90%")
@@ -521,7 +535,7 @@ public enum RegionMeasurement {
     private static func shapeNote(_ report: SignalReport, duration: Double) -> String {
         guard RadarAnalyzer.kind(of: report, duration: duration) != nil else { return report.familyReason }
         let caution = "Named by its shape; some other equipment repeats like this too."
-        return report.familyReason.isEmpty ? caution : report.familyReason + " " + caution
+        return report.familyReason.isEmpty ? caution : report.familyReason + ". " + caution
     }
 
     /// Value, uncertainty and the reason a value is missing, as text.
@@ -538,7 +552,35 @@ public enum RegionMeasurement {
         case .atLeast: prefix = "≥ "
         }
         // A spread of levels is a ratio, so it has no reference: dB.
-        return (prefix + format(v.value, v.unit), format(v.standardUncertainty, v.unit == .dBFS ? .decibels : v.unit), nil)
+        return (prefix + format(v.value, v.unit), formatUncertainty(v.standardUncertainty, v.unit), nil)
+    }
+
+    /// An uncertainty, with more digits when it would read as zero.
+    static func formatUncertainty(_ value: Double, _ unit: ParameterUnit) -> String {
+        let usual = format(value, unit == .dBFS ? .decibels : unit)
+        guard value > 0, value.isFinite, !usual.contains(where: { "123456789".contains($0) }) else { return usual }
+        let scaled: Double, suffix: String
+        switch unit {
+        case .hertz: (scaled, suffix) = (value, " Hz")
+        case .seconds: (scaled, suffix) = (value * 1e6, " µs")
+        case .hertzPerSecond: (scaled, suffix) = (value, " Hz/s")
+        case .decibels, .dBFS: (scaled, suffix) = (value, " dB")
+        case .percent: (scaled, suffix) = (value, "%")
+        case .meters: (scaled, suffix) = (value, " m")
+        case .degrees: (scaled, suffix) = (value, "°")
+        case .ratio, .count: return usual
+        }
+        return (scaled < 0.001 ? "<0.001" : String(format: scaled < 0.01 ? "%.3f" : scaled < 0.1 ? "%.2f" : "%.1f", scaled)) + suffix
+    }
+
+    /// The PRIs of a stagger, all in the same unit.
+    static func staggerRows(_ levels: [MeasuredValue], signal: String) -> [MeasurementRow] {
+        let longest = levels.map { abs($0.value) }.max() ?? 0
+        return levels.enumerated().map { index, level in
+            let value = longest < 0.01 ? String(format: "%.1f µs", level.value * 1e6) : String(format: "%.3f ms", level.value * 1e3)
+            return MeasurementRow(signal: signal, name: "Stagger position \(index + 1)", value: value,
+                                  uncertainty: formatUncertainty(level.standardUncertainty, .seconds), note: "")
+        }
     }
 
     static func format(_ value: Double, _ unit: ParameterUnit) -> String {

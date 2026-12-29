@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
 import SIGINTMeasure
@@ -39,9 +39,12 @@ public struct NoiseReference: Sendable, Equatable {
     /// quiet band between strong neighbors.
     ///
     /// With `surroundings` false only the band itself is used, for samples
-    /// that hold nothing real outside it. Returns nil when there are too few
+    /// that hold nothing real outside it. `recorded` is the part of a wider
+    /// spectrum that holds something real, when that isn't all of it: a
+    /// region played back has only the filter's stopband beside it. Returns nil when there are too few
     /// samples for a spectrum.
-    public init?(samples: [Float], sampleRate: Double, band: ClosedRange<Double>, surroundings: Bool = true) {
+    public init?(samples: [Float], sampleRate: Double, band: ClosedRange<Double>, surroundings: Bool = true,
+                 recorded: ClosedRange<Double>? = nil) {
         let count = samples.count / 2
         guard sampleRate > 0 else { return nil }
         var n = SignalAnalyzer.autoFFTSize(sampleRate: sampleRate)
@@ -54,13 +57,15 @@ public struct NoiseReference: Sendable, Equatable {
             // The median of an exponential variable is ln 2 times its mean.
             return Statistics.median(column) / log(2)
         }
+        func bin(_ hertz: Double) -> Int { min(max(Int((hertz / s.binWidth).rounded()) + n / 2, 0), n - 1) }
+        let real = recorded.map { bin($0.lowerBound) ... bin($0.upperBound) } ?? 0 ... (n - 1)
         // The receiver's own filter rolls off at both ends of the capture:
         // no noise to be had there.
-        let quarter = Self.quantile(levels.sorted(), 0.25)
-        let first = levels.firstIndex { $0 >= 0.25 * quarter } ?? 0
-        let last = levels.lastIndex { $0 >= 0.25 * quarter } ?? n - 1
-        func bin(_ hertz: Double) -> Int { min(max(Int((hertz / s.binWidth).rounded()) + n / 2, 0), n - 1) }
-        let low = bin(band.lowerBound), high = max(bin(band.upperBound), bin(band.lowerBound))
+        let quarter = Self.quantile(levels[real].sorted(), 0.25)
+        let first = real.first { levels[$0] >= 0.25 * quarter } ?? real.lowerBound
+        let last = real.last { levels[$0] >= 0.25 * quarter } ?? real.upperBound
+        let low = min(max(bin(band.lowerBound), real.lowerBound), real.upperBound)
+        let high = min(max(bin(band.upperBound), low), real.upperBound)
         let inside = levels[low ... high].sorted()
         var pool = inside
         if surroundings {

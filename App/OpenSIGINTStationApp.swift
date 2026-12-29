@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import SIGINTUI
 import SwiftUI
@@ -28,7 +28,6 @@ struct OpenSIGINTStationApp: App {
         .commands {
             StationCommands(controller: controller)
             MonitorCommands(controller: controller)
-            DecoderCommands(controller: controller)
             IonosphereCommands(controller: controller)
         }
         #endif

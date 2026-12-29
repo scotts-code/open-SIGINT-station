@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTCore
@@ -618,7 +618,7 @@ struct IntensityTraceStrip: View {
     }
 
     private func draw(_ context: GraphicsContext, size: CGSize) {
-        let split = size.height * CGFloat(controller.spectrumFraction)
+        let split = CGFloat(controller.barGeometry(height: Double(size.height)).waterfallTop)
         let metric = controller.historySettings.traceMetric
         guard let top = controller.topLineNumber else { return }
         let rows = max(controller.linesOnScreen, 1)
@@ -739,7 +739,7 @@ struct HistoryBar: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let split = geometry.size.height * CGFloat(controller.spectrumFraction)
+            let split = CGFloat(controller.barGeometry(height: Double(geometry.size.height)).waterfallTop)
             let height = max(geometry.size.height - split, 1)
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in draw(context, size: size, split: split) }
