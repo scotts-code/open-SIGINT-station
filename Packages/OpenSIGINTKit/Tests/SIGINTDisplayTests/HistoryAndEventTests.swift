@@ -119,6 +119,48 @@ final class HistoryAndEventTests: XCTestCase {
     }
 
     /// Traffic on a wideband carrier whose lower edge is on screen, as at
+    /// 881 MHz as Scott's RSPduo hears it: the carrier starts 0.1 MHz inside
+    /// the clean range, its spill beside it rises with it (20 dB down), and
+    /// the traffic changes the level and which part of the carrier is loud.
+    func testACellularCarrierNearTheEdgeOfTheRangeIsOneSignal() {
+        var detector = SpectrumEventDetector()
+        detector.usableFraction = 0.8
+        var list = SpectrumEventList()
+        var random = SplitMix(seed: 7)
+        func gauss() -> Float { Float((0 ..< 6).reduce(0.0) { sum, _ in sum + random.next01() } - 3) * 1.4 }
+        var line = 0
+        func step(load: Float, from: Int, to: Int, click: Float = -200) {
+            let bins = (0 ..< 2_048).map { i -> Float in
+                let own: Float = i < 317 ? -98 : -78
+                let gain: Float = i < 317 || (from ..< to).contains(i) ? load : min(load, 0)
+                let power: Float = pow(10, (own + gain) / 10) + pow(10, click / 10)
+                return 10 * log10(power) + gauss()
+            }
+            list.apply(detector.process(bins, line: line, time: Double(line) / 30, sampleIndex: line * 66_667, samplesPerLine: 66_667,
+                                        channel: 0, centerFrequency: 881e6, sampleRate: 2e6, linesPerSecond: 30))
+            line += 1
+        }
+        for _ in 0 ..< 120 { step(load: 0, from: 317, to: 2_048) }
+        for burst in 0 ..< 60 {
+            // Now and then only the upper or the lower part is loaded.
+            let part = burst % 5 == 3 ? (317, 1_500) : burst % 5 == 4 ? (700, 2_048) : (317, 2_048)
+            for _ in 0 ..< 2 + burst % 5 { step(load: 6 + Float(burst % 3) * 7, from: part.0, to: part.1) }
+            for _ in 0 ..< 6 + burst % 7 { step(load: burst % 4 == 0 ? -12 : 0, from: 317, to: 2_048) }
+        }
+        let bursty = list.events.filter { $0.kind == .burstySignal }
+        XCTAssertEqual(bursty.count, 1)
+        XCTAssertLessThanOrEqual(list.events.count, 3, "\(list.events.map(\.kind))")
+        XCTAssertEqual(bursty.first?.frequency.lowerBound ?? 0, 880.31e6, accuracy: 60e3)
+        // Lightning over the same carrier fills the whole range, the quiet
+        // part too: still an impulse of its own.
+        let before = list.events.count
+        for _ in 0 ..< 60 { step(load: 0, from: 317, to: 2_048) }
+        for _ in 0 ..< 3 { step(load: 0, from: 317, to: 2_048, click: -68) }
+        for _ in 0 ..< 30 { step(load: 0, from: 317, to: 2_048) }
+        XCTAssertEqual(list.events.count, before + 1)
+        XCTAssertEqual(list.events.last?.kind, .impulse)
+    }
+
     /// 881 MHz: one bursty signal, not a mark for every burst.
     func testARunOfRisesInOneBandIsOneBurstySignal() throws {
         var scene = Scene()
@@ -311,5 +353,18 @@ extension HistoryAndEventTests {
         // The pooled trace over the zones is flat: no bursts leak in.
         let trace = IntensityTrace(lines: lines, bands: zones, metric: .median)
         XCTAssertLessThan(abs(trace.values[0] - trace.values[1]), 0.8)
+    }
+}
+
+/// Repeatable random numbers.
+private struct SplitMix {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next01() -> Double {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53)
     }
 }

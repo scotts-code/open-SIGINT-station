@@ -213,9 +213,19 @@ public struct SpectrumEventDetector: Sendable {
             if low > high { low = usable.lowerBound; high = usable.upperBound - 1 }
             let range = (frequency(ofColumn: low) - perColumn / 2) ... (frequency(ofColumn: high) + perColumn / 2)
             let peakLevel = peaks.max() ?? median
-            let band = BurstRun.band(rises: zip(blocks, blockBaseline).map { $0 - $1 }, over: rise / 2)
-            if impulse == nil, let open = runs.extend(band: band, rise: rise, level: peakLevel, time: time, line: line,
-                                                      sampleIndex: sampleIndex, secondsPerLine: 1 / rate) {
+            let band = BurstRun.band(rises: zip(blocks, blockBaseline).map { $0 - $1 }, over: rise / 2, levels: blocks)
+            let share = Double(powerDB.count - 2 * binEdge) / Double(max(blocks.count, 1)) * sampleRate / Double(powerDB.count)
+            let bottom = center - sampleRate / 2 + Double(binEdge) * sampleRate / Double(powerDB.count)
+            if let open = runs.extend(band: band, blocks: blocks.count, rise: rise, level: peakLevel, time: time, line: line,
+                                      sampleIndex: sampleIndex, secondsPerLine: 1 / rate,
+                                      frequency: { bottom + Double($0) * share }) {
+                // A click that ran into a burst ends where the burst goes on.
+                if var click = impulse {
+                    click.isOpen = false
+                    impulse = nil
+                    runs.forget()
+                    changed.append(click)
+                }
                 changed.append(open)
             } else if var open = impulse {
                 runs.see(band: band, rise: rise)
@@ -442,10 +452,10 @@ public struct SpectrumEventDetector: Sendable {
 /// Tells one signal going on and off from separate impulses.
 ///
 /// An impulse (lightning, a switch) lifts the whole band for a moment.
-/// `minimumBursts` rises within `windowSeconds` that all cover the same band
-/// are one bursty signal when that band ends inside the receiver's, or when
-/// the rises last longer than an impulse does on an averaged display. It
-/// ends after `windowSeconds` without a burst.
+/// `minimumBursts` rises within `windowSeconds` that cover the same band, or
+/// parts of it, are one bursty signal when that band ends inside the
+/// receiver's, or when the rises last longer than an impulse does on an
+/// averaged display. It ends after `windowSeconds` without a burst.
 struct BurstRun: Sendable {
     static let minimumBursts = 6
     static let windowSeconds = 10.0
@@ -454,23 +464,52 @@ struct BurstRun: Sendable {
     static let blocks = 64
     /// Band edges this many blocks apart are the same edge.
     static let tolerance = 4
+    /// A band that starts or stops this many blocks inside the usable band
+    /// has an edge of its own.
+    static let edgeMargin = 2
+    /// Blocks this far below the rest of a rise are what a strong signal
+    /// spills beside itself. An impulse adds the same power everywhere, so
+    /// one that lifts a signal's own band comes out level with it outside.
+    static let spillDB: Float = 8
 
     private var recent: [(event: SpectrumEvent, band: ClosedRange<Int>)] = []
     private var run: SpectrumEvent?
     private var runBand = 0 ... 0
+    /// Lines that reached clearly past `runBand`, and the least they reached.
+    private var wider: (lines: Int, band: ClosedRange<Int>)?
     /// The band of the impulse going on, from its strongest line.
     private var current: (band: ClosedRange<Int>, rise: Float)?
 
-    /// From the first to the last block that rose by `threshold`.
-    static func band(rises: [Float], over threshold: Float) -> ClosedRange<Int>? {
-        guard let first = rises.firstIndex(where: { $0 >= threshold }),
-              let last = rises.lastIndex(where: { $0 >= threshold }) else { return nil }
+    /// From the first to the last block that rose by `threshold`, leaving
+    /// out spill.
+    static func band(rises: [Float], over threshold: Float, levels: [Float]) -> ClosedRange<Int>? {
+        let risen = rises.indices.filter { rises[$0] >= threshold }
+        guard !risen.isEmpty else { return nil }
+        let sorted = risen.map { levels[$0] }.sorted()
+        let floor = sorted[sorted.count / 2] - spillDB
+        guard let first = risen.first(where: { levels[$0] >= floor }),
+              let last = risen.last(where: { levels[$0] >= floor }) else { return nil }
         return first ... last
     }
 
-    private static func same(_ a: ClosedRange<Int>, _ b: ClosedRange<Int>) -> Bool {
-        abs(a.lowerBound - b.lowerBound) <= tolerance && abs(a.upperBound - b.upperBound) <= tolerance
+    private static func hasOwnEdge(_ band: ClosedRange<Int>, blocks: Int) -> Bool {
+        band.lowerBound >= edgeMargin || band.upperBound <= blocks - 1 - edgeMargin
     }
+
+    /// Whether a rise in `band` can come from the signal seen in `other`: the
+    /// same band, or for a band with an edge of its own, mostly inside it or
+    /// around it, since traffic can load a part of a signal only.
+    private static func related(_ band: ClosedRange<Int>, _ other: ClosedRange<Int>, blocks: Int) -> Bool {
+        if abs(band.lowerBound - other.lowerBound) <= tolerance && abs(band.upperBound - other.upperBound) <= tolerance {
+            return hasOwnEdge(band, blocks: blocks) || !hasOwnEdge(other, blocks: blocks)
+        }
+        guard hasOwnEdge(band, blocks: blocks), hasOwnEdge(other, blocks: blocks) else { return false }
+        let shared = min(band.upperBound, other.upperBound) - max(band.lowerBound, other.lowerBound) + 1
+        return Double(shared) >= 0.8 * Double(min(band.count, other.count))
+    }
+
+    /// Drops the impulse going on, whose rest belongs to the running signal.
+    mutating func forget() { current = nil }
 
     mutating func start(band: ClosedRange<Int>?, rise: Float) { current = band.map { ($0, rise) } }
 
@@ -479,10 +518,22 @@ struct BurstRun: Sendable {
     }
 
     /// Adds a line on which the running signal is on; nil when there is
-    /// none, or the rise is in another band.
-    mutating func extend(band: ClosedRange<Int>?, rise: Float, level: Float, time: Double, line: Int, sampleIndex: Int,
-                         secondsPerLine: Double) -> SpectrumEvent? {
-        guard var open = run, let band, Self.same(band, runBand) else { return nil }
+    /// none, or the rise is not the signal's. `frequency` gives the lower
+    /// edge of a block.
+    mutating func extend(band: ClosedRange<Int>?, blocks: Int, rise: Float, level: Float, time: Double, line: Int,
+                         sampleIndex: Int, secondsPerLine: Double, frequency: (Int) -> Double) -> SpectrumEvent? {
+        guard var open = run, let band, Self.related(band, runBand, blocks: blocks) else { return nil }
+        // First seen partly loaded: widen once a few lines show more of it.
+        if band.lowerBound < runBand.lowerBound - Self.tolerance || band.upperBound > runBand.upperBound + Self.tolerance {
+            let reach = min(band.lowerBound, runBand.lowerBound) ... max(band.upperBound, runBand.upperBound)
+            let least = wider.map { max($0.band.lowerBound, reach.lowerBound) ... min($0.band.upperBound, reach.upperBound) } ?? reach
+            wider = ((wider?.lines ?? 0) + 1, least)
+            if let seen = wider, seen.lines >= 3 {
+                runBand = seen.band
+                wider = nil
+                open.frequency = frequency(runBand.lowerBound) ... frequency(runBand.upperBound + 1)
+            }
+        }
         if line > open.lastLine + 1 { open.bursts?.count += 1 }
         open.bursts?.onSeconds += secondsPerLine
         open.endTime = time
@@ -502,13 +553,15 @@ struct BurstRun: Sendable {
         recent.removeAll { event.endTime - $0.event.endTime > Self.windowSeconds }
         recent.append((event, band))
         guard run == nil else { return nil }
-        let alike = recent.filter { Self.same($0.band, band) }
+        let alike = recent.filter { Self.related($0.band, band, blocks: blocks) }
         guard alike.count >= Self.minimumBursts, let first = alike.first?.event else { return nil }
-        // An edge near the end of the usable band is the receiver's own.
-        let hasEdge = alike.allSatisfy { $0.band.lowerBound > Self.tolerance }
-            || alike.allSatisfy { $0.band.upperBound < blocks - 1 - Self.tolerance }
+        // An edge at the end of the usable band is the receiver's own.
+        let hasEdge = alike.allSatisfy { $0.band.lowerBound >= Self.edgeMargin }
+            || alike.allSatisfy { $0.band.upperBound <= blocks - 1 - Self.edgeMargin }
         let durations = alike.map(\.event.duration).sorted()
         guard hasEdge || durations[durations.count / 2] >= Self.longBurstSeconds else { return nil }
+        // The widest it was seen, bar one stray reading at each edge.
+        let whole = alike.map(\.band.lowerBound).sorted()[1] ... alike.map(\.band.upperBound).sorted()[alike.count - 2]
         var signal = event
         signal.id = id
         signal.kind = .burstySignal
@@ -518,10 +571,11 @@ struct BurstRun: Sendable {
         signal.firstSample = first.firstSample
         signal.peakExcessDB = alike.map(\.event.peakExcessDB).max() ?? event.peakExcessDB
         signal.peakLevelDB = alike.map(\.event.peakLevelDB).max() ?? event.peakLevelDB
-        signal.frequency = frequency(band.lowerBound) ... frequency(band.upperBound + 1)
+        signal.frequency = frequency(whole.lowerBound) ... frequency(whole.upperBound + 1)
         signal.bursts = .init(count: alike.count, onSeconds: durations.reduce(0, +), replaces: Set(alike.map(\.event.id)))
         run = signal
-        runBand = band
+        runBand = whole
+        wider = nil
         recent.removeAll { signal.bursts?.replaces.contains($0.event.id) ?? false }
         return signal
     }
