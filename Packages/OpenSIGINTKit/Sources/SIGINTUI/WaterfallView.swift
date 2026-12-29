@@ -26,6 +26,7 @@ import UIKit
 public struct WaterfallView: View {
     @Bindable var controller: StationController
     @State private var hover: CGPoint?
+    @State private var barPick: BandBarPick?
 
     public init(controller: StationController) {
         self.controller = controller
@@ -39,10 +40,13 @@ public struct WaterfallView: View {
             }
             ZStack {
                 MetalWaterfall(controller: controller)
-                WaterfallOverlay(controller: controller)
+                BandPlanBars(controller: controller, pick: barPick)
+                WaterfallOverlay(controller: controller, barPick: $barPick)
                 CombMarks(controller: controller)
                 // The divider's drag owns the pointer: no crosshair readout meanwhile.
                 HistoryOverlay(controller: controller, hover: controller.dividerActive ? nil : hover)
+                BandColorKey(controller: controller)
+                BandBarCard(controller: controller, pick: $barPick)
             }
             .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
             .onContinuousHover { phase in
@@ -324,6 +328,9 @@ private struct SplitHandle: View {
     let controller: StationController
     let height: CGFloat
     let space: String
+    /// How far down the grab zone the line is: the middle, or near the
+    /// bottom when a bar with its own clicks starts right below it.
+    let lineY: CGFloat
     static let grabHeight: CGFloat = 14
     @State private var hovering = false
     @State private var dragging = false
@@ -339,6 +346,7 @@ private struct SplitHandle: View {
                 .frame(width: 44, height: 5)
                 .overlay(Capsule().stroke(Color.black.opacity(0.6), lineWidth: 0.5))
         }
+        .offset(y: lineY - Self.grabHeight / 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .gesture(
@@ -386,6 +394,8 @@ private struct SplitHandle: View {
 /// Frequency and dB axes, the analysis band and the gestures.
 private struct WaterfallOverlay: View {
     @Bindable var controller: StationController
+    /// The band plan bar entry whose details are shown.
+    @Binding var barPick: BandBarPick?
     @State private var dragStart: Double?
     @State private var draggedEdge: Edge?
     @State private var panStart: FrequencyViewport?
@@ -401,6 +411,8 @@ private struct WaterfallOverlay: View {
     /// Where the last right-click landed, as fractions of the display (0, 0
     /// top left), for the context menu's commands.
     @State private var menuPoint = CGPoint(x: 0.5, y: 0.5)
+    /// The display's height at that click.
+    @State private var menuHeight: CGFloat = 1
     /// The box being drawn with ⇧ on the waterfall, in the waterfall area's points.
     @State private var boxStart: CGPoint?
     @State private var boxEnd: CGPoint?
@@ -416,11 +428,15 @@ private struct WaterfallOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let split = size.height * CGFloat(controller.spectrumFraction)
+            // `split` is the bottom of the spectrum, `top` the top of the
+            // waterfall; the band plan bars lie between them.
+            let bars = controller.barGeometry(height: Double(size.height))
+            let split = CGFloat(bars.split)
+            let top = CGFloat(bars.waterfallTop)
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
                     drawReceiverCenter(context, size: canvasSize, split: split)
-                    drawBand(context, size: canvasSize)
+                    drawBand(context, size: canvasSize, split: split, top: top)
                     drawListenZoomSpan(context, size: canvasSize, split: split)
                     drawVFO(context, size: canvasSize)
                     drawMarkers(context, size: canvasSize)
@@ -428,7 +444,7 @@ private struct WaterfallOverlay: View {
                     drawStopbands(context, size: canvasSize, split: split, labelY: belowBars)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
-                    drawBoxInProgress(context, split: split)
+                    drawBoxInProgress(context, split: top)
                 }
                 .allowsHitTesting(false)
 
@@ -446,16 +462,17 @@ private struct WaterfallOverlay: View {
                         click(at: location, size: size, split: split, inWaterfall: false)
                     }
 
+                if bars.barsHeight > 0 { barArea(bars, size: size) }
+
                 // Waterfall area.
                 Color.clear
                     .contentShape(Rectangle())
-                    .frame(width: size.width, height: max(size.height - split, 0))
-                    .background(scrollCatcher(height: max(size.height - split, 1)))
-                    .offset(y: split)
-                    .gesture(dragGesture(width: size.width, height: max(size.height - split, 1), inWaterfall: true, split: split))
-                    .onTapGesture { location in
-                        let point = CGPoint(x: location.x, y: location.y + split)
-                        click(at: point, size: size, split: split, inWaterfall: true)
+                    .frame(width: size.width, height: max(size.height - top, 0))
+                    .background(scrollCatcher(height: max(size.height - top, 1)))
+                    .offset(y: top)
+                    .gesture(dragGesture(width: size.width, height: max(size.height - top, 1), inWaterfall: true, split: top))
+                    .onTapGesture(count: 1, coordinateSpace: .named(Self.space)) { location in
+                        click(at: location, size: size, split: top, inWaterfall: true)
                     }
             }
             .contextMenu { contextMenu }
@@ -476,9 +493,10 @@ private struct WaterfallOverlay: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                SplitHandle(controller: controller, height: size.height, space: Self.space)
+                let lineY = bars.barsHeight > 0 ? SplitHandle.grabHeight - 3 : SplitHandle.grabHeight / 2
+                SplitHandle(controller: controller, height: size.height, space: Self.space, lineY: lineY)
                     .frame(width: size.width, height: SplitHandle.grabHeight)
-                    .offset(y: split - SplitHandle.grabHeight / 2)
+                    .offset(y: split - lineY)
             }
             .gesture(zoomGesture(width: size.width))
             .coordinateSpace(name: Self.space)
@@ -503,6 +521,7 @@ private struct WaterfallOverlay: View {
                 if controller.heldModifiers != modifiers { controller.heldModifiers = modifiers }
             }, onRightClick: { point in
                 menuPoint = point
+                menuHeight = size.height
             }, onFineTune: { steps in
                 guard controller.audio.enabled else { return false }
                 controller.stepVFO(by: steps)
@@ -532,8 +551,64 @@ private struct WaterfallOverlay: View {
         #endif
     }
 
+    /// Takes the pointer on the band plan bars: point for details, click to
+    /// keep them. Dragging and modified clicks work as on the spectrum.
+    private func barArea(_ bars: BandBarGeometry, size: CGSize) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .frame(width: size.width, height: CGFloat(bars.barsHeight))
+            .offset(y: CGFloat(bars.split))
+            .gesture(dragGesture(width: size.width, height: max(CGFloat(bars.split), 1), inWaterfall: false, split: 0))
+            .onTapGesture(count: 1, coordinateSpace: .named(Self.space)) { location in
+                if currentModifiers().isEmpty {
+                    pinBar(at: location, bars: bars, width: size.width)
+                } else {
+                    click(at: location, size: size, split: CGFloat(bars.waterfallTop), inWaterfall: false)
+                }
+            }
+            .onContinuousHover(coordinateSpace: .named(Self.space)) { phase in
+                switch phase {
+                case .active(let location): pointAtBar(location, bars: bars, width: size.width)
+                case .ended: if barPick?.isPinned == false { barPick = nil }
+                }
+            }
+    }
+
+    /// The band plan entry at a point of the display on the bars.
+    private func barEntry(at point: CGPoint, bars: BandBarGeometry, width: CGFloat) -> BandBarEntry? {
+        guard let bar = bars.bar(at: Double(point.y)), Double(point.x) >= BandBarLayout.tagWidth else { return nil }
+        let visible = controller.viewport.visible
+        // Labels don't matter here, so nothing needs measuring.
+        let layout = BandBarLayout(plan: .us, lowHz: visible.lowerBound, highHz: visible.upperBound, width: Double(width)) { _ in .infinity }
+        return layout.entry(at: Double(point.x), in: bar)
+    }
+
+    private func pointAtBar(_ point: CGPoint, bars: BandBarGeometry, width: CGFloat) {
+        guard barPick?.isPinned != true else { return }
+        let entry = barEntry(at: point, bars: bars, width: width)
+        guard entry != barPick?.entry else { return }
+        barPick = entry.map { BandBarPick(entry: $0, hertz: frequency(atX: point.x, width: width), isPinned: false) }
+    }
+
+    /// Keeps the details open; a second click on the same entry closes them.
+    private func pinBar(at point: CGPoint, bars: BandBarGeometry, width: CGFloat) {
+        // The tags at the left open the color key.
+        if Double(point.x) < BandBarLayout.tagWidth {
+            barPick = nil
+            controller.showBandColorKey.toggle()
+            return
+        }
+        let entry = barEntry(at: point, bars: bars, width: width)
+        if let old = barPick, old.isPinned, old.entry == entry {
+            barPick = nil
+        } else {
+            barPick = entry.map { BandBarPick(entry: $0, hertz: frequency(atX: point.x, width: width), isPinned: true) }
+        }
+    }
+
     /// A single click: plain moves the audio VFO, ⌥ places a marker.
     private func click(at point: CGPoint, size: CGSize, split: CGFloat, inWaterfall: Bool) {
+        if barPick != nil { barPick = nil }
         let here = frequency(atX: point.x, width: size.width)
         switch PointerSet(currentModifiers()) {
         case .navigate:
@@ -670,7 +745,7 @@ private struct WaterfallOverlay: View {
     @ViewBuilder
     private var contextMenu: some View {
         let here = controller.viewport.frequency(atFraction: Double(menuPoint.x))
-        let split = controller.spectrumFraction
+        let top = controller.barGeometry(height: Double(menuHeight)).waterfallTop / Double(max(menuHeight, 1))
         Text(FrequencyFormatting.string(hertz: here, decimals: 3))
         Button("Listen Here") { controller.listen(at: here) }
         if controller.receiver != nil {
@@ -682,8 +757,8 @@ private struct WaterfallOverlay: View {
         }
         Divider()
         Button("Place Marker") {
-            if Double(menuPoint.y) > split {
-                let fraction = (Double(menuPoint.y) - split) / max(1 - split, 0.01)
+            if Double(menuPoint.y) > top {
+                let fraction = (Double(menuPoint.y) - top) / max(1 - top, 0.01)
                 controller.placeWaterfallMarker(frequency: here, fraction: fraction)
             } else {
                 controller.placeSpectrumMarker(frequency: here)
@@ -1119,17 +1194,16 @@ private struct WaterfallOverlay: View {
         context.draw(caption, at: CGPoint(x: x, y: y), anchor: .leading)
     }
 
-    private func drawBand(_ context: GraphicsContext, size: CGSize) {
+    private func drawBand(_ context: GraphicsContext, size: CGSize, split: CGFloat, top: CGFloat) {
         guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
         let x0 = CGFloat(controller.viewport.fraction(of: lower)) * size.width
         let x1 = CGFloat(controller.viewport.fraction(of: upper)) * size.width
         // Outline only over the waterfall, so the colors inside the band are
         // never changed; the tint, if on, covers the spectrum only.
-        let split = size.height * WaterfallRenderer.spectrumFraction
         let low = min(x0, x1), width = abs(x1 - x0)
         context.fill(Path(CGRect(x: low, y: 0, width: width, height: split)),
                      with: .color(Color.yellow.opacity(controller.historySettings.tintOverlays ? 0.12 : 0.06)))
-        context.fill(Path(CGRect(x: low, y: split, width: width, height: 4)), with: .color(Color.yellow.opacity(0.8)))
+        context.fill(Path(CGRect(x: low, y: top, width: width, height: 4)), with: .color(Color.yellow.opacity(0.8)))
         for x in [x0, x1] {
             var line = Path()
             line.move(to: CGPoint(x: x, y: 0))

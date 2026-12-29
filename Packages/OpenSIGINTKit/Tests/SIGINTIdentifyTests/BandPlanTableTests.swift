@@ -65,4 +65,24 @@ final class BandPlanTableTests: XCTestCase {
         let sixty = try XCTUnwrap(plan.channels.first { $0.megahertz == 5.332 })
         XCTAssertEqual(sixty.spanHz.lowerBound, 5_330_600, accuracy: 0.01)
     }
+
+    func testEveryEntryHasTagsAndEveryTagIsUsed() throws {
+        let plan = try BandPlanTable.bundledUS()
+        let tags = plan.bands.map(\.tags) + plan.segments.map(\.tags) + plan.channels.map(\.tags)
+        XCTAssertFalse(tags.contains { ($0 ?? []).isEmpty })
+        XCTAssertEqual(Set(tags.flatMap { $0 ?? [] }), Set(try XCTUnwrap(plan.tags).keys))
+        var misspelled = plan
+        misspelled.channels[0].tags = ["Trians"]
+        XCTAssertEqual(misspelled.validate().count, 1)
+    }
+
+    func testSignalsOfInterestAreListed() throws {
+        let plan = try BandPlanTable.bundledUS()
+        func tagged(_ tag: String) -> [Double] { plan.channels.filter { $0.tags?.contains(tag) == true }.map(\.megahertz) }
+        XCTAssertEqual(Set(tagged("Trains")), [452.9375, 457.9375])
+        XCTAssertTrue(Set(tagged("Science project")).isSuperset(of: [0.024, 20.1]))
+        XCTAssertEqual(plan.usualMode(at: 11_175_000)?.mode, "usb")
+        XCTAssertEqual(plan.usualMode(at: 7_268_000)?.mode, "lsb")
+        XCTAssertEqual(plan.usualMode(at: 160_800_000)?.mode, "nfm")
+    }
 }
