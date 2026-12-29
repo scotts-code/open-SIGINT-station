@@ -104,6 +104,9 @@ public final class SampleRing: @unchecked Sendable {
     /// Complex samples held.
     public let capacity: Int
 
+    /// The samples are in a temporary file, not in memory.
+    public let isInFile: Bool
+
     private let buffer: UnsafeMutableRawPointer
     private let lock = NSLock()
     /// Index after the newest sample written.
@@ -125,6 +128,7 @@ public final class SampleRing: @unchecked Sendable {
         // system hand over memory as the ring fills (a 30 s ring no longer
         // takes all its memory the moment a stream starts).
         buffer = UnsafeMutableRawPointer.allocate(byteCount: capacity * storage.bytesPerSample, alignment: 16)
+        isInFile = false
     }
 
     /// A ring holding `seconds` at `sampleRate`, but never more than
@@ -135,8 +139,16 @@ public final class SampleRing: @unchecked Sendable {
         self.init(storage: storage, capacity: min(wanted, limit))
     }
 
+    /// A ring over the samples in a file, for reading only.
+    private init(storage: SampleStorage, capacity: Int, mapped: UnsafeMutableRawPointer) {
+        self.storage = storage
+        self.capacity = capacity
+        buffer = mapped
+        isInFile = true
+    }
+
     deinit {
-        buffer.deallocate()
+        if isInFile { munmap(buffer, bytes) } else { buffer.deallocate() }
     }
 
     /// Bytes a ring of `seconds` at `sampleRate` takes in a storage format.
@@ -330,6 +342,86 @@ public final class SampleRing: @unchecked Sendable {
             copy.tagList = held.tags
             copy.segmentList = held.segments
             copy.prune()
+        }
+        return copy
+    }
+
+    /// A ring of its own holding a range of these samples, with their
+    /// tunings, gaps and time anchor, in the stored format; for reading only.
+    /// Unlike `resized` it may run on any thread while the writer appends: it
+    /// copies a chunk at a time, oldest first. Samples overwritten before they
+    /// could be copied are left out at the start. Nil when none of the range
+    /// is held.
+    ///
+    /// With `directory` the samples go to a temporary file there instead of
+    /// memory, and are read from it as they are needed. The file has no name
+    /// once it is made, so the system removes it when the copy is let go or
+    /// the app ends, even after a crash. Throws when it can't be written.
+    public func copy(of range: Range<Int>, inFileAt directory: URL? = nil) throws -> SampleRing? {
+        let held = indexRange
+        let first = max(range.lowerBound, held.lowerBound)
+        let upper = min(range.upperBound, held.upperBound)
+        guard first < upper else { return nil }
+        let count = upper - first
+        let width = storage.bytesPerSample
+        let file = try directory.map { try UnnamedFile(directory: $0, bytes: count * width) }
+        let memory = file == nil ? SampleRing(storage: storage, capacity: count) : nil
+        let scratch = UnsafeMutableRawPointer.allocate(byteCount: Self.chunkLimit * width, alignment: 16)
+        defer { scratch.deallocate() }
+        var from = first
+        var index = first
+        while index < upper {
+            // Copied under the lock, written outside it: a slow disk never
+            // holds up the writer.
+            let lent: Range<Int>? = withStoredSamples(index ..< upper) { span in
+                if let base = span.first.baseAddress { scratch.copyMemory(from: base, byteCount: span.first.count) }
+                if let second = span.second, let base = second.baseAddress {
+                    (scratch + span.first.count).copyMemory(from: base, byteCount: second.count)
+                }
+                return span.range
+            }
+            // Nil when the stream started over while this ran.
+            guard let lent else { break }
+            // The writer overtook: what was copied no longer joins up.
+            if lent.lowerBound > index { from = lent.lowerBound }
+            var position = lent.lowerBound
+            while position < lent.upperBound {
+                let slot = position % count
+                let run = min(lent.upperBound - position, count - slot)
+                let source = scratch + (position - lent.lowerBound) * width
+                if let file {
+                    try file.write(source, bytes: run * width, at: slot * width)
+                } else if let memory {
+                    (memory.buffer + slot * width).copyMemory(from: source, byteCount: run * width)
+                }
+                position += run
+            }
+            index = lent.upperBound
+        }
+        guard index > from else { return nil }
+        let copy: SampleRing
+        if let memory { copy = memory } else if let file { copy = SampleRing(storage: storage, capacity: count, mapped: try file.map()) } else { return nil }
+        let end = index
+        let (tags, segments) = lock.withLock { (tagList, segmentList) }
+        var kept: [StreamTag] = []
+        var anchor: StreamTag?
+        for tag in tags {
+            if tag.sampleIndex <= from, case .time = tag.kind { anchor = tag }
+            if tag.sampleIndex > from, tag.sampleIndex <= end { kept.append(tag) }
+            // A gap is tagged at the first sample after it. One that runs
+            // past the end of the copy is tagged at the end instead.
+            if tag.sampleIndex > end, case .samplesDropped(let lost) = tag.kind, tag.sampleIndex - lost < end {
+                kept.append(StreamTag(sampleIndex: end, .samplesDropped(end - (tag.sampleIndex - lost))))
+            }
+        }
+        let next = segments.dropFirst().map(\.startIndex) + [Int.max]
+        let tunings = zip(segments, next).filter { $0.0.startIndex < end && $0.1 > from }.map(\.0)
+        copy.lock.withLock {
+            copy.started = true
+            copy.start = from
+            copy.end = end
+            copy.tagList = (anchor.map { [$0] } ?? []) + kept
+            copy.segmentList = tunings
         }
         return copy
     }
@@ -543,4 +635,42 @@ public final class SampleRing: @unchecked Sendable {
             for i in 0 ..< values { output[i] = Float(input[i]) * scale }
         }
     }
+}
+
+/// A temporary file that has no name once it is open: nothing else can open
+/// it, and the system frees its space when the last use of it ends.
+private final class UnnamedFile {
+    private let descriptor: Int32
+    private let bytes: Int
+
+    init(directory: URL, bytes: Int) throws {
+        self.bytes = bytes
+        var path = Array(directory.appendingPathComponent("selection-XXXXXX").path.utf8CString)
+        descriptor = mkstemp(&path)
+        guard descriptor >= 0 else { throw Self.problem() }
+        unlink(path)
+        guard ftruncate(descriptor, off_t(bytes)) == 0 else { throw Self.problem() }
+    }
+
+    deinit {
+        if descriptor >= 0 { close(descriptor) }
+    }
+
+    func write(_ source: UnsafeRawPointer, bytes count: Int, at offset: Int) throws {
+        var done = 0
+        while done < count {
+            let written = pwrite(descriptor, source + done, count - done, off_t(offset + done))
+            if written < 0, errno == EINTR { continue }
+            guard written > 0 else { throw Self.problem() }
+            done += written
+        }
+    }
+
+    /// The contents, readable until they are unmapped.
+    func map() throws -> UnsafeMutableRawPointer {
+        guard let start = mmap(nil, bytes, PROT_READ, MAP_PRIVATE, descriptor, 0), start != MAP_FAILED else { throw Self.problem() }
+        return start
+    }
+
+    private static func problem() -> Error { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
 }

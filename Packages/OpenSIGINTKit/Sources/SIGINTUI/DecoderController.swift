@@ -391,25 +391,27 @@ public final class DecoderController {
             lastResult = "Draw a box on the waterfall first (⇧-drag over the signal)."
             return
         }
-        guard let slice = await station.sliceOffMain(channel: region.channel, range: region.samples), let fc = slice.centerFrequency else {
-            lastResult = "\(name): nothing was decoded. The raw signal in this box is no longer in memory: the app keeps the last "
-                + "\(Int(station.historySettings.iqSeconds)) seconds. To keep more, raise Raw I/Q buffer in the Signal History section."
-            station.log("\(name) on the selection: the raw signal is no longer in memory")
+        let source = station.activeSelection?.name ?? "Selection"
+        guard let signal = await station.rawSignal(of: region), let fc = signal.slice.centerFrequency else {
+            lastResult = "\(name): nothing was decoded, because the raw signal of \(source) is no longer in memory. Draw a box on newer signal, "
+                + "or raise Raw I/Q buffer (now \(Int(station.historySettings.iqSeconds)) s) in the Signal & Waterfall Buffer section."
+            station.log("\(name) on \(source): the raw signal is no longer in memory")
             return
         }
+        let slice = signal.slice
         let part = Double(slice.count) / Double(max(region.samples.count, 1))
         let lo = region.frequency.lowerBound, hi = region.frequency.upperBound
-        let start = region.time.lowerBound + Date.timeIntervalBetween1970AndReferenceDate
+        let start = signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
         let (outcome, text) = await Task.detached(priority: .userInitiated) {
             Self.decodeBox(registry: registry, decoderID: decoderID, samples: slice.samples, sampleRate: slice.sampleRate,
                            captureCenter: fc, lowerHz: lo, upperHz: hi, startTime: start)
         }.value
         lastResult = text + (part < 0.95 ? " Only \(Int(100 * part))% of the box was still in memory." : "")
-        station.log("Decode Selection: " + text)
+        station.log("Decode Selection on \(source): " + text)
         switch outcome {
         case let .decoded(messages):
             add(messages.map { m in
-                DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: start + m.timeOffset), decoderID: m.decoderID, source: "Selection",
+                DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: start + m.timeOffset), decoderID: m.decoderID, source: source,
                                frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
             })
         case .blocked, .unknownDecoder, .failed:

@@ -34,6 +34,11 @@ final class ReceiverCenterControllerTests: XCTestCase {
         controller.audio.output = .fileOnly
         controller.setAudioEnabled(true)
         XCTAssertNil(controller.receiverCenterZone, "the simulated receiver makes no spike")
+        XCTAssertEqual(controller.spectrumFootHeight, 0, "comb marks sit right above the frequency labels")
+        controller.placeSpectrumMarker(frequency: controller.viewport.visible.lowerBound + 1_000)
+        XCTAssertEqual(controller.spectrumFootHeight, controller.markerChipRow, "and above the marker chip")
+        XCTAssertGreaterThan(controller.markerChipRow, 0)
+        controller.clearMarkers()
         XCTAssertFalse(controller.listeningOnReceiverCenter)
         let center = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
         controller.setVFO(center)
@@ -53,6 +58,31 @@ final class ReceiverCenterControllerTests: XCTestCase {
         XCTAssertTrue(StationController.hasCenterSpike(profileID: ReceiverProfile.hackrfOne.id, modeName: nil, isHardware: true))
         // The simulated receiver plays an RSPduo but has no spike.
         XCTAssertFalse(StationController.hasCenterSpike(profileID: rspduo, modeName: nil, isHardware: false))
+    }
+
+    /// Zoomed in, peak searches read the finer spectrum, also without the
+    /// center spike.
+    func testSearchSpectrumMasksTheSpikeInTheFinerDetail() async {
+        let zone = 6.9985e6 ... 7.0015e6
+        var whole = [Float](repeating: -100, count: 1_000)
+        whole[500] = -50
+        var fine = [Float](repeating: -120, count: 1_000)
+        fine[500] = -50  // the spike, at 7.000 MHz
+        fine[800] = -70  // a signal at 7.003 MHz
+        let capture = (levels: whole, span: 6.5e6 ... 7.5e6)
+
+        let zoomed = StationController.searchSpectrum(finest: (fine, 6.995e6 ... 7.005e6), whole: capture, zone: zone)
+        XCTAssertEqual(zoomed.span, 6.995e6 ... 7.005e6)
+        XCTAssertEqual(zoomed.levels[500], -120)
+        XCTAssertEqual(zoomed.levels[800], -70)
+
+        // Zoomed in until only the zone is on screen: the masked capture.
+        let deep = StationController.searchSpectrum(finest: (fine, 6.999e6 ... 7.001e6), whole: capture, zone: zone)
+        XCTAssertEqual(deep.span, capture.span)
+        XCTAssertEqual(deep.levels[500], -100)
+
+        // No spike to leave out.
+        XCTAssertEqual(StationController.searchSpectrum(finest: (fine, 6.995e6 ... 7.005e6), whole: capture, zone: nil).levels, fine)
     }
 
     func testMoveAwayOffsetClearsTheFilter() async {

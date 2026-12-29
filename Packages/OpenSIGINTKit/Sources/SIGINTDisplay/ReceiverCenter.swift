@@ -49,6 +49,22 @@ public enum ReceiverCenter {
         return result
     }
 
+    /// Where the mark's caption starts, in points from the left of a display
+    /// `displayWidth` wide: just right of the zone, else just left of it,
+    /// else inside it. It stays right of `leftMargin`, where the level
+    /// labels are. Nil when the display is too narrow for it.
+    public static func captionStart(zone: ClosedRange<Double>, captionWidth: Double, displayWidth: Double,
+                                    leftMargin: Double = 40) -> Double? {
+        let gap = 4.0
+        let last = displayWidth - captionWidth - gap
+        guard last >= leftMargin else { return nil }
+        let right = zone.upperBound + gap
+        if right <= last { return max(right, leftMargin) }
+        let left = zone.lowerBound - gap - captionWidth
+        if left >= leftMargin { return left }
+        return min(max(zone.lowerBound + gap, leftMargin), last)
+    }
+
     /// The span a line covers, from its center and sample rate.
     public static func span(center: Double?, sampleRate: Double) -> ClosedRange<Double> {
         let c = center ?? 0

@@ -48,6 +48,7 @@ final class SelfTestTests: XCTestCase {
         limits.levelSeconds = 0.05
         limits.bandJumps = 4
         limits.bandSteps = 2
+        limits.plainRetunes = 2
         limits.restarts = 4
         limits.recordingSeconds = 0.5
         limits.carrierSeconds = 1

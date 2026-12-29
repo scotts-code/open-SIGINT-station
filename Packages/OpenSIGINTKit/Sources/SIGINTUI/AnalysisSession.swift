@@ -72,13 +72,20 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
     public struct Marker: Codable, Equatable, Sendable {
         public var name: String
         public var frequencyHz: Double
-        /// Kept through Clear Markers.
-        public var pinned: Bool
+        /// Can't be moved, changed or cleared until unlocked.
+        public var locked: Bool
 
-        public init(name: String, frequencyHz: Double, pinned: Bool) {
+        /// "pinned" in the file, from when locks were pins, so that older
+        /// analyses open and older builds read newer ones.
+        private enum CodingKeys: String, CodingKey {
+            case name, frequencyHz
+            case locked = "pinned"
+        }
+
+        public init(name: String, frequencyHz: Double, locked: Bool) {
             self.name = name
             self.frequencyHz = frequencyHz
-            self.pinned = pinned
+            self.locked = locked
         }
     }
 

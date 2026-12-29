@@ -87,7 +87,7 @@ public enum MicrowaveRadars {
         let bearing = min(max(firstPeakTime / first, 0), 0.999)
         let start = firstPeakTime - bearing * first
         return .pulsed(PulsedSpec(
-            id: id, label: "NEXRAD (WSR-88D), VCP 212-like volume scan", offsetHz: offsetHz, level: level,
+            id: id, label: "NEXRAD weather radar (WSR-88D), VCP 212-like volume scan", offsetHz: offsetHz, level: level,
             pulseWidth: 1.57e-6, riseTime: 0.1e-6, fallTime: 0.1e-6, pri: pri,
             firstPulseTime: start + 1e-6,
             scan: .elevationCuts(cuts: cuts, beamwidthDegrees: 0.925, sidelobeLevelDB: -28,
@@ -159,7 +159,7 @@ public enum MicrowaveRadars {
                             beamPeakTime: Double) -> EmitterSpec {
         let period = 20.0
         return .pulsed(PulsedSpec(
-            id: id, label: "TDWR (Terminal Doppler Weather Radar)", offsetHz: offsetHz, level: level,
+            id: id, label: "TDWR weather radar (Terminal Doppler)", offsetHz: offsetHz, level: level,
             pulseWidth: 1.1e-6, riseTime: 0.1e-6, fallTime: 0.1e-6, pri: .constant(pri: 1 / 2000.0),
             scan: .circular(period: period, illuminationTime: 0.5 / 360 * period, sidelobeLevelDB: -28, firstPeakTime: beamPeakTime)
         ))

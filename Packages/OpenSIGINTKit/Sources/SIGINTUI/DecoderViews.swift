@@ -44,6 +44,11 @@ public struct DecoderMenuItems: View {
             .help("D-STAR is decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
         Divider()
         Menu("Decode Selection") {
+            // With several boxes: which one. Choosing one makes it active.
+            if controller.selections.count > 1 {
+                SelectionPicker(controller: controller)
+                Divider()
+            }
             ForEach(decoders.selectionDecoders) { item in
                 Button(item.name) {
                     openWindow(id: DecoderWindow.windowID)
@@ -51,8 +56,8 @@ public struct DecoderMenuItems: View {
                 }
             }
         }
-        .disabled(controller.selection == nil)
-        .help("Runs a decoder on the box drawn with ⇧-drag, from the raw IQ buffer.")
+        .disabled(controller.selections.isEmpty)
+        .help("Runs a decoder on the active box, from its raw signal.")
         Button("Send Channel to Another Program…") {
             decoders.tab = "outside"
             openWindow(id: DecoderWindow.windowID)

@@ -229,7 +229,7 @@ sample rate makes a new plan; the bands in use are written to the event
 log.
 
 **Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
-the raw IQ buffer: the box's band and time. For Meshtastic the box's center
+its raw signal: the box's band and time. For Meshtastic the box's center
 is taken as the channel. The Decoders window opens and always says how it
 went: what was read, that nothing was found, that a D-STAR signal is there
 but cannot be read, or that the raw signal has left memory.
