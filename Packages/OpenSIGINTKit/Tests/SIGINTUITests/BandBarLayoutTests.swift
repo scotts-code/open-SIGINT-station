@@ -135,7 +135,7 @@ final class BandBarLayoutTests: XCTestCase {
     func testFMAndOtherVoiceDiffer() async {
         let entries = BandPlan.table.segments.map { ($0.label, $0.family, $0.mode) } + BandPlan.table.channels.map { ($0.label, $0.family, $0.mode) }
         for (label, family, mode) in entries where family == .voice || family == .fm {
-            XCTAssertEqual(family == .fm, mode == "nfm" || mode == "wfm", label)
+            XCTAssertEqual(family == .voice, ["am", "usb", "lsb"].contains(mode), label)
         }
     }
 

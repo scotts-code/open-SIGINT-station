@@ -21,7 +21,8 @@ listening mode on a frequency.
 Segments and channels carry a `basis`: `rule` when a rule or the service sets
 the use, `plan` when it is a voluntary band plan or common practice.
 
-`family` sets the color: `cw`, `data`, `fm`, `voice` (any other voice),
+`family` sets the color: `cw`, `data`, `voice` (SSB and AM), `fm` (FM
+and the digital voice used on the same channels),
 `mixed` or `other`.
 
 A channel with a `number` also names its `service`, such as CB channel 19.
