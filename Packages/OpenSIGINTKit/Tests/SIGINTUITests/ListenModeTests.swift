@@ -26,7 +26,7 @@ final class ListenModeTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func testDStarIsPickedLikeAnyMode() {
+    func testDStarIsPickedLikeAnyMode() async {
         XCTAssertEqual(ListenMode.allCases.map(\.name), ["AM", "USB", "LSB", "CW", "NFM", "WFM", "D-STAR"])
         station.setListenMode(.analog(.nfm))
         station.setFilterWidth(9_000)
@@ -42,7 +42,7 @@ final class ListenModeTests: XCTestCase {
         XCTAssertEqual(station.audio.demod.bandwidth, 9_000, "its own width came back")
     }
 
-    func testTheDecoderRunsWhileDStarIsHeard() {
+    func testTheDecoderRunsWhileDStarIsHeard() async {
         let decoders = station.decoders
         XCTAssertFalse(decoders.isDStarLive)
         station.setListenMode(.digital(.dstar))
@@ -60,7 +60,7 @@ final class ListenModeTests: XCTestCase {
         XCTAssertTrue(decoders.isDStarLive)
     }
 
-    func testTheModeIsSaved() throws {
+    func testTheModeIsSaved() async throws {
         var audio = AudioSettings()
         audio.setMode(.digital(.dstar))
         let back = try JSONDecoder().decode(AudioSettings.self, from: JSONEncoder().encode(audio))
@@ -105,7 +105,7 @@ final class ListenModeTests: XCTestCase {
     }
 
     #if os(macOS) || os(Linux)
-    func testWhereHDRadioIsOffered() {
+    func testWhereHDRadioIsOffered() async {
         var audio = AudioSettings()
         audio.setMode(.analog(.wfm))
         audio.demod.vfoFrequency = 90.9e6
