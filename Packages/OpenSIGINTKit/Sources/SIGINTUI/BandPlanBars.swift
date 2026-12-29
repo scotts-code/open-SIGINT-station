@@ -71,7 +71,7 @@ import SIGINTDisplay
 import SIGINTIdentify
 import SwiftUI
 
-extension BandBarColors.Swatch {
+extension BandBarSwatch {
     var color: Color { Color(red: red, green: green, blue: blue) }
 }
 
@@ -88,7 +88,7 @@ struct BandPlanBars: View {
             let bars = controller.barGeometry(height: Double(geometry.size.height))
             if bars.barsHeight > 0 {
                 Canvas { context, size in
-                    let painter = BandBarPainter(context: context, picked: pick?.entry.id)
+                    let painter = BandBarPainter(context: context, colors: controller.displayChoices.bandPlanColors, picked: pick?.entry.id)
                     let layout = BandBarLayout(plan: controller.bandPlan.bars, lowHz: visible.lowerBound, highHz: visible.upperBound,
                                                width: Double(size.width), measure: painter.measure)
                     if let y = bars.top(of: .bands) { painter.drawBands(layout, y: CGFloat(y), width: size.width) }
@@ -106,6 +106,7 @@ struct BandPlanBars: View {
 /// Draws laid out bars, for the main display and the Band Plan window.
 struct BandBarPainter {
     let context: GraphicsContext
+    let colors: BandPlanColors
     /// The id of the entry to outline.
     var picked: String?
     /// The ids that keep their colors; nil lights everything.
@@ -117,8 +118,18 @@ struct BandBarPainter {
     private static let dim = Color(red: 0.149, green: 0.157, blue: 0.176)
     private static let dimText = Color(white: 0.62)
 
-    /// A band's color, or gray when it is not lit.
-    func fill(_ entry: BandBarEntry) -> Color { isLit(entry) ? Self.color(of: entry) : Self.dim }
+    /// An entry's color, or gray when it is not lit.
+    func fill(_ entry: BandBarEntry) -> Color { isLit(entry) ? colors.swatch(of: entry).color : Self.dim }
+
+    /// The text color on `fill`.
+    private func ink(_ entry: BandBarEntry) -> Color { isLit(entry) ? colors.swatch(of: entry).ink.color : Self.dimText }
+
+    /// White with a dark line inside, so it shows on any color.
+    private func outline(_ rect: CGRect) {
+        context.stroke(Path(rect.insetBy(dx: 1, dy: 1)), with: .color(.white), lineWidth: 2)
+        guard rect.width > 6 else { return }
+        context.stroke(Path(rect.insetBy(dx: 2.5, dy: 2.5)), with: .color(.black), lineWidth: 1)
+    }
 
     func isLit(_ entry: BandBarEntry) -> Bool { lit?.contains(entry.id) ?? true }
 
@@ -156,11 +167,9 @@ struct BandBarPainter {
             let rect = block(band.lower, band.upper, y: y)
             context.fill(Path(rect), with: .color(fill(band.entry)))
             context.fill(Path(CGRect(x: rect.maxX - 0.5, y: y, width: 1, height: height)), with: .color(.black))
-            if picked == band.entry.id {
-                context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.white), lineWidth: 1)
-            }
-            if let label = band.label { draw(label, y: y, color: isLit(band.entry) ? .white : Self.dimText) }
-            underline(band.entry, rect, color: .white)
+            if picked == band.entry.id { outline(rect) }
+            if let label = band.label { draw(label, y: y, color: ink(band.entry)) }
+            underline(band.entry, rect, color: ink(band.entry))
         }
         drawTag("Band", y: y)
     }
@@ -169,11 +178,9 @@ struct BandBarPainter {
         context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.background))
         for piece in layout.modePieces {
             let rect = block(piece.lower, piece.upper, y: y)
-            context.fill(Path(rect), with: .color(isLit(piece.entry) ? BandBarColors.swatch(piece.entry.family).color : Self.dim))
-            underline(piece.entry, rect, color: isLit(piece.entry) ? .black : .white)
-            if picked == piece.entry.id {
-                context.stroke(Path(rect.insetBy(dx: 1, dy: 1)), with: .color(.white), lineWidth: 2)
-            }
+            context.fill(Path(rect), with: .color(fill(piece.entry)))
+            underline(piece.entry, rect, color: ink(piece.entry))
+            if picked == piece.entry.id { outline(rect) }
         }
         for block in layout.modes {
             // Dotted edges where the division is voluntary.
@@ -196,7 +203,7 @@ struct BandBarPainter {
                 let half = label.width / 2 + 5
                 context.fill(Path(self.block(label.x - half, label.x + half, y: y).insetBy(dx: 0, dy: 1)), with: .color(Self.background))
             }
-            draw(label, y: y, color: block.count > 1 ? .white : isLit(block.entry) ? .black : Self.dimText)
+            draw(label, y: y, color: block.count > 1 ? .white : ink(block.entry))
         }
         drawTag("Expect", y: y)
     }
@@ -212,14 +219,10 @@ struct BandBarPainter {
         context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.channelBackground))
         for piece in layout.mineBlocks {
             let rect = block(piece.lower, piece.upper, y: y)
-            context.fill(Path(rect), with: .color(isLit(piece.entry) ? Self.anyColor(of: piece.entry) : Self.dim))
+            context.fill(Path(rect), with: .color(fill(piece.entry)))
             context.fill(Path(CGRect(x: rect.maxX - 0.5, y: y, width: 1, height: height)), with: .color(.black))
-            if picked == piece.entry.id {
-                context.stroke(Path(rect.insetBy(dx: 1, dy: 1)), with: .color(.white), lineWidth: 2)
-            }
-            if let label = piece.label {
-                draw(label, y: y, color: !isLit(piece.entry) ? Self.dimText : piece.entry.bandKind == nil ? .black : .white)
-            }
+            if picked == piece.entry.id { outline(rect) }
+            if let label = piece.label { draw(label, y: y, color: ink(piece.entry)) }
         }
         drawMarks(layout.mineChannels, y: y)
         drawTag("Mine", y: y)
@@ -228,7 +231,7 @@ struct BandBarPainter {
     private func drawMarks(_ marks: [BandBarLayout.Mark], y: CGFloat) {
         for mark in marks {
             let isPicked = picked == mark.entry.id
-            let color: Color = isPicked ? .white : isLit(mark.entry) ? BandBarColors.swatch(mark.entry.family).color : Color(white: 0.3)
+            let color: Color = isPicked ? .white : isLit(mark.entry) ? colors.swatch(of: mark.entry).color : Color(white: 0.3)
             let rect = block(mark.lower, mark.upper, y: y)
             if mark.entry.isBoxed, let number = mark.number {
                 let box = CGRect(x: CGFloat(number.x - number.width / 2) - 3.5, y: y + 1.5, width: CGFloat(number.width) + 7, height: height - 4)
@@ -251,27 +254,34 @@ struct BandBarPainter {
         }
         // Text last: a name may cover plain marks.
         for mark in marks {
-            if let number = mark.number { draw(number, y: mark.entry.isMinor ? y - 1 : y, color: mark.entry.isMinor || !isLit(mark.entry) ? .white : .black) }
+            if let number = mark.number {
+                let onDark = mark.entry.isMinor || !isLit(mark.entry)
+                let color: Color = onDark ? .white : picked == mark.entry.id ? .black : ink(mark.entry)
+                draw(number, y: mark.entry.isMinor ? y - 1 : y, color: color)
+            }
             if let name = mark.name {
                 let half = name.width / 2 + 3
                 context.fill(Path(CGRect(x: CGFloat(name.x - half), y: y, width: CGFloat(half * 2), height: height)),
                              with: .color(Self.channelBackground))
-                draw(name, y: y, color: BandBarColors.swatch(mark.entry.family).color)
+                draw(name, y: y, color: colors.swatch(of: mark.entry).color)
                 // On the user's own bar everything is theirs.
                 guard !mark.entry.isAdded else { continue }
                 underline(mark.entry, CGRect(x: CGFloat(name.x - name.width / 2), y: y, width: CGFloat(name.width), height: height), color: .white)
             }
         }
     }
+}
 
-    /// The color of an entry of any kind.
-    static func anyColor(of entry: BandBarEntry) -> Color {
-        entry.bandKind == nil ? BandBarColors.swatch(entry.family).color : color(of: entry)
-    }
+/// Picks the color scheme for the bars and the Band Plan window. One setting
+/// serves both, wherever this is shown.
+struct BandPlanColorsPicker: View {
+    let title: String
+    @Bindable var controller: StationController
 
-    static func color(of entry: BandBarEntry) -> Color {
-        guard case .band(let kind) = entry.role, let swatch = BandBarColors.swatch(kind: kind) else { return Color(white: 0.33) }
-        return swatch.color
+    var body: some View {
+        Picker(title, selection: $controller.waterfall.bandPlanColors) {
+            ForEach(BandPlanColors.allCases) { Text($0.name).tag($0) }
+        }
     }
 }
 
@@ -289,18 +299,21 @@ struct BandColorKey: View {
     }
 
     private var key: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let colors = controller.displayChoices.bandPlanColors
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Expect and Channel").font(.headline)
-                    ForEach(BandPlanTable.Family.allCases, id: \.self) { row(BandBarColors.swatch($0)) }
+                    ForEach(BandPlanColors.families, id: \.self) { row(BandPlanColors.name($0), colors.swatch($0)) }
                     Text("White line: FCC rule change")
                     Text("Dotted edge: voluntary plan")
                     Text("Boxed number: GMRS only, not FRS")
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Band").font(.headline)
-                    ForEach(BandBarColors.kinds, id: \.kind) { row($0.swatch) }
+                    ForEach(BandPlanColors.kinds, id: \.kind) { kind in
+                        if let swatch = colors.swatch(kind: kind.kind) { row(kind.name, swatch) }
+                    }
                 }
             }
             Button("Close") { controller.showBandColorKey = false }
@@ -310,10 +323,10 @@ struct BandColorKey: View {
         .bandCard()
     }
 
-    private func row(_ swatch: BandBarColors.Swatch) -> some View {
+    private func row(_ name: String, _ swatch: BandBarSwatch) -> some View {
         HStack(spacing: 8) {
             Rectangle().fill(swatch.color).frame(width: 26, height: 12)
-            Text(swatch.name)
+            Text(name)
         }
     }
 }

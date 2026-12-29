@@ -80,6 +80,16 @@ struct BandPlanWindow: View {
         .environment(\.colorScheme, .dark)
         .background(Color(red: 0.11, green: 0.114, blue: 0.125))
         .navigationTitle("Band Plan")
+        .toolbar {
+            Menu {
+                BandPlanColorsPicker(title: "Colors", controller: model.controller)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+            } label: {
+                Label("Colors", systemImage: "paintpalette").labelStyle(.titleAndIcon)
+            }
+            .help("Colors\nPicks the color scheme here and on the bars above the waterfall.")
+        }
         .onAppear {
             model.refreshReceivers()
             if let problem = model.store.problem { model.status = problem }
@@ -195,7 +205,7 @@ struct BandPlanWindow: View {
     private func row(_ entry: BandBarEntry) -> some View {
         Button { model.open(entry) } label: {
             HStack(spacing: 9) {
-                Rectangle().fill(Self.color(of: entry)).frame(width: 9)
+                Rectangle().fill(model.colors.swatch(of: entry).color).frame(width: 9)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(BandPlanSearch.title(of: entry)).lineLimit(2)
                     Text(BandPlanWindowModel.rangeText(entry)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
@@ -208,10 +218,6 @@ struct BandPlanWindow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private static func color(of entry: BandBarEntry) -> Color {
-        BandBarPainter.anyColor(of: entry)
     }
 
     // MARK: View buttons
@@ -433,11 +439,11 @@ private struct BandPlanOverview: View {
     ]
 
     var body: some View {
-        let receivers = model.receivers, view = model.view, plan = model.plan
+        let receivers = model.receivers, view = model.view, plan = model.plan, colors = model.colors
         GeometryReader { geometry in
             let scale = BandPlanScale(view: BandPlanView(BandPlanView.limits), width: geometry.size.width)
             Canvas { context, size in
-                let painter = BandBarPainter(context: context, lit: lit)
+                let painter = BandBarPainter(context: context, colors: colors, lit: lit)
                 var end = Double(BandPlanScale.tag)
                 for (name, low, high) in Self.ranges {
                     context.draw(label(name, Color(white: 0.76)), at: CGPoint(x: (scale.x(low * 1e6) + scale.x(high * 1e6)) / 2, y: 10))
@@ -456,7 +462,7 @@ private struct BandPlanOverview: View {
                 if let found {
                     for entry in plan.modes + plan.channels + plan.mine where found.contains(entry.id) {
                         let low = scale.x(entry.lowerHz), width = max(scale.x(entry.upperHz) - low, 2)
-                        context.fill(Path(CGRect(x: low, y: 40, width: width, height: 16)), with: .color(BandBarPainter.anyColor(of: entry)))
+                        context.fill(Path(CGRect(x: low, y: 40, width: width, height: 16)), with: .color(colors.swatch(of: entry).color))
                     }
                 }
                 context.draw(label("Bands", Color(white: 0.82)), at: CGPoint(x: 8, y: 48), anchor: .leading)
@@ -492,12 +498,12 @@ private struct BandPlanDetail: View {
     static func height(receivers: Int, hasMine: Bool) -> CGFloat { lanes(hasMine: hasMine) + CGFloat(max(receivers, 1)) * 34 }
 
     var body: some View {
-        let receivers = model.receivers, plan = model.plan
+        let receivers = model.receivers, plan = model.plan, colors = model.colors
         GeometryReader { geometry in
             let scale = BandPlanScale(view: model.view, width: geometry.size.width)
             Canvas { context, size in
                 drawTicks(context, scale: scale, size: size)
-                var painter = BandBarPainter(context: context, picked: model.selected?.id, lit: lit)
+                var painter = BandBarPainter(context: context, colors: colors, picked: model.selected?.id, lit: lit)
                 let layout = BandBarLayout(plan: plan, width: Double(size.width), x: scale.x, names: painter.isLit, measure: painter.measure)
                 for row in rows {
                     painter.height = row.height
@@ -749,11 +755,11 @@ private struct BandPlanForm: View {
                 HStack(alignment: .top, spacing: 10) {
                     if draft.kind == .band {
                         picker("Kind", \.use) {
-                            ForEach(BandBarColors.kinds.filter { $0.kind != "private" }, id: \.kind) { Text($0.swatch.name).tag($0.kind) }
+                            ForEach(BandPlanColors.kinds.filter { $0.kind != "private" }, id: \.kind) { Text($0.name).tag($0.kind) }
                         }
                     } else {
                         picker("Kind of signal", \.family) {
-                            ForEach(BandPlanTable.Family.allCases, id: \.self) { Text(BandBarColors.swatch($0).name).tag($0) }
+                            ForEach(BandPlanTable.Family.allCases, id: \.self) { Text(BandPlanColors.name($0)).tag($0) }
                         }
                     }
                     picker("Listen mode", \.mode) {

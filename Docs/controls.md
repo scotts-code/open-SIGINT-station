@@ -42,6 +42,9 @@ View > My Band Plan Entries, or in the sidebar's Display section.
   line under it.
 - **FRS and GMRS** share channels 1 to 22. A box around a number marks the
   eight channels only GMRS has: 15R to 22R, the repeater inputs.
+- **Colors:** View > Band Plan Colors, the Display section, or Colors in the
+  Band Plan window's toolbar. The schemes are Clear, Light Bands, Vivid, Cool and
+  Warm, Color-Blind Safe and Muted. One choice serves the bars and the window.
 - **Color key:** View > Band Plan Color Key, or click a tag at the left of the
   bars.
 - **They are a guide, not a detection.** Nothing on them comes from the signals

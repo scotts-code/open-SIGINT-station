@@ -1539,6 +1539,8 @@ private struct DisplaySection: View {
                 .help("A narrow bar above the waterfall with calling frequencies and the channels of CB, FRS and GMRS, MURS, marine and weather radio. Zoom in for their numbers. It is there only when the receiver's span has channels.")
             Toggle("My band plan entries", isOn: $controller.waterfall.showMine)
                 .help("A narrow bar above the waterfall, called Mine, with what you added or imported in the Band Plan window. It is there only when the receiver's span has some.")
+            BandPlanColorsPicker(title: "Band plan colors", controller: controller)
+                .help("The color scheme of the bars above the waterfall and of the Band Plan window.")
             Toggle("Auto range", isOn: $controller.waterfall.autoScale)
                 .help("Fit the color range to the noise floor and the strongest signal, slowly. Each waterfall line keeps the colors it was drawn with. Off lets you set the range yourself.")
             if !controller.waterfall.autoScale {

@@ -33,6 +33,9 @@ final class BandPlanWindowModel {
     /// Searches that were used, the newest first.
     private(set) var recentSearches: [String]
     @ObservationIgnored private let defaults: UserDefaults
+    /// The scheme is a display setting, shared with the bars.
+    var colors: BandPlanColors { controller.displayChoices.bandPlanColors }
+
     /// Leaves out what no attached receiver can tune. Has no effect while
     /// none is attached.
     var onlyInRange: Bool { didSet { defaults.set(onlyInRange, forKey: Self.inRangeKey) } }

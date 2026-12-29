@@ -228,6 +228,11 @@ Open the simulated receiver first, then View > Band Plan.
 - [ ] Zoom the main display to where Mine has nothing: the waterfall doesn't move.
   Turn off My band plan entries in the sidebar's Display section: Mine goes away
   there and stays in the Band Plan window. Delete all: the row is gone.
+- [ ] The bars start in the Clear scheme. Pick each of the six under Colors in the
+  Band Plan window's toolbar: the window, the bars above the waterfall and the
+  color key change together, and every name is easy to read. Quit and reopen:
+  the choice is kept. Reset Settings to Defaults lists it.
+- [ ] Click an entry on each row: its outline shows in every scheme.
 - [ ] Edit 20 meter amateur, change its name, Save: it stays in the Band row with
   a thin line under it. Then Revert to Built-In.
 - [ ] Letters without a number for a frequency give a message, and nothing is

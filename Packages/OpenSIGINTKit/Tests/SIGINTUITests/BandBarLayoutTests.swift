@@ -202,15 +202,19 @@ final class BandBarLayoutTests: XCTestCase {
         XCTAssertEqual(layout.modes, builtIn.modes)
     }
 
-    func testEveryKindHasItsOwnColor() async {
-        var used = Set<String>()
-        for band in plan.bands {
-            guard case .band(let kind) = band.role else { continue }
-            XCTAssertNotNil(BandBarColors.swatch(kind: kind), kind)
+    func testEverySchemeColorsEveryKind() async {
+        XCTAssertEqual(Set(BandPlanColors.families), Set(BandPlanTable.Family.allCases))
+        for scheme in BandPlanColors.allCases {
+            for band in plan.bands {
+                XCTAssertNotNil(scheme.swatch(kind: band.bandKind ?? ""), "\(scheme) \(band.name)")
+            }
+            let swatches = BandPlanColors.kinds.compactMap { scheme.swatch(kind: $0.kind) } + BandPlanColors.families.map(scheme.swatch)
+            XCTAssertEqual(swatches.count, 18)
+            XCTAssertEqual(Set(swatches.map(\.hex)).count, 18, "\(scheme) uses a color twice")
+            for swatch in swatches {
+                XCTAssertGreaterThan(BandBarSwatch.contrast(swatch, swatch.ink), 4.4, "\(scheme) \(String(swatch.hex, radix: 16))")
+            }
         }
-        let swatches = BandBarColors.kinds.map(\.swatch) + BandPlanTable.Family.allCases.map(BandBarColors.swatch)
-        for swatch in swatches { used.insert("\(swatch.red) \(swatch.green) \(swatch.blue)") }
-        XCTAssertEqual(used.count, swatches.count)
     }
 
     /// At every zoom, on every band: labels stay inside the view, clear of

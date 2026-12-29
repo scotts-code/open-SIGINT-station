@@ -61,12 +61,14 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showChannels = true
     /// The user's own band plan entries, on a bar of their own.
     public var showMine = true
+    /// The bars' and the Band Plan window's color scheme.
+    public var bandPlanColors = BandPlanColors.clear
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, bandPlanColors
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -90,6 +92,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
         showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
         showMine = (try? c.decodeIfPresent(Bool.self, forKey: .showMine)) ?? d.showMine
+        bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
 }
 
