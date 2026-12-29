@@ -83,6 +83,9 @@ final class PausedSignalTests: XCTestCase {
         let signal = await controller.rawSignal(of: region)
         XCTAssertEqual(signal?.slice.startIndex, region.samples.lowerBound)
         XCTAssertNotNil(signal?.reception)
+        // Decode Selection finds it as well.
+        await controller.decoders.decodeSelection(decoderID: "ft8")
+        XCTAssertFalse(controller.decoders.lastResult?.contains("no longer in memory") ?? true)
 
         // Going live frees it; the box keeps its own copy.
         controller.goLive()
@@ -107,6 +110,8 @@ final class PausedSignalTests: XCTestCase {
         XCTAssertEqual(controller.coverage(of: box).state, .displayOnly)
         let summary = controller.signalSummary(of: try XCTUnwrap(controller.activeSelection))
         XCTAssertTrue(summary.contains("limit for a paused view"), summary)
+        await controller.decoders.decodeSelection(decoderID: "ft8")
+        XCTAssertTrue(controller.decoders.lastResult?.contains("limit for a paused view") ?? false)
 
         controller.goLive()
         XCTAssertNil(controller.pausedShortfall)
