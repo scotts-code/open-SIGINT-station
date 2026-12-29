@@ -1,6 +1,5 @@
 // open-SIGINT-station: C++ DSP core, Mode S and ADS-B frames at 1090 MHz.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Written from the public description of the signal (ICAO Annex 10, volume
 // IV; J. Sun, "The 1090 Megahertz Riddle", 2nd edition). A frame is on-off

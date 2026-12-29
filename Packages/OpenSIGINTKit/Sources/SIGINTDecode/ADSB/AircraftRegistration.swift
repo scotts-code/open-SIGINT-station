@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /// US registrations ("N12345") worked out from the 24-bit address. The FAA
 /// hands out A00001 to ADF7C7 in the order of the registrations, so no
