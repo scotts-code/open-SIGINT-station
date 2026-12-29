@@ -96,6 +96,8 @@ public struct HDRadioInfo: Equatable, Sendable {
         let parts = text[colon.upperBound...].components(separatedBy: ", ")
         var program = Program(number: number, type: "", restricted: parts[0] == "restricted")
         if let type = parts.first(where: { $0.hasPrefix("type: ") }) { program.type = Self.clean(type.dropFirst(6)) }
+        // A station that gives no type sends "None".
+        if program.type == "None" { program.type = "" }
         programs.removeAll { $0.number == number }
         programs.append(program)
         programs.sort { $0.number < $1.number }

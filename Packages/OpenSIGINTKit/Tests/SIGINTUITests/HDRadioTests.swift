@@ -64,6 +64,7 @@ final class HDRadioTests: XCTestCase {
         let log = """
         20:20:21 Synchronized
         20:20:21 Audio program 2: public, type: Talk, sound experience 0
+        20:20:21 Audio program 3: public, type: None, sound experience 0
         20:20:21 Audio program 0: public, type: Adult Hits, sound experience 0
         20:20:21 Station name: TEST-FM
         20:20:21 Slogan: Time: 10:30
@@ -78,7 +79,8 @@ final class HDRadioTests: XCTestCase {
         XCTAssertTrue(info.synchronized)
         XCTAssertEqual(info.stationName, "TEST-FM")
         XCTAssertEqual(info.slogan, "Time: 10:30")
-        XCTAssertEqual(info.programs.map(\.name), ["HD1", "HD3"])
+        XCTAssertEqual(info.programs.map(\.name), ["HD1", "HD3", "HD4"])
+        XCTAssertEqual(info.programs.last?.type, "", "a station with no type sends None")
         XCTAssertEqual(info.programs.first?.type, "Adult Hits")
         XCTAssertEqual(info.artist, "Someone")
         XCTAssertEqual(info.lowerMERDB, 9.1)

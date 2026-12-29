@@ -168,8 +168,8 @@ struct DStarWeakReceiver {
             }
             if lock > bestLock { (best, bestTiming, bestLock) = (q, timing, lock) }
         }
-        // Follow the phase and level over 121 bits.
-        let reach = 60
+        // Follow the phase and level over 201 bits.
+        let reach = 100
         var level = [Float](repeating: 0, count: best.count)
         var phase = 0.0, a: Float = 0, b: Float = 0, size: Float = 0
         func add(_ k: Int, _ sign: Float) {
@@ -238,7 +238,8 @@ struct DStarWeakReceiver {
                 mean += v / Double(length)
                 square += v * v / Double(length)
             }
-            let trust = 2 * mean / max(square - mean * mean, 1e-3)
+            // Taken a little lower, as the soft bits are not quite Gaussian.
+            let trust = 0.8 * 2 * mean / max(square - mean * mean, 1e-3)
             let (message, end) = follow(soft, sign: sign, from: start + length + DStarCodec.voiceBits, trust: trust)
             if let message {
                 events.append(DStarEvent(content: .message(message.text, caller: header.caller),
@@ -249,53 +250,93 @@ struct DStarWeakReceiver {
         return events
     }
 
+    /// A message put together from its copies.
+    struct Message {
+        /// `?` where a character is in doubt.
+        var text: String
+        /// Where it was complete.
+        var bit: Int
+        var unsure: Bool
+    }
+
     /// The 20-character message, from the copies of it in the superframes
     /// after a header, and where the transmission ended. Slow data has no
     /// error check, so each copy adds to what is known of every bit. The
     /// message is taken once hardly a bit can be wrong, or at the end if
-    /// about one can; `bit` is where that was.
-    private func follow(_ soft: [Float], sign: Float, from first: Int, trust: Double)
-        -> (message: (text: String, bit: Int, unsure: Bool)?, end: Int) {
+    /// most characters are sure.
+    private func follow(_ soft: [Float], sign: Float, from first: Int, trust: Double) -> (message: Message?, end: Int) {
         var sums = [[Double]](repeating: [Double](repeating: 0, count: 48), count: 4)
-        var message: (text: String, bit: Int, unsure: Bool)?
+        var message: Message?
+        /// The slow-data blocks so far, 10 a superframe, and the next that may start a copy.
+        var blocks: [[Double]] = [], next = 0
         var at = first, misses = 0
         while misses < 2, at + DStarCodec.dataSync.count <= soft.count {
-            if Self.match(DStarCodec.dataSync, in: soft, at: at) * sign < 0.4 {
-                misses += 1
-            } else {
-                misses = 0
-                for block in 0 ..< 10 {
-                    var part: [Double] = []
-                    for frame in (2 * block + 1) ... (2 * block + 2) {
-                        let from = at + frame * DStarCodec.frameBits
-                        guard from + DStarCodec.dataBits <= soft.count else { break }
-                        for i in 0 ..< DStarCodec.dataBits {
-                            part.append(Double(soft[from + i] * sign) * (DStarCodec.dataScrambler[i] == 1 ? -1 : 1))
-                        }
+            let lost = Self.match(DStarCodec.dataSync, in: soft, at: at) * sign < 0.4
+            misses = lost ? misses + 1 : 0
+            for block in 0 ..< 10 {
+                var part: [Double] = []
+                for frame in (2 * block + 1) ... (2 * block + 2) {
+                    let from = at + frame * DStarCodec.frameBits
+                    for i in 0 ..< DStarCodec.dataBits {
+                        // Nothing is known of what lies past the end, or under a lost sync.
+                        let v = lost || from + i >= soft.count ? 0 : Double(soft[from + i] * sign)
+                        part.append(DStarCodec.dataScrambler[i] == 1 ? -v : v)
                     }
-                    guard part.count == 48 else { break }
-                    let type = DStarCodec.pack(part[0 ..< 8].map { $0 > 0 ? 1 : 0 }[...])[0]
-                    guard (0x40 ... 0x43).contains(type) else { continue }
-                    for i in part.indices { sums[Int(type & 3)][i] += trust * part[i] }
                 }
-                if message == nil, let (text, wrong) = Self.message(sums), wrong < 0.1 { message = (text, at, false) }
+                blocks.append(part)
             }
+            // The four parts follow one another, so their type bytes are
+            // looked for together: 32 bits, where 8 often hold an error.
+            while next + 4 <= blocks.count {
+                guard Self.messageStarts(blocks[next ..< next + 4]) else {
+                    next += 1
+                    continue
+                }
+                for p in 0 ..< 4 {
+                    for i in 0 ..< 48 { sums[p][i] += trust * blocks[next + p][i] }
+                }
+                next += 4
+            }
+            if message == nil, !lost, let found = Self.message(sums, bit: at), !found.unsure { message = found }
             at += DStarCodec.superframeBits
         }
         let end = at - misses * DStarCodec.superframeBits
-        if message == nil, let (text, wrong) = Self.message(sums), wrong < 1.5 { message = (text, end, true) }
-        return (message, end)
+        return (message ?? Self.message(sums, bit: end), end)
     }
 
-    /// The text of the four parts and about how many of its bits are wrong;
-    /// nil when it cannot be text.
-    private static func message(_ sums: [[Double]]) -> (text: String, wrong: Double)? {
+    /// Whether four blocks begin with the type bytes of a message's parts.
+    private static func messageStarts(_ blocks: ArraySlice<[Double]>) -> Bool {
+        var sum = 0.0, squares = 0.0
+        for (p, block) in blocks.enumerated() {
+            let type = 0x40 + p
+            for i in 0 ..< 8 {
+                sum += (type >> i) & 1 == 1 ? block[i] : -block[i]
+                squares += block[i] * block[i]
+            }
+        }
+        return squares > 0 && sum > 0.6 * (squares * 32).squareRoot()
+    }
+
+    /// The text of the four parts; nil when too little of it is sure.
+    private static func message(_ sums: [[Double]], bit: Int) -> Message? {
         let known = sums.flatMap { $0[8...] }
-        let wrong = known.reduce(0) { $0 + 1 / (1 + exp(min(abs($1), 500))) }
-        let bytes = DStarCodec.pack(known.map { $0 > 0 ? 1 : 0 }[...])
-        guard bytes.allSatisfy({ (0x20 ... 0x7E).contains($0) }) else { return nil }
-        let text = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? nil : (text, wrong)
+        var text = "", doubtful = 0, risk = 0.0
+        for start in stride(from: 0, to: known.count, by: 8) {
+            let bits = known[start ..< start + 8]
+            // The chance that every bit is right.
+            let sure = bits.reduce(1) { $0 * (1 - 1 / (1 + exp(min(abs($1), 500)))) }
+            let byte = DStarCodec.pack(bits.map { $0 > 0 ? 1 : 0 }[...])[0]
+            if sure > 0.9, (0x20 ... 0x7E).contains(byte) {
+                text.append(Character(UnicodeScalar(byte)))
+                risk += 1 - sure
+            } else {
+                text.append("?")
+                doubtful += 1
+            }
+        }
+        guard doubtful <= 6 else { return nil }
+        text = text.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : Message(text: text, bit: bit, unsure: doubtful > 0 || risk > 0.1)
     }
 
     private static func lowPass(_ iq: [Float]) -> [Float] {

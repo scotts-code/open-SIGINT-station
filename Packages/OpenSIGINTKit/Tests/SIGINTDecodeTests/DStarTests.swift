@@ -128,6 +128,27 @@ final class DStarTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(found, 3)
     }
 
+    func testAWeakMessageMarksWhatIsInDoubt() {
+        // Two copies near the limit: letters may be missing, but hardly any shown is wrong.
+        let text = Array("HELLO FROM THE TEST")
+        var shown = 0, wrong = 0, missing = 0
+        for seed in 1 ... 12 {
+            var iq = DStarModulator.waveform(header: header, message: String(text), superframes: 2, repeatsMessage: true,
+                                             sampleRate: 48_000, startTime: 0.3, duration: 1.7)
+            let n = noise(iq.count / 2, power: 48_000 / 6_250 * pow(10, -0.25), seed: UInt64(seed))
+            for i in iq.indices { iq[i] += n[i] }
+            for m in messages(decode(iq)) where m.fields["kind"] == "message" {
+                for (a, b) in zip(m.fields["message"] ?? "", text) {
+                    if a == "?" { missing += 1 } else if a == b { shown += 1 } else { wrong += 1 }
+                }
+                if m.fields["message"]?.contains("?") == true { XCTAssertEqual(m.fields["unsure"], "true") }
+            }
+        }
+        XCTAssertGreaterThan(shown, 40)
+        XCTAssertGreaterThan(missing, 0)
+        XCTAssertLessThanOrEqual(Double(wrong), 0.05 * Double(shown), "\(wrong) wrong of \(shown), \(missing) missing")
+    }
+
     func testSNR() throws {
         for snr in [3.0, 10, 20] {
             let list = messages(decode(signal(offsetHz: 1_000, snrDB: snr)))

@@ -88,7 +88,7 @@ public struct DStarDecoder: SignalDecoder {
                 text = (caller.map { $0 + ": " } ?? "") + "\"\(message)\""
                 if event.unsure {
                     fields["unsure"] = "true"
-                    text += " (weak signal, a letter may be wrong)"
+                    text += message.contains("?") ? " (weak signal: ? marks what could not be read)" : " (weak signal, some letters may be wrong)"
                 }
             case let .data(bytes, caller):
                 fields = ["kind": "data", "hex": bytes.map { String(format: "%02X", $0) }.joined()]
@@ -207,7 +207,7 @@ struct DStarEvent {
     /// Carrier offset from 0 Hz, hertz.
     var offsetHz: Double
     var corrected: Double?
-    /// Whether a character or two may be wrong.
+    /// Whether some characters are missing or may be wrong.
     var unsure = false
 }
 

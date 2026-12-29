@@ -79,6 +79,8 @@ struct HDRadioTab: View {
                 .help("Modulation error ratio (MER) of the digital signal below and above the station's frequency: how far it stands above its errors. Higher is better.")
             LabeledContent("Bits received wrong", value: hd.info.bitErrorRate.map { String(format: "%.1f%%", 100 * $0) } ?? "…")
                 .help("Bit error rate before the decoder corrects them. The recording this was tested on had 2% and played cleanly.")
+            LabeledContent("Sound data rate", value: hd.info.audioKbps.map { String(format: "%.0f kbit/s", $0) } ?? "…")
+                .help("How much data the station gives this program (bit rate). At a low rate speech can sound rough however good the signal is.")
         }
         .textSelection(.enabled)
     }
@@ -135,7 +137,8 @@ struct HDRadioTab: View {
                         NSPasteboard.general.setString(Self.installCommand, forType: .string)
                     }
                 }
-                Text("3. Come back here and press Look Again.")
+                Text("3. Homebrew asks whether to trust local/nrsc5/nrsc5. That is the recipe you just pasted: type y and press Return to go on, or n to stop.")
+                Text("4. Come back here and press Look Again.")
             }
             HStack {
                 Button("Look Again") { hd.findDecoder() }

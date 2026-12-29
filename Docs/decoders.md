@@ -169,8 +169,8 @@ The receiver:
    Squaring the signal leaves two steady lines 4800 Hz apart, which give the
    carrier; the bits come from a matched filter and a phase followed over 25
    ms. The header must still pass its CRC. A message that repeats through the
-   transmission is added up from its copies, and is marked when a letter may
-   be wrong.
+   transmission is added up from its copies; a letter that is still in doubt
+   shows as `?`.
 
 Slow data has no error correction, so on a weak signal a message or data
 line can hold wrong characters. A header repeated in slow data still has
