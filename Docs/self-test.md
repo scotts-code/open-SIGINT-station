@@ -29,7 +29,7 @@ last, so you can start the test and come back for them.
 | Tuning while listening | Jumps between bands, steps one bandwidth at a time, then tunes to far-off frequencies, with Listen on | The waterfall and the sound follow every time |
 | Stop and start | Stops and starts the receiver ten times, half of them by closing it | Samples come back every time |
 | Recording | Records two seconds and reads the file back | The file matches what was received |
-| Frequency accuracy | Measures the carrier of WWV or CHU | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |
+| Frequency accuracy | Measures the carrier of WWV or WWVH | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |
 | Display | Counts what the waterfall and Listen Zoom draw | Both keep moving, and the app never stands still for more than a quarter of a second |
 | 30-minute run | Streams with your own settings (tick **Also run for 30 minutes**) | No samples are lost |
 
