@@ -116,9 +116,7 @@ struct BandPlanWindow: View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Name, tag, channel or MHz", text: $model.search.text)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Search the band plan")
+                BandPlanSearchField(text: $model.search.text)
                 Picker("Tag", selection: $model.search.tag) {
                     Text("All tags").tag(BandPlanSearch.TagChoice.all)
                     Text("My changes").tag(BandPlanSearch.TagChoice.own)
@@ -237,6 +235,39 @@ struct BandPlanWindow: View {
         }
     }
     #endif
+}
+
+/// Looks like the search field of a browser or the Finder: a magnifying glass
+/// at the left, and a button that clears the text.
+private struct BandPlanSearchField: View {
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search the band plan", text: $text)
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .accessibilityLabel("Search the band plan")
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Clear Search")
+                    .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(isFocused ? Color.accentColor : Color.white.opacity(0.25), lineWidth: isFocused ? 2 : 1))
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
+        .help("Search\nFinds a name, a tag, a channel such as marine 16, or a frequency such as 146.52.")
+    }
 }
 
 extension Double {
