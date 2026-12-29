@@ -24,13 +24,18 @@ struct NumberSlider: View {
     /// figure where a lower number means more of the thing, so right is
     /// always "more". The field still shows the plain number.
     let reversed: Bool
+    /// Width of the text field: sized to the longest value it shows.
+    let fieldWidth: CGFloat
+    /// When set, the field and unit sit right-aligned in a column this
+    /// wide, so the sliders of several rows end at the same place.
+    let valueColumn: CGFloat?
 
     @State private var text = ""
     @FocusState private var editing: Bool
 
     init(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double? = nil, logarithmic: Bool = false,
          unit: String = "", decimals: Int = 0, display: ((Double) -> String)? = nil, help: String = "",
-         reversed: Bool = false) {
+         reversed: Bool = false, fieldWidth: CGFloat = 64, valueColumn: CGFloat? = nil) {
         self.title = title
         _value = value
         self.range = range
@@ -41,6 +46,8 @@ struct NumberSlider: View {
         self.display = display
         self.help = help
         self.reversed = reversed
+        self.fieldWidth = fieldWidth
+        self.valueColumn = valueColumn
     }
 
     var body: some View {
@@ -48,22 +55,32 @@ struct NumberSlider: View {
             Text(title)
                 .frame(minWidth: 56, alignment: .leading)
             Slider(value: sliderValue, in: sliderRange)
-            TextField(title, text: $text)
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .frame(width: 64)
-                .focused($editing)
-                .onSubmit(commit)
-                .accessibilityLabel(title)
-            if !unit.isEmpty {
-                Text(unit).foregroundStyle(.secondary).frame(minWidth: 22, alignment: .leading)
+            if let valueColumn {
+                valueArea.frame(width: valueColumn, alignment: .trailing)
+            } else {
+                valueArea
             }
         }
         .help(help)
         .onAppear(perform: sync)
         .onChange(of: value) { if !editing { sync() } }
         .onChange(of: editing) { if !editing { commit() } }
+    }
+
+    private var valueArea: some View {
+        HStack(spacing: 4) {
+            TextField(title, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: fieldWidth)
+                .focused($editing)
+                .onSubmit(commit)
+                .accessibilityLabel(title)
+            if !unit.isEmpty {
+                Text(unit).foregroundStyle(.secondary).frame(minWidth: valueColumn == nil ? 22 : 0, alignment: .leading)
+            }
+        }
     }
 
     private var sliderRange: ClosedRange<Double> {

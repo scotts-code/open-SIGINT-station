@@ -1363,8 +1363,10 @@ struct ListenControls: View {
             NumberSlider(title: "Filter", value: Binding(get: { demod.bandwidth }, set: { controller.setFilterWidth($0) }),
                          range: demod.mode.bandwidthRange, logarithmic: true,
                          display: { FrequencyFormatting.string(hertz: $0, decimals: 1) },
-                         help: "Width of the channel filter. Narrower cuts noise and neighbors; too narrow muffles the signal. Typical: AM 6–10 kHz, SSB 2.4–3 kHz, CW 200–500 Hz, NFM 12.5 kHz, WFM 180 kHz. Type 2.7k for 2.7 kHz.")
+                         help: "Width of the channel filter. Narrower cuts noise and neighbors; too narrow muffles the signal. Typical: AM 6–10 kHz, SSB 2.4–3 kHz, CW 200–500 Hz, NFM 12.5 kHz, WFM 180 kHz. Type 2.7k for 2.7 kHz.",
+                         fieldWidth: 82, valueColumn: Self.listenValueColumn)
             FilterResetButton(controller: controller)
+                .frame(width: Self.listenAccessoryWidth)
         }
     }
 
@@ -1374,17 +1376,25 @@ struct ListenControls: View {
         return (hertz / magnitude).rounded() * magnitude
     }
 
+    /// The Listen rows' value column (field and unit) and the button
+    /// after it, the same in every row so the sliders line up.
+    static let listenValueColumn: CGFloat = 82
+    static let listenAccessoryWidth: CGFloat = 22
+
     private var volumeRow: some View {
-        HStack {
+        HStack(spacing: 4) {
             NumberSlider(title: "Volume", value: Binding(
                 get: { Double(controller.audio.volume) * 100 },
                 set: { controller.audio.volume = Float($0 / 100) }
-            ), range: 0 ... 100, step: 1, unit: "%", help: "Speaker volume. Does not change what goes into a WAV file.")
+            ), range: 0 ... 100, step: 1, unit: "%", help: "Speaker volume. Does not change what goes into a WAV file.",
+                         fieldWidth: 40, valueColumn: Self.listenValueColumn)
             Button {
                 controller.audio.muted.toggle()
             } label: {
                 Image(systemName: controller.audio.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }
+            .buttonStyle(.borderless)
+            .frame(width: Self.listenAccessoryWidth)
             .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
             .help("Mute the speakers.")
         }
@@ -1403,7 +1413,9 @@ struct ListenControls: View {
             if let threshold = demod.squelchDB {
                 NumberSlider(title: "Level", value: Binding(get: { threshold }, set: { controller.audio.demod.squelchDB = $0.rounded() }),
                              range: -140 ... 0, step: 1, unit: "dB",
-                             help: "Squelch threshold: channel power in dBFS at which audio opens (it closes 3 dB lower). The bar below shows the current level.")
+                             help: "Squelch threshold: channel power in dBFS at which audio opens (it closes 3 dB lower). The bar below shows the current level.",
+                             fieldWidth: 48, valueColumn: Self.listenValueColumn)
+                    .padding(.trailing, Self.listenAccessoryWidth + 4)
             }
             LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: demod.squelchDB, open: controller.squelchOpen)
                 .frame(height: 6)
