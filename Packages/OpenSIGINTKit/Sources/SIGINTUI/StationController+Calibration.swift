@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Signal chains, the component library, the frequency reference and level
 // calibrations, as the Calibration menu edits them. Everything is saved in

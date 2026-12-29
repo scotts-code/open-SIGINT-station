@@ -1,6 +1,5 @@
 // open-SIGINT-station: streaming channelizer (digital down-converter), C interface.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Cuts one channel out of a wideband IQ stream, block after block:
 //

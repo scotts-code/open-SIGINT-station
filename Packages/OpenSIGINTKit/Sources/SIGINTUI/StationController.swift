@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Like PlaybackController, this needs only Observation, so it builds and is
 // tested on Linux; the SwiftUI and Metal views are Apple-only.

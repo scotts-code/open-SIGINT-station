@@ -1,6 +1,5 @@
 // open-SIGINT-station: streaming resampler.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #include "dsp_resample.h"
 
