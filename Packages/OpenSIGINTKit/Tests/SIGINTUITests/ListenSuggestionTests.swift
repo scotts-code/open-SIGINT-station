@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(Observation)
 import SIGINTAudio
@@ -13,13 +13,13 @@ final class ListenSuggestionTests: XCTestCase {
         ModulationEstimate(modulation: modulation, reason: "test")
     }
 
-    func testMeasuredModulationWins() {
+    func testMeasuredModulationWins() async {
         let usual = BandPlan.UsualListening(mode: .usb, filterWidth: nil, entry: "20 m phone")
         XCTAssertEqual(StationController.suggestListening(estimate: estimate(.am), width: 8_000, at: 14.2e6, usual: usual)?.mode, .am)
         XCTAssertEqual(StationController.suggestListening(estimate: estimate(.onOff), width: 100, at: 14.2e6, usual: usual)?.mode, .cw)
     }
 
-    func testFMIsToldApartByWidth() {
+    func testFMIsToldApartByWidth() async {
         XCTAssertEqual(StationController.suggestListening(estimate: estimate(.fm), width: 180_000, at: 98.1e6, usual: nil)?.mode, .wfm)
         let simplex = BandPlan.UsualListening(mode: .nfm, filterWidth: 12_500, entry: "FM simplex calling")
         let narrow = StationController.suggestListening(estimate: estimate(.fm), width: 11_000, at: 146.52e6, usual: simplex)
@@ -27,13 +27,13 @@ final class ListenSuggestionTests: XCTestCase {
         XCTAssertEqual(narrow?.bandwidth, 12_500)
     }
 
-    func testTheSidebandComesFromTheBandPlan() {
+    func testTheSidebandComesFromTheBandPlan() async {
         let lower = BandPlan.UsualListening(mode: .lsb, filterWidth: nil, entry: "40 m phone")
         XCTAssertEqual(StationController.suggestListening(estimate: estimate(.other), width: 2_700, at: 7.2e6, usual: lower)?.mode, .lsb)
         XCTAssertEqual(StationController.suggestListening(estimate: estimate(.other), width: 2_700, at: 7.2e6, usual: nil)?.mode, .usb)
     }
 
-    func testUnmeasuredFallsBackToTheBandPlanOrNothing() {
+    func testUnmeasuredFallsBackToTheBandPlanOrNothing() async {
         let cw = BandPlan.UsualListening(mode: .cw, filterWidth: 500, entry: "20 m CW")
         let planned = StationController.suggestListening(estimate: nil, width: nil, at: 14.02e6, usual: cw)
         XCTAssertEqual(planned, ListenSuggestion(mode: .cw, bandwidth: 500, reason: "usual for 20 m CW"))
