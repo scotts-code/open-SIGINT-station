@@ -22,6 +22,10 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var cwLive = false
     /// Aircraft (ADS-B and Mode S) on 1090 MHz, continuously.
     public var adsbLive = false
+    /// Radioteletype in the Listen filter as text, continuously.
+    public var rttyLive = false
+    /// Speed, shift and sense for radioteletype, live and in a box.
+    public var rtty = RTTYChoice()
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
     /// The nrsc5 program the user chose for HD Radio; nil looks in the usual folders.
@@ -41,7 +45,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
 
     public var anyLive: Bool { ft8Live || wsprLive || meshLive || adsbLive || onListenFrequency }
     /// Whether any live decoder works on the Listen frequency.
-    public var onListenFrequency: Bool { dstarLive || cwLive }
+    public var onListenFrequency: Bool { dstarLive || cwLive || rttyLive }
 
     public var region: MeshtasticRegion { meshRegion == MeshtasticRegion.eu868.name ? .eu868 : .us }
 
@@ -54,6 +58,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         dstarLive = try c.decodeIfPresent(Bool.self, forKey: .dstarLive) ?? d.dstarLive
         cwLive = try c.decodeIfPresent(Bool.self, forKey: .cwLive) ?? d.cwLive
         adsbLive = try c.decodeIfPresent(Bool.self, forKey: .adsbLive) ?? d.adsbLive
+        rttyLive = try c.decodeIfPresent(Bool.self, forKey: .rttyLive) ?? d.rttyLive
+        rtty = try c.decodeIfPresent(RTTYChoice.self, forKey: .rtty) ?? d.rtty
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
         nrsc5Path = try c.decodeIfPresent(String.self, forKey: .nrsc5Path)
         meshPresets = try c.decodeIfPresent([MeshtasticPreset].self, forKey: .meshPresets) ?? d.meshPresets
@@ -103,6 +109,17 @@ public enum DecoderFrequencies {
     public static let cwChannelHz = 500.0
     /// Filter width for ADS-B, whose pulses last 0.5 microseconds.
     public static let adsbFilterHz = 2.4e6
+
+    /// The band searched for radioteletype, from the Listen frequency: the
+    /// Listen filter, made wide enough for both tones and the noise beside
+    /// them, and no wider than a voice channel.
+    /// - Parameter filter: the filter's edges from the Listen frequency.
+    public static func rttyBand(filter: ClosedRange<Double>, shiftHz: Double?) -> ClosedRange<Double> {
+        let least = max(600, (shiftHz ?? 0) + 350), most = 3_000.0
+        let center = (filter.lowerBound + filter.upperBound) / 2
+        let half = min(max(filter.upperBound - filter.lowerBound, least), most) / 2
+        return (center - half) ... (center + half)
+    }
 }
 
 /// When a decoder looks at its band.
@@ -156,8 +173,10 @@ public struct DecoderPlan: Equatable, Sendable {
     ///   - centerHz, sampleRate: the capture.
     ///   - usableHalfWidth: clean spectrum either side of the center.
     ///   - listenHz: the Listen frequency, where D-STAR and Morse are decoded; nil for a recording.
+    ///   - listenFilter: the Listen filter's edges from that frequency, for radioteletype.
     public static func make(settings: DecoderSettings, centerHz: Double, sampleRate: Double, usableHalfWidth: Double? = nil,
-                            listenHz: Double? = nil, registry: DecoderRegistry) -> DecoderPlan {
+                            listenHz: Double? = nil, listenFilter: ClosedRange<Double> = -300 ... 300,
+                            registry: DecoderRegistry) -> DecoderPlan {
         var plan = DecoderPlan(jobs: [], blocked: [], notes: [])
         guard sampleRate > 0 else { return plan }
         let half = usableHalfWidth ?? 0.45 * sampleRate
@@ -244,6 +263,20 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: 0.001, preamble: 0), keepSeconds: 3))
             }
         }
+        if settings.rttyLive, let f = listenHz {
+            let band = DecoderFrequencies.rttyBand(filter: listenFilter, shiftHz: settings.rtty.shiftHz)
+            let lo = f + band.lowerBound, hi = f + band.upperBound
+            let label = "RTTY " + FrequencyLabel.mhz(f)
+            if !inside(lo, hi) {
+                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+            } else if allowed(RTTYDecoder.liveID, label, lo, hi) {
+                plan.jobs.append(DecodeJob(id: "rtty@\(Int(f))", decoderID: RTTYDecoder.liveID, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
+                                           // Characters are judged with about 1 s on each side, and the
+                                           // speed and tones found from what came before.
+                                           timing: .continuous(longest: 2, preamble: 8), keepSeconds: 16))
+            }
+        }
         if settings.meshLive {
             let region = settings.region
             for preset in settings.meshPresets {
@@ -322,11 +355,13 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, WSPR, D-STAR, Morse, ADS-B and Meshtastic (every preset, with the user's keyring)
+    /// FT8, WSPR, D-STAR, Morse, radioteletype, ADS-B and Meshtastic (every preset, with the user's keyring)
     /// behind one privacy policy.
-    static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false) -> DecoderRegistry {
+    static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
+                        rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
         var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
-                                                                           CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder()])
+                                                                           CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder(),
+                                                                           RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty)])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))
         }

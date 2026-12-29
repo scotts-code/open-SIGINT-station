@@ -22,7 +22,7 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
     public var lastCount = 0
     public var total = 0
     public var problem: String?
-    /// D-STAR and CW: whether the last window held that kind of signal, readable or not.
+    /// D-STAR, CW and RTTY: whether the last window held that kind of signal, readable or not.
     public var hearsSignal = false
     /// ADS-B: aircraft on the list.
     public var aircraft = 0
@@ -40,6 +40,12 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             if lastWindow == nil { return "listening" }
             if lastCount == 0 { return "listening, no aircraft heard now" + (total == 0 ? "" : ", " + list) }
             return "reading aircraft, " + list + ", \(total) messages so far"
+        }
+        if id.hasPrefix("rtty") {
+            let read = total == 0 ? "" : ", \(total) \(total == 1 ? "line" : "lines") so far"
+            if lastWindow == nil { return "listening" }
+            if lastCount > 0 { return "RTTY signal, reading it" + read }
+            return (hearsSignal ? "two-tone signal, but no RTTY text in it now" : "listening, no RTTY found now") + read
         }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
@@ -169,11 +175,12 @@ public final class DecoderController {
         save(settings, to: settingsURL, privateFile: false)
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
                      ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
-                     ("CW", old.cwLive, settings.cwLive),
+                     ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
                      ("ADS-B", old.adsbLive, settings.adsbLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
         }
+        if old.rtty != settings.rtty { rebuildRegistry() }
         if old.marsAndCAP != settings.marsAndCAP {
             station?.log("Decoding in the MARS and CAP bands: \(settings.marsAndCAP ? "on" : "off")")
             rebuildRegistry()
@@ -214,7 +221,7 @@ public final class DecoderController {
     }
 
     private func rebuildRegistry() {
-        registry = .station(policy: policy, keyring: keyring, marsAndCAP: settings.marsAndCAP)
+        registry = .station(policy: policy, keyring: keyring, marsAndCAP: settings.marsAndCAP, rtty: settings.rtty)
     }
 
     private func save(_ value: some Encodable, to url: URL?, privateFile: Bool) {
@@ -272,9 +279,11 @@ public final class DecoderController {
             settings.ft8Live = false
             settings.wsprLive = false
         }
+        let filter = station.audio.demod.mode.passband(bandwidth: station.audio.demod.bandwidth)
         let result = await engine.step(capture: station.capture, channel: station.displayedChannel, settings: settings,
                                        registry: registry, usableHalfWidth: (isRecording ? 0.9 * station.captureRate : station.usableWidth) / 2,
-                                       listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil, now: Date().timeIntervalSince1970,
+                                       listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil,
+                                       listenFilter: filter.low ... filter.high, now: Date().timeIntervalSince1970,
                                        isRecording: isRecording)
         if let plan = result.newPlan { applyPlan(plan) }
         apply(result.events)
@@ -340,9 +349,9 @@ public final class DecoderController {
         return added
     }
 
-    /// Whether a D-STAR line or Morse character is in the log already, at the same time.
+    /// Whether a D-STAR line or a character of live text is in the log already, at the same time.
     private func isListed(_ new: DecodeLogEntry) -> Bool {
-        if new.decoderID == CWDecoder.liveID {
+        if DecoderPipeline.byCharacter.contains(new.decoderID) {
             return entries.contains { $0.decoderID == new.decoderID && $0.source == new.source && $0.time <= new.time && new.time < morseEnd($0) }
         }
         guard new.decoderID == DStarDecoder.id, let kind = new.fields["kind"] else { return false }
@@ -355,7 +364,7 @@ public final class DecoderController {
         }
     }
 
-    /// When the last character of a live Morse line ended.
+    /// When the last character of a line of live text ended.
     private func morseEnd(_ entry: DecodeLogEntry) -> Date {
         entry.fields["until"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
             ?? entry.time.addingTimeInterval(entry.fields["end"].flatMap(Double.init) ?? 0)
@@ -377,10 +386,29 @@ public final class DecoderController {
         return true
     }
 
+    /// Live radioteletype also comes a character at a time. A line ends
+    /// where the sender ended it, or after a pause.
+    private func joinTeleprint(_ piece: DecodeLogEntry) -> Bool {
+        if piece.fields["line"] != "new",
+           let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID && $0.source == piece.source }),
+           abs(entries[i].frequencyHz - piece.frequencyHz) < 40, entries[i].text.count < 1_000 {
+            let gap = piece.time.timeIntervalSince(morseEnd(entries[i]))
+            // Characters may overlap a little where the sender runs fast.
+            if gap > -0.05, gap < RTTYDecoder.pause {
+                entries[i].text += piece.text
+                entries[i].fields["until"] = String(morseEnd(piece).timeIntervalSince1970)
+                entries[i].snrDB = piece.snrDB
+                return true
+            }
+        }
+        return piece.text == " "
+    }
+
     /// D-STAR slow data comes in pieces of 0.42 s. Adds a piece to the
     /// log line it continues; false when it starts a new one.
     private func joinData(_ piece: DecodeLogEntry) -> Bool {
         if piece.decoderID == CWDecoder.liveID { return joinMorse(piece) }
+        if piece.decoderID == RTTYDecoder.liveID { return joinTeleprint(piece) }
         guard piece.decoderID == DStarDecoder.id, piece.fields["kind"] == "data",
               let i = entries.lastIndex(where: { $0.source == piece.source && $0.fields["kind"] == "data" }),
               entries[i].text.count < 1_000 else { return false }
@@ -460,7 +488,8 @@ public final class DecoderController {
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
         var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
-                                        SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"), SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
+                                        SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"),
+                                        SelectionDecoder(id: RTTYDecoder.id, name: "RTTY"), SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
                                         SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B")]
         for preset in settings.meshPresets {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
@@ -567,6 +596,10 @@ public final class DecoderController {
             hi = ADSBDecoder.band.upperBound
             decimation = max(1, Int(sampleRate / 2.9e6))
         }
+        if decoderID == RTTYDecoder.id, hi - lo < 3_000 {
+            // Room for noise beside the tones, and for a box drawn on one side of them.
+            (lo, hi) = (lo - 150, hi + 150)
+        }
         if sampleRate < descriptor.minimumSampleRate {
             return failed("\(name) could not look: it needs a sample rate of at least \(FrequencyLabel.khz(descriptor.minimumSampleRate)), "
                 + "and this signal has \(FrequencyLabel.khz(sampleRate)).")
@@ -578,6 +611,15 @@ public final class DecoderController {
         if case .decoded([]) = outcome, decoderID == DStarDecoder.id {
             let block = IQBlock(samples: samples, sampleRate: sampleRate, centerFrequency: captureCenter, startIndex: 0)
             hears = DStarDecoder.hearsSignal(DecoderInput(block: block, lowerHz: lo, upperHz: hi, startTime: nil))
+        }
+        if case .decoded([]) = outcome, decoderID == RTTYDecoder.id,
+           let channel = Channel(from: samples, sampleRate: sampleRate, offset: (lo + hi) / 2 - captureCenter, bandwidth: hi - lo,
+                                 decimation: max(1, Int(sampleRate / max(2.5 * (hi - lo), 1_000)))),
+           let shift = RTTYDecoder.twoToneShift(DecoderInput(
+               block: IQBlock(samples: channel.samples, sampleRate: channel.sampleRate, centerFrequency: (lo + hi) / 2, startIndex: 0),
+               lowerHz: lo, upperHz: hi)) {
+            return (outcome, "There is a two-tone (FSK) signal in this box, its tones about \(Int((shift / 10).rounded()) * 10) Hz apart, but no RTTY text "
+                + "was found in it. It may be encrypted, or send another code.")
         }
         return (outcome, resultText(outcome, decoderID: decoderID, name: name, hearsSignal: hears))
     }
@@ -595,6 +637,8 @@ public final class DecoderController {
             switch decoderID {
             case "ft8": text += " The box must take in a whole 15-second transmission."
             case CWDecoder.id: text += " The box must take in at least 3 characters, with evenly sent dots and dashes."
+            case RTTYDecoder.id:
+                text += " The box must take in both tones and at least 5 characters. If RTTY Settings are not on Automatic, they must match the signal."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
             default: text += " The signal may be another kind, or too weak."
@@ -772,6 +816,8 @@ actor DecoderEngine {
     private var cursor: Int?
     /// The Listen frequency the plan was made for.
     private var planListenHz: Double?
+    /// The Listen filter it was made for.
+    private var planFilter: ClosedRange<Double>?
 
     func reset() {
         pipeline = nil
@@ -784,16 +830,18 @@ actor DecoderEngine {
     static let maximumBacklogSeconds = 30.0
 
     func step(capture: SourceEngine, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
-              usableHalfWidth: Double?, listenHz: Double? = nil, now: Double, isRecording: Bool = false) -> StepResult {
+              usableHalfWidth: Double?, listenHz: Double? = nil, listenFilter: ClosedRange<Double> = -300 ... 300, now: Double, isRecording: Bool = false) -> StepResult {
         var result = StepResult()
         guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
               let fc = probe.centerFrequency, probe.sampleRate > 0 else { return result }
         let rate = probe.sampleRate
-        if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate || planListenHz != listenHz {
+        if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate || planListenHz != listenHz
+            || (settings.rttyLive && planFilter != listenFilter) {
             let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth,
-                                        listenHz: listenHz, registry: registry)
+                                        listenHz: listenHz, listenFilter: listenFilter, registry: registry)
             planListenHz = listenHz
+            planFilter = listenFilter
             // Start far enough back to decode the slot under way, if the
             // buffer still holds it.
             let back = plan.jobs.map { job -> Double in

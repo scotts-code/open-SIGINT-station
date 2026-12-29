@@ -35,6 +35,24 @@ public struct DecoderMenuItems: View {
             .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
         Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive, tab: "aircraft"))
             .help("Lists the aircraft heard on 1090 MHz: flight, altitude, speed and position. Tune to 1090 MHz at 5 MS/s or more.")
+        Toggle("Live RTTY to Text", isOn: live(\.rttyLive))
+            .help("Reads radioteletype (RTTY) inside the Listen filter as text, live or in a recording being played.")
+        Menu("RTTY Settings") {
+            Picker("Speed", selection: binding(\.rtty.baud)) {
+                Text("Automatic").tag(Double?.none)
+                ForEach(RTTYChoice.bauds, id: \.self) { Text("\($0.formatted()) baud").tag(Double?.some($0)) }
+            }
+            Picker("Shift", selection: binding(\.rtty.shiftHz)) {
+                Text("Automatic").tag(Double?.none)
+                ForEach(RTTYChoice.shifts, id: \.self) { Text("\($0.formatted()) Hz").tag(Double?.some($0)) }
+            }
+            Picker("Tones", selection: binding(\.rtty.reversed)) {
+                Text("Automatic").tag(Bool?.none)
+                Text("Normal (mark is the higher tone)").tag(Bool?.some(false))
+                Text("Reversed (mark is the lower tone)").tag(Bool?.some(true))
+            }
+        }
+        .help("Leave these on Automatic unless the text is wrong. Radio amateurs use 45.45 baud, 170 Hz shift and normal tones.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -87,7 +105,7 @@ public struct DecoderMenuItems: View {
             .keyboardShortcut("k", modifiers: [.command, .shift])
     }
 
-    private func binding(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+    private func binding<Value>(_ path: WritableKeyPath<DecoderSettings, Value>) -> Binding<Value> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { decoders.settings[keyPath: path] = $0 })
     }
@@ -337,7 +355,7 @@ struct LiveStatusView: View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

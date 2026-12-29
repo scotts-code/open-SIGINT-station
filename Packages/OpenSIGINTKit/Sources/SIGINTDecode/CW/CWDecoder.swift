@@ -73,33 +73,8 @@ public struct CWDecoder: SignalDecoder {
 
     /// Peaks of the averaged spectrum between two offsets, strongest first.
     static func carriers(_ iq: [Float], sampleRate: Double, from lo: Double, to hi: Double) -> [Carrier] {
-        let count = iq.count / 2
-        // Bins of 2.5 to 5 Hz, or as fine as the samples allow.
-        var size = 64
-        while sampleRate / Double(size) > 5, size * 2 <= count { size *= 2 }
-        guard size <= count, let fft = dsp_fft_create(Int32(size)) else { return [] }
-        defer { dsp_fft_destroy(fft) }
-        let window = (0 ..< size).map { Float(0.5 - 0.5 * cos(2 * Double.pi * (Double($0) + 0.5) / Double(size))) }
-        let windowPower = window.reduce(0.0) { $0 + Double($1 * $1) }
-        var spectrum = [Double](repeating: 0, count: size)
-        var buffer = [Float](repeating: 0, count: 2 * size), out = buffer
-        var pieces = 0, start = 0
-        while start + size <= count {
-            for i in 0 ..< size {
-                buffer[2 * i] = iq[2 * (start + i)] * window[i]
-                buffer[2 * i + 1] = iq[2 * (start + i) + 1] * window[i]
-            }
-            dsp_fft_forward(fft, buffer, &out)
-            for i in 0 ..< size { spectrum[i] += Double(out[2 * i] * out[2 * i] + out[2 * i + 1] * out[2 * i + 1]) }
-            pieces += 1
-            start += size / 2
-        }
-        // Power per hertz.
-        let scale = 1 / (Double(pieces) * windowPower * sampleRate)
-        let bin = sampleRate / Double(size)
-        let first = max(-size / 2, Int((lo / bin).rounded(.up))), last = min(size / 2 - 1, Int((hi / bin).rounded(.down)))
-        guard last - first >= 4 else { return [] }
-        let density = (first ... last).map { spectrum[($0 + size) % size] * scale }
+        guard let spectrum = AveragedSpectrum(iq, sampleRate: sampleRate, from: lo, to: hi) else { return [] }
+        let (density, bin, first, pieces) = (spectrum.density, spectrum.bin, spectrum.first, spectrum.pieces)
 
         func noise(near i: Int) -> Double {
             let reach = Int(500 / bin)

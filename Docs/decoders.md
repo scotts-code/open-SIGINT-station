@@ -171,6 +171,39 @@ On synthetic signals at 20 words a minute it makes no errors at -6 dB SNR and
 about one character error in 20 at -9 dB. Not handled yet: two signals less than about
 100 Hz apart, and fading much faster than once in 5 s.
 
+## RTTY (radioteletype)
+
+`RTTYDecoder` reads start-stop Baudot text sent with two tones: 45.45, 50, 75
+and 100 baud, with tones 85, 170, 200, 425, 450 or 850 Hz apart. It is
+written for this project; the code is Recommendation ITU-T S.1 (ITA2), with
+the American figures for amateur signals.
+
+1. **Find the tones.** Pairs of peaks in the averaged spectrum that are one
+   of the usual shifts apart. 85 Hz is tried only when it is chosen.
+2. **Measure both tones.** The power of each is taken over one bit, at 16
+   places in every bit. Each tone's level is followed separately, because
+   fading often takes one and leaves the other; each bit is judged by
+   whichever tone tells more.
+3. **Fit characters.** Dynamic programming finds the start elements, five
+   bits and stop elements that fit the whole stretch best, with 1, 1.5 or 2
+   stop bits, or any wait between characters typed by hand.
+4. **Speed and sense.** Every speed is tried with either tone as mark. The
+   reading that explains the most signal wins.
+5. **Refuse what is not RTTY.** Start and stop must be in place nearly
+   everywhere, and exactly one tone must be on. If two tones are there but no
+   text, the app says that: the signal may be encrypted or use another code.
+
+Signals of about 45 baud with a narrow shift are taken as amateur ones: a
+space brings the letters back, and the figures are the American ones. All
+others keep the figures shift until letters are sent, as weather stations
+expect. The frequency shown is the mark tone. "SNR" is in 2500 Hz.
+
+On synthetic signals it makes about 2 errors in 100 characters at -5 dB SNR,
+and about 3 in 100 when each tone fades by 26 dB in turn. It reads signals made by the
+program minimodem, and minimodem reads the test signals made here. Not yet
+tried on the air. Not handled: RTTY sent as audio tones on an FM channel, and
+speeds or shifts outside the list.
+
 ## D-STAR
 
 `DStarDecoder` is written from the published standard ("Technical
@@ -301,9 +334,9 @@ band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
-Live D-STAR / Live CW to Text / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
+Live D-STAR / Live CW to Text / Live RTTY to Text / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
-Meshtastic, Live D-STAR, Live CW to Text and Live ADS-B also work on a recording being played, with the
+Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -317,7 +350,9 @@ packet, and each packet is kept once. D-STAR is decoded the same way on the
 Listen frequency, in a 12.5 kHz channel; a header or message repeated
 within 10 s is listed once, and slow data grows on one line. Morse is read from the strongest signal within
 250 Hz of the Listen frequency, about 5 s behind; its text grows on one line,
-and a pause of 3 s starts a new one. Times come from the wall clock at
+and a pause of 3 s starts a new one. RTTY is read from the strongest signal inside the
+Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the lines
+are those that were sent. Times come from the wall clock at
 the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log.

@@ -1062,7 +1062,7 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1106,6 +1106,18 @@ The Decode menu is right after the Listen menu.
 - [ ] **CW in a box:** draw a box over 10 s or more of one or several Morse
   signals and use Decode > Decode Selection > CW (Morse). Each signal should
   give a line with its own frequency.
+- [ ] **RTTY to text:** W1AW sends RTTY bulletins Monday to Friday at 6 PM and 9 PM
+  Eastern on 7.095 and 14.095 MHz (check the times on arrl.org; PSK31 and MFSK16
+  follow on the same frequency). Set mode LSB, put both tones inside the Listen
+  filter and turn on Decode > Live RTTY to Text. The Decoders window should say
+  "RTTY signal, reading it", and each line sent should be a line in the log,
+  2 to 3 s behind the sound. Weekends bring contest stations near 14.080-14.100 MHz.
+- [ ] **RTTY in a box:** draw a box over 5 s or more of both tones and use
+  Decode > Decode Selection > RTTY. Hold the pointer over the RTTY Settings menu: Speed,
+  Shift and Tones should each say Automatic.
+- [ ] **Two tones without text:** box a steady two-tone signal that is not RTTY.
+  The result should say there is a two-tone signal and how far apart its tones
+  are, with no garbage text in the log.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.

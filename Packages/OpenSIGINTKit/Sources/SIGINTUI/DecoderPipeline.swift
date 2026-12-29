@@ -120,7 +120,7 @@ final class NarrowbandTap {
 public enum DecoderPipelineEvent: Sendable {
     case decoded(jobID: String, [DecodeLogEntry])
     /// A window was decoded; `count` new messages (for the job's status
-    /// line). `heard`: the kind of signal was there (D-STAR only).
+    /// line). `heard`: the kind of signal was there.
     case window(jobID: String, end: Date, count: Int, heard: Bool)
     case failed(jobID: String, String)
 }
@@ -143,8 +143,12 @@ final class DecoderPipeline {
     /// D-STAR radios repeat the header and message all through a
     /// transmission: when each was last heard, per job and content.
     private var lastHeard: [String: Double] = [:]
-    /// Live Morse: end of the last character listed, per job.
+    /// Live text: end of the last character read, per job.
     private var readTo: [String: Double] = [:]
+    /// Live radioteletype: the shift, and whether a new line is due, per job.
+    private var teleprinter: [String: (text: RTTYText, newLine: Bool)] = [:]
+    /// Decoders that give a live text one character at a time.
+    static let byCharacter: Set<String> = [CWDecoder.liveID, RTTYDecoder.liveID]
     /// Heard again within this many seconds, it is the same transmission.
     static let repeatSeconds = 10.0
     private var nextEntryID = 1
@@ -220,12 +224,36 @@ final class DecoderPipeline {
             let acceptUntil = final ? Double.infinity : newest - longest
             // A character is known by the ones around it, so one missed in an
             // earlier window may turn up in a later one: go on from the last read.
-            let first = job.decoderID == CWDecoder.liveID ? readTo[job.id] ?? from : from
-            if job.decoderID == CWDecoder.liveID { readTo[job.id] = first }
+            let first = Self.byCharacter.contains(job.decoderID) ? readTo[job.id] ?? from : from
+            if Self.byCharacter.contains(job.decoderID) { readTo[job.id] = first }
             events += run(job, tap: tap, from: from - preamble - job.lookback - 0.05, to: newest) { t in t >= first && t < acceptUntil }
             acceptFrom[job.id] = final ? newest : newest - longest
         }
         return events
+    }
+
+    /// A live radioteletype character as it prints, by the shift now in
+    /// force; nil for a shift or a line end, which print nothing.
+    private func teleprint(_ m: DecodedMessage, job: DecodeJob, afterPause: Bool) -> DecodedMessage? {
+        guard let value = m.fields["code"].flatMap(Int.init), let baud = m.fields["baud"].flatMap(Double.init),
+              let shift = m.fields["shift"].flatMap(Double.init) else { return nil }
+        let format = RTTYFormat(baud: baud, shiftHz: shift)
+        var state = teleprinter[job.id] ?? (RTTYText(format), false)
+        (state.text.code, state.text.lettersAfterSpace) = (format.code, format.isAmateur)
+        if afterPause { state.text.figures = false }
+        defer { teleprinter[job.id] = state }
+        guard let c = state.text.next(value) else { return nil }
+        if c == "\n" || c == "\r" {
+            state.newLine = true
+            return nil
+        }
+        // A line does not begin with spaces.
+        if state.newLine, c == " " { return nil }
+        var out = m
+        out.text = String(c)
+        if state.newLine { out.fields["line"] = "new" }
+        state.newLine = false
+        return out
     }
 
     private func isRepeat(_ m: DecodedMessage, job: DecodeJob, at t: Double) -> Bool {
@@ -241,9 +269,11 @@ final class DecoderPipeline {
 
     /// Whether the last 2 s hold the job's kind of signal, readable or not.
     private func hears(_ job: DecodeJob, tap: NarrowbandTap, to: Double) -> Bool {
-        guard job.decoderID == DStarDecoder.id, let (iq, _) = tap.samples(output(tap, at: to - 2) ..< output(tap, at: to)) else { return false }
+        guard job.decoderID == DStarDecoder.id || job.decoderID == RTTYDecoder.liveID,
+              let (iq, _) = tap.samples(output(tap, at: to - 2) ..< output(tap, at: to)) else { return false }
         let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
-        return DStarDecoder.hearsSignal(DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: nil))
+        let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: nil)
+        return job.decoderID == RTTYDecoder.liveID ? RTTYDecoder.twoToneShift(input) != nil : DStarDecoder.hearsSignal(input)
     }
 
     private func run(_ job: DecodeJob, tap: NarrowbandTap, from: Double, to: Double,
@@ -259,8 +289,16 @@ final class DecoderPipeline {
             let entries: [DecodeLogEntry] = messages.compactMap { m in
                 let t = startTime + m.timeOffset
                 guard accept(t), !isRepeat(m, job: job, at: t) else { return nil }
+                var m = m
+                if let length = m.fields["end"].flatMap(Double.init), Self.byCharacter.contains(m.decoderID) {
+                    let last = readTo[job.id] ?? t
+                    readTo[job.id] = t + length
+                    if m.decoderID == RTTYDecoder.liveID {
+                        guard let printed = teleprint(m, job: job, afterPause: t - last > RTTYDecoder.pause) else { return nil }
+                        m = printed
+                    }
+                }
                 defer { nextEntryID += 1 }
-                if let length = m.fields["end"].flatMap(Double.init), m.decoderID == CWDecoder.liveID { readTo[job.id] = t + length }
                 return DecodeLogEntry(id: nextEntryID, time: Date(timeIntervalSince1970: t), decoderID: m.decoderID,
                                       source: sourceName ?? job.label, frequencyHz: m.frequencyHz, snrDB: m.snrDB,
                                       text: m.text, fields: m.fields)
