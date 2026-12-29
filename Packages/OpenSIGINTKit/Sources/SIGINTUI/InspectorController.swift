@@ -43,13 +43,13 @@ public final class InspectorController: Identifiable {
     public var look = WaterfallLook() {
         didSet {
             station?.inspectorLook = look
-            if look.smoothing != oldValue.smoothing { smooth() }
+            if look.smoothing != oldValue.smoothing || look.levelsNoise != oldValue.levelsNoise { smooth() }
         }
     }
     /// Seconds to a point over hertz to a point on the main waterfall when
     /// the inspector opened, nil when not known.
     @ObservationIgnored let secondsPerHertz: Double?
-    /// The lines as drawn: `lines`, smoothed as `look` says.
+    /// The lines as drawn: `lines`, leveled and smoothed as `look` says.
     public private(set) var shownLines: [[Float]] = []
     @ObservationIgnored private(set) var smoothing: Task<Void, Never>?
     /// A frozen live inspector stops taking new lines.
@@ -674,18 +674,21 @@ public final class InspectorController: Identifiable {
         smooth()
     }
 
-    /// Redraws the waterfall from `lines`. Smoothing a full picture takes a
-    /// moment, so it runs beside the main thread.
+    /// Redraws the waterfall from `lines`. Leveling comes first, so a steady
+    /// line doesn't smear into its neighbors. A full picture takes a moment,
+    /// so it runs beside the main thread.
     private func smooth() {
         smoothing?.cancel()
-        let level = look.smoothing, lines = lines
-        guard level != .off, !lines.isEmpty else {
+        let smoothingLevel = look.smoothing, levels = look.levelsNoise, lines = lines
+        guard smoothingLevel != .off || levels, !lines.isEmpty else {
             smoothing = nil
             show(lines)
             return
         }
         smoothing = Task { [weak self] in
-            let smoothed = await Task.detached(priority: .userInitiated) { InspectorMath.smoothed(lines, level) }.value
+            let smoothed = await Task.detached(priority: .userInitiated) {
+                InspectorMath.smoothed(levels ? NoiseLeveling.leveled(lines) : lines, smoothingLevel)
+            }.value
             guard !Task.isCancelled else { return }
             self?.show(smoothed)
         }

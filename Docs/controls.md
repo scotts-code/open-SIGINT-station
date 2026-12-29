@@ -74,6 +74,10 @@ when the marks are less than a second apart. Above it:
 - **Smoothing** averages neighboring frequencies and times. The noise settles,
   so a faint signal that is wide and lasts a while stands out. Narrow lines
   and short clicks blur. It changes the picture only, not the measurements.
+- **Level noise** makes the background equally bright at every frequency, so
+  steady lines and slopes don't use up the colors. A signal that is on for more
+  than about three quarters of the box's time fades too, so draw the box with
+  some time before and after a burst. It changes the picture only.
 - **Colors** is a color map for this waterfall only.
 - **Shape** keeps the box's own shape, as it looked on the main waterfall when
   the Inspector opened, or stretches it to fill the window. A very narrow or

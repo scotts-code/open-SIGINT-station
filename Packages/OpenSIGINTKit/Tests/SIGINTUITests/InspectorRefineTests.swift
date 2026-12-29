@@ -97,6 +97,30 @@ final class InspectorRefineTests: XCTestCase {
         XCTAssertEqual(inspector.measurements, whole)
     }
 
+    func testLevelingTakesTheSteadyLineAwayBeforeSmoothing() async throws {
+        let station = StationController(), box = box()
+        let inspector = InspectorController(id: 1, station: station, region: box.region)
+        await inspector.load(box)
+        /// The mean level at an offset from the center, over a part of the time (0 newest).
+        func level(_ offset: Double, _ time: Range<Double>) -> Double {
+            let rows = inspector.shownLines, n = Double(rows.count)
+            let column = Int((offset + 20_000) / 40_000 * Double(rows[0].count))
+            let part = rows[Int(time.lowerBound * n) ..< Int(time.upperBound * n)]
+            return part.reduce(0) { $0 + Double($1[column]) } / Double(part.count)
+        }
+        XCTAssertGreaterThan(level(-12_000, 0.1 ..< 0.4) - level(0, 0.1 ..< 0.4), 30)
+        let kept = inspector.lines
+        for smoothing in [WaterfallSmoothing.off, .light] {
+            inspector.look = WaterfallLook(smoothing: smoothing, levelsNoise: true)
+            await inspector.smoothing?.value
+            XCTAssertEqual(level(-12_000, 0.1 ..< 0.4), level(0, 0.1 ..< 0.4), accuracy: 6, "the steady carrier")
+            XCTAssertGreaterThan(level(10_000, 0.55 ..< 0.7) - level(0, 0.55 ..< 0.7), 20, "the burst")
+        }
+        XCTAssertEqual(inspector.lines, kept, "slices and measurements keep the true levels")
+        inspector.look = WaterfallLook()
+        XCTAssertEqual(inspector.shownLines, kept)
+    }
+
     func testTooSmallAPartChangesNothing() {
         let station = StationController(), box = box()
         let inspector = InspectorController(id: 1, station: station, region: box.region)

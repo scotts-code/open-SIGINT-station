@@ -51,9 +51,13 @@ public struct WaterfallLook: Sendable, Equatable {
     /// Nil: the main display's.
     public var colorMap: ColorMap?
     public var smoothing = WaterfallSmoothing.off
+    /// Takes each frequency's usual level away (see `NoiseLeveling`).
+    public var levelsNoise = false
     public var shape = PictureShape.asOnWaterfall
 
-    public init(colorMap: ColorMap? = nil, smoothing: WaterfallSmoothing = .off, shape: PictureShape = .asOnWaterfall) {
+    public init(colorMap: ColorMap? = nil, smoothing: WaterfallSmoothing = .off, levelsNoise: Bool = false,
+                shape: PictureShape = .asOnWaterfall) {
+        self.levelsNoise = levelsNoise
         self.colorMap = colorMap
         self.smoothing = smoothing
         self.shape = shape
@@ -169,6 +173,8 @@ struct InspectorColorControls: View {
         }
         .frame(width: 170)
         .help(smoothingHelp)
+        Toggle("Level noise", isOn: $inspector.look.levelsNoise)
+            .help("Makes the background equally bright at every frequency, so steady lines don't use up the colors. A signal that is on for more than about three quarters of the box's time fades too: draw the box with some time before and after a burst. It changes the picture only, not the measurements.")
         Picker("Colors", selection: $inspector.look.colorMap) {
             Text("As main display").tag(ColorMap?.none)
             Divider()

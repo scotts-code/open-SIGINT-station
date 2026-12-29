@@ -255,6 +255,8 @@ With the `oth` recording playing:
   main waterfall's. Set **Shape** to Fill window: it should stretch to the
   full width. Try a very narrow box: a note should say how much wider it is
   drawn.
+- [ ] In a box with a steady line and a short burst, turn **Level noise** on:
+  the line should fade and the burst stay. Turn it off: the line should be back.
 - [ ] ⇧-drag a smaller box on the inspector's waterfall. The plots should show
   only that part, and a bar above them should say so. **Measure** should list
   only what is in it. **Back to All of Selection 1** should bring the rest
