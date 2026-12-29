@@ -537,6 +537,15 @@ public final class StationController {
     @ObservationIgnored var sourceNumber = 0
     /// For tests: the memory limit of the boxes' raw signal.
     @ObservationIgnored var heldMemoryLimitOverride: Int?
+    /// Raw signal kept while the waterfall is paused, and why it isn't all
+    /// of it (see `PausedSignal`).
+    var pausedSignals: [PausedSignal] = []
+    var pausedShortfall: PausedShortfall?
+    /// Where the paused view stands, since when, and whether that was dealt with.
+    @ObservationIgnored var pausedAnchor: (line: Int, date: Date, settled: Bool)?
+    @ObservationIgnored var pausedTask: Task<Void, Never>?
+    /// What the drive can spare for raw signal (tests).
+    @ObservationIgnored var spareRoom: Int?
     /// Where boxes keep their raw signal: the system's temporary folder, on
     /// the internal drive. Nil keeps it in memory.
     @ObservationIgnored var heldSignalDirectory: URL? = FileManager.default.temporaryDirectory

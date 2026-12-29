@@ -165,6 +165,19 @@ struct HistorySection: View {
                         .foregroundStyle(.orange)
                 }
             }
+            Picker("Kept while paused", selection: $controller.historySettings.pausedLimitGB) {
+                ForEach(HistorySettings.pausedChoices, id: \.self) { value in
+                    Text(value > 0 ? "Up to " + HistorySettings.pausedLimitText(value) : "Off").tag(value)
+                }
+            }
+            .help("While the waterfall is paused, its raw signal is kept past the raw I/Q buffer, so a box drawn later still works. "
+                + "It goes to a temporary file, never more than this limit, and always leaves 10 GB of the drive free. Live frees it.")
+            if let kept = controller.pausedSignalText {
+                Text(kept).font(.caption).foregroundStyle(.secondary)
+            }
+            if let reason = controller.pausedShortfallText {
+                Text(reason).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
