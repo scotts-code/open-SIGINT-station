@@ -39,6 +39,9 @@ final class BandPlanWindowModel {
     /// Leaves out what no attached receiver can tune. Has no effect while
     /// none is attached.
     var onlyInRange: Bool { didSet { defaults.set(onlyInRange, forKey: Self.inRangeKey) } }
+    /// Lists only results in the stretch shown in the window.
+    var onlyInView: Bool { didSet { defaults.set(onlyInView, forKey: Self.inViewKey) } }
+    private static let inViewKey = "bandPlan.onlyInView"
     private static let inRangeKey = "bandPlan.onlyInRange"
     private static let recentsKey = "bandPlan.recentSearches"
     static let recentsLimit = 10
@@ -47,6 +50,7 @@ final class BandPlanWindowModel {
         self.controller = controller
         self.defaults = defaults
         onlyInRange = defaults.bool(forKey: Self.inRangeKey)
+        onlyInView = defaults.bool(forKey: Self.inViewKey)
         recentSearches = defaults.stringArray(forKey: Self.recentsKey) ?? []
     }
 
@@ -58,7 +62,7 @@ final class BandPlanWindowModel {
     var result: BandPlanSearch.Result {
         let receivers = receivers
         return search.result(in: plan, words: store.table.tags ?? [:], view: view.range,
-                             inRangeOf: onlyInRange && !receivers.isEmpty ? receivers : nil)
+                             inRangeOf: onlyInRange && !receivers.isEmpty ? receivers : nil, onlyInView: onlyInView)
     }
 
     /// Keeps the search in the recent ones. Called when it was used (Return,
@@ -116,12 +120,13 @@ final class BandPlanWindowModel {
     /// Brings `entry` into view.
     func show(_ entry: BandBarEntry) { view.show(BandPlanView.range(around: entry)) }
 
-    /// A click on a list row.
+    /// A click on a list row. While the list follows the view, the view stays
+    /// put, or each click would shorten the list.
     func open(_ entry: BandBarEntry) {
         guard draft == nil else { return }
         rememberSearch()
         select(entry, at: result.hertz)
-        show(entry)
+        if !onlyInView { show(entry) }
     }
 
     // MARK: Editing

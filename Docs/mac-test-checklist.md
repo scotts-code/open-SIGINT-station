@@ -217,6 +217,9 @@ Open the simulated receiver first, then View > Band Plan.
 - [ ] Turn on Only in range: entries above 2000 MHz leave the list and turn gray.
   It works together with a search and a tag, and is remembered. With no receiver
   attached the checkbox is dimmed, and its tooltip says why.
+- [ ] Click VHF, search for "marine" and turn on Only in view: the list keeps only
+  what is on screen and follows as you move. Click through the results: each is
+  outlined and gets its details, and the list and the picture stay.
 - [ ] Click FT8 at 7.074 MHz, then Tune Here: the receiver moves there. Listen
   Here listens in USB. Close the receiver: both buttons are off and say why.
 - [ ] The + and … buttons at the lower left are small and have tooltips.

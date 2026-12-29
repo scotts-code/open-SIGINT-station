@@ -72,6 +72,9 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   frequency ("146.52", "518 kHz"). Pick a tag to see everything that has it.
   Matches keep their color and the rest turns gray. Click the empty field, or
   its magnifying glass, for the last 10 searches.
+- **Only in view** lists only the results in the stretch shown. Clicking one then
+  selects it without zooming, so the list stays; double-click it in the picture,
+  or use Zoom to This, to go there.
 - **Receivers:** each attached receiver has a row. Gray is what it can tune,
   light blue what it receives now. An
   entry's details say when it is out of range. **Only in range** leaves out
@@ -84,7 +87,7 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   built-in entry stays in its row with a thin line under it. Revert to Built-In undoes a change.
 - **Import and Export**, in the … button beside it, share your entries as
   a file: Export Listed Entries saves those of yours in the list now, after the
-  search, tag and Only in range; Export All My Entries saves every one. Built-in
+  search, tag, Only in range and Only in view; Export All My Entries saves every one. Built-in
   entries are not in the file. Import says how many entries it would add or
   replace before it does.
 

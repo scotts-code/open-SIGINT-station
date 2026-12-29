@@ -37,7 +37,10 @@ struct BandPlanSearch: Equatable {
     ///   - words: other words that find a tag, by tag.
     ///   - view: the stretch shown, listed when nothing is searched for.
     ///   - receivers: leaves out what none of these can tune; nil keeps all.
-    func result(in plan: BandBarPlan, words: [String: String], view: ClosedRange<Double>, inRangeOf receivers: [BandPlanReceiver]? = nil) -> Result {
+    ///   - onlyInView: lists only what lies in `view`, at least in part. The
+    ///     rest of what was found stays lit, to see where it is.
+    func result(in plan: BandBarPlan, words: [String: String], view: ClosedRange<Double>, inRangeOf receivers: [BandPlanReceiver]? = nil,
+                onlyInView: Bool = false) -> Result {
         func inRange(_ entries: [BandBarEntry]) -> [BandBarEntry] {
             guard let receivers else { return entries }
             let gaps = BandPlanReceiver.unreachable(by: receivers)
@@ -49,6 +52,14 @@ struct BandPlanSearch: Equatable {
         var result = found(in: all, bands: bands, words: words, view: view)
         result.found = result.lit
         if receivers != nil, result.lit == nil { result.lit = Set(all.map(\.id)) }
+        if onlyInView, !result.entries.isEmpty, result.found != nil || result.hertz != nil {
+            result.entries.removeAll { $0.upperHz < view.lowerBound || $0.lowerHz > view.upperBound }
+            if result.hertz == nil {
+                result.title += ", \(result.entries.count) in view"
+            } else if result.entries.isEmpty {
+                result.title += ", not in view"
+            }
+        }
         return result
     }
 

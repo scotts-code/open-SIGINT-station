@@ -272,6 +272,44 @@ final class BandPlanWindowTests: XCTestCase {
         XCTAssertNil(model.result.lit, "No receiver is attached")
     }
 
+    func testOnlyInView() async throws {
+        let model = makeModel()
+        XCTAssertFalse(model.onlyInView)
+        model.view.show(144e6 ... 163e6)
+        let shown = model.view.range
+        model.search.text = "marine"
+        let everywhere = model.result
+        model.onlyInView = true
+        let here = model.result
+        XCTAssertFalse(here.entries.isEmpty)
+        XCTAssertLessThan(here.entries.count, everywhere.entries.count)
+        XCTAssertTrue(here.entries.allSatisfy { $0.upperHz >= shown.lowerBound && $0.lowerHz <= shown.upperBound })
+        XCTAssertEqual(here.title, everywhere.title + ", \(here.entries.count) in view")
+        XCTAssertEqual(here.lit, everywhere.lit, "the rest stays lit")
+
+        // Going through the results keeps the list as it is.
+        for entry in here.entries {
+            model.open(entry)
+            XCTAssertEqual(model.selected?.id, entry.id)
+            XCTAssertEqual(model.result.entries, here.entries)
+        }
+        XCTAssertEqual(model.view.range, shown)
+
+        model.search.text = "7.074"
+        XCTAssertTrue(model.result.entries.isEmpty)
+        XCTAssertEqual(model.result.title, "At 7.074 MHz, not in view")
+        model.search.text = "146.52"
+        XCTAssertEqual(model.result.title, "At 146.52 MHz")
+        XCTAssertFalse(model.result.entries.isEmpty)
+        model.search.text = ""
+        XCTAssertEqual(model.result.title, "Bands in view")
+
+        XCTAssertTrue(makeModel().onlyInView, "Remembered")
+        model.onlyInView = false
+        model.open(try XCTUnwrap(everywhere.entries.first))
+        XCTAssertNotEqual(model.view.range, shown, "otherwise a click goes there")
+    }
+
     func testListedEntriesToExport() async throws {
         let model = makeModel()
         let one = BandPlanEdit(kind: .channel, name: "Club repeater", megahertz: 146.94, tags: ["Repeaters"])

@@ -137,6 +137,8 @@ struct BandPlanWindow: View {
                 Toggle("Only in range", isOn: $model.onlyInRange)
                     .disabled(model.receivers.isEmpty)
                     .help(model.receivers.isEmpty ? "Only in Range\nNo receiver is attached." : "Only in Range\nLeaves out what your receiver can't tune.")
+                Toggle("Only in view", isOn: $model.onlyInView)
+                    .help("Only in View\nLists only results in the stretch shown at the right. Clicking one selects it without zooming; double-click it in the picture to zoom.")
                 Text(result.title).foregroundStyle(.secondary)
             }
             .padding(12)
