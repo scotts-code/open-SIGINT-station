@@ -47,18 +47,18 @@ final class DStarPlanTests: XCTestCase {
 final class DStarLogTests: XCTestCase {
     /// One transmission of 8 s spans several decode windows.
     func testALongTransmissionIsListedOnce() async {
-        let rate = 96_000.0, center = 145.68e6, listen = 145.67e6
+        let rate = 48_000.0, center = 145.68e6, listen = 145.67e6
         var settings = DecoderSettings()
         settings.dstarLive = true
         let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
         let plan = DecoderPlan.make(settings: settings, centerHz: center, sampleRate: rate, listenHz: listen, registry: registry)
         let pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: center, sampleRate: rate,
                                        timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: 1_000, sampleRate: rate))
-        let words = (1 ... 90).map { "word\($0)" }.joined(separator: " ")
-        let iq = DStarModulator.waveform(header: DStarHeader(caller: "N0CALL"), message: "HELLO", data: Array(words.utf8), superframes: 18,
-                                         offsetHz: listen - center, sampleRate: rate, startTime: 0.5, duration: 9)
+        let words = (1 ... 78).map { "word\($0)" }.joined(separator: " ")
+        let iq = DStarModulator.waveform(header: DStarHeader(caller: "N0CALL"), message: "HELLO", data: Array(words.utf8), superframes: 16,
+                                         offsetHz: listen - center, sampleRate: rate, startTime: 0.5, duration: 8)
         let controller = DecoderController(directory: nil)
-        let chunk = 2 * 24_000
+        let chunk = 2 * 12_000
         for start in stride(from: 0, to: iq.count, by: chunk) {
             controller.apply(pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? [])
         }

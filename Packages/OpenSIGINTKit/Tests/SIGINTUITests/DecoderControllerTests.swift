@@ -315,11 +315,12 @@ final class DecoderControllerTests: XCTestCase {
     }
 
     func testLiveDStarReadsAPlayedRecordingOnceAtItsOwnTime() async throws {
-        let rate = 96_000.0, center = 145.6e6
+        let rate = 48_000.0, center = 145.6e6
         let header = DStarHeader(caller: "N0CALL", callerNote: "TEST", called: "CQCQCQ")
-        let iq = DStarModulator.waveform(header: header, message: "HELLO FROM THE TEST", offsetHz: 20_000, sampleRate: rate, startTime: 0.5, duration: 5)
+        let iq = DStarModulator.waveform(header: header, message: "HELLO FROM THE TEST", superframes: 1, offsetHz: 10_000, sampleRate: rate, startTime: 0.5,
+                                         duration: 4)
         let controller = DecoderController(directory: nil)
-        let events = await play(iq, rate: rate, center: center, listenHz: center + 20_500, seconds: 18, startTime: 1_800_000_000, into: controller)
+        let events = await play(iq, rate: rate, center: center, listenHz: center + 10_500, seconds: 10, startTime: 1_800_000_000, into: controller)
         XCTAssertEqual(controller.entries.map(\.text), ["N0CALL/TEST to CQCQCQ, direct", "N0CALL: \"HELLO FROM THE TEST\""])
         XCTAssertEqual(controller.entries.first?.time.timeIntervalSince1970 ?? 0, 1_800_000_000.5, accuracy: 0.05)
         let heard = events.compactMap { event -> Bool? in
