@@ -49,7 +49,7 @@ the sidebar's Display section.
   off in private bands. Clicking the bar itself never retunes.
 - **QRP** means low power: by custom, 5 W or less for CW and 10 W peak or less
   for SSB.
-- Labels shorten or disappear when there is no room. "4 uses, zoom in" means
+- Labels shorten, share one label ("FT8, JS8") or disappear when there is no room. "4 uses, zoom in" means
   several narrow stretches share the space.
 - Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
 

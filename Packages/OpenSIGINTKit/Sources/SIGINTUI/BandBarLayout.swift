@@ -263,7 +263,9 @@ public struct BandBarLayout: Equatable, Sendable {
             let rankA = Self.importance(channels[a].entry), rankB = Self.importance(channels[b].entry)
             return rankA == rankB ? a < b : rankA > rankB
         }
-        for i in order {
+        /// Marks whose name is in a neighbor's label.
+        var shared: Set<Int> = []
+        for i in order where !shared.contains(i) {
             let entry = channels[i].entry
             var suffix = ""
             if let number = entry.number, !numbered.contains(entry.service ?? "") { suffix = ", ch. \(number)" }
@@ -276,6 +278,20 @@ public struct BandBarLayout: Equatable, Sendable {
                     used.append((start, stop))
                     break
                 }
+            }
+            // Crowded out by the next mark: one label for both, in their order.
+            guard channels[i].name == nil, entry.number == nil, let next = named.first(where: { $0 > i }),
+                  channels[next].name == nil, channels[next].entry.number == nil, channels[next].entry.family == entry.family,
+                  names(channels[next].entry), channels[next].lower - channels[i].upper < 8 else { continue }
+            let text = entry.short + ", " + channels[next].entry.short
+            let textWidth = measure(text), room = textWidth + 6
+            for start in [channels[next].upper + 1, channels[i].lower - 1 - room] {
+                let stop = start + room
+                guard start >= Self.tagWidth, stop <= width, !used.contains(where: { start < $0.1 - 1 && stop > $0.0 + 1 }) else { continue }
+                channels[i].name = Label(text: text, x: (start + stop) / 2, width: textWidth)
+                used.append((start, stop))
+                shared.insert(next)
+                break
             }
         }
     }

@@ -182,6 +182,15 @@ final class BandBarLayoutTests: XCTestCase {
 
     /// At every zoom, on every band: labels stay inside the view, clear of
     /// the tags, and never overlap.
+    /// With 1 MHz in view FT8 and JS8 are a few points apart, and FT8 has no
+    /// room on its left.
+    func testFT8KeepsItsNameBesideJS8() async {
+        let layout = BandBarLayout(plan: plan, lowHz: 6.82e6, highHz: 7.96e6, width: 950) { Double($0.count) * 7 }
+        let names = layout.channels.compactMap { $0.name?.text }
+        XCTAssertTrue(names.contains("FT8, JS8"), "\(names)")
+        XCTAssertFalse(names.contains("JS8"))
+    }
+
     func testLabelsNeverOverlap() async {
         for band in plan.bands {
             for zoom in [0.05, 0.3, 1.2, 8.0] {
