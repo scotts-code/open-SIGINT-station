@@ -282,7 +282,7 @@ struct PropagationStrip: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let split = geometry.size.height * CGFloat(controller.spectrumFraction)
+            let split = CGFloat(controller.barGeometry(height: Double(geometry.size.height)).waterfallTop)
             Canvas { context, size in draw(context, size: size, split: split) }
                 .onContinuousHover { phase in
                     switch phase {
