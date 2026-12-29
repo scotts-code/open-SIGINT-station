@@ -235,7 +235,7 @@ public struct BandBarLayout: Equatable, Sendable {
 
     /// Which channels get their name first.
     static func importance(_ name: String) -> Int {
-        if ["FT8", "APRS", "Distress", "mergency"].contains(where: name.contains) { return 3 }
+        if ["FT8", "APRS", "ADS-B", "Distress", "mergency"].contains(where: name.contains) { return 3 }
         if name.contains("alling") { return 2 }
         return name.contains("WSPR") || name.contains("FT4") ? 1 : 0
     }

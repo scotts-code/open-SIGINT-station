@@ -143,6 +143,19 @@ final class BandBarLayoutTests: XCTestCase {
         XCTAssertEqual(plan.channels.filter { $0.isBoxed }.count, 8)
     }
 
+    /// ADS-B is what most people look for between 960 and 1164 MHz.
+    func testADSBLeadsOnItsFrequencies() async throws {
+        for megahertz in [978.0, 1090.0] {
+            let near = layout(megahertz - 3, megahertz + 3)
+            for bar in BandBarGeometry.Bar.allCases {
+                let entry = try XCTUnwrap(near.entry(at: 620, in: bar), "\(megahertz)")
+                XCTAssertTrue(entry.name.hasPrefix("ADS-B"), entry.name)
+            }
+        }
+        let names = layout(955, 1170).channels.compactMap { $0.name?.text }
+        XCTAssertTrue(names.contains("ADS-B") && names.contains("ADS-B (UAT)"), "\(names)")
+    }
+
     /// SSB and FM sit side by side on 10 and 2 meters.
     func testFMAndOtherVoiceDiffer() async {
         let entries = BandPlan.table.segments.map { ($0.label, $0.family, $0.mode) } + BandPlan.table.channels.map { ($0.label, $0.family, $0.mode) }
