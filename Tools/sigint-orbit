@@ -1,6 +1,6 @@
 #!/bin/sh
 # open-SIGINT-station: satellite passes and Doppler tables.
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #
 # Builds and runs the sigint-orbit tool from the OpenSIGINTKit package.
 #   Tools/sigint-orbit station --set LAT,LON,HEIGHT_M

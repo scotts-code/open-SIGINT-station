@@ -1,5 +1,5 @@
 // open-SIGINT-station: where a satellite is as seen from the station.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // TEME (SGP4's frame) to Earth-fixed by Greenwich mean sidereal time, the
 // station on the WGS-84 ellipsoid, then azimuth, elevation, range and range

@@ -1,6 +1,5 @@
 // open-SIGINT-station: audio demodulator.
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Filters are Kaiser-windowed sinc designs (Kaiser, "Nonrecursive digital
 // filter design using the I0-sinh window function", 1974; length from

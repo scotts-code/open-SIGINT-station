@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /// The dB range mapped onto the color map and the spectrum's vertical axis.
 public struct DisplayScale: Equatable, Sendable, Codable {

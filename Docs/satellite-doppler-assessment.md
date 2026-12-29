@@ -122,8 +122,7 @@ The reference is Vallado, Crawford, Hujsak and Kelso, *Revisiting
 Spacetrack Report #3* (AIAA 2006-6753), which CelesTrak publishes with
 source code and a verification set of test elements and expected
 positions. The code carries no licence: it "may be used for any purpose",
-asking only that the source be cited. That fits GPL-3.0 with our linking
-exception cleanly.
+asking only that the source be cited.
 
 Recommendation: port it to Swift ourselves (roughly 1,500 to 2,000 lines with the
 deep-space terms), cite it, and check every case in the published
@@ -154,7 +153,7 @@ root-finding on elevation; it costs milliseconds.
 | What | Source | Terms | Notes |
 |---|---|---|---|
 | Orbit elements | CelesTrak GP data, by group (amateur, weather, CubeSats, space stations and so on) | Free. Their usage policy asks clients not to fetch the same data over and over, and to **stop at once on any reply other than 200** and tell a person; ignoring that gets the address blocked. Large sets such as Active and Starlink are now rate-limited. | Fetch only the groups the user turns on, at most every few hours, cached. Same privacy rules as the propagation feeds: no location, no identifiers, whole group files only. |
-| Transmitter frequencies | SatNOGS DB (Libre Space Foundation): per satellite, its downlinks, modes, baud rates and whether they are active | Data under CC BY-SA 4.0. That licence is one-way compatible with GPL-3.0, but share-alike data is best kept as a fetched, cached file rather than bundled. | Fetched on request, cached. A small bundled starter list (ISS, Meteor-M, a few beacons) with cited sources covers first use offline. |
+| Transmitter frequencies | SatNOGS DB (Libre Space Foundation): per satellite, its downlinks, modes, baud rates and whether they are active | Data under CC BY-SA 4.0. Share-alike data is best kept as a fetched, cached file rather than bundled. | Fetched on request, cached. A small bundled starter list (ISS, Meteor-M, a few beacons) with cited sources covers first use offline. |
 | User's own | Pasted TLE or OMM, a typed frequency | | For a satellite missing from the feeds, or a new launch. |
 
 The receiver never needs these sources to work. Doppler correction runs

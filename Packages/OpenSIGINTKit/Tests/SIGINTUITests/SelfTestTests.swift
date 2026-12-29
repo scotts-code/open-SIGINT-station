@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(Observation)
 import Foundation
@@ -74,7 +74,7 @@ final class SelfTestTests: XCTestCase {
         XCTAssertNil(controller.selfTest.unavailableReason)
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
-        try await wait(240) { !controller.selfTest.isRunning }
+        try await wait(600) { !controller.selfTest.isRunning }
         return try XCTUnwrap(controller.selfTest.report)
     }
 

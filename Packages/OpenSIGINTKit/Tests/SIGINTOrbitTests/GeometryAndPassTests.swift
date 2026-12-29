@@ -1,6 +1,6 @@
 // open-SIGINT-station: station geometry, passes and Doppler, checked against
 // an independent implementation.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Expected values come from Skyfield 1.x (Brandon Rhodes, MIT licence), run
 // once by hand: EarthSatellite with the ISS elements below (the example set

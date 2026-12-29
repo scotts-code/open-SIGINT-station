@@ -1,5 +1,5 @@
 // open-SIGINT-station: sigint-synth, the synthetic recording generator.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Run from the repository root with Tools/sigint-synth, or
 //   swift run --package-path Packages/OpenSIGINTKit sigint-synth --help

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # open-SIGINT-station: self-test for Tools/privacy_check.py. Run: python3 Tools/test_privacy_check.py
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Test values are built from pieces, so this file would not trip the check it
 # tests even if the check did not skip it.
 import importlib.util
@@ -32,6 +32,10 @@ EMAIL = "me@" + "gmail.com"
 FIRST = "sco" + "tts"  # a blocklisted word that is also part of the account name
 ACCOUNT = FIRST + "-code"
 ACCOUNT_EMAIL = "283060031+" + ACCOUNT + "@users.noreply.github.com"
+
+
+CONTACT = pc.LICENSING_CONTACT
+DOMAIN = CONTACT.split("@")[1]
 
 
 def meta(recorder, extra=None):
@@ -135,6 +139,13 @@ results = [
     expect("blocklist term", blocklist_run("a.md", "made by Jane Q", ["jane q"]), True),
     expect("blocklist mac other notation", blocklist_run("a.md", MAC_DOT, [MAC_COLON]), True),
     expect("blocklist mac bare", blocklist_run("Sources/X.swift", HEX.upper(), [MAC_DASH]), True),
+    # The licensing contact passes as that exact address in a file only.
+    expect("licensing contact ok", run("a.md", "Write to " + CONTACT + "."), False),
+    expect("licensing contact with blocklisted domain ok", blocklist_run("a.md", "Write to " + CONTACT + ".", [DOMAIN.split(".")[0], DOMAIN]), False),
+    expect("other address at that domain caught", run("a.md", "someone@" + DOMAIN), True),
+    expect("longer address caught", run("a.md", "x." + CONTACT), True),
+    expect("blocklisted domain alone caught", blocklist_run("a.md", "see " + DOMAIN, [DOMAIN.split(".")[0]]), True),
+    expect("licensing contact as commit email caught", identity(ACCOUNT, CONTACT, []), True),
     # The public account name, its noreply email and repo links pass the
     # blocklist; the same word anywhere else is still caught.
     expect("public account email ok", identity(ACCOUNT, ACCOUNT_EMAIL, [FIRST]), False),
