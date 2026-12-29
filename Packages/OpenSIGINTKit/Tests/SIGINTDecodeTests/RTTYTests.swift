@@ -43,15 +43,24 @@ final class RTTYDecoderTests: XCTestCase {
                      on: DecoderInput(block: b, lowerHz: center - halfWidth, upperHz: center + halfWidth, startTime: 0)).messages
     }
 
+    /// Does the slow part of a test's cases at the same time, results in order.
+    static func together<T: Sendable>(_ count: Int, _ work: @Sendable (Int) -> T) -> [T] {
+        let lock = NSLock()
+        nonisolated(unsafe) var out = [T?](repeating: nil, count: count)
+        DispatchQueue.concurrentPerform(iterations: count) { i in
+            let result = work(i)
+            lock.withLock { out[i] = result }
+        }
+        return out.map { $0! }
+    }
+
     /// Characters wrong in a few captures, whose lines are read as one text.
     static func wrong(_ make: (UInt64) -> Signal, seeds: ClosedRange<UInt64> = 1 ... 4) -> (wrong: Int, sent: Int) {
-        var out = (wrong: 0, sent: 0)
-        for seed in seeds {
-            let signal = make(seed)
-            out.wrong += CWDecoderTests.edits(decode(capture([signal], seed: seed)).map(\.text).joined(separator: " "), signal.text)
-            out.sent += signal.text.count
+        let signals = seeds.map { (make($0).text, capture([make($0)], seed: $0)) }
+        let wrong = together(signals.count) { i in
+            CWDecoderTests.edits(decode(signals[i].1).map(\.text).joined(separator: " "), signals[i].0)
         }
-        return out
+        return (wrong.reduce(0, +), signals.reduce(0) { $0 + $1.0.count })
     }
 
     func testCodesAreThePublishedOnes() {
@@ -75,18 +84,25 @@ final class RTTYDecoderTests: XCTestCase {
     }
 
     func testFindsSpeedShiftAndSense() throws {
-        for baud in RTTYChoice.bauds {
-            for shift in [170.0, 450, 850] {
-                let reversed = shift == 450
-                let format = RTTYFormat(baud: baud, shiftHz: shift, reversed: reversed), mark = reversed ? -shift / 2 : shift / 2
-                let m = Self.decode(Self.capture([Signal(text: "CQ TEST 10384 41598 72105", format: format, markOffsetHz: mark)]))
-                XCTAssertEqual(m.map(\.text), ["CQ TEST 10384 41598 72105"], "\(baud) baud, \(shift) Hz")
-                let first = try XCTUnwrap(m.first)
-                XCTAssertEqual(first.fields["baud"], baud == 45.45 ? "45.45" : String(Int(baud)))
-                XCTAssertEqual(first.fields["shift"].flatMap(Double.init) ?? 0, shift, accuracy: 8)
-                XCTAssertEqual(first.fields["tones"], reversed ? "reversed" : "normal")
-                XCTAssertEqual(first.frequencyHz, Self.center + mark, accuracy: 6)
-            }
+        var list: [(baud: Double, shift: Double)] = []
+        for baud in RTTYChoice.bauds { for shift in [170.0, 450, 850] { list.append((baud, shift)) } }
+        let cases = list
+        @Sendable func signal(_ i: Int) -> (reversed: Bool, format: RTTYFormat, mark: Double) {
+            let (baud, shift) = cases[i], reversed = shift == 450
+            return (reversed, RTTYFormat(baud: baud, shiftHz: shift, reversed: reversed), reversed ? -shift / 2 : shift / 2)
+        }
+        let read = Self.together(cases.count) { i in
+            let s = signal(i)
+            return Self.decode(Self.capture([Signal(text: "CQ TEST 10384 41598 72105", format: s.format, markOffsetHz: s.mark)]))
+        }
+        for (i, m) in read.enumerated() {
+            let (baud, shift) = cases[i], (reversed, _, mark) = signal(i)
+            XCTAssertEqual(m.map(\.text), ["CQ TEST 10384 41598 72105"], "\(baud) baud, \(shift) Hz")
+            let first = try XCTUnwrap(m.first)
+            XCTAssertEqual(first.fields["baud"], baud == 45.45 ? "45.45" : String(Int(baud)))
+            XCTAssertEqual(first.fields["shift"].flatMap(Double.init) ?? 0, shift, accuracy: 8)
+            XCTAssertEqual(first.fields["tones"], reversed ? "reversed" : "normal")
+            XCTAssertEqual(first.frequencyHz, Self.center + mark, accuracy: 6)
         }
     }
 
@@ -168,16 +184,21 @@ final class RTTYDecoderTests: XCTestCase {
 
     func testOtherTwoToneSignalsGiveNothing() {
         // Bits with no start and stop, as other data modes send.
-        for baud in [31.25, 45.45, 62.5, 100] {
-            for level in [5.0, 0.6] {
-                var rng = LCG(seed: UInt64(baud))
-                let bits = (0 ..< Int(12 * baud)).map { _ in (mark: rng.next() < 0.5, length: 1 / baud) }
-                var iq = Self.capture([], seconds: 13).samples
-                RTTYModulator.add(bits, to: &iq, sampleRate: 4_000, markOffsetHz: 85, format: .init(), startTime: 0.5) { _, _ in level }
-                let m = Self.decode(IQBlock(samples: iq, sampleRate: 4_000, centerFrequency: Self.center, startIndex: 0))
-                XCTAssertEqual(m.map(\.text), [], "\(baud) baud, level \(level)")
-                XCTAssertEqual(Self.shift(iq) ?? 0, 170, accuracy: 12, "\(baud) baud, level \(level)")
-            }
+        var list: [(baud: Double, level: Double)] = []
+        for baud in [31.25, 45.45, 62.5, 100] { for level in [5.0, 0.6] { list.append((baud, level)) } }
+        let cases = list
+        let results = Self.together(cases.count) { i -> ([String], Double?) in
+            let (baud, level) = cases[i]
+            var rng = LCG(seed: UInt64(baud))
+            let bits = (0 ..< Int(12 * baud)).map { _ in (mark: rng.next() < 0.5, length: 1 / baud) }
+            var iq = Self.capture([], seconds: 13).samples
+            RTTYModulator.add(bits, to: &iq, sampleRate: 4_000, markOffsetHz: 85, format: .init(), startTime: 0.5) { _, _ in level }
+            let m = Self.decode(IQBlock(samples: iq, sampleRate: 4_000, centerFrequency: Self.center, startIndex: 0))
+            return (m.map(\.text), Self.shift(iq))
+        }
+        for ((baud, level), (texts, shift)) in zip(cases, results) {
+            XCTAssertEqual(texts, [], "\(baud) baud, level \(level)")
+            XCTAssertEqual(shift ?? 0, 170, accuracy: 12, "\(baud) baud, level \(level)")
         }
     }
 
@@ -210,11 +231,13 @@ final class RTTYDecoderTests: XCTestCase {
                 ("voice-like", adding({ t in voice += 0.001 * rng.gaussian(); return 150 + 60 * sin(9 * t) + 40 * voice },
                                       { t in 8 * syllables[Int(t / 0.12)] })),
             ]
-            for (name, iq) in cases { 
-                let m = Self.decode(IQBlock(samples: iq, sampleRate: rate, centerFrequency: Self.center, startIndex: 0))
-                XCTAssertEqual(m.map(\.text), [], "\(name), seed \(seed)")
-                if !name.contains("50 Hz apart") { XCTAssertNil(Self.shift(iq), "\(name), seed \(seed)") }
-             }
+            let results = Self.together(cases.count) { i in
+                (Self.decode(IQBlock(samples: cases[i].1, sampleRate: rate, centerFrequency: Self.center, startIndex: 0)).map(\.text), Self.shift(cases[i].1))
+            }
+            for ((name, _), (texts, shift)) in zip(cases, results) {
+                XCTAssertEqual(texts, [], "\(name), seed \(seed)")
+                if !name.contains("50 Hz apart") { XCTAssertNil(shift, "\(name), seed \(seed)") }
+            }
         }
     }
 }

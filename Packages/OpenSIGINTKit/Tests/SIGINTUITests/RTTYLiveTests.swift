@@ -48,7 +48,7 @@ final class RTTYLiveTests: XCTestCase {
     func testLinesAsSent() async throws {
         let controller = DecoderController(directory: nil)
         let lines = ["CQ CQ DE K1ABC K1ABC PSE K", "W9XYZ DE K1ABC UR 599 599 NAME IS TEST", "QTH TEST TOWN, RIG IS 5 W"]
-        let events = await log([(lines.joined(separator: "\n"), 9)], seconds: 30, controller: controller)
+        let events = await log([(lines.joined(separator: "\n"), 9)], seconds: 27, controller: controller)
         XCTAssertEqual(controller.entries.map(\.text), lines)
         let entry = try XCTUnwrap(controller.entries.first)
         XCTAssertEqual(entry.frequencyHz, listen - 2_125, accuracy: 4)
@@ -70,14 +70,14 @@ final class RTTYLiveTests: XCTestCase {
 
     func testAPauseStartsANewLine() async {
         let controller = DecoderController(directory: nil)
-        let events = await log([("W9XYZ DE K1ABC K", 9), ("K1ABC DE W9XYZ TU", 17)], seconds: 32, controller: controller)
+        let events = await log([("W9XYZ DE K1ABC K", 9), ("K1ABC DE W9XYZ TU", 16)], seconds: 27, controller: controller)
         XCTAssertEqual(controller.entries.map(\.text), ["W9XYZ DE K1ABC K", "K1ABC DE W9XYZ TU"])
         let heard = events.compactMap { event -> Bool? in
             if case let .window(_, _, _, heard) = event { return heard }
             return nil
         }
         XCTAssertTrue(heard.contains(true))
-        XCTAssertEqual(heard.last, false, "nothing sent for the last 10 s")
+        XCTAssertEqual(heard.last, false, "nothing sent for the last 7 s")
     }
 
     func testStatusAlwaysSaysSomething() async {

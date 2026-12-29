@@ -232,6 +232,11 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
     private var task: Task<Void, Never>?
     private var continuation: AsyncStream<IQBlock>.Continuation?
     private let tagger = StreamTagger()
+    /// Blocks that wait for a slow reader before the oldest is lost: 5 s in
+    /// real time. Making the samples loads the same processor that reads
+    /// them, so a busy computer falls further behind here than with a
+    /// real receiver.
+    static let backlog = 256
 
     public init(
         profile: ReceiverProfile = .rspduo, deviceName: String = "Simulated receiver",
@@ -279,7 +284,7 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
     public func makeBlockStream() -> AsyncStream<IQBlock> {
         stop()
         tagger.reset()
-        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(64))
+        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(Self.backlog))
         let closed = lock.withLock { currentState == .closed }
         if closed {
             continuation.finish()

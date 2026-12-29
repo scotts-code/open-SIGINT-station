@@ -140,6 +140,21 @@ final class SimulatedReceiverTests: XCTestCase {
         XCTAssertThrowsError(try receiver.tune(to: 11e6))
     }
 
+    /// On a busy computer the reader can fall seconds behind.
+    func testAReaderThatFallsBehindLosesNothing() async throws {
+        let slow = ReceiverSettings(sampleRate: 62_500, centerFrequencyHz: 10e6)
+        let receiver = try SimulatedReceiver(profile: .synthetic(sampleRate: 62_500), settings: [slow], pacing: .accelerated(20))
+        defer { receiver.close() }
+        var next = 0
+        for await block in receiver.makeBlockStream() {
+            XCTAssertEqual(block.startIndex, next)
+            next = block.startIndex + block.count
+            // 3 s of signal at this pace, about 150 blocks.
+            if block.startIndex == 0 { try await Task.sleep(for: .milliseconds(150)) }
+            if next > 5 * 62_500 { break }
+        }
+    }
+
     func testTuneWhileStreaming() async throws {
         let receiver = try SimulatedReceiver(settings: [single], pacing: .accelerated(20))
         let stream = receiver.makeBlockStream()
@@ -149,9 +164,9 @@ final class SimulatedReceiverTests: XCTestCase {
             count += 1
             if count == 2 { try receiver.tune(to: 10.5e6) }
             if block.centerFrequency == 10.5e6 { sawNewFrequency = true; break }
-            // The stream may hold up to 64 blocks made before the retune,
+            // The stream may hold a full backlog made before the retune,
             // so a slow runner can see that many old blocks first.
-            if count > 200 { break }
+            if count > SimulatedReceiver.backlog + 100 { break }
         }
         receiver.close()
         XCTAssertTrue(sawNewFrequency)

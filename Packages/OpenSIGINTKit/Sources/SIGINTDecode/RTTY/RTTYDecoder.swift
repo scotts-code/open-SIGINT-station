@@ -117,7 +117,9 @@ public struct RTTYDecoder: SignalDecoder {
         for a in peaks {
             for b in peaks where a.offset > b.offset {
                 let shift = a.offset - b.offset
-                guard shifts.contains(where: { abs($0 - shift) < 15 }) else { continue }
+                // Keying pulls the peaks of a narrow shift up to 20 Hz closer. The
+                // tones are measured better once the signal is read.
+                guard shifts.contains(where: { abs($0 - shift) < 24 }) else { continue }
                 // Tones of one signal fade apart, but not without end.
                 guard max(a.power, b.power) < 1_000 * min(a.power, b.power) else { continue }
                 out.append(Pair(upper: a.offset, lower: b.offset, power: a.power * b.power, noiseDensity: min(a.noise, b.noise)))
