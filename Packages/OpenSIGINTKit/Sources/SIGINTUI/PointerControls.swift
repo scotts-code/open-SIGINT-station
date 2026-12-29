@@ -315,8 +315,8 @@ extension StationController {
         return low ... high
     }
 
-    /// "B−A Δf 1.600 kHz · Δt 0.832 s", or for two spectrum markers
-    /// "B−A Δf 1.600 kHz · Δpk +12.3 dB" (or "· B: no signal"), for the
+    /// "B−A Δf +1.600 kHz · Δt 0.832 s", or for two spectrum markers
+    /// "B−A Δf +1.600 kHz · Δpk +12.3 dB" (or "· B: no signal"), for the
     /// readout's two markers.
     public var markerReadout: String? {
         guard let (a, b) = markerPair else { return nil }
@@ -345,7 +345,9 @@ extension StationController {
     }
 
     private func readout(_ a: MeasureMarker, _ b: MeasureMarker, level: String?) -> String {
-        var parts = ["Δf " + FrequencyFormatting.string(hertz: abs(b.frequency - a.frequency), decimals: 3)]
+        // Signed, as on the measurement bar and in the list.
+        let delta = b.frequency - a.frequency
+        var parts = ["Δf " + (delta < 0 ? "−" : "+") + FrequencyFormatting.string(hertz: abs(delta), decimals: 3)]
         if let t0 = a.time, let t1 = b.time {
             let dt = abs(t1 - t0)
             parts.append(dt < 1 ? String(format: "Δt %.1f ms", dt * 1_000) : String(format: "Δt %.3f s", dt))

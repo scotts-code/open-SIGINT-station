@@ -96,6 +96,29 @@ public enum SpectrumPeaks {
         return finite.isEmpty ? nil : finite[finite.count / 2]
     }
 
+    /// The noise floor for reading levels at a marker, also when one wide
+    /// signal (a cellular carrier) covers most of the span and the median is
+    /// the signal's own level. The span's middle three quarters, clear of
+    /// the receiver filter's slopes, is averaged in short stretches; when the
+    /// second quietest is `gapDB` or more under the median, it is the noise.
+    /// Not for finding peaks: with a notch or sloping noise it would call the
+    /// louder noise a signal.
+    public static func quietFloor(_ spectrum: [Float], gapDB: Float = 6) -> Float? {
+        guard let median = noiseFloor(spectrum) else { return nil }
+        let length = spectrum.count / 128
+        // Shorter ones ripple too much to tell quiet from chance.
+        guard length >= 8 else { return median }
+        var stretches: [Float] = []
+        for block in 16 ..< 112 {
+            var sum: Float = 0
+            for i in block * length ..< (block + 1) * length where spectrum[i].isFinite { sum += Foundation.pow(10, spectrum[i] / 10) }
+            if sum > 0 { stretches.append(10 * Foundation.log10(sum / Float(length))) }
+        }
+        guard stretches.count > 2 else { return median }
+        let quiet = stretches.sorted()[1]
+        return median - quiet >= gapDB ? quiet : median
+    }
+
     static func refined(_ spectrum: [Float], bin best: Int, span: ClosedRange<Double>) -> Double {
         let count = spectrum.count
         let binWidth = (span.upperBound - span.lowerBound) / Double(count)
@@ -150,12 +173,12 @@ public struct SpectrumLevels: Equatable, Sendable {
     /// `tolerance` Hz, and the bins either side of it while they stay
     /// `edgeDB` over the noise floor (the signal's occupied band, as the
     /// spectrum shows it). Nil when nothing there stands `edgeDB` over the
-    /// noise.
+    /// noise: the spectrum's median, or `noise` when given.
     public static func signal(near frequency: Double, tolerance: Double, in spectrum: [Float], span: ClosedRange<Double>,
-                              enbwBins: Double, edgeDB: Float = 6) -> SpectrumLevels? {
+                              enbwBins: Double, edgeDB: Float = 6, noise given: Float? = nil) -> SpectrumLevels? {
         let count = spectrum.count
         let width = span.upperBound - span.lowerBound
-        guard count >= 3, width > 0, enbwBins > 0, let noise = SpectrumPeaks.noiseFloor(spectrum) else { return nil }
+        guard count >= 3, width > 0, enbwBins > 0, let noise = given ?? SpectrumPeaks.noiseFloor(spectrum) else { return nil }
         let binWidth = width / Double(count)
         func bin(_ f: Double) -> Int { Int(((f - span.lowerBound) / binWidth).rounded(.down)) }
         let low = max(bin(frequency - max(tolerance, 0)), 0)

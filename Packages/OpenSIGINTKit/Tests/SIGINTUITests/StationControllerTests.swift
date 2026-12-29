@@ -572,11 +572,11 @@ final class StationControllerTests: XCTestCase {
         controller.placeWaterfallMarker(frequency: 7.0e6, fraction: 0)
         controller.placeWaterfallMarker(frequency: 7.0016e6, fraction: 1.5 / 64)
         XCTAssertEqual(controller.markers.map(\.name), ["A", "B"])
-        XCTAssertEqual(controller.markerReadout, "B−A Δf 1.600 kHz · Δt 500.0 ms")
+        XCTAssertEqual(controller.markerReadout, "B−A Δf +1.600 kHz · Δt 500.0 ms")
         // A third marker is added, not a new pair; the readout compares the newest two.
         controller.placeSpectrumMarker(frequency: 7.1e6)
         XCTAssertEqual(controller.markers.map(\.name), ["A", "B", "C"])
-        XCTAssertEqual(controller.markerReadout, "C−B Δf 98.400 kHz")
+        XCTAssertEqual(controller.markerReadout, "C−B Δf +98.400 kHz")
         controller.clearMarkers()
         XCTAssertTrue(controller.markers.isEmpty)
         XCTAssertEqual(StationController.copyText(frequency: 7_074_500), "7.074500 MHz")
