@@ -560,7 +560,7 @@ private struct BandPlanDetail: View {
     private func drawReceivers(_ context: GraphicsContext, _ receivers: [BandPlanReceiver], scale: BandPlanScale) {
         let left = BandPlanScale.tag
         if receivers.isEmpty {
-            context.draw(label("No receiver is attached, so nothing is grayed out.", Color(white: 0.76)), at: CGPoint(x: left, y: Self.lanes + 12), anchor: .leading)
+            context.draw(label("No receiver is attached.", Color(white: 0.76)), at: CGPoint(x: left, y: Self.lanes + 12), anchor: .leading)
         }
         for (index, receiver) in receivers.enumerated() {
             let y = Self.lanes + CGFloat(index) * 34
