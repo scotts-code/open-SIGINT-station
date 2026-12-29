@@ -87,4 +87,24 @@ final class CTCSSReaderTests: XCTestCase {
         }
         XCTAssertEqual(reader.tone, tone)
     }
+
+    /// A captured clip (as an inspector's box holds) demodulates in one go,
+    /// and its tone is read, also from the tail after the voice.
+    func testCapturedClipPlaysAndReadsItsTone() {
+        let rate = 50_000.0, tone = 107.2
+        let count = Int(4 * rate)
+        var samples = [Float](repeating: 0, count: 2 * count)
+        for n in 0 ..< count {
+            let t = Double(n) / rate
+            let phase = -2 * Double.pi * 800 * t + 800 / tone * sin(2 * Double.pi * tone * t)
+            samples[2 * n] = Float(0.1 * cos(phase))
+            samples[2 * n + 1] = Float(0.1 * sin(phase))
+        }
+        let center = 146_625_992.0
+        let clip = CapturedAudio.demodulate(samples: samples, sampleRate: rate, centerFrequency: center,
+                                            settings: DemodSettings(mode: .nfm, vfoFrequency: center - 800))
+        XCTAssertEqual(clip.seconds, 4, accuracy: 0.05)
+        XCTAssertEqual(clip.tone, tone)
+        XCTAssertFalse(clip.blocked)
+    }
 }
