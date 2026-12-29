@@ -3,6 +3,8 @@
 
 #if canImport(Observation)
 @testable import SIGINTUI
+import SIGINTAnalysis
+import SIGINTAudio
 import SIGINTSources
 import XCTest
 
@@ -187,6 +189,27 @@ final class ListenRangeTests: XCTestCase {
         }
         XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, .fixed(dB: 50))
         XCTAssertFalse(controller.gainSendRunning)
+    }
+
+    func testZoomStepsThroughTheSpansAndUsualFilterWidthsFitTheMode() async throws {
+        let controller = try listeningController()
+        defer {
+            controller.listenZoom.span = nil
+            controller.close()
+        }
+        controller.listenZoom.span = 50_000
+        controller.stepZoomSpan(by: -1)
+        XCTAssertEqual(controller.listenZoom.span, 25_000)
+        controller.stepZoomSpan(by: 2)
+        XCTAssertEqual(controller.listenZoom.span, 100_000)
+        controller.stepZoomSpan(by: -20)
+        XCTAssertEqual(controller.listenZoom.span, VFOZoomAnalyzer.spans.first)
+        for mode in DemodMode.allCases {
+            let widths = StationController.usualFilterWidths(for: mode)
+            XCTAssertFalse(widths.isEmpty)
+            XCTAssertTrue(widths.allSatisfy { mode.bandwidthRange.contains($0) })
+        }
+        XCTAssertTrue(StationController.usualFilterWidths(for: .usb).contains(2_700))
     }
 }
 #endif

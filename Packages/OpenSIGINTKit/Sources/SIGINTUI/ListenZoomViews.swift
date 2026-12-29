@@ -97,11 +97,14 @@ struct ListenZoomHeader: View {
     private var demod: DemodSettings { controller.audio.demod }
 
     var body: some View {
-        // Labelled when there's room; icons only (tooltips still there)
-        // when the zoom is narrow. Never wraps: each piece keeps one line.
+        // Three widths. The group names Tune, Filter and Zoom stay at
+        // every width; first the extras drop to icons, then they move into
+        // a "More" menu. Never wraps: each piece keeps one line. The docked
+        // strip and the Listen window keep the same order.
         ViewThatFits(in: .horizontal) {
-            row(compact: false)
-            row(compact: true)
+            row(.full)
+            row(.icons)
+            row(.menu)
         }
         .controlSize(.small)
         .padding(.horizontal, 10)
@@ -112,8 +115,18 @@ struct ListenZoomHeader: View {
         .background(.bar, ignoresSafeAreaEdges: [])
     }
 
-    private func row(compact: Bool) -> some View {
-        HStack(spacing: compact ? 6 : 10) {
+    /// How much room the header has.
+    enum Fit {
+        /// Everything, labelled.
+        case full
+        /// Snap, Main zoom and Window as icons; no "Listen Zoom" title.
+        case icons
+        /// Center, Snap, Main zoom and Window in a "More" menu.
+        case menu
+    }
+
+    private func row(_ fit: Fit) -> some View {
+        HStack(spacing: fit == .full ? 10 : 6) {
             if docked {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { state.folded.toggle() }
@@ -125,7 +138,7 @@ struct ListenZoomHeader: View {
             }
             // The Listen window's title already says so; leave the room
             // for the controls there.
-            if docked && !compact { Text("Listen Zoom").font(.headline).oneLine() }
+            if docked && fit == .full { Text("Listen Zoom").font(.headline).oneLine() }
             Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.orange)
@@ -134,7 +147,7 @@ struct ListenZoomHeader: View {
             // this only makes sure it is seen.
             if let alert = controller.listenAlert {
                 Label("Check Listen", systemImage: "exclamationmark.triangle.fill")
-                    .compactLabel(compact)
+                    .compactLabel(fit != .full)
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
@@ -144,48 +157,19 @@ struct ListenZoomHeader: View {
                     .help(alert)
             }
             Spacer(minLength: 8)
-            tuning(compact: compact)
+            tuning(withCenter: fit != .menu)
             divider
-            filter(compact: compact)
+            filter
             divider
-            spanPicker(compact: compact)
+            zoom
             divider
-            Toggle(compact ? "Snap" : "Snap clicks", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
-                #if os(macOS)
-                .toggleStyle(.checkbox)
-                #endif
-                .oneLine()
-                .help("Snap clicks\nClick near a signal to tune to its center. If there's no signal nearby, you tune exactly where you clicked. Click again inside the signal to tune to that exact spot.")
-            Button {
-                controller.toggleZoomToVFO()
-            } label: {
-                Label(controller.isZoomedOnVFO ? "Main: zoom out" : "Main: zoom here",
-                      systemImage: controller.isZoomedOnVFO ? "minus.magnifyingglass" : "plus.magnifyingglass")
-                    .compactLabel(compact)
-            }
-            .buttonStyle(.bordered)
-            .help(controller.isZoomedOnVFO
-                  ? "Main: zoom out\nZoom the main display back out (⌥⌘Z)."
-                  : "Main: zoom here\nZoom the main display in around the listening frequency (⌥⌘Z).")
-            #if os(macOS)
-            if docked {
-                Button {
-                    openWindow(id: ListenScene.windowID)
-                } label: {
-                    Label("Window", systemImage: "macwindow.on.rectangle").compactLabel(compact)
-                }
-                .buttonStyle(.bordered)
-                .help("Window\nOpen the zoom and the Listen controls in their own window, for a second screen.")
+            if fit == .menu {
+                moreMenu
             } else {
-                Button {
-                    if let onDock { onDock() } else { dismissWindow(id: ListenScene.windowID) }
-                } label: {
-                    Label("Dock", systemImage: "rectangle.bottomhalf.inset.filled").compactLabel(compact)
-                }
-                .buttonStyle(.bordered)
-                .help("Dock\nClose this window and put the zoom and the Listen controls back in the main window.")
+                snapToggle(compact: fit == .icons)
+                mainZoomButton(compact: fit == .icons)
+                windowButton(compact: fit == .icons)
             }
-            #endif
         }
     }
 
@@ -193,10 +177,15 @@ struct ListenZoomHeader: View {
         Divider().frame(height: 16)
     }
 
+    /// A group's name, always shown so − and + can't be mistaken for zoom.
+    private func groupName(_ name: String) -> some View {
+        Text(name).foregroundStyle(.secondary).oneLine()
+    }
+
     /// Tune: step down, the step, step up, and snap onto the signal.
-    private func tuning(compact: Bool) -> some View {
+    private func tuning(withCenter: Bool) -> some View {
         HStack(spacing: 2) {
-            if !compact { Text("Tune").foregroundStyle(.secondary).oneLine() }
+            groupName("Tune")
             Button { controller.stepVFO(by: -1) } label: { Image(systemName: "chevron.left") }
                 .help("Tune down\nOne step lower (← with the zoom selected, or ⌥⌘←; with ⇧, ten steps).")
             Text(Self.stepText(controller.vfoStep))
@@ -206,43 +195,58 @@ struct ListenZoomHeader: View {
                 .help("The fine-tuning step for this mode.")
             Button { controller.stepVFO(by: 1) } label: { Image(systemName: "chevron.right") }
                 .help("Tune up\nOne step higher (→ with the zoom selected, or ⌥⌘→; with ⇧, ten steps).")
-            Button { controller.snapVFOToSignal() } label: {
-                // A word, never just an icon: no symbol said this clearly.
-                // Other buttons drop to icons first in a narrow strip.
-                Text("Center").oneLine()
-            }
-                .accessibilityLabel("To carrier center")
-                .padding(.leading, 4)
-                .help("To carrier center\nMoves the listening frequency to the right spot on the nearest signal for the mode you're using: the carrier, or the middle of an FM signal. If there's no signal nearby, nothing changes. (⌥⌘J)")
+            if withCenter { centerButton.padding(.leading, 4) }
         }
         // Outlined, so it's plain where each button starts and ends.
         .buttonStyle(.bordered)
     }
 
-    /// Filter: narrower, the width (cyan, like the passband), wider.
-    private func filter(compact: Bool) -> some View {
-        HStack(spacing: 2) {
-            if !compact { Text("Filter").foregroundStyle(.secondary).oneLine() }
-            Button { controller.stepFilter(by: -1) } label: { Image(systemName: "minus") }
-                .help("Narrower filter\nNarrower passband (↓ with the zoom selected, or ⌥⌘↓).")
-            Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.cyan)
-                .oneLine()
-                .fixedSize() // never cut off the unit ("199.4 kHz")
-                .frame(minWidth: 76)
-                .help("Filter width\nThe filter width: what you hear, the cyan passband.")
-            Button { controller.stepFilter(by: 1) } label: { Image(systemName: "plus") }
-                .help("Wider filter\nWider passband (↑ with the zoom selected, or ⌥⌘↑).")
+    private var centerButton: some View {
+        Button { controller.snapVFOToSignal() } label: {
+            // A word, never just an icon: no symbol said this clearly.
+            Text("Center").oneLine()
+        }
+        .accessibilityLabel("To carrier center")
+        .help("To carrier center\nMoves the listening frequency to the right spot on the nearest signal for the mode you're using: the carrier, or the middle of an FM signal. If there's no signal nearby, nothing changes. (⌥⌘J)")
+    }
+
+    /// Filter: its name and a pop-up button of usual widths for the mode,
+    /// showing the width in cyan like the passband. No bare − and +, which
+    /// read as zoom; ↑/↓ and dragging the passband edge still step it.
+    private var filter: some View {
+        HStack(spacing: 4) {
+            groupName("Filter")
+            Menu {
+                ForEach(StationController.usualFilterWidths(for: demod.mode), id: \.self) { width in
+                    Button(FrequencyFormatting.string(hertz: width, decimals: width < 10_000 ? 1 : 0)) {
+                        controller.setFilterWidth(width)
+                    }
+                }
+                Divider()
+                Button("Narrower (↓)") { controller.stepFilter(by: -1) }
+                Button("Wider (↑)") { controller.stepFilter(by: 1) }
+            } label: {
+                Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
+                    .monospacedDigit()
+                    .foregroundStyle(.cyan)
+                    .oneLine()
+            }
+            .menuStyle(.button)
+            .fixedSize() // never cut off the unit ("199.4 kHz")
+            .help("Filter width\nWhat you hear: the cyan passband. Pick a usual width for the mode; ↑/↓ with the zoom selected (or ⌥⌘↑/↓) step it, and so does dragging the passband's edge.")
             FilterResetButton(controller: controller, outlined: true)
         }
         .buttonStyle(.bordered)
     }
 
-    /// Span: how much the zoom shows, a pop-up button.
-    private func spanPicker(compact: Bool) -> some View {
-        HStack(spacing: 4) {
-            if !compact { Text("Span").foregroundStyle(.secondary).oneLine() }
+    /// Zoom: out, the span shown (a pop-up button), in. Changes only what
+    /// the zoom shows, never what you hear.
+    private var zoom: some View {
+        HStack(spacing: 2) {
+            groupName("Zoom")
+            Button { controller.stepZoomSpan(by: 1) } label: { Image(systemName: "minus.magnifyingglass") }
+                .accessibilityLabel("Zoom out")
+                .help("Zoom out\nShow a wider span around the listening frequency (⌘-scroll or pinch on the zoom).")
             Menu {
                 Button("Auto (fits the filter)") { state.span = nil }
                 Divider()
@@ -254,8 +258,88 @@ struct ListenZoomHeader: View {
             }
             .menuStyle(.button)
             .fixedSize()
-            .help("Span\nHow much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
+            .help("Zoom span\nHow much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
+            Button { controller.stepZoomSpan(by: -1) } label: { Image(systemName: "plus.magnifyingglass") }
+                .accessibilityLabel("Zoom in")
+                .help("Zoom in\nShow a narrower span around the listening frequency (⌘-scroll or pinch on the zoom).")
         }
+        .buttonStyle(.bordered)
+    }
+
+    private func snapToggle(compact: Bool) -> some View {
+        Toggle(compact ? "Snap" : "Snap clicks", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
+            #if os(macOS)
+            .toggleStyle(.checkbox)
+            #endif
+            .oneLine()
+            .help("Snap clicks\nClick near a signal to tune to its center. If there's no signal nearby, you tune exactly where you clicked. Click again inside the signal to tune to that exact spot.")
+    }
+
+    private func mainZoomButton(compact: Bool) -> some View {
+        Button {
+            controller.toggleZoomToVFO()
+        } label: {
+            Label(controller.isZoomedOnVFO ? "Main: zoom out" : "Main: zoom here",
+                  systemImage: controller.isZoomedOnVFO ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .compactLabel(compact)
+        }
+        .buttonStyle(.bordered)
+        .help(controller.isZoomedOnVFO
+              ? "Main: zoom out\nZoom the main display back out (⌥⌘Z)."
+              : "Main: zoom here\nZoom the main display in around the listening frequency (⌥⌘Z).")
+    }
+
+    @ViewBuilder
+    private func windowButton(compact: Bool) -> some View {
+        #if os(macOS)
+        if docked {
+            Button {
+                openWindow(id: ListenScene.windowID)
+            } label: {
+                Label("Window", systemImage: "macwindow.on.rectangle").compactLabel(compact)
+            }
+            .buttonStyle(.bordered)
+            .help("Window\nOpen the zoom and the Listen controls in their own window, for a second screen.")
+        } else {
+            Button {
+                dock()
+            } label: {
+                Label("Dock", systemImage: "rectangle.bottomhalf.inset.filled").compactLabel(compact)
+            }
+            .buttonStyle(.bordered)
+            .help("Dock\nClose this window and put the zoom and the Listen controls back in the main window.")
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    private func dock() {
+        if let onDock { onDock() } else { dismissWindow(id: ListenScene.windowID) }
+    }
+    #endif
+
+    /// The less-used controls, when the strip is narrow.
+    private var moreMenu: some View {
+        Menu {
+            Button("Center on the Carrier (⌥⌘J)") { controller.snapVFOToSignal() }
+            Toggle("Snap Clicks", isOn: Binding(get: { state.snapClicks }, set: { state.snapClicks = $0 }))
+            Button(controller.isZoomedOnVFO ? "Main Display: Zoom Out (⌥⌘Z)" : "Main Display: Zoom Here (⌥⌘Z)") {
+                controller.toggleZoomToVFO()
+            }
+            #if os(macOS)
+            if docked {
+                Button("Open in a Window") { openWindow(id: ListenScene.windowID) }
+            } else {
+                Button("Dock in the Main Window") { dock() }
+            }
+            #endif
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .accessibilityLabel("More")
+        .help("More\nCenter, Snap clicks, the main display's zoom and the window.")
     }
 
     /// "10 Hz", "100 Hz", "1 kHz", "2.5 kHz", "50 kHz".
@@ -293,7 +377,7 @@ private extension Label where Title == Text, Icon == Image {
 ///
 /// Mouse: click moves the VFO (snapping to a signal when Snap is on); drag
 /// across empty spectrum to set a new passband; drag inside the passband to
-/// move it; drag an edge to change the filter width. Scroll tunes by steps,
+/// move it; drag an edge to change the filter width. ⌘-scroll or pinch zooms the span. Scroll tunes by steps,
 /// ⌥-scroll changes the filter width, ⇧ makes either ten times coarser.
 /// With the display selected (click it), the arrow keys do the same.
 struct ListenZoomDisplay: View {
@@ -305,6 +389,8 @@ struct ListenZoomDisplay: View {
     @State private var dragStartAxis: (center: Double, span: Double)?
     @State private var newPassband: (Double, Double)?
     @State private var hover: CGPoint?
+    /// Span steps already taken by the pinch under way.
+    @State private var pinchSteps = 0
     @FocusState private var focused: Bool
     @Environment(\.displayScale) private var displayScale
 
@@ -373,10 +459,25 @@ struct ListenZoomDisplay: View {
                                     spectrum: row?.powerDB, span: range)
             }
             #if os(macOS)
-            .background(ZoomScrollCatcher { steps, option in
-                if option { controller.stepFilter(by: steps) } else { controller.stepVFO(by: steps) }
+            .background(ZoomScrollCatcher { steps, kind in
+                switch kind {
+                case .tune: controller.stepVFO(by: steps)
+                case .filter: controller.stepFilter(by: steps)
+                // Scrolling up zooms in (a narrower span).
+                case .zoom: controller.stepZoomSpan(by: -steps)
+                }
             })
             #endif
+            // Pinch to zoom: one span step per quarter more or less.
+            .simultaneousGesture(MagnifyGesture()
+                .onChanged { value in
+                    let steps = Int((log(value.magnification) / log(1.25)).rounded(.towardZero)) - pinchSteps
+                    if steps != 0 {
+                        controller.stepZoomSpan(by: -steps)
+                        pinchSteps += steps
+                    }
+                }
+                .onEnded { _ in pinchSteps = 0 })
             .overlay(alignment: .bottomTrailing) {
                 if !controller.audio.enabled || controller.sourceName == nil {
                     Text("Turn listening on to see the zoom.")
@@ -1062,7 +1163,8 @@ final class ZoomLayerContent {
 /// held (filter width instead of tuning); ⇧ multiplies by ten. Takes no
 /// clicks.
 private struct ZoomScrollCatcher: NSViewRepresentable {
-    let onSteps: @MainActor (Int, Bool) -> Void
+    enum Kind { case tune, filter, zoom }
+    let onSteps: @MainActor (Int, Kind) -> Void
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
@@ -1075,7 +1177,7 @@ private struct ZoomScrollCatcher: NSViewRepresentable {
     }
 
     final class CatcherView: NSView {
-        var onSteps: (@MainActor (Int, Bool) -> Void)?
+        var onSteps: (@MainActor (Int, Kind) -> Void)?
         private var monitor: Any?
         private var pending: CGFloat = 0
 
@@ -1095,17 +1197,20 @@ private struct ZoomScrollCatcher: NSViewRepresentable {
                     // Shift turns a mouse wheel's scroll sideways: take either axis.
                     let raw = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
                     let coarse = event.modifierFlags.contains(.shift) ? 10 : 1
-                    let option = event.modifierFlags.contains(.option)
+                    let kind: Kind = event.modifierFlags.contains(.command) ? .zoom
+                        : event.modifierFlags.contains(.option) ? .filter : .tune
+                    // A zoom step is a big change: take more travel for one.
+                    let travel: CGFloat = kind == .zoom ? 30 : 12
                     var steps = 0
                     if event.hasPreciseScrollingDeltas {
                         self.pending += raw
-                        steps = Int((self.pending / 12).rounded(.towardZero))
-                        self.pending -= CGFloat(steps) * 12
+                        steps = Int((self.pending / travel).rounded(.towardZero))
+                        self.pending -= CGFloat(steps) * travel
                     } else if raw != 0 {
                         steps = raw > 0 ? 1 : -1
                     }
                     // Scrolling up (or right) tunes up.
-                    if steps != 0 { self.onSteps?(steps * coarse, option) }
+                    if steps != 0 { self.onSteps?(kind == .zoom ? steps : steps * coarse, kind) }
                     return true
                 }
                 return consumed ? nil : event

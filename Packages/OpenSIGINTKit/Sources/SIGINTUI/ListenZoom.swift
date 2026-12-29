@@ -307,6 +307,33 @@ extension StationController {
         setFilterWidth(next)
     }
 
+    /// Usual filter widths for a mode, for the Listen Zoom's Filter
+    /// pop-up button.
+    public static func usualFilterWidths(for mode: DemodMode) -> [Double] {
+        let widths: [Double]
+        switch mode {
+        case .am: widths = [3_000, 4_000, 6_000, 8_000, 10_000, 12_000]
+        case .usb, .lsb: widths = [1_800, 2_100, 2_400, 2_700, 3_000, 3_600]
+        case .cw: widths = [100, 200, 300, 500, 1_000]
+        case .nfm: widths = [6_250, 8_330, 12_500, 16_000, 25_000]
+        case .wfm: widths = [100_000, 150_000, 180_000, 200_000, 220_000]
+        }
+        return widths.filter { mode.bandwidthRange.contains($0) }
+    }
+
+    /// Steps the Listen Zoom's span through the offered spans: +1 wider
+    /// (zoom out), -1 narrower (zoom in). Leaves Auto for a fixed span.
+    public func stepZoomSpan(by steps: Int) {
+        let spans = VFOZoomAnalyzer.spans
+        guard steps != 0, !spans.isEmpty else { return }
+        let rate = captureRate > 0 ? captureRate : 2_000_000
+        let current = listenZoom.feed.span(for: audio.demod, sampleRate: rate)
+        let nearest = spans.indices.min { abs(Foundation.log(spans[$0] / current)) < abs(Foundation.log(spans[$1] / current)) } ?? 0
+        let usable = spans.lastIndex { $0 <= rate } ?? spans.count - 1
+        let next = min(max(nearest + steps, 0), usable)
+        listenZoom.span = spans[next]
+    }
+
     /// Two significant figures.
     static func roundedWidth(_ hertz: Double) -> Double {
         let magnitude = pow(10, floor(log10(max(hertz, 1))) - 1)
