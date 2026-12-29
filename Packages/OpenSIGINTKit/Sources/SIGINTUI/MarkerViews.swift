@@ -14,34 +14,89 @@ import UIKit
 // MARK: Marker chip
 
 /// The readout of the two markers being compared, at the bottom left of the
-/// display, with the marker list behind its list button.
+/// spectrum. A click anywhere on it but the ⓧ opens the marker list. What
+/// can be clicked is at the left end and the changing text to its right, so
+/// nothing under the pointer, nor the open list, moves with the numbers.
 struct MarkerChip: View {
     @Bindable var controller: StationController
 
     var body: some View {
         HStack(spacing: 8) {
-            if let readout = controller.markerReadout {
-                Text(readout).bold()
-            } else if let only = controller.markers.first {
-                Text(only.title)
-            }
             Button { controller.showingMarkerList.toggle() } label: {
-                Label("\(controller.markers.count)", systemImage: "list.bullet")
+                HStack(spacing: 5) {
+                    // The markers' color, as an accent only: text in it is hard to read.
+                    Image(systemName: "diamond.fill")
+                        .font(.system(size: 7))
+                        .foregroundStyle(.pink)
+                    Label("\(controller.markers.count)", systemImage: "list.bullet")
+                }
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .help("The marker list: rename, pin, delete, pick the reference.")
-            .popover(isPresented: $controller.showingMarkerList, arrowEdge: .top) {
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help("The marker list: rename, lock, delete, pick the reference.")
+            .accessibilityLabel("Marker list, \(controller.markers.count) markers")
+            .popover(isPresented: $controller.showingMarkerList, arrowEdge: .bottom) {
+                // Stays open over other apps, and while markers are added
+                // and dragged, until it is closed on purpose.
                 MarkerList(controller: controller)
+                    .interactiveDismissDisabled()
             }
-            Button { controller.clearMarkers() } label: { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.borderless)
-                .help("Clear the markers that are not pinned.")
+            ClearMarkersMenu(controller: controller)
+            Button { controller.showingMarkerList.toggle() } label: {
+                MarkerChipText(controller: controller)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Click for the marker list.")
         }
         .font(.caption.monospacedDigit())
-        .foregroundStyle(.pink)
+        // Fixed colors, since the display is dark in light appearance too.
+        .foregroundStyle(.white)
+        .lineLimit(1)
         .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(.regularMaterial, in: Capsule())
+        .background(Color(white: 0.12), in: Capsule())
+        .overlay(Capsule().stroke(Color.pink.opacity(0.8), lineWidth: 1))
+        // With the last marker cleared, the list doesn't come back with the next.
+        .onDisappear { controller.showingMarkerList = false }
+    }
+}
+
+/// The chip's changing text, in a space as wide as the widest it can be for
+/// these markers. Its own view, so a new reading redraws only this.
+private struct MarkerChipText: View {
+    let controller: StationController
+
+    var body: some View {
+        if let readout = controller.markerReadout {
+            ZStack(alignment: .leading) {
+                ForEach(Array(controller.markerReadoutForms.enumerated()), id: \.offset) { _, form in
+                    Text(form).bold().hidden().accessibilityHidden(true)
+                }
+                Text(readout).bold()
+            }
+        } else if let only = controller.markers.first {
+            Text(only.title)
+        }
+    }
+}
+
+/// The chip's ⓧ. Its own view, so that nothing rebuilds its menu while it is
+/// open: a menu rebuilt under the pointer can't be clicked.
+private struct ClearMarkersMenu: View {
+    let controller: StationController
+
+    var body: some View {
+        Menu { ClearMarkerItems(controller: controller) } label: {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(.white, .pink)
+        }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Clear the markers you are not measuring, or all of them.")
     }
 }
 
@@ -54,8 +109,18 @@ struct MarkerList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Markers").font(.headline)
-            Text("⌥-click to add, drag a line to move it. Pinned markers stay when you clear the rest. Use any marker in a frequency field with its \(Image(systemName: "mappin.and.ellipse")) button.")
+            HStack(alignment: .firstTextBaseline) {
+                Text("Markers").font(.headline)
+                Spacer()
+                Button { controller.showingMarkerList = false } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Close the list (Esc).")
+                .accessibilityLabel("Close")
+            }
+            Text("⌥-click to add, drag a line to move it. Clear Others leaves the two you are measuring (Ⓡ and ◉), those with a kept bar, and locked ones. Use any marker in a frequency field with its \(Image(systemName: "mappin.and.ellipse")) button.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -70,7 +135,7 @@ struct MarkerList: View {
                 MeasurementSummary(measurement: measurement)
             } else if let readout = controller.markerReadout {
                 Divider()
-                Text(readout).font(.callout.monospacedDigit()).bold().foregroundStyle(.pink)
+                Text(readout).font(.callout.monospacedDigit()).bold()
             }
             if !controller.measurementBars.isEmpty {
                 Divider()
@@ -80,10 +145,10 @@ struct MarkerList: View {
                 }
             }
             HStack {
-                Toggle("Snap to peaks", isOn: Binding(get: { controller.waterfall.snapMarkersToPeaks },
+                Toggle("Snap to peaks", isOn: Binding(get: { controller.displayChoices.snapMarkersToPeaks },
                                                       set: { controller.setSnapMarkersToPeaks($0) }))
                     .help("⌥-click puts the marker on the strongest signal within a few points.")
-                Toggle("Show bar", isOn: Binding(get: { controller.waterfall.showMarkerBar },
+                Toggle("Show bar", isOn: Binding(get: { controller.displayChoices.showMarkerBar },
                                                  set: { controller.setShowsMarkerBar($0) }))
                     .help("Draw the measurement bar between the two markers in the readout. Kept bars always show.")
                 Spacer()
@@ -95,8 +160,7 @@ struct MarkerList: View {
             .toggleStyle(.checkbox)
             #endif
             HStack {
-                Button("Clear Unpinned") { controller.clearMarkers() }
-                    .disabled(!controller.markers.contains { !$0.pinned })
+                ClearMarkerItems(controller: controller, short: true)
                 Spacer()
                 if controller.markerRange != nil {
                     Menu("Use Pair") { MarkerPairActions(controller: controller) }
@@ -106,6 +170,12 @@ struct MarkerList: View {
         }
         .padding(12)
         .frame(width: 440)
+        // Plain text on an opaque background: the chip this opens from is
+        // white on black, and the popover would take that over and let the
+        // waterfall through. (`Color.primary`, since `.primary` means the
+        // inherited white.)
+        .foregroundStyle(Color.primary)
+        .presentationBackground(.background)
     }
 
     private var canKeep: Bool {
@@ -127,9 +197,8 @@ struct MeasurementSummary: View {
             if let between = measurement.betweenDetail { Text(between) }
         }
         .font(.callout.monospacedDigit())
-        .foregroundStyle(.pink)
         .textSelection(.enabled)
-        .help("Peak: the strongest bin. Average: the mean level across the signal's band (bins over the noise by 6 dB). Total: the power in the band between the markers. Read live off the averaged spectrum.")
+        .help("Peak: the strongest bin. Average: the mean level across the signal's band (bins over the noise by 6 dB). Total: the power in the band between the markers. Averaged over the last second and refreshed twice a second.")
     }
 }
 
@@ -173,29 +242,33 @@ private struct MarkerRow: View {
         HStack(spacing: 6) {
             Button { controller.setReferenceMarker(isReference ? nil : marker.id) } label: {
                 Image(systemName: isReference ? "r.circle.fill" : "r.circle")
+                    .foregroundStyle(isReference ? Color.pink : Color.secondary)
             }
             .buttonStyle(.borderless)
             .help(isReference ? "The readout measures from this marker. Click to go back to the one placed before."
                               : "Measure the readout from this marker.")
             Button { controller.selectMarker(marker.id) } label: {
                 Image(systemName: isActive ? "smallcircle.filled.circle.fill" : "smallcircle.filled.circle")
+                    .foregroundStyle(isActive ? Color.pink : Color.secondary)
             }
             .buttonStyle(.borderless)
             .help("Measure the readout to this marker.")
             TextField("Name", text: $name)
                 .frame(width: 90)
+                .disabled(marker.locked)
                 .onSubmit { controller.renameMarker(id: marker.id, to: name) }
             TextField("MHz", value: $megahertz, format: .number.precision(.fractionLength(0 ... 6)))
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
                 .frame(width: 110)
+                .disabled(marker.locked)
                 .onSubmit { controller.setMarkerFrequency(id: marker.id, to: megahertz * 1e6) }
             Text("MHz").foregroundStyle(.secondary)
-            Toggle(isOn: Binding(get: { marker.pinned }, set: { controller.setMarkerPinned(id: marker.id, $0) })) {
-                Image(systemName: marker.pinned ? "pin.fill" : "pin")
+            Toggle(isOn: Binding(get: { marker.locked }, set: { controller.setMarkerLocked(id: marker.id, $0) })) {
+                Image(systemName: marker.locked ? "lock.fill" : "lock.open")
             }
             .toggleStyle(.button)
-            .help(marker.pinned ? "Pinned: Clear Markers leaves it. Click to unpin." : "Pin this marker so Clear Markers leaves it.")
+            .help(marker.locked ? "Locked: it can't be moved, changed or cleared. Click to unlock." : "Lock this marker, so it can't be moved, changed or cleared.")
             Menu {
                 Button("Tune Here") { controller.tune(to: marker.frequency) }
                     .disabled(controller.receiver == nil)
@@ -203,6 +276,7 @@ private struct MarkerRow: View {
                 Button("Zoom In Here") { controller.zoomIn(at: marker.frequency) }
                 Divider()
                 Button("Delete", role: .destructive) { controller.removeMarker(id: marker.id) }
+                    .disabled(marker.locked)
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -224,6 +298,31 @@ private struct MarkerRow: View {
 
 // MARK: Menus
 
+/// Clearing markers: the ones not in use, or all of them, and taking that
+/// back. `short` titles are for the buttons in the marker list.
+struct ClearMarkerItems: View {
+    let controller: StationController
+    var short = false
+
+    var body: some View {
+        Button(short ? "Clear Others" : "Clear Other Markers") { controller.clearOtherMarkers() }
+            .disabled(!controller.hasOtherMarkers)
+            .help("Clears the markers you are not measuring. The two in the readout, those with a kept bar, and locked ones stay.")
+        Button(allTitle) { controller.clearMarkers() }
+            .disabled(!controller.markers.contains { !$0.locked })
+            .help("Clears every marker that is not locked, including the ones you are measuring. Undo brings them back.")
+        if controller.canRestoreMarkers {
+            Button(short ? "Undo Clear" : "Undo Clear Markers") { controller.restoreClearedMarkers() }
+                .help("Brings back the markers cleared last.")
+        }
+    }
+
+    private var allTitle: String {
+        let but = controller.markers.contains(where: \.locked) ? " but Locked" : ""
+        return (short ? "Clear All" : "Clear All Markers") + but
+    }
+}
+
 /// Marker commands for the display's context menu.
 struct MarkerMenuItems: View {
     let controller: StationController
@@ -234,8 +333,8 @@ struct MarkerMenuItems: View {
         }
         MeasurementBarMenuItems(controller: controller)
         Button("Marker List…") { controller.showingMarkerList = true }
-        Button("Clear Markers") { controller.clearMarkers() }
-            .disabled(!controller.markers.contains { !$0.pinned })
+        Menu("Clear Markers") { ClearMarkerItems(controller: controller) }
+            .disabled(controller.markers.isEmpty && !controller.canRestoreMarkers)
     }
 
     private var pairName: String {
@@ -252,20 +351,23 @@ struct PeakSearchMenuItems: View {
     var shortcuts = false
 
     var body: some View {
-        Button("Marker to Highest Peak") { controller.markerToHighestPeak() }
+        Section("Peaks on Screen") { searches }
+        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.displayChoices.snapMarkersToPeaks },
+                                                      set: { controller.setSnapMarkersToPeaks($0) }))
+    }
+
+    @ViewBuilder private var searches: some View {
+        Button("Marker to Highest Peak on Screen") { controller.markerToHighestPeak() }
             .keyboardShortcut(shortcuts ? KeyboardShortcut("p", modifiers: [.command, .shift]) : nil)
-            .help("Moves the active marker (or places one) on the strongest signal on screen.")
+            .help("Moves the active marker (or places one) on the strongest signal on screen: zoomed in, only the part you see is searched.")
         Button("Marker to Next Peak Left") { controller.markerToNextPeak(.left) }
             .keyboardShortcut(shortcuts ? KeyboardShortcut(.leftArrow, modifiers: [.command, .control]) : nil)
         Button("Marker to Next Peak Right") { controller.markerToNextPeak(.right) }
             .keyboardShortcut(shortcuts ? KeyboardShortcut(.rightArrow, modifiers: [.command, .control]) : nil)
         Button("Add Marker at Next Peak") { controller.addMarkerAtNextPeak() }
             .help("A new marker on the next peak, measured from the active one.")
-        Button("Measure Two Strongest Peaks") { controller.measureTwoStrongestPeaks() }
+        Button("Measure Two Strongest Peaks on Screen") { controller.measureTwoStrongestPeaks() }
             .help("Markers on the two strongest signals on screen, with a kept measurement bar between them.")
-        Divider()
-        Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.displayChoices.snapMarkersToPeaks },
-                                                      set: { controller.setSnapMarkersToPeaks($0) }))
     }
 }
 

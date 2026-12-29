@@ -198,6 +198,9 @@ extension StationController {
         list.add(.display, "display.rows", "Lines/s", now.rowsPerSecond, standard.rowsPerSecond, { String(format: "%.0f", $0) }) {
             $0.waterfall.rowsPerSecond = standard.rowsPerSecond
         }
+        list.add(.display, "display.zoomDetail", "Finer detail when zoomed", now.zoomDetail, standard.zoomDetail, Self.onOff) {
+            $0.waterfall.zoomDetail = standard.zoomDetail
+        }
         list.add(.display, "display.follows", "History follows tuning", now.historyFollowsTuning, standard.historyFollowsTuning, Self.onOff) {
             $0.waterfall.historyFollowsTuning = standard.historyFollowsTuning
         }

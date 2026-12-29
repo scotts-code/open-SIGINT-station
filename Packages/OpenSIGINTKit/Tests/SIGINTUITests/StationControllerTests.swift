@@ -549,15 +549,15 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(controller.historySettings.backgroundZones.last, 7.030e6 ... 7.040e6)
     }
 
-    func testPinnedMarkersSurviveClearButNotRelaunch() async throws {
+    func testLockedMarkersSurviveClearButNotRelaunch() async throws {
         do {
             let controller = makeController()
             let kept = controller.placeMarker(MeasureMarker(frequency: 14.074e6))
             controller.placeMarker(MeasureMarker(frequency: 14.080e6))
             controller.renameMarker(id: kept.id, to: "FT8")
-            controller.setMarkerPinned(id: kept.id, true)
+            controller.setMarkerLocked(id: kept.id, true)
             controller.clearMarkers()
-            XCTAssertEqual(controller.markers.map(\.name), ["FT8"], "clearing keeps pinned markers")
+            XCTAssertEqual(controller.markers.map(\.name), ["FT8"], "clearing keeps locked markers")
             controller.saveSession()
         }
         // Markers come back only through saved analyses, not every launch.
@@ -689,6 +689,10 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(band.contains("7.000") && band.contains("7.300"), band)
         XCTAssertEqual(first.summary(for: .audio), "Off")
         XCTAssertEqual(first.summary(for: .source), "None")
+        XCTAssertEqual(SidebarSection.history.title, "Signal & Waterfall Buffer")
+        XCTAssertEqual(SidebarSection.history.rawValue, "history", "saved sessions name a folded section by this")
+        first.historySettings.iqSeconds = 30
+        XCTAssertEqual(first.summary(for: .history), first.historySettings.depth.name + " · raw 30 s")
         first.toggleCollapsed(.analysisBand)
         first.toggleCollapsed(.display)
         XCTAssertTrue(first.isCollapsed(.analysisBand))

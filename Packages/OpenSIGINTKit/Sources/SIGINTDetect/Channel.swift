@@ -28,7 +28,7 @@ public struct Channel: Sendable {
     public init?(from samples: [Float], sampleRate: Double, offset: Double, bandwidth: Double, decimation: Int = 0) {
         let count = samples.count / 2
         guard count > 0, bandwidth > 0, sampleRate > 0 else { return nil }
-        let d = decimation > 0 ? decimation : max(1, Int((sampleRate / (2.5 * min(bandwidth, sampleRate))).rounded(.down)))
+        let d = decimation > 0 ? decimation : Self.decimation(sampleRate: sampleRate, bandwidth: bandwidth)
         var out = [Float](repeating: 0, count: 2 * dsp_channelize_output_count(count, Int32(d)))
         var info = dsp_channel_info()
         let ok = samples.withUnsafeBufferPointer { input in
@@ -44,6 +44,12 @@ public struct Channel: Sendable {
         self.bandwidth = min(bandwidth, sampleRate)
         self.decimation = Int(info.decimation)
         noiseBandwidth = info.noise_bandwidth_hz
+    }
+
+    /// The decimation used for a channel `bandwidth` wide when none is given.
+    public static func decimation(sampleRate: Double, bandwidth: Double) -> Int {
+        guard sampleRate > 0, bandwidth > 0 else { return 1 }
+        return max(1, Int((sampleRate / (2.5 * min(bandwidth, sampleRate))).rounded(.down)))
     }
 
     /// Power-weighted mean frequency of the channel, hertz relative to its

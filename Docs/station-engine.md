@@ -25,6 +25,30 @@ its own FFT elsewhere), so the Mac keeps the fast path.
 | 5. Several sources at once | An engine per device, tuner leases, session and analysis format v2 | Planned |
 | 6. Commands and the signal log | Commands for every action, one SQLite signal log, a headless build | Planned |
 
+## Selections and their raw signal
+
+`WaterfallSelection.swift` (SIGINTUI) keeps the boxes drawn on the waterfall.
+A box used to hold only its bounds, and each tool cut the signal from the
+ring when it started, so a box went dead once the ring had moved on.
+
+- Drawing a box copies its whole-span signal with `SampleRing.copy(of:)`:
+  the stored format, tunings, gaps and time anchor. The copy is itself a
+  `SampleRing`, so tools slice it exactly as they slice the live one. The
+  whole span is copied, not just the box's band, because the radar analysis
+  compares the box with the signals around it.
+- The copy is a file in the system's temporary folder, mapped into memory.
+  Its name is removed as soon as it is open, so the system frees it when the
+  box goes or the app ends, even after a crash. Memory use stays low because
+  the system can drop pages it can read back.
+- It stays in memory instead when the captured span touches a band the
+  privacy policy blocks for recording (or its frequency is unknown), when
+  the drive has under 10 GB to spare, or when the file can't be written.
+  Boxes in memory share half of one tuner's buffer limit; a box that does
+  not fit keeps its newest part.
+- Every tool asks `rawSignal(of:)`, which uses the copy or the ring,
+  whichever has more of the box. It comes with `SignalReception`: the
+  receiver, settings, antenna and recording at the time the box was drawn.
+
 ## Step 4: channels
 
 A channel is a slice of one tuner's capture: a centre, a width and a
@@ -201,6 +225,28 @@ sample index.
 In a debug test build on a Linux container, writing 16-bit storage and
 reading it back as floats takes about 50 ns per sample; the app's release
 build is faster.
+
+### Finer detail when zoomed
+
+`ZoomDetailMaker` adds a finer spectrum of the part on screen to each
+waterfall line (`WaterfallRow.detail`), from the same samples. The line's own
+levels do not change, so detection, the inventory and scans see no
+difference and nothing restarts when the view moves.
+
+- `ZoomDetailPlan` picks the band, decimation and FFT size: at least 800 bins
+  across the view (1.5 views are analyzed, so small pans carry on), FFTs of
+  at most 0.2 s and never more than 8,192 points.
+- `dsp_zoom` (C++) shifts the band to 0 Hz, low-passes it (Kaiser, flat over
+  the band, 90 dB down where it would fold) and decimates.
+- When the view needs another plan, the old analysis goes on until the new
+  one has the samples for its first line.
+- The display history keeps the detail of the newest 27,000 lines (15
+  minutes at 30 a second), one byte per bin, with its own dB scale.
+
+Cost in a release build on a Linux container, on top of the lines: 2 to 5%
+of a core at 2 MS/s and 12 to 14% at 10 MS/s, at any zoom; nothing at full
+span. It does not use the channelizer (step 4): a view is not a channel, and
+its spectrum needs the flat, sharply filtered band `dsp_zoom` gives.
 
 ### Sanitizer CI job
 
