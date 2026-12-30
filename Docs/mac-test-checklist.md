@@ -1104,6 +1104,8 @@ whether the messages made sense.
   146.6 MHz): within a couple of seconds of someone talking, or in the tail
   after, "Access tone (CTCSS)" shows a tone such as "107.2 Hz". With no
   tone (a simplex call, or noise) it says "none heard". The line stays put.
+  NOT YET TRIED on the Mac (2026-12-30, PR 123): no repeater with a tone was
+  on the air during the test. Try it when one is.
 - [ ] Turn Receiver AGC on: the IF gain slider greys out and follows the
   AGC, with "AGC: N dB less" under it changing as signals come and go (at
   most twice a second). Turn AGC off: IF gain stays at the last AGC value
