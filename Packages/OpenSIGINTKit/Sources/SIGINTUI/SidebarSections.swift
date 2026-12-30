@@ -94,7 +94,7 @@ extension StationController {
         case .propagation:
             return propagationSummary
         case .recording:
-            return isRecording ? String(format: "Recording %.0f s", recordingSeconds) : rawSignalSummary
+            return isRecording ? "Recording " + RecordingLabel.clock(recordingSeconds) : rawSignalSummary
         }
     }
 

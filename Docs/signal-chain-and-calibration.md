@@ -138,7 +138,7 @@ standard uncertainty is the bound divided by √3 (GUM, JCGM 100:2008, 4.3.7).
 
 ### ppm correction against a known signal
 
-Tune a standard-frequency station (WWV, WWVH or CHU), measure its carrier
+Tune a standard-frequency station (WWV or WWVH), measure its carrier
 with no correction applied, and the difference is the receiver's error:
 
     offset (ppm) = (measured − known) / known × 10⁶
@@ -402,7 +402,7 @@ five tabs:
   match, and an antenna factor table for field strength.
 - **Frequency Reference:** the receiver's clock (internal, external with
   GPS lock state, or shared), the uncertainty it gives at the tuned
-  frequency, and the ppm correction against WWV, WWVH or CHU. An
+  frequency, and the ppm correction against WWV or WWVH. An
   ⌥-click marker on the carrier can fill in the measured frequency.
 - **Levels:** the conditions in force, saved calibrations, the guided
   calibration with a signal source, the band-edge roll-off, entry tables for

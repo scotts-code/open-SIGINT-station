@@ -82,8 +82,10 @@ whole interface before any hardware is involved.
   frequency labels, and its list opens down over the waterfall. Rename a
   marker and pick a reference (Ⓡ).
 - [ ] With the marker list open, switch to another app and back, then add and
-  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a click
-  in the list) and a click on the chip each close it. While a marker's level
+  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a
+  click in the list, and after one on the display) and a click on the chip
+  each close it. While zoomed, the first Esc closes the list and the next
+  returns to full span. While a marker's level
   comes and goes, neither the chip's buttons nor the open list move.
 - [ ] Measure to a weak line, barely over the noise: the numbers change about
   twice a second and can be read, don't flicker to "no signal", and are the
@@ -92,6 +94,12 @@ whole interface before any hardware is involved.
   frequency and Delete are grey until you unlock it. Clear Others leaves it
   and the two in the readout; Clear All but Locked leaves only it. Undo Clear
   and ⌘Z bring the rest back.
+- [ ] Move the pointer over marker lines: a two-way arrow over one that can be
+  dragged, including both ends of the measurement and one inside the Listen
+  passband; a "not allowed" sign over a locked one, and dragging there does
+  nothing. The measurement follows the drag.
+- [ ] The help text at the top of the marker list wraps and can be read to the
+  end.
 - [ ] With two markers placed, the map-pin button beside the analysis band
   fields sets the band; in the Scan window, Add > Between Markers adds a
   range; right-click > Use Markers > Select on Screen makes a selection.
@@ -286,6 +294,28 @@ With the `oth` recording playing:
   reason for each value that couldn't be measured.
 - [ ] ⇧-drag a box over a sweep again and choose **Track Sweep**. Expect a
   sweep rate near 43 or 86 sweeps per second (the scene's two OTH sweeps).
+- [ ] ⇧-drag a box around the whole 40 kHz wide sweep (13.82 to 13.86 MHz)
+  and choose **Identify**. The inspector should open and measure by itself.
+  Beside the swept signal's name expect "Likely JORN": the test signal is
+  made up, but its width and rate fit that radar. Open the candidate to see
+  which values agree, and "Closest signals ruled out" to see why others
+  don't.
+- [ ] Do the same around the 80 kHz wide sweep (13.94 to 14.02 MHz). Expect
+  "Unknown", because no radar in the library sweeps 86 times a second.
+- [ ] In the inspector's **Signals** list, expect one line per signal,
+  strongest first. Click a line: it should open to its measurements and
+  matches, and the signal should light up on the plots. Click it again to
+  close it. Click a colored signal on the waterfall: its line should open and
+  scroll into view.
+- [ ] Move the **Sensitivity** slider to the left. After a moment the list
+  should update, with fewer or the same number of pulsed signals. **Reset**
+  should bring the first list back. While it works, the list should be dimmed
+  with "Measuring again…" and a spinner beside it.
+- [ ] Click each column heading twice. The list should sort high to low, then
+  low to high, with an arrow in the heading, and each heading should line up
+  with its numbers. **Strongest First** should bring back the first order.
+- [ ] Leave an inspector open, quit the app and start it again. No empty
+  inspector window should open.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.
   Expect the percentile spectrum, occupancy, floor over time and the
   APD/CCDF plot.
@@ -313,6 +343,13 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   move into a More menu.
 - [ ] Draw three boxes in a row without using a tool on any of them. All three
   should stay on the waterfall. A tiny ⇧-drag should not make a box.
+- [ ] Scroll back a little so the waterfall pauses, and wait until it has been
+  paused for longer than the raw I/Q buffer. The sidebar should say how much
+  raw signal the paused view keeps. Draw a box: it should have its raw signal,
+  and Radar Analysis should work. Press Live: the line in the sidebar goes.
+- [ ] Set **Kept while paused** to 1 GB with a 2 min buffer, let the buffer
+  fill, and pause: the sidebar should say in orange that the limit was reached. A
+  box on lines that were not kept should say so in its tool bar.
 - [ ] Move the recording's slider back, then draw a box on the older lines.
   The label, the box's name and the tool bar should say it has no raw signal.
   The quit window should list it grayed out.
@@ -572,6 +609,20 @@ use (light or dark), and anything cut off or hard to read.
   spectrum, labeled about "8.00 kHz comb". After five minutes there should
   still be only one comb at that spacing, with ticks at full span. If a red
   Overload warning shows, raise the LNA state until it goes and look again.
+- [ ] With **Auto range** on, tune to a busy cellular band (881 MHz): the dB
+  labels and colors hold still through the traffic's bursts. A much stronger
+  signal is on scale within a second, and a gain change is followed at once.
+- [ ] There, crowded impulse marks share one label ("12 impulses, up to
+  +8.7 dB") with a short tick each, clear of the clock times. Pointing at a
+  tick shows that impulse; the Detections list still has them all.
+- [ ] Still there, after about six bursts the marks give way to one "bursty
+  signal" outline with its band, count and share of time on, and one row in
+  the Detections list. No impulse marks stay on top of it, also in strong
+  bursts or when only a part of the signal is loaded. Clicks across the
+  whole band (a light switch) stay separate impulses.
+- [ ] Still there, put two markers inside the wide signal: both keep reading
+  levels while the traffic comes and goes. One beside the signal, on the dark
+  part, reads "no signal".
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
@@ -647,9 +698,24 @@ fits on screen.
 - [ ] If you have a USB disk: choose a folder on it, eject it, and record. The
   recording should work, go to Library, and a red message should say so. Plug
   it back in and record: that one should go to the disk.
+- [ ] Start a recording with ⇧⌘R. The time and size should count up in red
+  beside Stop I/Q Recording, without anything shifting. The status bar above
+  the spectrum should show only a red dot and "Recording", with no numbers.
+  Fold the Raw Signal section (Signals tab): it should stay. Then try Save Last, and Record
+  Audio: the same beside Stop Audio Recording, and the status bar should say
+  "Recording audio".
+- [ ] File > Save Folder… and press **Measure**. After about two seconds it
+  should show the drive's speed, a rating for Recording, free space and how
+  long there is room for. The Raw Signal section should show the same room.
+- [ ] If you have an external hard disk: choose a folder on it and compare the
+  rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
+  note should appear beside Record, and recording should still work.
+- [ ] Leave that disk idle until it stops spinning, then record for 20
+  seconds. The waterfall shouldn't stop and nothing should be missing.
 
 **Report:** whether the question came at a good moment; whether iCloud folders
-were recognized; what happened with the disk ejected.
+were recognized; what happened with the disk ejected; the measured speed and
+rating of each drive.
 
 ---
 
@@ -690,6 +756,23 @@ C3. See [the self-test](self-test.md).
   once, and your settings from before it should be back.
 
 **Report:** press Copy Report and paste it.
+
+### B1c. Self-Test, guided steps
+
+About five minutes at the radio. It covers the unplug and sleep steps of B2.
+
+- [ ] Save anything you need first: this step pulls the receiver's cable
+  while it runs.
+- [ ] In Receiver > Self-Test…, set Checks to *Guided, with you at the
+  radio* and press Run Self-Test.
+- [ ] Follow the five steps: listen, watch the waterfall, unplug the antenna,
+  unplug the USB cable, sleep and wake. The text and buttons should fit in
+  the window, and each step should go on by itself once it is done.
+- [ ] When it finishes, your frequency, gain and Listen should be as they
+  were.
+
+**Report:** press Copy Report and paste it. If the app quits, open it again:
+the Self-Test window should show the report up to that step.
 
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
@@ -1090,6 +1173,18 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
+### C8c. A box on a saved region
+
+- [ ] Save a region that holds a signal you know (⇧-drag a box, **Save
+  I/Q**), then open the saved file. Draw a box over all of the waterfall's
+  width and choose **Identify**. The list should show the same signal as a
+  box on the signal alone, and a note should give the limits of the band the
+  file holds.
+- [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
+  with where it started and ended.
+
+**Report:** the list and the notes for both boxes.
+
 ### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
@@ -1107,6 +1202,11 @@ The Decode menu is right after the Listen menu.
   none was found.
   There should be one Decoders window, however it is opened. Make the window
   narrow: a long message should wrap, so all of it can be read.
+- [ ] **Identify and try:** ⇧-drag a box around one clear FT8 signal, at
+  least one 15 s slot tall, and choose **Identify**. When FT8 is among the
+  matches, press **Try FT8 Decode**. Expect the message, an SNR and a bit
+  error rate, or a reason it did not decode. The listening frequency and
+  filter should not change.
 - [ ] **Meshtastic:** with your own node on LongFast, put tuner 2 on 906.5 MHz
   at 2 MS/s and turn on Live Meshtastic. Before adding a channel, packets
   show header only. After Add Default LongFast Channel, your node should
@@ -1231,9 +1331,9 @@ the CLKIN warning behaved; the Radar window's Summary for any radar found.
 
 | Item | Why |
 |------|-----|
-| Identification in the app | In the package only (signature library and matcher) |
+| Identification by itself | Matching runs only when asked |
 | tinySA Ultra+ and ham radio I/Q radios | Profiles only, no drivers |
-| v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and identification in the app |
+| v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and always-on identification |
 
 ## Report template
 

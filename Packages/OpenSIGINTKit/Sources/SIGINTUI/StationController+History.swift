@@ -17,13 +17,20 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     public var depth: HistoryDepth = .fifteenMinutes
     /// Seconds of raw IQ kept in memory.
     public var iqSeconds: Double = 30
+    /// Most space the raw signal of a paused view may take, GB; 0 keeps
+    /// none. There is no choice without a limit.
+    public var pausedLimitGB: Double = 4 {
+        didSet { pausedLimitGB = Self.pausedLimit(pausedLimitGB) }
+    }
     /// Save the raw signal around each event to a SigMF file.
     public var autoSave = false
     public var autoSaveBefore: Double = 2
     public var autoSaveAfter: Double = 2
     public var autoSaveKinds: Set<SpectrumEventKind> = [.impulse]
     /// Event kinds listed and marked.
-    public var shownKinds: Set<SpectrumEventKind> = Set(SpectrumEventKind.allCases)
+    public var shownKinds: Set<SpectrumEventKind> = [.impulse, .newCarrier]
+    /// `shownKinds` with bursty signals, which show along with impulses.
+    public var allShownKinds: Set<SpectrumEventKind> { shownKinds.contains(.impulse) ? shownKinds.union([.burstySignal]) : shownKinds }
     public var traceSide: TraceSide = .right
     public var traceMetric: IntensityMetric = .median
     public var occupancyThresholdDB: Float = 3
@@ -74,13 +81,24 @@ public struct HistorySettings: Equatable, Sendable, Codable {
 
     /// Choices for the raw IQ buffer, seconds.
     public static let iqChoices: [Double] = [10, 30, 60, 120, 300]
+    /// Choices for what a paused view may keep, GB.
+    public static let pausedChoices: [Double] = [0, 1, 2, 4, 8, 16, 32]
+
+    /// The limit within the range allowed, whatever a settings file says.
+    static func pausedLimit(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, 0), pausedChoices.last ?? 0) : HistorySettings().pausedLimitGB
+    }
+
+    /// "4 GB", "Off".
+    static func pausedLimitText(_ value: Double) -> String { value > 0 ? String(format: "%g GB", value) : "Off" }
+
     /// Most auto-saves in any hour, so a storm of impulses cannot fill the disk.
     public static let maximumAutoSavesPerHour = 60
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case depth, iqSeconds, autoSave, autoSaveBefore, autoSaveAfter, autoSaveKinds, shownKinds, traceSide, traceMetric
+        case depth, iqSeconds, pausedLimitGB, autoSave, autoSaveBefore, autoSaveAfter, autoSaveKinds, shownKinds, traceSide, traceMetric
         case occupancyThresholdDB, backgroundZones, useBackgroundZones, traceSmoothing, tintOverlays, showEventMarks
         case showHistoryTicks, showRecordingAnnotations, saveDecodedBits, detectionEnabled, detectImpulses, detectCarriers, impulseThresholdDB, carrierThresholdDB
         case carrierSeconds, carrierMinimumBandwidthHz, eventSort
@@ -94,6 +112,7 @@ public struct HistorySettings: Equatable, Sendable, Codable {
         let d = HistorySettings()
         depth = (try? c.decodeIfPresent(HistoryDepth.self, forKey: .depth)) ?? d.depth
         iqSeconds = (try? c.decodeIfPresent(Double.self, forKey: .iqSeconds)) ?? d.iqSeconds
+        pausedLimitGB = Self.pausedLimit((try? c.decodeIfPresent(Double.self, forKey: .pausedLimitGB)) ?? d.pausedLimitGB)
         autoSave = (try? c.decodeIfPresent(Bool.self, forKey: .autoSave)) ?? d.autoSave
         autoSaveBefore = (try? c.decodeIfPresent(Double.self, forKey: .autoSaveBefore)) ?? d.autoSaveBefore
         autoSaveAfter = (try? c.decodeIfPresent(Double.self, forKey: .autoSaveAfter)) ?? d.autoSaveAfter
@@ -363,6 +382,12 @@ extension StationController {
 
     func historySettingsChanged(from old: HistorySettings) {
         if old.iqSeconds != historySettings.iqSeconds { capture.setRollingDuration(historySettings.iqSeconds) }
+        if old.pausedLimitGB != historySettings.pausedLimitGB {
+            // Another go with the new limit, from what the buffer still has.
+            if pausedSignalLimit < pausedSignalBytes { releasePausedSignal() }
+            pausedShortfall = nil
+            pausedAnchor = nil
+        }
         if old.depth != historySettings.depth {
             displayHistory.resize(capacity: DisplayHistory.capacity(seconds: historySettings.depth.seconds,
                                                                     linesPerSecond: waterfall.rowsPerSecond))
@@ -413,14 +438,14 @@ extension StationController {
     /// Turns one detector on or off.
     public func toggleDetector(_ kind: SpectrumEventKind) {
         switch kind {
-        case .impulse: historySettings.detectImpulses.toggle()
+        case .impulse, .burstySignal: historySettings.detectImpulses.toggle()
         case .newCarrier: historySettings.detectCarriers.toggle()
         }
     }
     /// Whether a detector is on (and detection as a whole).
     public func isDetecting(_ kind: SpectrumEventKind) -> Bool {
         switch kind {
-        case .impulse: return historySettings.detectImpulses
+        case .impulse, .burstySignal: return historySettings.detectImpulses
         case .newCarrier: return historySettings.detectCarriers
         }
     }
@@ -434,6 +459,7 @@ extension StationController {
     func refreshHistory() {
         runAutoSaves()
         runCarrierSaves()
+        updatePausedSignal()
         traceTick += 1
         // The trace: twice a second while live, and whenever the view moved.
         if traceTick % 3 == 1 { updateIntensityTrace() }
@@ -545,12 +571,22 @@ extension StationController {
     /// have IQ. Nil when every line on screen has it.
     public func firstLineWithoutIQ() -> Int? {
         guard let top = topLineNumber, let oldest = displayHistory.oldestNumber else { return nil }
-        guard let range = bufferedSamples else { return top }
+        var ranges: [Int: [Range<Int>]] = [:]
+        /// What there is of a stream: in the buffer, and kept for the paused view.
+        func available(_ session: Int) -> [Range<Int>] {
+            if let known = ranges[session] { return known }
+            let buffered = session == streamSession ? [bufferedSamples].compactMap { $0 } : []
+            let found = buffered + pausedRanges(session: session, channel: displayedChannel)
+            ranges[session] = found
+            return found
+        }
         var number = top
         let bottom = max(top - linesOnScreen, oldest)
         while number >= bottom {
             guard let line = displayHistory.line(number: number) else { return number }
-            if line.session != streamSession || line.sampleIndex - line.samplesPerLine < range.lowerBound { return number }
+            let first = line.sampleIndex - line.samplesPerLine
+            // (The newest line can be a little ahead of the buffer's range.)
+            if !available(line.session).contains(where: { $0.lowerBound <= first && first < $0.upperBound }) { return number }
             number -= 1
         }
         return nil
@@ -564,6 +600,7 @@ extension StationController {
         let target = (historyAnchor ?? newest) - lines
         if target >= newest {
             historyAnchor = nil
+            releasePausedSignal()
         } else {
             historyAnchor = max(target, lowest)
         }
@@ -590,6 +627,7 @@ extension StationController {
 
     public func goLive() {
         historyAnchor = nil
+        releasePausedSignal()
         selectionHold = nil
         traceTick = 0
     }
@@ -601,7 +639,8 @@ extension StationController {
 
     /// Events of the kinds shown, oldest first.
     public var shownEvents: [SpectrumEvent] {
-        spectrumEvents.events.filter { historySettings.shownKinds.contains($0.kind) }
+        let kinds = historySettings.allShownKinds
+        return spectrumEvents.events.filter { kinds.contains($0.kind) }
     }
 
     /// Scrolls to an event (a third of the way down the view) and selects it.
@@ -622,7 +661,7 @@ extension StationController {
 
     /// Steps to the next (older when `forward` is false) event of the kinds shown.
     public func stepEvent(forward: Bool) {
-        if let event = spectrumEvents.step(from: selectedEventID, forward: forward, kinds: historySettings.shownKinds) {
+        if let event = spectrumEvents.step(from: selectedEventID, forward: forward, kinds: historySettings.allShownKinds) {
             show(event)
         }
     }
@@ -634,10 +673,13 @@ extension StationController {
 
     /// Whether an event's raw signal is still in memory.
     public func iqState(of event: SpectrumEvent) -> IQCoverage.State {
-        guard let line = displayHistory.line(number: event.lastLine), line.session == streamSession,
-              let range = capture.sampleRange(channel: event.channel) else { return .displayOnly }
-        if range.lowerBound <= event.firstSample { return .full }
-        return range.lowerBound < event.lastSample ? .partial : .displayOnly
+        guard let line = displayHistory.line(number: event.lastLine) else { return .displayOnly }
+        let buffered = line.session == streamSession ? capture.sampleRange(channel: event.channel) : nil
+        if let buffered, buffered.lowerBound <= event.firstSample { return .full }
+        let paused = pausedRanges(session: line.session, channel: event.channel)
+        if paused.contains(where: { $0.lowerBound <= event.firstSample && $0.upperBound >= event.lastSample }) { return .full }
+        return buffered.map { $0.lowerBound < event.lastSample } == true
+            || paused.contains { $0.lowerBound < event.lastSample && $0.upperBound > event.firstSample } ? .partial : .displayOnly
     }
 
     // MARK: Regions
@@ -690,7 +732,7 @@ extension StationController {
         guard let signal = await rawSignal(of: region) else { return nil }
         return await Task.detached(priority: .userInitiated) { () -> ExtractedRegion? in
             let rate = signal.slice.sampleRate
-            var extracted = ExtractedRegion(region: region, slice: signal.slice) { index in
+            var extracted = ExtractedRegion(region: region, slice: signal.slice, savedBand: signal.savedBand) { index in
                 signal.startTime + Double(index - signal.slice.startIndex) / rate
             }
             extracted?.reception = signal.reception
