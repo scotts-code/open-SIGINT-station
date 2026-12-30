@@ -215,6 +215,8 @@ Open the simulated receiver first, then View > Band Plan.
 - [ ] Search for "marine 16", "railroad" and "146.52": the right entries are
   listed, matches keep their color and the rest turns gray. Click a row: the
   picture goes there and the details appear.
+- [ ] Search for "mars": 12 entries. 13.927 MHz names MARSRADIO as its source, and
+  a MARS ALE entry says it comes from listeners' logs.
 - [ ] Pick the tag Science project, then sort by name. Click a tag button in the
   details: the list changes to that tag.
 - [ ] The receiver has a row: gray for what it can tune, light blue for what it
@@ -381,6 +383,7 @@ blank or obviously wrong.
 Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 
 - [ ] ⇧-drag a box over one radar. While you drag, a label at the box should
+  show its low and high frequency, both changing as you drag, and under them
   count its time, its width and the space it will take, such as "1.8 s, 400.0
   kHz wide, 29 MB". Near the top of the waterfall it should stay readable,
   over the radar labels. When you let go, "Selection 1 · 1.8 s" should show in the
@@ -392,8 +395,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Close both windows. Press **Radar Analysis** in the tool bar: the
   results should show again. Press **Inspect** there, then **Radar Analysis**
   in the Inspector: it should bring the first window forward, not open a
-  second one. Make the main window narrow: the tool bar's last buttons should
-  move into a More menu.
+  second one. Make the main window narrow: Discard Selection should move to a
+  row of its own in the tool bar, with no button cut off.
 - [ ] Draw three boxes in a row without using a tool on any of them. All three
   should stay on the waterfall. A tiny ⇧-drag should not make a box.
 - [ ] Scroll back a little so the waterfall pauses, and wait until it has been
@@ -432,8 +435,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Close Selection 1's windows. The box should stay, and open again with
   Inspect. Close the recording: Inspect should still work.
 - [ ] Analysis > Selections, and the same menu in the sidebar's Signal &
-  Waterfall Buffer section, should show the space used. Delete one box: the
-  space should drop, open windows should keep their results, and the next box
+  Waterfall Buffer section, should show the space used. Press **Discard Selection** in
+  one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
   should get a new number.
 - [ ] Press **Save I/Q** in the box's tool bar. The button should turn into a
   grayed-out **Saved**, there and in the box's Inspector, with a folder button
@@ -684,7 +687,29 @@ use (light or dark), and anything cut off or hard to read.
   whole band (a light switch) stay separate impulses.
 - [ ] Still there, put two markers inside the wide signal: both keep reading
   levels while the traffic comes and goes. One beside the signal, on the dark
-  part, reads "no signal".
+  part, reads "no signal". Put them where the signal is stronger and weaker:
+  Δpk and Δavg show the difference, and each diamond stays near its marker.
+- [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
+  when both signals burst at the same time.
+- [ ] Set a marker. In the sidebar's Receiver section the stepper sits right
+  against the MHz field and the marker button to its right. Point at each of
+  the three: each shows its own help, and the stepper's gives its step.
+- [ ] Save a selection with Save I/Q and open that recording. Both sides,
+  beyond the band you saved, are gray on the spectrum and the waterfall, with
+  a line at each edge and "Processing artifacts: do not use". Zoom until a
+  side is narrow: the words wrap, then turn sideways. ⇧-drag across an edge:
+  the box stops there. Lines from before you opened it are not gray.
+- [ ] ⇧-drag a box on the waterfall: no yellow lines appear, and the side plot
+  shows the box's band. ⇧-drag on the spectrum: two yellow lines appear, named
+  "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
+  draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
+  pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Time on the waterfall: let it run for five minutes, then choose the
+  longest time from **Time on screen** at the bottom right. All five minutes
+  show at once, new lines still come in at the top, and the clock times, boxes
+  and detections sit where they belong. Choose the shortest: lines are tall
+  and sharp. ⌥⌘-scroll steps through the times; scrolled back in the history,
+  the moment under the pointer stays put. Scrolling and menus stay smooth.
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
@@ -1256,9 +1281,8 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
 - [ ] Save a region that holds a signal you know (⇧-drag a box, **Save
   I/Q**), then open the saved file. Draw a box over all of the waterfall's
-  width and choose **Identify**. The list should show the same signal as a
-  box on the signal alone, and a note should give the limits of the band the
-  file holds.
+  width and choose **Identify**. The box stops at the gray sides, and the list
+  should show the same signal as a box on the signal alone.
 - [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
   with the lowest and highest frequency, and where it started and ended.
 - [ ] For a data or voice burst a few kHz wide, expect a −3 dB bandwidth of

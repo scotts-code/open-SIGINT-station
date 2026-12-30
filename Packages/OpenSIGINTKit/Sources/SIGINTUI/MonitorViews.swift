@@ -451,13 +451,14 @@ struct AlertRuleEditor: View {
             case .noiseFloorRise:
                 HStack {
                     OptionalNumberField(title: "From MHz", value: $rule.criteria.lowerFrequencyHz, scale: 1e6)
+                        .help("The band whose floor is watched; leave empty for the whole span.")
                     OptionalNumberField(title: "To MHz", value: $rule.criteria.upperFrequencyHz, scale: 1e6)
+                        .help("The band whose floor is watched; leave empty for the whole span.")
                     MarkerRangeMenu { lower, upper in
                         if let lower { rule.criteria.lowerFrequencyHz = lower }
                         if let upper { rule.criteria.upperFrequencyHz = upper }
                     }
                 }
-                .help("The band whose floor is watched; leave empty for the whole span.")
                 NumberSlider(title: "Rise", value: $rule.riseDB, range: 1 ... 30, step: 0.5, unit: "dB", decimals: 1,
                              help: "How far above the baseline the floor must rise.")
                 NumberSlider(title: "Lasting", value: $rule.holdSeconds, range: 5 ... 1_800, step: 5, logarithmic: true, unit: "s",

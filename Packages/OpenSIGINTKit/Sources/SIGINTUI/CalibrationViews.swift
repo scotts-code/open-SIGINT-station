@@ -128,7 +128,9 @@ struct NumberField: View {
 
     var body: some View {
         HStack {
+            // The help goes on the parts: on the row it covers the marker menu's.
             Text(title)
+                .help(help)
             Spacer()
             // The title is already shown on the left; hide the field's own
             // label so a grouped form does not repeat it beside the value.
@@ -136,14 +138,15 @@ struct NumberField: View {
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .frame(width: 110)
+                .help(help)
             if let markerScale {
                 MarkerFrequencyMenu { value = $0 / markerScale }
             }
             Text(unit)
                 .foregroundStyle(.secondary)
                 .frame(width: 60, alignment: .leading)
+                .help(help)
         }
-        .help(help)
     }
 }
 

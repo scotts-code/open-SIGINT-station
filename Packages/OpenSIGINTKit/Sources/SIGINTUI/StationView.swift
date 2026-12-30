@@ -605,19 +605,23 @@ private struct TuningSection: View {
     private var frequencyRow: some View {
         HStack {
             Text("MHz")
-            TextField("Frequency", text: $frequencyText)
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .onSubmit {
-                    if let mhz = Double(frequencyText) { controller.tune(to: mhz * 1e6) }
-                    syncFrequencyText()
-                }
+            // The stepper belongs to the field, so it sits right against it.
+            // Each control has its own help: one on the row covers theirs.
+            HStack(spacing: 2) {
+                TextField("Frequency", text: $frequencyText)
+                    .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
+                    .help("The receiver's center frequency in MHz. Type a value and press Return.")
+                    .onSubmit {
+                        if let mhz = Double(frequencyText) { controller.tune(to: mhz * 1e6) }
+                        syncFrequencyText()
+                    }
+                Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
+                    .labelsHidden()
+                    .help("Tunes the receiver up or down by \(FrequencyFormatting.string(hertz: step)), onto round frequencies. The step is about a tenth of the sample rate.")
+            }
             MarkerFrequencyMenu { controller.tune(to: $0) }
-            Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
-                .labelsHidden()
-                .help("Retunes up or down by \(FrequencyFormatting.string(hertz: step)), about a tenth of the sample rate, onto round frequencies.")
         }
-        .help("The receiver's center frequency in MHz. Type a value and press Return.")
         TuningHistoryControls(history: controller.receiverHistory, what: "receiver",
                               step: { controller.stepReceiverHistory($0) },
                               go: { controller.goToReceiverHistory($0) })
@@ -1627,7 +1631,7 @@ private struct AnalysisBandSection: View {
                     }
                 }
             ))
-            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the display, to analyze only a band you choose.")
+            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the spectrum, to analyze only a band you choose.")
             if case .manual = controller.analysisBand.mode {
                 HStack {
                     TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
@@ -1644,7 +1648,7 @@ private struct AnalysisBandSection: View {
                 }
             } else {
                 HStack {
-                    Text("⇧-drag across the display to choose a band.").font(.caption).foregroundStyle(.secondary)
+                    Text("⇧-drag across the spectrum to choose a band.").font(.caption).foregroundStyle(.secondary)
                     MarkerRangeMenu(apply: setEdges)
                 }
             }
