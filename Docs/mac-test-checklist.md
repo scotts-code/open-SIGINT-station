@@ -1175,6 +1175,11 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
   file holds.
 - [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
   with the lowest and highest frequency, and where it started and ended.
+- [ ] For a data or voice burst a few kHz wide, expect a −3 dB bandwidth of
+  that order too, not a small part of it, even when the burst is faint.
+- [ ] Press **Try** on a match after the box has left the raw signal buffer
+  (30 s by default). It should run on the box's own copy, not say that the
+  signal is no longer in memory.
 
 **Report:** the list and the notes for both boxes.
 
