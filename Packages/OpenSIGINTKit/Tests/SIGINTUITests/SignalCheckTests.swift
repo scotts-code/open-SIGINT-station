@@ -211,7 +211,7 @@ final class SignalCheckTests: XCTestCase {
         station.signalCheck.saveHunt()
         XCTAssertEqual(station.interference.patterns.count, 1)
         try await tune(station, 224.3e6)
-        for _ in 0 ..< 100 where station.interference.madeLines.isEmpty {
+        for _ in 0 ..< 100 where station.interference.madeLines.isEmpty || station.interference.madeLinesCenter != 224.3e6 {
             await station.interference.step()
             try await Task.sleep(for: .milliseconds(100))
         }
