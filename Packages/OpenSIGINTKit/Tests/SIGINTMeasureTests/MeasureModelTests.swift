@@ -97,6 +97,48 @@ final class MeasureModelTests: XCTestCase {
         XCTAssertNotNil(m.minus26dB.value)  // 30 dB SNR is enough for -26 dB
     }
 
+    /// A bell-shaped signal in fine bins, each scattered as an average of
+    /// `averages` spectra is, with an optional line at its center.
+    func noisySpectrum(halfPowerWidth: Double, snr: Double, averages: Int, seed: UInt64, line: Double = 0) -> PowerSpectrum {
+        var generator = SeededGenerator(seed: seed)
+        let bins = 1000, noise = 1e-6
+        let power = (0 ..< bins).map { i -> Double in
+            let f = Double(i - bins / 2) * 10
+            let level = noise * (1 + snr * pow(2, -pow(2 * f / halfPowerWidth, 2)) + (i == bins / 2 ? line : 0))
+            let sum = (0 ..< averages).reduce(0.0) { total, _ in total - log(Double.random(in: 1e-12 ..< 1, using: &generator)) }
+            return level * sum / Double(averages)
+        }
+        return PowerSpectrum(power: power, noise: [Double](repeating: noise, count: bins), firstFrequency: -5000, binWidth: 10,
+                             resolutionBandwidth: 15, averages: averages)
+    }
+
+    func testHalfPowerWidthIsNotThatOfOneHighBin() throws {
+        var errors: [Double] = []
+        for seed in 1 ... 40 as ClosedRange<UInt64> {
+            let m = BandwidthEstimator().measure(noisySpectrum(halfPowerWidth: 2500, snr: 5, averages: 60, seed: seed), accuracy: limits)
+            let width = try XCTUnwrap(m.minus3dB.value)
+            XCTAssertEqual(width.value, 2500, accuracy: 600, "seed \(seed)")
+            errors.append((width.value - 2500) / width.standardUncertainty)
+        }
+        // The stated uncertainty covers the scatter, without being empty.
+        let rms = (errors.reduce(0) { $0 + $1 * $1 } / Double(errors.count)).squareRoot()
+        XCTAssertLessThan(rms, 1.5)
+        XCTAssertGreaterThan(rms, 0.3)
+    }
+
+    func testShortCarrierBeforeTheDataIsNotTheWidth() throws {
+        // 15 times the noise in its bin, about 1% of the power.
+        let m = BandwidthEstimator().measure(noisySpectrum(halfPowerWidth: 2500, snr: 3.3, averages: 75, seed: 5, line: 15), accuracy: limits)
+        XCTAssertEqual(try XCTUnwrap(m.minus3dB.value).value, 2500, accuracy: 500)
+    }
+
+    func testCarrierInsideAWideSignalKeepsItsOwnWidth() throws {
+        let m = BandwidthEstimator().measure(noisySpectrum(halfPowerWidth: 2500, snr: 5, averages: 60, seed: 3, line: 2000), accuracy: limits)
+        let width = try XCTUnwrap(m.minus3dB.value)
+        XCTAssertEqual(width.bound, .atMost)
+        XCTAssertLessThan(width.value, 40)
+    }
+
     func testNarrowSignalIsAnUpperBound() throws {
         let m = BandwidthEstimator().measure(spectrum(width: 0), accuracy: limits)
         let bw3 = try XCTUnwrap(m.minus3dB.value)
