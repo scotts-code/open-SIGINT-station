@@ -311,7 +311,7 @@ Listen Here on the waterfall or a marker, set the Listen mode and filter to
 suit the signal: what the app measured first (AM, FM narrow or wide by its
 width, a carrier or keying as CW, data or voice as the band's sideband),
 then the band plan's usual mode there. Otherwise the mode stays. A short
-note under the mode says which ("NFM: measured as FM"); picking a mode
+note under the mode says it was automatic and why ("Set to NFM, 12.5 kHz automatically: measured as FM"); picking a mode
 yourself clears it, and nothing changes your pick afterwards.
 
 **Receiver follows Listen** (a switch under the VFO field): tune Listen
