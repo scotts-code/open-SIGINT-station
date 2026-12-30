@@ -87,6 +87,8 @@ struct BoxSignal: Sendable {
     var anchor: TimeAnchor?
     /// Set when the signal came from the box's own copy.
     var reception: SignalReception?
+    /// The band the recording it came from really holds, if that is a saved region.
+    var savedBand: ClosedRange<Double>?
 }
 
 extension StationController {
@@ -404,6 +406,7 @@ extension StationController {
         let useOwn = own.map { held($0, covers: region) >= buffer } ?? false
         guard useOwn || buffer > 0, let ring = useOwn ? own?.ring : capture.ring(channel: region.channel) else { return nil }
         let reception = useOwn ? own?.reception : nil
+        let savedBand = useOwn ? reception?.recording.flatMap { SavedBand.limits(of: $0.metadata) } : savedBand
         return await Task.detached(priority: .userInitiated) { () -> BoxSignal? in
             guard let slice = ring.slice(channel: region.channel, range: region.samples), slice.sampleRate > 0 else { return nil }
             // The box's last line gives the time, so it stays right after
@@ -411,7 +414,7 @@ extension StationController {
             let start = region.time.upperBound - Double(region.samples.upperBound - slice.startIndex) / slice.sampleRate
             return BoxSignal(slice: slice, startTime: start,
                              anchor: ring.timeAnchor(atOrBefore: slice.startIndex) ?? ring.timeAnchor(atOrBefore: ring.indexRange.upperBound),
-                             reception: reception)
+                             reception: reception, savedBand: savedBand)
         }.value
     }
 

@@ -263,6 +263,11 @@ public struct StationCommands: Commands {
                     openWindow(id: InspectorScene.windowID, value: controller.openInspector(for: region))
                 }
             }
+            SelectionCommand(controller: controller, title: "Identify Selection") { id in
+                if let region = controller.selection(id: id)?.region {
+                    openWindow(id: InspectorScene.windowID, value: controller.openIdentified(for: region))
+                }
+            }
             SelectionCommand(controller: controller, title: "Open Selection as Bits") { id in
                 if let region = controller.selection(id: id)?.region {
                     openWindow(id: InspectorScene.windowID, value: controller.openBits(for: region))

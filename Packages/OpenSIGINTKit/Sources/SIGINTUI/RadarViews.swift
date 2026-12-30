@@ -142,7 +142,7 @@ private struct RadarHeader: View {
                     Text(summary(analysis)).font(.caption).foregroundStyle(.secondary)
                 }
                 if let analysis = workspace.analysis, analysis.unmeasuredFrequencies > 0 {
-                    Text("\(analysis.unmeasuredFrequencies) weaker signal(s) not measured: too many for one analysis. Use a shorter or narrower selection.")
+                    Text("\(counted(analysis.unmeasuredFrequencies, "weaker signal")) not measured: too many for one analysis. Use a shorter or narrower selection.")
                         .font(.caption).foregroundStyle(.orange)
                 }
                 // (A few always sit at the edge; the notes count those.)
@@ -198,7 +198,7 @@ private struct RadarHeader: View {
 
     private func summary(_ analysis: RadarAnalysis) -> String {
         var parts: [String] = []
-        parts.append("\(analysis.emitters.count) radar emitter(s)")
+        parts.append(counted(analysis.emitters.count, "radar emitter"))
         parts.append("\(analysis.emitterPulseCount) of \(analysis.pulses.count) pulses in emitters")
         parts.append(String(format: "%.1f s", analysis.duration))
         parts.append(FrequencyFormatting.string(hertz: analysis.band.upperBound - analysis.band.lowerBound) + " band")
@@ -290,7 +290,7 @@ private struct RadarEmitterRow: Identifiable {
 
     init(_ emitter: RadarEmitter) {
         id = emitter.id
-        kind = emitter.kind.rawValue
+        kind = emitter.kind.name
         frequency = emitter.frequency.map { FrequencyFormatting.string(hertz: $0, decimals: 3) } ?? "?"
         let report = emitter.report
         if let train = report.pulses {
@@ -328,7 +328,7 @@ private struct RadarEmitterTable: View {
         VStack(alignment: .leading, spacing: 4) {
             Table(rows, selection: $workspace.selectedEmitterID) {
                 TableColumn("#") { (row: RadarEmitterRow) in Text(String(row.id)) }.width(24)
-                TableColumn("Type") { (row: RadarEmitterRow) in Text(row.kind) }.width(52)
+                TableColumn("Type") { (row: RadarEmitterRow) in Text(row.kind) }.width(88)
                 TableColumn("Frequency") { (row: RadarEmitterRow) in Text(row.frequency).monospacedDigit() }
                 TableColumn("PW") { (row: RadarEmitterRow) in Text(row.pulseWidth).monospacedDigit() }.width(70)
                 TableColumn("PRI") { (row: RadarEmitterRow) in Text(row.pri).monospacedDigit() }
@@ -338,7 +338,7 @@ private struct RadarEmitterTable: View {
                 TableColumn("Clipped") { (row: RadarEmitterRow) in Text(row.clipped).foregroundStyle(.red) }.width(50)
             }
             if !analysis.otherReports.isEmpty {
-                Text("\(analysis.otherReports.count) other signal(s) in the band are not radar-like (carriers, bursts or impulses).")
+                Text("\(counted(analysis.otherReports.count, "other signal")) in the band \(analysis.otherReports.count == 1 ? "is" : "are") not radar-like (carriers, bursts or impulses).")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 6)
             }
         }
@@ -352,7 +352,8 @@ private struct RadarSummaryView: View {
     let analysis: RadarAnalysis
 
     var body: some View {
-        let measured: [MeasurementRow] = RegionMeasurement.rows(emitter.report) + extraRows(emitter.report)
+        let measured: [MeasurementRow] = RegionMeasurement.rows(emitter.report, duration: analysis.time.upperBound - analysis.time.lowerBound)
+            + extraRows(emitter.report)
         List {
             Section("Measured") {
                 ForEach(measured) { row in
@@ -385,9 +386,7 @@ private struct RadarSummaryView: View {
                                        note: text.reason ?? note))
         }
         if let train = report.pulses {
-            for (index, level) in train.pri.staggerLevels.enumerated() {
-                add("Stagger position \(index + 1)", .measured(level))
-            }
+            rows += RegionMeasurement.staggerRows(train.pri.staggerLevels, signal: signal)
             for (index, dwell) in train.pri.dwells.enumerated() {
                 add("Dwell \(index + 1) PRI", .measured(dwell.pri), note: "\(dwell.pulses) pulses from \(String(format: "%.3f s", dwell.start))")
             }
@@ -420,12 +419,17 @@ private struct RadarValueRow: View {
     let note: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).frame(width: 200, alignment: .leading)
-            Text(value).monospacedDigit().frame(width: 130, alignment: .trailing)
-            Text(uncertainty.isEmpty ? "" : "± " + uncertainty).monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 110, alignment: .leading)
-            Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        // The note has its own line: beside the numbers it had no room and
+        // pushed the uncertainty off the edge of a narrow window.
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(name).frame(maxWidth: .infinity, alignment: .leading)
+                Text(value).monospacedDigit().multilineTextAlignment(.trailing)
+                Text(uncertainty.isEmpty ? "" : "± " + uncertainty).monospacedDigit().foregroundStyle(.secondary)
+                    .fixedSize()
+                    .frame(width: 100, alignment: .leading)
+            }
+            if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
         }
         .help(note)
     }

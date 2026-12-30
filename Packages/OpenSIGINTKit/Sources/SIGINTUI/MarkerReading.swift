@@ -97,16 +97,18 @@ struct MarkerReading: Equatable {
     private var changedAt: [UUID: Double] = [:]
 
     /// Reads `spectrum` at the two markers. `previous` is what is shown now:
-    /// nil to take what the spectrum says at once.
+    /// nil to take what the spectrum says at once. `noise` is the noise
+    /// floor, read off the spectrum if not given.
     init(_ a: MeasureMarker, _ b: MeasureMarker, previous: MarkerReading?, spectrum: [Float], span: ClosedRange<Double>,
-         enbwBins: Double, time: Double) {
+         enbwBins: Double, noise: Float? = nil, time: Double) {
         frequencies = [a.id: a.frequency, b.id: b.frequency]
         guard !spectrum.isEmpty else { return }
         let previous = previous?.frequencies == frequencies ? previous : nil
+        let noise = noise ?? SpectrumPeaks.quietFloor(spectrum)
         for marker in [a, b] {
             let shown = previous?.signals[marker.id]
             let limit = previous != nil && shown != nil ? Self.leaveDB : Self.enterDB
-            let found = Self.signal(at: marker.frequency, over: limit, in: spectrum, span: span, enbwBins: enbwBins)
+            let found = Self.signal(at: marker.frequency, over: limit, in: spectrum, span: span, enbwBins: enbwBins, noise: noise)
             guard let previous, (found == nil) != (shown == nil) else {
                 signals[marker.id] = found
                 continue
@@ -126,14 +128,14 @@ struct MarkerReading: Equatable {
     /// The signal at a marker. Its band is the bins 6 dB over the noise, or
     /// for a weaker one those over `limit`.
     static func signal(at frequency: Double, over limit: Float, in spectrum: [Float], span: ClosedRange<Double>,
-                       enbwBins: Double) -> SpectrumLevels? {
+                       enbwBins: Double, noise: Float?) -> SpectrumLevels? {
         guard !spectrum.isEmpty else { return nil }
         let width = span.upperBound - span.lowerBound
         // Look within a few bins, or 1/400 of the span when that is wider: a
         // marker dropped by eye on a narrow peak lands a little off it.
         let tolerance = max(3 * width / Double(spectrum.count), width / 400)
         func read(_ edge: Float) -> SpectrumLevels? {
-            SpectrumLevels.signal(near: frequency, tolerance: tolerance, in: spectrum, span: span, enbwBins: enbwBins, edgeDB: edge)
+            SpectrumLevels.signal(near: frequency, tolerance: tolerance, in: spectrum, span: span, enbwBins: enbwBins, edgeDB: edge, noise: noise)
         }
         return read(6) ?? read(limit)
     }
@@ -151,13 +153,28 @@ extension StationController {
         return (latest.levels, latest.span, 0)
     }
 
+    /// The noise floor under `levels`. Zoomed inside one wide signal there is
+    /// no quiet part to read it from, so the whole capture's is used there,
+    /// for the narrower bins.
+    func markerNoise(_ levels: [Float], span: ClosedRange<Double>, whole: [Float], wholeSpan: ClosedRange<Double>) -> Float? {
+        guard let own = SpectrumPeaks.quietFloor(levels) else { return nil }
+        guard span != wholeSpan, let outer = SpectrumPeaks.quietFloor(whole) else { return own }
+        let bin = (span.upperBound - span.lowerBound) / Double(levels.count)
+        let wholeBin = (wholeSpan.upperBound - wholeSpan.lowerBound) / Double(whole.count)
+        guard bin > 0, wholeBin > 0 else { return own }
+        let expected = outer + Float(10 * log10(bin / wholeBin))
+        return own - expected >= 6 ? expected : own
+    }
+
     private func read(_ a: MeasureMarker, _ b: MeasureMarker, previous: MarkerReading?, time: Double) -> MarkerReading {
         let steady = steadySpectrum(covering: min(a.frequency, b.frequency) ... max(a.frequency, b.frequency))
+        let whole = recentSpectrum.levels
         return MarkerReading(a, b,
                              // What a line or two said is not worth holding on to.
                              previous: steady.seconds < MarkerReading.refreshSeconds ? nil : previous,
                              spectrum: steady.levels, span: steady.span,
-                             enbwBins: waterfall.window.enbwBins(size: waterfall.fftSize), time: time)
+                             enbwBins: waterfall.window.enbwBins(size: waterfall.fftSize),
+                             noise: markerNoise(steady.levels, span: steady.span, whole: whole, wholeSpan: recentSpectrum.span), time: time)
     }
 
     /// The reading shown for two markers. One just placed or moved has none

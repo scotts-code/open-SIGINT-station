@@ -18,7 +18,8 @@ import AppKit
 #endif
 
 /// Runs the self-test: a set of checks of the open receiver and the app
-/// that need nobody at the controls (Receiver > Self-Test…). It works the
+/// (Receiver > Self-Test…). Most need nobody at the controls; the guided
+/// steps, in SelfTestGuided.swift, ask for a hand. It works the
 /// receiver through the same calls the window's controls use, measures what
 /// comes back, and puts every setting back afterwards.
 ///
@@ -32,27 +33,35 @@ public final class SelfTestController {
     public private(set) var isRunning = false
     public private(set) var results: [SelfTestResult] = []
     /// What is being done now, for the window.
-    public private(set) var activity = ""
+    public internal(set) var activity = ""
     public private(set) var startedAt: Date?
     /// The last finished run of this session.
     public private(set) var report: SelfTestReport?
     /// What moved since the run before it.
     public private(set) var changes: [String] = []
+    /// Which checks the next run makes.
+    public var part = SelfTestPart.unattended { didSet { showPlan() } }
     /// Add the 30-minute run at the end.
     public var includeEndurance = false
+    /// What the test is asking for now, if anything.
+    public internal(set) var prompt: SelfTestPrompt?
+    @ObservationIgnored var givenAnswer: String?
+    /// The receiver is expected to go away and come back (the USB and sleep steps).
+    @ObservationIgnored var receiverMayLeave = false
+    @ObservationIgnored var sleepStage: SleepStage?
 
     @ObservationIgnored var limits = SelfTestLimits()
     /// The checks to run; nil for all of them (tests pick some).
     @ObservationIgnored var chosenChecks: [SelfTestCheck]?
-    @ObservationIgnored private weak var station: StationController?
+    @ObservationIgnored weak var station: StationController?
     @ObservationIgnored private let directory: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var saved: Saved?
-    @ObservationIgnored private var metrics: [SelfTestMetric] = []
+    @ObservationIgnored var saved: Saved?
+    @ObservationIgnored var metrics: [SelfTestMetric] = []
     /// The settings the test itself asked for last: any others mean the
     /// user has taken the controls.
-    @ObservationIgnored private var expected: [ReceiverSettings] = []
-    @ObservationIgnored private var expectedChannel = 0
+    @ObservationIgnored var expected: [ReceiverSettings] = []
+    @ObservationIgnored var expectedChannel = 0
     /// Set while the test itself works the receiver.
     @ObservationIgnored private var driving = false
     /// End of the ring when the settings last changed: samples count as new
@@ -66,7 +75,7 @@ public final class SelfTestController {
     @ObservationIgnored private var foundSignals: [String: FoundSignal] = [:]
 
     /// What the user had set, to put back.
-    private struct Saved {
+    struct Saved {
         var device: ReceiverDeviceInfo
         var settings: [ReceiverSettings]
         var channel: Int
@@ -78,22 +87,36 @@ public final class SelfTestController {
     }
 
     /// The test was stopped, and everything is already put back.
-    private struct Stopped: Error {}
+    struct Stopped: Error {}
     /// The receiver is gone: no point in going on.
-    private struct ReceiverLost: Error { var reason: String }
+    struct ReceiverLost: Error { var reason: String }
     /// This check failed.
-    private struct Failed: Error { var reason: String }
+    struct Failed: Error { var reason: String }
     /// This check could not be made.
-    private struct NotTested: Error { var reason: String }
+    struct NotTested: Error { var reason: String }
 
     /// - Parameter directory: the session folder; reports are kept in its
     ///   Self-Tests folder. Nil keeps none.
     init(directory: URL?) {
         self.directory = directory?.appendingPathComponent("Self-Tests", isDirectory: true)
-        results = SelfTestCheck.allCases.filter { $0 != .endurance }.map { SelfTestResult($0, .waiting) }
+        showPlan()
     }
 
-    func attach(_ station: StationController) { self.station = station }
+    func attach(_ station: StationController) {
+        self.station = station
+        showUnfinishedReport()
+    }
+
+    /// The checks the next run makes.
+    private var plan: [SelfTestCheck] {
+        SelfTestCheck.allCases.filter { part.includes($0) && ($0 != .endurance || includeEndurance) }
+    }
+
+    /// Lists the checks to come, unless a run's results are on show.
+    private func showPlan() {
+        guard !isRunning, report == nil else { return }
+        results = SelfTestCheck.allCases.filter { part.includes($0) && $0 != .endurance }.map { SelfTestResult($0, .waiting) }
+    }
 
     // MARK: Starting and stopping
 
@@ -107,6 +130,10 @@ public final class SelfTestController {
         if let run = station.guidedRun, !run.finished { return "Finish or cancel the guided calibration first." }
         if !station.monitorSessions.isEmpty { return "A scheduled session is running." }
         if !station.decoders.jobs.isEmpty { return "Turn off live decoding first (the Decode menu)." }
+        #if os(macOS) || os(Linux)
+        if station.decoders.hdRadio.isOn { return "Turn off Live HD Radio first (the Decode menu)." }
+        if station.decoders.link.isOn { return "Stop sending the channel to another program first (the Decoders window)." }
+        #endif
         if station.chirps.settings.live { return "Turn off Listen for Chirps first (the Analysis menu)." }
         return nil
     }
@@ -126,7 +153,7 @@ public final class SelfTestController {
         foundSignals = [:]
         report = nil
         changes = []
-        let checks = chosenChecks ?? SelfTestCheck.allCases.filter { $0 != .endurance || includeEndurance }
+        let checks = chosenChecks ?? plan
         results = checks.map { SelfTestResult($0, .waiting) }
         startedAt = Date()
         isRunning = true
@@ -162,11 +189,11 @@ public final class SelfTestController {
     /// The receiver is about to close: by the test, or by the user. (Without
     /// a receiver this is the stall watchdog opening it again.)
     func receiverWillClose() {
-        guard isRunning, !driving, station?.receiver != nil else { return }
+        guard isRunning, !driving, sleepStage == nil, station?.receiver != nil else { return }
         stop(reason: "the receiver was closed.", closing: true)
     }
 
-    private func drive(_ body: () -> Void) {
+    func drive(_ body: () -> Void) {
         let before = driving
         driving = true
         body()
@@ -179,14 +206,13 @@ public final class SelfTestController {
         putBack(closing: closing)
         isRunning = false
         activity = ""
+        prompt = nil
+        receiverMayLeave = false
+        sleepStage = nil
         task = nil
         station.updateSleepBlocker()
         station.scheduleSave()
-        let made = SelfTestReport(date: startedAt ?? Date(), build: AppVersion.current.text,
-                                  system: ProcessInfo.processInfo.operatingSystemVersionString,
-                                  receiver: station.receiver?.profile.name ?? saved?.device.name ?? "none",
-                                  seconds: Date().timeIntervalSince(startedAt ?? Date()), results: results, metrics: metrics,
-                                  stopped: stopped)
+        let made = makeReport(stopped: stopped)
         saved = nil
         if let earlier = lastReport(receiver: made.receiver) { changes = made.changes(since: earlier) }
         report = made
@@ -223,6 +249,45 @@ public final class SelfTestController {
 
     // MARK: Reports
 
+    private func makeReport(stopped: String?) -> SelfTestReport {
+        SelfTestReport(date: startedAt ?? Date(), build: AppVersion.current.text,
+                       system: ProcessInfo.processInfo.operatingSystemVersionString,
+                       receiver: station?.receiver?.profile.name ?? saved?.device.name ?? "none",
+                       seconds: Date().timeIntervalSince(startedAt ?? Date()), results: results, metrics: metrics, stopped: stopped)
+    }
+
+    /// Keeps the results so far, before a step that could crash the app: a
+    /// later launch then shows them.
+    func saveProgress() {
+        var soFar = makeReport(stopped: "the app quit during the test.")
+        soFar.isUnfinished = true
+        for i in soFar.results.indices {
+            switch soFar.results[i].outcome {
+            case .running:
+                soFar.results[i].outcome = .failed
+                soFar.results[i].summary = "The app quit during this step."
+            case .waiting:
+                soFar.results[i].outcome = .notTested
+                soFar.results[i].summary = "The app quit first."
+            default: break
+            }
+        }
+        save(soFar)
+    }
+
+    /// Shows the report of a run that the app did not survive, once.
+    private func showUnfinishedReport() {
+        guard report == nil, let directory,
+              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil),
+              let newest = files.filter({ $0.pathExtension == "json" }).max(by: { $0.lastPathComponent < $1.lastPathComponent }),
+              let data = try? Data(contentsOf: newest), var old = try? JSONDecoder().decode(SelfTestReport.self, from: data),
+              old.isUnfinished == true else { return }
+        old.isUnfinished = nil
+        save(old)
+        report = old
+        results = old.results
+    }
+
     private func save(_ report: SelfTestReport) {
         guard let directory else { return }
         do {
@@ -236,7 +301,8 @@ public final class SelfTestController {
         }
     }
 
-    /// The newest saved report of a whole run with this receiver model.
+    /// The newest saved report of a whole run with this receiver model that
+    /// has something to compare (one of guided steps alone does not).
     private func lastReport(receiver: String) -> SelfTestReport? {
         guard let directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         else { return nil }
@@ -245,7 +311,7 @@ public final class SelfTestController {
             guard let data = try? Data(contentsOf: url), let old = try? JSONDecoder().decode(SelfTestReport.self, from: data) else {
                 continue
             }
-            if old.receiver == receiver && old.stopped == nil { return old }
+            if old.receiver == receiver && old.stopped == nil && !old.metrics.isEmpty { return old }
         }
         return nil
     }
@@ -299,14 +365,20 @@ public final class SelfTestController {
         case .frequency: return try await checkFrequency()
         case .display: return try await checkDisplay()
         case .endurance: return try await checkEndurance()
+        case .listening: return try await checkListening()
+        case .watching: return try await checkWatching()
+        case .antenna: return try await checkAntenna()
+        case .usb: return try await checkUSB()
+        case .sleep: return try await checkSleep()
         }
     }
 
     // MARK: Working the receiver
 
     /// The station and its receiver's profile while the test may go on.
-    private func stillOurs() throws {
+    func stillOurs() throws {
         guard isRunning, !Task.isCancelled, let station else { throw Stopped() }
+        if receiverMayLeave { return }
         guard station.openDevice != nil else {
             throw ReceiverLost(reason: station.errorMessage ?? "The receiver closed by itself.")
         }
@@ -326,19 +398,19 @@ public final class SelfTestController {
         }
     }
 
-    private func current() throws -> StationController {
+    func current() throws -> StationController {
         try stillOurs()
         guard let station else { throw Stopped() }
         return station
     }
 
-    private func profile() throws -> ReceiverProfile {
+    func profile() throws -> ReceiverProfile {
         guard let profile = try current().receiver?.profile else { throw Failed(reason: "The receiver stopped sending samples.") }
         return profile
     }
 
     /// Sleeps, then makes sure the test still has the receiver.
-    private func pause(_ seconds: Double) async throws {
+    func pause(_ seconds: Double) async throws {
         try await Task.sleep(for: .seconds(seconds))
         try stillOurs()
     }
@@ -357,8 +429,8 @@ public final class SelfTestController {
 
     /// Whether samples from after a change of gain, filter or input are in
     /// the buffer. When the computer is busy, samples from before it can
-    /// still be arriving. A driver that doesn't tag a change is given two
-    /// seconds.
+    /// still be arriving. A driver that doesn't tag a change is given
+    /// `limits.tagSeconds`.
     private func hasArrived(after mark: Int, in station: StationController) -> Bool {
         guard let ring = station.capture.ring(channel: expectedChannel) else { return false }
         let end = ring.indexRange.upperBound
@@ -399,7 +471,7 @@ public final class SelfTestController {
         return [2e6, 6e6, 10e6, 20e6].filter { mode.sampleRates.supports($0) }
     }
 
-    private func apply(_ settings: [ReceiverSettings], channel: Int = 0) throws {
+    func apply(_ settings: [ReceiverSettings], channel: Int = 0) throws {
         let station = try current()
         precondition(settings.allSatisfy { ($0.driverOptions ?? [:]).keys.allSatisfy { !Self.forbiddenOptions.contains($0) } })
         guard station.receiver != nil else { throw Failed(reason: "The receiver stopped sending samples.") }
@@ -417,7 +489,7 @@ public final class SelfTestController {
         }
     }
 
-    private func noteSettings(_ station: StationController) {
+    func noteSettings(_ station: StationController) {
         expected = station.channelSettings
         expectedChannel = station.displayedChannel
         ringMark = station.capture.sampleRange(channel: expectedChannel)?.upperBound
@@ -426,7 +498,7 @@ public final class SelfTestController {
     /// Waits for samples taken with the settings applied last. Returns how
     /// long they took to come.
     @discardableResult
-    private func settle() async throws -> Double {
+    func settle() async throws -> Double {
         let station = try current()
         let wanted = expected[expectedChannel]
         let start = ContinuousClock.now
@@ -435,7 +507,7 @@ public final class SelfTestController {
             if let range = station.capture.sampleRange(channel: expectedChannel), range.upperBound != ringMark,
                let newest = station.capture.slice(channel: expectedChannel, range: max(range.lowerBound, range.upperBound - 64) ..< range.upperBound),
                newest.sampleRate == wanted.sampleRate, abs((newest.centerFrequency ?? 0) - wanted.centerFrequencyHz) < 1,
-               changeMark.map({ hasArrived(after: $0, in: station) || Self.seconds(since: start) > 2 }) ?? true {
+               changeMark.map({ hasArrived(after: $0, in: station) || Self.seconds(since: start) > limits.tagSeconds }) ?? true {
                 break
             }
             guard Self.seconds(since: start) < limits.startTimeout else {
@@ -471,7 +543,7 @@ public final class SelfTestController {
         return slice
     }
 
-    private func spectrum(channel: Int? = nil) async throws -> SelfTestSpectrum {
+    func spectrum(channel: Int? = nil) async throws -> SelfTestSpectrum {
         let slice = try await collect(limits.levelSeconds, channel: channel)
         let made = await Task.detached(priority: .userInitiated) { SelfTestSpectrum(slice) }.value
         try stillOurs()
@@ -516,7 +588,7 @@ public final class SelfTestController {
     }
 
     /// Looks through `low ... high` for the strongest signal `width` wide.
-    private func findSignal(from low: Double, to high: Double, width: Double, input: ReceiverInput?,
+    func findSignal(from low: Double, to high: Double, width: Double, input: ReceiverInput?,
                             profile: ReceiverProfile) async throws -> FoundSignal? {
         let key = "\(input?.name ?? "") \(low) \(high)"
         if let found = foundSignals[key] { return found }
@@ -556,7 +628,7 @@ public final class SelfTestController {
         return found
     }
 
-    private func level(of signal: FoundSignal, with settings: ReceiverSettings) async throws -> SelfTestJudge.Level {
+    func level(of signal: FoundSignal, with settings: ReceiverSettings) async throws -> SelfTestJudge.Level {
         try apply([settings])
         try await settle()
         let spectrum = try await spectrum()
@@ -781,7 +853,7 @@ public final class SelfTestController {
     // MARK: Tuning
 
     /// Turns Listen on without a sound: the audio is made but not played.
-    private func listenSilently(_ station: StationController) {
+    func listenSilently(_ station: StationController) {
         drive {
             station.audio.output = .fileOnly
             station.audio.demod.squelchDB = nil

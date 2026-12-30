@@ -8,7 +8,7 @@ import Foundation
 /// spectrogram, turns each candidate's tone powers into bit likelihoods,
 /// decodes the LDPC code and checks the CRC. Works on complex IQ, so there
 /// is no USB demodulation step: a tone's RF frequency is read directly.
-public struct FT8Decoder: SignalDecoder {
+public struct FT8Decoder: TrialDecoder {
     public let descriptor = DecoderDescriptor(
         id: "ft8", name: "FT8", modes: ["ft8", "amateur"], minimumSampleRate: 6400,
         summary: "Amateur FT8: 8-GFSK, 6.25 Hz tones, 12.64 s transmissions; decodes standard and free-text messages"
@@ -161,7 +161,7 @@ public struct FT8Decoder: SignalDecoder {
         var decodedAt: [(Int, Int)] = []
         for c in candidates(s, lowBin: lowBin, highBin: highBin) {
             if decodedAt.contains(where: { abs($0.0 - c.frame) <= 4 && abs($0.1 - c.bin) <= 4 }) { continue }
-            guard let (message, snr) = decodeCandidate(s, c) else { continue }
+            guard let (message, snr, _) = decodeCandidate(s, c) else { continue }
             decodedAt.append((c.frame, c.bin))
             let freq = sliceCenterHz + s.frequency(ofBin: c.bin)
             out.append(DecodedMessage(decoderID: descriptor.id, timeOffset: Double(c.frame * Self.hop) / Self.rate,
@@ -171,7 +171,10 @@ public struct FT8Decoder: SignalDecoder {
         return out
     }
 
-    func decodeCandidate(_ s: Spectrogram, _ c: Candidate) -> (FT8Message.Decoded, Double)? {
+    /// Channel bits received, and those the error correction changed.
+    typealias BitCount = (corrected: Int, received: Int)
+
+    func decodeCandidate(_ s: Spectrogram, _ c: Candidate) -> (message: FT8Message.Decoded, snr: Double, bits: BitCount)? {
         // Tone log powers for each data symbol.
         var llr = [Double](repeating: 0, count: FT8Codec.codewordBits)
         var bit = 0
@@ -203,7 +206,13 @@ public struct FT8Decoder: SignalDecoder {
         guard failed == 0, let message = FT8Codec.checkCRC(Array(codeword[0 ..< FT8Codec.payloadBits])) else { return nil }
         // A valid codeword of all zeros is not a transmission.
         guard message.contains(1), let decoded = FT8Message.unpack(message) else { return nil }
-        return (decoded, snr(s, c, codeword: codeword))
+        // Bits of symbols outside the capture have no likelihood either way.
+        var bits: BitCount = (0, 0)
+        for (i, value) in llr.enumerated() where value != 0 {
+            bits.received += 1
+            if (value < 0 ? 1 : 0) != codeword[i] { bits.corrected += 1 }
+        }
+        return (decoded, snr(s, c, codeword: codeword), bits)
     }
 
     /// SNR in 2500 Hz, the FT8 convention: mean power of the sent tones,
@@ -227,5 +236,68 @@ public struct FT8Decoder: SignalDecoder {
         guard count > 0, noise > 0 else { return -30 }
         let sOverN = max(signal / noise - 1, 1e-3)
         return 10 * log10(sOverN) - 10 * log10(2500 / FT8Codec.toneSpacing)
+    }
+
+    // MARK: - Trial
+
+    public var nominalBandwidthHz: Double { 8 * FT8Codec.toneSpacing }
+    public var transmissionSeconds: Double { Double(FT8Codec.symbolCount * Self.symbolSamples) / Self.rate }
+    /// Share of sync symbols received right that noise and other signals do
+    /// not reach when a narrow band is searched (see DecodeTrialTests).
+    static let clearSync = 0.6
+
+    /// Share of the 21 sync symbols whose expected tone is the strongest of
+    /// the eight. Unlike the search score, a strong signal of another kind
+    /// cannot raise it by strength alone.
+    func syncMatch(_ s: Spectrogram, _ c: Candidate) -> Double {
+        var right = 0
+        for start in FT8Codec.syncStarts {
+            for (i, tone) in FT8Codec.costas.enumerated() {
+                let f = c.frame + 2 * (start + i)
+                guard f >= 0, f < s.frames else { continue }
+                let row = s.logPower[f]
+                if (0 ..< 8).allSatisfy({ $0 == tone || row[c.bin + 2 * $0] < row[c.bin + 2 * tone] }) { right += 1 }
+            }
+        }
+        return Double(right) / Double(FT8Codec.syncStarts.count * FT8Codec.costas.count)
+    }
+    /// Every test signal decodes at this SNR or better (FT8SensitivityTests).
+    static let neededSNRDB = -17.0
+
+    public func attempt(_ input: DecoderInput, clearance: DecodeClearance) throws -> DecodeTrial {
+        var trial = DecodeTrial(decoderID: descriptor.id, clearSync: Self.clearSync, neededSNRDB: Self.neededSNRDB,
+                                heardSeconds: input.block.duration, neededSeconds: transmissionSeconds)
+        guard let fc = input.block.centerFrequency else { return trial }
+        let center = (input.lowerHz + input.upperHz) / 2
+        let half = min(input.upperHz - input.lowerHz, Self.sliceWidth) / 2
+        let iq = Resampler.baseband(input.block.samples, sampleRate: input.block.sampleRate, shiftHz: center - fc, outputRate: Self.rate)
+        trial.messages = decodeSlice(iq, sliceCenterHz: center, lowHz: -half, highHz: half)
+        let s = spectrogram(iq)
+        guard s.frames > 0 else { return trial }
+        let reach = Int((half / Spectrogram.binHz).rounded(.down))
+        let lowBin = max(0, Self.fftSize / 2 - reach), highBin = min(Self.fftSize - 1, Self.fftSize / 2 + reach)
+        guard highBin - lowBin > 16 else { return trial }
+        let found = candidates(s, lowBin: lowBin, highBin: highBin)
+        trial.bestSync = found.map { syncMatch(s, $0) }.max() ?? 0
+        var strongest = -Double.infinity
+        for c in found where !trial.messages.isEmpty {
+            guard let result = decodeCandidate(s, c), result.snr > strongest else { continue }
+            strongest = result.snr
+            trial.correctedBits = result.bits.corrected
+            trial.receivedBits = result.bits.received
+        }
+        // Bins are half a tone apart, so each hertz is counted twice.
+        var power: [Double] = []
+        for f in 0 ..< s.frames where s.noiseFloor[f] > 0 {
+            var sum = 0.0
+            for b in lowBin ... highBin { sum += pow(10, Double(s.logPower[f][b])) / s.noiseFloor[f] - 1 }
+            power.append(sum / 2)
+        }
+        if let ratio = DecodeTrial.strongestMean(power, length: 2 * FT8Codec.symbolCount) {
+            let snr = DecodeTrial.snrDB(ratio: ratio, noiseBandwidthHz: FT8Codec.toneSpacing)
+            trial.snrDB = snr
+            trial.expectedBitErrorRate = DecodeTrial.expectedErrorRate(tones: 8, symbolSeconds: Double(Self.symbolSamples) / Self.rate, snrDB: snr)
+        }
+        return trial
     }
 }

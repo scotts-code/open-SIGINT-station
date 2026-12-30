@@ -26,6 +26,7 @@ import UIKit
 public struct WaterfallView: View {
     @Bindable var controller: StationController
     @State private var hover: CGPoint?
+    @State private var displayWidth: CGFloat = 0
     @State private var barPick: BandBarPick?
 
     public init(controller: StationController) {
@@ -50,16 +51,19 @@ public struct WaterfallView: View {
                 BandBarCard(controller: controller, pick: $barPick)
             }
             .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
+            .background(GeometryReader { geometry in
+                Color.clear
+                    .onAppear { displayWidth = geometry.size.width }
+                    .onChange(of: geometry.size.width) { displayWidth = geometry.size.width }
+            })
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location): hover = location
                 case .ended: hover = nil
                 }
-                if !controller.dividerActive { PointerCursor.update(controller.pointerSet, inside: hover != nil) }
+                if !controller.dividerActive { updateCursor() }
             }
-            .onChange(of: controller.pointerSet) {
-                PointerCursor.update(controller.pointerSet, inside: hover != nil)
-            }
+            .onChange(of: controller.pointerSet) { updateCursor() }
             if controller.historySettings.traceSide == .right {
                 IntensityTraceStrip(controller: controller)
                     .id(controller.sideRefresh)
@@ -71,6 +75,12 @@ public struct WaterfallView: View {
                 .id(controller.sideRefresh)
         }
         .background(Color.black)
+    }
+
+    /// The pointer for what a drag from here would do.
+    private func updateCursor() {
+        let grab = hover.flatMap { controller.markerGrab(atX: Double($0.x), width: Double(displayWidth)) }
+        PointerCursor.update(controller.pointerSet, inside: hover != nil, over: grab)
     }
 }
 
@@ -182,6 +192,9 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
     /// listening VFO (one per wheel notch or 12 points of trackpad travel).
     /// Returns true if it was used.
     var onFineTune: (@MainActor (Int) -> Bool)? = nil
+    /// Called for Esc in this window or a popover of it. Returns true if it
+    /// closed something.
+    var onEscape: (@MainActor () -> Bool)? = nil
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
@@ -200,6 +213,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
         view.onModifiers = onModifiers
         view.onRightClick = onRightClick
         view.onFineTune = onFineTune
+        view.onEscape = onEscape
     }
 
     final class CatcherView: NSView {
@@ -209,6 +223,7 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
         var onModifiers: (@MainActor (PointerModifiers) -> Void)?
         var onRightClick: (@MainActor (CGPoint) -> Void)?
         var onFineTune: (@MainActor (Int) -> Bool)?
+        var onEscape: (@MainActor () -> Bool)?
         private var fineTunePending: CGFloat = 0
         private var monitors: [Any] = []
         private var pending: CGFloat = 0
@@ -247,6 +262,20 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
                 }
                 return consumed ? nil : event
             }
+            // Esc closes what is open over the display before it does
+            // anything else here. A text field being edited, or the popover,
+            // still gets it too, and a drag in progress keeps it.
+            let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard event.keyCode == 53, let self, let window = self.window, let target = event.window,
+                          target === window || target.parent === window, window.attachedSheet == nil,
+                          NSEvent.pressedMouseButtons == 0 else { return false }
+                    let closed = self.onEscape?() ?? false
+                    return closed && target === window && !(window.firstResponder is NSText)
+                }
+                return consumed ? nil : event
+            }
+            if let escape { monitors.append(escape) }
             if let flags { monitors.append(flags) }
             if let clicks { monitors.append(clicks) }
             let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
@@ -527,6 +556,10 @@ private struct WaterfallOverlay: View {
                 guard controller.audio.enabled else { return false }
                 controller.stepVFO(by: steps)
                 return true
+            }, onEscape: {
+                guard controller.showingMarkerList else { return false }
+                controller.showingMarkerList = false
+                return true
             }))
             #endif
         }
@@ -705,13 +738,18 @@ private struct WaterfallOverlay: View {
     private func startDrag(at x: CGFloat, width: CGFloat, inWaterfall: Bool) -> DragAction {
         switch PointerSet(currentModifiers()) {
         case .navigate:
+            // A marker's line comes before the passband it stands in: one
+            // often marks the very signal being listened to.
+            let grabbed = controller.markerGrab(atX: Double(x), width: Double(width))
+            if case .marker(let id) = grabbed { return .marker(id) }
             if let hit = filterHit(x, width: width) {
                 let demod = controller.audio.demod
                 let here = frequency(atX: x, width: width)
                 filterGrab = (demod.vfoFrequency, demod.bandwidth, here, here >= demod.vfoFrequency ? 1 : -1)
                 return hit == .edge ? .filter : .passband
             }
-            if let id = marker(near: x, width: width) { return .marker(id) }
+            // A locked marker stays, and so does the tuning under it.
+            if grabbed != nil { return .ignore }
             // With nothing to retune (a recording), a plain drag pans.
             return controller.receiver != nil ? .tune : .pan
         case .analyze:
@@ -726,19 +764,9 @@ private struct WaterfallOverlay: View {
         case .view:
             return .pan
         case .measure:
-            if let id = marker(near: x, width: width) { return .marker(id) }
+            if case .marker(let id) = controller.markerGrab(atX: Double(x), width: Double(width)) { return .marker(id) }
             return .ignore
         }
-    }
-
-    /// The marker to drag whose line is within a few points of `x`, nearest
-    /// first. Locked markers don't move, so the drag passes them by.
-    private func marker(near x: CGFloat, width: CGFloat) -> UUID? {
-        let near = controller.markers.filter { !$0.locked }.map { marker in
-            (marker.id, abs(CGFloat(controller.viewport.fraction(of: marker.frequency)) * width - x))
-        }
-        .filter { $0.1 < 6 }
-        return near.min { $0.1 < $1.1 }?.0
     }
 
     // MARK: Context menu
@@ -1313,9 +1341,17 @@ private struct PointerModeBadge: View {
 /// ⌥ (measurement) is held, an open hand while ⌘ (view: drag pans).
 @MainActor
 private enum PointerCursor {
-    static func update(_ set: PointerSet, inside: Bool) {
+    static func update(_ set: PointerSet, inside: Bool, over grab: MarkerGrab? = nil) {
         #if os(macOS)
         guard inside else { return }
+        // Over a marker's line: a drag moves it, or it is locked.
+        if set == .navigate || set == .measure, let grab {
+            switch grab {
+            case .marker: NSCursor.resizeLeftRight.set()
+            case .locked: NSCursor.operationNotAllowed.set()
+            }
+            return
+        }
         switch set {
         case .navigate: NSCursor.arrow.set()
         case .analyze, .measure: NSCursor.crosshair.set()
