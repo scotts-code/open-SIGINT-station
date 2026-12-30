@@ -56,7 +56,13 @@ public struct SpectrumEvent: Identifiable, Sendable, Equatable {
         public var onSeconds: Double
         /// The impulses first marked that turned out to be its bursts.
         public var replaces: Set<Int>
+        /// No edge was seen: the bursts reach across all that is received, so
+        /// they can be one wider signal or repeated noise.
+        public var fillsSpan = false
     }
+
+    /// What it is called in lists.
+    public var name: String { bursts?.fillsSpan == true ? "Bursts across the span" : kind.name }
 
     /// Share of the time a bursty signal was on, 0 to 1.
     public var onShare: Double? {
@@ -456,10 +462,15 @@ public struct SpectrumEventDetector: Sendable {
 /// parts of it, are one bursty signal when that band ends inside the
 /// receiver's, or when the rises last longer than an impulse does on an
 /// averaged display. It ends after `windowSeconds` without a burst.
+///
+/// A signal wider than the span has no edge to go by. Single clicks don't
+/// come `manySpanBursts` to the window, so that many are listed once too,
+/// as bursts that fill the span.
 struct BurstRun: Sendable {
     static let minimumBursts = 6
     static let windowSeconds = 10.0
     static let longBurstSeconds = 0.3
+    static let manySpanBursts = 30
     /// The usable band is looked at in this many blocks.
     static let blocks = 64
     /// Band edges this many blocks apart are the same edge.
@@ -526,6 +537,8 @@ struct BurstRun: Sendable {
         return Double(shared) >= 0.8 * Double(min(band.count, other.count))
     }
 
+    private static func coversMost(_ band: ClosedRange<Int>, blocks: Int) -> Bool { band.count * 2 >= blocks }
+
     /// Drops the impulse going on, whose rest belongs to the running signal.
     mutating func forget() { current = nil }
 
@@ -540,7 +553,9 @@ struct BurstRun: Sendable {
     /// edge of a block.
     mutating func extend(band: ClosedRange<Int>?, blocks: Int, rise: Float, level: Float, time: Double, line: Int,
                          sampleIndex: Int, secondsPerLine: Double, frequency: (Int) -> Double) -> SpectrumEvent? {
-        guard var open = run, let band, Self.related(band, runBand, blocks: blocks) else { return nil }
+        guard var open = run, let band, Self.related(band, runBand, blocks: blocks)
+            // A signal that fills the span can be loaded in a part of it.
+            || open.bursts?.fillsSpan == true && Self.coversMost(band, blocks: blocks) else { return nil }
         // First seen partly loaded: widen once a few lines show more of it.
         if band.lowerBound < runBand.lowerBound - Self.tolerance || band.upperBound > runBand.upperBound + Self.tolerance {
             let reach = min(band.lowerBound, runBand.lowerBound) ... max(band.upperBound, runBand.upperBound)
@@ -571,13 +586,18 @@ struct BurstRun: Sendable {
         recent.removeAll { event.endTime - $0.event.endTime > Self.windowSeconds }
         recent.append((event, band))
         guard run == nil else { return nil }
-        let alike = recent.filter { Self.related($0.band, band, blocks: blocks) }
-        guard alike.count >= Self.minimumBursts, let first = alike.first?.event else { return nil }
+        var alike = recent.filter { Self.related($0.band, band, blocks: blocks) }
+        guard alike.count >= Self.minimumBursts else { return nil }
         // An edge at the end of the usable band is the receiver's own.
         let hasEdge = alike.allSatisfy { $0.band.lowerBound >= Self.edgeMargin }
             || alike.allSatisfy { $0.band.upperBound <= blocks - 1 - Self.edgeMargin }
         let durations = alike.map(\.event.duration).sorted()
-        guard hasEdge || durations[durations.count / 2] >= Self.longBurstSeconds else { return nil }
+        let fillsSpan = !hasEdge && durations[durations.count / 2] < Self.longBurstSeconds
+        if fillsSpan {
+            guard alike.count >= Self.manySpanBursts else { return nil }
+            alike = recent.filter { Self.coversMost($0.band, blocks: blocks) }
+        }
+        guard let first = alike.first?.event else { return nil }
         // The widest it was seen, bar one stray reading at each edge.
         let whole = alike.map(\.band.lowerBound).sorted()[1] ... alike.map(\.band.upperBound).sorted()[alike.count - 2]
         var signal = event
@@ -590,7 +610,8 @@ struct BurstRun: Sendable {
         signal.peakExcessDB = alike.map(\.event.peakExcessDB).max() ?? event.peakExcessDB
         signal.peakLevelDB = alike.map(\.event.peakLevelDB).max() ?? event.peakLevelDB
         signal.frequency = frequency(whole.lowerBound) ... frequency(whole.upperBound + 1)
-        signal.bursts = .init(count: alike.count, onSeconds: durations.reduce(0, +), replaces: Set(alike.map(\.event.id)))
+        signal.bursts = .init(count: alike.count, onSeconds: alike.reduce(0) { $0 + $1.event.duration },
+                              replaces: Set(alike.map(\.event.id)), fillsSpan: fillsSpan)
         run = signal
         runBand = whole
         wider = nil

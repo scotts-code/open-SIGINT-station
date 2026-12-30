@@ -656,6 +656,10 @@ use (light or dark), and anything cut off or hard to read.
   the Detections list. No impulse marks stay on top of it, also in strong
   bursts or when only a part of the signal is loaded. Clicks across the
   whole band (a light switch) stay separate impulses.
+- [ ] Tune to the middle of that signal at 2 MS/s, so it fills the span. After
+  some seconds of traffic the impulse marks give way to one outline, "across
+  the whole span: … bursts", and the Detections list says "Bursts across the
+  span".
 - [ ] Still there, put two markers inside the wide signal: both keep reading
   levels while the traffic comes and goes. One beside the signal, on the dark
   part, reads "no signal". Put them where the signal is stronger and weaker:

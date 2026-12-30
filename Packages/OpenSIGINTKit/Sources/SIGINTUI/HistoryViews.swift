@@ -50,7 +50,12 @@ enum HistoryFormat {
         case .newCarrier:
             lines.append("New carrier: a steady signal appeared")
         case .burstySignal:
-            lines.append("Bursty signal: one signal going on and off, " + bursts(event))
+            if event.bursts?.fillsSpan == true {
+                lines.append("Bursts across the span: one signal wider than it, or noise, " + bursts(event))
+                lines.append("A higher sample rate can show whether they have an edge")
+            } else {
+                lines.append("Bursty signal: one signal going on and off, " + bursts(event))
+            }
         }
         lines.append("At \(clock(event.startTime)), lasting \(seconds(event.duration))")
         lines.append(FrequencyFormatting.string(hertz: event.frequency.lowerBound, decimals: 3) + " to "
@@ -551,7 +556,7 @@ private struct EventRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack {
                         Text(HistoryFormat.clock(event.startTime)).monospacedDigit()
-                        Text(event.kind.name)
+                        Text(event.name)
                         if event.isOpen { Text("now").foregroundStyle(.orange) }
                     }
                     .font(.caption)
