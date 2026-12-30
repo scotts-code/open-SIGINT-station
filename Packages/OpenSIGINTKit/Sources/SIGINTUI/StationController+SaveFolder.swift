@@ -74,6 +74,8 @@ extension StationController {
         var landed: [URL] = []
         for file in waiting { landed.append(await moveToSaveFolder(file)) }
         refreshAnalyses()
+        lastSpaceCheck = nil
+        Task { await measureSaveFolderSpeed() }
         return landed
     }
 
@@ -82,6 +84,7 @@ extension StationController {
         saveFolder.keepLibrary()
         saveFolder.justSaved = []
         log("Save folder: the app's folder in Library")
+        lastSpaceCheck = nil
         refreshAnalyses()
     }
 

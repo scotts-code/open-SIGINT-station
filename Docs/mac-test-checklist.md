@@ -641,9 +641,24 @@ fits on screen.
 - [ ] If you have a USB disk: choose a folder on it, eject it, and record. The
   recording should work, go to Library, and a red message should say so. Plug
   it back in and record: that one should go to the disk.
+- [ ] Start a recording with ⇧⌘R. The time and size should count up in red
+  beside Stop I/Q Recording, without anything shifting. The status bar above
+  the spectrum should show only a red dot and "Recording", with no numbers.
+  Fold the Recordings section: it should stay. Then try Save Last, and Record
+  Audio: the same beside Stop Audio Recording, and the status bar should say
+  "Recording audio".
+- [ ] File > Save Folder… and press **Measure**. After about two seconds it
+  should show the drive's speed, a rating for Recording, free space and how
+  long there is room for. The Recordings section should show the same room.
+- [ ] If you have an external hard disk: choose a folder on it and compare the
+  rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
+  note should appear beside Record, and recording should still work.
+- [ ] Leave that disk idle until it stops spinning, then record for 20
+  seconds. The waterfall shouldn't stop and nothing should be missing.
 
 **Report:** whether the question came at a good moment; whether iCloud folders
-were recognized; what happened with the disk ejected.
+were recognized; what happened with the disk ejected; the measured speed and
+rating of each drive.
 
 ---
 
