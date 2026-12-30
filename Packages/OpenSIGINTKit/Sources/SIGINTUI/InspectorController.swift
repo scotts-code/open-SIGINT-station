@@ -93,7 +93,10 @@ public final class InspectorController: Identifiable {
     public internal(set) var signals: [MeasuredSignal] = []
     /// Known signals each measured signal may be, by signal id.
     public internal(set) var matches: [Int: SignalMatches] = [:] {
-        didSet { trials = [:] }
+        didSet {
+            // A finished check changes no signal.
+            if oldValue.mapValues(\.identification) != matches.mapValues(\.identification) { trials = [:] }
+        }
     }
     /// Decoders tried on the measured signals, and those running now.
     var trials: [TrialKey: SignalTrial] = [:]
@@ -552,6 +555,7 @@ public final class InspectorController: Identifiable {
             }
         }
         isWorking = false
+        await checkSignals { number == measurementNumber }
     }
 
     /// Computes the modulation spectrum of the band's level over the last

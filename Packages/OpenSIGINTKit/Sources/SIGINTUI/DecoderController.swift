@@ -376,6 +376,7 @@ public final class DecoderController {
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
         var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
+                                        SelectionDecoder(id: ALEDecoder.id, name: "ALE"),
                                         SelectionDecoder(id: DStarDecoder.id, name: "D-STAR")]
         for preset in settings.meshPresets {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
@@ -494,6 +495,7 @@ public final class DecoderController {
             var text = "No \(name) found in this box."
             switch decoderID {
             case "ft8": text += " The box must take in a whole 15-second transmission."
+            case ALEDecoder.id: text += " The box must take in a whole burst, with the signal in the middle of its width."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             default: text += " The signal may be another kind, or too weak."
             }

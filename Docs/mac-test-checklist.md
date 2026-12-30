@@ -750,6 +750,23 @@ C3. See [the self-test](self-test.md).
 
 **Report:** press Copy Report and paste it.
 
+### B1c. Self-Test, guided steps
+
+About five minutes at the radio. It covers the unplug and sleep steps of B2.
+
+- [ ] Save anything you need first: this step pulls the receiver's cable
+  while it runs.
+- [ ] In Receiver > Self-Test…, set Checks to *Guided, with you at the
+  radio* and press Run Self-Test.
+- [ ] Follow the five steps: listen, watch the waterfall, unplug the antenna,
+  unplug the USB cable, sleep and wake. The text and buttons should fit in
+  the window, and each step should go on by itself once it is done.
+- [ ] When it finishes, your frequency, gain and Listen should be as they
+  were.
+
+**Report:** press Copy Report and paste it. If the app quits, open it again:
+the Self-Test window should show the report up to that step.
+
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
 - [ ] Choose the RSPduo in the Source pull-down. Hi-Z input, 10 MHz, 2 MS/s,
@@ -1160,6 +1177,22 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
   with the lowest and highest frequency, and where it started and ended.
 
 **Report:** the list and the notes for both boxes.
+
+### C8d. ALE and MIL-STD-188-110A on the air
+
+- [ ] HF antenna, 2 MS/s, centered at 11.6 MHz by day or 7.6 MHz after dark,
+  with a waterfall slow enough to see bursts of a second. ALE is a burst
+  about 2 kHz wide made of eight tones, 1 to 10 s long. The modem is an even
+  block about 2.7 kHz wide.
+- [ ] ⇧-drag a box over a whole burst, a little wider than the signal, and choose
+  **Identify**. A second or so after the measurements, the line should read
+  "ALE" or "MIL-STD-188-110A modem" with the speed, and the opened line should
+  say what fitted and the USB dial frequency. For ALE it should also list who
+  sounds or calls whom ("Sounding from …", "Call to … from …"), never a message.
+- [ ] Do the same on an SSB voice. It must not read as either.
+- [ ] Save each box with **Save I/Q**, right or wrong.
+
+**Report:** the headline and the check's text for each box, and the saved files.
 
 ### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
 
