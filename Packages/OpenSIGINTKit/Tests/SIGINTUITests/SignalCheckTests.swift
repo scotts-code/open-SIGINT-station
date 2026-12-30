@@ -188,7 +188,11 @@ final class SignalCheckTests: XCTestCase {
 
     func testReceiverFollowsListenSitsOutACheck() async throws {
         let station = makeStation()
-        defer { station.close() }
+        defer {
+            // Saved in the shared defaults: later tests expect it off.
+            station.listenZoom.receiverFollowsListen = false
+            station.close()
+        }
         try await open(station, at: 222.8e6)
         station.listenZoom.receiverFollowsListen = true
         station.listen(at: 223.1e6)
