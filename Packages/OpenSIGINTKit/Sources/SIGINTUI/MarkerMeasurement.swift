@@ -35,12 +35,21 @@ public struct MarkerMeasurement: Equatable, Sendable {
     /// Both markers stand in one signal: each has the levels of the part
     /// around it, not the whole signal's.
     public var sameSignal = false
+    /// What the receiver covers, when a marker lies outside it: there is
+    /// nothing to read there, and the band between was received only in part.
+    public var received: ClosedRange<Double>?
     /// "dBm" when the levels were calibrated through the chain, else "dBFS".
     public var unit: String
     /// dB added to each dBFS level to make it `unit` (0 for dBFS).
     public var fromOffsetDB: Double
     public var toOffsetDB: Double
     public var betweenOffsetDB: Double
+
+    /// The markers outside what the receiver covers.
+    public var notReceived: [MeasureMarker] {
+        guard let received else { return [] }
+        return [from, to].filter { !received.contains($0.frequency) }
+    }
 
     /// Signed, `to` minus `from`, in Hz.
     public var deltaHz: Double { to.frequency - from.frequency }
@@ -133,6 +142,9 @@ public struct MarkerMeasurement: Equatable, Sendable {
     /// One marker's levels: "A pk −42.1 · avg −55.3 dBFS over 2.4 kHz",
     /// or "A no signal over the noise".
     public func detail(for marker: MeasureMarker) -> String {
+        if let received, !received.contains(marker.frequency) {
+            return marker.name + "  not received: outside " + StationController.rangeText(received)
+        }
         let isFrom = marker.id == from.id
         guard let signal = isFrom ? fromSignal : toSignal else { return marker.name + "  no signal over the noise" }
         let offset = isFrom ? fromOffsetDB : toOffsetDB
@@ -141,8 +153,14 @@ public struct MarkerMeasurement: Equatable, Sendable {
             + (sameSignal ? " around it" : "")
     }
 
-    /// The band between the markers: "Band A–B −38.2 dBFS (channel power)".
+    /// The band between the markers: "Band A–B −38.2 dBFS total · avg
+    /// −71.0 dBFS", or that it can't be measured.
     public var betweenDetail: String? {
+        let missing = notReceived.map(\.name)
+        if !missing.isEmpty {
+            return "Band " + from.name + "–" + to.name + "  can't be measured: " + missing.joined(separator: " and ")
+                + (missing.count == 1 ? " is" : " are") + " not received"
+        }
         guard let between else { return nil }
         return "Band " + from.name + "–" + to.name + "  "
             + String(format: "%.1f ", between.bandPowerDB + betweenOffsetDB) + unit + " total"
@@ -173,8 +191,14 @@ extension StationController {
         // dBm only when every level can be referred to the chosen plane.
         let offsets = [from.frequency, to.frequency, (low + high) / 2].map { calibratedLevelOffset(atHz: $0) }
         let calibrated = offsets.allSatisfy { $0 != nil }
-        return MarkerMeasurement(from: from, to: to, fromSignal: reading.signals[from.id], toSignal: reading.signals[to.id],
-                                 between: reading.between, sameSignal: reading.sameSignal,
+        let partly = !spectrum.isEmpty && !(viewport.span.contains(low) && viewport.span.contains(high))
+        /// Just past the edge, a signal inside it is near enough to be found.
+        func signal(_ marker: MeasureMarker) -> SpectrumLevels? {
+            partly && !viewport.span.contains(marker.frequency) ? nil : reading.signals[marker.id]
+        }
+        return MarkerMeasurement(from: from, to: to, fromSignal: signal(from), toSignal: signal(to),
+                                 between: partly ? nil : reading.between, sameSignal: reading.sameSignal,
+                                 received: partly ? viewport.span : nil,
                                  unit: calibrated ? "dBm" : "dBFS",
                                  fromOffsetDB: calibrated ? offsets[0]! : 0,
                                  toOffsetDB: calibrated ? offsets[1]! : 0,

@@ -183,7 +183,9 @@ measurement bar or its text.
   that fills most of the display, the level is compared with the quieter part
   of the band. Two markers in one signal each read the part around them
   (1/50 of the display), so you can compare its two ends. The diamonds on
-  the trace move with every line.
+  the trace move with every line. A marker outside what the receiver covers
+  reads "not received": then Δf still holds, but there is no measurement bar
+  and no power for the band between.
 - **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it. The list stays open while

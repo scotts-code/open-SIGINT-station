@@ -662,6 +662,10 @@ use (light or dark), and anything cut off or hard to read.
   Δpk and Δavg show the difference, and each diamond stays near its marker.
 - [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
   when both signals burst at the same time.
+- [ ] Set two markers, then tune so far away that only one is still in the
+  span. The chip and the marker list say the other is "not received", the
+  list says the band between can't be measured, and no bar crosses the
+  spectrum. Tune back: bar and levels return.
 - [ ] Set a marker. In the sidebar's Receiver section the stepper sits right
   against the MHz field and the marker button to its right. Point at each of
   the three: each shows its own help, and the stepper's gives its step.

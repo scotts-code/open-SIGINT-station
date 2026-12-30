@@ -1117,6 +1117,9 @@ private struct WaterfallOverlay: View {
                 average.addLine(to: CGPoint(x: max(x(signal.upperHz), px + 6), y: ay))
                 context.stroke(average, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
+            // To a marker the receiver doesn't cover there is nothing to
+            // measure across; the chip and the list say so.
+            guard m.notReceived.isEmpty else { continue }
             // The bar and its text, at a fixed height under the badges and
             // marker names, so they hold still while the levels change; the
             // next bar goes below. Nothing to draw when the whole bar is off
