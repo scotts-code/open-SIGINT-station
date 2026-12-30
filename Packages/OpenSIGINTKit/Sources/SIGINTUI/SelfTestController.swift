@@ -70,6 +70,8 @@ public final class SelfTestController {
     /// Where the buffer ended just before a change that only a stream tag
     /// shows (gain, a filter, the input); nil when there was none.
     @ObservationIgnored private var changeMark: Int?
+    /// Measurements of this check made again because samples were missing.
+    @ObservationIgnored private var retaken = 0
     @ObservationIgnored private var recordingFolder: URL?
     /// Strong signals already found, by input and band.
     @ObservationIgnored private var foundSignals: [String: FoundSignal] = [:]
@@ -323,6 +325,7 @@ public final class SelfTestController {
             guard isRunning, !Task.isCancelled else { return }
             results[index].outcome = .running
             activity = check.title
+            retaken = 0
             var result: SelfTestResult
             do {
                 try await waitForReceiver()
@@ -347,6 +350,9 @@ public final class SelfTestController {
                 result = SelfTestResult(check, .failed, error.localizedDescription)
             }
             endTestRecording()
+            if retaken > 0 {
+                result.details.append("Samples went missing during \(retaken) \(retaken == 1 ? "measurement" : "measurements"), made again.")
+            }
             results[index] = result
         }
         finish(stopped: nil)
@@ -524,8 +530,19 @@ public final class SelfTestController {
         (ContinuousClock.now - start) / .seconds(1)
     }
 
-    /// The next `seconds` of samples.
+    /// The next `seconds` of samples, without a gap. The buffer fills
+    /// samples that were lost with zeros: measured, those would read as
+    /// silence far below any real noise.
     private func collect(_ seconds: Double, channel: Int? = nil) async throws -> RollingIQBuffer.Slice {
+        for _ in 0 ..< limits.collectTries {
+            let slice = try await collectOnce(seconds, channel: channel)
+            if slice.missingSamples == 0 { return slice }
+            retaken += 1
+        }
+        throw Failed(reason: "Samples kept going missing, so nothing could be measured.")
+    }
+
+    private func collectOnce(_ seconds: Double, channel: Int?) async throws -> RollingIQBuffer.Slice {
         let station = try current()
         let channel = channel ?? expectedChannel
         let capture = station.capture
