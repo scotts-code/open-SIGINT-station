@@ -10,7 +10,9 @@ public struct SourceRow: Identifiable, Equatable, Sendable {
     public var channel: Int
     /// "Tuner 1" on a receiver with several, "Receiver" otherwise.
     public var title: String
-    /// "14.074 MHz · 2.000 MS/s · Hi-Z".
+    /// Where it is tuned: "14.074 MHz", shown beside the title.
+    public var frequency: String
+    /// "2.000 MS/s · Hi-Z".
     public var detail: String
     public var isShownInMain: Bool
 
@@ -22,12 +24,13 @@ public enum SourceList {
     public static func rows(settings: [ReceiverSettings], displayed: Int) -> [SourceRow] {
         settings.indices.map { channel in
             let s = settings[channel]
-            var detail = [FrequencyFormatting.compact(hertz: s.centerFrequencyHz), FrequencyFormatting.sampleRate(s.sampleRate)]
+            var detail = [FrequencyFormatting.sampleRate(s.sampleRate)]
             if let input = s.inputName {
                 detail.append(InputChoices.prettyTitle(InputChoices.splitTuner(input).rest))
             }
             return SourceRow(channel: channel,
                              title: settings.count > 1 ? "Tuner \(channel + 1)" : "Receiver",
+                             frequency: FrequencyFormatting.compact(hertz: s.centerFrequencyHz),
                              detail: detail.joined(separator: " · "),
                              isShownInMain: channel == displayed)
         }

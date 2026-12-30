@@ -890,6 +890,10 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   main waterfall shows that tuner, and the controls under the list are
   headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
 - [ ] Click the other row: the main waterfall switches to that tuner.
+- [ ] Each row shows its frequency next to its name ("Tuner 2  145.000 MHz").
+  With Tuner 2 shown, type a new frequency: only Tuner 2's row changes.
+- [ ] Turn Dual tuner off, then on again: Tuner 2 comes back on the frequency
+  it had, not on Tuner 1's. (The very first time, it starts on Tuner 1's.)
 - [ ] Press Record I/Q, stop, wait a few seconds, record again. The grey line
   under the buttons reads "Recording since …" while recording, then "Last
   saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each

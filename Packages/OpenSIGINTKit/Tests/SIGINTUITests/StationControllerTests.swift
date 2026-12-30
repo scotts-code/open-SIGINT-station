@@ -131,6 +131,22 @@ final class StationControllerTests: XCTestCase {
         controller.close()
     }
 
+    func testTunerTwoStartsWhereItWasLastTime() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        // First time: Tuner 2 starts on Tuner 1's frequency.
+        controller.setDualTuner(true)
+        let first = try XCTUnwrap(controller.channelSettings.first?.centerFrequencyHz)
+        XCTAssertEqual(controller.channelSettings[1].centerFrequencyHz, first)
+        controller.updateSettings(forChannel: 1) { $0.centerFrequencyHz = 145e6 }
+        controller.setDualTuner(false)
+        controller.setDualTuner(true)
+        XCTAssertEqual(controller.channelSettings[1].centerFrequencyHz, 145e6)
+        XCTAssertEqual(controller.channelSettings[0].centerFrequencyHz, first)
+        XCTAssertNil(controller.errorMessage)
+    }
+
     func testRecordingPlaysThroughTheSameWaterfall() async throws {
         // Record a little live signal, then replay it as the source.
         let controller = makeController()

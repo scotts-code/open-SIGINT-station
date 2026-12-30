@@ -36,7 +36,10 @@ struct SourcesList: View {
                         .fill(controller.isRunning ? Color.green : Color.secondary)
                         .frame(width: 7, height: 7)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(row.title).fontWeight(.semibold)
+                        HStack(spacing: 6) {
+                            Text(row.title).fontWeight(.semibold)
+                            Text(row.frequency).monospacedDigit()
+                        }
                         Text(row.detail)
                             .font(.caption)
                             .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
