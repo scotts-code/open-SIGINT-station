@@ -591,6 +591,9 @@ use (light or dark), and anything cut off or hard to read.
   Δpk and Δavg show the difference, and each diamond stays near its marker.
 - [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
   when both signals burst at the same time.
+- [ ] Set a marker. In the sidebar's Receiver section the stepper sits right
+  against the MHz field and the marker button to its right. Point at each of
+  the three: each shows its own help, and the stepper's gives its step.
 - [ ] Save a selection with Save I/Q and open that recording. Both sides,
   beyond the band you saved, are gray on the spectrum and the waterfall, with
   a line at each edge and "Processing artifacts: do not use". Zoom until a

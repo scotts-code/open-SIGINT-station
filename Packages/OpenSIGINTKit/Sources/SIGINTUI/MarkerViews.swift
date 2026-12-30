@@ -435,7 +435,8 @@ public struct MarkerFrequencyMenu: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Use a marker's frequency.")
+            .accessibilityLabel("Set from a marker")
+            .help("Set this frequency from a marker: opens a list of your markers.")
         }
     }
 }
