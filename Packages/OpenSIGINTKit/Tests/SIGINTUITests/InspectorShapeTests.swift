@@ -39,15 +39,21 @@ final class InspectorShapeTests: XCTestCase {
         station.mainDisplaySize = (1_000, 1_000)
         station.spectrumFraction = 0.3
         let lines = station.linesOnScreen / 4
-        // 100 kHz of 1 MHz across 1,000 points, a quarter of 700 points down.
+        // The band bars take a little of the 700 points below the spectrum.
+        let waterfall = 1_000 - station.barGeometry(height: 1_000).waterfallTop
+        XCTAssertLessThan(waterfall, 700)
+        // 100 kHz of 1 MHz across 1,000 points, a quarter of that down.
         let region = WaterfallRegion(channel: 0, frequency: 6.95e6 ... 7.05e6, lines: 1 ... lines, time: 0 ... 5, samples: 0 ..< 500_000, sampleRate: 1e5)
-        let height = 700 * Double(lines) / Double(station.linesOnScreen)
+        let height = waterfall * Double(lines) / Double(station.linesOnScreen)
         XCTAssertEqual(try XCTUnwrap(station.shapeOnWaterfall(region)), 100 / height, accuracy: 1e-6)
         let inspector = InspectorController(id: 1, station: station, region: region)
         inspector.use(ExtractedRegion(region: region, samples: [Float](repeating: 0.001, count: 1_000_000), sampleRate: 1e5, centerFrequency: 7e6,
                                       centerKnown: true, bandwidth: 1e5))
         XCTAssertEqual(try XCTUnwrap(inspector.pictureAspect), 100 / height, accuracy: 1e-6)
-        // Zooming the main display later leaves it alone.
+        // With twice the time on screen, a box over the same lines is half as tall.
+        station.setTimeScale(step: 1)
+        XCTAssertEqual(try XCTUnwrap(station.shapeOnWaterfall(region)), 200 / height, accuracy: 1e-6)
+        // Zooming the main display later leaves the open inspector alone.
         station.mainDisplaySize = (2_000, 1_000)
         XCTAssertEqual(try XCTUnwrap(inspector.pictureAspect), 100 / height, accuracy: 1e-6)
         // Half the width and all the time: half as wide.

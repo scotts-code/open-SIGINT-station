@@ -107,7 +107,7 @@ extension StationController {
     /// both on screen. Nil when that isn't known.
     func shapeOnWaterfall(_ region: WaterfallRegion) -> Double? {
         let size = mainDisplaySize
-        let waterfall = size.height * (1 - spectrumFraction)
+        let waterfall = size.height - barGeometry(height: size.height).waterfallTop
         let fractions = viewport.fraction(of: region.frequency.upperBound) - viewport.fraction(of: region.frequency.lowerBound)
         let width = fractions * size.width
         let height = Double(region.lines.count) * waterfall / Double(max(linesOnScreen, 1))
