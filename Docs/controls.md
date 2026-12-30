@@ -93,7 +93,10 @@ You can also press Save I/Q at any time to keep a selection for good.
 ## Markers
 
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the
-next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
+next free letter; there is no limit. Drag a line (plain or ⌥) to move it:
+the pointer turns into a two-way arrow over a line you can drag, and into a
+"not allowed" sign over a locked one. The line is what you drag, not the
+measurement bar or its text.
 
 - **Readout.** The dark chip at the bottom left of the spectrum
   compares two markers: the newest (or last moved) against the one placed
@@ -102,13 +105,15 @@ next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
   the two signals' peaks (both on the spectrum), or it says which marker has
   no signal. Levels are averaged over the last second and refreshed twice a
   second, the same reading in the chip, the bar and the list. "No signal"
-  comes or goes only once the change has lasted 1.5 seconds. The diamonds on
+  comes or goes only once the change has lasted 1.5 seconds. Inside a signal
+  that fills most of the display, the level is compared with the quieter part
+  of the band. The diamonds on
   the trace move with every line.
 - **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it. The list stays open while
   you work on the display or in another app; close it with its ⓧ, Esc, or another
-  click on the chip.
+  click on the chip. While zoomed, Esc closes the list first.
 - **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
   clears. Clear Other Markers leaves the two being measured, those with a
   kept measurement bar, and locked ones. Clear All Markers leaves only locked

@@ -202,7 +202,7 @@ public final class StationController {
         didSet {
             settingsBox.value = waterfall
             if waterfall.zoomDetail != oldValue.zoomDetail { requestDetail() }
-            if !waterfall.autoScale { lineScale = nil }
+            if !waterfall.autoScale { lineRange = AutoRange() }
             // Auto range moves the scale many times a second; save only real choices.
             var old = oldValue, new = waterfall
             old.scale = .default
@@ -230,9 +230,12 @@ public final class StationController {
     /// Auto range for the lines' own levels. While the fine part is shown,
     /// `waterfall.scale` fits that instead, whose noise reads lower. Nil
     /// with Auto range off: one scale for both.
-    @ObservationIgnored private var lineScale: DisplayScale?
+    @ObservationIgnored private var lineRange = AutoRange()
+    private var lineScale: DisplayScale? { lineRange.scale }
+    private var secondsPerLine: Double { 1 / max(waterfall.rowsPerSecond, 1) }
     /// Auto range for the fine part, nil when there is none.
-    @ObservationIgnored private(set) var detailScale: DisplayScale?
+    @ObservationIgnored private var detailRange = AutoRange()
+    var detailScale: DisplayScale? { detailRange.scale }
     public var viewport = FrequencyViewport(centerFrequency: 0, sampleRate: 1) {
         didSet { if viewport != oldValue { requestDetail() } }
     }
@@ -2140,6 +2143,9 @@ public final class StationController {
             }
             applyPendingAnalysisView()
             resetDisplay()
+            // Another part of the spectrum: fit its levels soon, without a jump.
+            lineRange.restart(jump: false)
+            detailRange.restart(jump: false)
         }
         history.append(row)
         updateDetail(row)
@@ -2150,13 +2156,18 @@ public final class StationController {
         updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
         if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
-            // Slow (about 1.5 s at 30 lines/s), so the colors do not pump,
-            // except straight after a change that moves every level.
-            let line = autoRangeSnap ? fitted : (lineScale ?? waterfall.scale).easing(towards: fitted, fraction: 0.02)
-            lineScale = line
-            if autoRangeSnap, let detail = row.detail { detailScale = DisplayScale.fitted(to: detail.powerDB) }
+            // Straight there after a change that moves every level, closely
+            // after a retune, else steady (AutoRange).
+            if autoRangeSnap {
+                lineRange.restart(jump: true)
+                if let detail = row.detail, let fine = DisplayScale.fitted(to: detail.powerDB) {
+                    detailRange.restart(jump: true)
+                    _ = detailRange.follow(fine, seconds: secondsPerLine)
+                }
+                autoRangeSnap = false
+            }
+            let line = lineRange.follow(fitted, seconds: secondsPerLine)
             let eased = row.detail == nil ? line : detailScale ?? line
-            autoRangeSnap = false
             // Skip tiny changes so the view does not redraw for nothing.
             if abs(eased.floorDB - waterfall.scale.floorDB) > 0.05 || abs(eased.ceilingDB - waterfall.scale.ceilingDB) > 0.05 {
                 waterfall.scale = eased
@@ -2177,7 +2188,7 @@ public final class StationController {
         let previous = spectrumDetail
         spectrumDetail = row.detail
         guard let detail = row.detail else {
-            detailScale = nil
+            detailRange = AutoRange()
             if previous != nil { detailPeakHold.reset() }
             return
         }
@@ -2187,16 +2198,12 @@ public final class StationController {
             detailPeakHold.update(with: detail.powerDB)
         }
         guard waterfall.autoScale, let fitted = DisplayScale.fitted(to: detail.powerDB) else {
-            detailScale = nil
+            detailRange = AutoRange()
             return
         }
-        // Other bins read another noise level: go straight there. The same
-        // bins ease, as the lines' own scale does.
-        if let scale = detailScale, let old = previous?.binWidth, abs(old / detail.binWidth - 1) < 0.01 {
-            detailScale = scale.easing(towards: fitted, fraction: 0.02)
-        } else {
-            detailScale = fitted
-        }
+        // Other bins read another noise level: go straight there.
+        if let old = previous?.binWidth, abs(old / detail.binWidth - 1) >= 0.01 { detailRange.restart(jump: true) }
+        _ = detailRange.follow(fitted, seconds: secondsPerLine)
     }
 
     /// The finest live spectrum that covers `range`, and its frequencies:
