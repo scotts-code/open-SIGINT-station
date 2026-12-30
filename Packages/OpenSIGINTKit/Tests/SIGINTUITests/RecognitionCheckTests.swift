@@ -15,7 +15,7 @@ import XCTest
 /// ALE and MIL-STD-188-110A in a wide HF capture: boxed, measured, checked
 /// and named as the inspector does it.
 @MainActor
-final class SignalCheckTests: XCTestCase {
+final class RecognitionCheckTests: XCTestCase {
     private let rate = 48_000.0
     private let center = 13.93e6
     /// Dial frequency of the test signals (upper sideband).
@@ -115,7 +115,7 @@ final class SignalCheckTests: XCTestCase {
     func testAMissIsNotWordedAsANo() async {
         var result = Recognition(recognizerID: "ale-2g", verdict: .cannotTell(.tooWeak), snrDB: 1, neededSNRDB: 6, heardSeconds: 0.5,
                                  neededSeconds: 0.784)
-        func words() -> String { SignalCheck(id: "ale-2g", name: "ALE", outcome: .checked(result)).headline }
+        func words() -> String { RecognitionCheck(id: "ale-2g", name: "ALE", outcome: .checked(result)).headline }
         XCTAssertEqual(words(), "Can't tell if it is ALE: its SNR is 1 dB in 2500 Hz, and about 6 dB is needed to be sure.")
         result.verdict = .cannotTell(.tooShort)
         XCTAssertEqual(words(), "Can't tell if it is ALE: the box holds 0.5 s, and at least 0.8 s is needed.")
