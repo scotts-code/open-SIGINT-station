@@ -298,6 +298,25 @@ public final class SignalCheckController {
 enum SignalCheckEngine {
     static func observe(capture: SourceEngine, channel: Int, center: Double, usableWidth: Double, hidden: [ClosedRange<Double>],
                         settle: Double, seconds: Double) async -> TuningObservation? {
+        // After a move there and back, samples from before it can still be
+        // arriving with the right center, and give out part way.
+        for _ in 0 ..< 3 {
+            switch await attempt(capture: capture, channel: channel, center: center, usableWidth: usableWidth, hidden: hidden,
+                                 settle: settle, seconds: seconds) {
+            case .seen(let observation): return observation
+            case .moved: continue
+            case .nothing: return nil
+            }
+        }
+        return nil
+    }
+
+    private enum Attempt {
+        case seen(TuningObservation), moved, nothing
+    }
+
+    private static func attempt(capture: SourceEngine, channel: Int, center: Double, usableWidth: Double, hidden: [ClosedRange<Double>],
+                                settle: Double, seconds: Double) async -> Attempt {
         // Samples from before a move can still be arriving.
         var waited = 0.0
         var start: (index: Int, rate: Double)?
@@ -309,19 +328,19 @@ enum SignalCheckEngine {
                 start = (held.upperBound, newest.sampleRate)
                 break
             }
-            guard waited < 3, !Task.isCancelled else { return nil }
+            guard waited < 3, !Task.isCancelled else { return .nothing }
             try? await Task.sleep(for: .milliseconds(20))
             waited += 0.02
         }
-        guard let start, let averager = SpectrumAverager(sampleRate: start.rate, centerFrequency: center) else { return nil }
+        guard let start, let averager = SpectrumAverager(sampleRate: start.rate, centerFrequency: center) else { return .nothing }
         var cursor = start.index + Int(settle * start.rate)
         let end = cursor + max(Int(seconds * start.rate), 10 * averager.size)
         let middle = Double(cursor + end) / 2 / start.rate
         waited = 0
         while cursor + averager.size <= end {
-            guard !Task.isCancelled, let now = capture.sampleRange(channel: channel) else { return nil }
+            guard !Task.isCancelled, let now = capture.sampleRange(channel: channel) else { return .nothing }
             guard now.upperBound >= cursor + averager.size else {
-                guard waited < 5 else { return nil }
+                guard waited < 5 else { return .nothing }
                 try? await Task.sleep(for: .milliseconds(20))
                 waited += 0.02
                 continue
@@ -329,14 +348,15 @@ enum SignalCheckEngine {
             waited = 0
             cursor = max(cursor, now.lowerBound)
             if let slice = capture.slice(channel: channel, range: cursor ..< cursor + averager.size) {
-                guard slice.sampleRate == start.rate, abs((slice.centerFrequency ?? 0) - center) < 1 else { return nil }
+                guard slice.sampleRate == start.rate, abs((slice.centerFrequency ?? 0) - center) < 1 else { return .moved }
                 if slice.missingSamples == 0, slice.count == averager.size { averager.add(slice.samples) }
             }
             cursor += averager.size
         }
-        guard let spectrum = averager.take(), spectrum.averages >= 5 else { return nil }
+        guard let spectrum = averager.take(), spectrum.averages >= 5 else { return .nothing }
         let half = min(usableWidth / 2, 0.49 * start.rate)
-        return TuningObservation(spectrum: spectrum, center: center, time: middle, range: (center - half) ... (center + half), hidden: hidden)
+        return .seen(TuningObservation(spectrum: spectrum, center: center, time: middle, range: (center - half) ... (center + half),
+                                       hidden: hidden))
     }
 }
 
