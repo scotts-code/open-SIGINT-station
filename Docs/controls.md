@@ -76,6 +76,15 @@ the sidebar's Display section.
 - **A box can be without raw signal** when it lies below the raw IQ limit
   line, or on lines from before you moved a recording back. Its label, its
   name and the menus say "no raw signal". Track Sweep still works on it.
+- **While the waterfall is paused**, the raw signal of what it shows is kept
+  past the raw I/Q buffer, so a box drawn minutes later still works. The app
+  copies what the buffer holds when you pause, and more when you scroll to
+  newer lines. **Kept while paused**, in the sidebar's Signal & Waterfall
+  Buffer section, sets the most it may take: 4 GB unless you change it, up to
+  32 GB, or Off. It always leaves 10 GB of the drive free, whatever the limit
+  is, and the section says when not everything could be kept. **Live** frees
+  it; boxes drawn meanwhile keep their own copy. Signal that arrives and
+  leaves the buffer while you are paused on older lines is not kept.
 - **Boxes stay** until you delete them or quit, also when you draw another
   or close their windows. A deleted box's number is not used again.
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
