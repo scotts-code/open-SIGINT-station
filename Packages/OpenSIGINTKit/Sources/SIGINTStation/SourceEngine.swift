@@ -110,6 +110,31 @@ public final class SourceEngine: @unchecked Sendable {
 
     // MARK: Writing (processing thread)
 
+    /// Held while a block of a stream is taken, so none of an earlier
+    /// stream comes in after `beginStream` returns. Taken before the others.
+    private let streamLock = NSLock()
+    private var currentStream = 0
+
+    /// Starts taking a new stream, whose blocks carry the number returned.
+    /// The task reading the stream before it may still hold a few blocks:
+    /// their numbering is the old one, and among the new samples they would
+    /// start the ring over or leave a gap in it.
+    @discardableResult
+    public func beginStream() -> Int {
+        streamLock.withLock {
+            currentStream += 1
+            return currentStream
+        }
+    }
+
+    /// Takes a block of stream `number`, unless another has begun since.
+    public func ingest(_ block: IQBlock, stream number: Int) {
+        streamLock.withLock {
+            guard number == currentStream else { return }
+            ingest(block)
+        }
+    }
+
     /// Takes a block from the source: into its tuner's ring, and to the
     /// recorder if it is recording that tuner.
     public func ingest(_ block: IQBlock) {
