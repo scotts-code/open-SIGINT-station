@@ -215,6 +215,8 @@ Open the simulated receiver first, then View > Band Plan.
 - [ ] Search for "marine 16", "railroad" and "146.52": the right entries are
   listed, matches keep their color and the rest turns gray. Click a row: the
   picture goes there and the details appear.
+- [ ] Search for "mars": 12 entries. 13.927 MHz names MARSRADIO as its source, and
+  a MARS ALE entry says it comes from listeners' logs.
 - [ ] Pick the tag Science project, then sort by name. Click a tag button in the
   details: the list changes to that tag.
 - [ ] The receiver has a row: gray for what it can tune, light blue for what it
