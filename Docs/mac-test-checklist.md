@@ -1091,9 +1091,10 @@ whether the messages made sense.
   stays, an orange note says it is outside, and Move Receiver There retunes
   the receiver and listens on it; Cancel keeps things as they were. Type
   one the receiver can't tune to (5000 MHz on the RSPduo): no Move button.
-- [ ] Retune the receiver (Receiver section) away from the VFO: the Listen
-  section and the zoom's header say nothing is heard; Bring VFO Back
-  returns it to the middle of the span.
+- [ ] Type a receiver frequency far from the VFO: Listen follows to the new
+  center. Then type a receiver frequency 0.9 MHz from the VFO (at 2 MS/s),
+  so the VFO lands in the filtered strip at the edge: the Listen section and
+  the zoom's header say nothing is heard; Bring VFO Back returns it inside.
 - [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
   2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
   held just inside the edge (not at the very edge). With the VFO near an
@@ -1133,6 +1134,30 @@ whether the messages made sense.
   Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
 - [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
   reads as "48 dB less".
+- [ ] With the Detections list showing carriers, pick an FM broadcast
+  station and Listen: the mode becomes WFM with a note under it saying why.
+  Listen on an AM or CW carrier likewise. Then pick another mode yourself:
+  the note goes and your mode stays.
+- [ ] Listen Zoom header, docked, at several main window widths: Tune,
+  Filter and Zoom always show their names. Filter is a pop-up button of
+  usual widths (2.7 kHz for USB); Zoom has − and + magnifiers either side of
+  the span. Narrow the window: the extras turn to icons, then go into the …
+  menu. ⌘-scroll and pinch over the zoom change the span.
+- [ ] Switch on Receiver follows Listen. Click or step Listen inside
+  "Receiver hears": the receiver stays put. Drag or step past its edge, or
+  type a frequency 10 MHz away: the receiver retunes, parked beside the
+  signal (receiver center mark off the passband), and Listen goes exactly
+  there with no orange note. Retune the receiver (Up/Down or type): Listen
+  moves by the same amount. With a recording open the switch is greyed out.
+- [ ] Listen in NFM to a local 2 m repeater (for example its output near
+  146.6 MHz): within a couple of seconds of someone talking, or in the tail
+  after, "Access tone (CTCSS)" shows a tone such as "107.2 Hz". With no
+  tone (a simplex call, or noise) it says "none heard". The line stays put.
+- [ ] Turn Receiver AGC on: the IF gain slider greys out and follows the
+  AGC, with "AGC: N dB less" under it changing as signals come and go (at
+  most twice a second). Turn AGC off: IF gain stays at the last AGC value
+  instead of jumping. The Overload flag clears after changing tuner, rate
+  or filter (it stuck on before).
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
   back. The VFO (and zoom) follow the tuner shown and return to where they
   were on each.

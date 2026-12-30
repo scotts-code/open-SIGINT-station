@@ -197,6 +197,18 @@ struct LineSettings: Equatable {
         return a == b
     }
 
+    /// Whether only the receiver's gain changed (IF gain, AGC or LNA state):
+    /// a slider drag sends a run of these.
+    func differsOnlyInGain(from new: LineSettings) -> Bool {
+        guard var a = receiver, var b = new.receiver, a != b, channel == new.channel else { return false }
+        a.gain = b.gain
+        a.driverOptions = b.driverOptions
+        var x = self, y = new
+        x.receiver = a
+        y.receiver = b
+        return x == y
+    }
+
     /// A short note on what changed, for the marker on the waterfall.
     func change(to new: LineSettings) -> String {
         var parts: [String] = []
@@ -289,7 +301,9 @@ extension StationController {
             // the detector start over instead of marking the step an impulse.
             historySegment += 1
             let retune = previous.differsOnlyInTuning(from: settings)
-            if retune, let step = lastRetuneLine, let last = settingsChanges.last,
+            // A tuning drag or a gain slider drag: one mark for the run.
+            let run = retune || previous.differsOnlyInGain(from: settings)
+            if run, let step = lastRetuneLine, let last = settingsChanges.last,
                RetuneRun.joins(line: number, previousStep: step, linesPerSecond: waterfall.rowsPerSecond) {
                 // One step of a tuning drag or scroll: one mark for the
                 // whole move, where it began, naming where it ended.
@@ -298,7 +312,7 @@ extension StationController {
                 settingsChanges.append(number)
                 settingsChangeNotes[number] = previous.change(to: settings)
             }
-            lastRetuneLine = retune ? number : nil
+            lastRetuneLine = run ? number : nil
             // FFT size, window, rate or gain move every bin's level (noise
             // per bin drops 3 dB per FFT doubling): Auto range jumps to the
             // new levels rather than gliding there over seconds.

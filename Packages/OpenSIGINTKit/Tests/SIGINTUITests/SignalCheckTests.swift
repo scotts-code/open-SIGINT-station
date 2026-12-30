@@ -186,6 +186,33 @@ final class SignalCheckTests: XCTestCase {
         XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 222.8e6)
     }
 
+    func testReceiverFollowsListenSitsOutACheck() async throws {
+        let station = makeStation()
+        defer {
+            // Saved in the shared defaults: later tests expect it off.
+            station.listenZoom.receiverFollowsListen = false
+            station.close()
+        }
+        try await open(station, at: 222.8e6)
+        station.listenZoom.receiverFollowsListen = true
+        station.listen(at: 223.1e6)
+        let vfo = station.audio.demod.vfoFrequency
+        let center = try XCTUnwrap(station.displayedSettings?.centerFrequencyHz)
+        let marker = station.placeSpectrumMarker(frequency: 223.1e6)
+        station.signalCheck.check(marker: marker.id)
+        var moved = Set<Double>()
+        while station.signalCheck.isRunning {
+            moved.insert(station.audio.demod.vfoFrequency)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        _ = try finding(try XCTUnwrap(station.signalCheck.outcome))
+        XCTAssertEqual(moved, [vfo])
+        // Check Signal's retunes neither carry Listen along nor bring a
+        // retune of their own; the receiver goes back where it was.
+        XCTAssertEqual(station.audio.demod.vfoFrequency, vfo)
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, center)
+    }
+
     func testNeedsAReceiver() async throws {
         let station = makeStation()
         let marker = station.placeMarker(MeasureMarker(frequency: 1e6))

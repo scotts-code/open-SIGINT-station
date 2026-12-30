@@ -214,3 +214,10 @@ public protocol OverloadReporting: AnyObject {
     /// Channels whose input is overloaded now.
     var overloadedChannels: Set<Int> { get }
 }
+
+/// A receiver whose own AGC reports the gain it sets.
+public protocol AGCGainReporting: AnyObject {
+    /// The IF gain reduction (dB less than full IF gain) the receiver's AGC
+    /// last set, per channel. Empty until the AGC reports a change.
+    var agcGainReductionDB: [Int: Double] { get }
+}

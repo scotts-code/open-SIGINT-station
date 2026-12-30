@@ -697,6 +697,13 @@ public final class StationController {
     @ObservationIgnored var scanScheduler: ScanScheduler?
     @ObservationIgnored var scanSurvey: ScanSurvey?
     @ObservationIgnored var scannerIsTuning = false
+    /// Set while Receiver follows Listen is moving the receiver or the VFO,
+    /// so the moves it makes don't start another.
+    @ObservationIgnored var followingListen = false
+    /// The newest gain settings for the receiver, and whether a send is
+    /// under way (`sendGainChange`).
+    @ObservationIgnored let gainSettingsBox = LockedBox<[ReceiverSettings]>([])
+    @ObservationIgnored var gainSendRunning = false
     @ObservationIgnored var scanRecordTag: CarrierScanContext?
     @ObservationIgnored var scanReturnFrequency: Double?
     @ObservationIgnored var scanLineTick = 0
@@ -735,6 +742,16 @@ public final class StationController {
     /// True once automatic restarts have given up; the UI offers Restart.
     public private(set) var needsManualRestart = false
     public private(set) var overloaded = false
+    /// The IF gain reduction Receiver AGC is using, per channel, while it is
+    /// on (refreshed twice a second, so the number stays readable).
+    public internal(set) var agcGainReductionDB: [Int: Double] = [:]
+    /// The access tone (CTCSS) heard on the narrowband FM signal being
+    /// listened to, Hz, when the reader is sure of it.
+    public private(set) var listenTone: Double?
+    /// Which Listen mode a Listen action picked and why, until the person
+    /// picks one.
+    public internal(set) var listenModeNote: String?
+    var agcGainRefreshed = Date.distantPast
     public private(set) var droppedSamples = 0
     public private(set) var isPlayingFile = false
     public private(set) var fileProgress: Double = 0
@@ -766,6 +783,8 @@ public final class StationController {
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
+    /// The CTCSS tone the listening loop reads, for the status refresh.
+    @ObservationIgnored private let toneBox = LockedBox<Double?>(nil)
     @ObservationIgnored private let audioSink = AudioSink()
     /// HD Radio sound for Listen, from the decoder the user installed.
     @ObservationIgnored let hdRadioAudio = HDRadioAudio()
@@ -1015,17 +1034,25 @@ public final class StationController {
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
+        // A gain step (a slider drag sends many) goes to the receiver off the
+        // main thread, newest first: the SDRplay API waits on its service for
+        // each, which held up the screen with both tuners running.
+        if Self.differOnlyInGain(receiver.channelSettings, channelSettings) {
+            sendGainChange(to: receiver)
+            return
+        }
         do {
             let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
             let oldCenter = receiver.channelSettings.indices.contains(displayedChannel)
                 ? receiver.channelSettings[displayedChannel].centerFrequencyHz : nil
+            let oldVFO = audio.demod.vfoFrequency
             try receiver.apply(channelSettings)
             if let oldCenter, oldCenter != displayedSettings?.centerFrequencyHz { noteTuningMoved(oldCenter: oldCenter) }
             errorMessage = nil
             // A refusal was about the old settings.
             if recordingProblem?.endedRecording == false { recordingProblem = nil }
             capture.settingsChanged(channelSettings, antenna: activeAntenna)
-            keepVFOInTunedSpan()
+            if !carryListenAlong(oldCenter: oldCenter, oldVFO: oldVFO) { keepVFOInTunedSpan() }
             // A reconfiguration can pause the stream briefly; that gap is not
             // a loss worth reporting.
             capture.resetDropCount()
@@ -1056,6 +1083,59 @@ public final class StationController {
         guard audio.enabled, !scannerIsTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
         if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
             setVFO(settings.centerFrequencyHz)
+        }
+    }
+
+    /// Whether two sets of channel settings differ only in gain: IF gain,
+    /// AGC or the LNA state.
+    static func differOnlyInGain(_ a: [ReceiverSettings]?, _ b: [ReceiverSettings]) -> Bool {
+        guard let a, a.count == b.count, a != b else { return false }
+        for (x, y) in zip(a, b) {
+            var x = x
+            x.gain = y.gain
+            var options = x.driverOptions ?? [:]
+            options[SDRplayConfiguration.Option.lnaState] = y.driverOptions?[SDRplayConfiguration.Option.lnaState]
+            x.driverOptions = options.isEmpty && y.driverOptions == nil ? nil : options
+            if x != y { return false }
+        }
+        return true
+    }
+
+    /// Sends the newest gain settings to the receiver on a thread of its
+    /// own; steps that arrive meanwhile are folded into the next send.
+    private func sendGainChange(to receiver: any ReceiverSource) {
+        gainSettingsBox.value = channelSettings
+        capture.settingsChanged(channelSettings, antenna: activeAntenna)
+        lastChange = Date()
+        settleRetune()
+        guard !gainSendRunning else { return }
+        gainSendRunning = true
+        let box = gainSettingsBox
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var failure: String?
+            var sent: [ReceiverSettings]?
+            while failure == nil {
+                let wanted = box.value
+                if wanted == sent { break }
+                do {
+                    try receiver.apply(wanted)
+                    sent = wanted
+                } catch {
+                    failure = error.localizedDescription
+                }
+            }
+            await MainActor.run {
+                guard let self else { return }
+                self.gainSendRunning = false
+                if let failure {
+                    self.errorMessage = failure
+                    self.channelSettings = receiver.channelSettings
+                } else if self.receiver === receiver, receiver.channelSettings != self.channelSettings,
+                          Self.differOnlyInGain(receiver.channelSettings, self.channelSettings) {
+                    // A step came in as this one finished.
+                    self.sendGainChange(to: receiver)
+                }
+            }
         }
     }
 
@@ -1594,7 +1674,8 @@ public final class StationController {
         let vfo = audio.demod.vfoFrequency
         tune(to: target)
         // Only when the retune was accepted (a refused one leaves the VFO).
-        if audio.enabled && displayedSettings?.centerFrequencyHz == target {
+        // With Receiver follows Listen on, the retune already carried it.
+        if audio.enabled && displayedSettings?.centerFrequencyHz == target && !followsListenNow {
             let moved = vfoAfterSlide(vfo, shift: target - center)
             if moved != vfo { setVFO(moved) }
         }
@@ -1705,6 +1786,7 @@ public final class StationController {
     /// Moves the VFO (what is heard), without retuning the receiver.
     public func setVFO(_ frequency: Double) {
         audio.demod.vfoFrequency = frequency
+        followListen()
     }
 
     /// Changes the mode and restores the filter width last used with it.
@@ -2025,6 +2107,7 @@ public final class StationController {
         let capture = self.capture
         let streamNumber = capture.beginStream()
         let channelBox = self.channelBox
+        let toneBox = self.toneBox
         let audioBox = self.audioBox
         let audioSink = self.audioSink
         let hdRadioAudio = self.hdRadioAudio
@@ -2076,6 +2159,10 @@ public final class StationController {
             // cut once from the capture (step 4): the demodulator and the
             // zoom's FFT then work at its low rate.
             var listenChannel: ChannelTap?
+            // Reads the access tone on narrowband FM, from the audio; starts
+            // again when the listening frequency or mode changes.
+            var toneReader: CTCSSReader?
+            var toneFor: (vfo: Double, mode: DemodMode)?
             // Where the next block of the shown tuner should start, to count
             // blocks the screen work skipped (timing readout).
             var expectedStart: Int?
@@ -2119,6 +2206,17 @@ public final class StationController {
                     audio = hdRadioAudio.replace(audio)
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
+                    if listening.demod.mode == .nfm {
+                        let reader = toneReader ?? CTCSSReader(inputRate: demod.audioRate)
+                        toneReader = reader
+                        if let last = toneFor, last.mode == .nfm, abs(last.vfo - vfo) < 1_000 {} else { reader.reset() }
+                        toneFor = (vfo, .nfm)
+                        toneBox.value = reader.process(audio)
+                    } else if toneReader != nil {
+                        toneReader = nil
+                        toneFor = nil
+                        toneBox.value = nil
+                    }
                     if let span {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
@@ -2136,6 +2234,9 @@ public final class StationController {
                     }
                 } else if demodulator != nil {
                     demodulator = nil
+                    toneReader = nil
+                    toneFor = nil
+                    toneBox.value = nil
                     zoomAnalyzer = nil
                     listenChannel = nil
                 }
@@ -2324,6 +2425,9 @@ public final class StationController {
             let now = !reporting.overloadedChannels.isEmpty
             if overloaded != now { overloaded = now }
         }
+        refreshAGCGain()
+        let tone = audio.enabled ? toneBox.value : nil
+        if listenTone != tone { listenTone = tone }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }
