@@ -272,6 +272,9 @@ final class WaterfallSelectionTests: XCTestCase {
         await controller.holdTask?.value
         XCTAssertEqual(controller.activeSelection?.heldBytes, bytes, "the size shown is the size saved")
 
+        // Drawing the box paused the view, and half a second later a paused view
+        // keeps its raw signal. On a slow computer that came before the end.
+        controller.goLive()
         try await ageOut(short, controller)
         XCTAssertEqual(controller.bytesToHold(short), 0)
         XCTAssertTrue(controller.drawingSummary(of: short).hasSuffix("no raw signal"))
