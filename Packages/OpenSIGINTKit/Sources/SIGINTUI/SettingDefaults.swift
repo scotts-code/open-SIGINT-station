@@ -210,6 +210,12 @@ extension StationController {
         list.add(.display, "display.channels", "Channels", now.showChannels, standard.showChannels, Self.onOff) {
             $0.waterfall.showChannels = standard.showChannels
         }
+        list.add(.display, "display.mine", "My band plan entries", now.showMine, standard.showMine, Self.onOff) {
+            $0.waterfall.showMine = standard.showMine
+        }
+        list.add(.display, "display.bandPlanColors", "Band plan colors", now.bandPlanColors, standard.bandPlanColors, { $0.name }) {
+            $0.waterfall.bandPlanColors = standard.bandPlanColors
+        }
         // The floor and ceiling only matter while Auto range is off; turning
         // it on fits them again.
         let manual: String = String(format: "%.0f to %.0f dB", now.scale.floorDB, now.scale.ceilingDB)

@@ -64,8 +64,11 @@ extension StationController {
     public func receiverCenter(toListenAt frequency: Double) -> Double {
         guard receiverHasCenterSpike, let settings = displayedSettings else { return frequency }
         let demod = audio.demod
-        return frequency - Self.receiverCenterOffset(passband: demod.mode.passband(bandwidth: demod.bandwidth),
-                                                     sampleRate: settings.sampleRate)
+        let offset = Self.receiverCenterOffset(passband: demod.mode.passband(bandwidth: demod.bandwidth),
+                                               sampleRate: settings.sampleRate)
+        // Above it instead near the bottom of the receiver's range, as for
+        // a VLF station at 24 kHz.
+        return receiver == nil || receiverCanReach(frequency - offset) ? frequency - offset : frequency + offset
     }
 
     /// Retunes the receiver so `frequency` is in its span, then listens there.

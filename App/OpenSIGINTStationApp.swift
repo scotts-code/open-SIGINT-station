@@ -40,5 +40,6 @@ struct OpenSIGINTStationApp: App {
         InterferenceScene(controller: controller)
         IonosphereScene(controller: controller)
         ListenScene(controller: controller)
+        BandPlanScene(controller: controller)
     }
 }

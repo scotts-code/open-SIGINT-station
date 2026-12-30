@@ -1660,19 +1660,21 @@ private struct BandPlanBarsMenu: View {
                 Toggle("Band Names", isOn: choice(\.showBandNames))
                 Toggle("Expected Modes", isOn: choice(\.showExpectedModes))
                 Toggle("Channels", isOn: choice(\.showChannels))
+                Toggle("My Entries", isOn: choice(\.showMine))
                 Divider()
+                BandPlanColorsPicker(title: "Colors", controller: controller)
                 Toggle("Color Key", isOn: $controller.showBandColorKey)
             } label: {
                 Text(shownText)
             }
-            .help("Narrow bars above the waterfall, from the band plans: the name of each band, the modes to expect there, and calling frequencies and channels such as CB, FRS and marine. They say what is usual, not what was detected. Channels shows only when the receiver's span has some.")
+            .help("Narrow bars above the waterfall, from the band plans: the name of each band, the modes to expect there, and calling frequencies and channels such as CB, FRS and marine. They say what is usual, not what was detected. My Entries is what you added or imported in the Band Plan window. Channels and My Entries show only when the receiver's span has some.")
         }
     }
 
     private var shownText: String {
         let choices = controller.displayChoices
-        let shown = [choices.showBandNames, choices.showExpectedModes, choices.showChannels].filter { $0 }.count
-        return shown == 0 ? "None shown" : "\(shown) of 3 shown"
+        let shown = [choices.showBandNames, choices.showExpectedModes, choices.showChannels, choices.showMine].filter { $0 }.count
+        return shown == 0 ? "None shown" : "\(shown) of 4 shown"
     }
 
     private func choice(_ path: WritableKeyPath<WaterfallSettings, Bool>) -> Binding<Bool> {
