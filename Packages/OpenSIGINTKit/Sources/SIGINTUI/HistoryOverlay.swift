@@ -267,7 +267,15 @@ struct HistoryOverlay: View {
         guard limit.limited, limit.bottom < size.height - 1 else { return nil }
         let reach = HistoryFormat.seconds(controller.iqReach)
         let banner = limit.bottom <= split + 1
-        let string = banner ? "Display data only, no raw IQ (the buffer holds the last \(reach))" : "raw IQ limit, \(reach): display data only below"
+        let string: String
+        if controller.pausedShortfall == .limit {
+            let most = HistorySettings.pausedLimitText(controller.historySettings.pausedLimitGB)
+            string = banner ? "Display data only, no raw IQ (\(most) pause limit reached)" : "raw IQ limit, \(most) while paused: display data only below"
+        } else if controller.pausedSignals.isEmpty {
+            string = banner ? "Display data only, no raw IQ (the buffer holds the last \(reach))" : "raw IQ limit, \(reach): display data only below"
+        } else {
+            string = banner ? "Display data only, no raw IQ" : "raw IQ limit: display data only below"
+        }
         let text = context.resolve(Text(string).font(.caption2.monospacedDigit().weight(.semibold)).foregroundColor(banner ? Color.orange : Color.green))
         let measured = text.measure(in: CGSize(width: 400, height: 40))
         let padded = CGSize(width: measured.width + 6, height: measured.height + 2)
