@@ -722,6 +722,23 @@ C3. See [the self-test](self-test.md).
 
 **Report:** press Copy Report and paste it.
 
+### B1c. Self-Test, guided steps
+
+About five minutes at the radio. It covers the unplug and sleep steps of B2.
+
+- [ ] Save anything you need first: this step pulls the receiver's cable
+  while it runs.
+- [ ] In Receiver > Self-Test…, set Checks to *Guided, with you at the
+  radio* and press Run Self-Test.
+- [ ] Follow the five steps: listen, watch the waterfall, unplug the antenna,
+  unplug the USB cable, sleep and wake. The text and buttons should fit in
+  the window, and each step should go on by itself once it is done.
+- [ ] When it finishes, your frequency, gain and Listen should be as they
+  were.
+
+**Report:** press Copy Report and paste it. If the app quits, open it again:
+the Self-Test window should show the report up to that step.
+
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
 - [ ] Choose the RSPduo in the Source pull-down. Hi-Z input, 10 MHz, 2 MS/s,
