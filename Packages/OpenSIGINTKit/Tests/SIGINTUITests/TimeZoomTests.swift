@@ -8,6 +8,8 @@ import XCTest
 @testable import SIGINTUI
 
 /// The waterfall's time zoom: where lines are, and what stays put.
+/// All tests are async: Linux test discovery stops on a @MainActor class
+/// whose tests are all sync.
 @MainActor
 final class TimeZoomTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("time-zoom-\(UUID().uuidString)")
@@ -32,7 +34,7 @@ final class TimeZoomTests: XCTestCase {
         return controller
     }
 
-    func testMoreTimePutsMoreLinesOnScreen() {
+    func testMoreTimePutsMoreLinesOnScreen() async throws {
         let controller = makeController(lines: 2_000)
         XCTAssertEqual(controller.linesOnScreen, 64)
         controller.changeTimeScale(by: 3)
@@ -50,7 +52,7 @@ final class TimeZoomTests: XCTestCase {
         XCTAssertFalse(controller.canShowMoreTime)
     }
 
-    func testRowsNotFullYetNeverGiveLinesToCome() {
+    func testRowsNotFullYetNeverGiveLinesToCome() async throws {
         let controller = makeController(lines: 1_997)
         controller.changeTimeScale(by: 3)
         XCTAssertEqual(controller.lineNumber(atFraction: 0), 1_996)
@@ -58,7 +60,7 @@ final class TimeZoomTests: XCTestCase {
         XCTAssertNotNil(controller.lineTime(atFraction: 0))
     }
 
-    func testAScrolledViewKeepsTheLineUnderThePointer() throws {
+    func testAScrolledViewKeepsTheLineUnderThePointer() async throws {
         let controller = makeController(lines: 5_000)
         controller.showHistory(topLine: 3_000)
         for (steps, fraction) in [(4, 0.25), (-2, 0.7), (-3, 0.5)] {
@@ -69,7 +71,7 @@ final class TimeZoomTests: XCTestCase {
         }
     }
 
-    func testTimeLabelsStayOnTheirLines() {
+    func testTimeLabelsStayOnTheirLines() async throws {
         let controller = makeController(lines: 20_000)
         controller.setTimeScale(step: 7)
         let ticks = controller.timeTicks(height: 700)
@@ -84,7 +86,7 @@ final class TimeZoomTests: XCTestCase {
         for (a, b) in zip(places, places.dropFirst()) { XCTAssertGreaterThan(b - a, 55) }
     }
 
-    func testTheReadoutGivesTheLevelTheRowShows() throws {
+    func testTheReadoutGivesTheLevelTheRowShows() async throws {
         let controller = makeController(lines: 0)
         for number in 0 ..< 256 {
             let db: Float = (96 ..< 160).contains(number) ? -80 : -100
@@ -98,7 +100,7 @@ final class TimeZoomTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(controller.shownLevel(ofLine: 3, at: 7e6)), -80, accuracy: 0.5)
     }
 
-    func testDurationsReadPlainly() {
+    func testDurationsReadPlainly() async throws {
         XCTAssertEqual([4.27, 34.1, 68.3, 136.5, 546, 8_738].map(StationController.durationText),
                        ["4.3 s", "34 s", "68 s", "2.3 min", "9.1 min", "2.4 h"])
     }

@@ -21,7 +21,7 @@ struct SavedBandRun: Equatable {
 
 extension StationController {
     /// What the sides are called everywhere.
-    static let artifactWarning = "Processing artifacts: do not use"
+    nonisolated static let artifactWarning = "Processing artifacts: do not use"
 
     /// Follows `savedBand`: ends the run being shown and starts the next.
     func noteSavedBand() {

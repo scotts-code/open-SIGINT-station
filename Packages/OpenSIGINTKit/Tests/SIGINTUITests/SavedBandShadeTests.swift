@@ -8,6 +8,8 @@ import XCTest
 @testable import SIGINTUI
 
 /// The grayed-out sides of a played-back saved box.
+/// All tests are async: Linux test discovery stops on a @MainActor class
+/// whose tests are all sync.
 @MainActor
 final class SavedBandShadeTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("saved-band-\(UUID().uuidString)")
@@ -32,7 +34,7 @@ final class SavedBandShadeTests: XCTestCase {
         }
     }
 
-    func testOnlyTheLinesOfTheSavedBoxAreShaded() {
+    func testOnlyTheLinesOfTheSavedBoxAreShaded() async throws {
         let controller = makeController()
         append(10, to: controller)
         controller.savedBand = 6.9e6 ... 7.1e6
@@ -45,7 +47,7 @@ final class SavedBandShadeTests: XCTestCase {
         XCTAssertNil(controller.savedBand(ofLine: 20))
     }
 
-    func testAFileThatNeverDrewALineLeavesNothing() {
+    func testAFileThatNeverDrewALineLeavesNothing() async throws {
         let controller = makeController()
         append(5, to: controller)
         controller.savedBand = 6.9e6 ... 7.1e6
@@ -53,7 +55,7 @@ final class SavedBandShadeTests: XCTestCase {
         XCTAssertTrue(controller.savedBandRuns.isEmpty)
     }
 
-    func testASelectionStopsAtTheSavedEdges() throws {
+    func testASelectionStopsAtTheSavedEdges() async throws {
         let controller = makeController()
         append(10, to: controller)
         controller.savedBand = 6.9e6 ... 7.1e6
@@ -67,7 +69,7 @@ final class SavedBandShadeTests: XCTestCase {
         XCTAssertEqual(controller.region(fromLine: 1, toLine: 8, frequencies: 6.6e6, 7.3e6)?.frequency, 6.6e6 ... 7.3e6)
     }
 
-    func testTheWarningFitsNarrowSides() {
+    func testTheWarningFitsNarrowSides() async throws {
         func label(_ width: CGFloat, _ height: CGFloat = 400) -> ArtifactLabel? {
             ArtifactLabel.fitting(CGSize(width: width, height: height), lineHeight: 14) { CGFloat($0.count) * 6 }
         }

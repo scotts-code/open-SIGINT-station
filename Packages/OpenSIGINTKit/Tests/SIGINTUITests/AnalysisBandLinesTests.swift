@@ -10,6 +10,8 @@ import XCTest
 
 /// Boxes on the waterfall and the analysis band's yellow lines keep out of
 /// each other's way.
+/// All tests are async: Linux test discovery stops on a @MainActor class
+/// whose tests are all sync.
 @MainActor
 final class AnalysisBandLinesTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("band-lines-\(UUID().uuidString)")
@@ -35,7 +37,7 @@ final class AnalysisBandLinesTests: XCTestCase {
         }
     }
 
-    func testABoxLeavesTheAnalysisBandAlone() {
+    func testABoxLeavesTheAnalysisBandAlone() async throws {
         let controller = makeController()
         controller.selectRegion(fromLine: 5, toLine: 20, frequencies: 6.9e6, 6.95e6)
         XCTAssertEqual(controller.analysisBand.mode, .auto)
@@ -49,7 +51,7 @@ final class AnalysisBandLinesTests: XCTestCase {
     }
 
     /// On a display 1,000 points wide, 7.1 MHz is at 600 and 7.2 at 700.
-    func testAShiftDragOnTheWaterfallAlwaysDrawsABox() {
+    func testAShiftDragOnTheWaterfallAlwaysDrawsABox() async throws {
         let controller = makeController()
         XCTAssertEqual(controller.analyzeDrag(fromX: 600, width: 1_000, inWaterfall: false), .newBand)
         controller.analysisBand.mode = .manual(lower: 7.1e6, upper: 7.2e6)
@@ -65,7 +67,7 @@ final class AnalysisBandLinesTests: XCTestCase {
         XCTAssertEqual(controller.analysisBandEdge(nearX: 601, width: 1_000), .lower)
     }
 
-    func testTheSidePlotFollowsTheBandThenTheBox() {
+    func testTheSidePlotFollowsTheBandThenTheBox() async throws {
         let controller = makeController()
         XCTAssertEqual(controller.traceBand, controller.viewport.visible)
         controller.selectRegion(fromLine: 5, toLine: 20, frequencies: 6.9e6, 6.95e6)
