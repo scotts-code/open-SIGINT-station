@@ -141,6 +141,30 @@ Not yet handled:
 * type 2 and 3 messages (compound calls, 6-character locators);
 * a check against WSJT-X on the air.
 
+## ALE
+
+Automatic link establishment, second generation (MIL-STD-188-141 Appendix A,
+FED-STD-1045A). HF stations sound to say they are there, and call each other,
+with addresses of up to 15 characters sent in the clear.
+
+* **What it reads:** who sounds and who calls whom ("Sounding from ALPHA1",
+  "Call to BRAVO2 from ALPHA1"). Commands and text messages in the same
+  transmission are noted as being there but never shown.
+* **Where:** the inspector reads the addresses by itself once it has confirmed
+  that a boxed signal is ALE. Decode Selection also offers ALE. It is not a
+  live decoder yet.
+* **How:** the three copies of each word are added up, then the Golay (24,12)
+  code corrects up to three wrong bits in each half. A word needing more than
+  four corrections in all is dropped. "…" after an address means the next word
+  was lost, so there may be more of it. "Start not read" means the
+  transmission did not open with the sender's address, so it may be a call.
+* **Not readable:** linking protection scrambles whole words. They still
+  arrive intact, but hold no valid address, and the result says so.
+* **Limits**, from synthetic soundings of six words (SNR in 2500 Hz, 10 of
+  each): all read at -6 dB in steady noise. Over two fading paths 2 ms apart,
+  all at 0 dB, 8 of 10 at -3 dB. Below that, addresses were cut short but none
+  was wrong. A public sample recording of a real call was read too.
+
 ## CW (Morse code)
 
 `CWDecoder` reads keyed carriers as text, from 5 to 60 words a minute. It is

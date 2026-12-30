@@ -1236,6 +1236,22 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
 **Report:** the list and the notes for both boxes.
 
+### C8d. ALE and MIL-STD-188-110A on the air
+
+- [ ] HF antenna, 2 MS/s, centered at 11.6 MHz by day or 7.6 MHz after dark,
+  with a waterfall slow enough to see bursts of a second. ALE is a burst
+  about 2 kHz wide made of eight tones, 1 to 10 s long. The modem is an even
+  block about 2.7 kHz wide.
+- [ ] ⇧-drag a box over a whole burst, a little wider than the signal, and choose
+  **Identify**. A second or so after the measurements, the line should read
+  "ALE" or "MIL-STD-188-110A modem" with the speed, and the opened line should
+  say what fitted and the USB dial frequency. For ALE it should also list who
+  sounds or calls whom ("Sounding from …", "Call to … from …"), never a message.
+- [ ] Do the same on an SSB voice. It must not read as either.
+- [ ] Save each box with **Save I/Q**, right or wrong.
+
+**Report:** the headline and the check's text for each box, and the saved files.
+
 ### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.

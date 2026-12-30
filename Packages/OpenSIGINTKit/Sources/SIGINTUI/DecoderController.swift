@@ -506,6 +506,7 @@ public final class DecoderController {
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
         var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
+                                        SelectionDecoder(id: ALEDecoder.id, name: "ALE"),
                                         SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"),
                                         SelectionDecoder(id: RTTYDecoder.id, name: "RTTY"),
                                         SelectionDecoder(id: PSK31Decoder.id, name: "PSK31"), SelectionDecoder(id: MFSK16Decoder.id, name: "MFSK16"),
@@ -666,6 +667,7 @@ public final class DecoderController {
                 text += " The box must take in both tones and at least 5 characters. If RTTY Settings are not on Automatic, they must match the signal."
             case PSK31Decoder.id: text += " The box must take in at least 5 characters, about 2 seconds of typing."
             case MFSK16Decoder.id: text += " The box must take in all 16 tones (about 250 Hz) and at least 5 seconds."
+            case ALEDecoder.id: text += " The box must take in a whole burst, with the signal in the middle of its width."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
             default: text += " The signal may be another kind, or too weak."

@@ -390,15 +390,16 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, WSPR, D-STAR, Morse, radioteletype, PSK31, MFSK16, ADS-B and Meshtastic (every preset, with the user's keyring)
-    /// behind one privacy policy.
+    /// FT8, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, ADS-B and Meshtastic (every preset, with the
+    /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
-        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
+        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), ALEDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
                                                                            CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder(),
                                                                            RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty),
                                                                            PSK31Decoder(), PSK31Decoder(byCharacter: true),
-                                                                           MFSK16Decoder(), MFSK16Decoder(byCharacter: true)])
+                                                                           MFSK16Decoder(), MFSK16Decoder(byCharacter: true)],
+                                       recognizers: [ALERecognizer(), SerialToneRecognizer()])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))
         }

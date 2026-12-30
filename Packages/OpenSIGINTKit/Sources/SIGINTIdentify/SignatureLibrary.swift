@@ -195,11 +195,16 @@ public struct Signature: Sendable, Codable, Equatable, Identifiable {
     /// Identifier of a decoder that can go further once this signal is
     /// identified, such as "ft8".
     public var decoder: String?
+    /// Identifier of a recognizer that can confirm this signal from its
+    /// waveform. The externals of such a signal fit too many others (a
+    /// voice is as wide as a modem), so it is only named once confirmed.
+    public var recognizer: String?
     public var sources: [SourceReference]
 
     public init(id: String, name: String, category: String, summary: String, families: [SignalFamily] = [],
                 sweepShapes: [SweepShape] = [], priPatterns: [PRIPattern] = [], constraints: [ParameterConstraint],
-                variants: [SignatureVariant] = [], unmeasuredFeatures: [String] = [], decoder: String? = nil, sources: [SourceReference] = []) {
+                variants: [SignatureVariant] = [], unmeasuredFeatures: [String] = [], decoder: String? = nil, recognizer: String? = nil,
+                sources: [SourceReference] = []) {
         self.id = id
         self.name = name
         self.category = category
@@ -211,11 +216,12 @@ public struct Signature: Sendable, Codable, Equatable, Identifiable {
         self.variants = variants
         self.unmeasuredFeatures = unmeasuredFeatures
         self.decoder = decoder
+        self.recognizer = recognizer
         self.sources = sources
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, category, summary, families, sweepShapes, priPatterns, constraints, variants, unmeasuredFeatures, decoder, sources
+        case id, name, category, summary, families, sweepShapes, priPatterns, constraints, variants, unmeasuredFeatures, decoder, recognizer, sources
     }
 
     public init(from decoder: Decoder) throws {
@@ -231,6 +237,7 @@ public struct Signature: Sendable, Codable, Equatable, Identifiable {
         variants = try c.decodeIfPresent([SignatureVariant].self, forKey: .variants) ?? []
         unmeasuredFeatures = try c.decodeIfPresent([String].self, forKey: .unmeasuredFeatures) ?? []
         self.decoder = try c.decodeIfPresent(String.self, forKey: .decoder)
+        recognizer = try c.decodeIfPresent(String.self, forKey: .recognizer)
         sources = try c.decodeIfPresent([SourceReference].self, forKey: .sources) ?? []
     }
 
