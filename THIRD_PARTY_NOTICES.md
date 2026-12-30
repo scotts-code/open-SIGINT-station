@@ -1,6 +1,6 @@
 # Third-party notices
 
-open-SIGINT-station reuses open-source code under its original license. Every entry
+open-SIGINT-station reuses some code from other projects under its original license. Every entry
 below lists the component, where it lives in this repository, its license and
 its upstream source. The license text of each component is kept in its own
 directory.
@@ -8,7 +8,7 @@ directory.
 | Component | Location | License | Upstream |
 |-----------|----------|---------|----------|
 | FT8/FT4 LDPC (174,91) generator and parity-check tables from [ft8_lib](https://github.com/kgoba/ft8_lib) (`ft8/constants.c`), which took them from WSJT-X | `Packages/OpenSIGINTKit/Sources/SIGINTDecode/FT8/FTXTables.swift` (numbers only; license in `FT8/ThirdParty/ft8_lib-LICENSE.txt`) | MIT | https://github.com/kgoba/ft8_lib |
-| SGP4/SDP4 orbit propagator, a Swift port of `sgp4unit.cpp` (version 2020-07-13) from D. A. Vallado, P. Crawford, R. Hujsak and T. S. Kelso, "Revisiting Spacetrack Report #3", AIAA 2006-6753; `jday`, `days2mdhms` and `gstime` from the same code; and its verification set (`SGP4-VER.TLE`, `tcppver.out`) | `Packages/OpenSIGINTKit/Sources/SIGINTOrbit/SGP4.swift`, `Sources/SIGINTOrbit/Time.swift`, `Tests/SIGINTOrbitTests/Resources/` | [SGP4 Permission Notice](https://spdx.org/licenses/SGP4): no licence, "you may use it for any purpose"; the authors ask that the source be cited, which the file headers do. Nothing in it restricts linking, so the [SDR vendor library exception](LICENSE-EXCEPTION.md) is not affected. | https://celestrak.org/publications/AIAA/2006-6753/ |
+| SGP4/SDP4 orbit propagator, a Swift port of `sgp4unit.cpp` (version 2020-07-13) from D. A. Vallado, P. Crawford, R. Hujsak and T. S. Kelso, "Revisiting Spacetrack Report #3", AIAA 2006-6753; `jday`, `days2mdhms` and `gstime` from the same code; and its verification set (`SGP4-VER.TLE`, `tcppver.out`) | `Packages/OpenSIGINTKit/Sources/SIGINTOrbit/SGP4.swift`, `Sources/SIGINTOrbit/Time.swift`, `Tests/SIGINTOrbitTests/Resources/` | [SGP4 Permission Notice](https://spdx.org/licenses/SGP4): no licence, "you may use it for any purpose"; the authors ask that the source be cited, which the file headers do. | https://celestrak.org/publications/AIAA/2006-6753/ |
 
 ## References consulted, no code included
 
@@ -54,11 +54,8 @@ project.
 |------|----------|---------------------|
 | [Skyfield](https://rhodesmill.org/skyfield/) (Brandon Rhodes) | Expected azimuth, elevation, range, range rate and pass times in `SIGINTOrbitTests/GeometryAndPassTests.swift`, computed once by hand; no code copied | MIT |
 
-Because nothing here derives from their code, the
-[SDR vendor library exception](LICENSE-EXCEPTION.md) covers these modules like
-any other project-authored code. If code from gr-lora_sdr, rxx_lora or the
-Meshtastic firmware is ever added, list it in the table above and keep it out
-of any component that loads the SDRplay API, as CONTRIBUTING.md explains.
+Code from gr-lora_sdr, rxx_lora, the Meshtastic firmware or any other GPL
+project must not be added, as CONTRIBUTING.md explains.
 
 ## Not included
 
@@ -67,11 +64,20 @@ repository. Users install them separately.
 
 | Component | Why it is not included | How to get it |
 |-----------|------------------------|---------------|
-| SDRplay API | Proprietary license | Download from sdrplay.com and install it; open-SIGINT-station loads it at run time under the [SDR vendor library exception](LICENSE-EXCEPTION.md) |
-| libhackrf (Great Scott Gadgets) | Installed system library, not vendored. BSD-3-Clause, compatible with GPLv3; no exception needed. `CHackRFShim` repeats the receive-call declarations and the `hackrf_transfer` and device-list layouts from libhackrf's public `hackrf.h` (interface facts only) | `brew install hackrf`; open-SIGINT-station loads it at run time |
+| SDRplay API | Proprietary license | Download from sdrplay.com and install it; open-SIGINT-station loads it at run time |
+| libhackrf (Great Scott Gadgets) | Installed system library, not vendored. BSD-3-Clause. `CHackRFShim` repeats the receive-call declarations and the `hackrf_transfer` and device-list layouts from libhackrf's public `hackrf.h` (interface facts only) | `brew install hackrf`; open-SIGINT-station loads it at run time |
+| [nrsc5](https://github.com/theori-io/nrsc5) (HD Radio) | GPL-3.0-or-later. Run as a separate program; no code from it is in the app | Install it with the steps in the HD Radio tab |
+| [DSD-neo](https://github.com/arancormonk/dsd-neo) and similar decoders | GPL-3.0-or-later. Separate programs that the user starts; the app only sends them a channel over a local connection | From its publisher |
+
+## Under the GPL
+
+`Tools/wireshark/oss_bits.lua` runs inside Wireshark, and `Tools/sync_oracle.py`
+loads GNU Radio to make test values. Both were written for this project and
+stay under the [GNU GPL version 3](LICENSES/GPL-3.0-or-later.txt) or later. The
+app does not use either.
 
 ## Adding a component
 
 When you add third-party code, add a row to the first table in the same pull
 request, keep the component's license file next to its code, and check that
-its license is compatible with GPLv3.
+its license allows both noncommercial and paid versions (see CONTRIBUTING.md).

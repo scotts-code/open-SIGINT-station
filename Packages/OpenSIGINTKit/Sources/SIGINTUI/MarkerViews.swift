@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(SwiftUI)
 import SIGINTCore
@@ -175,6 +175,8 @@ struct MarkerList: View {
         // waterfall through. (`Color.primary`, since `.primary` means the
         // inherited white.)
         .foregroundStyle(Color.primary)
+        // The chip's one-line limit would cut the help text short.
+        .lineLimit(nil)
         .presentationBackground(.background)
     }
 

@@ -274,8 +274,7 @@ better answer for less work. What to know if it is tried:
 - **L2 is harder than it sounds.** The civil L2C signal is on 1227.60 MHz, but
   only on GPS satellites launched since 2005. One dual-band antenna would
   have to feed both tuners through a splitter that passes DC to one side.
-- **Licenses.** GNSS-SDR is GPL-3.0, so it can't go into any component that
-  loads the SDRplay API ([exception](../LICENSE-EXCEPTION.md)). It could run
+- **Licenses.** GNSS-SDR is GPL-3.0, so it can't be built in. It could run
   as a separate program on a recording.
 
 ## Privacy

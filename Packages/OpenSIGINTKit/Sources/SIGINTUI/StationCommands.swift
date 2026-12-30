@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if os(macOS) && canImport(SwiftUI)
 import SIGINTAudio
@@ -40,7 +40,7 @@ public struct StationCommands: Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About open-SIGINT-station") {
                 let version = AppVersion.current
-                var credits = "Receive-only spectrum monitoring and signal analysis. GPL-3.0-or-later."
+                var credits = "Receive-only spectrum monitoring and signal analysis. Free for noncommercial use (PolyForm Noncommercial 1.0.0)."
                 if let commit = version.commit { credits += "\nCommit " + commit }
                 NSApp.orderFrontStandardAboutPanel(options: [
                     .applicationVersion: version.buildText,

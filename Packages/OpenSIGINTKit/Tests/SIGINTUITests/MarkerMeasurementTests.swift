@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(Observation)
 import Foundation
@@ -182,6 +182,54 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertTrue(controller.markerReadings.isEmpty)
     }
 
+    /// Scott's 881 MHz view: a cellular carrier from 0.3 MHz above the lower
+    /// end fills the rest of the span, and its level moves with the traffic.
+    /// The marker in the middle of it used to say "no signal" now and then,
+    /// because the median was the carrier itself.
+    func testAWideSignalIsNotTakenForNoise() async throws {
+        let controller = makeController()
+        var time = 100.0
+        controller.markerClock = { time }
+        var random = SystemRandomNumberGenerator()
+        func ripple() -> Float { Float.random(in: -5 ... 3, using: &random) }
+        func line(_ number: Int, carrier: Bool) {
+            let load: Float = number / 20 % 2 == 0 ? 0 : -9
+            let bins = (0 ..< 2_048).map { i -> Float in
+                let edge = Float(min(i, 2_047 - i)) / 2_048
+                let slope: Float = edge < 0.1 ? (0.1 - edge) * 300 : 0
+                return (carrier && i > 307 ? -75 + load : -96) + ripple() - slope
+            }
+            controller.receive(WaterfallRow(powerDB: bins, centerFrequency: 881e6, sampleRate: 2e6, sampleIndex: 1_000_000 + number * 66_667))
+            time += 1.0 / 30
+        }
+        line(0, carrier: true)
+        controller.placeSpectrumMarker(frequency: 880.15e6)
+        let inside = controller.placeSpectrumMarker(frequency: 881.434e6)
+        for number in 1 ..< 120 {
+            line(number, carrier: true)
+            let signal = try XCTUnwrap(controller.pairMeasurement?.toSignal, "line \(number)")
+            if number > 40 { XCTAssertEqual(signal.averageDB, -78, accuracy: 6) }
+        }
+        XCTAssertNil(controller.pairMeasurement?.fromSignal, "the quiet part stays quiet")
+        // With the carrier gone it says so: the filter's slopes are not
+        // taken for the noise.
+        for number in 120 ..< 240 { line(number, carrier: false) }
+        XCTAssertEqual(controller.markers.last?.id, inside.id)
+        XCTAssertNil(controller.pairMeasurement?.toSignal)
+    }
+
+    /// Zoomed inside a wide signal, the noise comes from the whole capture.
+    func testNoiseWhenZoomedInsideAWideSignal() async throws {
+        let controller = makeController()
+        let whole = (0 ..< 8_192).map { Float($0 > 2_000 ? -75 : -96) }
+        let zoomed = [Float](repeating: -81, count: 4_096)
+        let noise = controller.markerNoise(zoomed, span: 7e6 ... 7.25e6, whole: whole, wholeSpan: 6e6 ... 8e6)
+        // Bins a quarter as wide hold a quarter of the noise.
+        XCTAssertEqual(try XCTUnwrap(noise), -102, accuracy: 0.1)
+        let plain = controller.markerNoise([Float](repeating: -102, count: 4_096), span: 6e6 ... 6.25e6, whole: whole, wholeSpan: 6e6 ... 8e6)
+        XCTAssertEqual(try XCTUnwrap(plain), -102, accuracy: 0.1)
+    }
+
     /// A locked marker stays put whatever is done to it, until unlocked.
     func testALockedMarkerCannotBeMovedChangedOrRemoved() async throws {
         let controller = makeController()
@@ -204,6 +252,30 @@ final class MarkerMeasurementTests: XCTestCase {
         controller.setMarkerLocked(id: marker.id, false)
         controller.removeMarker(id: marker.id)
         XCTAssertEqual(controller.markers.map(\.name), ["B"])
+    }
+
+    /// Either end of the measured pair can be dragged, like any marker; a
+    /// locked one can't, and gives way to a free one beside it.
+    func testADragTakesTheNearestMarkerThatCanMove() async throws {
+        let controller = makeController()
+        feed(controller)
+        let width = 1_000.0
+        func x(_ frequency: Double) -> Double { controller.viewport.fraction(of: frequency) * width }
+        let a = controller.placeSpectrumMarker(frequency: 6.6e6)
+        let b = controller.placeSpectrumMarker(frequency: 6.8e6)
+        let c = controller.placeSpectrumMarker(frequency: 7.0e6)
+        XCTAssertEqual(controller.markerPair?.other.id, c.id)
+        for marker in [a, b, c] {
+            XCTAssertEqual(controller.markerGrab(atX: x(marker.frequency) + 5, width: width), .marker(marker.id))
+        }
+        XCTAssertNil(controller.markerGrab(atX: x(6.8e6) + 7, width: width))
+        XCTAssertNil(controller.markerGrab(atX: 0, width: 0))
+
+        controller.setMarkerLocked(id: b.id, true)
+        XCTAssertEqual(controller.markerGrab(atX: x(6.8e6), width: width), .locked(b.id))
+        let hertzPerPoint = controller.viewport.visibleWidth / width
+        controller.moveMarker(id: c.id, to: 6.8e6 + 3 * hertzPerPoint)
+        XCTAssertEqual(controller.markerGrab(atX: x(6.8e6), width: width), .marker(c.id))
     }
 
     /// Clear Others leaves what is being measured; both clears come back.

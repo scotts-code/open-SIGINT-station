@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTCore
@@ -65,7 +65,7 @@ struct EventsWindow: View {
                     Text("detection off").font(.caption).foregroundStyle(.orange)
                 }
                 Spacer()
-                Toggle("Impulses", isOn: shownBinding(.impulse))
+                Toggle("Impulses, bursty signals", isOn: shownBinding(.impulse))
                 Toggle("New carriers", isOn: shownBinding(.newCarrier))
             }
             .padding(8)

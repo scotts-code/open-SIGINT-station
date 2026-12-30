@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // See include/oss_sdrplay.h. The real implementation is compiled only when
 // the SDRplay API headers are installed; the library itself is loaded at run

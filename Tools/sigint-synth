@@ -1,6 +1,6 @@
 #!/bin/sh
 # open-SIGINT-station: synthetic SigMF recordings with exact ground truth.
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #
 # Builds and runs the sigint-synth tool from the OpenSIGINTKit package.
 #   Tools/sigint-synth --list-presets

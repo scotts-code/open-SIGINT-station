@@ -1,5 +1,5 @@
 // open-SIGINT-station: SGP4 and SDP4 orbit propagation.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // A Swift port of the SGP4 code that accompanies
 //   D. A. Vallado, P. Crawford, R. Hujsak, T. S. Kelso,
