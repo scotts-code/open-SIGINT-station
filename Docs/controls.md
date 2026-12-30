@@ -131,7 +131,8 @@ measurement bar or its text.
   second, the same reading in the chip, the bar and the list. "No signal"
   comes or goes only once the change has lasted 1.5 seconds. Inside a signal
   that fills most of the display, the level is compared with the quieter part
-  of the band. The diamonds on
+  of the band. Two markers in one signal each read the part around them
+  (1/50 of the display), so you can compare its two ends. The diamonds on
   the trace move with every line.
 - **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
