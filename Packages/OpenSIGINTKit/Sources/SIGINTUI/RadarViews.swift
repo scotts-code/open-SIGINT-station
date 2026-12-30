@@ -198,8 +198,13 @@ private struct RadarHeader: View {
 
     private func summary(_ analysis: RadarAnalysis) -> String {
         var parts: [String] = []
-        parts.append("\(analysis.emitters.count) radar emitter(s)")
-        parts.append("\(analysis.emitterPulseCount) of \(analysis.pulses.count) pulses in emitters")
+        if analysis.emitters.isEmpty {
+            parts.append("No clear radar")
+            parts.append("\(analysis.pulses.count) pulses or spikes")
+        } else {
+            parts.append("\(analysis.emitters.count) radar emitter(s)")
+            parts.append("\(analysis.emitterPulseCount) of \(analysis.pulses.count) pulses in emitters")
+        }
         parts.append(String(format: "%.1f s", analysis.duration))
         parts.append(FrequencyFormatting.string(hertz: analysis.band.upperBound - analysis.band.lowerBound) + " band")
         if analysis.clippedPulseCount > 0 { parts.append("\(analysis.clippedPulseCount) clipped") }
