@@ -704,6 +704,16 @@ carrier list.
 - [ ] Analysis > Interference > Interference Window lists it under "Lines labeled
   automatically". Press Remove: the label goes.
 
+### A11f. Birdie hunt (needs the RSPduo)
+
+- [ ] Unplug the antenna. Open Analysis > Interference > Birdie Hunt…, choose
+  220 to 230 MHz and press Start Hunt. The bar should fill in about the time
+  shown, and the receiver should end where it was.
+- [ ] It should list the pattern "7 × tuning against the 24 MHz clock".
+- [ ] Press Save Birdies, connect the antenna and tune to 226.300 MHz. The line
+  near 226.400 MHz should be labeled "Made by the receiver" within 10 seconds.
+- [ ] Start another hunt and press Stop. The receiver goes back at once.
+
 ### A12. Saved analyses (PR 54)
 
 - [ ] Open a recording, ⌥-click three markers, rename one and lock it, set a

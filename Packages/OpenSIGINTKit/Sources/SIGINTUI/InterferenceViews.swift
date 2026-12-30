@@ -26,6 +26,7 @@ public struct InterferenceMenuItems: View {
             .disabled(!controller.interference.settings.findCombs)
         Divider()
         Button("Site Noise Survey…") { open(.survey) }
+        Button("Birdie Hunt…") { open(.birdies) }
         Button("Interference Window…") { open(.combs) }
     }
 
@@ -41,7 +42,7 @@ public struct InterferenceMenuItems: View {
 }
 
 enum InterferenceTab: String {
-    case combs, survey
+    case combs, survey, birdies
     static let key = "interferenceTab"
 }
 
@@ -76,6 +77,7 @@ struct InterferenceWindow: View {
         TabView(selection: $tab) {
             CombList(controller: controller).tabItem { Text("Combs") }.tag(InterferenceTab.combs.rawValue)
             SiteNoiseSurveyView(controller: controller).tabItem { Text("Site Noise Survey") }.tag(InterferenceTab.survey.rawValue)
+            BirdieHuntView(controller: controller).tabItem { Text("Birdie Hunt") }.tag(InterferenceTab.birdies.rawValue)
         }
         .padding(10)
         .navigationTitle("Interference")

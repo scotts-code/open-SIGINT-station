@@ -189,3 +189,25 @@ receiver**, with no check needed, and carriers there read "receiver's own".
   Check Signal tells the two apart.
 - The Interference window lists the rules under "Lines labeled automatically".
   Remove stops the labels.
+
+### Birdie hunt
+
+A birdie is a line the receiver makes by itself. With no antenna connected,
+every line is one, also those that keep their frequency like a real station,
+which Check Signal can't tell apart. **Analysis > Interference > Birdie Hunt…**
+looks for them:
+
+1. Unplug the antenna at the receiver, or put a 50 Ω terminator on the input.
+2. Choose a range and press Start Hunt. The receiver steps across it, then
+   goes back to where it was. 20 MHz takes about a minute.
+3. Look at what it found, and press Save Birdies to keep it.
+
+On the RSPduo it also tunes to the places where a line made from the 24 MHz
+clock would show: such a line crosses the display so fast that plain steps
+would miss it. Each pattern is confirmed with a larger move before it counts.
+
+Nothing is saved until you say so. Don't save if you heard stations during the
+hunt: the antenna was still connected, or a strong signal got in without it.
+Saved lines are labeled "Made by the receiver". Forget, on the Site Noise
+Survey tab, removes the lines that keep their frequency, and the Combs tab
+lists the patterns.

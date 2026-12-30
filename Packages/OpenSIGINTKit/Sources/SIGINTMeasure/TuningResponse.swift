@@ -189,10 +189,20 @@ public struct TuningResponse: Sendable, Equatable {
             .min { abs($0.frequency - expected) < abs($1.frequency - expected) }
     }
 
+    /// How each line stands to the receiver, from one move of the center:
+    /// those that fit exactly one rule. Meant for a receiver with nothing on
+    /// its input, whose lines are steady and few.
+    public static func sort(before: TuningObservation, moved: TuningObservation) -> [TuningResponse] {
+        before.lines.compactMap { line in
+            guard before.shows(line.frequency) else { return nil }
+            return try? judge(target: line.frequency ... line.frequency, before: before, moved: [moved], after: before).get()
+        }
+    }
+
     /// Multiples tried. Far past the ninth the copies are too weak to see.
     static let multiples = -13 ... 13
     /// A line must stand this far above the floor to be followed, dB.
-    static let minimumHeightDB: Float = 10
+    public static let minimumHeightDB: Float = 10
     /// How much its level may differ from one tuning to the next, dB.
     static let levelToleranceDB: Float = 10
     /// The most a line may wander by itself, hertz.
