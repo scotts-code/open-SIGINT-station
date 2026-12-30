@@ -153,7 +153,7 @@ struct HistoryOverlay: View {
         let details = detailsPlace(box: box, name: name, text: CGSize(width: 334, height: 14), size: size, split: split)
         // The markers' readout is at the foot of the spectrum.
         let top = controller.markers.isEmpty ? 0 : split
-        return AnnotationLayout.barPlace(size: CGSize(width: SelectionBar.width(in: size.width), height: SelectionBar.height),
+        return AnnotationLayout.barPlace(size: CGSize(width: SelectionBar.width(in: size.width), height: SelectionBar.height(in: size.width)),
                                          box: box, labels: [name, details], live: liveButtonRect(size: size, split: split), view: size, top: top)
     }
 
@@ -608,8 +608,8 @@ struct HistoryOverlay: View {
             let name = CGRect(x: corner.width, y: corner.height, width: title.width + 10, height: title.height + 2)
             var mark = SelectionMark(item: item, box: box, name: name)
             guard item.id == controller.activeSelectionID else { return mark }
-            let string = String(format: "%@ to %@, %@ wide, %@", FrequencyFormatting.string(hertz: region.frequency.lowerBound, decimals: 3),
-                                FrequencyFormatting.string(hertz: region.frequency.upperBound, decimals: 3),
+            let string = String(format: "%@, %@ wide, %@",
+                                StationController.edgesText(region.frequency, visibleWidth: controller.viewport.visibleWidth),
                                 region.widthText, HistoryFormat.clock(region.time.lowerBound))
             let text = context.resolve(Text(string).font(.caption2.monospacedDigit()).foregroundColor(item.color))
             let measured = text.measure(in: CGSize(width: 400, height: 40))
@@ -743,10 +743,11 @@ struct SelectionBar: View {
     let selection: WaterfallSelection
     let width: CGFloat
     let openInspector: (Int) -> Void
-    /// The most it takes; it is only as tall as its content.
-    static let height: CGFloat = 104
+    /// The most it takes; it is only as tall as its content. On a narrow
+    /// waterfall Discard Selection gets a row of its own.
+    static func height(in available: CGFloat) -> CGFloat { width(in: available) < 680 ? 134 : 104 }
 
-    /// Narrower on a narrow waterfall, where some buttons move to a menu.
+    /// Narrower on a narrow waterfall.
     static func width(in available: CGFloat) -> CGFloat { min(680, max(available - 8, 460)) }
 
     var body: some View {
@@ -766,32 +767,49 @@ struct SelectionBar: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
-            HStack(spacing: 8) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        mainButtons(region, hasIQ: hasIQ)
-                        moreButtons(region)
-                    }
-                    HStack(spacing: 8) {
-                        mainButtons(region, hasIQ: hasIQ)
-                        Menu("More") { moreButtons(region) }.fixedSize()
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    toolButtons(region, hasIQ: hasIQ)
+                    Spacer(minLength: 0)
+                    discardButton
+                    hideButton
                 }
-                Spacer(minLength: 0)
-                Button {
-                    controller.hideSelection(id: selection.id)
-                } label: {
-                    Image(systemName: "xmark")
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        toolButtons(region, hasIQ: hasIQ)
+                        Spacer(minLength: 0)
+                        hideButton
+                    }
+                    discardButton
                 }
-                .accessibilityLabel("Hide selection")
-                .help("Hides \(selection.name) and keeps its raw signal. Analysis > Selections shows it again or deletes it.")
-                .keyboardShortcut(.cancelAction)
             }
         }
         .padding(8)
         .frame(width: width)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.12).opacity(0.95)))
         .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder
+    private func toolButtons(_ region: WaterfallRegion, hasIQ: Bool) -> some View {
+        mainButtons(region, hasIQ: hasIQ)
+        Menu("More") { moreButtons(region) }.fixedSize()
+    }
+
+    private var discardButton: some View {
+        Button("Discard Selection", role: .destructive) { controller.removeSelection(id: selection.id) }
+            .help("Removes \(selection.name) and its raw signal for good, and frees \(StationController.megabytes(selection.heldBytes)). Files you saved from it stay.")
+    }
+
+    private var hideButton: some View {
+        Button {
+            controller.hideSelection(id: selection.id)
+        } label: {
+            Image(systemName: "xmark")
+        }
+        .accessibilityLabel("Hide selection")
+        .help("Hides \(selection.name) and keeps its raw signal. Analysis > Selections shows it again or discards it.")
+        .keyboardShortcut(.cancelAction)
     }
 
     @ViewBuilder
