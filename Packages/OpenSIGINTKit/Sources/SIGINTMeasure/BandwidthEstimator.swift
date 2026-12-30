@@ -142,11 +142,13 @@ public struct BandwidthEstimator: Sendable {
         if let top = signal.indices.max(by: { signal[$0] < signal[$1] }) {
             let total = signal.reduce(0, +)
             let line = max(0, top - 2) ... min(signal.count - 1, top + 2)
-            let beside = (max(0, top - 12) ..< line.lowerBound).map { signal[$0] } + (line.upperBound + 1 ..< max(line.upperBound + 1, min(signal.count, top + 13))).map { signal[$0] }
+            let beside = Array(signal[max(0, top - 12) ..< line.lowerBound]) + Array(signal[(line.upperBound + 1) ..< max(line.upperBound + 1, min(signal.count, top + 13))])
             let level = max(0, beside.isEmpty ? 0 : Statistics.mean(beside))
-            let share = line.reduce(0.0) { $0 + signal[$1] - level } / max(total, 1e-300)
+            let excess: Double = line.reduce(0.0) { $0 + signal[$1] - level }
+            let share = excess / max(total, 1e-300)
             if share >= 0.25 { return nil }
-            if share < 0.1, signal[top] + s.noise[top] > 1.1 * byNoise * (level + s.noise[top]) {
+            let scatter: Double = 1.1 * byNoise * (level + s.noise[top])
+            if share < 0.1, signal[top] + s.noise[top] > scatter {
                 for i in line { signal[i] = level }
             }
         }

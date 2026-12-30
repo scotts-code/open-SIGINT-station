@@ -104,8 +104,12 @@ final class MeasureModelTests: XCTestCase {
         let bins = 1000, noise = 1e-6
         let power = (0 ..< bins).map { i -> Double in
             let f = Double(i - bins / 2) * 10
-            let level = noise * (1 + snr * pow(2, -pow(2 * f / halfPowerWidth, 2)) + (i == bins / 2 ? line : 0))
-            let sum = (0 ..< averages).reduce(0.0) { total, _ in total - log(Double.random(in: 1e-12 ..< 1, using: &generator)) }
+            let away: Double = 2 * f / halfPowerWidth
+            let bell: Double = snr * pow(2, -away * away)
+            let extra: Double = i == bins / 2 ? line : 0
+            let level: Double = noise * (1 + bell + extra)
+            var sum = 0.0
+            for _ in 0 ..< averages { sum -= log(Double.random(in: 1e-12 ..< 1, using: &generator)) }
             return level * sum / Double(averages)
         }
         return PowerSpectrum(power: power, noise: [Double](repeating: noise, count: bins), firstFrequency: -5000, binWidth: 10,
