@@ -656,7 +656,29 @@ use (light or dark), and anything cut off or hard to read.
   whole band (a light switch) stay separate impulses.
 - [ ] Still there, put two markers inside the wide signal: both keep reading
   levels while the traffic comes and goes. One beside the signal, on the dark
-  part, reads "no signal".
+  part, reads "no signal". Put them where the signal is stronger and weaker:
+  Δpk and Δavg show the difference, and each diamond stays near its marker.
+- [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
+  when both signals burst at the same time.
+- [ ] Set a marker. In the sidebar's Receiver section the stepper sits right
+  against the MHz field and the marker button to its right. Point at each of
+  the three: each shows its own help, and the stepper's gives its step.
+- [ ] Save a selection with Save I/Q and open that recording. Both sides,
+  beyond the band you saved, are gray on the spectrum and the waterfall, with
+  a line at each edge and "Processing artifacts: do not use". Zoom until a
+  side is narrow: the words wrap, then turn sideways. ⇧-drag across an edge:
+  the box stops there. Lines from before you opened it are not gray.
+- [ ] ⇧-drag a box on the waterfall: no yellow lines appear, and the side plot
+  shows the box's band. ⇧-drag on the spectrum: two yellow lines appear, named
+  "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
+  draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
+  pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Time on the waterfall: let it run for five minutes, then choose the
+  longest time from **Time on screen** at the bottom right. All five minutes
+  show at once, new lines still come in at the top, and the clock times, boxes
+  and detections sit where they belong. Choose the shortest: lines are tall
+  and sharp. ⌥⌘-scroll steps through the times; scrolled back in the history,
+  the moment under the pointer stays put. Scrolling and menus stay smooth.
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
@@ -1228,9 +1250,8 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
 - [ ] Save a region that holds a signal you know (⇧-drag a box, **Save
   I/Q**), then open the saved file. Draw a box over all of the waterfall's
-  width and choose **Identify**. The list should show the same signal as a
-  box on the signal alone, and a note should give the limits of the band the
-  file holds.
+  width and choose **Identify**. The box stops at the gray sides, and the list
+  should show the same signal as a box on the signal alone.
 - [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
   with where it started and ended.
 
