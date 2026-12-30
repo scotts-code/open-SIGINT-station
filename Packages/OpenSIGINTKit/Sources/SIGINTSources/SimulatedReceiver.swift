@@ -1,6 +1,7 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import CDSPCore
 import Foundation
 import SIGINTCore
 import SIGINTProfiles
@@ -29,12 +30,23 @@ public struct SimulatedEmitter: Sendable, Equatable {
     /// Peak power relative to full scale, in dB.
     public var levelDBFS: Double
     public var kind: Kind
+    /// Nil for a real signal. A number makes it a false copy: the receiver
+    /// puts it at that many times its center, less `frequencyHz`, from the
+    /// center. 1 is a mirror image, 7 the copy by the seventh multiple of
+    /// the tuning oscillator, and 0 a line that doesn't move with the tuning.
+    public var falseMultiple: Int?
 
-    public init(name: String, frequencyHz: Double, levelDBFS: Double, kind: Kind = .carrier) {
+    public init(name: String, frequencyHz: Double, levelDBFS: Double, kind: Kind = .carrier, falseMultiple: Int? = nil) {
+        self.falseMultiple = falseMultiple
         self.name = name
         self.frequencyHz = frequencyHz
         self.levelDBFS = levelDBFS
         self.kind = kind
+    }
+
+    /// Where it shows, relative to the receiver's center, hertz.
+    public func offset(center: Double) -> Double {
+        falseMultiple.map { Double($0) * center - frequencyHz } ?? (frequencyHz - center)
     }
 
     /// A few HF signals around 10 MHz, where the Phase 1 test gate tunes
@@ -56,6 +68,16 @@ public struct SimulatedEmitter: Sendable, Equatable {
     public static let broadcastScene: [SimulatedEmitter] = [
         SimulatedEmitter(name: "Medium-wave carrier", frequencyHz: 1_250_000, levelDBFS: -35),
         SimulatedEmitter(name: "FM broadcast carrier", frequencyHz: 98_100_000, levelDBFS: -30),
+    ]
+
+    /// What an RSPduo was seen to make from its own 24 MHz clock (the 7th
+    /// multiple of its tuning against the 65th and 66th of the clock), and a
+    /// real carrier beside each, to try Check Signal on at 222.8 and 226.3 MHz.
+    public static let clockScene: [SimulatedEmitter] = [
+        SimulatedEmitter(name: "Clock line, 65 × 24 MHz", frequencyHz: 1_560_000_000, levelDBFS: -40, falseMultiple: 7),
+        SimulatedEmitter(name: "Clock line, 66 × 24 MHz", frequencyHz: 1_584_000_000, levelDBFS: -40, falseMultiple: 7),
+        SimulatedEmitter(name: "Carrier", frequencyHz: 223_100_000, levelDBFS: -45),
+        SimulatedEmitter(name: "Carrier", frequencyHz: 226_150_000, levelDBFS: -45),
     ]
 
     /// What the app's simulated receiver hears.
@@ -114,7 +136,8 @@ public struct SimulatedSignalGenerator: Sendable {
     public var frontEnd: SimulatedFrontEnd?
     public private(set) var channelSettings: [ReceiverSettings]
 
-    private var random: SplitMix64
+    /// State of the noise generator.
+    private var noiseState: UInt64
     /// Samples produced so far, per channel.
     private var produced: [Int]
     /// Carrier phase of each emitter on each channel, in cycles.
@@ -126,7 +149,7 @@ public struct SimulatedSignalGenerator: Sendable {
         self.emitters = emitters
         self.noiseDBFS = noiseDBFS
         self.channelSettings = channelSettings
-        random = SplitMix64(seed: seed)
+        noiseState = seed
         produced = Array(repeating: 0, count: channelSettings.count)
         phases = Array(repeating: Array(repeating: 0, count: emitters.count), count: channelSettings.count)
     }
@@ -161,46 +184,26 @@ public struct SimulatedSignalGenerator: Sendable {
         // Complex Gaussian noise: each of I and Q carries half the power.
         let noise = noiseDBFS + (frontEnd?.gainChangeDB(settings) ?? 0)
         let sigma = (pow(10, noise / 10) / 2).squareRoot()
-        var i = 0
-        while i < 2 * count {
-            let (a, b) = random.nextGaussianPair()
-            samples[i] = Float(a * sigma)
-            samples[i + 1] = Float(b * sigma)
-            i += 2
-        }
+        dsp_synth_noise(&noiseState, sigma, &samples, count)
 
         for (index, emitter) in emitters.enumerated() {
-            let offset = emitter.frequencyHz - settings.centerFrequencyHz
-            // The anti-alias filter removes anything outside the sampled band.
-            var span = 0.0
-            if case .sweep(let width, _) = emitter.kind { span = width / 2 }
-            guard abs(offset) - span < rate / 2 else { continue }
-            let amplitude = pow(10, (emitter.levelDBFS + (frontEnd?.changeDB(settings, atHz: emitter.frequencyHz) ?? 0)) / 20)
-            var phase = phases[channel][index]
-            for n in 0 ..< count {
-                let t = Double(start + n) / rate
-                var frequency = offset
-                var on = true
-                switch emitter.kind {
-                case .carrier:
-                    break
-                case .keyed(let period, let onTime):
-                    on = t.truncatingRemainder(dividingBy: period) < onTime
-                case .pulsed(let period, let width):
-                    on = t.truncatingRemainder(dividingBy: period) < width
-                case .sweep(let width, let period):
-                    let fraction = t.truncatingRemainder(dividingBy: period) / period
-                    frequency += width * (fraction - 0.5)
-                }
-                if on && abs(frequency) < rate / 2 {
-                    let angle = 2 * Double.pi * phase
-                    samples[2 * n] += Float(amplitude * cos(angle))
-                    samples[2 * n + 1] += Float(amplitude * sin(angle))
-                }
-                phase += frequency / rate
-                phase -= phase.rounded(.down)
+            let offset = emitter.offset(center: settings.centerFrequencyHz)
+            var heard = dsp_synth_emitter()
+            heard.offset_hz = offset
+            heard.amplitude = pow(10, (emitter.levelDBFS + (frontEnd?.changeDB(settings, atHz: emitter.frequencyHz) ?? 0)) / 20)
+            switch emitter.kind {
+            case .carrier:
+                break
+            case .keyed(let period, let onTime), .pulsed(let period, let onTime):
+                heard.period_seconds = period
+                heard.on_seconds = onTime
+            case .sweep(let width, let period):
+                heard.period_seconds = period
+                heard.sweep_hz = width
             }
-            phases[channel][index] = phase
+            // The anti-alias filter removes anything outside the sampled band.
+            guard abs(offset) - heard.sweep_hz / 2 < rate / 2 else { continue }
+            dsp_synth_add(&heard, rate, Int64(start), &phases[channel][index], &samples, count)
         }
 
         produced[channel] = start + count
@@ -232,6 +235,11 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
     private var task: Task<Void, Never>?
     private var continuation: AsyncStream<IQBlock>.Continuation?
     private let tagger = StreamTagger()
+    /// Blocks that wait for a slow reader before the oldest is lost: 5 s in
+    /// real time. Making the samples loads the same processor that reads
+    /// them, so a busy computer falls further behind here than with a
+    /// real receiver.
+    static let backlog = 256
 
     public init(
         profile: ReceiverProfile = .rspduo, deviceName: String = "Simulated receiver",
@@ -279,7 +287,7 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
     public func makeBlockStream() -> AsyncStream<IQBlock> {
         stop()
         tagger.reset()
-        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(64))
+        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(Self.backlog))
         let closed = lock.withLock { currentState == .closed }
         if closed {
             continuation.finish()
@@ -362,34 +370,5 @@ public struct SimulatedReceiverDriver: ReceiverDriver {
     public func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
         guard device.driverName == name else { throw ReceiverError.deviceNotFound(device.name) }
         return try SimulatedReceiver(profile: profile ?? self.profile, deviceName: device.name, settings: settings, emitters: emitters)
-    }
-}
-
-/// A small, fast, seedable generator (Steele, Lea and Flood, "Fast
-/// splittable pseudorandom number generators", OOPSLA 2014), with
-/// Box-Muller Gaussian pairs.
-struct SplitMix64: Sendable {
-    private var state: UInt64
-
-    init(seed: UInt64) { state = seed }
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
-
-    /// Uniform in (0, 1], never 0, so the logarithm below is finite.
-    mutating func nextUnit() -> Double {
-        (Double(next() >> 11) + 1) / 9_007_199_254_740_992.0
-    }
-
-    /// Two independent standard normal values (Box and Muller, 1958).
-    mutating func nextGaussianPair() -> (Double, Double) {
-        let radius = (-2 * log(nextUnit())).squareRoot()
-        let angle = 2 * Double.pi * nextUnit()
-        return (radius * cos(angle), radius * sin(angle))
     }
 }

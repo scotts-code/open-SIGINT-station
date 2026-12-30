@@ -147,7 +147,7 @@ final class BandBarLayoutTests: XCTestCase {
     func testADSBLeadsOnItsFrequencies() async throws {
         for megahertz in [978.0, 1090.0] {
             let near = layout(megahertz - 3, megahertz + 3)
-            for bar in BandBarGeometry.Bar.allCases {
+            for bar in [BandBarGeometry.Bar.bands, .modes, .channels] {
                 let entry = try XCTUnwrap(near.entry(at: 620, in: bar), "\(megahertz)")
                 XCTAssertTrue(entry.name.hasPrefix("ADS-B"), entry.name)
             }
@@ -169,19 +169,66 @@ final class BandBarLayoutTests: XCTestCase {
         XCTAssertFalse(plan.hasChannels(in: 98e6 ... 100e6))
     }
 
-    func testEveryKindHasItsOwnColor() async {
-        var used = Set<String>()
-        for band in plan.bands {
-            guard case .band(let kind) = band.role else { continue }
-            XCTAssertNotNil(BandBarColors.swatch(kind: kind), kind)
+    private func planWithMine(_ edits: [BandPlanEdit]) -> BandBarPlan {
+        BandBarPlan(table: BandPlan.table.applying(edits), allocations: BandBarPlan.allocations, policy: .usDefault)
+    }
+
+    func testAddedEntriesHaveTheirOwnBar() async throws {
+        var changed = BandPlanEdit(kind: .channel, name: "My FT8", megahertz: 14.074)
+        changed.id = try XCTUnwrap(plan.channels.first { $0.name == "FT8" && $0.channelHertz == 14.074e6 }).id
+        let mine = planWithMine([BandPlanEdit(kind: .band, name: "Club band", lowerMHz: 14, upperMHz: 14.35),
+                                 BandPlanEdit(kind: .use, name: "Net", lowerMHz: 14.28, upperMHz: 14.32),
+                                 BandPlanEdit(kind: .channel, name: "Beacon", megahertz: 14.15), changed])
+        XCTAssertEqual(Set(mine.mine.map(\.name)), ["Club band", "Net", "Beacon"])
+        XCTAssertEqual(mine.bands, plan.bands, "the built-in plan is untouched")
+        XCTAssertEqual(mine.modes, plan.modes)
+        XCTAssertTrue(mine.channels.contains { $0.name == "My FT8" && $0.isOwn }, "a change stays where the entry was")
+        XCTAssertEqual(mine.channels.count, plan.channels.count)
+        XCTAssertTrue(mine.hasMine(in: 14.1e6 ... 14.2e6))
+        XCTAssertFalse(mine.hasMine(in: 7e6 ... 7.3e6))
+        XCTAssertFalse(plan.hasMine(in: 0 ... 6e9))
+
+        let layout = BandBarLayout(plan: mine, lowHz: 13.9e6, highHz: 14.4e6, width: 1000) { Double($0.count) * 6 }
+        XCTAssertEqual(layout.entry(at: 500, in: .mine)?.name, "Beacon")
+        XCTAssertEqual(layout.entry(at: 800, in: .mine)?.name, "Net")
+        XCTAssertEqual(layout.entry(at: 300, in: .mine)?.name, "Club band")
+        XCTAssertNil(layout.entry(at: 950, in: .mine))
+        XCTAssertEqual(layout.mineChannels.first?.name?.text, "Beacon")
+        let spans = (layout.mineBlocks.compactMap(\.label) + layout.mineChannels.compactMap(\.name)).sorted { $0.x < $1.x }
+        XCTAssertEqual(Set(spans.map(\.text)), ["Club band", "Net", "Beacon"])
+        for (a, b) in zip(spans, spans.dropFirst()) { XCTAssertLessThanOrEqual(a.x + a.width / 2, b.x - b.width / 2) }
+        let builtIn = BandBarLayout(plan: plan, lowHz: 13.9e6, highHz: 14.4e6, width: 1000) { Double($0.count) * 6 }
+        XCTAssertEqual(layout.bands, builtIn.bands)
+        XCTAssertEqual(layout.modes, builtIn.modes)
+    }
+
+    func testEverySchemeColorsEveryKind() async {
+        XCTAssertEqual(Set(BandPlanColors.families), Set(BandPlanTable.Family.allCases))
+        for scheme in BandPlanColors.allCases {
+            for band in plan.bands {
+                XCTAssertNotNil(scheme.swatch(kind: band.bandKind ?? ""), "\(scheme) \(band.name)")
+            }
+            var swatches: [BandBarSwatch] = BandPlanColors.kinds.compactMap { scheme.swatch(kind: $0.kind) }
+            for family in BandPlanColors.families { swatches.append(scheme.swatch(family)) }
+            XCTAssertEqual(swatches.count, 18)
+            XCTAssertEqual(Set(swatches.map(\.hex)).count, 18, "\(scheme) uses a color twice")
+            for swatch in swatches {
+                XCTAssertGreaterThan(BandBarSwatch.contrast(swatch, swatch.ink), 4.4, "\(scheme) \(String(swatch.hex, radix: 16))")
+            }
         }
-        let swatches = BandBarColors.kinds.map(\.swatch) + BandPlanTable.Family.allCases.map(BandBarColors.swatch)
-        for swatch in swatches { used.insert("\(swatch.red) \(swatch.green) \(swatch.blue)") }
-        XCTAssertEqual(used.count, swatches.count)
     }
 
     /// At every zoom, on every band: labels stay inside the view, clear of
     /// the tags, and never overlap.
+    /// With 1 MHz in view FT8 and JS8 are a few points apart, and FT8 has no
+    /// room on its left.
+    func testFT8KeepsItsNameBesideJS8() async {
+        let layout = BandBarLayout(plan: plan, lowHz: 6.82e6, highHz: 7.96e6, width: 950) { Double($0.count) * 7 }
+        let names = layout.channels.compactMap { $0.name?.text }
+        XCTAssertTrue(names.contains("FT8, JS8"), "\(names)")
+        XCTAssertFalse(names.contains("JS8"))
+    }
+
     func testLabelsNeverOverlap() async {
         for band in plan.bands {
             for zoom in [0.05, 0.3, 1.2, 8.0] {

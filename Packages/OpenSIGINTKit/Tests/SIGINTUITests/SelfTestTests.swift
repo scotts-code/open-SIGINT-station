@@ -99,10 +99,10 @@ final class SelfTestTests: XCTestCase {
         let settings = controller.channelSettings, audio = controller.audio
         let logged = controller.recentCarrierRecords.count
 
-        let report = try await run(controller, SelfTestCheck.allCases)
+        let report = try await run(controller, SelfTestCheck.allCases.filter { !$0.isGuided })
         let text = report.text()
         var wanted: [SelfTestCheck: SelfTestOutcome] = [:]
-        for check in SelfTestCheck.allCases { wanted[check] = .passed }
+        for check in SelfTestCheck.allCases where !check.isGuided { wanted[check] = .passed }
         wanted[.display] = .notTested  // no window here
         XCTAssertEqual(outcomes(report), wanted, text)
         XCTAssertNil(report.stopped)
@@ -140,6 +140,8 @@ final class SelfTestTests: XCTestCase {
     func testADeafGainControlAndDeadNotchesFail() async throws {
         let controller = try makeController(driver: BrokenDriver(kind: .ignoresGainAndNotches))
         defer { controller.close() }
+        // This receiver never says that anything changed.
+        controller.selfTest.limits.tagSeconds = 0.3
         let report = try await run(controller, [.gain, .notches])
         XCTAssertEqual(outcomes(report), [.gain: .failed, .notches: .failed], report.text())
     }
@@ -151,6 +153,17 @@ final class SelfTestTests: XCTestCase {
         defer { controller.close() }
         let report = try await run(controller, [.notches])
         XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
+    }
+
+    /// Lost samples are zeros in the buffer. Measured, they looked like a
+    /// noise floor 200 dB too low, and a band without a station failed.
+    func testGapsAreNotMeasuredAsNoise() async throws {
+        let controller = try makeController(driver: BrokenDriver(kind: .losesSamples))
+        defer { controller.close() }
+        let report = try await run(controller, [.notches])
+        XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
+        XCTAssertTrue(report.text().contains("Samples went missing during"), report.text())
+        XCTAssertFalse(report.text().contains("nothing could be measured"), report.text())
     }
 
     func testAReceiverThatDoesNotOpenAgainFailsAndEndsTheRun() async throws {
@@ -284,6 +297,18 @@ final class SelfTestTests: XCTestCase {
         let controller = try makeController()
         defer { controller.close() }
         try await wait { controller.captureCenter != nil }
+        XCTAssertNil(controller.selfTest.unavailableReason)
+        #if os(macOS) || os(Linux)
+        // Programs fed from the Listen frequency would be dragged along.
+        controller.decoders.hdRadio.setOn(true)
+        XCTAssertTrue(controller.selfTest.unavailableReason?.contains("HD Radio") == true)
+        controller.decoders.hdRadio.setOn(false)
+        controller.decoders.link.port = 0
+        XCTAssertNil(controller.decoders.link.setOn(true))
+        XCTAssertTrue(controller.selfTest.unavailableReason?.contains("another program") == true)
+        controller.decoders.link.setOn(false)
+        XCTAssertNil(controller.selfTest.unavailableReason)
+        #endif
         controller.startRecording()
         XCTAssertNotNil(controller.selfTest.unavailableReason)
         controller.selfTest.start()
@@ -472,7 +497,7 @@ final class SelfTestTests: XCTestCase {
 
 /// A simulated receiver with a fault.
 private struct BrokenDriver: ReceiverDriver {
-    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind }
+    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind, losesSamples }
 
     /// Every setting asked for, and how often it was opened.
     final class Log: @unchecked Sendable {
@@ -492,10 +517,21 @@ private struct BrokenDriver: ReceiverDriver {
 
     func devices() throws -> [ReceiverDeviceInfo] { try SimulatedReceiverDriver().devices() }
 
+    /// An RSPduo without the DAB notch: the scene has nothing for that one,
+    /// and looking through its band is most of the notch check's time. The
+    /// run with every check has it.
+    static let profile: ReceiverProfile = {
+        var profile = ReceiverProfile.rspduo
+        profile.switchableFilters?.removeAll { $0.id == "rspduo-dab-notch" }
+        return profile
+    }()
+
     func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
         if log.opened() > 1 && kind == .opensOnce { throw ReceiverError.deviceNotFound(device.name) }
         log.note(settings)
-        return try BrokenReceiver(inner: SimulatedReceiver(settings: settings), kind: kind, log: log)
+        // The band without a station is wanted when samples go missing.
+        let used = kind == .losesSamples ? .rspduo : Self.profile
+        return try BrokenReceiver(inner: SimulatedReceiver(profile: used, settings: settings), kind: kind, log: log)
     }
 }
 
@@ -535,6 +571,21 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
 
     func makeBlockStream() -> AsyncStream<IQBlock> {
         let blocks = inner.makeBlockStream()
+        if kind == .losesSamples {
+            // Gaps of 0.12 s, longer than a measurement: some fall wholly
+            // inside one.
+            let (stream, put) = AsyncStream<IQBlock>.makeStream()
+            let task = Task.detached {
+                var number = 0
+                for await block in blocks {
+                    number += 1
+                    if number % 20 >= 6 { put.yield(block) }
+                }
+                put.finish()
+            }
+            put.onTermination = { _ in task.cancel() }
+            return stream
+        }
         guard kind == .lagsBehind else { return blocks }
         let (waiting, put) = AsyncStream<(IQBlock, ContinuousClock.Instant)>.makeStream()
         Task.detached {

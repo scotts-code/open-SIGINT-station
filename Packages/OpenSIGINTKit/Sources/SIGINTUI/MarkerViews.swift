@@ -167,6 +167,15 @@ struct MarkerList: View {
                         .fixedSize()
                 }
             }
+            // Last, so that nothing above moves as results come and go.
+            if let pair = controller.markerPair, let movement = controller.movement(from: pair.reference, to: pair.other) {
+                Divider()
+                MovementSummary(reference: pair.reference.name, other: pair.other.name, movement: movement)
+            }
+            if let id = controller.signalCheck.markerID, let marker = controller.marker(id: id) {
+                Divider()
+                SignalCheckSummary(controller: controller, marker: marker)
+            }
         }
         .padding(12)
         .frame(width: 440)
@@ -175,6 +184,8 @@ struct MarkerList: View {
         // waterfall through. (`Color.primary`, since `.primary` means the
         // inherited white.)
         .foregroundStyle(Color.primary)
+        // The chip's one-line limit would cut the help text short.
+        .lineLimit(nil)
         .presentationBackground(.background)
     }
 
@@ -270,6 +281,10 @@ private struct MarkerRow: View {
             .toggleStyle(.button)
             .help(marker.locked ? "Locked: it can't be moved, changed or cleared. Click to unlock." : "Lock this marker, so it can't be moved, changed or cleared.")
             Menu {
+                Button("Check Signal") { controller.signalCheck.check(marker: marker.id) }
+                    .disabled(controller.receiver == nil)
+                    .help(SignalCheckSummary.help)
+                Divider()
                 Button("Tune Here") { controller.tune(to: marker.frequency) }
                     .disabled(controller.receiver == nil)
                 Button("Listen Here") { controller.listenSuggested(at: marker.frequency) }

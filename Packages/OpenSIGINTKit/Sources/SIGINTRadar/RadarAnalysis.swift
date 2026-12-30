@@ -11,12 +11,21 @@ public enum RadarEmitterKind: String, Sendable, Codable, Equatable, CaseIterable
     case pulsed
     /// A frequency sweep, such as an FMCW or over-the-horizon radar.
     case swept
+
+    /// The type shown to people, the same in every window.
+    public var name: String {
+        switch self {
+        case .pulsed: return "pulsed radar"
+        case .swept: return "swept radar"
+        }
+    }
 }
 
 /// One radar emitter found in the analyzed signal: the Phase 2 report, the
 /// pulses behind it, and the radar parameters worked out from them.
 public struct RadarEmitter: Sendable, Identifiable, Equatable {
-    /// The report's id (1, 2, ... in frequency order).
+    /// 1, 2, ... in frequency order, counting radars only. The report's id
+    /// is the same.
     public var id: Int
     public var kind: RadarEmitterKind
     public var report: SignalReport
@@ -110,13 +119,15 @@ public struct RadarAnalyzer: Sendable {
     ///     filtered channel), so clipping at full scale can be seen.
     ///   - rawSamples: false when `samples` were already filtered, which
     ///     turns the clipping check off.
+    ///   - recorded: the part of the spectrum a saved region holds, or nil.
     public func analyze<A: AccuracyModeling>(samples: [Float], sampleRate: Double, centerFrequency: Double?,
                                              band: AnalysisBand = .auto, usableBandwidth: Double? = nil,
-                                             rawSamples: Bool = true, accuracy: A) -> Result<RadarAnalysis, AnalysisBand.Problem> {
+                                             rawSamples: Bool = true, recorded: ClosedRange<Double>? = nil,
+                                             accuracy: A) -> Result<RadarAnalysis, AnalysisBand.Problem> {
         var analyzer = signalAnalyzer
         if !rawSamples { analyzer.clipLevel = nil }
         switch analyzer.analyze(samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency, band: band,
-                                usableBandwidth: usableBandwidth, accuracy: accuracy) {
+                                usableBandwidth: usableBandwidth, recorded: recorded, accuracy: accuracy) {
         case let .failure(problem):
             return .failure(problem)
         case let .success(output):
@@ -142,20 +153,23 @@ public struct RadarAnalyzer: Sendable {
         let end = Double(output.band.samples.upperBound) / sampleRate
         var emitters: [RadarEmitter] = []
         var others: [SignalReport] = []
-        for report in output.reports {
+        for var report in output.reports {
             if let kind = kind(of: report, duration: end - start) {
                 let pulses = output.emitterPulses[report.id] ?? []
+                report.id = emitters.count + 1
                 let derived = DerivedRadarParameters.compute(for: report, kind: kind, propagationSpeed: propagationSpeed)
                 emitters.append(RadarEmitter(id: report.id, kind: kind, report: report, pulses: pulses, derived: derived))
             } else {
                 others.append(report)
             }
         }
+        // The rest are numbered after the radars.
+        for i in others.indices { others[i].id = emitters.count + i + 1 }
         var notes = output.notes
         if emitters.isEmpty {
             notes.append(output.reports.isEmpty ? "Nothing stood out from the noise."
-                : output.unmeasuredCandidates > 0 ? "No pulse train or sweep was found among the signals that were measured."
-                : "No pulse train or sweep was found: nothing here looks like radar.")
+                : output.unmeasuredCandidates > 0 ? "No clear radar: no pulse train or sweep was found among the signals that were measured."
+                : "No clear radar: no steady pulse train or sweep was found.")
         }
         let clipped = output.pulses.filter { $0.clipped == true }.count
         if clipped > 0 {
@@ -186,7 +200,7 @@ public struct RadarAnalyzer: Sendable {
     /// many clicks always line up. Swept when it has a measured
     /// sweep that repeats, or that lasts a good part of the time analyzed:
     /// one short line is as likely a few clicks in a row.
-    static func kind(of report: SignalReport, duration: Double) -> RadarEmitterKind? {
+    public static func kind(of report: SignalReport, duration: Double) -> RadarEmitterKind? {
         if let sweep = report.sweep, report.family == .swept, let rate = sweep.rate.value {
             if sweep.sweeps >= 2 { return .swept }
             let length = (sweep.span.value?.value ?? 0) / max(abs(rate.value), 1e-9)

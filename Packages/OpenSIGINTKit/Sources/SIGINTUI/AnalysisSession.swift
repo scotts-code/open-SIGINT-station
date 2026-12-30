@@ -74,18 +74,21 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
         public var frequencyHz: Double
         /// Can't be moved, changed or cleared until unlocked.
         public var locked: Bool
+        /// The receiver's tuning when it was placed; not in older files.
+        public var tuning: MarkerTuning?
 
         /// "pinned" in the file, from when locks were pins, so that older
         /// analyses open and older builds read newer ones.
         private enum CodingKeys: String, CodingKey {
-            case name, frequencyHz
+            case name, frequencyHz, tuning
             case locked = "pinned"
         }
 
-        public init(name: String, frequencyHz: Double, locked: Bool) {
+        public init(name: String, frequencyHz: Double, locked: Bool, tuning: MarkerTuning? = nil) {
             self.name = name
             self.frequencyHz = frequencyHz
             self.locked = locked
+            self.tuning = tuning
         }
     }
 

@@ -74,7 +74,7 @@ fixed terms such as the receiver's reference oscillator:
    one pattern (constant, stagger, dwell-switch, sliding, jitter up to 15%)
    stays whole; anything else is deinterleaved by PRI (CDIF and SDIF
    histograms with the Milojevic and Popovic threshold, then sequence
-   search). Groups whose pulses lie inside a bigger emitter's pulses are
+   search, which follows intervals within 10% of the PRI). Groups whose pulses lie inside a bigger emitter's pulses are
    folded into it as spectral images (a Barker code puts lines at half the
    chip rate either side of the carrier), and so are groups that fill its
    missed-pulse slots. Each fold is noted on the report.
@@ -82,7 +82,8 @@ fixed terms such as the receiver's reference oscillator:
    * PRI: gaps found against the local median interval, a robust constant
      fit on the pulse grid, then dwell blocks, stagger (levels from robust
      per-position means), sliding, and jitter (sqrt(3) sd / mean after
-     Tukey fences); irregular above 30%.
+     Tukey fences); irregular above 30%, or when 20 pulses or more come
+     in runs of typically fewer than 12.
    * Scan: beam hits from the pulse amplitudes, a parabola in dB through
      each lobe's top; circular when hit intervals agree within 5%; volume
      (rotations at a series of elevations, as weather radars make) when

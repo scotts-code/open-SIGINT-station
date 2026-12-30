@@ -8,8 +8,18 @@ import SIGINTSources
 /// The self-test's checks, in the order they run.
 public enum SelfTestCheck: String, CaseIterable, Codable, Sendable, Identifiable {
     case streaming, dualTuner, inputs, gain, notches, tuning, restarts, recording, frequency, display, endurance
+    // The guided steps, which need someone at the receiver.
+    case listening, watching, antenna, usb, sleep
 
     public var id: String { rawValue }
+
+    /// Whether it stops and asks for hands, eyes or ears.
+    public var isGuided: Bool {
+        switch self {
+        case .listening, .watching, .antenna, .usb, .sleep: return true
+        default: return false
+        }
+    }
 
     public var title: String {
         switch self {
@@ -24,6 +34,11 @@ public enum SelfTestCheck: String, CaseIterable, Codable, Sendable, Identifiable
         case .frequency: return "Frequency accuracy"
         case .display: return "Display"
         case .endurance: return "30-minute run"
+        case .listening: return "Sound"
+        case .watching: return "Waterfall by eye"
+        case .antenna: return "Antenna unplugged"
+        case .usb: return "USB unplugged"
+        case .sleep: return "Sleep and wake"
         }
     }
 
@@ -41,6 +56,11 @@ public enum SelfTestCheck: String, CaseIterable, Codable, Sendable, Identifiable
         case .frequency: return "A standard-frequency station appears where it should."
         case .display: return "The waterfall and zoom move by themselves, without the mouse."
         case .endurance: return "The receiver runs for 30 minutes with no lost samples."
+        case .listening: return "You listen to a station and say how it sounds."
+        case .watching: return "You watch the waterfall and say how it moves."
+        case .antenna: return "You unplug the antenna and plug it back in: the signal should go and come back."
+        case .usb: return "You unplug the receiver's USB cable and plug it back in: the app should notice and recover."
+        case .sleep: return "You put the Mac to sleep for a minute: the receiver should come back after it wakes."
         }
     }
 }
@@ -110,6 +130,10 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
     public var metrics: [SelfTestMetric]
     /// Why the run ended early, if it did.
     public var stopped: String?
+    /// Written before a step that could take the app down with it, and
+    /// replaced when the run ends. One still marked after a launch tells of
+    /// an app that quit in the middle.
+    public var isUnfinished: Bool?
 
     public init(date: Date, build: String, system: String, receiver: String, seconds: Double, results: [SelfTestResult],
                 metrics: [SelfTestMetric], stopped: String? = nil) {
@@ -184,8 +208,13 @@ public struct SelfTestLimits: Sendable {
     public var settleSeconds = 0.25
     /// Longest wait for samples after a change or a start.
     public var startTimeout = 6.0
+    /// How long samples are expected to say that the gain, a filter or the
+    /// input changed. After that they are measured anyway.
+    public var tagSeconds = 2.0
     /// Samples averaged for one level reading.
     public var levelSeconds = 0.2
+    /// How often a measurement is tried when samples go missing in it.
+    public var collectTries = 5
     /// Largest error of a gain step, dB.
     public var gainToleranceDB = 3.0
     /// Height above the noise a signal needs for the gain check, dB.
@@ -207,6 +236,17 @@ public struct SelfTestLimits: Sendable {
     /// Longest the main thread may be held up, seconds.
     public var longestPause = 0.25
     public var enduranceSeconds = 1_800.0
+    /// Height above the noise a signal needs for the antenna step, dB.
+    public var antennaSignalDB = 15.0
+    /// Longest the app may take to say that the receiver is gone. Its
+    /// watchdog waits three seconds.
+    public var noticeSeconds = 6.0
+    /// Longest wait for the receiver after it is plugged back in, the time
+    /// to reach for the cable included, and after the Mac wakes.
+    public var plugSeconds = 180.0
+    public var wakeSeconds = 60.0
+    /// Time between looks for a receiver that was unplugged.
+    public var lookSeconds = 2.0
 
     public init() {}
 }
@@ -418,6 +458,22 @@ struct SelfTestSpectrum: Sendable {
         guard !clean.isEmpty else { return -300 }
         let typical: Double = clean[clean.count / 4]
         return 10 * log10(max(typical * width / binHz / Self.window.enbwBins(size: power.count), 1e-30))
+    }
+
+    /// The middle of the power in `width` hertz around `frequency`, above the noise.
+    func middle(near frequency: Double, width: Double) -> Double {
+        let range = bins(frequency - width / 2, frequency + width / 2, usable: 1)
+        let sorted = power.sorted()
+        guard !range.isEmpty, !sorted.isEmpty else { return frequency }
+        let noise: Double = 2 * sorted[sorted.count / 4]
+        var sum = 0.0
+        var moment = 0.0
+        for bin in range {
+            let weight: Double = max(power[bin] - noise, 0)
+            sum += weight
+            moment += weight * self.frequency(ofBin: bin)
+        }
+        return sum > 0 ? moment / sum : frequency
     }
 
     /// The strongest `width`-wide piece of `low ... high`.
