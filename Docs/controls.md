@@ -140,7 +140,7 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   internal drive that vanish when the box is deleted or the app quits. In a
   band where recording is not allowed they are kept in memory only.
 - **When you quit**, the app lists the selections so you can tick the ones to
-  save as recordings; those already saved are marked. Return, or closing that window, deletes the others.
+  save as recordings; those already saved are marked. Return, or closing that window, discards the others.
 
 You can also press Save I/Q at any time to keep a selection for good. The
 button then reads **Saved**, grayed out, in the tool bar and in the box's

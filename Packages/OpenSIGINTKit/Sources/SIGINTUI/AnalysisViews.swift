@@ -166,7 +166,7 @@ public struct SaveAnalysisPanel: View {
         let items = controller.selections
         return VStack(alignment: .leading, spacing: 6) {
             Text("Save selections as recordings?").font(.headline)
-            Text("Selections you don't tick are deleted when the app quits. Files already saved stay.")
+            Text("Selections you don't tick are discarded when the app quits. Files already saved stay.")
                 .font(.caption)
                 .foregroundStyle(.orange)
             ScrollView {
