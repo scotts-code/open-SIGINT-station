@@ -60,7 +60,8 @@ final class NarrowbandTap {
     private(set) var origin: Int?
 
     private let channel: ChannelTap
-    private var nextInput: Int?
+    /// Input index the next samples must start at.
+    private(set) var nextInput: Int?
     /// Channel samples dropped at the start (filters filling).
     private var prime = 0
     /// Narrowband samples (interleaved) from narrowband index `outputStart`.
@@ -169,13 +170,28 @@ final class DecoderPipeline {
         }
     }
 
-    /// Goes on reading live text where another pipeline for the same capture
-    /// left off, after the Listen frequency or filter moved a little.
-    /// Returns the jobs that go on, by the ID of the one before.
+    /// Jobs taken over whole from another pipeline, with the samples they hold.
+    private(set) var kept: Set<String> = []
+
+    /// Goes on where another pipeline for the same capture left off, after the
+    /// Listen frequency or filter moved. Jobs the move does not touch (FT8) are
+    /// taken over whole; live text goes on after its last character if it moved
+    /// only a little. Returns the jobs that go on, by the ID of the one before.
     func goOn(from old: DecoderPipeline) -> [String: String] {
         guard old.centerHz == centerHz, old.sampleRate == sampleRate else { return [:] }
         var out: [String: String] = [:]
-        for job in plan.jobs where Self.byCharacter.contains(job.decoderID) {
+        lastHeard = old.lastHeard
+        for job in plan.jobs where old.plan.jobs.contains(job) {
+            taps[job.id] = old.taps[job.id]
+            nextSlot[job.id] = old.nextSlot[job.id]
+            acceptFrom[job.id] = old.acceptFrom[job.id]
+            readTo[job.id] = old.readTo[job.id]
+            teleprinter[job.id] = old.teleprinter[job.id]
+            if old.lineEnded.contains(job.id) { lineEnded.insert(job.id) }
+            kept.insert(job.id)
+            out[job.id] = job.id
+        }
+        for job in plan.jobs where !kept.contains(job.id) && Self.byCharacter.contains(job.decoderID) {
             guard let before = old.plan.jobs.first(where: { $0.decoderID == job.decoderID }), before.lowerHz < job.upperHz, job.lowerHz < before.upperHz,
                   let from = old.acceptFrom[before.id] else { continue }
             acceptFrom[job.id] = from
@@ -197,7 +213,10 @@ final class DecoderPipeline {
         var events: [DecoderPipelineEvent] = []
         for job in plan.jobs {
             guard let tap = taps[job.id] else { continue }
-            guard tap.append(samples, startIndex: startIndex) else { return nil }
+            // The new jobs start further back than the ones taken over have read.
+            let read = kept.contains(job.id) ? max(0, (tap.nextInput ?? startIndex) - startIndex) : 0
+            guard read < samples.count / 2 else { continue }
+            guard tap.append(read > 0 ? Array(samples[(2 * read)...]) : samples, startIndex: startIndex + read) else { return nil }
             events += decodeReady(job, tap: tap, final: false)
         }
         return events

@@ -361,12 +361,20 @@ public final class DecoderController {
         return added
     }
 
-    /// Whether a D-STAR line or a character of live text is in the log already, at the same time.
+    /// Whether an FT8 or WSPR message, a D-STAR line or a character of live text is in the log already, at the same time.
     private func isListed(_ new: DecodeLogEntry) -> Bool {
         if DecoderPipeline.byCharacter.contains(new.decoderID) {
             return entries.contains {
                 $0.decoderID == new.decoderID && ($0.source == new.source || abs($0.frequencyHz - new.frequencyHz) < 30)
                     && $0.time <= new.time && new.time < morseEnd($0)
+            }
+        }
+        // Only live bands, whose source is their label: a box decoded twice lists its messages twice.
+        if ["ft8", "wspr"].contains(new.decoderID), new.source.hasPrefix(new.decoderID.uppercased() + " ") {
+            // Read again after a decoder was turned on or off, or the receiver was retuned.
+            return entries.contains {
+                $0.decoderID == new.decoderID && $0.source == new.source && $0.text == new.text
+                    && abs($0.time.timeIntervalSince(new.time)) < 5 && abs($0.frequencyHz - new.frequencyHz) < 10
             }
         }
         guard new.decoderID == DStarDecoder.id, let kind = new.fields["kind"] else { return false }
@@ -873,22 +881,25 @@ actor DecoderEngine {
                                         listenHz: listenHz, listenFilter: listenFilter, registry: registry)
             planListenHz = listenHz
             planFilter = listenFilter
-            // Start far enough back to decode the slot under way, if the
-            // buffer still holds it.
-            let back = plan.jobs.map { job -> Double in
+            // What a move of the Listen frequency does not touch goes on as it
+            // was. Tuning a little should not break up a text either: then the
+            // new pipeline goes on after its last character. Both keep the old clock.
+            let old = pipeline.flatMap { $0.centerHz == fc && $0.sampleRate == rate ? $0 : nil }
+            let new = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: rate,
+                                      timeBase: old?.timeBase ?? DecoderTimeBase(referenceIndex: range.upperBound, referenceTime: now, sampleRate: rate))
+            result.goingOn = old.map(new.goOn) ?? [:]
+            // The others start far enough back to decode the slot under way,
+            // if the buffer still holds it.
+            let back = plan.jobs.filter { !new.kept.contains($0.id) }.map { job -> Double in
                 switch job.timing {
                 case let .slotted(period, preroll, length): return min(period, length) + preroll + 1
                 case let .continuous(longest, preamble): return longest + preamble + 1
                 }
             }.max() ?? 0
-            // Tuning a little should not break up a text: then the new
-            // pipeline keeps the old one's clock and goes on after its last character.
-            let old = pipeline.flatMap { $0.centerHz == fc && $0.sampleRate == rate ? $0 : nil }
-            let new = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: rate,
-                                      timeBase: old?.timeBase ?? DecoderTimeBase(referenceIndex: range.upperBound, referenceTime: now, sampleRate: rate))
-            result.goingOn = old.map(new.goOn) ?? [:]
             // The old one may have been a few seconds behind.
-            cursor = max(range.lowerBound, range.upperBound - Int((back + (result.goingOn.isEmpty ? 0 : 3)) * rate))
+            let reach = min(back + (result.goingOn.count > new.kept.count ? 3 : 0), Self.maximumBacklogSeconds)
+            let start = range.upperBound - Int(reach * rate)
+            cursor = max(range.lowerBound, new.kept.isEmpty ? start : min(start, cursor ?? start))
             pipeline = new
             result.newPlan = plan
         }
