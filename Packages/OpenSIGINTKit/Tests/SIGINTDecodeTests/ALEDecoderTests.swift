@@ -45,7 +45,10 @@ final class ALEDecoderTests: XCTestCase {
     func testACallAndItsAnswerAreTwoTransmissions() throws {
         let rate = HFTestSignal.rate, gap = [Float](repeating: 0, count: Int(2 * 0.7 * rate) / 2 * 2)
         let block = HFTestSignal.capture(seconds: 12, snr: 6) { _ in
-            M.ale(to: "BRAVO2", from: "ALPHA1", rate: rate) + gap + M.ale(to: "ALPHA1", from: "BRAVO2", times: 1, rate: rate, offset: 40)
+            var wave = M.ale(to: "BRAVO2", from: "ALPHA1", rate: rate)
+            wave += gap
+            wave += M.ale(to: "ALPHA1", from: "BRAVO2", times: 1, rate: rate, offset: 40)
+            return wave
         }
         XCTAssertEqual(try decode(block).map(\.text), ["Call to BRAVO2 from ALPHA1", "Call to ALPHA1 from BRAVO2"])
     }
@@ -53,7 +56,9 @@ final class ALEDecoderTests: XCTestCase {
     /// A message is noted, never shown, and its words are not taken for an
     /// address.
     func testAMessageIsNotShown() throws {
-        let words = M.address(.to, "BRAVO2") + [word(.command, "ABC"), word(.data, "SEC"), word(.rep, "RET")] + M.address(.thisIs, "ALPHA1")
+        var words: [ALEWord] = M.address(.to, "BRAVO2")
+        words += [word(.command, "ABC"), word(.data, "SEC"), word(.rep, "RET")]
+        words += M.address(.thisIs, "ALPHA1")
         let block = HFTestSignal.capture(seconds: 6, snr: 10) { _ in M.ale(words, rate: HFTestSignal.rate) }
         let message = try XCTUnwrap(decode(block).first)
         XCTAssertEqual(message.text, "Call to BRAVO2 from ALPHA1")
@@ -79,19 +84,21 @@ final class ALEDecoderTests: XCTestCase {
     }
 
     func testAddressesArePutTogetherFromWords() {
-        func read(_ words: [ALEWord?]) -> ALEAddresses { ALEAddresses(words) }
+        func read(_ words: [ALEWord?], then more: [ALEWord?] = []) -> ALEAddresses { ALEAddresses(words + more) }
         // Scanning call: first words only, then the whole address.
-        let call = [word(.to, "BRA"), word(.to, "BRA")] + M.address(.to, "BRAVO2") + M.address(.thisIs, "ALPHA1")
+        var call: [ALEWord?] = [word(.to, "BRA"), word(.to, "BRA")]
+        call += M.address(.to, "BRAVO2")
+        call += M.address(.thisIs, "ALPHA1")
         XCTAssertEqual(read(call).summary, "Call to BRAVO2 from ALPHA1")
         // A group call alternates to and rep.
         XCTAssertEqual(read([word(.to, "ONE"), word(.rep, "TWO"), word(.thisWas, "SIX")]).summary, "Call to ONE, TWO from SIX")
         // A lost word leaves an address open at the end.
         XCTAssertEqual(read([word(.thisIs, "ALP"), nil]).summary, "Sounding from ALP…")
-        XCTAssertEqual(read([word(.thisIs, "ALP"), nil] + M.address(.thisIs, "ALPHA1")).summary, "Sounding from ALPHA1")
-        XCTAssertEqual(read(M.address(.thisIs, "TESTONE") + [nil]).summary, "Sounding from TESTONE")
+        XCTAssertEqual(read([word(.thisIs, "ALP"), nil], then: M.address(.thisIs, "ALPHA1")).summary, "Sounding from ALPHA1")
+        XCTAssertEqual(read(M.address(.thisIs, "TESTONE"), then: [nil]).summary, "Sounding from TESTONE")
         // Heard from the middle on: not a sounding.
-        XCTAssertEqual(read([word(.rep, "XYZ")] + M.address(.thisIs, "ALPHA1")).summary, "Transmission from ALPHA1, start not read")
-        XCTAssertEqual(read([nil] + M.address(.thisIs, "ALPHA1")).summary, "Transmission from ALPHA1, start not read")
+        XCTAssertEqual(read([word(.rep, "XYZ")], then: M.address(.thisIs, "ALPHA1")).summary, "Transmission from ALPHA1, start not read")
+        XCTAssertEqual(read([nil], then: M.address(.thisIs, "ALPHA1")).summary, "Transmission from ALPHA1, start not read")
         XCTAssertEqual(read([word(.to, "@?@"), word(.thisIs, "SIX")]).summary, "Call to all stations from SIX")
         XCTAssertTrue(read([word(.data, "ABC"), nil]).isEmpty)
     }

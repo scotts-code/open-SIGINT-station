@@ -270,7 +270,9 @@ public struct ALEDecoder: SignalDecoder {
                     continue
                 }
                 // The three copies added up.
-                let sum = (0 ..< ALERecognizer.wordBits).map { bits[first + $0] + bits[first + 49 + $0] + bits[first + 98 + $0] }
+                let length = ALERecognizer.wordBits
+                var sum = [Float](repeating: 0, count: length)
+                for i in 0 ..< 3 * length { sum[i % length] += bits[first + i] }
                 words.append(ALEWord(softBits: sum[...]))
             }
             let count = words.filter { $0 != nil }.count

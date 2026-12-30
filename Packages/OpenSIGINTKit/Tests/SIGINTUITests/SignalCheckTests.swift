@@ -98,7 +98,7 @@ final class SignalCheckTests: XCTestCase {
     }
 
     /// Frequency and width alone never name either, before or without a check.
-    func testAVoiceWideSignalIsOnlyACandidate() throws {
+    func testAVoiceWideSignalIsOnlyACandidate() async throws {
         let missing = Parameter.notMeasured(reason: "test")
         func hz(_ value: Double, _ uncertainty: Double) -> Parameter { .measured(MeasuredValue(value, uncertainty: uncertainty, unit: .hertz)) }
         for width in [2_100.0, 2_700] {
@@ -112,7 +112,7 @@ final class SignalCheckTests: XCTestCase {
         }
     }
 
-    func testAMissIsNotWordedAsANo() {
+    func testAMissIsNotWordedAsANo() async {
         var result = Recognition(recognizerID: "ale-2g", verdict: .cannotTell(.tooWeak), snrDB: 1, neededSNRDB: 6, heardSeconds: 0.5,
                                  neededSeconds: 0.784)
         func words() -> String { SignalCheck(id: "ale-2g", name: "ALE", outcome: .checked(result)).headline }
