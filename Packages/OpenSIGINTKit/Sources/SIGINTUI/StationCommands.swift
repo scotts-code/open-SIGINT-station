@@ -204,7 +204,7 @@ public struct StationCommands: Commands {
             ForEach(Array(ListenMode.allCases.enumerated()), id: \.element) { index, mode in
                 Toggle(mode.name, isOn: Binding(
                     get: { controller.audio.mode == mode },
-                    set: { on in if on { controller.setListenMode(mode) } }
+                    set: { on in if on { controller.pickListenMode(mode) } }
                 ))
                 .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
             }

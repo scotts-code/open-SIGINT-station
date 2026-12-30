@@ -747,7 +747,7 @@ private struct WaterfallOverlay: View {
         let here = controller.viewport.frequency(atFraction: Double(menuPoint.x))
         let top = controller.barGeometry(height: Double(menuHeight)).waterfallTop / Double(max(menuHeight, 1))
         Text(FrequencyFormatting.string(hertz: here, decimals: 3))
-        Button("Listen Here") { controller.listen(at: here) }
+        Button("Listen Here") { controller.listenSuggested(at: here) }
         if controller.receiver != nil {
             Button("Tune Here") { controller.tune(to: here) }
         }

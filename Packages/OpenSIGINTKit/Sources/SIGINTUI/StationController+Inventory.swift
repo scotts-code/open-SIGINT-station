@@ -320,13 +320,11 @@ extension StationController {
 
     /// Listens to a carrier with a demodulator that suits its measured modulation.
     public func listen(to carrier: TrackedCarrier) {
-        switch carrierInfo[carrier.id]?.estimate?.modulation {
-        case .am: setDemodMode(.am)
-        case .fm: setDemodMode(.nfm)
-        case .carrier, .onOff: setDemodMode(.cw)
-        case .psk, .fsk, .other: setDemodMode(.usb)
-        case .unknown, nil: break
-        }
+        let width = carrier.frequency.upperBound - carrier.frequency.lowerBound
+        applyListenSuggestion(Self.suggestListening(estimate: carrierInfo[carrier.id]?.estimate, width: width,
+                                                    at: carrier.centerFrequency,
+                                                    usual: usualListening(at: carrier.centerFrequency)),
+                              at: carrier.centerFrequency)
         // USB data modes are heard best tuned just below the signal.
         let mode = audio.demod.mode
         let frequency = mode == .usb ? carrier.frequency.lowerBound - 200 : carrier.centerFrequency

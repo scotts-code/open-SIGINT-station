@@ -224,6 +224,12 @@ public final class DecoderController {
     /// D-STAR is being decoded, by its switch or as the Listen mode.
     public var isDStarLive: Bool { liveSettings.dstarLive }
 
+    /// The mode's decoder may run at this frequency.
+    func canRead(_ mode: DigitalMode, at hertz: Double) -> Bool {
+        guard let decoder = registry.descriptors.first(where: { $0.id == mode.rawValue }) else { return false }
+        return decoder.allowedBands?.contains { $0.contains(hertz) } ?? true
+    }
+
     /// D-STAR became the Listen mode, or stopped being it.
     func listenModeChanged() {
         guard !settings.dstarLive else { return }

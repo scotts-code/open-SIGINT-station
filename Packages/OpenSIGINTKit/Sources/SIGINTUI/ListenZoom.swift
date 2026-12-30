@@ -225,6 +225,12 @@ public final class ListenZoomState {
     public var snapClicks: Bool {
         didSet { defaults.set(snapClicks, forKey: Keys.snap) }
     }
+    /// Receiver follows Listen: tuning Listen beyond the clean span, or onto
+    /// the center spike, retunes the receiver to keep it beside the signal;
+    /// retuning the receiver carries Listen along.
+    public var receiverFollowsListen: Bool {
+        didSet { defaults.set(receiverFollowsListen, forKey: Keys.follow) }
+    }
     /// Height of the docked strip, points.
     public var dockedHeight: Double {
         didSet { defaults.set(dockedHeight, forKey: Keys.height) }
@@ -238,6 +244,7 @@ public final class ListenZoomState {
         static let folded = "listenZoom.folded"
         static let snap = "listenZoom.snapClicks"
         static let height = "listenZoom.height"
+        static let follow = "listen.receiverFollowsListen"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -246,6 +253,7 @@ public final class ListenZoomState {
         span = saved > 0 ? saved : nil
         folded = defaults.bool(forKey: Keys.folded)
         snapClicks = defaults.object(forKey: Keys.snap) as? Bool ?? true
+        receiverFollowsListen = defaults.bool(forKey: Keys.follow)
         let height = defaults.double(forKey: Keys.height)
         dockedHeight = height > 0 ? height : Self.defaultHeight
         feed.span = span
@@ -297,6 +305,33 @@ extension StationController {
         if steps > 0 && next <= current { next = Self.roundedWidth(current * 1.25) }
         if steps < 0 && next >= current { next = Self.roundedWidth(current / 1.25) }
         setFilterWidth(next)
+    }
+
+    /// Usual filter widths for a mode, for the Listen Zoom's Filter
+    /// pop-up button.
+    public static func usualFilterWidths(for mode: DemodMode) -> [Double] {
+        let widths: [Double]
+        switch mode {
+        case .am: widths = [3_000, 4_000, 6_000, 8_000, 10_000, 12_000]
+        case .usb, .lsb: widths = [1_800, 2_100, 2_400, 2_700, 3_000, 3_600]
+        case .cw: widths = [100, 200, 300, 500, 1_000]
+        case .nfm: widths = [6_250, 8_330, 12_500, 16_000, 25_000]
+        case .wfm: widths = [100_000, 150_000, 180_000, 200_000, 220_000]
+        }
+        return widths.filter { mode.bandwidthRange.contains($0) }
+    }
+
+    /// Steps the Listen Zoom's span through the offered spans: +1 wider
+    /// (zoom out), -1 narrower (zoom in). Leaves Auto for a fixed span.
+    public func stepZoomSpan(by steps: Int) {
+        let spans = VFOZoomAnalyzer.spans
+        guard steps != 0, !spans.isEmpty else { return }
+        let rate = captureRate > 0 ? captureRate : 2_000_000
+        let current = listenZoom.feed.span(for: audio.demod, sampleRate: rate)
+        let nearest = spans.indices.min { abs(Foundation.log(spans[$0] / current)) < abs(Foundation.log(spans[$1] / current)) } ?? 0
+        let usable = spans.lastIndex { $0 <= rate } ?? spans.count - 1
+        let next = min(max(nearest + steps, 0), usable)
+        listenZoom.span = spans[next]
     }
 
     /// Two significant figures.
@@ -492,6 +527,11 @@ extension StationController {
     /// out goes through the Listen section's note instead.
     func setVFOInsideCapture(_ frequency: Double) {
         var target = frequency
+        if followsListenNow && receiverCanReach(frequency) {
+            // The receiver comes along (Receiver follows Listen).
+            setVFO(frequency)
+            return
+        }
         if let range = listenRange {
             target = min(max(target, range.lowerBound), range.upperBound)
         } else if let center = captureCenter, captureRate > 0 {

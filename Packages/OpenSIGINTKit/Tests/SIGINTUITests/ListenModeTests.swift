@@ -5,6 +5,7 @@
 import Foundation
 @testable import SIGINTAudio
 import SIGINTCore
+import SIGINTDetect
 import SIGINTStation
 @testable import SIGINTUI
 import XCTest
@@ -58,6 +59,35 @@ final class ListenModeTests: XCTestCase {
         XCTAssertFalse(decoders.isDStarLive)
         decoders.settings.dstarLive = true
         XCTAssertTrue(decoders.isDStarLive)
+    }
+
+    /// Listening to a carrier picks a mode for it, but D-STAR looks like
+    /// narrow FM or data, so that must not end a D-STAR session.
+    func testListeningToACarrierKeepsDStarWhereItCouldBeDStar() async {
+        func listen(to modulation: ModulationClass, width: Double, at hertz: Double) {
+            station.pickListenMode(.digital(.dstar))
+            XCTAssertNil(station.listenModeNote, "a mode picked by hand has no note")
+            let estimate = ModulationEstimate(modulation: modulation, reason: "test")
+            station.applyListenSuggestion(StationController.suggestListening(estimate: estimate, width: width, at: hertz,
+                                                                             usual: station.usualListening(at: hertz)), at: hertz)
+        }
+        for modulation in [ModulationClass.fm, .fsk, .other] {
+            listen(to: modulation, width: 7_000, at: 145.45e6)
+            XCTAssertEqual(station.audio.mode, .digital(.dstar), "\(modulation)")
+            XCTAssertEqual(station.audio.demod.bandwidth, 12_500)
+            XCTAssertEqual(station.listenModeNote, "Kept D-STAR: this signal could be D-STAR")
+        }
+        listen(to: .am, width: 8_000, at: 145.45e6)
+        XCTAssertEqual(station.audio.mode, .analog(.am), "measured as something else")
+        listen(to: .fm, width: 180_000, at: 98.1e6)
+        XCTAssertEqual(station.audio.mode, .analog(.wfm))
+        listen(to: .fm, width: 11_000, at: 162.4e6)
+        XCTAssertEqual(station.audio.mode, .analog(.nfm), "D-STAR is not decoded there")
+        // Without D-STAR picked, nothing changes: a carrier sets the mode.
+        station.pickListenMode(.analog(.am))
+        station.applyListenSuggestion(ListenSuggestion(mode: .nfm, reason: "measured as FM", maybeDigital: true), at: 145.45e6)
+        XCTAssertEqual(station.audio.mode, .analog(.nfm))
+        XCTAssertEqual(station.listenModeNote, "NFM: measured as FM")
     }
 
     func testTheModeIsSaved() async throws {
