@@ -50,6 +50,13 @@ int dsp_known_search(const float *iq, int count, const unsigned char *pattern, c
                      int block_length, int alternatives, int period, const double *frequencies, int frequency_count,
                      const double *stretches, int stretch_count, double noise, dsp_known_match *out);
 
+/// How well words of `word` groups of three soft bits that are sent three
+/// times over repeat (ALE): for a word starting at each of `places` groups, the
+/// normalized correlation of its 3 * `word` bits with themselves `lag` bits
+/// later, -1 to 1, without the mean of each bit place. `bits` holds at least
+/// 3 * (places + word - 1) values.
+void dsp_word_repeats(const float *bits, int places, int word, int lag, float *out);
+
 #ifdef __cplusplus
 }
 #endif

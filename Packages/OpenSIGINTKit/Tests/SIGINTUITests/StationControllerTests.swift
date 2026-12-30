@@ -85,7 +85,9 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.isRecording)
         try await Task.sleep(for: .milliseconds(200))
         controller.stopRecording()
-        let url = try XCTUnwrap(controller.lastRecording)
+        // On a slow disk the end of the file is written after the call.
+        try await wait { controller.savedRecording != nil }
+        let url = try XCTUnwrap(controller.savedRecording)
         let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
         XCTAssertGreaterThan(recording.sampleCount, 100_000)
         let stored = ProfileMetadata.read(from: recording.metadata)
@@ -137,7 +139,9 @@ final class StationControllerTests: XCTestCase {
         controller.startRecording()
         try await Task.sleep(for: .milliseconds(150))
         controller.stopRecording()
-        let url = try XCTUnwrap(controller.lastRecording).appendingPathExtension("sigmf-meta")
+        // On a slow disk the end of the file is written after the call.
+        try await wait { controller.savedRecording != nil }
+        let url = try XCTUnwrap(controller.savedRecording).appendingPathExtension("sigmf-meta")
         controller.close()
 
         controller.openRecording(url: url)

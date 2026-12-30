@@ -334,6 +334,13 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   move into a More menu.
 - [ ] Draw three boxes in a row without using a tool on any of them. All three
   should stay on the waterfall. A tiny ⇧-drag should not make a box.
+- [ ] Scroll back a little so the waterfall pauses, and wait until it has been
+  paused for longer than the raw I/Q buffer. The sidebar should say how much
+  raw signal the paused view keeps. Draw a box: it should have its raw signal,
+  and Radar Analysis should work. Press Live: the line in the sidebar goes.
+- [ ] Set **Kept while paused** to 1 GB with a 2 min buffer, let the buffer
+  fill, and pause: the sidebar should say in orange that the limit was reached. A
+  box on lines that were not kept should say so in its tool bar.
 - [ ] Move the recording's slider back, then draw a box on the older lines.
   The label, the box's name and the tool bar should say it has no raw signal.
   The quit window should list it grayed out.
