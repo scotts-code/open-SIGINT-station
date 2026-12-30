@@ -184,6 +184,8 @@ struct MarkerList: View {
         // waterfall through. (`Color.primary`, since `.primary` means the
         // inherited white.)
         .foregroundStyle(Color.primary)
+        // The chip's one-line limit would cut the help text short.
+        .lineLimit(nil)
         .presentationBackground(.background)
     }
 

@@ -77,6 +77,13 @@ final class TuningResponseTests: XCTestCase {
         XCTAssertEqual(found.expectedFrequency(center: 222.895081e6), 223.161e6, accuracy: 1_000)
     }
 
+    /// A second line of a real RSPduo, as Check Signal measured it.
+    func testTheThirdMultipleSeenOnTheAir() throws {
+        let found = try XCTUnwrap(TuningResponse.compare(first: (224.257065e6, 224.064267e6), second: (224.288825e6, 224.072207e6), uncertainty: 61))
+        XCTAssertEqual(found.kind, .oscillatorMultiple(3))
+        XCTAssertEqual(found.clockMultiple(24e6), 28)
+    }
+
     func testByHandNeedsAClearMove() {
         XCTAssertNil(TuningResponse.compare(first: (100e6, 100e6), second: (100e6, 100.001e6), uncertainty: 400), "too small a move")
         XCTAssertNil(TuningResponse.compare(first: (100e6, 100e6), second: (100.05e6, 100.1e6), uncertainty: 400), "half a multiple")
