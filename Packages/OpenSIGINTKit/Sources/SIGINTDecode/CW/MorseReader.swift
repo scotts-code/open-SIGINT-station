@@ -1,6 +1,7 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import CDSPCore
 import Foundation
 
 /// One Morse character as it was heard.
@@ -228,15 +229,22 @@ struct MorseReader {
         var merit: Double { score * share * share * exp(-unevenness * unevenness) }
     }
 
+    /// Lengths a mark or gap may have, in steps from `first` on, and the log
+    /// likelihood of each.
+    private struct Lengths {
+        var first: Int
+        var costs: [Double]
+    }
+
     /// Log likelihood of a length, in steps, for a length that is usually
     /// `units` dots, spread by `spread` (log-normal). -infinity outside the range.
-    private static func lengths(units: Double, spread: Double, range: ClosedRange<Double>, share: Double) -> [(steps: Int, cost: Double)] {
+    private static func lengths(units: Double, spread: Double, range: ClosedRange<Double>, share: Double) -> Lengths {
         let n = Double(steps)
         let lo = max(1, Int((range.lowerBound * n).rounded(.up))), hi = Int((range.upperBound * n).rounded(.down))
-        return (lo ... hi).map { d in
+        return Lengths(first: lo, costs: (lo ... hi).map { (d: Int) -> Double in
             let x = log(Double(d) / (units * n)) / spread
-            return (d, log(share / (Double(d) * spread * (2 * Double.pi).squareRoot())) - 0.5 * x * x)
-        }
+            return log(share / (Double(d) * spread * (2 * Double.pi).squareRoot())) - 0.5 * x * x
+        })
     }
 
     private static let dots = lengths(units: 1, spread: 0.25, range: 0.4 ... 1.9, share: 0.55)
@@ -247,8 +255,8 @@ struct MorseReader {
     /// characters with longer gaps ("Farnsworth"), so these may be stretched.
     private struct Spacing {
         var stretch: Double
-        var characters: [(steps: Int, cost: Double)]
-        var words: [(steps: Int, cost: Double)]
+        var characters: Lengths
+        var words: Lengths
         /// A pause between transmissions may last any time: its shortest length, steps, and what it costs.
         var pause: (steps: Int, cost: Double)
 
@@ -280,18 +288,7 @@ struct MorseReader {
         // Noise power of the smoothed samples (flat noise across the sampled band).
         let noise = noiseDensity * Self.sampleRate * taps.reduce(0) { $0 + $1 * $1 }
         var power = [Double](repeating: 0, count: n)
-        for i in 0 ..< n {
-            let center = first + Int(((Double(i) + 0.5) * step * Self.sampleRate).rounded(.down))
-            var a = 0.0, b = 0.0
-            let lo = max(0, center - half), hi = min(re.count - 1, center + half)
-            guard lo <= hi else { continue }
-            for k in lo ... hi {
-                let w = taps[k - center + half]
-                a += w * re[k]
-                b += w * im[k]
-            }
-            power[i] = a * a + b * b
-        }
+        dsp_key_power(re, im, Int32(re.count), Int32(first), step * Self.sampleRate, taps, Int32(half), Int32(n), &power)
 
         // Key-down level: the mean power weighted by itself, which gaps
         // hardly lower. Once for the stretch, then near each step for fading,
@@ -322,45 +319,20 @@ struct MorseReader {
         let ceiling = 25 * dot / 0.06
         // Sum of log likelihood, key down over key up. Neighboring steps
         // share most of their samples, so each counts a quarter.
-        var up = [0.0]
-        up.reserveCapacity(n + 1)
-        for i in 0 ..< n {
-            let level = max(level[i], floor * total, 4 * noise)
-            let variance = max(noise, level / ceiling)
-            let x = 2 * (power[i] * level).squareRoot() / variance
-            up.append(up[i] + 0.25 * (Self.logBesselI0(x) - level / variance))
-        }
+        var up = [Double](repeating: 0, count: n + 1)
+        dsp_key_evidence(power, level, Int32(n), noise, max(floor * total, 4 * noise), ceiling, 0.25, &up)
 
         // Best score of the first t steps, ending with the key up or down.
-        let none = -Double.infinity
-        var upScore = [Double](repeating: none, count: n + 1), downScore = upScore
+        var upScore = [Double](repeating: 0, count: n + 1), downScore = upScore
         var upFrom = [Int32](repeating: 0, count: n + 1), downFrom = upFrom
-        var upKind = [Kind](repeating: .wordGap, count: n + 1), downKind = [Kind](repeating: .dot, count: n + 1)
-        upScore[0] = 0
-        // Open word gap and open steady carrier: best score and where each began.
-        var word = (score: 0.0, start: 0), steady = (score: none, start: 0)
-        for t in 1 ... n {
-            for (kind, list) in [(Kind.dot, Self.dots), (Kind.dash, Self.dashes)] {
-                for (d, cost) in list {
-                    guard d <= t else { break }
-                    let s = upScore[t - d] + up[t] - up[t - d] + cost
-                    if s > downScore[t] { (downScore[t], downFrom[t], downKind[t]) = (s, Int32(t - d), kind) }
-                }
+        var upKind = [UInt8](repeating: 0, count: n + 1), downKind = upKind
+        Self.withLengths([(.dot, Self.dots), (.dash, Self.dashes)]) { marks in
+            Self.withLengths([(.gap, Self.gaps), (.characterGap, spacing.characters), (.wordGap, spacing.words)]) { gaps in
+                let carrier = dsp_key_open(kind: Int32(Kind.carrier.rawValue), least: Int32(Self.carrier.steps), cost: Self.carrier.cost)
+                let pause = dsp_key_open(kind: Int32(Kind.wordGap.rawValue), least: Int32(spacing.pause.steps), cost: spacing.pause.cost)
+                dsp_key_search(up, Int32(n), marks, Int32(marks.count), carrier, gaps, Int32(gaps.count), pause,
+                               &downScore, &downFrom, &downKind, &upScore, &upFrom, &upKind)
             }
-            let c = t - Self.carrier.steps
-            if c >= 0, upScore[c] - up[c] + Self.carrier.cost > steady.score { steady = (upScore[c] - up[c] + Self.carrier.cost, c) }
-            if steady.score + up[t] > downScore[t] { (downScore[t], downFrom[t], downKind[t]) = (steady.score + up[t], Int32(steady.start), .carrier) }
-
-            for (kind, list) in [(Kind.gap, Self.gaps), (Kind.characterGap, spacing.characters), (Kind.wordGap, spacing.words)] {
-                for (d, cost) in list {
-                    guard d <= t else { break }
-                    let s = downScore[t - d] + cost
-                    if s > upScore[t] { (upScore[t], upFrom[t], upKind[t]) = (s, Int32(t - d), kind) }
-                }
-            }
-            let g = t - spacing.pause.steps
-            if g >= 1, downScore[g] + spacing.pause.cost > word.score { word = (downScore[g] + spacing.pause.cost, g) }
-            if word.score > upScore[t] { (upScore[t], upFrom[t], upKind[t]) = (word.score, Int32(word.start), .wordGap) }
         }
 
         // The samples may stop in the middle of a gap.
@@ -372,7 +344,7 @@ struct MorseReader {
         var segments: [Segment] = []
         while t > 0 {
             let start = Int(down ? downFrom[t] : upFrom[t])
-            segments.append(Segment(kind: down ? downKind[t] : upKind[t], start: start, end: t))
+            segments.append(Segment(kind: Kind(rawValue: Int(down ? downKind[t] : upKind[t])) ?? .wordGap, start: start, end: t))
             t = start
             down.toggle()
         }
@@ -417,12 +389,17 @@ struct MorseReader {
                     share: positive > 0 ? inside / positive : 0)
     }
 
-    /// log I0(x), within 0.01 (Abramowitz and Stegun 9.8.1 and 9.8.2, shortened).
-    static func logBesselI0(_ x: Double) -> Double {
-        if x < 3.75 {
-            let t = (x / 3.75) * (x / 3.75)
-            return log(1 + t * (3.5156229 + t * (3.0899424 + t * (1.2067492 + t * (0.2659732 + t * 0.0360768)))))
+    /// Hands lists of lengths to the C++ core, whose pointers hold only inside `body`.
+    private static func withLengths(_ lists: [(kind: Kind, lengths: Lengths)], _ body: ([dsp_key_lengths]) -> Void) {
+        let costs = lists.flatMap { (list: (kind: Kind, lengths: Lengths)) -> [Double] in list.lengths.costs }
+        costs.withUnsafeBufferPointer { all in
+            var out: [dsp_key_lengths] = [], from = 0
+            for list in lists {
+                out.append(dsp_key_lengths(kind: Int32(list.kind.rawValue), first: Int32(list.lengths.first),
+                                           count: Int32(list.lengths.costs.count), cost: all.baseAddress! + from))
+                from += list.lengths.costs.count
+            }
+            body(out)
         }
-        return x - 0.5 * log(2 * Double.pi * x) + log(1 + 0.125 / x + 0.0703 / (x * x))
     }
 }

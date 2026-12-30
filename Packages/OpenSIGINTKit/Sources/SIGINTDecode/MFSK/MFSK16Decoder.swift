@@ -86,26 +86,14 @@ public struct MFSK16Decoder: SignalDecoder {
     /// Power of each bin from `lowest` to `highest`, one symbol after another.
     private static func powers(_ y: [Float], fft: OpaquePointer, shiftHz: Double, from phase: Int) -> [Float] {
         let count = max(0, (y.count / 2 - phase) / perSymbol)
-        var buffer = [Float](repeating: 0, count: 2 * perSymbol), out = buffer, power = [Float](repeating: 0, count: count * bins)
+        var power = [Float](repeating: 0, count: count * bins)
         // A symbol's own phase does not matter, so each is turned from its start.
         let turn = (0 ..< perSymbol).flatMap { i -> [Float] in
             let a = -2 * Double.pi * shiftHz * Double(i) / rate
             return [Float(cos(a)), Float(sin(a))]
         }
-        y.withUnsafeBufferPointer { y in
-            for s in 0 ..< count {
-                for i in 0 ..< perSymbol {
-                    let k = 2 * (phase + s * perSymbol + i), re = y[k], im = y[k + 1]
-                    buffer[2 * i] = re * turn[2 * i] - im * turn[2 * i + 1]
-                    buffer[2 * i + 1] = re * turn[2 * i + 1] + im * turn[2 * i]
-                }
-                dsp_fft_forward(fft, buffer, &out)
-                for b in 0 ..< bins {
-                    let i = 2 * ((b + lowest) & (perSymbol - 1))
-                    power[s * bins + b] = out[i] * out[i] + out[i + 1] * out[i + 1]
-                }
-            }
-        }
+        guard dsp_tones_power(fft, y, Int32(y.count / 2), Int32(perSymbol), Int32(phase), turn, Int32(lowest), Int32(bins), &power) == Int32(count)
+        else { return [] }
         return power
     }
 
@@ -113,19 +101,7 @@ public struct MFSK16Decoder: SignalDecoder {
     /// is negative for noise and for signals with several tones at once.
     private static func best(_ power: [Float]) -> (first: Int, excess: Float) {
         var excess = [Float](repeating: 0, count: bins + 1 - tones)
-        power.withUnsafeBufferPointer { power in
-            for row in stride(from: 0, to: power.count, by: bins) {
-                for first in excess.indices {
-                    var most: Float = 0, sum: Float = 0
-                    for b in row + first ..< row + first + tones {
-                        let p = power[b]
-                        if p > most { most = p }
-                        sum += p
-                    }
-                    excess[first] += most - (sum - most) / 3
-                }
-            }
-        }
+        dsp_tones_excess(power, Int32(power.count / bins), Int32(bins), Int32(tones), &excess)
         let first = excess.indices.max { excess[$0] < excess[$1] } ?? 0
         return (first, excess[first])
     }
@@ -153,10 +129,7 @@ public struct MFSK16Decoder: SignalDecoder {
         var chosen: (bits: [Bool], fit: [Double], total: Double, first: Int, soft: Soft)?
         for start in first - 2 ... first + 2 where start >= 0 && start + tones <= bins {
             for reversed in [false, true] {
-                guard let soft = Soft(stride(from: 0, to: power.count, by: bins).map { row in
-                    let part = Array(power[row + start ..< row + start + tones])
-                    return reversed ? part.reversed() : part
-                }) else { continue }
+                guard let soft = Soft(power, bins: bins, first: start, reversed: reversed) else { continue }
                 let (bits, fit, total) = MFSKCode.correct(MFSKCode.gather(soft.bits))
                 if total > chosen?.total ?? 0 { chosen = (bits, fit, total, start, soft) }
             }
@@ -187,7 +160,7 @@ public struct MFSK16Decoder: SignalDecoder {
     /// What the tones say about each of the four bits of a symbol.
     private struct Soft {
         /// Logarithm of the odds that a bit is one, four a symbol.
-        var bits: [Double] = []
+        var bits: [Double]
         /// Mean power of the tone sent over the noise in one bin.
         var signalToNoise: Double
         /// The same for each symbol.
@@ -199,39 +172,13 @@ public struct MFSK16Decoder: SignalDecoder {
             return Double(strengths[a ..< b].filter { $0 > 1.5 }.count) / Double(b - a)
         }
 
-        init?(_ power: [[Float]]) {
-            let sorted = power.flatMap { $0 }.sorted()
-            guard !sorted.isEmpty else { return nil }
-            // The median of noise power is 0.69 of its mean; one tone in 16 holds signal.
-            let floor = max(Double(sorted[sorted.count * 15 / 32]) / 0.69, 1e-30)
-            let above = power.map { max(0, Double($0.max() ?? 0) - 3.4 * floor) + 0.5 * floor }
-            var sums = [0.0]
-            for a in above { sums.append(sums[sums.count - 1] + a) }
-            signalToNoise = max(sums[sums.count - 1] / Double(above.count) / floor, 0.01)
-            strengths = above.map { $0 / floor }
-            // Gray code: neighboring tones differ in one bit.
-            let gray: [Int] = (0 ..< tones).map { (t: Int) -> Int in t ^ (t >> 1) }
-            let ones: [[Bool]] = (0 ..< 4).map { (b: Int) -> [Bool] in gray.map { (g: Int) -> Bool in (g >> (3 - b)) & 1 == 1 } }
-            for (s, row) in power.enumerated() {
-                let a = max(0, s - 6), b = min(above.count, s + 7), signal = (sums[b] - sums[a]) / Double(b - a)
-                // A strong signal is held to a modest one, or single hits count for everything.
-                let noise = max(floor, signal / 30)
-                let likely = row.map { p -> Double in
-                    let x: Double = 2 * (signal * Double(p)).squareRoot() / noise
-                    // Logarithm of the Bessel function I0, nearly: 0 at 0.
-                    let spread: Double = 0.5 * log(1 + 2 * Double.pi * x)
-                    return x < 0.2 ? x * x / 4 : x - spread + 0.1 / (1 + x)
-                }
-                let top = likely.max() ?? 0
-                for b in 0 ..< 4 {
-                    var one = 0.0, zero = 0.0
-                    for t in 0 ..< tones {
-                        let v = exp(likely[t] - top)
-                        if ones[b][t] { one += v } else { zero += v }
-                    }
-                    bits.append(max(-20, min(20, log(max(one, 1e-12) / max(zero, 1e-12)))))
-                }
-            }
+        init?(_ power: [Float], bins: Int, first: Int, reversed: Bool) {
+            let symbols = power.count / bins
+            bits = [Double](repeating: 0, count: 4 * symbols)
+            strengths = [Double](repeating: 0, count: symbols)
+            let mean = dsp_tones_bits(power, Int32(symbols), Int32(bins), Int32(first), reversed ? 1 : 0, &bits, &strengths)
+            guard mean > 0 else { return nil }
+            signalToNoise = max(mean, 0.01)
         }
     }
 }
@@ -270,28 +217,9 @@ enum MFSKCode {
     static func correct(_ soft: [Double]) -> (bits: [Bool], fit: [Double], total: Double) {
         let n = soft.count / 2
         guard n > 0 else { return ([], [], 0) }
-        let signs: [(Double, Double)] = (0 ..< 128).map { (parity($0 & first) ? 1.0 : -1.0, parity($0 & second) ? 1.0 : -1.0) }
-        var score = [Double](repeating: 0, count: 64), next = score
-        var from = [Bool](repeating: false, count: 64 * n)
-        for i in 0 ..< n {
-            let a = soft[2 * i], b = soft[2 * i + 1]
-            for state in 0 ..< 64 {
-                // The state holds the last six bits; the seventh is one of two.
-                let low = score[state >> 1] + a * signs[state].0 + b * signs[state].1
-                let high = score[state >> 1 | 32] + a * signs[state | 64].0 + b * signs[state | 64].1
-                next[state] = max(low, high)
-                from[64 * i + state] = high > low
-            }
-            swap(&score, &next)
-        }
-        var state = score.indices.max { score[$0] < score[$1] } ?? 0
-        var bits = [Bool](repeating: false, count: n), agree = [Double](repeating: 0, count: n)
-        for i in stride(from: n - 1, through: 0, by: -1) {
-            bits[i] = state & 1 == 1
-            let whole = from[64 * i + state] ? state | 64 : state
-            agree[i] = soft[2 * i] * signs[whole].0 + soft[2 * i + 1] * signs[whole].1
-            state = whole >> 1
-        }
+        var chosen = [UInt8](repeating: 0, count: n), agree = [Double](repeating: 0, count: n)
+        guard dsp_code_correct(soft, Int32(n), Int32(first), Int32(second), &chosen, &agree) == 1 else { return ([], [], 0) }
+        let bits = chosen.map { $0 == 1 }
         var good = [0.0], all = [0.0]
         for i in 0 ..< n {
             good.append(good[i] + agree[i])

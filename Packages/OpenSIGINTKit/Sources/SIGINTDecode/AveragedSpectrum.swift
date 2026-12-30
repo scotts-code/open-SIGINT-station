@@ -26,19 +26,8 @@ struct AveragedSpectrum {
         let window = (0 ..< size).map { Float(0.5 - 0.5 * cos(2 * Double.pi * (Double($0) + 0.5) / Double(size))) }
         let windowPower = window.reduce(0.0) { $0 + Double($1 * $1) }
         var spectrum = [Double](repeating: 0, count: size)
-        var buffer = [Float](repeating: 0, count: 2 * size), out = buffer
-        var start = 0
-        pieces = 0
-        while start + size <= count {
-            for i in 0 ..< size {
-                buffer[2 * i] = iq[2 * (start + i)] * window[i]
-                buffer[2 * i + 1] = iq[2 * (start + i) + 1] * window[i]
-            }
-            dsp_fft_forward(fft, buffer, &out)
-            for i in 0 ..< size { spectrum[i] += Double(out[2 * i] * out[2 * i] + out[2 * i + 1] * out[2 * i + 1]) }
-            pieces += 1
-            start += size / 2
-        }
+        pieces = Int(dsp_text_spectrum(fft, iq, Int32(count), window, Int32(size), &spectrum))
+        guard pieces > 0 else { return nil }
         // Power per hertz.
         let scale = 1 / (Double(pieces) * windowPower * sampleRate)
         bin = sampleRate / Double(size)

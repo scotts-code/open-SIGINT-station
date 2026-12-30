@@ -149,21 +149,13 @@ public struct PSK31Decoder: SignalDecoder {
     /// Passes a symbol's own shape: a raised cosine two symbols long, with a
     /// gain of 1 for a steady carrier.
     private static func matched(_ iq: [Float]) -> [Float] {
-        let half = perSymbol, n = iq.count / 2
+        let half = perSymbol
         let taps: [Float] = (-half ... half).map { (k: Int) -> Float in
             let shape: Double = (1 + cos(Double.pi * Double(k) / Double(half))) / 2
             return Float(shape / Double(half))
         }
         var out = [Float](repeating: 0, count: iq.count)
-        for k in 0 ..< n {
-            var re: Float = 0, im: Float = 0
-            for j in max(0, k - half) ... min(n - 1, k + half) {
-                re += taps[j - k + half] * iq[2 * j]
-                im += taps[j - k + half] * iq[2 * j + 1]
-            }
-            out[2 * k] = re
-            out[2 * k + 1] = im
-        }
+        dsp_text_filter(iq, Int32(iq.count / 2), taps, Int32(half), &out)
         return out
     }
 
