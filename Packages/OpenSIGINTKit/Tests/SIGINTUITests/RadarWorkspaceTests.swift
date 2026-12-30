@@ -61,21 +61,27 @@ final class RadarWorkspaceTests: XCTestCase {
         let second = 2_000_000
         var missing = second
         let deadline = Date().addingTimeInterval(60)
+        controller.analysisBand.mode = .manual(lower: 10.40e6, upper: 10.50e6)
+        controller.radar.recentSeconds = 1
         while true {
             if let range = controller.bufferedSamples, range.count >= second,
                let slice = controller.capture.slice(channel: controller.displayedChannel,
                                                     range: (range.upperBound - second) ..< range.upperBound) {
                 missing = slice.missingSamples
-                if missing <= second / 100 { break }
+                if missing <= second / 100 {
+                    await controller.analyzeRecentAsRadar()
+                    // The analysis takes the newest second when it starts, and
+                    // a slow runner can drop samples in that one too.
+                    let note = controller.radar.analysis?.notes.first { $0.contains("samples the receiver dropped") }
+                    missing = note.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+                    if missing <= second / 100 { break }
+                }
             }
             guard Date() < deadline else {
                 return XCTFail("no second of raw signal arrived without drops (\(missing) samples missing in the newest second)")
             }
             try await Task.sleep(for: .milliseconds(50))
         }
-        controller.analysisBand.mode = .manual(lower: 10.40e6, upper: 10.50e6)
-        controller.radar.recentSeconds = 1
-        await controller.analyzeRecentAsRadar()
         controller.close()
         let analysis = try XCTUnwrap(controller.radar.analysis, controller.radar.problem ?? "")
         XCTAssertTrue(controller.radar.sourceDescription.hasPrefix("Last 1.0 s"), controller.radar.sourceDescription)
