@@ -4,6 +4,7 @@
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTAudio
 import SIGINTIdentify
+import SIGINTSources
 import SwiftUI
 import UniformTypeIdentifiers
 
