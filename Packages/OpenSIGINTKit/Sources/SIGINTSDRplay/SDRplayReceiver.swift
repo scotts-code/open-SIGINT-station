@@ -140,10 +140,23 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
         set { sink.onOverloadChange = newValue }
     }
 
+    /// Held for each change to the session, which can wait on the SDRplay
+    /// service for a while (one gain step at a time during a slider drag).
     private let lock = NSLock()
-    private var currentSettings: [ReceiverSettings]
+    /// Guards only the settings and state below, so reading them never waits
+    /// for the service: the screen reads them on the main thread.
+    private let readLock = NSLock()
+    private var storedSettings: [ReceiverSettings]
+    private var storedState: ReceiverState = .idle
+    private var currentSettings: [ReceiverSettings] {
+        get { readLock.withLock { storedSettings } }
+        set { readLock.withLock { storedSettings = newValue } }
+    }
+    private var currentState: ReceiverState {
+        get { readLock.withLock { storedState } }
+        set { readLock.withLock { storedState = newValue } }
+    }
     private var session: OpaquePointer?
-    private var currentState: ReceiverState = .idle
     /// Counts streams, so a finished stream's termination handler cannot
     /// stop the stream that replaced it.
     private var generation = 0
@@ -154,7 +167,7 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
         _ = try SDRplayConfiguration.make(settings)
         self.device = device
         self.profile = profile
-        currentSettings = settings
+        storedSettings = settings
         sink = StreamSink()
         sink.update(settings)
     }
@@ -170,11 +183,11 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
                                 centerFrequency: first?.centerFrequencyHz)
     }
 
-    public var channelSettings: [ReceiverSettings] { lock.withLock { currentSettings } }
+    public var channelSettings: [ReceiverSettings] { currentSettings }
 
     public var state: ReceiverState {
         if let failure = sink.failure { return .failed(failure) }
-        return lock.withLock { currentState }
+        return currentState
     }
 
     /// Channels whose input is overloaded now.
