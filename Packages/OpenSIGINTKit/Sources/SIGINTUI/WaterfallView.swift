@@ -1474,7 +1474,7 @@ private struct TimeScaleChip: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "clock")
-                Text("Time on screen: " + StationController.durationText(controller.secondsOnScreen()))
+                Text("Time on screen: " + controller.timeStepText())
                     .monospacedDigit()
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
             }
@@ -1489,7 +1489,7 @@ private struct TimeScaleChip: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("How much time the waterfall shows, lines already drawn included. More time squeezes lines together: each row averages about a second and keeps the strongest, so short signals stay visible. What is recorded doesn't change. Also ⌥⌘-scroll over the waterfall.")
+        .help("How many lines each row of the waterfall stands for, and in parentheses the time that shows from top to bottom. The time also depends on the window's height. More lines squeeze more time in: each row averages about a second and keeps the strongest, so short signals stay visible. What is recorded doesn't change. Also ⌥⌘-scroll over the waterfall.")
     }
 }
 
@@ -1501,7 +1501,7 @@ struct TimeScaleMenuItems: View {
         Picker("Time on Screen", selection: Binding(get: { controller.timeScale.step },
                                                     set: { controller.setTimeScale(step: $0) })) {
             ForEach(controller.timeSteps, id: \.self) { step in
-                Text(StationController.durationText(controller.secondsOnScreen(step: step)) + (step == 0 ? " (each line once)" : ""))
+                Text(controller.timeStepText(step))
                     .tag(step)
             }
         }

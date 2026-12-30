@@ -283,7 +283,11 @@ recording's view stops at its edge.
 ## More or less time on the waterfall
 
 The pop-up button at the bottom right of the waterfall, "Time on screen",
-says how much time the waterfall shows. Choose more to see many minutes at a
+says how many lines each row of the waterfall stands for and, in parentheses,
+how much time that shows: "4 lines/row (2 min 17 s)". Each choice has twice as
+many lines as the one before; the time also depends on the window's height and
+the lines per second. Stretched the other way it reads "1 line over 2 rows".
+Choose more to see many minutes at a
 glance, or less to stretch the lines out. ⌥⌘-scroll over the waterfall does
 the same and keeps the moment under the pointer in place, as do More Time on
 Screen (⌥⌘[) and Less Time on Screen (⌥⌘]) in the View menu.

@@ -49,12 +49,29 @@ extension StationController {
         return Double(scale.linesOnScreen(rows: waterfallRows)) / max(displayChoices.rowsPerSecond, 1)
     }
 
-    /// "4 s", "34 s", "9 min", "2.4 h".
+    /// A step's name: the lines in each row, which doubles from one step to
+    /// the next, then the time that puts on screen, which depends on the
+    /// waterfall's height. "4 lines/row (2 min 17 s)".
+    public func timeStepText(_ step: Int? = nil) -> String {
+        Self.rowText(step.map(TimeScale.init(step:)) ?? timeScale) + " (" + Self.durationText(secondsOnScreen(step: step)) + ")"
+    }
+
+    /// "4 lines/row", "1 line/row", or "1 line over 2 rows" when stretched.
+    nonisolated static func rowText(_ scale: TimeScale) -> String {
+        if scale.step < 0 { return "1 line over \(scale.rowsPerLine) rows" }
+        return scale.linesPerRow == 1 ? "1 line/row" : "\(scale.linesPerRow) lines/row"
+    }
+
+    /// "4.3 s", "34 s", "2 min 17 s", "2 h 26 min".
     nonisolated static func durationText(_ seconds: Double) -> String {
-        func number(_ value: Double) -> String { String(format: value < 9.95 && abs(value - value.rounded()) >= 0.05 ? "%.1f" : "%.0f", value) }
-        if seconds < 99.5 { return number(seconds) + " s" }
-        if seconds < 5_970 { return number(seconds / 60) + " min" }
-        return number(seconds / 3_600) + " h"
+        if seconds < 9.95, abs(seconds - seconds.rounded()) >= 0.05 { return String(format: "%.1f s", seconds) }
+        /// The larger unit, and the rest when there is any.
+        func pair(_ total: Int, _ large: String, _ small: String) -> String {
+            "\(total / 60) " + large + (total % 60 == 0 ? "" : " \(total % 60) " + small)
+        }
+        let whole = Int(seconds.rounded())
+        if whole < 60 { return "\(whole) s" }
+        return whole < 3_600 ? pair(whole, "min", "s") : pair(Int((seconds / 60).rounded()), "h", "min")
     }
 
     /// Lines spread evenly over the view, newest first: every line, or one
