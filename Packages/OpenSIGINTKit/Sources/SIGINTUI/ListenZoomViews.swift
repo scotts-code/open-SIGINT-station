@@ -244,7 +244,7 @@ struct ListenZoomHeader: View {
     private var zoom: some View {
         HStack(spacing: 2) {
             groupName("Zoom")
-            Button { controller.stepZoomSpan(by: 1) } label: { Image(systemName: "minus.magnifyingglass") }
+            Button { controller.stepZoomSpan(by: 1) } label: { zoomSign("minus") }
                 .accessibilityLabel("Zoom out")
                 .help("Zoom out\nShow a wider span around the listening frequency (⌘-scroll or pinch on the zoom).")
             Menu {
@@ -259,11 +259,19 @@ struct ListenZoomHeader: View {
             .menuStyle(.button)
             .fixedSize()
             .help("Zoom span\nHow much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
-            Button { controller.stepZoomSpan(by: -1) } label: { Image(systemName: "plus.magnifyingglass") }
+            Button { controller.stepZoomSpan(by: -1) } label: { zoomSign("plus") }
                 .accessibilityLabel("Zoom in")
                 .help("Zoom in\nShow a narrower span around the listening frequency (⌘-scroll or pinch on the zoom).")
         }
         .buttonStyle(.bordered)
+    }
+
+    /// A plain, bold − or + (Scott found the ones inside magnifier icons too
+    /// small to tell apart). The group's "Zoom" name sits just before them.
+    private func zoomSign(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.body.weight(.bold))
+            .frame(minWidth: 14)
     }
 
     private func snapToggle(compact: Bool) -> some View {

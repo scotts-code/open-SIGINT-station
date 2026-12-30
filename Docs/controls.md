@@ -367,8 +367,8 @@ carrier 300 Hz outside the voice; over plain noise it does nothing. It
 centres on the signal rather than jumping to the highest point, unlike
 the main display's peak search); Filter (a pop-up button
 showing the width in cyan, with the usual widths for the mode, Narrower and
-Wider, then the reset arrow); Zoom (zoom out with the − magnifier, the span
-as a pop-up button, zoom in with the + magnifier). Then Snap clicks, Main:
+Wider, then the reset arrow); Zoom (zoom out with a bold − button, the span
+as a pop-up button, zoom in with a bold + button). Then Snap clicks, Main:
 zoom here (zooms the main display in around the listening frequency; Main:
 zoom out undoes it) and Window. The names Tune, Filter and Zoom stay at every
 width: in a narrow strip Snap, Main zoom and Window drop to icons first, and

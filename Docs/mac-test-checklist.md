@@ -1091,7 +1091,7 @@ whether the messages made sense.
   the note goes and your mode stays.
 - [ ] Listen Zoom header, docked, at several main window widths: Tune,
   Filter and Zoom always show their names. Filter is a pop-up button of
-  usual widths (2.7 kHz for USB); Zoom has − and + magnifiers either side of
+  usual widths (2.7 kHz for USB); Zoom has bold − and + buttons either side of
   the span. Narrow the window: the extras turn to icons, then go into the …
   menu. ⌘-scroll and pinch over the zoom change the span.
 - [ ] Switch on Receiver follows Listen. Click or step Listen inside
