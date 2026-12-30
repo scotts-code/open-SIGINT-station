@@ -501,7 +501,8 @@ public enum RegionMeasurement {
         add("Center frequency", report.centerFrequency, note: report.drift == nil ? "" : "mean over the time it was on")
         if let drift = report.drift {
             add("Frequency drift", .measured(MeasuredValue(drift.highest - drift.lowest, uncertainty: 2.0.squareRoot() * drift.standardUncertainty, unit: .hertz)),
-                note: "from \(FrequencyFormatting.string(hertz: drift.start)) at the start to \(FrequencyFormatting.string(hertz: drift.end)) at the end")
+                note: "lowest to highest: \(FrequencyFormatting.string(hertz: drift.lowest)) to \(FrequencyFormatting.string(hertz: drift.highest)). "
+                    + "It started at \(FrequencyFormatting.string(hertz: drift.start)) and ended at \(FrequencyFormatting.string(hertz: drift.end)).")
         }
         if report.family == .continuous, report.lastSeen - report.firstSeen < 0.98 * duration {
             rows.append(MeasurementRow(signal: signal, name: "On time", value: String(format: "%.1f s", report.lastSeen - report.firstSeen), uncertainty: "",

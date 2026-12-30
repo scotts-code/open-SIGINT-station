@@ -1120,7 +1120,7 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
   box on the signal alone, and a note should give the limits of the band the
   file holds.
 - [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
-  with where it started and ended.
+  with the lowest and highest frequency, and where it started and ended.
 
 **Report:** the list and the notes for both boxes.
 
