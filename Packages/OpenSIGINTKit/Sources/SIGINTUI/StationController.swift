@@ -59,12 +59,16 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showBandNames = true
     public var showExpectedModes = true
     public var showChannels = true
+    /// The user's own band plan entries, on a bar of their own.
+    public var showMine = true
+    /// The bars' and the Band Plan window's color scheme.
+    public var bandPlanColors = BandPlanColors.clear
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, bandPlanColors
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -87,6 +91,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showBandNames = (try? c.decodeIfPresent(Bool.self, forKey: .showBandNames)) ?? d.showBandNames
         showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
         showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
+        showMine = (try? c.decodeIfPresent(Bool.self, forKey: .showMine)) ?? d.showMine
+        bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
 }
 
@@ -774,6 +780,8 @@ public final class StationController {
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
+    /// The band plan with the user's edits (View > Band Plan…).
+    @ObservationIgnored public let bandPlan: BandPlanStore
     /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
     @ObservationIgnored public let interference: InterferenceController
     /// Electron content from GNSS observation files (the Ionosphere window).
@@ -831,6 +839,7 @@ public final class StationController {
         recentRadar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
+        bandPlan = BandPlanStore(url: sessionURL?.deletingLastPathComponent().appendingPathComponent("band-plan-edits.json"))
         interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers

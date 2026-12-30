@@ -24,9 +24,9 @@ outline and a badge, and the status bar lists what the mouse does.
 
 ## Band plan bars
 
-Up to three narrow bars lie between the spectrum and the waterfall. Switch
-each with View > Band Names, View > Expected Modes and View > Channels, or in
-the sidebar's Display section.
+Up to four narrow bars lie between the spectrum and the waterfall. Switch
+each with View > Band Names, View > Expected Modes, View > Channels and
+View > My Band Plan Entries, or in the sidebar's Display section.
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
 - **Expected modes** says what is usual there: CW, data, SSB, FM. The color
@@ -36,8 +36,15 @@ the sidebar's Display section.
   and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
+- **Mine** holds everything you added or imported in the Band Plan window, so
+  it never hides the built-in plan. It shows only when the receiver's span has
+  some of it. A built-in entry you changed stays on its own bar, with a thin
+  line under it.
 - **FRS and GMRS** share channels 1 to 22. A box around a number marks the
   eight channels only GMRS has: 15R to 22R, the repeater inputs.
+- **Colors:** View > Band Plan Colors, the Display section, or Colors in the
+  Band Plan window's toolbar. The schemes are Clear, Light Bands, Vivid, Cool and
+  Warm, Color-Blind Safe and Muted. One choice serves the bars and the window.
 - **Color key:** View > Band Plan Color Key, or click a tag at the left of the
   bars.
 - **They are a guide, not a detection.** Nothing on them comes from the signals
@@ -49,9 +56,43 @@ the sidebar's Display section.
   off in private bands. Clicking the bar itself never retunes.
 - **QRP** means low power: by custom, 5 W or less for CW and 10 W peak or less
   for SSB.
-- Labels shorten or disappear when there is no room. "4 uses, zoom in" means
+- Labels shorten, share one label ("FT8, JS8") or disappear when there is no room. "4 uses, zoom in" means
   several narrow stretches share the space.
 - Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
+
+## Band Plan window
+
+View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kHz to
+6000 MHz, to look around in. Browsing never moves a receiver.
+
+- **Moving around:** drag the white box in the strip at the top, or use Whole
+  Range, HF, VHF, UHF and Show Receiver. In the larger picture, scroll to zoom,
+  drag to move, and double-click an entry to zoom to it.
+- **Search:** type a name, a channel ("marine 16"), a tag ("railroad") or a
+  frequency ("146.52", "518 kHz"). Pick a tag to see everything that has it.
+  Matches keep their color and the rest turns gray. Click the empty field, or
+  its magnifying glass, for the last 10 searches.
+- **Only in view** lists only the results in the stretch shown. Clicking one then
+  selects it without zooming, so the list stays; double-click it in the picture,
+  or use Zoom to This, to go there.
+- **Receivers:** each attached receiver has a row. Gray is what it can tune,
+  light blue what it receives now. An
+  entry's details say when it is out of range. **Only in range** leaves out
+  what no attached receiver can tune: it goes from the list and turns gray.
+- **Tune Here** moves the open receiver so that it receives the selected
+  frequency. **Listen Here** also listens there, with the usual mode and filter.
+- **Editing:** the + button below the list adds a band, an expected use or a
+  channel. Edit, in an entry's details, changes that one. The bars above the
+  waterfall show the result at once: what you add is in the Mine row, and a changed
+  built-in entry stays in its row with a thin line under it. Revert to Built-In
+  undoes a change. Both it and Delete ask first.
+- **Context menu:** right-click or Control-click an entry, in the list or in
+  the larger picture, for Zoom to This, Tune Here, Listen Here, Edit and Delete.
+- **Import and Export**, in the … button beside it, share your entries as
+  a file: Export Listed Entries saves those of yours in the list now, after the
+  search, tag, Only in range and Only in view; Export All My Entries saves every one. Built-in
+  entries are not in the file. Import says how many entries it would add or
+  replace before it does.
 
 ## Selections
 
@@ -159,6 +200,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
 | ⌥⌘P | Peak hold | View |
+| ⇧⌘B | Open the [Band Plan window](#band-plan-window) | View |
 | ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |

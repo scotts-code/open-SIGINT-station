@@ -612,7 +612,7 @@ private struct WaterfallOverlay: View {
         guard let bar = bars.bar(at: Double(point.y)), Double(point.x) >= BandBarLayout.tagWidth else { return nil }
         let visible = controller.viewport.visible
         // Labels don't matter here, so nothing needs measuring.
-        let layout = BandBarLayout(plan: .us, lowHz: visible.lowerBound, highHz: visible.upperBound, width: Double(width)) { _ in .infinity }
+        let layout = BandBarLayout(plan: controller.bandPlan.bars, lowHz: visible.lowerBound, highHz: visible.upperBound, width: Double(width)) { _ in .infinity }
         return layout.entry(at: Double(point.x), in: bar)
     }
 
@@ -1215,7 +1215,7 @@ private struct WaterfallOverlay: View {
         let captionSize = caption.measure(in: size)
         // The frequency labels stand on the divider, as tall as this caption.
         // With markers, the marker chip is on the line above those.
-        let y: CGFloat = split - 2 - captionSize.height - 4 - captionSize.height / 2 - controller.markerChipRow
+        let y: CGFloat = split - 5 - captionSize.height - 4 - captionSize.height / 2 - controller.markerChipRow
         guard y > captionSize.height / 2,
               let x = ReceiverCenter.captionStart(zone: Double(box.minX) ... Double(box.maxX), captionWidth: Double(captionSize.width),
                                                   displayWidth: Double(size.width)) else { return }
@@ -1253,10 +1253,11 @@ private struct WaterfallOverlay: View {
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: split))
             context.stroke(line, with: .color(grid), lineWidth: 1)
-            // Clear of the level labels on the left and the right edge.
+            // Clear of the level labels on the left, the right edge and the
+            // divider's grip below.
             if let text = tick.label, x >= half + 30, x <= size.width - half {
                 context.draw(Text(text).font(.caption2.monospacedDigit()).foregroundColor(label),
-                             at: CGPoint(x: x, y: split - 2), anchor: .bottom)
+                             at: CGPoint(x: x, y: split - 5), anchor: .bottom)
             }
         }
         var divider = Path()
