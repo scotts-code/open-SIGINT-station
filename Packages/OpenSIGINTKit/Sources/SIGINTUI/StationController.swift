@@ -1162,6 +1162,7 @@ public final class StationController {
         let bits = ProfileMetadata.read(from: source.recording.metadata).receiver?.adcBits
         capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
+        savedBand = SavedBand.limits(of: source.recording.metadata)
         annotationBoxCache = nil
         joinedAnnotations = nil
         errorMessage = nil
@@ -1178,6 +1179,8 @@ public final class StationController {
 
     /// Audio samples demodulated since launch, and how many were not silence.
     var audioTotals: (received: Int, audible: Int) { audioSink.totals() }
+    /// How often the sound to the speakers broke since launch.
+    var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
     public func seekFile(toFraction fraction: Double) {
         fileSource?.seek(toFraction: fraction)
@@ -1214,6 +1217,7 @@ public final class StationController {
         fileSource?.stop()
         fileSource = nil
         recordingAnnotations = nil
+        savedBand = nil
         annotationBoxCache = nil
         joinedAnnotations = nil
         sourceName = nil
@@ -1892,7 +1896,7 @@ public final class StationController {
     /// devices and the SDRplay service do not survive sleep with a stream
     /// running. It is reopened on wake.
     public func systemWillSleep() {
-        selfTest.stop(reason: "the Mac went to sleep.")
+        selfTest.macWillSleep()
         guard let device = openDevice, receiver != nil else {
             log("System going to sleep")
             return
@@ -1905,6 +1909,7 @@ public final class StationController {
     /// The Mac woke: reset the driver's connection and reopen the receiver
     /// that was streaming before the sleep.
     public func systemDidWake() {
+        selfTest.macDidWake()
         guard let resume = resumeAfterWake else {
             log("System woke")
             return
@@ -1982,6 +1987,7 @@ public final class StationController {
         let settingsBox = self.settingsBox
         let detailBox = self.detailBox
         let capture = self.capture
+        let streamNumber = capture.beginStream()
         let channelBox = self.channelBox
         let audioBox = self.audioBox
         let audioSink = self.audioSink
@@ -2008,7 +2014,7 @@ public final class StationController {
                                                          bufferingPolicy: .bufferingNewest(Self.displayBacklog))
             let ingest = Task.detached(priority: .userInitiated) {
                 for await block in stream {
-                    capture.ingest(block)
+                    capture.ingest(block, stream: streamNumber)
                     feed.yield(block)
                 }
                 feed.finish()
@@ -2143,6 +2149,8 @@ public final class StationController {
         statusTask = nil
         receiver?.stop()
         fileSource?.stop()
+        // Nothing the old stream still holds gets into the buffer.
+        capture.beginStream()
     }
 
     /// Takes the lines the processing task has left since the last drain.

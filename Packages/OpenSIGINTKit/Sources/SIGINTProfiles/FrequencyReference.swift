@@ -224,8 +224,8 @@ public struct KnownReferenceSignal: Codable, Sendable, Hashable, Identifiable {
 
     /// Standard-frequency stations. Their carriers are traceable to
     /// national time standards far beyond what a receiver can see (NIST
-    /// WWV/WWVH: https://www.nist.gov/time-distribution/radio-station/wwv;
-    /// NRC CHU: https://nrc.canada.ca/en/certifications-evaluations-standards/canadas-official-time/nrc-shortwave-station-broadcasts-chu).
+    /// WWV/WWVH: https://www.nist.gov/time-distribution/radio-station/wwv).
+    /// Canada's CHU is not listed: it left the air on 2026-06-22.
     public static let standards: [KnownReferenceSignal] = {
         var list: [KnownReferenceSignal] = []
         for mhz in [2.5, 5, 10, 15, 20, 25] {
@@ -233,10 +233,6 @@ public struct KnownReferenceSignal: Codable, Sendable, Hashable, Identifiable {
         }
         for mhz in [2.5, 5, 10, 15] {
             list.append(KnownReferenceSignal(name: "WWVH \(format(mhz)) MHz", frequencyHz: mhz * 1e6, pathUncertaintyHz: skyWave))
-        }
-        for mhz in [3.330, 7.850, 14.670] {
-            list.append(KnownReferenceSignal(name: "CHU \(format(mhz)) MHz", frequencyHz: mhz * 1e6, pathUncertaintyHz: skyWave,
-                                             notes: "Upper sideband with full carrier; measure the carrier."))
         }
         return list
     }()

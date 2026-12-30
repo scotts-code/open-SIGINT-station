@@ -266,6 +266,28 @@ With the `oth` recording playing:
   reason for each value that couldn't be measured.
 - [ ] ⇧-drag a box over a sweep again and choose **Track Sweep**. Expect a
   sweep rate near 43 or 86 sweeps per second (the scene's two OTH sweeps).
+- [ ] ⇧-drag a box around the whole 40 kHz wide sweep (13.82 to 13.86 MHz)
+  and choose **Identify**. The inspector should open and measure by itself.
+  Beside the swept signal's name expect "Likely JORN": the test signal is
+  made up, but its width and rate fit that radar. Open the candidate to see
+  which values agree, and "Closest signals ruled out" to see why others
+  don't.
+- [ ] Do the same around the 80 kHz wide sweep (13.94 to 14.02 MHz). Expect
+  "Unknown", because no radar in the library sweeps 86 times a second.
+- [ ] In the inspector's **Signals** list, expect one line per signal,
+  strongest first. Click a line: it should open to its measurements and
+  matches, and the signal should light up on the plots. Click it again to
+  close it. Click a colored signal on the waterfall: its line should open and
+  scroll into view.
+- [ ] Move the **Sensitivity** slider to the left. After a moment the list
+  should update, with fewer or the same number of pulsed signals. **Reset**
+  should bring the first list back. While it works, the list should be dimmed
+  with "Measuring again…" and a spinner beside it.
+- [ ] Click each column heading twice. The list should sort high to low, then
+  low to high, with an arrow in the heading, and each heading should line up
+  with its numbers. **Strongest First** should bring back the first order.
+- [ ] Leave an inspector open, quit the app and start it again. No empty
+  inspector window should open.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.
   Expect the percentile spectrum, occupancy, floor over time and the
   APD/CCDF plot.
@@ -719,6 +741,23 @@ C3. See [the self-test](self-test.md).
 
 **Report:** press Copy Report and paste it.
 
+### B1c. Self-Test, guided steps
+
+About five minutes at the radio. It covers the unplug and sleep steps of B2.
+
+- [ ] Save anything you need first: this step pulls the receiver's cable
+  while it runs.
+- [ ] In Receiver > Self-Test…, set Checks to *Guided, with you at the
+  radio* and press Run Self-Test.
+- [ ] Follow the five steps: listen, watch the waterfall, unplug the antenna,
+  unplug the USB cable, sleep and wake. The text and buttons should fit in
+  the window, and each step should go on by itself once it is done.
+- [ ] When it finishes, your frequency, gain and Listen should be as they
+  were.
+
+**Report:** press Copy Report and paste it. If the app quits, open it again:
+the Self-Test window should show the report up to that step.
+
 ### B2. RSPduo in the app: stop, stall and sleep (PRs 11, 13)
 
 - [ ] Choose the RSPduo in the Source pull-down. Hi-Z input, 10 MHz, 2 MS/s,
@@ -1118,6 +1157,17 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 **Report:** the Sounders tab after each hour and the exported CSV; the three
 CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
+### C8c. A box on a saved region
+
+- [ ] Save a region that holds a signal you know (⇧-drag a box, **Save
+  I/Q**), then open the saved file. Draw a box over all of the waterfall's
+  width and choose **Identify**. The box stops at the gray sides, and the list
+  should show the same signal as a box on the signal alone.
+- [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
+  with where it started and ended.
+
+**Report:** the list and the notes for both boxes.
+
 ### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
@@ -1135,6 +1185,11 @@ The Decode menu is right after the Listen menu.
   none was found.
   There should be one Decoders window, however it is opened. Make the window
   narrow: a long message should wrap, so all of it can be read.
+- [ ] **Identify and try:** ⇧-drag a box around one clear FT8 signal, at
+  least one 15 s slot tall, and choose **Identify**. When FT8 is among the
+  matches, press **Try FT8 Decode**. Expect the message, an SNR and a bit
+  error rate, or a reason it did not decode. The listening frequency and
+  filter should not change.
 - [ ] **Meshtastic:** with your own node on LongFast, put tuner 2 on 906.5 MHz
   at 2 MS/s and turn on Live Meshtastic. Before adding a channel, packets
   show header only. After Add Default LongFast Channel, your node should
@@ -1259,9 +1314,9 @@ the CLKIN warning behaved; the Radar window's Summary for any radar found.
 
 | Item | Why |
 |------|-----|
-| Identification in the app | In the package only (signature library and matcher) |
+| Identification by itself | Matching runs only when asked |
 | tinySA Ultra+ and ham radio I/Q radios | Profiles only, no drivers |
-| v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and identification in the app |
+| v1 exit criteria (OTH labelled, ionosondes logged automatically, one signal log) | Waits for automatic sweep detection and always-on identification |
 
 ## Report template
 

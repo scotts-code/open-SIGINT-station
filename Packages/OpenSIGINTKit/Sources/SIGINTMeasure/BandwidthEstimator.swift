@@ -63,6 +63,8 @@ public struct BandwidthEstimator: Sendable {
     /// spectral line enough to move a 0.5% power point: about 1.5 bins for
     /// a Hann window (its main lobe is 2 bins either side).
     public var occupiedKernelBins = 1.5
+    /// Peak SNR per bin that the 99% width needs, dB.
+    public var occupiedMinimumSNRDB = 10.0
 
     public init() {}
 
@@ -75,7 +77,7 @@ public struct BandwidthEstimator: Sendable {
 
         func parameter(_ pick: (Raw) -> Double?, name: String, minimumSNR: Double, kernelBins: Double = 0) -> Parameter {
             guard central.peakSNRDB >= minimumSNR else {
-                return .notMeasured(reason: String(format: "%@ needs %.0f dB peak SNR, have %.1f dB", name, minimumSNR, central.peakSNRDB))
+                return .notMeasured(reason: String(format: "%@ needs a spectrum peak %.0f dB over the noise, averaged over time; this one is at %.1f dB", name, minimumSNR, central.peakSNRDB))
             }
             guard let value = pick(central) else { return .notMeasured(reason: "\(name): no signal above the noise floor") }
             let spread = 0.5 * abs((pick(up) ?? value) - (pick(down) ?? value))
@@ -95,7 +97,7 @@ public struct BandwidthEstimator: Sendable {
         var result = BandwidthMeasurement(
             minus3dB: parameter({ $0.minus3 }, name: "-3 dB bandwidth", minimumSNR: 6),
             minus26dB: parameter({ $0.minus26 }, name: "-26 dB bandwidth", minimumSNR: 29),
-            occupied99: parameter({ $0.occupied }, name: "99% occupied bandwidth", minimumSNR: 10, kernelBins: occupiedKernelBins),
+            occupied99: parameter({ $0.occupied }, name: "99% occupied bandwidth", minimumSNR: occupiedMinimumSNRDB, kernelBins: occupiedKernelBins),
             centroid: .notMeasured(reason: "no signal above the noise floor"),
             peakSNRDB: central.peakSNRDB
         )

@@ -65,9 +65,12 @@ public struct Identifier: Sendable {
         let matches = all.filter { $0.verdict == .match }
         let possibles = all.filter { $0.verdict == .possible }
         var rejected = all.filter { $0.verdict == .rejected }
-        // Rejections nearest to fitting first: fewest conflicts, best score.
+        // Rejections nearest to fitting first: signals of this band before
+        // those that only live elsewhere, then fewest conflicts, best score.
         rejected.sort { a, b in
-            a.conflicts.count != b.conflicts.count ? a.conflicts.count < b.conflicts.count : a.score > b.score
+            let aElsewhere = Self.isElsewhere(a), bElsewhere = Self.isElsewhere(b)
+            if aElsewhere != bElsewhere { return bElsewhere }
+            return a.conflicts.count != b.conflicts.count ? a.conflicts.count < b.conflicts.count : a.score > b.score
         }
         let allocation = allocations?.lookup(report, localEmitters: localEmitters)
 
@@ -104,6 +107,11 @@ public struct Identifier: Sendable {
         var out: [Identification] = []
         for r in reports { out.append(identify(r)) }
         return out
+    }
+
+    /// Ruled out by its frequency, whatever else fits.
+    static func isElsewhere(_ m: SignatureMatch) -> Bool {
+        m.conflicts.contains { $0.parameter == SignatureParameter.centerFrequency.rawValue }
     }
 
     static func name(_ m: SignatureMatch) -> String {

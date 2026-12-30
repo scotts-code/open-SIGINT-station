@@ -10,10 +10,16 @@ Before you start:
 
 - Connect an antenna if you can. The gain and notch checks need a strong
   station, and the frequency check needs a standard-frequency station.
+- Turn off live decoding, Live HD Radio and sending the channel to another
+  program. The test does not start while they run.
 - Keep the main window in view, with Listen Zoom open, and leave the mouse
   still. The display check looks for a picture that moves by itself.
 
-## What it checks
+Next to **Checks** you choose what to run: *By itself* (the checks below),
+*Guided, with you at the radio*, or *Both*. With *Both* the guided steps come
+last, so you can start the test and come back for them.
+
+## What it checks by itself
 
 | Check | What it does | Passes when |
 |-------|--------------|-------------|
@@ -25,7 +31,7 @@ Before you start:
 | Tuning while listening | Jumps between bands, steps one bandwidth at a time, then tunes to far-off frequencies, with Listen on | The waterfall and the sound follow every time |
 | Stop and start | Stops and starts the receiver ten times, half of them by closing it | Samples come back every time |
 | Recording | Records two seconds and reads the file back | The file matches what was received |
-| Frequency accuracy | Measures the carrier of WWV or CHU | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |
+| Frequency accuracy | Measures the carrier of WWV or WWVH | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |
 | Display | Counts what the waterfall and Listen Zoom draw | Both keep moving, and the app never stands still for more than a quarter of a second |
 | 30-minute run | Streams with your own settings (tick **Also run for 30 minutes**) | No samples are lost |
 
@@ -52,14 +58,38 @@ Some limits to know about:
   noise hides the rest, the measurement says so.
 - The gain check can't tell a receiver fault from an overload the receiver
   does not report.
-- The self-test does not listen: it checks that sound is made, not that it
-  sounds right.
+- By itself the test only checks that sound is made. Whether it sounds right is
+  a guided step.
+
+## The guided steps
+
+These take about five minutes. The window says what to do, and the Dock icon
+bounces when the app is not in front. **Skip This Step** leaves one out.
+
+| Step | You | Passes when |
+|------|-----|-------------|
+| Sound | Listen to a station and say *Clear*, *Clicks or Gaps* or *Nothing Heard* | You heard it clearly, and the app counted at most one break in the sound |
+| Waterfall by eye | Watch the main waterfall and say *Smooth*, *Jerky* or *Not Moving* | It looked smooth, and the app drew it fast enough |
+| Antenna unplugged | Unplug the antenna the window names, then plug it back in | A station falls by 10 dB, or into the noise, and comes back |
+| USB unplugged | Pull the receiver's USB cable, then plug it back in | The app says that the receiver is gone within 6 seconds, and samples come again |
+| Sleep and wake | Put the Mac to sleep for a minute, then wake it | The receiver was let go before the sleep and comes back by itself with its settings |
+
+- The sound step plays through the speakers, at your Listen volume.
+- When the receiver is found again after the USB step, the test opens it. In
+  normal use you press Restart or choose it from the Source pop-up menu.
+- The antenna step uses the input that hears a station best. *Needs a look*
+  means that the station hardly fell: the antenna may be on another input, or
+  the station is strong enough to get in without one.
+- If the app quits during the USB or sleep step, the Self-Test window shows
+  the results up to there after the next launch, so Copy Report still works.
+- To see which lines the receiver makes itself, use Analysis > Interference >
+  Site Noise Survey…
 
 ## What it leaves alone
 
 - The bias-T, antenna power and the HackRF's RF amplifier stay off during the
   whole test, even if they were on before.
-- Nothing plays through the speakers.
+- Nothing plays through the speakers, but for the guided sound step.
 - Your settings come back at the end, also when the test is stopped. They are
   saved to disk before it starts, so they survive a crash too.
 - Detections, the carrier log, alerts and auto-saves pause while it runs. The
@@ -85,5 +115,8 @@ setting and notch switches for this, and has a carrier in the medium-wave and
 FM bands. Faulty stand-ins (a gain control that does nothing, a receiver that
 does not open again) make sure that the checks can fail.
 
-The rules are in `SelfTest.swift` and the checks in `SelfTestController.swift`
-(`SIGINTUI`).
+`SelfTestGuidedTests` answers the guided steps on a simulated receiver whose
+antenna and USB cable can be pulled.
+
+The rules are in `SelfTest.swift`, the checks in `SelfTestController.swift` and
+the guided steps in `SelfTestGuided.swift` (`SIGINTUI`).

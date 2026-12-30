@@ -29,7 +29,7 @@ public enum WSPRModulator {
 /// time and frequency, soft bits from the tone powers, Fano sequential
 /// decoding. Frequency drift is not searched yet: a transmitter drifting
 /// more than about 1 Hz over the 110.6 s transmission may not decode.
-public struct WSPRDecoder: SignalDecoder {
+public struct WSPRDecoder: TrialDecoder {
     public let descriptor = DecoderDescriptor(
         id: "wspr", name: "WSPR", modes: ["wspr", "amateur"], minimumSampleRate: 375,
         summary: "Amateur WSPR beacons: 4-FSK, 1.46 Hz tones, 110.6 s transmissions; decodes call, locator and power"
@@ -91,7 +91,23 @@ public struct WSPRDecoder: SignalDecoder {
         return frames
     }
 
+    /// What a search saw besides its messages, for `attempt`.
+    struct SearchFigures {
+        var bestSync = 0.0
+        /// Data bits received wrong, of those received, in the strongest message.
+        var corrected: Int?
+        var received: Int?
+        /// Power in the searched band over the noise per tone, per frame.
+        var bandPower: [Double] = []
+        var strongest = -Double.infinity
+    }
+
     func decodeSlice(_ iq: [Float], centerHz: Double, lowHz: Double, highHz: Double) -> [DecodedMessage] {
+        var figures = SearchFigures()
+        return decodeSlice(iq, centerHz: centerHz, lowHz: lowHz, highHz: highHz, figures: &figures)
+    }
+
+    func decodeSlice(_ iq: [Float], centerHz: Double, lowHz: Double, highHz: Double, figures: inout SearchFigures) -> [DecodedMessage] {
         var s = spectrogram(iq)
         guard s.count > 2 * WSPRCodec.symbolCount / 2 else { return [] }
         // Normalize each frame by its median bin (noise), so powers are in
@@ -109,6 +125,11 @@ public struct WSPRDecoder: SignalDecoder {
         let lowBin = max(keepLo, Int((lowHz / binHz).rounded(.up)) + Self.fftSize / 2)
         let highBin = min(keepHi, Int((highHz / binHz).rounded(.down)) + Self.fftSize / 2) - 3 * Self.binsPerTone
         guard highBin > lowBin else { return [] }
+        for f in 0 ..< s.count {
+            var sum = 0.0
+            for b in lowBin ... highBin + 3 * Self.binsPerTone { sum += Double(s[f][b]) - 1 }
+            figures.bandPower.append(sum / Double(Self.binsPerTone))
+        }
 
         // Sync correlation: symbol i sits at frame f0 + 2 i.
         let span = 2 * (WSPRCodec.symbolCount - 1)
@@ -130,6 +151,7 @@ public struct WSPRDecoder: SignalDecoder {
             }
         }
         cands.sort { $0.score > $1.score }
+        figures.bestSync = cands.first?.score ?? 0
         var kept: [(frame: Int, bin: Int, score: Double)] = []
         for c in cands {
             if kept.contains(where: { abs($0.frame - c.frame) <= 2 && abs($0.bin - c.bin) <= Self.binsPerTone }) { continue }
@@ -171,11 +193,49 @@ public struct WSPRDecoder: SignalDecoder {
             guard agree >= 60 else { continue }
             decodedAt.append(c.bin)
             let snr = 10 * log10(max(signal / Double(WSPRCodec.symbolCount), 1e-3)) - 10 * log10(2500 / WSPRCodec.toneSpacing)
+            if snr > figures.strongest {
+                figures.strongest = snr
+                figures.received = WSPRCodec.symbolCount
+                // A symbol's upper bit is the data bit; its likelihood is
+                // negative when a 1 was received.
+                figures.corrected = (0 ..< WSPRCodec.symbolCount).filter { (channelLLR[$0] < 0 ? 1 : 0) != symbols[$0] >> 1 }.count
+            }
             let freq = centerHz + (Double(c.bin - Self.fftSize / 2)) * binHz
             out.append(DecodedMessage(decoderID: descriptor.id, timeOffset: Double(c.frame * Self.hop) / Self.rate,
                                       frequencyHz: freq, snrDB: snr, text: message.text,
                                       fields: ["call": message.callsign, "locator": message.locator, "powerDBm": String(message.powerDBm)]))
         }
         return out
+    }
+
+    // MARK: - Trial
+
+    public var nominalBandwidthHz: Double { 4 * WSPRCodec.toneSpacing }
+    public var transmissionSeconds: Double { Double(WSPRCodec.symbolCount) * WSPRCodec.symbolPeriod }
+    /// Sync correlation that noise does not reach when a narrow band is
+    /// searched (see DecodeTrialTests).
+    static let clearSync = 0.3
+    /// Every test signal decodes at this SNR or better (WSPRDecoderTests).
+    static let neededSNRDB = -26.0
+
+    public func attempt(_ input: DecoderInput, clearance: DecodeClearance) throws -> DecodeTrial {
+        var trial = DecodeTrial(decoderID: descriptor.id, clearSync: Self.clearSync, neededSNRDB: Self.neededSNRDB,
+                                heardSeconds: input.block.duration, neededSeconds: transmissionSeconds)
+        guard let fc = input.block.centerFrequency else { return trial }
+        let center = (input.lowerHz + input.upperHz) / 2
+        let half = min(input.upperHz - input.lowerHz, Self.sliceWidth) / 2
+        let iq = Resampler.baseband(input.block.samples, sampleRate: input.block.sampleRate, shiftHz: center - fc, outputRate: Self.rate)
+        var figures = SearchFigures()
+        trial.messages = decodeSlice(iq, centerHz: center, lowHz: -half, highHz: half, figures: &figures)
+        trial.bestSync = figures.bestSync
+        trial.correctedBits = figures.corrected
+        trial.receivedBits = figures.received
+        if let ratio = DecodeTrial.strongestMean(figures.bandPower, length: 2 * WSPRCodec.symbolCount) {
+            let snr = DecodeTrial.snrDB(ratio: ratio, noiseBandwidthHz: WSPRCodec.toneSpacing)
+            trial.snrDB = snr
+            // The sync bit is known, so each symbol is a choice of two tones.
+            trial.expectedBitErrorRate = DecodeTrial.expectedErrorRate(tones: 2, symbolSeconds: WSPRCodec.symbolPeriod, snrDB: snr)
+        }
+        return trial
     }
 }
