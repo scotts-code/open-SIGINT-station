@@ -137,6 +137,9 @@ public final class StationController {
     public var pendingRawImport: RawImportDraft?
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
+    /// The band the playing recording really holds, hertz, when it is a saved
+    /// region. Nil for any other recording, and for a receiver.
+    public private(set) var savedBand: ClosedRange<Double>?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     /// `recordingAnnotations` with the crowded ones joined, for a line gap.
     @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
@@ -511,6 +514,10 @@ public final class StationController {
     /// The Save Folder sheet (File > Save Folder…, and after the first save).
     public var showingSaveFolder = false
     @ObservationIgnored var saveFolderProblemReported = false
+    @ObservationIgnored var lastSpaceCheck: ContinuousClock.Instant?
+    @ObservationIgnored var isCheckingSpace = false
+    /// Seconds missing from the recording because the disk fell behind.
+    public private(set) var recordingSkippedSeconds: Double = 0
     /// Zoom and tuning from an analysis, waiting for a capture they fit.
     @ObservationIgnored var pendingAnalysisView: ClosedRange<Double>?
     @ObservationIgnored var pendingAnalysisTuning: AnalysisSession.Tuning?
@@ -1156,6 +1163,7 @@ public final class StationController {
         let bits = ProfileMetadata.read(from: source.recording.metadata).receiver?.adcBits
         capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
+        savedBand = SavedBand.limits(of: source.recording.metadata)
         annotationBoxCache = nil
         joinedAnnotations = nil
         errorMessage = nil
@@ -1208,6 +1216,7 @@ public final class StationController {
         fileSource?.stop()
         fileSource = nil
         recordingAnnotations = nil
+        savedBand = nil
         annotationBoxCache = nil
         joinedAnnotations = nil
         sourceName = nil
@@ -1304,6 +1313,7 @@ public final class StationController {
         guard let context = recordingContext() else { return }
         do {
             let url = try newRecordingURL()
+            guard hasRoomToRecord(at: url) else { return }
             try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: nil)
             log("IQ recording started: \(url.lastPathComponent)")
             isRecording = true
@@ -1337,6 +1347,7 @@ public final class StationController {
             recordingFailed(error.localizedDescription)
             return
         }
+        guard hasRoomToRecord(at: url, bufferedSeconds: seconds) else { return }
         log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
         isRecording = true
         recordingProblem = nil
@@ -1368,16 +1379,31 @@ public final class StationController {
     }
 
     public func stopRecording() {
-        do {
-            try capture.stopRecording()
-        } catch {
-            errorMessage = error.localizedDescription
+        let waiting = capture.recordingBacklog()
+        let finish = capture.endRecording()
+        var pending = recordingStart
+        if waiting > 0.25 {
+            // A slow disk still has some to write: not on the main thread.
+            let start = pending
+            pending = Task { [weak self] in
+                await start?.value
+                let failure = await onDiskThread { () -> Error? in
+                    do { try finish(); return nil } catch { return error }
+                }
+                if let failure { self?.errorMessage = failure.localizedDescription }
+            }
+        } else {
+            do {
+                try finish()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
         if isRecording {
             log(String(format: "IQ recording stopped after %.1f s", recordingSeconds))
             let saved = lastRecording
-            if let pending = recordingStart {
-                // Still writing out the buffer: note the file once it is whole.
+            if let pending {
+                // Still writing: note the file once it is whole.
                 Task { [weak self] in
                     await pending.value
                     guard let self, !self.isRecording else { return }
@@ -1394,7 +1420,7 @@ public final class StationController {
     }
 
     /// Notes a recording that could not start, or that ended by itself.
-    private func recordingFailed(_ message: String, ended: Bool = false) {
+    func recordingFailed(_ message: String, ended: Bool = false) {
         errorMessage = message
         recordingProblem = RecordingProblem(message: message, endedRecording: ended)
         log(ended ? message : "Recording not started: \(message)")
@@ -2238,6 +2264,7 @@ public final class StationController {
     }
 
     private func refreshStatus() {
+        checkDriveSpace()
         checkStall()
         refreshHistory()
         let audioStatus = audioSink.status()
@@ -2263,6 +2290,11 @@ public final class StationController {
         if droppedSamples != status.dropped { droppedSamples = status.dropped }
         if isRecording {
             recordingSeconds = status.recordedSeconds
+            let skipped = Double(status.recorderSkipped) / max(displayedSettings?.sampleRate ?? 1, 1)
+            if recordingSkippedSeconds != skipped {
+                if recordingSkippedSeconds == 0 { noteRecordingGaps() }
+                recordingSkippedSeconds = skipped
+            }
             // While the buffer is being written, the task doing it reports.
             if recordingStart == nil, let problem = status.recorderProblem {
                 recordingFailed(problem, ended: true)

@@ -791,6 +791,9 @@ struct SelectionBar: View {
         Button("Inspect") { openInspector(controller.openInspector(for: region)) }
             .disabled(!hasIQ)
             .help("Opens the region in its own window, zoomed, with measurements and its modulation spectrum.")
+        Button("Identify") { openInspector(controller.openIdentified(for: region)) }
+            .disabled(!hasIQ)
+            .help("Opens the same inspector as Inspect and presses Measure for you: finds the signals in the box and lists what each may be.")
         RadarAnalysisButton(controller: controller, id: selection.id)
         Button("Save I/Q") { Task { await controller.saveSelection() } }
             .disabled(!hasIQ)
