@@ -762,13 +762,17 @@ extension StationController {
         save(extracted)
     }
 
-    /// Writes an extracted region to the recordings folder.
+    /// Writes an extracted region to the recordings folder. Signal that was
+    /// saved before isn't written again: its file is returned.
     @discardableResult
     public func save(_ extracted: ExtractedRegion) -> URL? {
+        checkSavedSignals()
+        if let file = savedFile(of: extracted.region) { return file }
         do {
             let url = try newRecordingURL(prefix: "region")
             try extracted.save(baseURL: url, context: savingContext(extracted))
             lastRecording = url
+            savedSignals.note(extracted, in: url)
             noteSessionRecording(url)
             offerSaveFolder(for: url)
             return url
@@ -928,8 +932,8 @@ extension StationController {
 
     /// Opens an inspector on a region (from the buffer) and returns its id.
     @discardableResult
-    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal) -> Int {
-        let inspector = InspectorController(id: nextInspectorID, station: self, region: region)
+    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal, with extracted: ExtractedRegion? = nil, scale: Double? = nil) -> Int {
+        let inspector = InspectorController(id: nextInspectorID, station: self, region: region, scale: scale)
         inspector.tab = tab
         if let owner = selections.first(where: { $0.region == region }) {
             inspector.selectionID = owner.id
@@ -937,7 +941,7 @@ extension StationController {
         nextInspectorID += 1
         inspectors.append(inspector)
         Task {
-            await inspector.loadRegion()
+            if let extracted { await inspector.load(extracted) } else { await inspector.loadRegion() }
             if tab == .bits || tab == .traces { await inspector.analyzeFrames() }
         }
         return inspector.id

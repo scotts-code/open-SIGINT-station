@@ -173,6 +173,8 @@ private struct InspectorContent: View {
     let station: StationController
     @Bindable var inspector: InspectorController
     @State private var referenceText = ""
+    /// Room for the plots, points.
+    @State private var contentWidth: CGFloat = 612
 
     private static let fftSizes = [256, 512, 1_024, 2_048, 4_096, 8_192, 16_384]
 
@@ -231,19 +233,30 @@ private struct InspectorContent: View {
                     }
                 }
             }
+            // Never wider than the window (0, not the plots' own width), so
+            // the plots shrink with it.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.onChange(of: geometry.size.width, initial: true) { contentWidth = geometry.size.width }
+                }
+            }
             .padding(14)
         }
     }
 
     @ViewBuilder private var signalContent: some View {
+        if inspector.isRefined { RefinedBar(station: station, inspector: inspector) }
+        // In line with the waterfall when that fills the window.
         InspectorSpectrum(inspector: inspector)
             .frame(height: 140)
-        InspectorWaterfall(inspector: inspector, colorMap: station.waterfall.colorMap)
-            .frame(height: 260)
+            .padding(.leading, axisWidth)
+        InspectorColorControls(station: station, inspector: inspector)
+        waterfallWithAxis
         if inspector.source == .region {
             Text(inspector.signals.isEmpty
-                 ? "Click the waterfall for straight cuts through a point, or drag a line at any angle to profile along it (hold Shift to keep it flat or upright). Measure marks each signal in its own colour."
-                 : "Click a coloured signal to open it in the list. Click elsewhere for straight cuts through a point, or drag a line at any angle (Shift: flat or upright).")
+                 ? "Click the waterfall for straight cuts through a point, or drag a line at any angle to profile along it (hold ⌥ to keep it flat or upright). ⇧-drag a smaller box to use only that part. Measure marks each signal in its own colour."
+                 : "Click a coloured signal to open it in the list. Click elsewhere for straight cuts through a point, or drag a line at any angle (⌥: flat or upright). ⇧-drag a smaller box to use only that part.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -265,17 +278,32 @@ private struct InspectorContent: View {
 
     // MARK: Parts
 
+    private var axisWidth: CGFloat { inspector.source == .region ? InspectorTimeAxis.width : 0 }
+
+    private var waterfallWithAxis: some View {
+        let size = PictureSize.fitting(aspect: inspector.pictureAspect, width: Double(contentWidth - axisWidth))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 0) {
+                if inspector.source == .region {
+                    InspectorTimeAxis(start: inspector.extract?.startTime ?? 0, duration: inspector.extract?.duration ?? 0)
+                        .frame(width: axisWidth, height: size.height)
+                }
+                InspectorWaterfall(inspector: inspector, colorMap: inspector.look.colorMap ?? station.waterfall.colorMap)
+                    .frame(width: size.width, height: size.height)
+            }
+            if let note = size.note {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+
     private var toolbar: some View {
         HStack(spacing: 10) {
             Picker("FFT", selection: $inspector.fftSize) {
                 ForEach(Self.fftSizes, id: \.self) { size in Text("\(size)").tag(size) }
             }
             .frame(width: 130)
-            Toggle("Auto range", isOn: $inspector.autoScale)
-            if !inspector.autoScale {
-                Stepper(String(format: "Floor %.0f", inspector.scale.floorDB), value: $inspector.scale.floorDB, in: -200 ... 0, step: 5)
-                Stepper(String(format: "Ceiling %.0f", inspector.scale.ceilingDB), value: $inspector.scale.ceilingDB, in: -190 ... 10, step: 5)
-            }
             if inspector.source == .live {
                 Toggle("Freeze", isOn: $inspector.frozen)
                 Toggle("Follow band", isOn: $inspector.followsAnalysisBand)
@@ -288,10 +316,17 @@ private struct InspectorContent: View {
                 .help("Moves the listening frequency and filter to this band and turns audio on.")
             Button("Measure") { Task { await inspector.measure() } }
                 .help("Finds and measures the signals in this box and lists what each may be. Identify in the main window opens an inspector and does this for you.")
-            if let id = inspector.selectionID { RadarAnalysisButton(controller: station, id: id) }
-            Button("Save I/Q") { Task { await inspector.save() } }
-                .buttonStyle(.borderedProminent)
-                .help("Saves the raw I/Q of this region as a SigMF recording.")
+            if let id = inspector.selectionID {
+                if inspector.isRefined {
+                    Button("Radar Analysis") {}
+                        .disabled(true)
+                        .help("Radar Analysis works on whole selections. Use Make New Selection first to analyze only this part.")
+                } else {
+                    RadarAnalysisButton(controller: station, id: id)
+                }
+            }
+            SaveSignalButton(controller: station, region: inspector.source == .region ? inspector.extract?.region : nil,
+                             help: "Saves the raw I/Q of this region as a SigMF recording.") { await inspector.save() }
         }
         .padding(10)
     }
@@ -442,20 +477,23 @@ private struct InspectorWaterfall: View {
     let inspector: InspectorController
     let colorMap: ColorMap
     @State private var dragStart: CGPoint?
+    /// The smaller box being drawn, nil while drawing a slice line.
+    @State private var drawnBox: CGRect?
+    @State private var cache = PictureCache()
 
     var body: some View {
         // Read in body so SwiftUI redraws when the lines arrive (see InspectorSpectrum).
-        let lines = inspector.lines
-        let scale = inspector.scale
+        let lines = inspector.shownLines
+        let scale = inspector.colorScale
         let isRegion = inspector.source == .region
         let signals = inspector.signals
         let highlighted = inspector.highlightedSignalID
         let band = inspector.shownBand
         let duration = inspector.extract?.duration ?? 0
         let slice = inspector.slice
-        // Built once per change of lines or scale, not on every redraw, so
-        // resizing the window only rescales the picture.
-        let image = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colorMap: colorMap)
+        // Built once per change of lines or colors, not on every redraw, so
+        // drawing on it or resizing the window only rescales the picture.
+        let image = cache.image(number: inspector.pictureNumber, lines: lines, scale: scale, colorMap: colorMap)
         GeometryReader { geometry in
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
@@ -468,6 +506,10 @@ private struct InspectorWaterfall: View {
                 SignalMarks.drawWaterfall(context, size: size, signals: signals, band: band, duration: duration,
                                           highlighted: highlighted)
                 if let slice { SignalMarks.drawSlice(context, size: size, slice: slice, rows: lines.count) }
+                if let drawnBox {
+                    context.fill(Path(drawnBox), with: .color(.white.opacity(0.12)))
+                    context.stroke(Path(drawnBox), with: .color(.yellow), lineWidth: 1.5)
+                }
             }
             .contentShape(Rectangle())
             .gesture(isRegion ? slicing(size: geometry.size, band: band, duration: duration, rows: lines.count) : nil)
@@ -483,17 +525,24 @@ private struct InspectorWaterfall: View {
     }
 
     /// A click picks the signal under it and cuts straight through the
-    /// point; a drag draws a slice line (Shift keeps it flat or upright).
+    /// point; a drag draws a slice line (Option keeps it flat or upright),
+    /// and with Shift held from the start a smaller box to narrow down to.
     private func slicing(size: CGSize, band: ClosedRange<Double>, duration: Double, rows: Int) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 guard size.width > 0, size.height > 0 else { return }
+                if dragStart == nil, shiftIsDown() { drawnBox = CGRect(origin: value.startLocation, size: .zero) }
                 let start = dragStart ?? value.startLocation
                 dragStart = start
+                if drawnBox != nil {
+                    let x = min(max(value.location.x, 0), size.width), y = min(max(value.location.y, 0), size.height)
+                    drawnBox = CGRect(x: min(start.x, x), y: min(start.y, y), width: abs(x - start.x), height: abs(y - start.y))
+                    return
+                }
                 let dx = value.location.x - start.x, dy = value.location.y - start.y
                 guard dx * dx + dy * dy >= 16 else { return }
                 var end = value.location
-                if shiftIsDown() {
+                if optionIsDown() {
                     if abs(dx) >= abs(dy) { end.y = start.y } else { end.x = start.x }
                 }
                 let width = inspector.slice.map { $0.isPoint ? 1 : $0.width } ?? 1
@@ -503,8 +552,17 @@ private struct InspectorWaterfall: View {
                 inspector.slice = line
             }
             .onEnded { value in
-                defer { dragStart = nil }
+                defer {
+                    dragStart = nil
+                    drawnBox = nil
+                }
                 guard size.width > 0, size.height > 0 else { return }
+                if let box = drawnBox {
+                    if let part = BoxPart(x0: box.minX / size.width, y0: box.minY / size.height, x1: box.maxX / size.width, y1: box.maxY / size.height) {
+                        inspector.refine(to: part)
+                    }
+                    return
+                }
                 let dx = value.location.x - value.startLocation.x, dy = value.location.y - value.startLocation.y
                 guard dx * dx + dy * dy < 16 else { return }
                 let x = value.location.x / size.width, y = value.location.y / size.height
@@ -514,6 +572,21 @@ private struct InspectorWaterfall: View {
                                        timeSlack: 3 * duration / Double(size.height))
                 inspector.slice = WaterfallSlice(x: x, y: y)
             }
+    }
+}
+
+/// Keeps the last picture drawn.
+@MainActor
+private final class PictureCache {
+    private var key: (number: Int, scale: DisplayScale, colorMap: ColorMap)?
+    private var picture: CGImage?
+
+    func image(number: Int, lines: [[Float]], scale: DisplayScale, colorMap: ColorMap) -> CGImage? {
+        guard !lines.isEmpty else { return nil }
+        if let key, key.number == number, key.scale == scale, key.colorMap == colorMap { return picture }
+        key = (number, scale, colorMap)
+        picture = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colorMap: colorMap)
+        return picture
     }
 }
 

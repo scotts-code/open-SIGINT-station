@@ -350,6 +350,25 @@ With the `oth` recording playing:
 - [ ] Click each column heading twice. The list should sort high to low, then
   low to high, with an arrow in the heading, and each heading should line up
   with its numbers. **Strongest First** should bring back the first order.
+- [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
+  out from the noise. Move **Brightest** down: **Auto range** should turn off
+  and the colors change at once. The main waterfall should not change.
+- [ ] Box a signal that shows on the main waterfall as repeating stripes for
+  20 s or more, and inspect it. It should stand out from the noise at least as
+  well as on the main waterfall. ⇧-drag a second or two of it in the
+  inspector: the single sweeps should show.
+- [ ] Inspect a tall, narrow box. The inspector's waterfall should have the
+  same shape as the box, only larger, with times at its left that match the
+  main waterfall's. Set **Shape** to Fill window: it should stretch to the
+  full width. Try a very narrow box: a note should say how much wider it is
+  drawn.
+- [ ] In a box with a steady line and a short burst, turn **Level noise** on:
+  the line should fade and the burst stay. Turn it off: the line should be back.
+- [ ] ⇧-drag a smaller box on the inspector's waterfall. The plots should show
+  only that part, and a bar above them should say so. **Measure** should list
+  only what is in it. **Back to All of Selection 1** should bring the rest
+  back, and **Make New Selection** should open a second inspector on the part.
+- [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.
@@ -419,6 +438,15 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   Waterfall Buffer section, should show the space used. Press **Discard Selection** in
   one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
   should get a new number.
+- [ ] Press **Save I/Q** in the box's tool bar. The button should turn into a
+  grayed-out **Saved**, there and in the box's Inspector, with a folder button
+  that shows the file in Finder. ⇧-drag a smaller part in the Inspector: **Save
+  I/Q** should be back there, and **Saved** again after **Back to All of
+  Selection 1**. Delete the file in Finder and click the app: **Save I/Q**
+  should be back in both places.
+- [ ] Quit with one box saved and one not. Both should be listed, the saved one
+  with a checkmark. With only saved boxes, the boxes alone should not make the
+  window appear.
 - [ ] Quit with two or more boxes, one hidden. The window should list them all
   with time, frequency and size, none ticked. Tick one and press **Save and
   Quit**: a file starting with "selection-" should be in the recordings
@@ -1256,7 +1284,12 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
   width and choose **Identify**. The box stops at the gray sides, and the list
   should show the same signal as a box on the signal alone.
 - [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
-  with where it started and ended.
+  with the lowest and highest frequency, and where it started and ended.
+- [ ] For a data or voice burst a few kHz wide, expect a −3 dB bandwidth of
+  that order too, not a small part of it, even when the burst is faint.
+- [ ] Press **Try** on a match after the box has left the raw signal buffer
+  (30 s by default). It should run on the box's own copy, not say that the
+  signal is no longer in memory.
 
 **Report:** the list and the notes for both boxes.
 

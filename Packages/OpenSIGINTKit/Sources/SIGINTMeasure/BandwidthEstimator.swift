@@ -58,6 +58,11 @@ public struct BandwidthMeasurement: Sendable, Codable, Equatable {
 /// M averages) and taking half the change: a sensitivity evaluation in the
 /// spirit of GUM 5.1.3. It is added in quadrature to the resolution term
 /// from the accuracy model.
+///
+/// The -3 dB width of a signal many bins wide is read from a smoothed
+/// spectrum. In fine bins, noise and the signal's own data make some bins
+/// stand far above their neighbors, and half of the highest one is then
+/// passed close beside it: a burst 2.5 kHz wide read 0.4 kHz.
 public struct BandwidthEstimator: Sendable {
     /// Half-width, in bins, over which the analysis window spreads a single
     /// spectral line enough to move a 0.5% power point: about 1.5 bins for
@@ -65,6 +70,13 @@ public struct BandwidthEstimator: Sendable {
     public var occupiedKernelBins = 1.5
     /// Peak SNR per bin that the 99% width needs, dB.
     public var occupiedMinimumSNRDB = 10.0
+
+    /// Resolution for the -3 dB width, as a part of the 99% width: 3%, the
+    /// coarse end of the 1 to 3% usual for bandwidth measurements, and up to
+    /// 10% when a weak signal or a short one needs it.
+    public var smoothing = 0.03 ... 0.1
+    /// Random error of the smoothed spectrum at its peak to aim for.
+    public var smoothedError = 0.05
 
     public init() {}
 
@@ -101,12 +113,92 @@ public struct BandwidthEstimator: Sendable {
             centroid: .notMeasured(reason: "no signal above the noise floor"),
             peakSNRDB: central.peakSNRDB
         )
+        if result.minus3dB.value != nil, let wide = smoothedMinus3(spectrum, occupied: central.occupied) {
+            let resolution = quadratureSum(accuracy.bandwidth(wide.width, resolutionHz: rbw).standard ?? rbw, wide.resolution / 12.0.squareRoot())
+            result.minus3dB = .measured(MeasuredValue(wide.width, uncertainty: quadratureSum(resolution, wide.spread), unit: .hertz))
+        }
         if let c = central.centroid {
             let spread = 0.5 * abs((up.centroid ?? c) - (down.centroid ?? c))
             result.centroid = .measured(MeasuredValue(c, uncertainty: quadratureSum(spectrum.binWidth / 12.0.squareRoot(), spread,
                                                                                      accuracy.referenceUncertainty(atHz: c)), unit: .hertz))
         }
         return result
+    }
+
+    /// The -3 dB width of the smoothed spectrum, hertz, with its random error
+    /// and the smoothing used. Nil when the bins are to be used as they are:
+    /// for a signal only a few bins wide, and where a single line, such as
+    /// an AM station's carrier, holds a quarter of the power or more. A line
+    /// with under a tenth of it, such as the plain carrier some transmitters
+    /// send for a moment before their data, is left out.
+    func smoothedMinus3(_ s: PowerSpectrum, occupied: Double?) -> (width: Double, spread: Double, resolution: Double)? {
+        guard let occupied, s.averages > 0 else { return nil }
+        let bins = occupied / s.binWidth, averages = Double(s.averages)
+        var signal = zip(s.power, s.noise).map { $0 - $1 }
+
+        // Noise alone lifts the highest of n bins by about this factor.
+        let n = log(Double(max(signal.count, 2)))
+        let byNoise = 1 + (2 * n / averages).squareRoot() + n / averages
+        if let top = signal.indices.max(by: { signal[$0] < signal[$1] }) {
+            let total = signal.reduce(0, +)
+            let line = max(0, top - 2) ... min(signal.count - 1, top + 2)
+            let beside = Array(signal[max(0, top - 12) ..< line.lowerBound]) + Array(signal[(line.upperBound + 1) ..< max(line.upperBound + 1, min(signal.count, top + 13))])
+            let level = max(0, beside.isEmpty ? 0 : Statistics.mean(beside))
+            let excess: Double = line.reduce(0.0) { $0 + signal[$1] - level }
+            let share = excess / max(total, 1e-300)
+            if share >= 0.25 { return nil }
+            let scatter: Double = 1.1 * byNoise * (level + s.noise[top])
+            if share < 0.1, signal[top] + s.noise[top] > scatter {
+                for i in line { signal[i] = level }
+            }
+        }
+
+        /// Mean over `w` bins around each bin, fewer at the ends.
+        func smooth(_ x: [Double], _ w: Int) -> [Double] {
+            var sums = [0.0]
+            sums.reserveCapacity(x.count + 1)
+            for v in x { sums.append(sums[sums.count - 1] + v) }
+            return x.indices.map { i in
+                let a = max(0, i - w / 2), b = min(x.count, i + w / 2 + 1)
+                return (sums[b] - sums[a]) / Double(b - a)
+            }
+        }
+        func odd(_ x: Double) -> Int { 2 * Int(x / 2) + 1 }
+
+        var w = odd(bins * smoothing.lowerBound)
+        let widest = odd(bins * smoothing.upperBound)
+        guard widest >= 5 else { return nil }
+        w = max(w, 5)
+        var y = smooth(signal, w)
+        var peak = 0, error = 0.0
+        while true {
+            guard let top = y.indices.max(by: { y[$0] < y[$1] }), y[top] > 0 else { return nil }
+            peak = top
+            error = (1 + s.noise[peak] / y[peak]) / (averages * Double(w)).squareRoot()
+            guard error > smoothedError, w < widest else { break }
+            w = min(widest, max(w + 2, odd(Double(w) * (error / smoothedError) * (error / smoothedError)) + 2))
+            y = smooth(signal, w)
+        }
+
+        func width(of y: [Double], at level: Double) -> Double {
+            let lo = y.firstIndex { $0 >= level } ?? peak, hi = y.lastIndex { $0 >= level } ?? peak
+            let left = lo > 0 ? Double(lo) - (y[lo] - level) / max(y[lo] - y[lo - 1], 1e-300) : Double(lo) - 0.5
+            let right = hi < y.count - 1 ? Double(hi) + (y[hi] - level) / max(y[hi] - y[hi + 1], 1e-300) : Double(hi) + 0.5
+            return (right - left) * s.binWidth
+        }
+        // Noise moves the peak, and with it the level, and the spectrum
+        // where it crosses that level: there twice as much in proportion.
+        let half = y[peak] / 2
+        let atEdge = (1 + 2 * s.noise[peak] / y[peak]) / (averages * Double(w)).squareRoot()
+        let shift = min(0.9, quadratureSum(error, atEdge))
+        // The larger of the two: the edges may be steep on one side of it.
+        let value = width(of: y, at: half)
+        let byChance = max(abs(width(of: y, at: half * (1 - shift)) - value), abs(width(of: y, at: half * (1 + shift)) - value))
+        // Another choice of smoothing would have given another width.
+        let smoother = smooth(signal, widest)
+        let bySmoothing = abs(width(of: smoother, at: (smoother.max() ?? 0) / 2) - value)
+        let spread = quadratureSum(byChance, bySmoothing)
+        return (value, spread, Double(w) * s.binWidth)
     }
 
     struct Raw {

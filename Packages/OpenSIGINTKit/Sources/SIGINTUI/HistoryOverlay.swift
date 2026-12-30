@@ -70,6 +70,7 @@ struct HistoryOverlay: View {
                     }
                 }
             }
+            .onChange(of: size, initial: true) { controller.mainDisplaySize = (Double(size.width), Double(size.height)) }
         }
     }
 
@@ -819,9 +820,9 @@ struct SelectionBar: View {
             .disabled(!hasIQ)
             .help("Opens the same inspector as Inspect and presses Measure for you: finds the signals in the box and lists what each may be.")
         RadarAnalysisButton(controller: controller, id: selection.id)
-        Button("Save I/Q") { Task { await controller.saveSelection() } }
-            .disabled(!hasIQ)
-            .help("Saves the raw I/Q inside the box, its frequencies and times only, as a SigMF recording.")
+        SaveSignalButton(controller: controller, region: region,
+                         help: "Saves the raw I/Q inside the box, its frequencies and times only, as a SigMF recording.") { await controller.saveSelection() }
+            .disabled(!hasIQ && controller.savedFile(of: region) == nil)
     }
 
     @ViewBuilder

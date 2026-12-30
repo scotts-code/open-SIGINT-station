@@ -111,6 +111,10 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **The active box** has the tool bar and is the one ⌘I and ⌥⌘A use. Click a
   box's name to make it active. With several boxes, the menu commands list
   them so you can choose.
+- **Narrow it down in the Inspector.** ⇧-drag a smaller box on the
+  Inspector's waterfall. The plots, measurements, Listen and Save I/Q then use
+  only that part. **Back to All of Selection 1** returns to the whole box, and
+  **Make New Selection** turns the part into a selection of its own.
 - **Windows** show their box's name. Click the name in a window to go to the
   box. Each box has its own Radar Analysis window.
 - **From one tool to the next.** The tool bar and the Inspector have a Radar
@@ -141,9 +145,36 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   internal drive that vanish when the box is discarded or the app quits. In a
   band where recording is not allowed they are kept in memory only.
 - **When you quit**, the app lists the selections so you can tick the ones to
-  save as recordings. Return, or closing that window, deletes the others.
+  save as recordings; those already saved are marked. Return, or closing that window, discards the others.
 
-You can also press Save I/Q at any time to keep a selection for good.
+You can also press Save I/Q at any time to keep a selection for good. The
+button then reads **Saved**, grayed out, in the tool bar and in the box's
+Inspector, and the folder button beside it shows the file in Finder. It is
+**Save I/Q** again for another box, for a smaller part chosen in the Inspector,
+or when the file is gone. Saving an analysis is separate and always possible.
+
+## The Inspector's waterfall
+
+Click for straight cuts through a point, drag a line at any angle to see the
+level along it (hold ⌥ to keep it flat or upright), and ⇧-drag to narrow down.
+Every line uses all of the signal in its stretch of time, up to 1,200 lines, so
+a smaller box also shows finer detail in time. The scale at its left shows the time of day, or the time since the box starts
+when the marks are less than a second apart. Above it:
+
+- **Smoothing** averages neighboring frequencies and times. The noise settles,
+  so a faint signal that is wide and lasts a while stands out. Narrow lines
+  and short clicks blur. It changes the picture only, not the measurements.
+- **Level noise** makes the background equally bright at every frequency, so
+  steady lines and slopes don't use up the colors. A signal that is on for more
+  than about three quarters of the box's time fades too, so draw the box with
+  some time before and after a burst. It changes the picture only.
+- **Colors** is a color map for this waterfall only.
+- **Shape** keeps the box's own shape, as it looked on the main waterfall when
+  the Inspector opened, or stretches it to fill the window. A very narrow or
+  very short box is widened enough to use, and a note says by how much.
+- **Darkest** and **Brightest** set the levels of the color map's two ends.
+  Bring Brightest down towards the noise to show faint signals. **Auto range**
+  fits both again.
 
 **Playing back a saved box.** The file holds the box's own band and, beyond
 it on both sides, only what the cutting filter left. Those sides are grayed
