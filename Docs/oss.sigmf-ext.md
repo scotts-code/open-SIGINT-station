@@ -26,6 +26,8 @@ The `oss` extension adds the following fields to the `global` SigMF object:
 |`signal_chain`|false|object|Components between the antenna and the receiver, such as cables, filters and amplifiers|
 |`frequency_reference`|false|object|Clock, lock state and frequency correction|
 |`level_calibration`|false|object|dBFS to dBm against frequency, how it was made, and its uncertainty|
+|`saved_band_lower_hz`|false|double|Lower limit, hertz, of the band a region cut from a wider capture really holds. Outside it there is only what the filter left|
+|`saved_band_upper_hz`|false|double|Its upper limit. Regions saved before these two fields give the width in `core:description`, around `core:frequency`|
 |`synthetic`|false|bool|`true` when the samples were generated, not received|
 |`seed`|false|int|Random seed of a synthetic recording|
 |`scene`|false|object|The full description a synthetic recording was made from|

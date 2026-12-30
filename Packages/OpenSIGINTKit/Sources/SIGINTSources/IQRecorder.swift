@@ -76,15 +76,17 @@ public final class IQRecorder {
     ///   - baseURL: path without extension; existing files are never overwritten.
     ///   - startDate: when the first sample was received. For a recording
     ///     that starts from the rolling buffer this is in the past.
+    ///   - extraGlobal: further global metadata fields.
     public init(baseURL: URL, context: RecordingContext, channel: Int = 0, startDate: Date = Date(),
-                description: String? = nil) throws {
+                description: String? = nil, extraGlobal: [String: JSONValue] = [:]) throws {
         try context.policy.requireRecordable(centerFrequency: context.settings.centerFrequencyHz, sampleRate: context.settings.sampleRate)
         let global = try ProfileMetadata.globalFields(receiver: context.receiver, settings: context.settings,
                                                       antenna: context.antenna, chain: context.chain,
                                                       levelCalibration: context.levelCalibration, privacy: context.privacy)
         writer = try SigMFWriter(baseURL: baseURL, sampleRate: context.settings.sampleRate,
                                  centerFrequency: context.settings.centerFrequencyHz, startDate: startDate,
-                                 description: description, recorder: Self.recorderName, extraGlobal: global)
+                                 description: description, recorder: Self.recorderName,
+                                 extraGlobal: global.merging(extraGlobal) { own, _ in own })
         self.baseURL = baseURL
         self.context = context
         self.channel = channel

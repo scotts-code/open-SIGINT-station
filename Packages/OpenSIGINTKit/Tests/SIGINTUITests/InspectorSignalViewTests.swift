@@ -123,7 +123,9 @@ final class InspectorSignalViewTests: XCTestCase {
         let region = WaterfallRegion(channel: 0, frequency: box, lines: 0 ... 10, time: 0 ... 1,
                                      samples: 0 ..< rendered.samples.count / 2, sampleRate: rate)
         let extracted = ExtractedRegion(region: region, samples: channel.samples, sampleRate: channel.sampleRate,
-                                        centerFrequency: truth.carrierHz, centerKnown: true, bandwidth: width)
+                                        centerFrequency: truth.carrierHz, centerKnown: true, bandwidth: width,
+                                        noise: NoiseReference(samples: rendered.samples, sampleRate: rate,
+                                                              band: (truth.carrierOffsetHz - half) ... (truth.carrierOffsetHz + half)))
         let result = RegionMeasurement.measure(extracted, receiver: nil, settings: nil, antenna: nil)
         XCTAssertFalse(result.signals.isEmpty)
         for signal in result.signals {
@@ -135,24 +137,25 @@ final class InspectorSignalViewTests: XCTestCase {
         for row in result.rows { XCTAssertNotNil(row.signalID, row.name) }
         XCTAssertFalse(result.rows.contains { $0.note.contains("1 pulses") || $0.note.contains("1 sweeps") })
 
-        // Picking: by frequency and time, rows of the picked signal first.
+        // Picking: by frequency and time, which opens the signal's line.
         let inspector = InspectorController(id: 1, station: makeStation(), region: region)
         inspector.use(extracted)
-        inspector.measurements = result.rows
-        inspector.signals = result.signals
+        inspector.show(rows: result.rows, signals: result.signals, reports: result.reports)
         let signal = try XCTUnwrap(result.signals.last)
         let middle = (signal.frequency.lowerBound + signal.frequency.upperBound) / 2
         let picked = inspector.selectSignal(atFrequency: middle, time: (signal.time.lowerBound + signal.time.upperBound) / 2,
                                             frequencySlack: 10)
         XCTAssertNotNil(picked)
-        XCTAssertEqual(inspector.orderedMeasurements.first?.signalID, picked)
+        let line = try XCTUnwrap(inspector.signalList.first { $0.signalID == picked })
+        XCTAssertTrue(inspector.openItems.contains(line.id))
+        XCTAssertEqual(line.rows, result.rows.filter { $0.signalID == picked })
         XCTAssertEqual(inspector.highlightedSignalID, picked)
         inspector.hoveredSignalID = 999
         XCTAssertEqual(inspector.highlightedSignalID, 999)
         // Clicking empty band clears the pick.
         XCTAssertNil(inspector.selectSignal(atFrequency: box.lowerBound - 10 * width, time: nil))
         XCTAssertNil(inspector.selectedSignalID)
-        XCTAssertEqual(inspector.orderedMeasurements, result.rows)
+        XCTAssertEqual(inspector.signalList.count, result.reports.count)
     }
 }
 #endif
