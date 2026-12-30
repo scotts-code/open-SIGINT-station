@@ -85,7 +85,8 @@ struct BoxSignal: Sendable {
     /// Wall-clock time of the slice's first sample (seconds since 2001-01-01).
     var startTime: Double
     var anchor: TimeAnchor?
-    /// Set when the signal came from the box's own copy.
+    /// Set when the signal came from the box's own copy or was kept for the
+    /// paused view.
     var reception: SignalReception?
     /// The band the recording it came from really holds, if that is a saved region.
     var savedBand: ClosedRange<Double>?
@@ -251,7 +252,7 @@ extension StationController {
     /// whole captured span, however narrow the box, for the part of its time
     /// still in the IQ buffer. 0 when none of it is.
     func bytesToHold(_ region: WaterfallRegion) -> Int {
-        guard bufferCoverage(of: region).availableSeconds > 0, let ring = capture.ring(channel: region.channel) else { return 0 }
+        guard let ring = recentSignal(of: region)?.ring else { return 0 }
         let range = region.samples.clamped(to: ring.indexRange)
         let bytes = range.count * ring.storage.bytesPerSample
         if range.isEmpty || mayWriteToDisk(ring, range) { return bytes }
@@ -289,7 +290,8 @@ extension StationController {
     /// tools read the buffer until the copy is ready (well under a second for
     /// most boxes).
     private func hold(_ region: WaterfallRegion, for id: Int) {
-        guard let ring = capture.ring(channel: region.channel) else { return }
+        guard let source = recentSignal(of: region) else { return }
+        let ring = source.ring
         let held = ring.indexRange
         let start = max(region.samples.lowerBound, held.lowerBound)
         let end = min(region.samples.upperBound, held.upperBound)
@@ -297,12 +299,11 @@ extension StationController {
         let directory = mayWriteToDisk(ring, start ..< end) ? heldSignalDirectory : nil
         // Without the disk, the newest part that fits in the memory left.
         let room = max(heldMemoryLimit - heldSignalBytes.memory, 0) / ring.storage.bytesPerSample
-        let reception = SignalReception(profile: receiver?.profile ?? activeProfile, settings: displayedSettings, antenna: activeAntenna,
-                                        recording: fileSource?.recording, context: regionContext(sampleRate: region.sampleRate),
-                                        source: sourceNumber)
+        let reception = source.reception ?? currentReception(sampleRate: region.sampleRate)
+        let spare = spareRoom
         holdTask = Task { [weak self] in
             let copy = await Task.detached(priority: .userInitiated) { () -> SampleRing? in
-                if let directory, Self.hasRoom(for: (end - start) * ring.storage.bytesPerSample, in: directory),
+                if let directory, (spare ?? Self.spareRoom(in: directory)) > (end - start) * ring.storage.bytesPerSample,
                    let file = try? ring.copy(of: start ..< end, inFileAt: directory) { return file }
                 guard room > 0 else { return nil }
                 return try? ring.copy(of: max(start, end - room) ..< end)
@@ -315,11 +316,17 @@ extension StationController {
         }
     }
 
-    /// Whether the drive has room for a copy with the reserve to spare.
-    private nonisolated static func hasRoom(for bytes: Int, in directory: URL) -> Bool {
+    /// What the source is received with now.
+    func currentReception(sampleRate: Double) -> SignalReception {
+        SignalReception(profile: receiver?.profile ?? activeProfile, settings: displayedSettings, antenna: activeAntenna,
+                        recording: fileSource?.recording, context: regionContext(sampleRate: sampleRate), source: sourceNumber)
+    }
+
+    /// Bytes the drive can take with the reserve left free.
+    nonisolated static func spareRoom(in directory: URL) -> Int {
         let values = try? FileManager.default.attributesOfFileSystem(forPath: directory.path)
-        guard let free = (values?[.systemFreeSize] as? NSNumber)?.intValue else { return false }
-        return free - bytes > diskReserve
+        guard let free = (values?[.systemFreeSize] as? NSNumber)?.intValue else { return 0 }
+        return max(free - diskReserve, 0)
     }
 
     /// Frees every box's raw signal (tests).
@@ -338,11 +345,27 @@ extension StationController {
         IQCoverage(region: region, buffered: held.ring.indexRange).availableSeconds
     }
 
-    /// How much of a region the IQ buffer has.
+    /// Where a region's raw signal is, apart from the boxes' copies: in the
+    /// IQ buffer or kept for the paused view, whichever has more of it. Nil
+    /// when neither has any.
+    private func recentSignal(of region: WaterfallRegion) -> (ring: SampleRing, coverage: IQCoverage, reception: SignalReception?)? {
+        guard let line = displayHistory.line(number: region.lines.upperBound) else { return nil }
+        var found: (ring: SampleRing, coverage: IQCoverage, reception: SignalReception?)?
+        func consider(_ ring: SampleRing, _ reception: SignalReception?) {
+            let coverage = IQCoverage(region: region, buffered: ring.indexRange)
+            if coverage.availableSeconds > found?.coverage.availableSeconds ?? 0 { found = (ring, coverage, reception) }
+        }
+        if line.session == streamSession, let ring = capture.ring(channel: region.channel) { consider(ring, nil) }
+        for paused in pausedSignals where paused.session == line.session && paused.channel == region.channel {
+            consider(paused.ring, paused.reception)
+        }
+        return found
+    }
+
+    /// How much of a region the IQ buffer, or what is kept for the paused
+    /// view, has.
     private func bufferCoverage(of region: WaterfallRegion) -> IQCoverage {
-        let line = displayHistory.line(number: region.lines.upperBound)
-        guard line?.session == streamSession else { return IQCoverage(region: region, buffered: nil) }
-        return IQCoverage(region: region, buffered: capture.sampleRange(channel: region.channel))
+        recentSignal(of: region)?.coverage ?? IQCoverage(region: region, buffered: nil)
     }
 
     /// How much of a region's raw signal there is, in its box's own copy or
@@ -379,7 +402,7 @@ extension StationController {
             if coverage.state == .displayOnly {
                 return "This box has no raw signal, only the picture. " + (sourceRestarted(since: selection.region)
                     ? "The recording was moved back, or the source restarted, after this part was received."
-                    : "This part is older than the raw IQ buffer.")
+                    : "This part is older than the raw IQ buffer." + (pausedShortfallText.map { " " + $0 } ?? ""))
             }
             return coverage.summary + (heldSignalBytes.memory >= heldMemoryLimit
                 ? " There is no room to keep it with the box, so tools work only until it leaves the raw IQ buffer. Delete a selection to make room."
@@ -401,12 +424,13 @@ extension StationController {
     /// The raw signal of a region, for any tool: from its box's own copy, or
     /// from the IQ buffer when that has more. Copied off the main thread.
     func rawSignal(of region: WaterfallRegion) async -> BoxSignal? {
-        let buffer = bufferCoverage(of: region).availableSeconds
+        let recent = recentSignal(of: region)
         let own = heldSignal(for: region)
-        let useOwn = own.map { held($0, covers: region) >= buffer } ?? false
-        guard useOwn || buffer > 0, let ring = useOwn ? own?.ring : capture.ring(channel: region.channel) else { return nil }
-        let reception = useOwn ? own?.reception : nil
-        let savedBand = useOwn ? reception?.recording.flatMap { SavedBand.limits(of: $0.metadata) } : savedBand
+        let useOwn = own.map { held($0, covers: region) >= recent?.coverage.availableSeconds ?? 0 } ?? false
+        guard let ring = useOwn ? own?.ring : recent?.ring else { return nil }
+        let reception = useOwn ? own?.reception : recent?.reception
+        // Of the recording the signal came from, which need not be the one open now.
+        let savedBand = reception == nil ? savedBand : reception?.recording.flatMap { SavedBand.limits(of: $0.metadata) }
         return await Task.detached(priority: .userInitiated) { () -> BoxSignal? in
             guard let slice = ring.slice(channel: region.channel, range: region.samples), slice.sampleRate > 0 else { return nil }
             // The box's last line gives the time, so it stays right after
