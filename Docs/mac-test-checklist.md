@@ -370,6 +370,7 @@ blank or obviously wrong.
 Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 
 - [ ] ⇧-drag a box over one radar. While you drag, a label at the box should
+  show its low and high frequency, both changing as you drag, and under them
   count its time, its width and the space it will take, such as "1.8 s, 400.0
   kHz wide, 29 MB". Near the top of the waterfall it should stay readable,
   over the radar labels. When you let go, "Selection 1 · 1.8 s" should show in the
@@ -381,8 +382,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Close both windows. Press **Radar Analysis** in the tool bar: the
   results should show again. Press **Inspect** there, then **Radar Analysis**
   in the Inspector: it should bring the first window forward, not open a
-  second one. Make the main window narrow: the tool bar's last buttons should
-  move into a More menu.
+  second one. Make the main window narrow: Discard Selection should move to a
+  row of its own in the tool bar, with no button cut off.
 - [ ] Draw three boxes in a row without using a tool on any of them. All three
   should stay on the waterfall. A tiny ⇧-drag should not make a box.
 - [ ] Scroll back a little so the waterfall pauses, and wait until it has been
@@ -421,8 +422,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Close Selection 1's windows. The box should stay, and open again with
   Inspect. Close the recording: Inspect should still work.
 - [ ] Analysis > Selections, and the same menu in the sidebar's Signal &
-  Waterfall Buffer section, should show the space used. Delete one box: the
-  space should drop, open windows should keep their results, and the next box
+  Waterfall Buffer section, should show the space used. Press **Discard Selection** in
+  one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
   should get a new number.
 - [ ] Quit with two or more boxes, one hidden. The window should list them all
   with time, frequency and size, none ticked. Tick one and press **Save and
@@ -786,8 +787,8 @@ fits on screen.
   Audio: the same beside Stop Audio Recording, and the status bar should say
   "Recording audio".
 - [ ] File > Save Folder… and press **Measure**. After about two seconds it
-  should show the drive's speed, a rating for Recording, free space and how
-  long there is room for. The Recordings section should show the same room.
+  should show the drive's speed, a rating for Recording, free space, how long
+  there is room for in hours and minutes, and how much is left free. The Recordings section should show the same room.
 - [ ] If you have an external hard disk: choose a folder on it and compare the
   rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
   note should appear beside Record, and recording should still work.
