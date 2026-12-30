@@ -149,10 +149,18 @@ public enum DecodeOutcome: Sendable {
 public struct DecoderRegistry: Sendable {
     public var policy: PrivacyPolicy
     public private(set) var decoders: [String: any SignalDecoder] = [:]
+    /// Checks for a signal type that never read the message (see
+    /// `SignalRecognizer`).
+    public private(set) var recognizers: [String: any SignalRecognizer] = [:]
 
-    public init(policy: PrivacyPolicy = .usDefault, decoders: [any SignalDecoder] = []) {
+    public init(policy: PrivacyPolicy = .usDefault, decoders: [any SignalDecoder] = [], recognizers: [any SignalRecognizer] = []) {
         self.policy = policy
         for d in decoders { register(d) }
+        for r in recognizers { register(r) }
+    }
+
+    public mutating func register(_ recognizer: any SignalRecognizer) {
+        recognizers[recognizer.descriptor.id] = recognizer
     }
 
     public mutating func register(_ decoder: any SignalDecoder) {

@@ -14,6 +14,15 @@ public struct SignalMatches: Sendable, Equatable {
     public var libraryCoversFrequency: Bool?
     /// Signatures compared.
     public var librarySize: Int
+    /// What came of checking the waveform for the types that fit but need it.
+    public var checks: [SignalCheck] = []
+
+    /// The type the waveform confirmed.
+    public var confirmed: SignalCheck? { checks.first(where: \.isConfirmed) }
+
+    /// The checks worth showing: once a type is confirmed, that the signal is
+    /// not another says nothing more.
+    public var shownChecks: [SignalCheck] { confirmed.map { [$0] } ?? checks }
 
     /// Candidates listed at first; the rest are counted.
     public static let shownCandidates = 3
@@ -21,6 +30,7 @@ public struct SignalMatches: Sendable, Equatable {
     /// The name to put beside the signal, worded as strongly as the
     /// evidence allows and no more.
     public var headline: String {
+        if let confirmed { return confirmed.fullName }
         let candidates = identification.candidates
         switch identification.status {
         case .identified:
@@ -52,6 +62,7 @@ public struct SignalMatches: Sendable, Equatable {
 
     /// One sentence saying why the headline is worded as it is.
     public var summary: String {
+        if let confirmed { return confirmed.headline }
         switch identification.status {
         case .identified:
             return "One known signal fits the measurements."

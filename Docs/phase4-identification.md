@@ -123,6 +123,44 @@ An open line shows:
   A signature can name a decoder the app does not have (HFDL); those are
   not offered.
 
+### Checking the waveform (ALE and MIL-STD-188-110A)
+
+A voice, ALE and a serial tone modem are all 2 to 3 kHz wide, so frequency and
+width alone say nothing about which it is. For such types the library names a
+`recognizer`: when a signal fits one, the inspector checks the signal itself
+right after measuring. Until that check confirms it, the type is never the
+headline. The check looks only for the parts that are the same in every
+transmission. It never reads a message or an address, so it works the same
+when the traffic is encrypted.
+
+| Type | What is checked |
+|---|---|
+| ALE, second generation (MIL-STD-188-141 Appendix A, FED-STD-1045A) | eight tones 250 Hz apart, 125 a second, and every 49-bit word sent three times in a row |
+| MIL-STD-188-110A serial tone modem (8-PSK, 2400 baud) | the preamble, and the known symbols between the data. At 75 bit/s, which has none, the four fixed spreading patterns |
+
+The result is one of three, and the last is not a no:
+
+* **Confirmed**, with what fitted and the upper sideband dial frequency. For the
+  modem also the group of speeds: 2400 or 4800, 150 to 1200, or 75 bit/s
+  (STANAG 4415 sends the same waveform as 75 bit/s);
+* **Not** this type: strong enough, and the fixed parts are missing;
+* **Can't tell**: the box is too short (0.8 s for ALE, 0.6 s for the modem) or
+  narrower than the signal, the signal is too weak, or the noise is unknown.
+
+Limits, from synthetic signals (SNR in 2500 Hz, 10 of each): in steady noise
+both types were found every time from -6 dB. Over two fading paths 2 ms apart,
+two ALE words needed 3 dB, six needed -3 dB, and the modem 0 dB. None of ten
+other signals was taken for either, among them RTTY, other 8-tone and PSK
+signals, a voice-like buzz and a PSK signal with known symbols of its own.
+Repeating radar sweeps did fit the modem's pattern at first. So the pattern must
+now also stand out from three made-up ones that no one sends.
+Not handled: lower sideband modems, third generation ALE, the wider waveforms
+of 110B and 110C, and frequency hopping.
+
+The code is in `SIGINTDecode/Recognition`. A `SignalRecognizer` runs only
+through `DecoderRegistry.recognize(_:in:)`, which checks the privacy policy
+first, as for decoders.
+
 ### Trying a decoder
 
 An FT8 or WSPR candidate has a **Try Decode** button. It cuts the signal out
@@ -208,7 +246,8 @@ variant's constraints replace the base constraint on the same parameter,
 and the best variant is reported. `unmeasuredFeatures` are things the
 pipeline does not measure yet (an intro tone, a modulation type): they are
 shown as things to check and never change the score. `decoder` names a
-decoder that can go further once the signal is identified.
+decoder that can go further once the signal is identified. `recognizer` names
+the waveform check a signal needs before it is named.
 
 `SignatureLibrary.merging(_:)` adds your own library to the bundled one; a
 signature with the same `id` replaces the bundled one.
@@ -217,8 +256,8 @@ signature with the same `id` replaces the bundled one.
 
 `Resources/signatures-hf.json` covers the v1 focus (HF, including OTH
 radar): PLUTO II, ROTHR, JORN, the 29B6 Kontayner and its sounder, CODAR,
-Digisonde, chirp sounders, SuperDARN, WWV/WWVH, FT8, FT4, WSPR, HFDL, DRM and
-AM broadcasting. CHU was removed after it left the air on 2026-06-22.
+Digisonde, chirp sounders, SuperDARN, WWV/WWVH, FT8, FT4, WSPR, HFDL, DRM,
+AM broadcasting, ALE and MIL-STD-188-110A modems. CHU was removed after it left the air on 2026-06-22.
 Radar figures come from the
 [Signal Identification Wiki](https://www.sigidwiki.com/wiki/Category:Radar)
 as read on 2026-12-09, one source link per signature. The wiki states no
