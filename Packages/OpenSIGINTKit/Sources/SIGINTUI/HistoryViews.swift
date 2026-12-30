@@ -590,10 +590,11 @@ struct IntensityTraceStrip: View {
     static let width: CGFloat = 70
 
     var body: some View {
-        // Redrawn every frame from the per-line values, so it scrolls with
-        // the waterfall line by line instead of in jumps.
-        TimelineView(.animation) { _ in
+        // Redrawn with the waterfall from the per-line values, so it scrolls
+        // with it line by line instead of in jumps.
+        FollowsWaterfall(redraw: controller.waterfallRedraw) { redraw in
             Canvas { context, size in
+                let _ = redraw.count
                 draw(context, size: size)
             }
         }

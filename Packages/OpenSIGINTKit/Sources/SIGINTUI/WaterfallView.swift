@@ -136,6 +136,7 @@ private final class Coordinator {
                 guard let view else { return }
                 view.isPaused = true
                 view.isPaused = false
+                (view.delegate as? WaterfallRenderer)?.redraw()
             }
         }
         let workspace = NSWorkspace.shared.notificationCenter

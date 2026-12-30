@@ -232,6 +232,10 @@ public final class StationController {
     public private(set) var history: WaterfallHistory
     /// The latest averaged spectrum in dBFS, lowest frequency first.
     public private(set) var spectrum: [Float] = []
+    /// Counts the lines taken, for the waterfall to see that there is a new
+    /// one: the histories are not observed, and a line can have the same
+    /// levels as the last (a silent recording).
+    private(set) var linesShown = 0
     public private(set) var peakHold = PeakHold()
     /// The zoomed-in part of the latest line at finer resolution, while the
     /// display is zoomed in far enough to need it.
@@ -800,6 +804,8 @@ public final class StationController {
     @ObservationIgnored public let signalCheck = SignalCheckController()
     /// Counts what the displays drew, for the self-test.
     @ObservationIgnored let displayProbe = DisplayProbe()
+    /// Redraws what lies over and beside the waterfall along with it.
+    @ObservationIgnored let waterfallRedraw = WaterfallRedraw()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -2217,6 +2223,7 @@ public final class StationController {
             lineRange.restart(jump: false)
             detailRange.restart(jump: false)
         }
+        linesShown &+= 1
         history.append(row)
         updateDetail(row)
         appendHistoryLine(row)

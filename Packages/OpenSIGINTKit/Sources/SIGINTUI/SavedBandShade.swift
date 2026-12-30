@@ -93,9 +93,12 @@ struct SavedBandShade: View {
 
     var body: some View {
         if !controller.savedBandRuns.isEmpty {
-            // Every frame, so the shade moves with the lines.
-            TimelineView(.animation) { _ in
-                Canvas { context, size in draw(context, size: size) }
+            // Redrawn with the waterfall, so the shade moves with the lines.
+            FollowsWaterfall(redraw: controller.waterfallRedraw) { redraw in
+                Canvas { context, size in
+                    let _ = redraw.count
+                    draw(context, size: size)
+                }
             }
             .allowsHitTesting(false)
             .accessibilityLabel(StationController.artifactWarning)

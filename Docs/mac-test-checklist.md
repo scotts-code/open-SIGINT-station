@@ -68,6 +68,12 @@ whole interface before any hardware is involved.
 - [ ] While zoomed, scroll sideways and drag: the view moves smoothly, the MHz
   field keeps its value and no "retuned" mark appears. Keep going past the
   edge: the receiver follows. At full span both retune at once.
+- [ ] The display draws only when something changes. With the mouse still, the
+  waterfall, its time labels and the strip beside it move together, line by
+  line. Scroll back and leave it: nothing flickers. While scrolled back,
+  change the color map, zoom, drag the divider and draw a box: each shows at
+  once. Resize the window, switch to another app and back, and let the
+  screen sleep and wake: the picture is right every time.
 - [ ] Make the window narrow while listening: the status bar drops the key
   hint first, then the timers, the clock and the listening summary, each
   whole. The receiver's name and "Overload" (raise the gain to see it) stay

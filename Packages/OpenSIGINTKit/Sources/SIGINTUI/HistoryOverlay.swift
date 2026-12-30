@@ -23,10 +23,11 @@ struct HistoryOverlay: View {
             let bars = controller.barGeometry(height: Double(size.height))
             let split = CGFloat(bars.waterfallTop)
             ZStack(alignment: .topLeading) {
-                // Redrawn every frame so marks and times move with the
-                // waterfall line by line.
-                TimelineView(.animation) { _ in
+                // Redrawn with the waterfall so marks and times move with it
+                // line by line.
+                FollowsWaterfall(redraw: controller.waterfallRedraw) { redraw in
                     Canvas { context, canvasSize in
+                        let _ = redraw.count
                         let annotations = annotationLayout(size: canvasSize, split: split)
                         drawAnnotationShade(context, layout: annotations)
                         drawZones(context, size: canvasSize, split: split)
