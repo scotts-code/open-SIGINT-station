@@ -380,12 +380,13 @@ extension StationController {
     }
 
     /// Where to read a region's raw signal, for tools that read it in pieces
-    /// or want some of the signal around it: the IQ buffer while it has as
-    /// much of the region as the box's own copy, which may end at the box.
+    /// or want some of the signal around it: the IQ buffer, or what is kept
+    /// for the paused view, while it has as much of the region as the box's
+    /// own copy, which may end at the box.
     func rawSignalRing(of region: WaterfallRegion) -> SampleRing? {
-        let buffer = bufferCoverage(of: region).availableSeconds
-        if let own = heldSignal(for: region), held(own, covers: region) > buffer { return own.ring }
-        return buffer > 0 ? capture.ring(channel: region.channel) : nil
+        let recent = recentSignal(of: region)
+        if let own = heldSignal(for: region), held(own, covers: region) > recent?.coverage.availableSeconds ?? 0 { return own.ring }
+        return recent?.ring
     }
 
     /// Whether the source has started over since a region was received, which
