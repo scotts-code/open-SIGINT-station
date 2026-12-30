@@ -118,6 +118,44 @@ final class HistoryAndEventTests: XCTestCase {
         XCTAssertTrue(scene.list.events.allSatisfy { $0.kind == .impulse })
     }
 
+    /// 881 MHz at 6 MS/s, as on Scott's RSPduo: a quiet gap lies between the
+    /// wide carrier and another signal at the lower edge of the clean range.
+    /// Bursts of both at once don't reach across the gap, so they are no
+    /// impulse; a click that fills the gap is one.
+    func testBurstsOfTwoSignalsAtOnceAreNoImpulse() {
+        var detector = SpectrumEventDetector()
+        detector.usableFraction = 0.8
+        var list = SpectrumEventList()
+        var random = SplitMix(seed: 11)
+        func gauss() -> Float { Float((0 ..< 6).reduce(0.0) { sum, _ in sum + random.next01() } - 3) * 1.4 }
+        var line = 0
+        func step(lower: Float, main: Float, click: Float = -200) {
+            let bins = (0 ..< 2_048).map { i -> Float in
+                // 878.68, 880.31 and 882.7 MHz of 878 to 884.
+                let level: Float = i < 232 ? -72 + lower : i < 788 ? -96 : i < 1_604 ? -80 + main : -84 + main / 2
+                let power: Float = pow(10, level / 10) + pow(10, click / 10)
+                return 10 * log10(power) + gauss()
+            }
+            list.apply(detector.process(bins, line: line, time: Double(line) / 30, sampleIndex: line * 200_000, samplesPerLine: 200_000,
+                                        channel: 0, centerFrequency: 881e6, sampleRate: 6e6, linesPerSecond: 30))
+            line += 1
+        }
+        for _ in 0 ..< 90 { step(lower: 0, main: 0) }
+        for burst in 0 ..< 40 {
+            for _ in 0 ..< 1 + burst % 4 { step(lower: burst % 3 == 0 ? 12 : 0, main: 8 + Float(burst % 3) * 4) }
+            for _ in 0 ..< 5 + burst % 6 { step(lower: burst % 5 == 0 ? 12 : 0, main: 0) }
+        }
+        XCTAssertEqual(list.events.map(\.kind), [.burstySignal])
+        XCTAssertEqual(list.events.first?.frequency.lowerBound ?? 0, 880.31e6, accuracy: 0.1e6)
+        for _ in 0 ..< 2 { step(lower: 0, main: 0, click: -68) }
+        for _ in 0 ..< 10 { step(lower: 0, main: 0) }
+        XCTAssertEqual(list.events.map(\.kind), [.burstySignal, .impulse])
+        // Weaker than the lower signal, which it can't lift: still an impulse.
+        for _ in 0 ..< 2 { step(lower: 12, main: 0, click: -72) }
+        for _ in 0 ..< 10 { step(lower: 0, main: 0) }
+        XCTAssertEqual(list.events.map(\.kind), [.burstySignal, .impulse, .impulse])
+    }
+
     /// Traffic on a wideband carrier whose lower edge is on screen, as at
     /// 881 MHz as Scott's RSPduo hears it: the carrier starts 0.1 MHz inside
     /// the clean range, its spill beside it rises with it (20 dB down), and
