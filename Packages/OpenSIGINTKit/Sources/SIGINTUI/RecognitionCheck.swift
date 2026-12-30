@@ -7,7 +7,7 @@ import SIGINTDecode
 import SIGINTIdentify
 
 /// One measured signal checked for one type by its waveform, in words.
-public struct SignalCheck: Sendable, Equatable, Identifiable {
+public struct RecognitionCheck: Sendable, Equatable, Identifiable {
     public var id: String
     /// "ALE".
     public var name: String
@@ -16,7 +16,7 @@ public struct SignalCheck: Sendable, Equatable, Identifiable {
     /// addresses of ALE.
     public var decoded: DecodeOutcome?
 
-    public static func == (a: SignalCheck, b: SignalCheck) -> Bool {
+    public static func == (a: RecognitionCheck, b: RecognitionCheck) -> Bool {
         a.id == b.id && a.name == b.name && a.outcome == b.outcome && a.details == b.details
     }
 
@@ -103,17 +103,17 @@ public struct SignalCheck: Sendable, Equatable, Identifiable {
     }
 
     /// Checks a cut-out for every type that fits one signal's measurements.
-    static func run(_ candidates: [SignatureMatch], centerHz: Double, in extracted: ExtractedRegion, registry: DecoderRegistry) -> [SignalCheck] {
+    static func run(_ candidates: [SignatureMatch], centerHz: Double, in extracted: ExtractedRegion, registry: DecoderRegistry) -> [RecognitionCheck] {
         let half = extracted.bandwidth / 2
         let block = IQBlock(samples: extracted.samples, sampleRate: extracted.sampleRate, centerFrequency: extracted.centerFrequency,
                             startIndex: 0)
         let signal = DecoderInput(block: block, lowerHz: extracted.centerFrequency - half, upperHz: extracted.centerFrequency + half)
         let input = RecognitionInput(signal: signal, centerHz: centerHz, noiseDensity: extracted.noise?.density)
-        var checks: [SignalCheck] = []
+        var checks: [RecognitionCheck] = []
         for candidate in candidates {
             guard let id = candidate.recognizer, registry.recognizers[id] != nil else { continue }
             let outcome = registry.recognize(id, in: input)
-            checks.append(SignalCheck(id: id, name: candidate.name, outcome: outcome, decoded: read(id, outcome, signal, registry)))
+            checks.append(RecognitionCheck(id: id, name: candidate.name, outcome: outcome, decoded: read(id, outcome, signal, registry)))
         }
         return checks
     }
@@ -136,7 +136,7 @@ extension InspectorController {
         }
         for item in work.prefix(Self.maximumChecks) {
             let checks = await Task.detached(priority: .userInitiated) {
-                SignalCheck.run(item.candidates, centerHz: item.center, in: extracted, registry: registry)
+                RecognitionCheck.run(item.candidates, centerHz: item.center, in: extracted, registry: registry)
             }.value
             guard isCurrent() else { return }
             matches[item.id]?.checks = checks

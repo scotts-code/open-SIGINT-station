@@ -15,14 +15,14 @@ public struct SignalMatches: Sendable, Equatable {
     /// Signatures compared.
     public var librarySize: Int
     /// What came of checking the waveform for the types that fit but need it.
-    public var checks: [SignalCheck] = []
+    public var checks: [RecognitionCheck] = []
 
     /// The type the waveform confirmed.
-    public var confirmed: SignalCheck? { checks.first(where: \.isConfirmed) }
+    public var confirmed: RecognitionCheck? { checks.first(where: \.isConfirmed) }
 
     /// The checks worth showing: once a type is confirmed, that the signal is
     /// not another says nothing more.
-    public var shownChecks: [SignalCheck] { confirmed.map { [$0] } ?? checks }
+    public var shownChecks: [RecognitionCheck] { confirmed.map { [$0] } ?? checks }
 
     /// Candidates listed at first; the rest are counted.
     public static let shownCandidates = 3

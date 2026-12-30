@@ -104,6 +104,7 @@ private struct CombList: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             OverloadNote(controller: controller)
+            PatternList(controller: controller)
             if interference.combs.isEmpty {
                 ContentUnavailableView("No Combs", systemImage: "waveform.path.ecg", description: Text(emptyText))
             } else {

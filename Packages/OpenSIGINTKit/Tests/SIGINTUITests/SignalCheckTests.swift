@@ -4,121 +4,227 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTCore
-import SIGINTDecode
-import SIGINTDetect
-import SIGINTIdentify
-@testable import SIGINTMeasure
+import SIGINTMeasure
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
 
-/// ALE and MIL-STD-188-110A in a wide HF capture: boxed, measured, checked
-/// and named as the inspector does it.
 @MainActor
 final class SignalCheckTests: XCTestCase {
-    private let rate = 48_000.0
-    private let center = 13.93e6
-    /// Dial frequency of the test signals (upper sideband).
-    private let dial = 13.927e6
     private var directory: URL!
 
     override func setUp() async throws {
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("check-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: directory)
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
+
+    private func makeStation(_ emitters: [SimulatedEmitter] = SimulatedEmitter.clockScene) -> StationController {
+        StationController(drivers: [SimulatedReceiverDriver(emitters: emitters)], profileDirectory: directory.appendingPathComponent("Profiles"),
+                          recordingsDirectory: directory.appendingPathComponent("Recordings"), historyRows: 64,
+                          sessionURL: directory.appendingPathComponent("Session/session.json"))
     }
 
-    /// A box 4 kHz wide and `seconds` long with the signal in the middle of
-    /// it, measured in an inspector. SNR in 2500 Hz.
-    private func inspect(_ wave: [Float], snr: Double, seconds: Double, station: StationController) async throws -> InspectorController {
-        var generator = SystemRandomNumberGenerator()
-        let n = Int(seconds * rate), first = max(0, (n - wave.count / 2) / 2)
-        let noise = 0.001, amplitude = Float(noise * (2_500 / rate).squareRoot() * pow(10, snr / 20))
-        var iq = [Float](repeating: 0, count: 2 * n)
-        for i in 0 ..< n {
-            let r = noise * (-log(Double.random(in: 1e-12 ..< 1, using: &generator))).squareRoot()
-            let a = Double.random(in: 0 ..< 2 * Double.pi, using: &generator)
-            iq[2 * i] = Float(r * cos(a))
-            iq[2 * i + 1] = Float(r * sin(a))
-        }
-        for i in 0 ..< min(wave.count, 2 * (n - first)) { iq[2 * first + i] += amplitude * wave[i] }
-        let slice = RollingIQBuffer.Slice(samples: iq, sampleRate: rate, centerFrequency: center, startIndex: 0, channel: 0,
-                                          missingSamples: 0, tooOldSamples: 0, retuned: false)
-        let region = WaterfallRegion(channel: 0, frequency: (dial - 300) ... (dial + 3_700), lines: 0 ... 10, time: 0 ... seconds,
-                                     samples: 0 ..< n, sampleRate: rate)
-        let extracted = try XCTUnwrap(ExtractedRegion(region: region, slice: slice) { Double($0) })
-        let inspector = InspectorController(id: 1, station: station, region: region)
-        inspector.use(extracted)
-        await inspector.measure()
-        return inspector
-    }
-
-    private func makeStation() -> StationController {
-        StationController(drivers: [], profileDirectory: directory.appendingPathComponent("Profiles"),
-                          recordingsDirectory: directory.appendingPathComponent("Recordings"), historyRows: 16,
-                          sessionURL: directory.appendingPathComponent("session.json"))
-    }
-
-    private func strongest(_ inspector: InspectorController) throws -> SignalMatches {
-        let id = try XCTUnwrap(inspector.signalList.first?.signalID)
-        return try XCTUnwrap(inspector.matches[id])
-    }
-
-    func testABoxedSoundingIsNamedWithItsStation() async throws {
-        let station = makeStation()
-        let wave = HFModemTestSignal.ale(from: "TESTONE", rate: rate, offset: dial + 1_625 - center)
-        let match = try strongest(await inspect(wave, snr: 12, seconds: 4, station: station))
-        XCTAssertEqual(match.headline, "ALE")
-        let details = try XCTUnwrap(match.confirmed).details
-        XCTAssertTrue(details.contains { $0.contains("USB) on 13927.0") || $0.contains("USB) on 13926.9") }, "\(details)")
-        XCTAssertTrue(details.contains { $0.hasSuffix("Sounding from TESTONE") }, "\(details)")
-    }
-
-    func testABoxedModemIsNamed() async throws {
-        var rng = SystemRandomNumberGenerator()
-        let station = makeStation()
-        let symbols = HFModemTestSignal.serialTone(.slow, seconds: 2, rng: &rng)
-        let wave = HFModemTestSignal.psk(symbols, rate: rate, offset: dial + 1_800 - center)
-        let match = try strongest(await inspect(wave, snr: 12, seconds: 3, station: station))
-        XCTAssertEqual(match.headline, "MIL-STD-188-110A modem, 150 to 1200 bit/s")
-    }
-
-    /// As wide as a voice or a modem, but neither ALE nor 110A.
-    func testAnotherSignalOfThatWidthKeepsNoName() async throws {
-        let station = makeStation()
-        let symbols = (0 ..< 5_000).map { _ in UInt8.random(in: 0 ..< 8) }
-        let wave = HFModemTestSignal.psk(symbols, rate: rate, offset: dial + 1_800 - center)
-        let match = try strongest(await inspect(wave, snr: 20, seconds: 3, station: station))
-        XCTAssertNil(match.confirmed)
-        XCTAssertFalse(match.headline.contains("ALE") || match.headline.contains("110A"), match.headline)
-        XCTAssertTrue(match.checks.contains { $0.headline.hasPrefix("Not MIL-STD-188-110A modem") }, "\(match.checks.map(\.headline))")
-    }
-
-    /// Frequency and width alone never name either, before or without a check.
-    func testAVoiceWideSignalIsOnlyACandidate() async throws {
-        let missing = Parameter.notMeasured(reason: "test")
-        func hz(_ value: Double, _ uncertainty: Double) -> Parameter { .measured(MeasuredValue(value, uncertainty: uncertainty, unit: .hertz)) }
-        for width in [2_100.0, 2_700] {
-            let bandwidth = BandwidthMeasurement(minus3dB: missing, minus26dB: missing, occupied99: hz(width, 30), centroid: hz(14.25e6, 20),
-                                                 peakSNRDB: 20)
-            let report = SignalReport(id: 1, family: .continuous, familyReason: "test", firstSeen: 0, lastSeen: 1,
-                                      centerFrequency: hz(14.25e6, 20), bandwidth: bandwidth, power: missing, snr: missing)
-            let match = try XCTUnwrap(SignalMatching.matches(for: [report], centerKnown: true)[1])
-            XCTAssertEqual(match.headline, "Unknown")
-            XCTAssertFalse(match.identification.unconfirmed.isEmpty)
+    private func wait(_ timeout: Double = 20, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return XCTFail("timed out") }
+            try await Task.sleep(for: .milliseconds(20))
         }
     }
 
-    func testAMissIsNotWordedAsANo() async {
-        var result = Recognition(recognizerID: "ale-2g", verdict: .cannotTell(.tooWeak), snrDB: 1, neededSNRDB: 6, heardSeconds: 0.5,
-                                 neededSeconds: 0.784)
-        func words() -> String { SignalCheck(id: "ale-2g", name: "ALE", outcome: .checked(result)).headline }
-        XCTAssertEqual(words(), "Can't tell if it is ALE: its SNR is 1 dB in 2500 Hz, and about 6 dB is needed to be sure.")
-        result.verdict = .cannotTell(.tooShort)
-        XCTAssertEqual(words(), "Can't tell if it is ALE: the box holds 0.5 s, and at least 0.8 s is needed.")
+    private func open(_ station: StationController, at center: Double) async throws {
+        station.scanReceivers()
+        station.open(try XCTUnwrap(station.catalog.first?.devices.first))
+        // The high-impedance input it opens with stops at 30 MHz.
+        station.updateSettings(forChannel: 0) {
+            $0.inputName = "Tuner 1 50 ohm"
+            $0.centerFrequencyHz = center
+        }
+        XCTAssertNil(station.errorMessage)
+        try await wait { station.captureCenter == center && station.history.count >= 2 }
+    }
+
+    private func tune(_ station: StationController, _ center: Double) async throws {
+        station.tune(to: center)
+        try await wait { station.captureCenter == center && station.history.count >= 2 }
+    }
+
+    private func check(_ station: StationController, _ frequency: Double) async throws -> SignalCheckController.Outcome {
+        let marker = station.placeSpectrumMarker(frequency: frequency)
+        station.signalCheck.check(marker: marker.id)
+        await station.signalCheck.finish()
+        return try XCTUnwrap(station.signalCheck.outcome)
+    }
+
+    private func finding(_ outcome: SignalCheckController.Outcome) throws -> SignalCheckController.Finding {
+        guard case .found(let finding) = outcome else {
+            XCTFail("\(outcome)")
+            throw CancellationError()
+        }
+        return finding
+    }
+
+    func testTellsTheKindsApart() async throws {
+        let center = 222.8e6
+        let station = makeStation([
+            SimulatedEmitter(name: "real", frequencyHz: 223.1e6, levelDBFS: -40),
+            SimulatedEmitter(name: "mirror", frequencyHz: 223.05e6, levelDBFS: -40, falseMultiple: 1),
+            SimulatedEmitter(name: "fixed", frequencyHz: -150_000, levelDBFS: -40, falseMultiple: 0),
+            SimulatedEmitter(name: "copy", frequencyHz: 1_560e6, levelDBFS: -40, falseMultiple: 7),
+            SimulatedEmitter(name: "outside", frequencyHz: 3 * center - 1e5, levelDBFS: -40, falseMultiple: 3),
+        ])
+        defer { station.close() }
+        try await open(station, at: center)
+
+        let real = try finding(try await check(station, 223.1e6))
+        XCTAssertEqual(real.response.kind, .real)
+        XCTAssertFalse(real.verdict.isFalse)
+        XCTAssertNil(real.pattern)
+        XCTAssertEqual(real.sightings.count, 2, "one small move settles it")
+        XCTAssertLessThan(abs(real.sightings[1].center - center), 12_000)
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, center, "back where it was")
+
+        let mirror = try finding(try await check(station, center - 250_000))
+        XCTAssertEqual(mirror.response.kind, .mirror)
+        XCTAssertTrue(mirror.verdict.explanation.contains("223.050 MHz"), mirror.verdict.explanation)
+
+        let fixed = try finding(try await check(station, center + 150_000))
+        XCTAssertEqual(fixed.response.kind, .fixed)
+
+        // 7 × 222.8 - 1560 MHz is 400 kHz below the center.
+        let copy = try finding(try await check(station, center - 400_000))
+        XCTAssertEqual(copy.response.kind, .oscillatorMultiple(7))
+        XCTAssertTrue(copy.verdict.explanation.contains("65 × 24 MHz"), copy.verdict.explanation)
+        XCTAssertEqual(copy.pattern?.multiple, 7)
+        XCTAssertEqual(copy.measuredMultiple, 7, accuracy: 0.02)
+
+        let outside = try finding(try await check(station, center + 100_000))
+        XCTAssertEqual(outside.response.kind, .oscillatorMultiple(3))
+        XCTAssertNil(outside.pattern, "not the receiver's own clock")
+
+        let nothing = try await check(station, center + 500_000)
+        XCTAssertEqual(nothing, .unsure(SignalVerdict.text(.noLine)))
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, center)
+    }
+
+    func testASavedPatternLabelsTheOtherLines() async throws {
+        let station = makeStation()
+        defer { station.close() }
+        try await open(station, at: 222.8e6)
+        _ = try finding(try await check(station, 222.4e6))
+        XCTAssertTrue(station.interference.patterns.isEmpty, "nothing is saved without asking")
+        station.signalCheck.savePattern()
+        await station.signalCheck.finish()
+        let confirmed = try finding(try XCTUnwrap(station.signalCheck.outcome))
+        XCTAssertEqual(confirmed.sightings.count, 3)
+        XCTAssertGreaterThan(abs(confirmed.sightings[2].center - 222.8e6), 100_000)
+        XCTAssertEqual(station.interference.patterns.count, 1)
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 222.8e6)
+
+        // At another tuning the next multiple of the clock is found by itself,
+        // also with the comb finder off. The real carrier gets no label.
+        station.interference.settings.findCombs = false
+        try await tune(station, 226.3e6)
+        // The first passes may still hold too few samples from this tuning.
+        for _ in 0 ..< 100 where station.interference.madeLines.isEmpty {
+            await station.interference.step()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(station.interference.madeLines.map(\.clockMultiple), [66])
+        XCTAssertEqual(station.interference.madeLines.first?.frequency ?? 0, 226.4e6, accuracy: 100)
+        XCTAssertTrue(station.interference.combs.isEmpty)
+
+        // It is there after a restart, and can be deleted.
+        let again = InterferenceController(directory: directory.appendingPathComponent("Session").deletingLastPathComponent())
+        let other = InterferenceController(directory: directory.appendingPathComponent("Session"))
+        XCTAssertEqual(again.ownLines.patterns.count + other.ownLines.patterns.count, 1)
+        station.interference.delete(try XCTUnwrap(station.interference.patterns.first))
+        XCTAssertTrue(station.interference.patterns.isEmpty)
+        XCTAssertTrue(station.interference.madeLines.isEmpty)
+    }
+
+    func testAChangeByHandEndsTheCheckAndIsKept() async throws {
+        let station = makeStation()
+        defer { station.close() }
+        try await open(station, at: 222.8e6)
+        let marker = station.placeSpectrumMarker(frequency: 223.1e6)
+
+        station.signalCheck.seconds = 2
+        station.signalCheck.check(marker: marker.id)
+        try await wait { station.displayedSettings?.centerFrequencyHz != 222.8e6 }
+        station.tune(to: 224e6)
+        XCTAssertFalse(station.signalCheck.isRunning)
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 224e6)
+
+        // Another setting changed: the center goes back, the change stays.
+        try await tune(station, 222.8e6)
+        station.signalCheck.check(marker: marker.id)
+        try await wait { station.displayedSettings?.centerFrequencyHz != 222.8e6 }
+        station.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: 45) }
+        XCTAssertFalse(station.signalCheck.isRunning)
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 222.8e6)
+        XCTAssertEqual(station.displayedSettings?.gain, .fixed(dB: 45))
+        XCTAssertEqual(station.receiver?.channelSettings.first?.centerFrequencyHz, 222.8e6)
+
+        station.signalCheck.check(marker: marker.id)
+        try await wait { station.displayedSettings?.centerFrequencyHz != 222.8e6 }
+        station.signalCheck.cancel()
+        XCTAssertEqual(station.receiver?.channelSettings.first?.centerFrequencyHz, 222.8e6)
+        guard case .stopped = station.signalCheck.outcome else { return XCTFail("stopped") }
+    }
+
+    func testListeningStaysPutThroughACheck() async throws {
+        let station = makeStation()
+        defer { station.close() }
+        try await open(station, at: 222.8e6)
+        station.listen(at: 223.1e6)
+        let vfo = station.audio.demod.vfoFrequency
+        _ = try finding(try await check(station, 223.1e6))
+        XCTAssertEqual(station.audio.demod.vfoFrequency, vfo)
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 222.8e6)
+    }
+
+    func testNeedsAReceiver() async throws {
+        let station = makeStation()
+        let marker = station.placeMarker(MeasureMarker(frequency: 1e6))
+        station.signalCheck.check(marker: marker.id)
+        XCTAssertEqual(station.signalCheck.outcome, .stopped(SignalCheckController.Obstacle.noReceiver.text))
+    }
+
+    /// The way done by hand: mark, retune, mark again.
+    func testTwoMarksFromDifferentTunings() async throws {
+        let station = makeStation()
+        defer { station.close() }
+        try await open(station, at: 222.8e6)
+        let first = station.placeSpectrumMarker(frequency: 222.4e6)
+        XCTAssertEqual(first.tuning?.centerHz, 222.8e6)
+        let near = station.placeSpectrumMarker(frequency: 222.5e6)
+        XCTAssertNil(station.movement(from: first, to: near), "one tuning says nothing")
+        try await tune(station, 222.9e6)
+        let second = station.placeSpectrumMarker(frequency: 223.2e6)
+        let movement = try XCTUnwrap(station.movement(from: first, to: second))
+        XCTAssertEqual(movement.verdict?.isFalse, true)
+        XCTAssertTrue(movement.verdict?.explanation.contains("65 × 24 MHz") == true, movement.verdict?.explanation ?? "")
+        let odd = station.placeSpectrumMarker(frequency: 222.45e6)
+        XCTAssertNil(try XCTUnwrap(station.movement(from: first, to: odd)).verdict, "half a multiple")
+        // Marks from tunings that don't overlap are two signals.
+        let far = MeasureMarker(frequency: 9.914863e6, tuning: MarkerTuning(centerHz: 9.982051e6, sampleRateHz: 2e6, resolutionHz: 244))
+        XCTAssertNil(station.movement(from: first, to: far))
+        // A typed frequency isn't a sighting.
+        station.setMarkerFrequency(id: second.id, to: 223.1e6)
+        XCTAssertNil(station.marker(id: second.id)?.tuning)
+    }
+
+    func testMarkerTuningInAnalysisFiles() async throws {
+        let old = #"{"frequencyHz": 7074000, "name": "FT8", "pinned": true}"#
+        let marker = try JSONDecoder().decode(AnalysisSession.Marker.self, from: Data(old.utf8))
+        XCTAssertNil(marker.tuning)
+        XCTAssertTrue(marker.locked)
+        let new = AnalysisSession.Marker(name: "A", frequencyHz: 1, locked: false,
+                                         tuning: MarkerTuning(centerHz: 2, sampleRateHz: 3, resolutionHz: 4))
+        XCTAssertEqual(try JSONDecoder().decode(AnalysisSession.Marker.self, from: JSONEncoder().encode(new)), new)
     }
 }
 #endif

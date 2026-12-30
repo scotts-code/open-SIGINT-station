@@ -63,6 +63,8 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         public var note: String?
         /// What it is about, for searching: names from the plan's `tags`.
         public var tags: [String]?
+        /// Set by the user's edits, never in the file: which edit made it.
+        public var editID: String?
 
         public var lowerHz: Double? { lowerMHz.map { $0 * 1e6 } }
         public var upperHz: Double? { upperMHz.map { $0 * 1e6 } }
@@ -92,6 +94,8 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         public var mode: String?
         public var note: String?
         public var tags: [String]?
+        /// Set by the user's edits, never in the file: which edit made it.
+        public var editID: String?
     }
 
     /// A single frequency with a known use: a calling frequency, or one
@@ -122,10 +126,12 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         /// Its number is drawn in a box: a GMRS channel FRS does not share.
         public var boxed: Bool?
         public var tags: [String]?
+        /// Set by the user's edits, never in the file: which edit made it.
+        public var editID: String?
 
         private enum CodingKeys: String, CodingKey {
             case megahertz = "MHz"
-            case label, short, basis, source, mode, widthkHz, signalkHz, note, family, number, service, minor, boxed, tags
+            case label, short, basis, source, mode, widthkHz, signalkHz, note, family, number, service, minor, boxed, tags, editID
         }
 
         public init(megahertz: Double, label: String, short: String, basis: Basis, source: String, family: Family, mode: String? = nil,
