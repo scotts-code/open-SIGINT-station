@@ -49,11 +49,14 @@ struct SignalCheckSummary: View {
 
     @ViewBuilder private func save(_ pattern: ClockPattern) -> some View {
         if controller.interference.patterns.contains(where: { $0.id == pattern.id }) {
-            Text("Pattern saved: \(InterferenceFormat.pattern(pattern)). Lines that fit it are labeled \u{201C}Made by the receiver\u{201D}. Analysis > Interference > Interference Window lists the saved patterns.")
+            Label("Labeled automatically between \(InterferenceFormat.range(pattern))", systemImage: "checkmark.circle.fill")
+            Text("Lines with the same cause show \u{201C}Made by the receiver\u{201D}. To stop, use Remove in Analysis > Interference > Interference Window.")
                 .font(.caption).foregroundStyle(.secondary)
         } else {
-            Button("Save Pattern") { controller.signalCheck.savePattern() }
-                .help("Checks once more with a larger move, then labels every line this pattern accounts for, wherever you tune between \(InterferenceFormat.range(pattern)).")
+            Button("Label This Line Automatically") { controller.signalCheck.savePattern() }
+                .help("Checks once more with a larger move of the receiver first, which takes about a second.")
+            Text("The app will label it, and others with the same cause, \u{201C}Made by the receiver\u{201D} whenever you tune between \(InterferenceFormat.range(pattern)). Nothing is hidden. Remove it any time in the Interference window.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -149,16 +152,16 @@ struct PatternList: View {
         let patterns = controller.interference.patterns
         if !patterns.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("This receiver's own lines").font(.headline)
-                Text("Patterns saved with Check Signal. Lines that fit one are labeled, never hidden.")
+                Text("Lines labeled automatically").font(.headline)
+                Text("Made by the receiver itself, as found with Check Signal. They are labeled, never hidden.")
                     .font(.callout).foregroundStyle(.secondary)
                 ForEach(patterns) { pattern in
                     HStack {
                         Text(InterferenceFormat.pattern(pattern)).monospacedDigit()
                         Spacer()
-                        Button("Delete") { controller.interference.delete(pattern) }
+                        Button("Remove") { controller.interference.delete(pattern) }
                             .controlSize(.small)
-                            .help("Confirmed at \(FrequencyFormatting.string(hertz: pattern.confirmedFrequency, decimals: 3)). Deleting it removes its labels.")
+                            .help("Confirmed at \(FrequencyFormatting.string(hertz: pattern.confirmedFrequency, decimals: 3)). Remove stops the labels.")
                     }
                 }
             }

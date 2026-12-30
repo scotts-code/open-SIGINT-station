@@ -177,8 +177,8 @@ real RSPduo: at 222.792 MHz it showed at 222.333 MHz, because 7 × 222.792 MHz
 is 0.459 MHz short of 65 × 24 MHz. (That the clock is behind it is worked out
 from three such readings; SDRplay doesn't document it.)
 
-When a check finds this, **Save Pattern** repeats it with a larger move. If the
-line is where it should be, the rule is saved for that kind of receiver. From
+When a check finds this, **Label This Line Automatically** repeats it with a
+larger move. If the line is where it should be, the rule is saved for that kind of receiver. From
 then on, a line that shows up where the rule puts one is labeled **Made by the
 receiver**, with no check needed, and carriers there read "receiver's own".
 
@@ -187,4 +187,5 @@ receiver**, with no check needed, and carriers there read "receiver's own".
   2,000 MHz on the RSPduo).
 - A line is labeled, never hidden: a station can be at the same frequency.
   Check Signal tells the two apart.
-- The Interference window lists the saved patterns and can delete them.
+- The Interference window lists the rules under "Lines labeled automatically".
+  Remove stops the labels.
