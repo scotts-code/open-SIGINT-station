@@ -565,9 +565,10 @@ use (light or dark), and anything cut off or hard to read.
   whole band (a light switch) stay separate impulses.
 - [ ] Still there, put two markers inside the wide signal: both keep reading
   levels while the traffic comes and goes. One beside the signal, on the dark
-  part, reads "no signal".
-  the Detections list. Clicks across the whole band (a light switch) stay
-  separate impulses.
+  part, reads "no signal". Put them where the signal is stronger and weaker:
+  Δpk and Δavg show the difference, and each diamond stays near its marker.
+- [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
+  when both signals burst at the same time.
 - [ ] Save a selection with Save I/Q and open that recording. Both sides,
   beyond the band you saved, are gray on the spectrum and the waterfall, with
   a line at each edge and "Processing artifacts: do not use". Zoom until a
@@ -584,10 +585,6 @@ use (light or dark), and anything cut off or hard to read.
   and detections sit where they belong. Choose the shortest: lines are tall
   and sharp. ⌥⌘-scroll steps through the times; scrolled back in the history,
   the moment under the pointer stays put. Scrolling and menus stay smooth.
-  part, reads "no signal". Put them where the signal is stronger and weaker:
-  Δpk and Δavg show the difference, and each diamond stays near its marker.
-- [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
-  when both signals burst at the same time.
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
