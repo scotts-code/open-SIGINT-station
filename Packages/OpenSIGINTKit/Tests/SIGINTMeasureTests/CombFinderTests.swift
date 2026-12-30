@@ -189,6 +189,22 @@ final class CombFinderTests: XCTestCase {
         }
     }
 
+    /// Unrelated lines crowded into the quiet gap between two wide signals:
+    /// counted over the whole span they would look rare, and any few of them
+    /// that happen to be evenly spaced would pass for a comb.
+    func testLinesCrowdedIntoAGapAreNoComb() {
+        for seed in 1 ... 8 as ClosedRange<UInt64> {
+            var s = TestSpectrum(center: 880.7e6, seed: seed)
+            for i in s.power.indices {
+                let f = s.lowest + Double(i) * TestSpectrum.bin
+                if f < 880.2e6 || f > 880.6e6 { s.power[i] *= 300 }
+            }
+            for _ in 0 ..< 60 { s.line(880.21e6 + 0.38e6 * s.random.nextUniform(), levelDB: -96 + 5 * s.random.nextUniform()) }
+            let result = CombFinder().find(in: s.spectrum(), range: usable(880.7e6))
+            XCTAssertEqual(result.combs.map(\.spacing.value), [], "seed \(seed)")
+        }
+    }
+
     /// Medium-wave stations are evenly spaced too, and must not be called noise.
     func testMediumWaveChannelsAreStations() throws {
         var s = TestSpectrum(center: 1.0e6, seed: 5)

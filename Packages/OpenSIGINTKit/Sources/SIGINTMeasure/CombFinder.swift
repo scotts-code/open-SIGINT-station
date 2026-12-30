@@ -472,7 +472,16 @@ public struct CombFinder: Sendable {
 
         // Chance that one slot holds an unrelated line, then a Chernoff
         // bound on this many hits, times every pair that was tried.
-        let density = Double(lines.count) / Double(picker.usable.count)
+        // Lines are counted near each slot: a quiet gap between stations
+        // can hold nearly all of them, and there they agree by luck more.
+        let reach = max(Double(picker.usable.count) / 32, 1)
+        var density = 0.0
+        for k in 0 ..< covered {
+            let place = anchor + (hits[0].m + Double(k)) * spacing
+            let from = max(place - reach, low), to = min(place + reach, high)
+            density += Double(Self.firstIndex(bins, atLeast: to) - Self.firstIndex(bins, atLeast: from)) / max(to - from, 1)
+        }
+        density = max(density / Double(covered), Double(lines.count) / Double(picker.usable.count))
         let p = min(max(density * (2 * Self.matchBins + 1), 1e-6), 0.5)
         let share = min(filled, 1 - 1e-9)
         guard share > p else { return nil }
@@ -513,14 +522,20 @@ public struct CombFinder: Sendable {
         return abs(middle - order * spacing) <= 3 * error ? .harmonics : .shifted
     }
 
-    /// Index of the value nearest `target` in a sorted array.
-    static func nearest(_ sorted: [Double], to target: Double) -> Int? {
-        guard !sorted.isEmpty else { return nil }
+    /// Index of the first value of a sorted array that is at least `target`.
+    static func firstIndex(_ sorted: [Double], atLeast target: Double) -> Int {
         var low = 0, high = sorted.count
         while low < high {
             let middle = (low + high) / 2
             if sorted[middle] < target { low = middle + 1 } else { high = middle }
         }
+        return low
+    }
+
+    /// Index of the value nearest `target` in a sorted array.
+    static func nearest(_ sorted: [Double], to target: Double) -> Int? {
+        guard !sorted.isEmpty else { return nil }
+        let low = firstIndex(sorted, atLeast: target)
         if low == sorted.count { return low - 1 }
         if low > 0, target - sorted[low - 1] < sorted[low] - target { return low - 1 }
         return low
