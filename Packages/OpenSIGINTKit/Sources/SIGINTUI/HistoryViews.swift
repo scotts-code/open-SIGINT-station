@@ -49,6 +49,8 @@ enum HistoryFormat {
             lines.append("Broadband impulse: the band's median level rose")
         case .newCarrier:
             lines.append("New carrier: a steady signal appeared")
+        case .burstySignal:
+            lines.append("Bursty signal: one signal going on and off, " + bursts(event))
         }
         lines.append("At \(clock(event.startTime)), lasting \(seconds(event.duration))")
         lines.append(FrequencyFormatting.string(hertz: event.frequency.lowerBound, decimals: 3) + " to "
@@ -70,13 +72,26 @@ enum HistoryFormat {
             return "\(width) wide, \(seconds(event.duration)), \(excess)"
         case .newCarrier:
             return "\(FrequencyFormatting.string(hertz: event.centerFrequency, decimals: 3)), \(width), \(excess)"
+        case .burstySignal:
+            return "\(FrequencyFormatting.string(hertz: event.centerFrequency, decimals: 3)), \(width), \(bursts(event)), \(excess)"
         }
+    }
+
+    /// "14 bursts, on 35% of the time".
+    static func bursts(_ event: SpectrumEvent) -> String {
+        "\(event.bursts?.count ?? 0) bursts" + (event.onShare.map { String(format: ", on %.0f%% of the time", $0 * 100) } ?? "")
     }
 }
 
 extension SpectrumEventKind {
     /// Bright colors that stand out on any color map (drawn over a dark halo).
-    var color: Color { self == .impulse ? Color.orange : Color(red: 1, green: 0.3, blue: 1) }
+    var color: Color {
+        switch self {
+        case .impulse: return .orange
+        case .newCarrier: return Color(red: 1, green: 0.3, blue: 1)
+        case .burstySignal: return .yellow
+        }
+    }
 }
 
 // MARK: Sidebar: history
@@ -164,6 +179,19 @@ struct HistorySection: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
+            }
+            Picker("Kept while paused", selection: $controller.historySettings.pausedLimitGB) {
+                ForEach(HistorySettings.pausedChoices, id: \.self) { value in
+                    Text(value > 0 ? "Up to " + HistorySettings.pausedLimitText(value) : "Off").tag(value)
+                }
+            }
+            .help("While the waterfall is paused, its raw signal is kept past the raw I/Q buffer, so a box drawn later still works. "
+                + "It goes to a temporary file, never more than this limit, and always leaves 10 GB of the drive free. Live frees it.")
+            if let kept = controller.pausedSignalText {
+                Text(kept).font(.caption).foregroundStyle(.secondary)
+            }
+            if let reason = controller.pausedShortfallText {
+                Text(reason).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -429,7 +457,7 @@ struct EventsSection: View {
             // puts its box out of line with the others), so the sort menu
             // gets a row of its own.
             HStack {
-                Toggle("Impulses", isOn: shownBinding(.impulse))
+                Toggle("Impulses, bursty signals", isOn: shownBinding(.impulse))
                     .fixedSize()
                 Toggle("New carriers", isOn: shownBinding(.newCarrier))
                     .fixedSize()

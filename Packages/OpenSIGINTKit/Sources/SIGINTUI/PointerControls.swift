@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTCore
+import SIGINTDisplay
 
 /// Modifier keys that change what the pointer does on the display.
 /// Control is left alone: on a Mac, Control-click is a right-click.
@@ -13,6 +14,12 @@ public struct PointerModifiers: OptionSet, Sendable, Hashable {
     public static let shift = PointerModifiers(rawValue: 1)
     public static let option = PointerModifiers(rawValue: 2)
     public static let command = PointerModifiers(rawValue: 4)
+}
+
+/// A marker line under the pointer.
+public enum MarkerGrab: Equatable, Sendable {
+    case marker(UUID)
+    case locked(UUID)
 }
 
 /// The sets of pointer commands. Each modifier selects one set, so commands
@@ -81,6 +88,21 @@ struct ClearedMarkers {
     var activeID: UUID?
 }
 
+/// The receiver's tuning when a marker was placed.
+public struct MarkerTuning: Equatable, Codable, Sendable {
+    /// The receiver's center frequency, hertz.
+    public var centerHz: Double
+    public var sampleRateHz: Double
+    /// How far off the marker may be from the line it is on, hertz.
+    public var resolutionHz: Double
+
+    public init(centerHz: Double, sampleRateHz: Double, resolutionHz: Double) {
+        self.centerHz = centerHz
+        self.sampleRateHz = sampleRateHz
+        self.resolutionHz = resolutionHz
+    }
+}
+
 /// A measurement marker: a vertical line at a frequency, with a name ("A",
 /// "B", or one the user gives it). When placed on the waterfall it also
 /// carries the time of that line; on the spectrum, the level there.
@@ -96,15 +118,19 @@ public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
     public var levelDB: Float?
     /// Kept when the markers are cleared.
     public var locked: Bool
+    /// Where the receiver was tuned for what the marker is on. Two marks of
+    /// one line from different tunings tell where it is made (SignalCheck).
+    public var tuning: MarkerTuning?
 
     public init(id: UUID = UUID(), name: String = "", frequency: Double, time: Double? = nil,
-                levelDB: Float? = nil, locked: Bool = false) {
+                levelDB: Float? = nil, locked: Bool = false, tuning: MarkerTuning? = nil) {
         self.id = id
         self.name = name
         self.frequency = frequency
         self.time = time
         self.levelDB = levelDB
         self.locked = locked
+        self.tuning = tuning
     }
 
     /// "A 7.074 000 MHz", for menus.
@@ -137,13 +163,13 @@ extension StationController {
     /// from the newest line.
     @discardableResult
     public func placeWaterfallMarker(frequency: Double, fraction: Double) -> MeasureMarker {
-        placeMarker(MeasureMarker(frequency: frequency, time: lineTime(atFraction: fraction)))
+        placeMarker(MeasureMarker(frequency: frequency, time: lineTime(atFraction: fraction), tuning: markerTuning(atFraction: fraction)))
     }
 
     /// A marker on the spectrum at `frequency`, with the level there.
     @discardableResult
     public func placeSpectrumMarker(frequency: Double) -> MeasureMarker {
-        placeMarker(MeasureMarker(frequency: frequency, levelDB: spectrumLevel(at: frequency)))
+        placeMarker(MeasureMarker(frequency: frequency, levelDB: spectrumLevel(at: frequency), tuning: markerTuning()))
     }
 
     /// The first letter A to Z no marker uses, then M27, M28 and so on.
@@ -160,6 +186,19 @@ extension StationController {
 
     public func marker(id: UUID) -> MeasureMarker? { markers.first { $0.id == id } }
 
+    /// What a drag on the display at `x`, of `width` points, takes hold of:
+    /// the nearest marker line within 6 points that can move, or else a
+    /// locked one.
+    public func markerGrab(atX x: Double, width: Double) -> MarkerGrab? {
+        guard width > 0 else { return nil }
+        let near = markers
+            .map { (marker: $0, distance: abs(viewport.fraction(of: $0.frequency) * width - x)) }
+            .filter { $0.distance < 6 }
+            .sorted { $0.distance < $1.distance }
+        if let free = near.first(where: { !$0.marker.locked }) { return .marker(free.marker.id) }
+        return near.first.map { .locked($0.marker.id) }
+    }
+
     /// Moves a marker (dragging its line). On the waterfall the time
     /// follows the pointer's line; on the spectrum the level does. A locked
     /// marker stays.
@@ -169,9 +208,11 @@ extension StationController {
         marker.frequency = frequency
         if let fraction = waterfallFraction {
             marker.time = lineTime(atFraction: fraction)
+            marker.tuning = markerTuning(atFraction: fraction)
             marker.levelDB = nil
         } else if marker.levelDB != nil || marker.time == nil {
             marker.levelDB = spectrumLevel(at: frequency)
+            marker.tuning = markerTuning()
         }
         markers[index] = marker
         activeMarkerID = id
@@ -190,6 +231,7 @@ extension StationController {
         markers[index].frequency = frequency
         markers[index].levelDB = nil
         markers[index].time = nil
+        markers[index].tuning = nil
     }
 
     /// Locks a marker, so it can't be moved, changed or cleared, or unlocks it.
@@ -296,8 +338,8 @@ extension StationController {
         return low ... high
     }
 
-    /// "B−A Δf 1.600 kHz · Δt 0.832 s", or for two spectrum markers
-    /// "B−A Δf 1.600 kHz · Δpk +12.3 dB" (or "· B: no signal"), for the
+    /// "B−A Δf +1.600 kHz · Δt 0.832 s", or for two spectrum markers
+    /// "B−A Δf +1.600 kHz · Δpk +12.3 dB" (or "· B: no signal"), for the
     /// readout's two markers.
     public var markerReadout: String? {
         guard let (a, b) = markerPair else { return nil }
@@ -326,7 +368,9 @@ extension StationController {
     }
 
     private func readout(_ a: MeasureMarker, _ b: MeasureMarker, level: String?) -> String {
-        var parts = ["Δf " + FrequencyFormatting.string(hertz: abs(b.frequency - a.frequency), decimals: 3)]
+        // Signed, as on the measurement bar and in the list.
+        let delta = b.frequency - a.frequency
+        var parts = ["Δf " + (delta < 0 ? "−" : "+") + FrequencyFormatting.string(hertz: abs(delta), decimals: 3)]
         if let t0 = a.time, let t1 = b.time {
             let dt = abs(t1 - t0)
             parts.append(dt < 1 ? String(format: "Δt %.1f ms", dt * 1_000) : String(format: "Δt %.3f s", dt))
@@ -373,9 +417,26 @@ extension StationController {
     /// Time of the waterfall line `fraction` of the way down (0 is the
     /// newest line at the top), in seconds from the start of the stream.
     public func lineTime(atFraction fraction: Double) -> Double? {
+        guard let row = waterfallRow(atFraction: fraction) else { return nil }
+        return Double(row.sampleIndex) / row.sampleRate
+    }
+
+    private func waterfallRow(atFraction fraction: Double) -> WaterfallRow? {
         let age = Int((min(max(fraction, 0), 1) * Double(history.capacity)).rounded(.down))
         guard let row = history.row(age: min(age, history.capacity - 1)), row.sampleRate > 0 else { return nil }
-        return Double(row.sampleIndex) / row.sampleRate
+        return row
+    }
+
+    /// The receiver's tuning for a marker placed now: that of the waterfall
+    /// line `fraction` of the way down, which may be from before a retune,
+    /// or of the spectrum.
+    func markerTuning(atFraction fraction: Double? = nil) -> MarkerTuning? {
+        let row = fraction.map { waterfallRow(atFraction: $0) } ?? nil
+        guard let center = fraction == nil ? captureCenter : row?.centerFrequency else { return nil }
+        let rate = row?.sampleRate ?? captureRate
+        let bins = row?.powerDB.count ?? spectrum.count
+        guard rate > 0, bins > 0 else { return nil }
+        return MarkerTuning(centerHz: center, sampleRateHz: rate, resolutionHz: rate / Double(bins))
     }
 
     /// The averaged spectrum's level at `frequency`, if it is on screen.

@@ -59,12 +59,16 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showBandNames = true
     public var showExpectedModes = true
     public var showChannels = true
+    /// The user's own band plan entries, on a bar of their own.
+    public var showMine = true
+    /// The bars' and the Band Plan window's color scheme.
+    public var bandPlanColors = BandPlanColors.clear
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, bandPlanColors
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -87,6 +91,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showBandNames = (try? c.decodeIfPresent(Bool.self, forKey: .showBandNames)) ?? d.showBandNames
         showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
         showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
+        showMine = (try? c.decodeIfPresent(Bool.self, forKey: .showMine)) ?? d.showMine
+        bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
 }
 
@@ -137,6 +143,9 @@ public final class StationController {
     public var pendingRawImport: RawImportDraft?
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
+    /// The band the playing recording really holds, hertz, when it is a saved
+    /// region. Nil for any other recording, and for a receiver.
+    public private(set) var savedBand: ClosedRange<Double>?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     /// `recordingAnnotations` with the crowded ones joined, for a line gap.
     @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
@@ -202,7 +211,7 @@ public final class StationController {
         didSet {
             settingsBox.value = waterfall
             if waterfall.zoomDetail != oldValue.zoomDetail { requestDetail() }
-            if !waterfall.autoScale { lineScale = nil }
+            if !waterfall.autoScale { lineRange = AutoRange() }
             // Auto range moves the scale many times a second; save only real choices.
             var old = oldValue, new = waterfall
             old.scale = .default
@@ -230,9 +239,12 @@ public final class StationController {
     /// Auto range for the lines' own levels. While the fine part is shown,
     /// `waterfall.scale` fits that instead, whose noise reads lower. Nil
     /// with Auto range off: one scale for both.
-    @ObservationIgnored private var lineScale: DisplayScale?
+    @ObservationIgnored private var lineRange = AutoRange()
+    private var lineScale: DisplayScale? { lineRange.scale }
+    private var secondsPerLine: Double { 1 / max(waterfall.rowsPerSecond, 1) }
     /// Auto range for the fine part, nil when there is none.
-    @ObservationIgnored private(set) var detailScale: DisplayScale?
+    @ObservationIgnored private var detailRange = AutoRange()
+    var detailScale: DisplayScale? { detailRange.scale }
     public var viewport = FrequencyViewport(centerFrequency: 0, sampleRate: 1) {
         didSet { if viewport != oldValue { requestDetail() } }
     }
@@ -508,6 +520,10 @@ public final class StationController {
     /// The Save Folder sheet (File > Save Folder…, and after the first save).
     public var showingSaveFolder = false
     @ObservationIgnored var saveFolderProblemReported = false
+    @ObservationIgnored var lastSpaceCheck: ContinuousClock.Instant?
+    @ObservationIgnored var isCheckingSpace = false
+    /// Seconds missing from the recording because the disk fell behind.
+    public private(set) var recordingSkippedSeconds: Double = 0
     /// Zoom and tuning from an analysis, waiting for a capture they fit.
     @ObservationIgnored var pendingAnalysisView: ClosedRange<Double>?
     @ObservationIgnored var pendingAnalysisTuning: AnalysisSession.Tuning?
@@ -547,6 +563,15 @@ public final class StationController {
     @ObservationIgnored var sourceNumber = 0
     /// For tests: the memory limit of the boxes' raw signal.
     @ObservationIgnored var heldMemoryLimitOverride: Int?
+    /// Raw signal kept while the waterfall is paused, and why it isn't all
+    /// of it (see `PausedSignal`).
+    var pausedSignals: [PausedSignal] = []
+    var pausedShortfall: PausedShortfall?
+    /// Where the paused view stands, since when, and whether that was dealt with.
+    @ObservationIgnored var pausedAnchor: (line: Int, date: Date, settled: Bool)?
+    @ObservationIgnored var pausedTask: Task<Void, Never>?
+    /// What the drive can spare for raw signal (tests).
+    @ObservationIgnored var spareRoom: Int?
     /// Where boxes keep their raw signal: the system's temporary folder, on
     /// the internal drive. Nil keeps it in memory.
     @ObservationIgnored var heldSignalDirectory: URL? = FileManager.default.temporaryDirectory
@@ -774,12 +799,17 @@ public final class StationController {
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
+    /// The band plan with the user's edits (View > Band Plan…).
+    @ObservationIgnored public let bandPlan: BandPlanStore
     /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
     @ObservationIgnored public let interference: InterferenceController
     /// Electron content from GNSS observation files (the Ionosphere window).
     @ObservationIgnored public let ionosphere = IonosphereController()
     /// The Self-Test window (Receiver > Self-Test…).
     @ObservationIgnored public let selfTest: SelfTestController
+    /// Where a line is made, from how it moves when the receiver retunes
+    /// (the marker list's Check Signal).
+    @ObservationIgnored public let signalCheck = SignalCheckController()
     /// Counts what the displays drew, for the self-test.
     @ObservationIgnored let displayProbe = DisplayProbe()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -831,6 +861,7 @@ public final class StationController {
         recentRadar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
+        bandPlan = BandPlanStore(url: sessionURL?.deletingLastPathComponent().appendingPathComponent("band-plan-edits.json"))
         interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
@@ -851,6 +882,7 @@ public final class StationController {
         chirps.attach(self)
         interference.attach(self)
         selfTest.attach(self)
+        signalCheck.station = self
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
@@ -984,6 +1016,7 @@ public final class StationController {
         guard let receiver else { return }
         clampLNAStates()
         selfTest.receiverWillChange()
+        signalCheck.receiverWillChange()
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
@@ -1033,7 +1066,7 @@ public final class StationController {
     /// outside the captured span to its middle: nothing could be heard there.
     /// The scanner's own steps leave it alone, since the scan comes back.
     private func keepVFOInTunedSpan() {
-        guard audio.enabled, !scannerIsTuning, let settings = displayedSettings else { return }
+        guard audio.enabled, !scannerIsTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
         if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
             setVFO(settings.centerFrequencyHz)
         }
@@ -1152,6 +1185,7 @@ public final class StationController {
         guard let receiver else { return }
         clampLNAStates()
         selfTest.receiverWillChange()
+        signalCheck.receiverWillChange()
         noteChange("Receiver restarted: \(Self.describe(channelSettings))")
         stopProcessing()
         capture.resetDropCount()
@@ -1224,6 +1258,7 @@ public final class StationController {
         let bits = ProfileMetadata.read(from: source.recording.metadata).receiver?.adcBits
         capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
+        savedBand = SavedBand.limits(of: source.recording.metadata)
         annotationBoxCache = nil
         joinedAnnotations = nil
         errorMessage = nil
@@ -1240,6 +1275,8 @@ public final class StationController {
 
     /// Audio samples demodulated since launch, and how many were not silence.
     var audioTotals: (received: Int, audible: Int) { audioSink.totals() }
+    /// How often the sound to the speakers broke since launch.
+    var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
     public func seekFile(toFraction fraction: Double) {
         fileSource?.seek(toFraction: fraction)
@@ -1249,6 +1286,7 @@ public final class StationController {
     /// the next launch.
     public func stop() {
         selfTest.stop(reason: "Stop was pressed.")
+        signalCheck.cancel()
         saveSession()
         close()
         savedSource?.autoOpen = false
@@ -1258,6 +1296,7 @@ public final class StationController {
     /// Stops the source and releases the receiver.
     public func close() {
         selfTest.receiverWillClose()
+        signalCheck.receiverWillClose()
         // A retune still waiting to be logged goes in before the stop.
         if retuneSettleTask != nil {
             retuneSettleTask?.cancel()
@@ -1276,6 +1315,7 @@ public final class StationController {
         fileSource?.stop()
         fileSource = nil
         recordingAnnotations = nil
+        savedBand = nil
         annotationBoxCache = nil
         joinedAnnotations = nil
         sourceName = nil
@@ -1369,9 +1409,11 @@ public final class StationController {
     /// Starts recording the displayed channel now.
     public func startRecording() {
         selfTest.stop(reason: "a recording was started.")
+        signalCheck.cancel()
         guard let context = recordingContext() else { return }
         do {
             let url = try newRecordingURL()
+            guard hasRoomToRecord(at: url) else { return }
             try capture.startRecording(baseURL: url, context: context, channel: displayedChannel, fromBufferSeconds: nil)
             log("IQ recording started: \(url.lastPathComponent)")
             isRecording = true
@@ -1397,6 +1439,7 @@ public final class StationController {
     /// gigabytes); the recording counts as started straight away.
     public func recordFromBuffer(seconds: Double) {
         selfTest.stop(reason: "a recording was started.")
+        signalCheck.cancel()
         guard let context = recordingContext() else { return }
         let url: URL
         do {
@@ -1405,6 +1448,7 @@ public final class StationController {
             recordingFailed(error.localizedDescription)
             return
         }
+        guard hasRoomToRecord(at: url, bufferedSeconds: seconds) else { return }
         log("IQ recording started with the last \(Int(seconds)) s: \(url.lastPathComponent)")
         isRecording = true
         recordingProblem = nil
@@ -1436,16 +1480,31 @@ public final class StationController {
     }
 
     public func stopRecording() {
-        do {
-            try capture.stopRecording()
-        } catch {
-            errorMessage = error.localizedDescription
+        let waiting = capture.recordingBacklog()
+        let finish = capture.endRecording()
+        var pending = recordingStart
+        if waiting > 0.25 {
+            // A slow disk still has some to write: not on the main thread.
+            let start = pending
+            pending = Task { [weak self] in
+                await start?.value
+                let failure = await onDiskThread { () -> Error? in
+                    do { try finish(); return nil } catch { return error }
+                }
+                if let failure { self?.errorMessage = failure.localizedDescription }
+            }
+        } else {
+            do {
+                try finish()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
         if isRecording {
             log(String(format: "IQ recording stopped after %.1f s", recordingSeconds))
             let saved = lastRecording
-            if let pending = recordingStart {
-                // Still writing out the buffer: note the file once it is whole.
+            if let pending {
+                // Still writing: note the file once it is whole.
                 Task { [weak self] in
                     await pending.value
                     guard let self, !self.isRecording else { return }
@@ -1462,7 +1521,7 @@ public final class StationController {
     }
 
     /// Notes a recording that could not start, or that ended by itself.
-    private func recordingFailed(_ message: String, ended: Bool = false) {
+    func recordingFailed(_ message: String, ended: Bool = false) {
         errorMessage = message
         recordingProblem = RecordingProblem(message: message, endedRecording: ended)
         log(ended ? message : "Recording not started: \(message)")
@@ -1751,6 +1810,7 @@ public final class StationController {
     public func startAudioRecording() {
         // Before the check: it puts the user's own listening frequency back.
         selfTest.stop(reason: "an audio recording was started.")
+        signalCheck.cancel()
         if let block = listeningBlock {
             errorMessage = block.localizedDescription
             return
@@ -1939,7 +1999,8 @@ public final class StationController {
     /// devices and the SDRplay service do not survive sleep with a stream
     /// running. It is reopened on wake.
     public func systemWillSleep() {
-        selfTest.stop(reason: "the Mac went to sleep.")
+        selfTest.macWillSleep()
+        signalCheck.cancel()
         guard let device = openDevice, receiver != nil else {
             log("System going to sleep")
             return
@@ -1952,6 +2013,7 @@ public final class StationController {
     /// The Mac woke: reset the driver's connection and reopen the receiver
     /// that was streaming before the sleep.
     public func systemDidWake() {
+        selfTest.macDidWake()
         guard let resume = resumeAfterWake else {
             log("System woke")
             return
@@ -2029,6 +2091,7 @@ public final class StationController {
         let settingsBox = self.settingsBox
         let detailBox = self.detailBox
         let capture = self.capture
+        let streamNumber = capture.beginStream()
         let channelBox = self.channelBox
         let toneBox = self.toneBox
         let audioBox = self.audioBox
@@ -2056,7 +2119,7 @@ public final class StationController {
                                                          bufferingPolicy: .bufferingNewest(Self.displayBacklog))
             let ingest = Task.detached(priority: .userInitiated) {
                 for await block in stream {
-                    capture.ingest(block)
+                    capture.ingest(block, stream: streamNumber)
                     feed.yield(block)
                 }
                 feed.finish()
@@ -2209,6 +2272,8 @@ public final class StationController {
         statusTask = nil
         receiver?.stop()
         fileSource?.stop()
+        // Nothing the old stream still holds gets into the buffer.
+        capture.beginStream()
     }
 
     /// Takes the lines the processing task has left since the last drain.
@@ -2241,6 +2306,9 @@ public final class StationController {
             }
             applyPendingAnalysisView()
             resetDisplay()
+            // Another part of the spectrum: fit its levels soon, without a jump.
+            lineRange.restart(jump: false)
+            detailRange.restart(jump: false)
         }
         history.append(row)
         updateDetail(row)
@@ -2251,13 +2319,18 @@ public final class StationController {
         updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
         if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
-            // Slow (about 1.5 s at 30 lines/s), so the colors do not pump,
-            // except straight after a change that moves every level.
-            let line = autoRangeSnap ? fitted : (lineScale ?? waterfall.scale).easing(towards: fitted, fraction: 0.02)
-            lineScale = line
-            if autoRangeSnap, let detail = row.detail { detailScale = DisplayScale.fitted(to: detail.powerDB) }
+            // Straight there after a change that moves every level, closely
+            // after a retune, else steady (AutoRange).
+            if autoRangeSnap {
+                lineRange.restart(jump: true)
+                if let detail = row.detail, let fine = DisplayScale.fitted(to: detail.powerDB) {
+                    detailRange.restart(jump: true)
+                    _ = detailRange.follow(fine, seconds: secondsPerLine)
+                }
+                autoRangeSnap = false
+            }
+            let line = lineRange.follow(fitted, seconds: secondsPerLine)
             let eased = row.detail == nil ? line : detailScale ?? line
-            autoRangeSnap = false
             // Skip tiny changes so the view does not redraw for nothing.
             if abs(eased.floorDB - waterfall.scale.floorDB) > 0.05 || abs(eased.ceilingDB - waterfall.scale.ceilingDB) > 0.05 {
                 waterfall.scale = eased
@@ -2278,7 +2351,7 @@ public final class StationController {
         let previous = spectrumDetail
         spectrumDetail = row.detail
         guard let detail = row.detail else {
-            detailScale = nil
+            detailRange = AutoRange()
             if previous != nil { detailPeakHold.reset() }
             return
         }
@@ -2288,16 +2361,12 @@ public final class StationController {
             detailPeakHold.update(with: detail.powerDB)
         }
         guard waterfall.autoScale, let fitted = DisplayScale.fitted(to: detail.powerDB) else {
-            detailScale = nil
+            detailRange = AutoRange()
             return
         }
-        // Other bins read another noise level: go straight there. The same
-        // bins ease, as the lines' own scale does.
-        if let scale = detailScale, let old = previous?.binWidth, abs(old / detail.binWidth - 1) < 0.01 {
-            detailScale = scale.easing(towards: fitted, fraction: 0.02)
-        } else {
-            detailScale = fitted
-        }
+        // Other bins read another noise level: go straight there.
+        if let old = previous?.binWidth, abs(old / detail.binWidth - 1) >= 0.01 { detailRange.restart(jump: true) }
+        _ = detailRange.follow(fitted, seconds: secondsPerLine)
     }
 
     /// The finest live spectrum that covers `range`, and its frequencies:
@@ -2323,6 +2392,7 @@ public final class StationController {
     }
 
     private func refreshStatus() {
+        checkDriveSpace()
         checkStall()
         refreshHistory()
         let audioStatus = audioSink.status()
@@ -2351,6 +2421,11 @@ public final class StationController {
         if droppedSamples != status.dropped { droppedSamples = status.dropped }
         if isRecording {
             recordingSeconds = status.recordedSeconds
+            let skipped = Double(status.recorderSkipped) / max(displayedSettings?.sampleRate ?? 1, 1)
+            if recordingSkippedSeconds != skipped {
+                if recordingSkippedSeconds == 0 { noteRecordingGaps() }
+                recordingSkippedSeconds = skipped
+            }
             // While the buffer is being written, the task doing it reports.
             if recordingStart == nil, let problem = status.recorderProblem {
                 recordingFailed(problem, ended: true)

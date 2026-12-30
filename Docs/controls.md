@@ -24,9 +24,9 @@ outline and a badge, and the status bar lists what the mouse does.
 
 ## Band plan bars
 
-Up to three narrow bars lie between the spectrum and the waterfall. Switch
-each with View > Band Names, View > Expected Modes and View > Channels, or in
-the sidebar's Display section.
+Up to four narrow bars lie between the spectrum and the waterfall. Switch
+each with View > Band Names, View > Expected Modes, View > Channels and
+View > My Band Plan Entries, or in the sidebar's Display section.
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
 - **Expected modes** says what is usual there: CW, data, SSB, FM. The color
@@ -36,8 +36,15 @@ the sidebar's Display section.
   and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
+- **Mine** holds everything you added or imported in the Band Plan window, so
+  it never hides the built-in plan. It shows only when the receiver's span has
+  some of it. A built-in entry you changed stays on its own bar, with a thin
+  line under it.
 - **FRS and GMRS** share channels 1 to 22. A box around a number marks the
   eight channels only GMRS has: 15R to 22R, the repeater inputs.
+- **Colors:** View > Band Plan Colors, the Display section, or Colors in the
+  Band Plan window's toolbar. The schemes are Clear, Light Bands, Vivid, Cool and
+  Warm, Color-Blind Safe and Muted. One choice serves the bars and the window.
 - **Color key:** View > Band Plan Color Key, or click a tag at the left of the
   bars.
 - **They are a guide, not a detection.** Nothing on them comes from the signals
@@ -49,9 +56,43 @@ the sidebar's Display section.
   off in private bands. Clicking the bar itself never retunes.
 - **QRP** means low power: by custom, 5 W or less for CW and 10 W peak or less
   for SSB.
-- Labels shorten or disappear when there is no room. "4 uses, zoom in" means
+- Labels shorten, share one label ("FT8, JS8") or disappear when there is no room. "4 uses, zoom in" means
   several narrow stretches share the space.
 - Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
+
+## Band Plan window
+
+View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kHz to
+6000 MHz, to look around in. Browsing never moves a receiver.
+
+- **Moving around:** drag the white box in the strip at the top, or use Whole
+  Range, HF, VHF, UHF and Show Receiver. In the larger picture, scroll to zoom,
+  drag to move, and double-click an entry to zoom to it.
+- **Search:** type a name, a channel ("marine 16"), a tag ("railroad") or a
+  frequency ("146.52", "518 kHz"). Pick a tag to see everything that has it.
+  Matches keep their color and the rest turns gray. Click the empty field, or
+  its magnifying glass, for the last 10 searches.
+- **Only in view** lists only the results in the stretch shown. Clicking one then
+  selects it without zooming, so the list stays; double-click it in the picture,
+  or use Zoom to This, to go there.
+- **Receivers:** each attached receiver has a row. Gray is what it can tune,
+  light blue what it receives now. An
+  entry's details say when it is out of range. **Only in range** leaves out
+  what no attached receiver can tune: it goes from the list and turns gray.
+- **Tune Here** moves the open receiver so that it receives the selected
+  frequency. **Listen Here** also listens there, with the usual mode and filter.
+- **Editing:** the + button below the list adds a band, an expected use or a
+  channel. Edit, in an entry's details, changes that one. The bars above the
+  waterfall show the result at once: what you add is in the Mine row, and a changed
+  built-in entry stays in its row with a thin line under it. Revert to Built-In
+  undoes a change. Both it and Delete ask first.
+- **Context menu:** right-click or Control-click an entry, in the list or in
+  the larger picture, for Zoom to This, Tune Here, Listen Here, Edit and Delete.
+- **Import and Export**, in the … button beside it, share your entries as
+  a file: Export Listed Entries saves those of yours in the list now, after the
+  search, tag, Only in range and Only in view; Export All My Entries saves every one. Built-in
+  entries are not in the file. Import says how many entries it would add or
+  replace before it does.
 
 ## Selections
 
@@ -76,6 +117,15 @@ the sidebar's Display section.
 - **A box can be without raw signal** when it lies below the raw IQ limit
   line, or on lines from before you moved a recording back. Its label, its
   name and the menus say "no raw signal". Track Sweep still works on it.
+- **While the waterfall is paused**, the raw signal of what it shows is kept
+  past the raw I/Q buffer, so a box drawn minutes later still works. The app
+  copies what the buffer holds when you pause, and more when you scroll to
+  newer lines. **Kept while paused**, in the sidebar's Signal & Waterfall
+  Buffer section, sets the most it may take: 4 GB unless you change it, up to
+  32 GB, or Off. It always leaves 10 GB of the drive free, whatever the limit
+  is, and the section says when not everything could be kept. **Live** frees
+  it; boxes drawn meanwhile keep their own copy. Signal that arrives and
+  leaves the buffer while you are paused on older lines is not kept.
 - **Boxes stay** until you delete them or quit, also when you draw another
   or close their windows. A deleted box's number is not used again.
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
@@ -93,7 +143,10 @@ You can also press Save I/Q at any time to keep a selection for good.
 ## Markers
 
 Markers are vertical lines at a frequency. ⌥-click adds one, named with the
-next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
+next free letter; there is no limit. Drag a line (plain or ⌥) to move it:
+the pointer turns into a two-way arrow over a line you can drag, and into a
+"not allowed" sign over a locked one. The line is what you drag, not the
+measurement bar or its text.
 
 - **Readout.** The dark chip at the bottom left of the spectrum
   compares two markers: the newest (or last moved) against the one placed
@@ -102,13 +155,15 @@ next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
   the two signals' peaks (both on the spectrum), or it says which marker has
   no signal. Levels are averaged over the last second and refreshed twice a
   second, the same reading in the chip, the bar and the list. "No signal"
-  comes or goes only once the change has lasted 1.5 seconds. The diamonds on
+  comes or goes only once the change has lasted 1.5 seconds. Inside a signal
+  that fills most of the display, the level is compared with the quieter part
+  of the band. The diamonds on
   the trace move with every line.
 - **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it. The list stays open while
   you work on the display or in another app; close it with its ⓧ, Esc, or another
-  click on the chip.
+  click on the chip. While zoomed, Esc closes the list first.
 - **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
   clears. Clear Other Markers leaves the two being measured, those with a
   kept measurement bar, and locked ones. Clear All Markers leaves only locked
@@ -118,6 +173,14 @@ next free letter; there is no limit. Drag a line (plain or ⌥) to move it.
   line is solid instead of dashed. Peak Search leaves it and places a new
   marker, measured from it. Markers are not kept between launches on their
   own; a saved analysis carries them.
+- **Check Signal.** In a marker's ⋯ menu, or Check Signal Here in the
+  right-click menu. It moves the receiver a few kilohertz for about two
+  seconds and tells from how the line moves whether it is a false copy the
+  receiver makes. See [Is it a real signal?](interference.md#is-it-a-real-signal).
+- **Two marks of one line.** A marker remembers where the receiver was tuned.
+  Mark a peak, retune, and mark the same peak again: the marker list says how
+  far each moved and what that means. Marks from tunings too far apart to show
+  the same line are not compared.
 - **Use a marker anywhere.** Frequency fields and band edges have a
   marker button (map pin) that fills them from a marker: the tuning and
   VFO fields, the analysis band, antenna ranges, the Scan window's ranges
@@ -145,6 +208,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
 | ⌥⌘P | Peak hold | View |
+| ⇧⌘B | Open the [Band Plan window](#band-plan-window) | View |
 | ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |

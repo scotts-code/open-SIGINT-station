@@ -65,7 +65,7 @@ struct EventsWindow: View {
                     Text("detection off").font(.caption).foregroundStyle(.orange)
                 }
                 Spacer()
-                Toggle("Impulses", isOn: shownBinding(.impulse))
+                Toggle("Impulses, bursty signals", isOn: shownBinding(.impulse))
                 Toggle("New carriers", isOn: shownBinding(.newCarrier))
             }
             .padding(8)

@@ -49,6 +49,38 @@ Library. With the folder away it does the same, and the session's report says so
 disk goes away during a scheduled recording, a new recording starts in Library.
 A recording you started by hand stops with a message instead.
 
+## Which drives work
+
+File > Save Folder… rates the drive for two uses:
+
+- **Recording** writes without a break, at a speed set by the sample rate:
+  16 MB/s at 2 MS/s, 80 MB/s at 10 MS/s, 160 MB/s at 20 MS/s. The rating is OK
+  when the drive wrote at least twice that, Tight down to about what is
+  needed, and Too slow below it. Hard disks get slower as they fill up.
+- **Other files** (saved regions, audio, reports, analyses) work on any drive.
+
+The app measures the speed when you choose a folder: it writes a temporary
+file for about two seconds and deletes it. Press Measure to do it again. It
+doesn't measure folders that sync to the internet, because the file would be
+uploaded. When the drive is too slow, a note beside Record says so. You can
+still record.
+
+If a disk pauses, for example while it spins up, the recording waits in memory
+for up to 10 seconds, or less at high sample rates. If the disk stays behind
+longer than that, the recording has a gap. The sidebar shows how much is
+missing, and the file's metadata marks the place.
+
+A FAT32 drive holds files up to 4 GB, about 4 minutes at 2 MS/s. The app says
+so and stops the recording there. A scheduled session goes on in a new file.
+
+## When the drive fills up
+
+The Recordings section shows how long the drive has room for at the current
+sample rate. Recording stops by itself, with the file complete, while there is
+still space left: 5 GB on the drive your home folder is on, and on others 2 GB
+or a tenth of the drive, whichever is less. A recording doesn't start when
+there is less than that.
+
 ## Folders that sync to the internet
 
 The app warns before it uses a folder that iCloud Drive, Dropbox, Google Drive,

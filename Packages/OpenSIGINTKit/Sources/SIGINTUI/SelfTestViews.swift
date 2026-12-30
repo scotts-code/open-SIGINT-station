@@ -43,8 +43,12 @@ private struct SelfTestHeader: View {
                         Text(started, style: .timer).monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
-                Text("Leave the controls and the mouse alone until it finishes. Changing the receiver ends the test.")
-                    .font(.callout).foregroundStyle(.secondary)
+                if let prompt = test.prompt {
+                    SelfTestPromptView(test: test, prompt: prompt)
+                } else {
+                    Text("Leave the controls and the mouse alone until it finishes. Changing the receiver ends the test.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             } else if let report = test.report {
                 Text(report.headline).font(.headline)
                 if let stopped = report.stopped {
@@ -53,6 +57,14 @@ private struct SelfTestHeader: View {
                 ForEach(test.changes, id: \.self) { change in
                     Text(change).font(.callout).foregroundStyle(.secondary)
                 }
+            } else if test.part == .guided {
+                Text("Takes you through five short steps at the radio, in about five minutes.").font(.headline)
+                Text("""
+                    You listen to a station, watch the waterfall, unplug the antenna and the USB cable in turn, and put the Mac to sleep. \
+                    Any step can be skipped. The bias-T stays off, and your settings come back at the end.
+                    """)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Checks the receiver and the app by itself, in about three minutes.").font(.headline)
                 Text("""
@@ -64,6 +76,32 @@ private struct SelfTestHeader: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// What the test asks for, with a button for each answer.
+private struct SelfTestPromptView: View {
+    let test: SelfTestController
+    let prompt: SelfTestPrompt
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(prompt.title).font(.title3.weight(.semibold))
+            Text(prompt.message).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                ForEach(prompt.choices) { choice in
+                    Button(choice.title) { test.answer(choice.id) }
+                        .accessibilityIdentifier("self-test.answer.\(choice.id)")
+                }
+                Spacer()
+                Button("Skip This Step") { test.skipStep() }
+                    .help("The step is reported as not tested, or as not finished if it was half done.")
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.12)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("self-test.prompt")
     }
 }
 
@@ -121,9 +159,19 @@ private struct SelfTestFooter: View {
         VStack(alignment: .leading, spacing: 8) {
             if let reason { Text(reason).font(.callout).foregroundStyle(.secondary) }
             HStack {
+                Picker("Checks", selection: $test.part) {
+                    ForEach(SelfTestPart.allCases) { part in
+                        Text(part.title).tag(part)
+                    }
+                }
+                .fixedSize()
+                .disabled(test.isRunning)
+                .help("By itself needs nobody at the controls. Guided asks you to listen, look, and unplug cables.")
                 Toggle("Also run for 30 minutes", isOn: $test.includeEndurance)
-                    .disabled(test.isRunning)
+                    .disabled(test.isRunning || test.part == .guided)
                     .help("Adds a last check that streams with your own settings for 30 minutes and looks for lost samples.")
+            }
+            HStack {
                 Spacer()
                 #if os(macOS)
                 Button("Copy Report") {

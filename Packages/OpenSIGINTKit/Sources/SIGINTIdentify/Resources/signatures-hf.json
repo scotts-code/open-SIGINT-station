@@ -554,36 +554,6 @@
       ]
     },
     {
-      "id": "chu",
-      "name": "CHU time signal",
-      "category": "time-signal",
-      "summary": "National Research Council Canada time station: AM carrier with ticks and FSK time code.",
-      "families": [
-        "continuous"
-      ],
-      "constraints": [
-        {
-          "parameter": "centerFrequency",
-          "values": [
-            3330000.0,
-            7850000.0,
-            14670000.0
-          ],
-          "absoluteTolerance": 5,
-          "note": "5 Hz allows for ionospheric Doppler shift"
-        }
-      ],
-      "unmeasuredFeatures": [
-        "300 baud Bell 103 FSK time code in seconds 31 to 39"
-      ],
-      "sources": [
-        {
-          "title": "National Research Council Canada, CHU shortwave time signal",
-          "retrieved": "2026-12-09"
-        }
-      ]
-    },
-    {
       "id": "ft8",
       "name": "FT8",
       "category": "digital-mode",
@@ -940,6 +910,179 @@
         {
           "title": "FCC 47 CFR 2.106",
           "retrieved": "2026-12-09"
+        }
+      ]
+    },
+    {
+      "id": "ft4",
+      "name": "FT4",
+      "category": "digital-mode",
+      "summary": "Amateur contest mode: 4-FSK, 20.8 baud, 4.5 s transmissions in 7.5 s slots.",
+      "families": [
+        "burst",
+        "continuous"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 3575100.0,
+              "max": 3578100.0
+            },
+            {
+              "min": 7047600.0,
+              "max": 7050600.0
+            },
+            {
+              "min": 10140100.0,
+              "max": 10143100.0
+            },
+            {
+              "min": 14080100.0,
+              "max": 14083100.0
+            },
+            {
+              "min": 18104100.0,
+              "max": 18107100.0
+            },
+            {
+              "min": 21140100.0,
+              "max": 21143100.0
+            },
+            {
+              "min": 24919100.0,
+              "max": 24922100.0
+            },
+            {
+              "min": 28180100.0,
+              "max": 28183100.0
+            },
+            {
+              "min": 50318100.0,
+              "max": 50321100.0
+            }
+          ],
+          "note": "WSJT-X default dial frequencies plus 100 to 3100 Hz audio, USB"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 60,
+              "max": 110
+            }
+          ],
+          "note": "83 Hz per SigIDWiki; range set wider than the nominal figure, because the 99% bandwidth depends on what is being sent"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "transmissions start on UTC 7.5 s slots"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: FT4",
+          "retrieved": "2026-12-22",
+          "url": "https://www.sigidwiki.com/wiki/FT4"
+        },
+        {
+          "title": "The FT4 and FT8 Communication Protocols, QEX, July/August 2020",
+          "retrieved": "2026-12-22",
+          "url": "https://downloads.hamradiodeluxe.com/FT4_FT8_QEX.pdf"
+        },
+        {
+          "title": "DXZone: FT4 frequencies (WSJT-X defaults)",
+          "retrieved": "2026-12-23",
+          "url": "https://www.dxzone.com/ft4-frequencies/"
+        }
+      ]
+    },
+    {
+      "id": "drm",
+      "name": "DRM digital broadcast",
+      "category": "broadcast",
+      "summary": "Digital Radio Mondiale: OFDM in a 9 or 10 kHz broadcast channel.",
+      "families": [
+        "continuous"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 2300000.0,
+              "max": 2495000.0
+            },
+            {
+              "min": 3200000.0,
+              "max": 3400000.0
+            },
+            {
+              "min": 4750000.0,
+              "max": 5060000.0
+            },
+            {
+              "min": 5900000.0,
+              "max": 6200000.0
+            },
+            {
+              "min": 7200000.0,
+              "max": 7450000.0
+            },
+            {
+              "min": 9400000.0,
+              "max": 9900000.0
+            },
+            {
+              "min": 11600000.0,
+              "max": 12100000.0
+            },
+            {
+              "min": 13570000.0,
+              "max": 13870000.0
+            },
+            {
+              "min": 15100000.0,
+              "max": 15800000.0
+            },
+            {
+              "min": 17480000.0,
+              "max": 17900000.0
+            },
+            {
+              "min": 18900000.0,
+              "max": 19020000.0
+            },
+            {
+              "min": 21450000.0,
+              "max": 21850000.0
+            },
+            {
+              "min": 25670000.0,
+              "max": 26100000.0
+            }
+          ],
+          "note": "shortwave broadcast bands, as for AM broadcast; the US AM band is left out because its digital system is HD Radio"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 8000,
+              "max": 10500
+            }
+          ],
+          "note": "9 or 10 kHz channel; the standard also allows half and double width"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "flat top and no carrier in the middle"
+      ],
+      "sources": [
+        {
+          "title": "ETSI ES 201 980, Digital Radio Mondiale system specification",
+          "retrieved": "2026-12-22",
+          "url": "https://www.etsi.org/deliver/etsi_ES/201900_201999/201980/04.03.01_60/es_201980v040301p.pdf"
         }
       ]
     }
