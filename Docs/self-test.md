@@ -1,8 +1,15 @@
 # The self-test
 
 **Receiver > Self-Test…** opens a window that checks the open receiver and
-the app by itself. Press **Run Self-Test** and leave the Mac alone for about
-three minutes. Each check ends as *Passed*, *Failed*, *Needs a look* or *Not
+the app. Under **Checks** choose what to run:
+
+- *By itself*: the checks below, about three minutes, hands off.
+- *Guided, with you at the radio*: five steps you take part in.
+- *Both*: the guided steps come last, so you can start the test and come back
+  for them.
+
+The button beside **Copy Report** starts it and names your choice, such as
+**Run by Itself**. Leave the Mac alone while the checks run by themselves. Each check ends as *Passed*, *Failed*, *Needs a look* or *Not
 tested*, with what was measured under **Measurements**. **Copy Report** puts the results on
 the clipboard as text.
 
@@ -14,10 +21,6 @@ Before you start:
   program. The test does not start while they run.
 - Keep the main window in view, with Listen Zoom open, and leave the mouse
   still. The display check looks for a picture that moves by itself.
-
-Next to **Checks** you choose what to run: *By itself* (the checks below),
-*Guided, with you at the radio*, or *Both*. With *Both* the guided steps come
-last, so you can start the test and come back for them.
 
 ## What it checks by itself
 
@@ -36,8 +39,16 @@ last, so you can start the test and come back for them.
 | 30-minute run | Streams with your own settings (tick **Also run for 30 minutes**) | No samples are lost |
 
 When the frequency is outside that limit, the check measures the same station
-again with the receiver tuned elsewhere, then looks for a second one:
+again with the receiver tuned to two other centers, then looks for a second
+station if it needs one:
 
+- An error of the receiver's clock is the same at every tuning. When the
+  readings differ by more than 3 Hz, the tuner itself lands a little off at
+  some center frequencies. The check then goes by the readings that agree and
+  says how far off the other was. Up to 20 Hz of that still passes. No
+  frequency correction can remove it.
+- When no two readings agree, the result is *Needs a look* and says nothing
+  about the clock.
 - A small error that both stations show is *Needs a look*: the receiver
   works, but its reference is a little off. **Calibration > Frequency
   Reference…** measures and corrects it.

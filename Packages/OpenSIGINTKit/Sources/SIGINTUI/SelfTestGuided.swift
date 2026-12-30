@@ -26,6 +26,24 @@ public enum SelfTestPart: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// The choice as the window offers it, with what it takes.
+    public var choiceTitle: String {
+        switch self {
+        case .unattended: return "By itself (about 3 minutes, hands off)"
+        case .guided: return "Guided, with you at the radio (about 5 minutes, you unplug the antenna and the USB cable)"
+        case .both: return "Both, first by itself, then guided"
+        }
+    }
+
+    /// The button that starts it.
+    public var runTitle: String {
+        switch self {
+        case .unattended: return "Run by Itself"
+        case .guided: return "Run Guided Steps"
+        case .both: return "Run Both"
+        }
+    }
+
     public func includes(_ check: SelfTestCheck) -> Bool {
         self == .both || check.isGuided == (self == .guided)
     }

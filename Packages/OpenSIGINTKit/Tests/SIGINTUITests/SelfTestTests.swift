@@ -383,7 +383,7 @@ final class SelfTestTests: XCTestCase {
         XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 20)], correction: 2).outcome, .passed)
 
         // A little over, seen on two stations: worth calibrating.
-        let small = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetHz: 10.4), Carrier(hertz: 5e6, offsetHz: 3.3)])
+        let small = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetsHz: [10.4, 10.1]), Carrier(hertz: 5e6, offsetHz: 3.3)])
         XCTAssertEqual(small.outcome, .attention)
         XCTAssertTrue(small.text.hasPrefix("Reads 0.68 ppm too high, and a second station agrees."), small.text)
         XCTAssertTrue(small.text.contains("Calibration > Frequency Reference…"), small.text)
@@ -394,10 +394,27 @@ final class SelfTestTests: XCTestCase {
         // Far off, but nothing to confirm it, or a station that disagrees.
         XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80)]).outcome, .attention)
         XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80), Carrier(hertz: 5e6, offsetHz: 0)]).outcome, .attention)
-        // It moves with the tuning, so it is not the reference.
-        let moving = judge([Carrier(hertz: 10e6, offsetHz: 80, retunedOffsetHz: 20), Carrier(hertz: 5e6, offsetHz: 40)])
-        XCTAssertEqual(moving.outcome, .attention)
-        XCTAssertTrue(moving.text.contains("tuned elsewhere"), moving.text)
+        // Off at one tuning, right at the two others: the clock is right.
+        let oneTuning = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetsHz: [0.5, 0.7])])
+        XCTAssertEqual(oneTuning.outcome, .passed)
+        XCTAssertTrue(oneTuning.text.hasPrefix("Reads 0.04 ppm too high at 15 MHz, within the limit."), oneTuning.text)
+        XCTAssertTrue(oneTuning.text.contains("up to 10 Hz off at some center frequencies"), oneTuning.text)
+        XCTAssertTrue(oneTuning.details.contains("15 MHz measured at 3 tunings: off by +10.2, +0.5, +0.7 Hz."), "\(oneTuning.details)")
+        // The same far off is worth a look.
+        XCTAssertEqual(judge([Carrier(hertz: 15e6, offsetHz: 60, retunedOffsetsHz: [0.5, 0.7])]).outcome, .attention)
+        // Different every time, or only two readings that differ: no verdict
+        // on the clock, whatever a second station says.
+        for retuned in [[0.5, 20], [0.5]] {
+            let moving = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetsHz: retuned), Carrier(hertz: 5e6, offsetHz: 3.3)])
+            XCTAssertEqual(moving.outcome, .attention)
+            XCTAssertTrue(moving.text.contains("clock could not be judged"), moving.text)
+            XCTAssertFalse(moving.text.contains("Calibration >"), moving.text)
+        }
+        // Off by the same at two of three, and a second station agrees.
+        let mostly = judge([Carrier(hertz: 15e6, offsetHz: 0.4, retunedOffsetsHz: []), Carrier(hertz: 5e6, offsetHz: 3.3)])
+        XCTAssertEqual(mostly.outcome, .passed)
+        let off = judge([Carrier(hertz: 15e6, offsetHz: 20, retunedOffsetsHz: [10.2, 10.4]), Carrier(hertz: 5e6, offsetHz: 3.3)])
+        XCTAssertTrue(off.text.hasPrefix("Reads 0.69 ppm too high, and a second station agrees."), off.text)
     }
 
     /// The whole check on a receiver that reads every station 1 ppm high.
@@ -411,6 +428,18 @@ final class SelfTestTests: XCTestCase {
         XCTAssertEqual(outcomes(report), [.frequency: .attention], report.text())
         let result = try XCTUnwrap(report.results.first)
         XCTAssertTrue(result.summary.contains("a second station agrees"), report.text())
+    }
+
+    /// A tuner that lands 10 Hz off at one center frequency has a good clock.
+    func testATunerThatMissesOneCenterIsNotAClockError() async throws {
+        let controller = try makeController(driver: BrokenDriver(kind: .missesOneTuning))
+        defer { controller.close() }
+        let report = try await run(controller, [.frequency])
+        XCTAssertEqual(outcomes(report), [.frequency: .passed], report.text())
+        let result = try XCTUnwrap(report.results.first)
+        XCTAssertTrue(result.summary.contains("up to 10 Hz off at some center frequencies"), report.text())
+        let error = try XCTUnwrap(report.metrics.first { $0.name == "The frequency error" })
+        XCTAssertEqual(error.value, 0, accuracy: 0.05)
     }
 
     func testCarrierOffsetIsFoundToATenthOfAHertz() async throws {
@@ -486,7 +515,7 @@ final class SelfTestTests: XCTestCase {
 
 /// A simulated receiver with a fault.
 private struct BrokenDriver: ReceiverDriver {
-    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind }
+    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind, missesOneTuning }
 
     /// Every setting asked for, and how often it was opened.
     final class Log: @unchecked Sendable {
@@ -528,6 +557,9 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
     let log: BrokenDriver.Log
     private let lock = NSLock()
     private var shown: [ReceiverSettings]
+    /// Where the first frequency measurement tunes, and how far off it lands.
+    static let missedCenterHz: Double = 9.85e6
+    static let missHz: Double = 10.2
 
     init(inner: SimulatedReceiver, kind: BrokenDriver.Kind, log: BrokenDriver.Log) throws {
         self.inner = inner
@@ -552,12 +584,28 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
                 real[i].driverOptions = nil
             }
         }
+        if kind == .missesOneTuning {
+            for i in real.indices where real[i].centerFrequencyHz == Self.missedCenterHz { real[i].centerFrequencyHz -= Self.missHz }
+        }
         try inner.apply(real)
         lock.withLock { shown = settings }
     }
 
     func makeBlockStream() -> AsyncStream<IQBlock> {
         let blocks = inner.makeBlockStream()
+        if kind == .missesOneTuning {
+            let (stream, put) = AsyncStream<IQBlock>.makeStream()
+            let task = Task.detached {
+                for await var block in blocks {
+                    // The receiver does not know that it missed.
+                    if block.centerFrequency == Self.missedCenterHz - Self.missHz { block.centerFrequency = Self.missedCenterHz }
+                    put.yield(block)
+                }
+                put.finish()
+            }
+            put.onTermination = { _ in task.cancel() }
+            return stream
+        }
         guard kind == .lagsBehind else { return blocks }
         let (waiting, put) = AsyncStream<(IQBlock, ContinuousClock.Instant)>.makeStream()
         Task.detached {

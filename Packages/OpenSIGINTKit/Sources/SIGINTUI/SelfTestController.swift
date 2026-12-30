@@ -1108,19 +1108,26 @@ public final class SelfTestController {
                 guard let offset = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search) else { continue }
                 heard.append(SelfTestJudge.Carrier(hertz: carrier, offsetHz: offset))
                 if heard.count > 1 { break stations }
-                metrics.append(SelfTestMetric("The frequency error", offset / carrier * 1e6, unit: "ppm", notable: 0.2))
                 if verdict().outcome == .passed { break stations }
-                // Outside the limit. An error of the reference stays the same
+                // Outside the limit. An error of the clock stays the same
                 // wherever the receiver is tuned, and every station has it:
-                // measure this one from another center, then find a second.
-                activity = String(format: "Measuring %g MHz again", carrier / 1e6)
-                try apply([Self.settings(profile: profile, input: input, center: carrier + 170e3)])
-                try await settle()
-                heard[0].retunedOffsetHz = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search)
+                // measure this one from two other centers, then find a second.
+                for (index, shift) in [170e3, -230e3].enumerated() {
+                    activity = String(format: "Measuring %g MHz again, %d of 2", carrier / 1e6, index + 1)
+                    try apply([Self.settings(profile: profile, input: input, center: carrier + shift)])
+                    try await settle()
+                    if let again = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search) {
+                        heard[0].retunedOffsetsHz.append(again)
+                    }
+                }
+                if verdict().outcome == .passed { break stations }
             }
         }
-        guard !heard.isEmpty else {
+        guard let first = heard.first else {
             throw NotTested(reason: "No standard-frequency station was strong enough now. Try another time of day.")
+        }
+        if let agreed = first.agreedOffsetHz {
+            metrics.append(SelfTestMetric("The frequency error", agreed / first.hertz * 1e6, unit: "ppm", notable: 0.2))
         }
         let final = verdict()
         return SelfTestResult(.frequency, final.outcome, final.text, details: final.details + [caution])

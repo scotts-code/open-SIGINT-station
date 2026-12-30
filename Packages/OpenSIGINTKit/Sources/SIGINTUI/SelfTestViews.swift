@@ -158,19 +158,22 @@ private struct SelfTestFooter: View {
         let reason = test.isRunning ? nil : test.unavailableReason
         VStack(alignment: .leading, spacing: 8) {
             if let reason { Text(reason).font(.callout).foregroundStyle(.secondary) }
-            HStack {
-                Picker("Checks", selection: $test.part) {
-                    ForEach(SelfTestPart.allCases) { part in
-                        Text(part.title).tag(part)
-                    }
+            // All choices in view: in a pop-up button the guided one was missed.
+            Picker("Checks:", selection: $test.part) {
+                ForEach(SelfTestPart.allCases) { part in
+                    Text(part.choiceTitle).tag(part)
                 }
-                .fixedSize()
-                .disabled(test.isRunning)
-                .help("By itself needs nobody at the controls. Guided asks you to listen, look, and unplug cables.")
-                Toggle("Also run for 30 minutes", isOn: $test.includeEndurance)
-                    .disabled(test.isRunning || test.part == .guided)
-                    .help("Adds a last check that streams with your own settings for 30 minutes and looks for lost samples.")
             }
+            #if os(macOS)
+            .pickerStyle(.radioGroup)
+            #endif
+            .fixedSize()
+            .disabled(test.isRunning)
+            .help("By itself needs nobody at the controls. Guided asks you to listen, look, and unplug cables.")
+            .accessibilityIdentifier("self-test.part")
+            Toggle("Also run for 30 minutes", isOn: $test.includeEndurance)
+                .disabled(test.isRunning || test.part == .guided)
+                .help("Adds a last check that streams with your own settings for 30 minutes and looks for lost samples.")
             HStack {
                 Spacer()
                 #if os(macOS)
@@ -185,7 +188,7 @@ private struct SelfTestFooter: View {
                 if test.isRunning {
                     Button("Stop Test", role: .cancel) { test.stop() }
                 } else {
-                    Button("Run Self-Test") { test.start() }
+                    Button(test.part.runTitle) { test.start() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(reason != nil)
                 }
