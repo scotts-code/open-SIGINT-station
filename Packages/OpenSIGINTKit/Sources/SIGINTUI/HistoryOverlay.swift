@@ -656,17 +656,23 @@ struct HistoryOverlay: View {
         let frequency = controller.viewport.frequency(atFraction: Double(point.x / max(size.width, 1)))
         let decimals = controller.captureCenter == nil ? 1 : (controller.viewport.visibleWidth < 50_000 ? 5 : 4)
         var lines = [FrequencyFormatting.string(hertz: frequency, decimals: decimals)]
+        var savedBand = controller.savedBand
         if point.y > split {
+            savedBand = nil
             let fraction = Double((point.y - split) / max(size.height - split, 1))
             if let number = controller.lineNumber(atFraction: fraction), let stored = controller.displayHistory.line(number: number) {
-                let line = stored.placed(followingTuning: controller.waterfall.historyFollowsTuning,
-                                         currentCenter: controller.captureCenter)
-                lines.insert(HistoryFormat.clock(line.time), at: 0)
-                if let level = line.level(at: frequency, visible: controller.viewport.visible) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
+                lines.insert(HistoryFormat.clock(stored.time), at: 0)
+                savedBand = controller.savedBand(ofLine: number)
+                if let level = controller.shownLevel(ofLine: number, at: frequency) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
             }
         } else if let level = controller.spectrumLevel(at: frequency) {
             lines.append(controller.levelText(dBFS: Double(level), atHz: frequency))
         }
+        if controller.analysisBandEdge(nearX: Double(point.x), width: Double(size.width)) != nil {
+            lines.append(point.y > split ? "analysis band" : "analysis band: ⇧-drag to move")
+        }
+        // A side too narrow for its label says it here.
+        if let savedBand, !savedBand.contains(frequency) { lines.append(StationController.artifactWarning) }
         var cross = Path()
         cross.move(to: CGPoint(x: point.x, y: 0))
         cross.addLine(to: CGPoint(x: point.x, y: size.height))
@@ -804,6 +810,7 @@ struct SelectionBar: View {
     private func moreButtons(_ region: WaterfallRegion) -> some View {
         Button("Track Sweep") { Task { await controller.trackSweep(region) } }
             .help("Measures a sweep's rate, start and stop from the display data, even after the raw signal has left the IQ buffer.")
+        Button("Use as Analysis Band") { controller.useSelectionAsAnalysisBand() }
         Button("Add as Background Zone") { controller.addSelectionAsBackgroundZone() }
             .help("Uses the box's frequency range as a signal-free zone for the trace, impulse marks and modulation spectrum.")
     }

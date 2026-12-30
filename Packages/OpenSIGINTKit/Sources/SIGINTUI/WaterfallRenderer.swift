@@ -19,6 +19,11 @@ import SIGINTDisplay
 /// lines that came into view. Zooming, panning or retuning redraws the rows
 /// from the display history newest first, within a time budget per frame,
 /// so the main thread never stalls on it.
+///
+/// With the time zoom squeezing several lines into a row (`TimeScale`), the
+/// rows are indexed by row number instead, and `LineGroups` combines each
+/// row's lines. Stretched lines keep one texture row each and the shader
+/// shows fewer rows.
 final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// Share of the height given to the spectrum; the overlay uses the same.
     /// Default share of the height for the spectrum plot; the user can drag
@@ -51,6 +56,10 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// Newest line written since the texture was made: newer lines are
     /// fresh live lines, drawn from the full-resolution rows.
     private var newestWritten = Int.min
+    private var timeScale = TimeScale()
+    private var groups = LineGroups(linesPerSecond: 30)
+    /// Newest line when the rows were last checked.
+    private var newestSeen = Int.min
     /// Column edges for the stored lines' spans, for the current view.
     private var columnMaps: [ColumnMap] = []
     private var scratch: [Float] = []
@@ -162,6 +171,13 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             newestWritten = .min
             columnMaps = []
         }
+        if timeScale != snapshot.timeScale {
+            // The rows hold other lines now.
+            timeScale = snapshot.timeScale
+            slots.invalidate()
+            groups = LineGroups(linesPerSecond: snapshot.linesPerSecond)
+            newestWritten = .min
+        }
         if uploadedViewport != snapshot.viewport || uploadedGeneration != snapshot.generation
             || uploadedAutoScale != snapshot.autoScale {
             // Same lines, new placement: redraw them, showing the old rows meanwhile.
@@ -175,11 +191,34 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             updateShown(top: nil)
             return
         }
-        let top = snapshot.anchor ?? newest
+        let squeezed = timeScale.step > 0
+        if squeezed {
+            groups.update(linesPerSecond: snapshot.linesPerSecond)
+            // Numbers that went back are another history: nothing held fits.
+            if newest < newestSeen {
+                groups = LineGroups(linesPerSecond: snapshot.linesPerSecond)
+                slots.invalidate()
+            }
+            // The rows that got lines since the last frame.
+            if newestSeen != .min, newest > newestSeen {
+                let last = timeScale.row(ofLine: newest)
+                for row in max(timeScale.row(ofLine: newestSeen + 1), last - slots.rows + 1) ... last { slots.markStale(row) }
+            }
+        }
+        newestSeen = newest
+        let top = squeezed ? timeScale.row(ofLine: snapshot.anchor ?? newest) : snapshot.anchor ?? newest
         let deadline = ContinuousClock.now + Self.rowBudget
-        for (index, number) in slots.work(top: top).enumerated() {
-            if index >= 32 && index % 16 == 0 && ContinuousClock.now > deadline { break }
-            writeLine(number, newest: newest, snapshot)
+        for (index, number) in slots.work(top: top, count: timeScale.shownRows(of: rows)).enumerated() {
+            // A squeezed row can take a good part of the budget by itself.
+            if squeezed ? index >= 1 : index >= 32 && index % 16 == 0, ContinuousClock.now > deadline { break }
+            if squeezed {
+                writeRow(number, newest: newest, snapshot)
+            } else {
+                writeLine(number, newest: newest, snapshot)
+            }
+        }
+        if squeezed, groups.heldRuns > 2 * timeScale.linesOnScreen(rows: rows) / groups.linesPerRun + 64 {
+            groups.dropRuns(before: timeScale.lines(inRow: top - rows).lowerBound)
         }
         topRow = slots.row(ofLine: top)
         updateShown(top: top)
@@ -219,6 +258,35 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         if scratch.count != columns { scratch = [Float](repeating: -300, count: columns) }
         for i in scratch.indices { scratch[i] = -300 }
         write(scratch, row: row, floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB)
+    }
+
+    /// Draws the lines of a squeezed row into its texture row. Parts from
+    /// different tunings are laid over each other, the strongest on top.
+    private func writeRow(_ number: Int, newest: Int, _ snapshot: Snapshot) {
+        let row = slots.row(ofLine: number)
+        let numbers = timeScale.lines(inRow: number)
+        defer {
+            slots.markWritten(number)
+            newestWritten = max(newestWritten, min(numbers.upperBound, newest))
+        }
+        let history = snapshot.displayHistory
+        let parts = groups.combined(numbers, newest: newest) { history.line(number: $0) }
+        var values = [Float](repeating: -300, count: columns)
+        var scale = snapshot.scale
+        for (index, part) in parts.enumerated() {
+            let line = part.placed(followingTuning: snapshot.followTuning, currentCenter: snapshot.captureCenter)
+            columnMap(for: line, visible: snapshot.viewport.visible).resample(line, into: &scratch)
+            if index == 0 {
+                values = scratch
+                scale = DisplayScale(floorDB: line.floorDB, ceilingDB: line.ceilingDB)
+                // The fine part has levels of its own, so it only goes on a
+                // row with nothing else in it.
+                if parts.count == 1 { scale = addDetail(line, to: &values, lineScale: scale, snapshot) }
+            } else {
+                for i in 0 ..< columns { values[i] = max(values[i], scratch[i]) }
+            }
+        }
+        write(values, row: row, floorDB: scale.floorDB, ceilingDB: scale.ceilingDB)
     }
 
     /// Lays the line's fine part, if it has one to show in this view, over
@@ -312,6 +380,9 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var rows: Float
         /// 1: use each row's own scale (auto range); 0: the current scale.
         var perRowScale: Float
+        /// Rows from the top of the view to its bottom: fewer than there are
+        /// when lines are stretched.
+        var shownRows: Float
     }
 
     /// Matches `TraceUniforms` in the shader.
@@ -329,7 +400,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         encoder.setRenderPipelineState(waterfallPipeline)
         var uniforms = WaterfallUniforms(floorDB: snapshot.scale.floorDB, ceilingDB: snapshot.scale.ceilingDB,
                                          newestRow: Float(topRow), rows: Float(rowTexture.height),
-                                         perRowScale: snapshot.autoScale ? 1 : 0)
+                                         perRowScale: snapshot.autoScale ? 1 : 0,
+                                         shownRows: Float(timeScale.shownRows(of: rowTexture.height)))
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<WaterfallUniforms>.stride, index: 0)
         encoder.setFragmentTexture(rowTexture, index: 0)
         encoder.setFragmentTexture(lutTexture, index: 1)
@@ -376,6 +448,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var barsHeight: Double
         var displayHistory: DisplayHistory
         var anchor: Int?
+        var timeScale: TimeScale
+        var linesPerSecond: Double
         var followTuning: Bool
         var captureCenter: Double?
 
@@ -401,6 +475,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             barsHeight = controller.barGeometry(height: 0).barsHeight
             displayHistory = controller.displayHistory
             anchor = controller.historyAnchor
+            timeScale = controller.timeScale
+            linesPerSecond = controller.waterfall.rowsPerSecond
         }
     }
 
@@ -431,6 +507,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         float newestRow;
         float rows;
         float perRowScale;
+        float shownRows;
     };
 
     // The top line of the view at the top; older lines below, read round the
@@ -440,7 +517,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
                                        texture2d<float> lut [[texture(1)]],
                                        constant WaterfallUniforms &u [[buffer(0)]],
                                        const device float4 *rowInfo [[buffer(1)]]) {
-        float age = min(floor(in.uv.y * u.rows), u.rows - 1);
+        float age = min(floor(in.uv.y * u.shownRows), u.shownRows - 1);
         constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
         uint row = uint(fmod(u.newestRow - age + u.rows, u.rows));
         float4 info = rowInfo[row];

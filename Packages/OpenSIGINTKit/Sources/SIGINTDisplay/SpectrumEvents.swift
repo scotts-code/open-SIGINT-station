@@ -471,6 +471,8 @@ struct BurstRun: Sendable {
     /// spills beside itself. An impulse adds the same power everywhere, so
     /// one that lifts a signal's own band comes out level with it outside.
     static let spillDB: Float = 8
+    /// More quiet blocks than this side by side are a gap between signals.
+    static let gapBlocks = 2
 
     private var recent: [(event: SpectrumEvent, band: ClosedRange<Int>)] = []
     private var run: SpectrumEvent?
@@ -480,16 +482,32 @@ struct BurstRun: Sendable {
     /// The band of the impulse going on, from its strongest line.
     private var current: (band: ClosedRange<Int>, rise: Float)?
 
-    /// From the first to the last block that rose by `threshold`, leaving
-    /// out spill.
+    /// The blocks that rose by `threshold`, from the first to the last,
+    /// leaving out spill. A quiet gap splits them: two signals that burst at
+    /// the same moment, of which the one with the most risen blocks counts.
+    /// An impulse leaves no gap, since it adds the same power everywhere;
+    /// blocks it can't lift because a signal there is stronger are not quiet.
     static func band(rises: [Float], over threshold: Float, levels: [Float]) -> ClosedRange<Int>? {
         let risen = rises.indices.filter { rises[$0] >= threshold }
         guard !risen.isEmpty else { return nil }
         let sorted = risen.map { levels[$0] }.sorted()
         let floor = sorted[sorted.count / 2] - spillDB
-        guard let first = risen.first(where: { levels[$0] >= floor }),
-              let last = risen.last(where: { levels[$0] >= floor }) else { return nil }
-        return first ... last
+        var best: (band: ClosedRange<Int>, risen: Int)?
+        var current: (band: ClosedRange<Int>, risen: Int)?
+        var quiet = 0
+        for block in levels.indices {
+            guard levels[block] >= floor else {
+                quiet += 1
+                if quiet > gapBlocks { current = nil }
+                continue
+            }
+            quiet = 0
+            guard rises[block] >= threshold else { continue }
+            let grown = current.map { ($0.band.lowerBound ... block, $0.risen + 1) } ?? (block ... block, 1)
+            current = grown
+            if grown.1 > best?.risen ?? 0 { best = grown }
+        }
+        return best?.band
     }
 
     private static func hasOwnEdge(_ band: ClosedRange<Int>, blocks: Int) -> Bool {

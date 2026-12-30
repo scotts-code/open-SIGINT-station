@@ -65,7 +65,7 @@ final class StationHistoryTests: XCTestCase {
         controller.selectRegion(fromLine: newest - 6, toLine: newest, frequencies: 9.9e6, 10.1e6)
         let region = try XCTUnwrap(controller.selection)
         XCTAssertEqual(region.frequency, 9.9e6 ... 10.1e6)
-        XCTAssertEqual(controller.analysisBand.mode, .manual(lower: 9.9e6, upper: 10.1e6))
+        XCTAssertEqual(controller.analysisBand.mode, .auto, "a box doesn't set the analysis band")
         XCTAssertEqual(controller.coverage(of: region).state, .full)
 
         let extracted = try await XCTUnwrapAsync(await controller.extract(region))

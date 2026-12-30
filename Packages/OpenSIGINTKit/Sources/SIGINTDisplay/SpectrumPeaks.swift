@@ -156,12 +156,13 @@ public struct SpectrumLevels: Equatable, Sendable {
 
     public var widthHz: Double { upperHz - lowerHz }
 
-    /// Levels over a band, e.g. between two markers.
+    /// Levels over a band, e.g. between two markers. `noise` is the
+    /// spectrum's median unless given.
     public static func band(_ range: ClosedRange<Double>, in spectrum: [Float], span: ClosedRange<Double>,
-                            enbwBins: Double) -> SpectrumLevels? {
+                            enbwBins: Double, noise given: Float? = nil) -> SpectrumLevels? {
         let count = spectrum.count
         let width = span.upperBound - span.lowerBound
-        guard count >= 3, width > 0, enbwBins > 0, let noise = SpectrumPeaks.noiseFloor(spectrum) else { return nil }
+        guard count >= 3, width > 0, enbwBins > 0, let noise = given ?? SpectrumPeaks.noiseFloor(spectrum) else { return nil }
         let binWidth = width / Double(count)
         let a = max(Int(((range.lowerBound - span.lowerBound) / binWidth).rounded(.down)), 0)
         let b = min(Int(((range.upperBound - span.lowerBound) / binWidth).rounded(.down)), count - 1)
