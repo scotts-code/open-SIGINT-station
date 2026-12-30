@@ -151,33 +151,12 @@ public struct ALERecognizer: SignalRecognizer {
     }
 
     /// Correlation of the first two copies of a word with the last two, for
-    /// a word starting at `symbol`.
-    func wordCorrelation(_ bits: UnsafeBufferPointer<Float>, symbol: Int, lag: Int = wordBits) -> Float {
-        let first = 3 * symbol, all = 3 * Self.wordBits
-        // Without the mean of each bit place, so that a steady tone, which
-        // repeats too, counts for nothing.
-        var m0: Float = 0, m1: Float = 0, m2: Float = 0
-        for i in stride(from: first, to: first + all, by: 3) {
-            m0 += bits[i]
-            m1 += bits[i + 1]
-            m2 += bits[i + 2]
-        }
-        let scale = Float(1) / Float(Self.wordSymbols)
-        let mean = (m0 * scale, m1 * scale, m2 * scale)
-        return withUnsafeTemporaryAllocation(of: Float.self, capacity: all) { x in
-            for i in stride(from: 0, to: all, by: 3) {
-                x[i] = bits[first + i] - mean.0
-                x[i + 1] = bits[first + i + 1] - mean.1
-                x[i + 2] = bits[first + i + 2] - mean.2
-            }
-            var product: Float = 0, early: Float = 1e-6, late: Float = 1e-6
-            for i in 0 ..< all - lag {
-                product += x[i] * x[i + lag]
-                early += x[i] * x[i]
-                late += x[i + lag] * x[i + lag]
-            }
-            return product / (early * late).squareRoot()
-        }
+    /// words starting at `places` symbols from `symbol` on.
+    func wordCorrelations(_ bits: UnsafeBufferPointer<Float>, symbol: Int = 0, places: Int, lag: Int = wordBits) -> [Float] {
+        var out = [Float](repeating: 0, count: places)
+        guard places > 0, symbol >= 0, 3 * (symbol + places - 1 + Self.wordSymbols) <= bits.count, let start = bits.baseAddress else { return out }
+        dsp_word_repeats(start + 3 * symbol, Int32(places), Int32(Self.wordSymbols), Int32(lag), &out)
+        return out
     }
 
     /// How well a word starting at each symbol repeats, for one place of the
@@ -199,7 +178,7 @@ public struct ALERecognizer: SignalRecognizer {
                 let bits = softBits(frames, bin: bin, phase: phase)
                 let places = bits.count / 3 - Self.wordSymbols + 1
                 guard places > 0 else { continue }
-                let correlation = bits.withUnsafeBufferPointer { b in (0 ..< places).map { wordCorrelation(b, symbol: $0) } }
+                let correlation = bits.withUnsafeBufferPointer { wordCorrelations($0, places: places) }
                 out.append(WordMatches(bin: bin, phase: phase, correlation: correlation))
             }
         }
@@ -269,7 +248,7 @@ public struct ALERecognizer: SignalRecognizer {
         bits.withUnsafeBufferPointer { b in
             for lag in 1 ..< 2 * Self.wordBits where lag != Self.wordBits {
                 var sum: Float = 0
-                for w in 0 ..< run.words { sum += wordCorrelation(b, symbol: run.symbol + w * Self.wordSymbols, lag: lag) }
+                for w in 0 ..< run.words { sum += wordCorrelations(b, symbol: run.symbol + w * Self.wordSymbols, places: 1, lag: lag)[0] }
                 strongest = max(strongest, sum / Float(run.words))
             }
         }

@@ -98,3 +98,25 @@ int dsp_known_search(const float *iq, int count, const unsigned char *pattern, c
     *out = best;
     return 1;
 }
+
+void dsp_word_repeats(const float *bits, int places, int word, int lag, float *out) {
+    if (!bits || !out || word < 1 || lag < 1) return;
+    const int all = 3 * word;
+    std::vector<float> x(static_cast<size_t>(all));
+    for (int place = 0; place < places; ++place) {
+        const float *b = bits + 3 * place;
+        // Without the mean of each bit place, so that a steady tone, which
+        // repeats too, counts for nothing.
+        float mean[3] = {0.0f, 0.0f, 0.0f};
+        for (int i = 0; i < all; ++i) mean[i % 3] += b[i];
+        for (float &m : mean) m /= static_cast<float>(word);
+        for (int i = 0; i < all; ++i) x[i] = b[i] - mean[i % 3];
+        float product = 0.0f, early = 1e-6f, late = 1e-6f;
+        for (int i = 0; i + lag < all; ++i) {
+            product += x[i] * x[i + lag];
+            early += x[i] * x[i];
+            late += x[i + lag] * x[i + lag];
+        }
+        out[place] = product / std::sqrt(early * late);
+    }
+}
