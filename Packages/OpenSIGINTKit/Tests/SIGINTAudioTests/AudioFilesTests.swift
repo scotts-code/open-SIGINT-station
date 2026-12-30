@@ -37,6 +37,10 @@ final class AudioFilesTests: XCTestCase {
         out.withUnsafeMutableBufferPointer { ring.read(into: $0.baseAddress!, frames: 8, gain: 0.5) }
         XCTAssertEqual(out, [Float](repeating: 0.5, count: 8))
         XCTAssertEqual(ring.level, 2)
+        // Running dry is a break in the sound; waiting to start is not.
+        XCTAssertEqual(ring.breaks, 0)
+        for _ in 0 ..< 2 { out.withUnsafeMutableBufferPointer { ring.read(into: $0.baseAddress!, frames: 8, gain: 1) } }
+        XCTAssertEqual(ring.breaks, 1)
     }
 
     func testRingBufferSkipsAheadWhenTooFull() {

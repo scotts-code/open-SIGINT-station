@@ -184,9 +184,10 @@ extension StationController {
         let from = measurement.from.frequency, to = measurement.to.frequency
         let (levels, span) = finestSpectrum(covering: min(from, to) ... max(from, to))
         let enbw = waterfall.window.enbwBins(size: waterfall.fftSize)
+        let noise = markerNoise(levels, span: span, whole: spectrum, wholeSpan: viewport.span)
         return [(from, measurement.fromSignal), (to, measurement.toSignal)].compactMap { frequency, shown in
             guard let shown else { return nil }
-            return MarkerReading.signal(at: frequency, over: MarkerReading.leaveDB, in: levels, span: span, enbwBins: enbw) ?? shown
+            return MarkerReading.signal(at: frequency, over: MarkerReading.leaveDB, in: levels, span: span, enbwBins: enbw, noise: noise) ?? shown
         }
     }
 

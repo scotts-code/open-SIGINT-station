@@ -131,6 +131,9 @@ public struct StationCommands: Commands {
             Toggle("Band Names", isOn: displayChoice(\.showBandNames))
             Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
             Toggle("Channels", isOn: displayChoice(\.showChannels))
+            Toggle("My Band Plan Entries", isOn: displayChoice(\.showMine))
+            BandPlanMenuItem()
+            BandPlanColorsPicker(title: "Band Plan Colors", controller: controller)
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
             Divider()
             Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }
@@ -261,6 +264,11 @@ public struct StationCommands: Commands {
                              shortcut: KeyboardShortcut("i", modifiers: .command)) { id in
                 if let region = controller.selection(id: id)?.region {
                     openWindow(id: InspectorScene.windowID, value: controller.openInspector(for: region))
+                }
+            }
+            SelectionCommand(controller: controller, title: "Identify Selection") { id in
+                if let region = controller.selection(id: id)?.region {
+                    openWindow(id: InspectorScene.windowID, value: controller.openIdentified(for: region))
                 }
             }
             SelectionCommand(controller: controller, title: "Open Selection as Bits") { id in

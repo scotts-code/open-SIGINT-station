@@ -39,9 +39,10 @@ on Apple platforms.
 - **Antenna.** Choose the antenna on the input in use, or create one. The
   choice is remembered per receiver input and written into recordings.
 - **Recordings.** The heading counts the recordings made since the app opened.
-  Record I/Q starts now; Save Last N s of I/Q writes what the
-  rolling buffer holds and keeps recording. Recordings go to the
-  [save folder](save-folder.md) with the
+  While one runs, its time and size show beside Stop I/Q Recording, and the
+  status bar says Recording. Record I/Q starts now; Save Last N s of I/Q
+  writes what the rolling buffer holds and keeps recording. Recordings go to
+  the [save folder](save-folder.md) (which also covers drive speed and space) with the
   receiver profile, settings and antenna in the metadata. The serial number
   and antenna site are left out.
 

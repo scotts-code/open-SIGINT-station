@@ -205,9 +205,32 @@ public struct ReceiverOwnLine: Sendable, Equatable, Codable {
 public struct ReceiverOwnLines: Sendable, Equatable, Codable {
     /// By receiver profile id.
     public private(set) var byReceiver: [String: [ReceiverOwnLine]] = [:]
+    /// Rules confirmed with Check Signal, by receiver profile id.
+    public private(set) var patterns: [String: [ClockPattern]] = [:]
     public static let maximumPerReceiver = 2_000
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case byReceiver, patterns }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        byReceiver = try values.decode([String: [ReceiverOwnLine]].self, forKey: .byReceiver)
+        // Not in files from before Check Signal.
+        patterns = try values.decodeIfPresent([String: [ClockPattern]].self, forKey: .patterns) ?? [:]
+    }
+
+    /// Adds a rule, in place of the same one confirmed before.
+    public mutating func add(_ pattern: ClockPattern, receiver: String) {
+        var all = patterns[receiver] ?? []
+        if let i = all.firstIndex(where: { $0.id == pattern.id }) { all[i] = pattern } else { all.append(pattern) }
+        patterns[receiver] = all
+    }
+
+    public mutating func remove(pattern id: ClockPattern.ID, receiver: String) {
+        patterns[receiver]?.removeAll { $0.id == id }
+        if patterns[receiver]?.isEmpty == true { patterns[receiver] = nil }
+    }
 
     /// Replaces what was known at this tuning.
     public mutating func learn(_ lines: [SpectralLine], receiver: String, tunedTo: Double, sampleRate: Double) {

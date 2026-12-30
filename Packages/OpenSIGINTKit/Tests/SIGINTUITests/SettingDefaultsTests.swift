@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTAudio
 import SIGINTDisplay
+import SIGINTIdentify
 import SIGINTProfiles
 import SIGINTSDRplay
 import SIGINTSources
@@ -110,8 +111,10 @@ final class SettingDefaultsTests: XCTestCase {
         controller.waterfall.showBandNames = false
         controller.waterfall.showExpectedModes = false
         controller.waterfall.showChannels = false
+        controller.waterfall.showMine = false
+        controller.waterfall.bandPlanColors = .muted
         controller.historySettings.impulseThresholdDB = 9
-        XCTAssertEqual(controller.changedSettings(in: .display).count, 13)
+        XCTAssertEqual(controller.changedSettings(in: .display).count, 15)
         controller.resetToDefaults(.display)
         XCTAssertEqual(controller.waterfall, WaterfallSettings())
         XCTAssertEqual(controller.changedSettings.map(\.id), ["detection.impulseThreshold"], "other groups are left alone")
@@ -125,6 +128,10 @@ final class SettingDefaultsTests: XCTestCase {
         XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 251, "all three are on to start with")
         controller.viewport.show(14.16e6 ... 14.17e6)
         XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 251, "zooming never moves the waterfall")
+        controller.bandPlan.save(BandPlanEdit(kind: .channel, name: "Net", megahertz: 14.3))
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 268, "Mine shows by the span, not the view")
+        controller.waterfall.showMine = false
+        XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 251)
         controller.viewport = FrequencyViewport(centerFrequency: 99e6, sampleRate: 400e3)
         XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 234, "no channels to show")
         controller.waterfall.showBandNames = false
@@ -136,6 +143,11 @@ final class SettingDefaultsTests: XCTestCase {
         controller.waterfall.showExpectedModes = false
         XCTAssertEqual(controller.barGeometry(height: 800).waterfallTop, 200)
         XCTAssertTrue(try JSONDecoder().decode(WaterfallSettings.self, from: Data("{}".utf8)).showChannels, "settings from before the bars")
+        controller.waterfall.bandPlanColors = .colorBlindSafe
+        let colored = try JSONDecoder().decode(WaterfallSettings.self, from: JSONEncoder().encode(controller.waterfall))
+        XCTAssertEqual(colored.bandPlanColors, .colorBlindSafe)
+        let newer = try JSONDecoder().decode(WaterfallSettings.self, from: Data(#"{"bandPlanColors":"later"}"#.utf8))
+        XCTAssertEqual(newer.bandPlanColors, .clear, "a scheme this build doesn't have")
     }
 
     func testListenHereUsesThePlansModeAndFilter() async {

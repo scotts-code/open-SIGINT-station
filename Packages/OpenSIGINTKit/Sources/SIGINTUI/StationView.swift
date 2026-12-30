@@ -86,6 +86,7 @@ public struct StationView: View {
             controller.saveQuitSnapshot()
             controller.saveSession()
             controller.close()
+            controller.finishRecordingsBeforeQuitting()
         }
         // Release the receiver before the Mac sleeps and reopen it on wake:
         // a stream left running across sleep wedges the SDRplay service.
@@ -230,11 +231,12 @@ private struct StatusBar: View {
                 Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange).fixedSize()
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
-            if controller.isRecording {
-                Label(String(format: "Rec I/Q %.1f s", controller.recordingSeconds), systemImage: "record.circle")
+            // The word alone: the time and size are beside the Stop button.
+            if let recording = RecordingLabel.indicator(iq: controller.isRecording, audio: controller.isRecordingAudio) {
+                Label(recording.text, systemImage: "record.circle.fill")
                     .foregroundStyle(.red)
                     .fixedSize()
-                    .help("Recording the I/Q of the whole captured span.")
+                    .help(recording.help)
             }
             #if os(macOS)
             if let saved = controller.savedRecording, !controller.isRecording {
@@ -281,12 +283,6 @@ private struct StatusBar: View {
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
-            }
-            if controller.isRecordingAudio {
-                Label(String(format: "Rec audio %.0f s", controller.audioRecordingSeconds), systemImage: "waveform")
-                    .foregroundStyle(.red)
-                    .fixedSize()
-                    .help("Recording what you hear as a WAV file.")
             }
             TimerStrip(controller: controller, showsTimers: detail.rawValue >= Detail.timers.rawValue,
                        showsClock: detail.rawValue >= Detail.clock.rawValue)
@@ -1366,7 +1362,10 @@ struct ListenControls: View {
     private var recordRow: some View {
         VStack(alignment: .leading, spacing: 2) {
             if controller.isRecordingAudio {
-                Button("Stop Audio Recording") { controller.stopAudioRecording() }
+                HStack {
+                    Button("Stop Audio Recording") { controller.stopAudioRecording() }
+                    RecordingProgress(seconds: controller.audioRecordingSeconds, bytesPerSecond: RecordingLabel.audioBytesPerSecond)
+                }
             } else {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
@@ -1537,6 +1536,10 @@ private struct DisplaySection: View {
                 .help("A narrow bar above the waterfall with the modes to expect, from the band plans. It says what is usual there, not what was detected.")
             Toggle("Channels", isOn: $controller.waterfall.showChannels)
                 .help("A narrow bar above the waterfall with calling frequencies and the channels of CB, FRS and GMRS, MURS, marine and weather radio. Zoom in for their numbers. It is there only when the receiver's span has channels.")
+            Toggle("My band plan entries", isOn: $controller.waterfall.showMine)
+                .help("A narrow bar above the waterfall, called Mine, with what you added or imported in the Band Plan window. It is there only when the receiver's span has some.")
+            BandPlanColorsPicker(title: "Band plan colors", controller: controller)
+                .help("The color scheme of the bars above the waterfall and of the Band Plan window.")
             Toggle("Auto range", isOn: $controller.waterfall.autoScale)
                 .help("Fit the color range to the noise floor and the strongest signal, slowly. Each waterfall line keeps the colors it was drawn with. Off lets you set the range yourself.")
             if !controller.waterfall.autoScale {
@@ -1678,6 +1681,34 @@ private struct AnalysisBandSection: View {
     }
 }
 
+/// How long a recording has run and its size, beside its Stop button. Its
+/// digits are all as wide, so it stays still while it counts.
+private struct RecordingProgress: View {
+    let seconds: Double
+    let bytesPerSecond: Double
+
+    var body: some View {
+        Text(RecordingLabel.progress(seconds: seconds, bytesPerSecond: bytesPerSecond))
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(.red)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .help("Time and size of this recording so far. A recording from memory starts with the seconds it saved.")
+    }
+}
+
+private struct RecordingNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct RecordingSection: View {
     @Bindable var controller: StationController
 
@@ -1695,7 +1726,11 @@ private struct RecordingSection: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 if controller.isRecording {
-                    Button("Stop I/Q Recording") { controller.stopRecording() }
+                    HStack {
+                        Button("Stop I/Q Recording") { controller.stopRecording() }
+                        RecordingProgress(seconds: controller.recordingSeconds,
+                                          bytesPerSecond: StorageCheck.streamRate(sampleRate: controller.displayedSettings?.sampleRate ?? 0))
+                    }
                 } else {
                     Button("Record I/Q") { controller.startRecording() }
                         .help("Record the raw I/Q of the displayed channel as SigMF, with the receiver and antenna profiles.")
@@ -1721,6 +1756,17 @@ private struct RecordingSection: View {
                 ForEach(HistorySettings.iqChoices, id: \.self) { Text(HistoryFormat.seconds($0)).tag($0) }
             }
             .help("How much recent I/Q is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
+            if let room = controller.recordingRoomText {
+                Text(room)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .help("What a recording writes at this sample rate, and how long the save folder's drive has room for. Recording stops by itself before the drive is full.")
+            }
+            if controller.isRecording, controller.recordingSkippedSeconds > 0 {
+                RecordingNote(String(format: "%.1f s missing: the drive can't keep up.", controller.recordingSkippedSeconds))
+            } else if let warning = controller.recordingDriveWarning {
+                RecordingNote(warning)
+            }
             if let url = controller.lastRecording {
                 Text(RecordingLabel.text(fileName: url.lastPathComponent, isRecording: controller.isRecording))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)

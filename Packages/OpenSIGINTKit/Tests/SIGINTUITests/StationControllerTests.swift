@@ -85,7 +85,9 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.isRecording)
         try await Task.sleep(for: .milliseconds(200))
         controller.stopRecording()
-        let url = try XCTUnwrap(controller.lastRecording)
+        // On a slow disk the end of the file is written after the call.
+        try await wait { controller.savedRecording != nil }
+        let url = try XCTUnwrap(controller.savedRecording)
         let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
         XCTAssertGreaterThan(recording.sampleCount, 100_000)
         let stored = ProfileMetadata.read(from: recording.metadata)
@@ -137,7 +139,9 @@ final class StationControllerTests: XCTestCase {
         controller.startRecording()
         try await Task.sleep(for: .milliseconds(150))
         controller.stopRecording()
-        let url = try XCTUnwrap(controller.lastRecording).appendingPathExtension("sigmf-meta")
+        // On a slow disk the end of the file is written after the call.
+        try await wait { controller.savedRecording != nil }
+        let url = try XCTUnwrap(controller.savedRecording).appendingPathExtension("sigmf-meta")
         controller.close()
 
         controller.openRecording(url: url)
@@ -572,11 +576,11 @@ final class StationControllerTests: XCTestCase {
         controller.placeWaterfallMarker(frequency: 7.0e6, fraction: 0)
         controller.placeWaterfallMarker(frequency: 7.0016e6, fraction: 1.5 / 64)
         XCTAssertEqual(controller.markers.map(\.name), ["A", "B"])
-        XCTAssertEqual(controller.markerReadout, "B−A Δf 1.600 kHz · Δt 500.0 ms")
+        XCTAssertEqual(controller.markerReadout, "B−A Δf +1.600 kHz · Δt 500.0 ms")
         // A third marker is added, not a new pair; the readout compares the newest two.
         controller.placeSpectrumMarker(frequency: 7.1e6)
         XCTAssertEqual(controller.markers.map(\.name), ["A", "B", "C"])
-        XCTAssertEqual(controller.markerReadout, "C−B Δf 98.400 kHz")
+        XCTAssertEqual(controller.markerReadout, "C−B Δf +98.400 kHz")
         controller.clearMarkers()
         XCTAssertTrue(controller.markers.isEmpty)
         XCTAssertEqual(StationController.copyText(frequency: 7_074_500), "7.074500 MHz")
