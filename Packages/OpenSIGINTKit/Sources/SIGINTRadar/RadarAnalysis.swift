@@ -168,8 +168,8 @@ public struct RadarAnalyzer: Sendable {
         var notes = output.notes
         if emitters.isEmpty {
             notes.append(output.reports.isEmpty ? "Nothing stood out from the noise."
-                : output.unmeasuredCandidates > 0 ? "No pulse train or sweep was found among the signals that were measured."
-                : "No pulse train or sweep was found: nothing here looks like radar.")
+                : output.unmeasuredCandidates > 0 ? "No clear radar: no pulse train or sweep was found among the signals that were measured."
+                : "No clear radar: no steady pulse train or sweep was found.")
         }
         let clipped = output.pulses.filter { $0.clipped == true }.count
         if clipped > 0 {
