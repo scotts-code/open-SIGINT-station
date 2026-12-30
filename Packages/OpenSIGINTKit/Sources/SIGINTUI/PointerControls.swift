@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTCore
+import SIGINTDisplay
 
 /// Modifier keys that change what the pointer does on the display.
 /// Control is left alone: on a Mac, Control-click is a right-click.
@@ -87,6 +88,21 @@ struct ClearedMarkers {
     var activeID: UUID?
 }
 
+/// The receiver's tuning when a marker was placed.
+public struct MarkerTuning: Equatable, Codable, Sendable {
+    /// The receiver's center frequency, hertz.
+    public var centerHz: Double
+    public var sampleRateHz: Double
+    /// How far off the marker may be from the line it is on, hertz.
+    public var resolutionHz: Double
+
+    public init(centerHz: Double, sampleRateHz: Double, resolutionHz: Double) {
+        self.centerHz = centerHz
+        self.sampleRateHz = sampleRateHz
+        self.resolutionHz = resolutionHz
+    }
+}
+
 /// A measurement marker: a vertical line at a frequency, with a name ("A",
 /// "B", or one the user gives it). When placed on the waterfall it also
 /// carries the time of that line; on the spectrum, the level there.
@@ -102,15 +118,19 @@ public struct MeasureMarker: Identifiable, Equatable, Codable, Sendable {
     public var levelDB: Float?
     /// Kept when the markers are cleared.
     public var locked: Bool
+    /// Where the receiver was tuned for what the marker is on. Two marks of
+    /// one line from different tunings tell where it is made (SignalCheck).
+    public var tuning: MarkerTuning?
 
     public init(id: UUID = UUID(), name: String = "", frequency: Double, time: Double? = nil,
-                levelDB: Float? = nil, locked: Bool = false) {
+                levelDB: Float? = nil, locked: Bool = false, tuning: MarkerTuning? = nil) {
         self.id = id
         self.name = name
         self.frequency = frequency
         self.time = time
         self.levelDB = levelDB
         self.locked = locked
+        self.tuning = tuning
     }
 
     /// "A 7.074 000 MHz", for menus.
@@ -143,13 +163,13 @@ extension StationController {
     /// from the newest line.
     @discardableResult
     public func placeWaterfallMarker(frequency: Double, fraction: Double) -> MeasureMarker {
-        placeMarker(MeasureMarker(frequency: frequency, time: lineTime(atFraction: fraction)))
+        placeMarker(MeasureMarker(frequency: frequency, time: lineTime(atFraction: fraction), tuning: markerTuning(atFraction: fraction)))
     }
 
     /// A marker on the spectrum at `frequency`, with the level there.
     @discardableResult
     public func placeSpectrumMarker(frequency: Double) -> MeasureMarker {
-        placeMarker(MeasureMarker(frequency: frequency, levelDB: spectrumLevel(at: frequency)))
+        placeMarker(MeasureMarker(frequency: frequency, levelDB: spectrumLevel(at: frequency), tuning: markerTuning()))
     }
 
     /// The first letter A to Z no marker uses, then M27, M28 and so on.
@@ -188,9 +208,11 @@ extension StationController {
         marker.frequency = frequency
         if let fraction = waterfallFraction {
             marker.time = lineTime(atFraction: fraction)
+            marker.tuning = markerTuning(atFraction: fraction)
             marker.levelDB = nil
         } else if marker.levelDB != nil || marker.time == nil {
             marker.levelDB = spectrumLevel(at: frequency)
+            marker.tuning = markerTuning()
         }
         markers[index] = marker
         activeMarkerID = id
@@ -209,6 +231,7 @@ extension StationController {
         markers[index].frequency = frequency
         markers[index].levelDB = nil
         markers[index].time = nil
+        markers[index].tuning = nil
     }
 
     /// Locks a marker, so it can't be moved, changed or cleared, or unlocks it.
@@ -394,9 +417,28 @@ extension StationController {
     /// Time of the waterfall line `fraction` of the way down (0 is the
     /// newest line at the top), in seconds from the start of the stream.
     public func lineTime(atFraction fraction: Double) -> Double? {
+        guard let row = waterfallLine(atFraction: fraction) else { return nil }
+        return Double(row.sampleIndex) / row.sampleRate
+    }
+
+    /// The line drawn there, also with a longer time on screen or while the
+    /// view is held back.
+    private func waterfallLine(atFraction fraction: Double) -> HistoryLine? {
         guard let number = lineNumber(atFraction: fraction), let row = displayHistory.line(number: number),
               row.sampleRate > 0 else { return nil }
-        return Double(row.sampleIndex) / row.sampleRate
+        return row
+    }
+
+    /// The receiver's tuning for a marker placed now: that of the waterfall
+    /// line `fraction` of the way down, which may be from before a retune,
+    /// or of the spectrum.
+    func markerTuning(atFraction fraction: Double? = nil) -> MarkerTuning? {
+        let row = fraction.map { waterfallLine(atFraction: $0) } ?? nil
+        guard let center = fraction == nil ? captureCenter : row?.centerFrequency else { return nil }
+        let rate = row?.sampleRate ?? captureRate
+        let bins = row?.levels.count ?? spectrum.count
+        guard rate > 0, bins > 0 else { return nil }
+        return MarkerTuning(centerHz: center, sampleRateHz: rate, resolutionHz: rate / Double(bins))
     }
 
     /// The averaged spectrum's level at `frequency`, if it is on screen.

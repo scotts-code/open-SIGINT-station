@@ -104,4 +104,43 @@ final class TimeZoomTests: XCTestCase {
         XCTAssertEqual([4.27, 34.1, 68.3, 136.5, 546, 8_738].map(StationController.durationText),
                        ["4.3 s", "34 s", "68 s", "2.3 min", "9.1 min", "2.4 h"])
     }
+
+    /// Check Signal compares the receiver centers two markers were placed at:
+    /// a marker on the waterfall keeps that of the line drawn under it.
+    func testAMarkerKeepsTheCenterOfTheLineUnderIt() async throws {
+        let controller = makeController(lines: 1_500)
+        // Retuned to 9 MHz for the last 500 lines.
+        for number in 1_500 ..< 2_000 {
+            controller.displayHistory.append(HistoryLine(time: Double(number) / 30, sampleIndex: number * 1_000, samplesPerLine: 1_000,
+                                                         centerFrequency: 9e6, sampleRate: 1e6, levels: [UInt8](repeating: 100, count: 16),
+                                                         floorDB: -110, ceilingDB: -40))
+        }
+        controller.viewport = FrequencyViewport(centerFrequency: 9e6, sampleRate: 1e6)
+        func place(atLine number: Int) throws -> MeasureMarker {
+            // The middle of the line, so rounding can't take its neighbor.
+            let fraction = try XCTUnwrap(controller.fraction(ofLine: number)) + 0.5 / Double(controller.linesOnScreen)
+            XCTAssertTrue((0 ... 1).contains(fraction), "line \(number) is on screen")
+            controller.placeWaterfallMarker(frequency: 7.1e6, fraction: fraction)
+            return try XCTUnwrap(controller.markers.last)
+        }
+
+        controller.changeTimeScale(by: 5)
+        XCTAssertEqual(controller.linesOnScreen, 2_048)
+        for (number, center) in [(1_900, 9e6), (1_501, 9e6), (1_498, 7e6), (600, 7e6)] {
+            let marker = try place(atLine: number)
+            let tuning = try XCTUnwrap(marker.tuning)
+            XCTAssertEqual(tuning.centerHz, center, "line \(number)")
+            XCTAssertEqual(tuning.sampleRateHz, 1e6)
+            XCTAssertEqual(tuning.resolutionHz, 1e6 / 16)
+            XCTAssertEqual(marker.time, Double(number) / 1_000)
+        }
+
+        // Held back at one line a row, all from before the retune.
+        controller.changeTimeScale(by: -5)
+        controller.scrollHistory(byLines: 700)
+        XCTAssertFalse(controller.isFollowingLive)
+        let held = try place(atLine: 1_280)
+        XCTAssertEqual(held.tuning?.centerHz, 7e6)
+        XCTAssertEqual(held.time, 1.28)
+    }
 }
