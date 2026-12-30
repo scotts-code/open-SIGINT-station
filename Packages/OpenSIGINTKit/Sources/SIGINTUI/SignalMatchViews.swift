@@ -21,7 +21,13 @@ struct SignalMatchesView: View {
         let shown = showsAll ? result.candidates : Array(result.candidates.prefix(SignalMatches.shownCandidates))
         VStack(alignment: .leading, spacing: 4) {
             Text("Likely matches").font(.caption.weight(.semibold))
-            line(matches.summary)
+            if matches.confirmed == nil { line(matches.summary) }
+            ForEach(matches.shownChecks) { check in
+                Label(check.headline, systemImage: check.isConfirmed ? "checkmark.circle" : "info.circle")
+                    .foregroundStyle(check.isConfirmed ? Color.green : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(check.details, id: \.self) { line($0) }
+            }
             if result.report.possibleSpur {
                 Label("The receiver makes a spurious signal of its own at this frequency, so this may not be on the air.",
                       systemImage: "exclamationmark.triangle")

@@ -58,7 +58,7 @@ final class SelfTestGuidedTests: XCTestCase {
     /// Runs `checks`, answering each prompt with its first choice, or as
     /// `answers` says by title, after doing what `doing` has for it.
     private func run(_ controller: StationController, _ checks: [SelfTestCheck], answers: [String: String] = [:],
-                     doing: [String: () -> Void] = [:]) async throws -> (report: SelfTestReport, asked: [String]) {
+                     doing: [String: () async throws -> Void] = [:]) async throws -> (report: SelfTestReport, asked: [String]) {
         let test = controller.selfTest
         test.chosenChecks = checks
         test.start()
@@ -72,12 +72,30 @@ final class SelfTestGuidedTests: XCTestCase {
             }
             if let prompt = test.prompt, asked.last != prompt.title {
                 asked.append(prompt.title)
-                doing[prompt.title]?()
+                try await doing[prompt.title]?()
                 if let answer = answers[prompt.title] ?? prompt.choices.first?.id { test.answer(answer) }
             }
             try await Task.sleep(for: .milliseconds(10))
         }
         return (try XCTUnwrap(test.report), asked)
+    }
+
+    /// Puts these signals on the antenna, and waits until the buffer shows
+    /// it. Blocks from before can still be queued on a slow computer, while a
+    /// person takes a moment to answer.
+    private func antenna(_ emitters: [SimulatedEmitter], _ cables: Cables, _ controller: StationController) async throws {
+        func power() -> Double? {
+            let channel = controller.displayedChannel
+            guard let end = controller.capture.sampleRange(channel: channel)?.upperBound,
+                  let slice = controller.capture.slice(channel: channel, range: max(0, end - 20_000) ..< end), slice.missingSamples == 0
+            else { return nil }
+            let sum: Double = slice.samples.reduce(0.0) { $0 + Double($1) * Double($1) }
+            return 10 * log10(max(sum / Double(slice.samples.count), 1e-20))
+        }
+        try await wait { power() != nil }
+        let before = try XCTUnwrap(power())
+        cables.receiver?.inner.emitters = emitters
+        try await wait { power().map { abs($0 - before) > 10 } ?? false }
     }
 
     private func outcomes(_ report: SelfTestReport) -> [SelfTestCheck: SelfTestOutcome] {
@@ -93,8 +111,8 @@ final class SelfTestGuidedTests: XCTestCase {
         var heard: DemodSettings?
         let run = try await run(controller, [.listening, .watching, .antenna], doing: [
             "How does it sound?": { heard = controller.audio.enabled ? controller.audio.demod : nil },
-            "Unplug the antenna": { cables.receiver?.inner.emitters = [] },
-            "Plug the antenna back in": { cables.receiver?.inner.emitters = SimulatedEmitter.defaultScene },
+            "Unplug the antenna": { try await self.antenna([], cables, controller) },
+            "Plug the antenna back in": { try await self.antenna(SimulatedEmitter.defaultScene, cables, controller) },
         ])
         // The main window is not on a screen here, so there is nothing to watch.
         XCTAssertEqual(outcomes(run.report), [.listening: .passed, .watching: .notTested, .antenna: .passed], run.report.text())
