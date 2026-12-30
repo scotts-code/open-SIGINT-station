@@ -204,7 +204,11 @@ public struct BandBarDetails: Equatable, Sendable {
         } else if isBand {
             basis = "Main use in the US"
         } else {
-            basis = entry.basis == .plan ? "Custom or voluntary plan, not a rule" : "Set by rule or by the service"
+            switch entry.basis {
+            case .rule: basis = "Set by rule or by the service"
+            case .plan: basis = "Custom or voluntary plan, not a rule"
+            case .log: basis = "From listeners' logs, not an official list"
+            }
         }
         if !isBand {
             rule = plan.rules.first { $0.lowerMHz * 1e6 <= entry.lowerHz + 0.5 && entry.upperHz - 0.5 <= $0.upperMHz * 1e6 }
