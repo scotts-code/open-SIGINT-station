@@ -246,9 +246,14 @@ public struct SignatureMatcher: Sendable {
             informative = 2 * m.expanded(k: 2) <= i.width
         }
 
-        let shown = Self.format(m.value, c.parameter.unit) + " \u{00B1} " + Self.format(m.standardUncertainty, c.parameter.unit)
+        let shown = Self.format(m.value, c.parameter.unit, digits: Self.digits(c.parameter)) + " \u{00B1} " + Self.format(m.standardUncertainty, c.parameter.unit)
         let limit = m.bound == .atMost ? "at most " : m.bound == .atLeast ? "at least " : ""
-        var sentence = "\(c.parameter.displayName) \(limit)\(shown), expected \(expected)"
+        // A long list of bands says less than the one that was closest.
+        var allowed = expected
+        if c.values.isEmpty, c.ranges.count > 3, let i = bestInterval {
+            allowed = Self.describe(ParameterConstraint(c.parameter, ranges: [i])) + " (the closest of \(c.ranges.count) ranges)"
+        }
+        var sentence = "\(c.parameter.displayName) \(limit)\(shown), expected \(allowed)"
         switch outcome {
         case .consistent:
             sentence += bestDeviation == 0 ? ": inside" : String(format: ": %.1f sigma from the nearest allowed value", bestDeviation)
@@ -284,10 +289,10 @@ public struct SignatureMatcher: Sendable {
 
     static func describe(_ c: ParameterConstraint) -> String {
         var parts: [String] = []
-        for r in c.ranges { parts.append(format(r.min, c.parameter.unit) + " to " + format(r.max, c.parameter.unit)) }
+        for r in c.ranges { parts.append(format(r.min, c.parameter.unit, digits: digits(c.parameter)) + " to " + format(r.max, c.parameter.unit, digits: digits(c.parameter))) }
         if !c.values.isEmpty {
             var list: [String] = []
-            for v in c.values { list.append(format(v, c.parameter.unit)) }
+            for v in c.values { list.append(format(v, c.parameter.unit, digits: digits(c.parameter))) }
             var tol = ""
             if c.relativeTolerance > 0 { tol += String(format: " \u{00B1}%g%%", c.relativeTolerance * 100) }
             if c.absoluteTolerance > 0 { tol += " \u{00B1}" + format(c.absoluteTolerance, c.parameter.unit) }
@@ -296,8 +301,12 @@ public struct SignatureMatcher: Sendable {
         return parts.joined(separator: " or ")
     }
 
+    /// Significant digits worth showing: carriers are compared to within
+    /// hertz, so four digits would hide why one is off its frequency.
+    static func digits(_ p: SignatureParameter) -> Int { p == .centerFrequency ? 8 : 4 }
+
     /// Engineering format with SI prefixes, for reasoning text.
-    public static func format(_ v: Double, _ unit: ParameterUnit) -> String {
+    public static func format(_ v: Double, _ unit: ParameterUnit, digits: Int = 4) -> String {
         let symbol: String
         switch unit {
         case .hertz: symbol = "Hz"
@@ -313,7 +322,7 @@ public struct SignatureMatcher: Sendable {
         let a = abs(v)
         let prefixes: [(Double, String)] = [(1e9, "G"), (1e6, "M"), (1e3, "k"), (1, ""), (1e-3, "m"), (1e-6, "\u{00B5}"), (1e-9, "n")]
         for (scale, p) in prefixes where a >= scale {
-            return String(format: "%.4g ", v / scale) + p + symbol
+            return String(format: "%.\(digits)g ", v / scale) + p + symbol
         }
         return a == 0 ? "0 " + symbol : String(format: "%.3g ", v) + symbol
     }

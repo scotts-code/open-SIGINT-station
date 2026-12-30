@@ -137,6 +137,9 @@ public final class StationController {
     public var pendingRawImport: RawImportDraft?
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
+    /// The band the playing recording really holds, hertz, when it is a saved
+    /// region. Nil for any other recording, and for a receiver.
+    public private(set) var savedBand: ClosedRange<Double>?
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     /// `recordingAnnotations` with the crowded ones joined, for a line gap.
     @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
@@ -1151,6 +1154,7 @@ public final class StationController {
         let bits = ProfileMetadata.read(from: source.recording.metadata).receiver?.adcBits
         capture.setStorage(bits.map { SampleStorage.fitting(adcBits: $0) } ?? .fitting(datatype: source.recording.datatype))
         recordingAnnotations = RecordingAnnotations(metadata: source.recording.metadata, sampleCount: source.recording.sampleCount)
+        savedBand = SavedBand.limits(of: source.recording.metadata)
         annotationBoxCache = nil
         joinedAnnotations = nil
         errorMessage = nil
@@ -1203,6 +1207,7 @@ public final class StationController {
         fileSource?.stop()
         fileSource = nil
         recordingAnnotations = nil
+        savedBand = nil
         annotationBoxCache = nil
         joinedAnnotations = nil
         sourceName = nil

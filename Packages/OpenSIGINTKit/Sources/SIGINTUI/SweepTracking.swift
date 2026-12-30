@@ -102,6 +102,9 @@ public enum DisplaySweepTrack {
         return weight > 0 ? (total / weight, count) : nil
     }
 
+    /// The least R² that is still called a sweep.
+    static let minimumLinearity = 0.5
+
     /// R² of a straight line through the points (weighted equally), nil with fewer than three.
     public static func linearity(_ points: [RidgePoint]) -> Double? {
         guard points.count >= 3 else { return nil }
@@ -138,6 +141,12 @@ public enum DisplaySweepTrack {
         let sweep = SweepAnalyzer().analyze(ridges: [points], band: band, observation: oldest.time ... newest.time,
                                             frequencyResolution: resolution, timeResolution: max(interval, 1e-3),
                                             accuracy: accuracy)
+        // The strongest point of a voice signal wanders too. Without a line
+        // through it that fits, its rate and repeat are made-up numbers.
+        let fit = sweepLinearity(points)
+        guard let rate = sweep.rate.value, rate.standardUncertainty < 0.5 * abs(rate.value), (fit?.r2 ?? 1) >= minimumLinearity else {
+            return ([], ["Sweep tracking: the strongest frequency in the box moves, but not along a steady sweep."])
+        }
         let signal = "Display track"
         var rows: [MeasurementRow] = []
         func add(_ name: String, _ parameter: Parameter, note: String = "") {
@@ -150,7 +159,7 @@ public enum DisplaySweepTrack {
         add("Sweep stop", sweep.stop)
         add("Sweep span", sweep.span)
         add("Sweep repeat", sweep.repetitionInterval, note: counted(sweep.sweeps, "sweep"))
-        if let fit = sweepLinearity(points) {
+        if let fit {
             let within = fit.sweeps > 1 ? "within each of \(fit.sweeps) sweeps; " : ""
             rows.append(MeasurementRow(signal: signal, name: "Linearity (R²)", value: String(format: "%.4f", fit.r2), uncertainty: "",
                                        note: "\(points.count) ridge points, \(within)1 is a straight line"))

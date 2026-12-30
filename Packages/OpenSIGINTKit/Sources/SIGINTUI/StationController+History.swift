@@ -693,7 +693,7 @@ extension StationController {
         guard let signal = await rawSignal(of: region) else { return nil }
         return await Task.detached(priority: .userInitiated) { () -> ExtractedRegion? in
             let rate = signal.slice.sampleRate
-            var extracted = ExtractedRegion(region: region, slice: signal.slice) { index in
+            var extracted = ExtractedRegion(region: region, slice: signal.slice, savedBand: signal.savedBand) { index in
                 signal.startTime + Double(index - signal.slice.startIndex) / rate
             }
             extracted?.reception = signal.reception
