@@ -139,10 +139,16 @@ struct ListenZoomHeader: View {
             // The Listen window's title already says so; leave the room
             // for the controls there.
             if docked && fit == .full { Text("Listen Zoom").font(.headline).oneLine() }
-            Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name)
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.orange)
-                .oneLine()
+            // Bold in the primary text color, easy to read in light and dark
+            // (orange text was hard to see); the orange dot keeps the tie
+            // to the orange VFO line.
+            HStack(spacing: 4) {
+                Circle().fill(Color.orange).frame(width: 8, height: 8)
+                Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name)
+                    .font(.callout.monospacedDigit().weight(.bold))
+                    .foregroundStyle(.primary)
+            }
+            .oneLine()
             // The full note and its button stay with the Listen controls;
             // this only makes sure it is seen.
             if let alert = controller.listenAlert {
