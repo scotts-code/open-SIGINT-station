@@ -110,4 +110,44 @@ final class DisplayModelTests: XCTestCase {
         hold.update(with: [-80, -40])
         XCTAssertEqual(hold.levels, [-51, -40])
     }
+
+    /// A band whose whole level jumps for a second or two, as cellular
+    /// traffic does, leaves the scale alone; a signal off scale opens it at
+    /// once, and it closes in again slowly.
+    func testAutoRangeHoldsThroughBursts() {
+        var range = AutoRange()
+        let quiet = DisplayScale(floorDB: -106, ceilingDB: -76)
+        func run(_ scale: DisplayScale, seconds: Double) -> DisplayScale {
+            var last = scale
+            for _ in 0 ..< Int(seconds * 30) { last = range.follow(scale, seconds: 1.0 / 30) }
+            return last
+        }
+        XCTAssertEqual(range.follow(quiet, seconds: 1.0 / 30), quiet)
+        _ = run(quiet, seconds: 3)
+        // Up 8 dB for a second in every four.
+        let burst = DisplayScale(floorDB: -98, ceilingDB: -70)
+        for _ in 0 ..< 10 {
+            let up = run(burst, seconds: 1)
+            XCTAssertEqual(up, quiet)
+            _ = run(quiet, seconds: 3)
+        }
+        // 30 dB stronger: on scale within a second.
+        let strong = DisplayScale(floorDB: -106, ceilingDB: -46)
+        XCTAssertGreaterThan(run(strong, seconds: 1).ceilingDB, -46 - AutoRange.marginDB - 1)
+        XCTAssertGreaterThan(run(quiet, seconds: 2).ceilingDB, -60)
+        XCTAssertLessThan(run(quiet, seconds: 20).ceilingDB, -70)
+        // New levels after a retune are fitted within about two seconds.
+        range.restart(jump: false)
+        XCTAssertEqual(run(burst, seconds: 2).floorDB, -98, accuracy: 1)
+        range.restart(jump: true)
+        XCTAssertEqual(range.follow(quiet, seconds: 1.0 / 30), quiet)
+    }
+
+    func testCrowdedMarksShareAGroup() {
+        let groups = MarkGroup.groups(at: [100, 10, 18, 30, 131, 116], gap: 16)
+        XCTAssertEqual(groups.map(\.members), [[1, 2, 3], [0], [5, 4]])
+        XCTAssertEqual(groups.map(\.top), [10, 100, 116])
+        XCTAssertEqual(groups.map(\.bottom), [30, 100, 131])
+        XCTAssertTrue(MarkGroup.groups(at: [], gap: 16).isEmpty)
+    }
 }

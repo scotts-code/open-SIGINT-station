@@ -82,8 +82,10 @@ whole interface before any hardware is involved.
   frequency labels, and its list opens down over the waterfall. Rename a
   marker and pick a reference (Ⓡ).
 - [ ] With the marker list open, switch to another app and back, then add and
-  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a click
-  in the list) and a click on the chip each close it. While a marker's level
+  drag a marker: the list stays open and follows. Its ⓧ, Esc (after a
+  click in the list, and after one on the display) and a click on the chip
+  each close it. While zoomed, the first Esc closes the list and the next
+  returns to full span. While a marker's level
   comes and goes, neither the chip's buttons nor the open list move.
 - [ ] Measure to a weak line, barely over the noise: the numbers change about
   twice a second and can be read, don't flicker to "no signal", and are the
@@ -92,6 +94,12 @@ whole interface before any hardware is involved.
   frequency and Delete are grey until you unlock it. Clear Others leaves it
   and the two in the readout; Clear All but Locked leaves only it. Undo Clear
   and ⌘Z bring the rest back.
+- [ ] Move the pointer over marker lines: a two-way arrow over one that can be
+  dragged, including both ends of the measurement and one inside the Listen
+  passband; a "not allowed" sign over a locked one, and dragging there does
+  nothing. The measurement follows the drag.
+- [ ] The help text at the top of the marker list wraps and can be read to the
+  end.
 - [ ] With two markers placed, the map-pin button beside the analysis band
   fields sets the band; in the Scan window, Add > Between Markers adds a
   range; right-click > Use Markers > Select on Screen makes a selection.
@@ -594,6 +602,20 @@ use (light or dark), and anything cut off or hard to read.
   spectrum, labeled about "8.00 kHz comb". After five minutes there should
   still be only one comb at that spacing, with ticks at full span. If a red
   Overload warning shows, raise the LNA state until it goes and look again.
+- [ ] With **Auto range** on, tune to a busy cellular band (881 MHz): the dB
+  labels and colors hold still through the traffic's bursts. A much stronger
+  signal is on scale within a second, and a gain change is followed at once.
+- [ ] There, crowded impulse marks share one label ("12 impulses, up to
+  +8.7 dB") with a short tick each, clear of the clock times. Pointing at a
+  tick shows that impulse; the Detections list still has them all.
+- [ ] Still there, after about six bursts the marks give way to one "bursty
+  signal" outline with its band, count and share of time on, and one row in
+  the Detections list. No impulse marks stay on top of it, also in strong
+  bursts or when only a part of the signal is loaded. Clicks across the
+  whole band (a light switch) stay separate impulses.
+- [ ] Still there, put two markers inside the wide signal: both keep reading
+  levels while the traffic comes and goes. One beside the signal, on the dark
+  part, reads "no signal".
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
@@ -669,9 +691,24 @@ fits on screen.
 - [ ] If you have a USB disk: choose a folder on it, eject it, and record. The
   recording should work, go to Library, and a red message should say so. Plug
   it back in and record: that one should go to the disk.
+- [ ] Start a recording with ⇧⌘R. The time and size should count up in red
+  beside Stop I/Q Recording, without anything shifting. The status bar above
+  the spectrum should show only a red dot and "Recording", with no numbers.
+  Fold the Recordings section: it should stay. Then try Save Last, and Record
+  Audio: the same beside Stop Audio Recording, and the status bar should say
+  "Recording audio".
+- [ ] File > Save Folder… and press **Measure**. After about two seconds it
+  should show the drive's speed, a rating for Recording, free space and how
+  long there is room for. The Recordings section should show the same room.
+- [ ] If you have an external hard disk: choose a folder on it and compare the
+  rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
+  note should appear beside Record, and recording should still work.
+- [ ] Leave that disk idle until it stops spinning, then record for 20
+  seconds. The waterfall shouldn't stop and nothing should be missing.
 
 **Report:** whether the question came at a good moment; whether iCloud folders
-were recognized; what happened with the disk ejected.
+were recognized; what happened with the disk ejected; the measured speed and
+rating of each drive.
 
 ---
 

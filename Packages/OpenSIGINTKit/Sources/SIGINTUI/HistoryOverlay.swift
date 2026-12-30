@@ -341,22 +341,30 @@ struct HistoryOverlay: View {
         guard controller.historySettings.showEventMarks, let top = controller.topLineNumber else { return }
         let bottom = top - controller.linesOnScreen
         let halo = Color.black.opacity(0.75)
-        for event in controller.shownEvents where event.lastLine >= bottom && event.firstLine <= top {
+        let shown = controller.shownEvents.filter { $0.lastLine >= bottom && $0.firstLine <= top }
+        drawImpulses(context, shown.filter { $0.kind == .impulse }, size: size, split: split, avoiding: taken)
+        for event in shown {
             let color = event.kind.color
             let flashing = controller.flashEventID == event.id
             switch event.kind {
             case .impulse:
-                guard let yy = y(ofLine: (event.firstLine + event.lastLine) / 2, size: size, split: split) else { continue }
-                let near = hover.map { abs($0.y - yy) <= 4 } ?? false
+                continue
+            case .burstySignal:
+                // An outline round the whole run, named inside it.
+                guard let y0 = y(ofLine: event.lastLine, size: size, split: split),
+                      let y1 = y(ofLine: event.firstLine, size: size, split: split) else { continue }
+                let x0 = x(of: event.frequency.lowerBound, width: size.width)
+                let x1 = x(of: event.frequency.upperBound, width: size.width)
+                let boxTop = max(y0, split)
+                let box = CGRect(x: x0, y: boxTop, width: max(x1 - x0, 8), height: max(y1 - boxTop, 3))
+                // Only along its edge: it can fill the display.
+                let near = hover.map { box.insetBy(dx: -4, dy: -4).contains($0) && !box.insetBy(dx: 4, dy: 4).contains($0) } ?? false
                 let heavy = near || flashing || event.id == controller.selectedEventID
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: yy))
-                line.addLine(to: CGPoint(x: size.width, y: yy))
-                context.stroke(line, with: .color(halo), lineWidth: heavy ? 5 : 3)
-                context.stroke(line, with: .color(flashing ? .white : color), style: StrokeStyle(lineWidth: heavy ? 2.5 : 1.2, dash: [6, 4]))
-                if yy > split + 10 {
-                    sideLabel(context, String(format: "impulse +%.1f dB", event.peakExcessDB), x: 87, trailing: false, line: yy,
-                              color: color, size: size, split: split, avoiding: taken)
+                context.stroke(Path(box), with: .color(halo), lineWidth: heavy ? 5 : 3)
+                context.stroke(Path(box), with: .color(flashing ? .white : color), style: StrokeStyle(lineWidth: heavy ? 2.5 : 1.2, dash: [8, 4]))
+                if box.maxX > 90, box.minX < size.width {
+                    sideLabel(context, "bursty signal, " + HistoryFormat.bursts(event), x: max(box.minX + 6, 87), trailing: false,
+                              line: box.minY, color: color, size: size, split: split, avoiding: taken)
                 }
                 if near, let point = hover { popup(context, for: event, at: point, size: size) }
             case .newCarrier:
@@ -373,6 +381,59 @@ struct HistoryOverlay: View {
                     at: CGPoint(x: box.maxX + 3, y: box.minY), anchor: .topLeading, color: color)
                 if near, let point = hover { popup(context, for: event, at: point, size: size) }
             }
+        }
+    }
+
+    /// Impulses: a dashed line and label each, or for a crowded run its first
+    /// and last line, a tick at both sides for each one between, and one
+    /// label with the count. The one under the pointer, selected or flashing
+    /// always gets its whole line.
+    private func drawImpulses(_ context: GraphicsContext, _ events: [SpectrumEvent], size: CGSize, split: CGFloat,
+                              avoiding taken: [CGRect]) {
+        let marks: [(event: SpectrumEvent, y: CGFloat)] = events.compactMap { event in
+            guard let yy = y(ofLine: (event.firstLine + event.lastLine) / 2, size: size, split: split),
+                  yy >= split, yy <= size.height else { return nil }
+            return (event, yy)
+        }
+        let color = SpectrumEventKind.impulse.color
+        let halo = Color.black.opacity(0.75)
+        // Only the nearest: in a crowded run several are within reach.
+        let near: Int? = hover.flatMap { point -> Int? in
+            guard let closest = marks.min(by: { abs($0.y - point.y) < abs($1.y - point.y) }),
+                  abs(closest.y - point.y) <= 4 else { return nil }
+            return closest.event.id
+        }
+        // As far apart as a label is tall.
+        for group in MarkGroup.groups(at: marks.map { Double($0.y) }, gap: 16) {
+            let crowded = group.members.count > 2
+            for (position, index) in group.members.enumerated() {
+                let (event, yy) = marks[index]
+                let flashing = controller.flashEventID == event.id
+                let heavy = near == event.id || flashing || event.id == controller.selectedEventID
+                let whole = heavy || !crowded || position == 0 || position == group.members.count - 1
+                var line = Path()
+                if whole {
+                    // Right of the clock times, so they stay readable.
+                    line.move(to: CGPoint(x: 74, y: yy))
+                    line.addLine(to: CGPoint(x: size.width, y: yy))
+                } else {
+                    line.move(to: CGPoint(x: 74, y: yy))
+                    line.addLine(to: CGPoint(x: 86, y: yy))
+                    line.move(to: CGPoint(x: size.width - 18, y: yy))
+                    line.addLine(to: CGPoint(x: size.width - 6, y: yy))
+                }
+                context.stroke(line, with: .color(halo), lineWidth: heavy ? 5 : 3)
+                context.stroke(line, with: .color(flashing ? .white : color),
+                               style: StrokeStyle(lineWidth: heavy ? 2.5 : 1.2, dash: whole ? [6, 4] : []))
+            }
+            let strongest = group.members.map { marks[$0].event.peakExcessDB }.max() ?? 0
+            let text = group.members.count == 1 ? String(format: "impulse +%.1f dB", strongest)
+                : String(format: "%d impulses, up to +%.1f dB", group.members.count, strongest)
+            sideLabel(context, text, x: 87, trailing: false, line: CGFloat(group.top), color: color,
+                      size: size, split: split, avoiding: taken)
+        }
+        if let point = hover, let mark = marks.first(where: { $0.event.id == near }) {
+            popup(context, for: mark.event, at: point, size: size)
         }
     }
 

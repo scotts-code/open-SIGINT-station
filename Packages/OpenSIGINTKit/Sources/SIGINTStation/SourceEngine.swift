@@ -20,6 +20,8 @@ public final class SourceEngine: @unchecked Sendable {
         public var dropped: Int
         public var recordedSeconds: Double
         public var recorderProblem: String?
+        /// Samples left out of the recording because the disk fell behind.
+        public var recorderSkipped = 0
     }
 
     /// Most memory the raw IQ buffer may take per tuner, whatever the
@@ -54,9 +56,14 @@ public final class SourceEngine: @unchecked Sendable {
     private var storageNow: SampleStorage
     private var rings: [Int: SampleRing] = [:]
     private var ringRates: [Int: Double] = [:]
-    private var recorder: IQRecorder?
+    private var recorder: RecordingQueue?
+    /// Ended by a new rate or a private band, and still being written.
+    private var closing: RecordingQueue?
     private var recorderProblem: String?
     private var recordedSeconds: Double = 0
+    private var recorderSkipped = 0
+    /// Recordings being started from the buffer or closed.
+    private let unfinished = DispatchGroup()
     /// Counts starts and stops (under `writeLock`), so a recording from the
     /// buffer stopped before it caught up does not go live afterwards.
     private var recordingGeneration = 0
@@ -137,19 +144,19 @@ public final class SourceEngine: @unchecked Sendable {
         writeLock.withLock {
             ring.append(block)
             guard let recorder else { return }
-            var problem: String?
-            do {
-                if try recorder.append(block) == .needsNewFile {
-                    try recorder.finish()
-                    problem = "Recording stopped: the sample rate changed."
-                }
-            } catch {
-                problem = "Recording stopped: \(error.localizedDescription)"
+            // Only handed over here: a disk that pauses (a hard disk
+            // spinning up) must not hold up the stream.
+            if block.channel == recorder.channel,
+               let reason = rate != recorder.sampleRate ? Self.rateChanged : recorder.refusal(center: block.centerFrequency) {
+                close(recorder, reason: reason)
+                return
             }
+            let problem = recorder.append(block)
             if problem != nil { self.recorder = nil }
-            let seconds = recorder.duration
+            let seconds = recorder.duration, skipped = recorder.skipped
             lock.withLock {
                 recordedSeconds = problem == nil ? seconds : 0
+                recorderSkipped = skipped
                 if let problem { recorderProblem = problem }
             }
         }
@@ -185,12 +192,14 @@ public final class SourceEngine: @unchecked Sendable {
     /// recorder goes live once it has caught up.
     public func startRecording(baseURL: URL, context: RecordingContext, channel: Int, fromBufferSeconds bufferSeconds: Double?,
                                now: Date = Date()) throws {
-        let (previous, generation) = writeLock.withLock { () -> (IQRecorder?, Int) in
-            defer { recorder = nil }
+        unfinished.enter()
+        defer { unfinished.leave() }
+        let (previous, generation) = writeLock.withLock { () -> (RecordingQueue?, Int) in
+            defer { recorder = nil; closing = nil }
             recordingGeneration += 1
             return (recorder, recordingGeneration)
         }
-        lock.withLock { recorderProblem = nil; recordedSeconds = 0 }
+        lock.withLock { recorderProblem = nil; recordedSeconds = 0; recorderSkipped = 0 }
         try previous?.finish()
         guard let bufferSeconds, let ring = ring(channel: channel), let rate = ringRate(channel: channel),
               !ring.indexRange.isEmpty else {
@@ -220,14 +229,14 @@ public final class SourceEngine: @unchecked Sendable {
                     return (true, position)
                 }
                 guard let current, ringRate(channel: channel) == rate else {
-                    recorder = fresh
+                    recorder = queue(fresh)
                     return (true, position)
                 }
                 let end = current.indexRange.upperBound
                 if end - position < Self.catchUpLimit {
                     // Little left: finish under the lock so nothing is missed.
                     try Self.write(current, channel: channel, from: position, to: end, into: fresh)
-                    recorder = fresh
+                    recorder = queue(fresh)
                     return (true, end)
                 }
                 return (false, end)
@@ -251,43 +260,93 @@ public final class SourceEngine: @unchecked Sendable {
                 _ = try fresh.finish()
                 return
             }
-            recorder = fresh
+            recorder = queue(fresh)
         }
+    }
+
+    /// Most seconds of a live recording waiting in memory for the disk.
+    static let writeAheadSeconds = 10.0
+
+    private func queue(_ recorder: IQRecorder) -> RecordingQueue {
+        let wanted = Self.writeAheadSeconds * recorder.context.settings.sampleRate
+        let most = maximumBytesPerTuner / 4 / RecordingQueue.bytesPerSample
+        return RecordingQueue(recorder: recorder, limit: max(1 << 16, min(Int(wanted), most)))
+    }
+
+    /// Seconds of the recording still waiting for the disk. Stopping waits
+    /// for them, so stop off the main thread when there are many.
+    public func recordingBacklog() -> Double {
+        writeLock.withLock { (recorder ?? closing).map { Double($0.waiting) / $0.sampleRate } ?? 0 }
     }
 
     /// Ends the recording. A recording still writing out the buffer (a
     /// `startRecording` running on another thread) finishes its file there.
     public func stopRecording() throws {
-        try writeLock.withLock {
-            defer { recorder = nil }
+        try endRecording()()
+    }
+
+    /// Takes the recording off the stream at once and returns the rest of
+    /// the work: writing what still waits for the disk and closing the file.
+    /// Run it off the main thread when `recordingBacklog` is long.
+    public func endRecording() -> @Sendable () throws -> Void {
+        let (ending, closing) = writeLock.withLock { () -> (RecordingQueue?, RecordingQueue?) in
+            defer { recorder = nil; self.closing = nil }
             recordingGeneration += 1
-            try recorder?.finish()
+            return (recorder, self.closing)
         }
-        lock.withLock { recordedSeconds = 0 }
+        lock.withLock { recordedSeconds = 0; recorderSkipped = 0 }
+        guard let ending else { return { closing?.waitUntilWritten() } }
+        let unfinished = unfinished
+        unfinished.enter()
+        return {
+            defer { unfinished.leave() }
+            try ending.finish()
+        }
+    }
+
+    /// Waits until ended recordings are written and closed, before the app
+    /// quits. False when that took longer than `seconds`.
+    @discardableResult
+    public func waitForEndedRecordings(seconds: Double) -> Bool {
+        unfinished.wait(timeout: .now() + seconds) == .success
     }
 
     public func settingsChanged(_ settings: [ReceiverSettings], antenna: AntennaProfile?) {
         writeLock.withLock {
             guard let recorder, settings.indices.contains(recorder.channel) else { return }
-            var problem: String?
-            do {
-                if try !recorder.settingsChanged(settings[recorder.channel], antenna: .some(antenna)) {
-                    try recorder.finish()
-                    problem = "Recording stopped: the sample rate changed."
-                }
-            } catch {
-                problem = "Recording stopped: \(error.localizedDescription)"
+            let new = settings[recorder.channel]
+            if let reason = new.sampleRate != recorder.sampleRate ? Self.rateChanged : recorder.refusal(center: new.centerFrequencyHz) {
+                close(recorder, reason: reason)
+            } else {
+                recorder.settingsChanged(new, antenna: antenna)
             }
-            guard let problem else { return }
-            self.recorder = nil
-            lock.withLock { recorderProblem = problem; recordedSeconds = 0 }
+        }
+    }
+
+    private static let rateChanged = "Recording stopped: the sample rate changed."
+
+    /// Ends a recording that can't go on, under `writeLock`. The reason is
+    /// reported once the file is closed, so it can be opened or moved then.
+    private func close(_ recorder: RecordingQueue, reason: String) {
+        self.recorder = nil
+        closing = recorder
+        unfinished.enter()
+        recorder.finishLater { [self] in
+            writeLock.withLock {
+                // Not if the user stopped it, or started another, meanwhile.
+                if closing === recorder {
+                    closing = nil
+                    lock.withLock { recorderProblem = reason; recordedSeconds = 0 }
+                }
+            }
+            unfinished.leave()
         }
     }
 
     // MARK: Health
 
     public func status() -> Status {
-        lock.withLock { Status(dropped: dropped, recordedSeconds: recordedSeconds, recorderProblem: recorderProblem) }
+        lock.withLock { Status(dropped: dropped, recordedSeconds: recordedSeconds, recorderProblem: recorderProblem, recorderSkipped: recorderSkipped) }
     }
 
     /// Forgets dropped-sample counts, after a reconfiguration or restart.
@@ -313,6 +372,7 @@ public final class SourceEngine: @unchecked Sendable {
         writeLock.withLock {
             _ = try? recorder?.finish()
             recorder = nil
+            closing = nil
             recordingGeneration += 1
         }
         lock.withLock {
