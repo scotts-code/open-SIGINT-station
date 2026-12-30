@@ -197,6 +197,68 @@ A simulated receiver is enough; tune it to 14.2 MHz, then 146 MHz.
   say private band, Listen Here is off, and recording and listening are still
   refused.
 
+### A2c. Band Plan window
+
+Open the simulated receiver first, then View > Band Plan.
+
+- [ ] The strip at the top shows the whole range and a white box. Drag the box:
+  the larger picture follows. Whole Range, HF, VHF and UHF jump there.
+- [ ] In the larger picture: scroll up zooms in around the pointer, sideways
+  scrolling and dragging move, double-click zooms to an entry. No label runs
+  over another or under the tags at the left.
+- [ ] The search field has a magnifying glass, and an x that clears it once there
+  is text. It is not active when the window opens.
+- [ ] Search for two things, pressing Return each time, then clear the field and
+  click it: both are listed, newest first, over the controls below. Click one: it
+  runs again. The magnifying glass has the same list. Reopen the app: they are
+  still there. Clear Recent Searches empties the list.
+- [ ] Search for "marine 16", "railroad" and "146.52": the right entries are
+  listed, matches keep their color and the rest turns gray. Click a row: the
+  picture goes there and the details appear.
+- [ ] Pick the tag Science project, then sort by name. Click a tag button in the
+  details: the list changes to that tag.
+- [ ] The receiver has a row: gray for what it can tune, light blue for what it
+  receives. Nothing so far has moved the receiver.
+- [ ] Go to 1500 to 3000 MHz with an RSPduo. The receiver's row says "Out of
+  range for" above 2000 MHz, and so do the details of an entry there. Nothing
+  else looks different.
+- [ ] Turn on Only in range: entries above 2000 MHz leave the list and turn gray.
+  It works together with a search and a tag, and is remembered. With no receiver
+  attached the checkbox is dimmed, and its tooltip says why.
+- [ ] Click VHF, search for "marine" and turn on Only in view: the list keeps only
+  what is on screen and follows as you move. Click through the results: each is
+  outlined and gets its details, and the list and the picture stay.
+- [ ] Click FT8 at 7.074 MHz, then Tune Here: the receiver moves there. Listen
+  Here listens in USB. Close the receiver: both buttons are off and say why.
+- [ ] The + and … buttons at the lower left are small and have tooltips.
+- [ ] + > Add Channel: name it, 146.55 MHz, 16 kHz wide, Save. A fourth row,
+  Mine, appears here, and above the waterfall when the receiver's span has it.
+- [ ] Add a band of 144 to 146 MHz and a use of 145 to 145.5 MHz: all are in the Mine row,
+  names don't overlap, and a click on each gives its details. The other rows
+  look the same as before.
+- [ ] Zoom the main display to where Mine has nothing: the waterfall doesn't move.
+  Turn off My band plan entries in the sidebar's Display section: Mine goes away
+  there and stays in the Band Plan window. Delete all: the row is gone.
+- [ ] The bars start in the Clear scheme. Pick each of the six under Colors in the
+  Band Plan window's toolbar: the window, the bars above the waterfall and the
+  color key change together, and every name is easy to read. Quit and reopen:
+  the choice is kept. Reset Settings to Defaults lists it.
+- [ ] Click an entry on each row: its outline shows in every scheme.
+- [ ] Right-click an entry of yours in the list, then in the Mine row: the menu has
+  its name, Zoom to This, Tune Here, Listen Here, Edit and Delete. Delete asks
+  first and names the entry; Cancel keeps it. A left click still selects.
+- [ ] Right-click a built-in entry: there is no Delete. The + and … menus both
+  have the header My Entries.
+- [ ] Edit 20 meter amateur, change its name, Save: it stays in the Band row with
+  a thin line under it. Then Revert to Built-In.
+- [ ] Letters without a number for a frequency give a message, and nothing is
+  saved. Return saves, Esc cancels.
+- [ ] In the … menu, Export Listed Entries counts only your own entries in the
+  list, follows a search, and is dimmed at 0. Export All My Entries counts all.
+- [ ] Add an entry, quit and reopen the app: it is still there. Export all,
+  delete it, then Import the file: it says "1 new" and brings it back.
+- [ ] Select Cellular: there is no Edit button, and Listen Here is off.
+
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 
 - [ ] Fold a few sidebar sections with their arrows. Each folded header
@@ -624,6 +686,23 @@ use (light or dark), and anything cut off or hard to read.
 **Report:** the comb spacings at 103.2 and 7.15 MHz; which item made a comb
 drop; Save Report… from the survey; any real signal that vanished from the
 carrier list.
+
+### A11e. Check Signal (needs the RSPduo)
+
+- [ ] Tune to 226.300 MHz at 2 MS/s, AGC off. A line should stand at about
+  226.400 MHz. Right-click it and choose Check Signal Here. In about two
+  seconds the marker list should say "A false copy made by the receiver", with
+  the 7th multiple and 66 × 24 MHz, and the center should be back at 226.300.
+- [ ] Press Label This Line Automatically. The receiver moves once more, further. Then tune to
+  222.800 MHz: within 10 seconds the line near 222.400 MHz should be labeled
+  "Made by the receiver".
+- [ ] Do the same check on a steady station, such as WWV at 10 MHz. It should
+  say "Moves like a real signal".
+- [ ] By hand: mark a peak, retune by 100 kHz, mark it again. The marker list
+  should compare the two.
+- [ ] Nothing you can click in the marker list moves while results come in.
+- [ ] Analysis > Interference > Interference Window lists it under "Lines labeled
+  automatically". Press Remove: the label goes.
 
 ### A12. Saved analyses (PR 54)
 

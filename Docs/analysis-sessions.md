@@ -99,7 +99,7 @@ Each file is UTF-8 JSON with sorted keys and ISO 8601 dates:
 | `name`, `created`, `modified`, `appVersion` | What you typed, when it was first and last saved, and which build saved it. |
 | `automatic` | `true` only in `last-session.analysis.json`. |
 | `notes` | Free text. |
-| `markers` | Name, frequency in hertz, and `pinned`: true for a locked marker. |
+| `markers` | Name, frequency in hertz, and `pinned`: true for a locked marker. `tuning`, when known, is where the receiver was tuned then: `centerHz`, `sampleRateHz` and `resolutionHz`, how finely the frequency was read. Files without it open as before. |
 | `analysisBand` | `mode` `"auto"`, or `"manual"` with a `span`. |
 | `backgroundZones` | Spans in hertz. |
 | `view` | The frequency range on screen. It is applied when a capture covers it. |

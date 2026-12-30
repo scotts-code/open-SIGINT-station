@@ -33,6 +33,9 @@ public struct PRIDeinterleaver: Sendable {
     public var maximumMissedFraction: Double = 0.2
     /// Consecutive missed pulses the sequence search tolerates.
     public var maximumMissed: Int = 2
+    /// Most an interval may differ from the PRI being followed, as a share
+    /// of it (or the timing tolerance, if that is more).
+    public var maximumSpread: Double = 0.1
 
     public init() {}
 
@@ -62,15 +65,17 @@ public struct PRIDeinterleaver: Sendable {
                 let histogram = DifferenceHistogram.sdif(toas: times, level: level, binWidth: binWidth,
                                                          maxInterval: maxInterval)
                 for peak in histogram.peaks(x: thresholdX, k: thresholdK, minimumCount: minimumTrainPulses - 1) {
-                    let tol = max(tolerance, peak.halfWidth)
-                    let chain = sequenceSearch(times: times, pri: peak.interval, tolerance: tol)
-                    guard chain.count >= minimumTrainPulses else { continue }
-                    let found = chain.map { remaining[$0] }
-                    let pri = (times[chain.last!] - times[chain.first!])
-                        / max(1, ((times[chain.last!] - times[chain.first!]) / peak.interval).rounded())
-                    chains.append((found, pri))
-                    let taken = Set(found)
-                    remaining.removeAll { taken.contains($0) }
+                    // (A long capture has coarse bins, wider than a short
+                    // PRI can wander: any spikes would chain.)
+                    let tol = max(tolerance, min(peak.halfWidth, maximumSpread * peak.interval))
+                    let found = sequenceSearch(times: times, pri: peak.interval, tolerance: tol)
+                    guard !found.isEmpty else { continue }
+                    for chain in found {
+                        let length = times[chain.last!] - times[chain.first!]
+                        chains.append((chain.map { remaining[$0] }, length / max(1, (length / peak.interval).rounded())))
+                    }
+                    let taken = Set(found.joined())
+                    remaining = remaining.indices.filter { !taken.contains($0) }.map { remaining[$0] }
                     continue search
                 }
             }
@@ -90,12 +95,15 @@ public struct PRIDeinterleaver: Sendable {
         return Result(trains: merged.map(\.indices), unassigned: remaining, searchPRIs: merged.map(\.pri))
     }
 
-    /// Longest chain of pulses spaced by `pri` (allowing a few missed
-    /// pulses), as indices into `times`. The PRI estimate is refined as the
+    /// Chains of pulses spaced by `pri` (allowing a few missed pulses), as
+    /// indices into `times`: the longest one, and those at least half as long
+    /// that share no pulse with it or each other (a scanning radar's other
+    /// beam hits, a stagger's other positions). Empty when none has
+    /// `minimumTrainPulses`. The PRI estimate is refined as the
     /// chain grows so a small error in the histogram peak does not walk the
     /// search off the train.
-    func sequenceSearch(times: [Double], pri: Double, tolerance: Double) -> [Int] {
-        var best: [Int] = []
+    func sequenceSearch(times: [Double], pri: Double, tolerance: Double) -> [[Int]] {
+        var chains: [[Int]] = []
         var used = [Bool](repeating: false, count: times.count)
         for start in times.indices where !used[start] {
             var chain = [start]
@@ -121,10 +129,19 @@ public struct PRIDeinterleaver: Sendable {
             }
             let slots = chain.count + missedTotal
             guard Double(missedTotal) <= maximumMissedFraction * Double(slots) else { continue }
-            if chain.count >= minimumTrainPulses { for i in chain { used[i] = true } }
-            if chain.count > best.count { best = chain }
+            guard chain.count >= minimumTrainPulses else { continue }
+            for i in chain { used[i] = true }
+            chains.append(chain)
         }
-        return best
+        // Longest first; the earlier of two equally long.
+        chains.sort { ($1.count, $0[0]) < ($0.count, $1[0]) }
+        guard let longest = chains.first?.count else { return [] }
+        var taken = Set<Int>()
+        return chains.prefix { 2 * $0.count >= longest }.filter { chain in
+            guard taken.isDisjoint(with: chain) else { return false }
+            taken.formUnion(chain)
+            return true
+        }
     }
 
     /// Index of the time nearest `t` in a sorted array.

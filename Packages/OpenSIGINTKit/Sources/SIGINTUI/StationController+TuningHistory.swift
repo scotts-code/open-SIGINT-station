@@ -15,6 +15,8 @@ extension StationController {
     /// Called when the receiver or the VFO moves. The first move of a run
     /// also notes where it started, so Back can return there.
     func noteTuningMoved(oldCenter: Double? = nil, oldVFO: Double? = nil) {
+        // A signal check comes back to where it started.
+        guard !signalCheck.isRunning else { return }
         if tuningHistoryTask == nil && !steppingThroughHistory {
             if let center = oldCenter ?? displayedSettings?.centerFrequencyHz { receiverHistory.record(center) }
             if audio.enabled, let vfo = oldVFO ?? Optional(audio.demod.vfoFrequency) { listenHistory.record(vfo) }
