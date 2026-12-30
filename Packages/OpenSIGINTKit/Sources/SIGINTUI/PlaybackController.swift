@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // The controller needs only Observation, so it also builds (and is type-checked)
 // on Linux; the SwiftUI views in this module are Apple-only.

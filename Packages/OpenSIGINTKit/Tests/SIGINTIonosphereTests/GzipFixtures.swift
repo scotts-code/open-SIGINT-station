@@ -1,5 +1,5 @@
 // open-SIGINT-station
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /// `CRINEXFixtures.version3Packed` packed by Python's gzip three ways.
 enum GzipFixtures {
