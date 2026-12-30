@@ -19,9 +19,11 @@ extension StationController {
     }
 
     /// Receiver follows Listen is on and can act: listening on a receiver
-    /// (a recording can't retune), not in the middle of a scan.
+    /// (a recording can't retune), not in the middle of a scan or of Check
+    /// Signal's short retunes, which put the receiver back.
     public var followsListenNow: Bool {
         listenZoom.receiverFollowsListen && audio.enabled && receiver != nil && fileSource == nil && !scannerIsTuning
+            && !signalCheck.isRunning
     }
 
     /// Whether the listening filter sits inside the clean span, clear of
