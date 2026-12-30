@@ -214,6 +214,13 @@ struct ListenZoomHeader: View {
     private var filter: some View {
         HStack(spacing: 4) {
             groupName("Filter")
+            // Arrows that close in and spread out show what happens to the
+            // passband (Scott's idea), and can't be taken for Zoom's − and +.
+            Button { controller.stepFilter(by: -1) } label: {
+                Image(systemName: "arrow.right.and.line.vertical.and.arrow.left")
+            }
+            .accessibilityLabel("Narrower filter")
+            .help("Narrower filter\nNarrows the filter one step (⌥⌘↓).")
             Menu {
                 ForEach(StationController.usualFilterWidths(for: demod.mode), id: \.self) { width in
                     Button(FrequencyFormatting.string(hertz: width, decimals: width < 10_000 ? 1 : 0)) {
@@ -232,13 +239,11 @@ struct ListenZoomHeader: View {
             .menuStyle(.button)
             .fixedSize() // never cut off the unit ("199.4 kHz")
             .help("Filter width\nWhat you hear: the cyan passband. Pick a usual width for the mode; ↑/↓ with the zoom selected (or ⌥⌘↑/↓) step it, and so does dragging the passband's edge.")
-            // Up and down arrows, one click per step: not − and +, which
-            // are Zoom's.
-            Stepper("Filter width", onIncrement: { controller.stepFilter(by: 1) }, onDecrement: { controller.stepFilter(by: -1) })
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityLabel("Filter wider or narrower")
-                .help("Filter wider or narrower\nThe up arrow widens the filter one step, the down arrow narrows it (the same steps as ⌥⌘↑/↓).")
+            Button { controller.stepFilter(by: 1) } label: {
+                Image(systemName: "arrow.left.and.line.vertical.and.arrow.right")
+            }
+            .accessibilityLabel("Wider filter")
+            .help("Wider filter\nWidens the filter one step (⌥⌘↑).")
             FilterResetButton(controller: controller, outlined: true)
         }
         .buttonStyle(.bordered)
