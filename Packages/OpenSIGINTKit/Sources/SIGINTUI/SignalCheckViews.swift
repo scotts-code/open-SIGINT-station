@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(MetalKit) && canImport(SwiftUI)
+import SIGINTCore
 import SIGINTDisplay
 import SIGINTMeasure
 import SwiftUI
