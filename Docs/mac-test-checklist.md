@@ -781,8 +781,8 @@ fits on screen.
   Audio: the same beside Stop Audio Recording, and the status bar should say
   "Recording audio".
 - [ ] File > Save Folder… and press **Measure**. After about two seconds it
-  should show the drive's speed, a rating for Recording, free space and how
-  long there is room for. The Recordings section should show the same room.
+  should show the drive's speed, a rating for Recording, free space, how long
+  there is room for in hours and minutes, and how much is left free. The Recordings section should show the same room.
 - [ ] If you have an external hard disk: choose a folder on it and compare the
   rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
   note should appear beside Record, and recording should still work.

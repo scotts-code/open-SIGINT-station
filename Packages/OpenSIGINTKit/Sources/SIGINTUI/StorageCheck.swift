@@ -43,10 +43,12 @@ enum StorageCheck {
         return whole < 1_000 ? "\(whole) MB/s" : String(format: "%d,%03d MB/s", whole / 1_000, whole % 1_000)
     }
 
-    /// "under a minute", "about 25 min", "about 4 h".
+    /// "under a minute", "about 25 min", "about 3 h 49 min", "about 12 h".
+    /// Rounded down, so the room is never overstated.
     static func length(_ seconds: Double) -> String {
         if seconds < 60 { return "under a minute" }
         if seconds < 90 * 60 { return "about \(Int(seconds / 60)) min" }
+        if seconds < 10 * 3_600 { return "about \(Int(seconds / 3_600)) h \(Int(seconds / 60) % 60) min" }
         if seconds < 100 * 3_600 { return "about \(Int(seconds / 3_600)) h" }
         return "over 100 h"
     }
@@ -111,6 +113,9 @@ struct DriveSpace: Equatable, Sendable {
 
     /// Recording stops with this much left.
     var reserve: Double { isHomeDrive ? 5e9 : min(2e9, total * 0.1) }
+
+    /// "5 GB", "0.8 GB".
+    var reserveText: String { String(format: "%g GB", (reserve / 1e8).rounded() / 10) }
 
     /// Seconds of recording that fit, and whether the format, rather than
     /// the free space, is what limits them.
