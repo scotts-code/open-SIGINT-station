@@ -5,6 +5,8 @@
 import Foundation
 import SIGINTCore
 import SIGINTDecode
+import SIGINTDetect
+import SIGINTMeasure
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -77,6 +79,13 @@ final class WaterfallSelectionTests: XCTestCase {
         let inspector = try XCTUnwrap(controller.inspector(id: controller.openInspector(for: region)))
         XCTAssertTrue(inspector.title.hasPrefix("Selection 1, Inspector"), inspector.title)
         try await wait { inspector.extract != nil }
+        let missing = Parameter.notMeasured(reason: "test")
+        let report = SignalReport(id: 1, family: .continuous, familyReason: "test", firstSeen: 0, lastSeen: 1,
+                                  centerFrequency: .measured(MeasuredValue(10e6, uncertainty: 1, unit: .hertz)), power: missing, snr: missing)
+        inspector.matches = try SignalMatching.matches(for: [report], centerKnown: true)
+        await inspector.tryDecoder(.ft8, signalID: 1)
+        let trial = try XCTUnwrap(inspector.trials.values.first)
+        guard case .tried = trial.outcome else { return XCTFail(trial.headline) }
         await controller.analyzeSelectionAsRadar()
         XCTAssertNotNil(controller.radarWorkspace(id: 1)?.analysis, controller.radar.problem ?? "")
         await controller.saveSelection()
