@@ -28,8 +28,21 @@ final class RadarWorkspaceTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func makeController() -> StationController {
-        StationController(drivers: [SimulatedReceiverDriver()],
+    /// The simulated receiver at a quarter of real time. GitHub's Macs lose
+    /// samples of a debug build at full speed, and pulses with them.
+    private struct UnhurriedDriver: ReceiverDriver {
+        let inner = SimulatedReceiverDriver()
+        var name: String { inner.name }
+        var unavailableReason: String? { nil }
+        func devices() throws -> [ReceiverDeviceInfo] { try inner.devices() }
+        func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
+            try SimulatedReceiver(profile: profile ?? inner.profile, deviceName: device.name, settings: settings, emitters: inner.emitters,
+                                  pacing: .accelerated(0.25))
+        }
+    }
+
+    private func makeController(driver: any ReceiverDriver = SimulatedReceiverDriver()) -> StationController {
+        StationController(drivers: [driver],
                           profileDirectory: directory.appendingPathComponent("Profiles"),
                           recordingsDirectory: directory.appendingPathComponent("Recordings"),
                           historyRows: 64,
@@ -49,7 +62,7 @@ final class RadarWorkspaceTests: XCTestCase {
     }
 
     func testAnalyzesTheNewestSignalInTheBandAndSavesThePulseTable() async throws {
-        let controller = makeController()
+        let controller = makeController(driver: UnhurriedDriver())
         controller.scanReceivers()
         let device = try XCTUnwrap(controller.catalog.first?.devices.first)
         controller.open(device)
