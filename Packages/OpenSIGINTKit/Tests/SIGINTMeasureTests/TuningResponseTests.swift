@@ -91,6 +91,13 @@ final class TuningResponseTests: XCTestCase {
         XCTAssertEqual(TuningResponse.compare(first: (100.01e6, 100e6), second: (100.11e6, 100.05e6), uncertainty: 400)?.kind, .mirror)
     }
 
+    /// Two unrelated signals, 214 MHz apart, once passed for one line that
+    /// kept its distance from the center: it was off by 260 kHz.
+    func testUnrelatedSignalsFarApart() {
+        XCTAssertNil(TuningResponse.compare(first: (224.257192e6, 224.064267e6), second: (9.914863e6, 9.982051e6), uncertainty: 366))
+        XCTAssertNil(TuningResponse.compare(first: (100e6, 100e6), second: (100.203e6, 100.1e6), uncertainty: 366), "3 kHz off")
+    }
+
     func testConfirmingMoveKeepsTheLineInView() throws {
         for k in [-13, -3, -1, 0, 1, 7, 13] {
             for offset in [-600_000.0, -100_000, 5_000, 600_000] {

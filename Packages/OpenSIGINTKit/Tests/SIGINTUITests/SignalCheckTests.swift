@@ -209,6 +209,9 @@ final class SignalCheckTests: XCTestCase {
         XCTAssertTrue(movement.verdict?.explanation.contains("65 × 24 MHz") == true, movement.verdict?.explanation ?? "")
         let odd = station.placeSpectrumMarker(frequency: 222.45e6)
         XCTAssertNil(try XCTUnwrap(station.movement(from: first, to: odd)).verdict, "half a multiple")
+        // Marks from tunings that don't overlap are two signals.
+        let far = MeasureMarker(frequency: 9.914863e6, tuning: MarkerTuning(centerHz: 9.982051e6, sampleRateHz: 2e6, resolutionHz: 244))
+        XCTAssertNil(station.movement(from: first, to: far))
         // A typed frequency isn't a sighting.
         station.setMarkerFrequency(id: second.id, to: 223.1e6)
         XCTAssertNil(station.marker(id: second.id)?.tuning)

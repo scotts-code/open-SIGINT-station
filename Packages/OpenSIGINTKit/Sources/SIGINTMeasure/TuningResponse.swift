@@ -128,9 +128,12 @@ public struct TuningResponse: Sendable, Equatable {
                                uncertainty: Double) -> TuningResponse? {
         let move = second.center - first.center
         guard abs(move) >= 8 * uncertainty, move != 0 else { return nil }
-        let k = (second.frequency - first.frequency) / move - 1
-        let whole = k.rounded()
-        guard abs(k - whole) <= 0.05 + 2 * uncertainty / abs(move), multiples.contains(Int(whole)) else { return nil }
+        let shift = second.frequency - first.frequency
+        let whole = (shift / move - 1).rounded()
+        // In hertz, not as a share of the move: after a move of hundreds of
+        // megahertz any two signals come close to a whole ratio.
+        let miss = abs(shift - (whole + 1) * move)
+        guard miss <= min(3 * uncertainty, abs(move) / 4), whole >= Double(multiples.lowerBound), whole <= Double(multiples.upperBound) else { return nil }
         return TuningResponse(multiple: Int(whole), frequency: first.frequency, center: first.center)
     }
 

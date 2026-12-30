@@ -129,7 +129,8 @@ measurement bar or its text.
   receiver makes. See [Is it a real signal?](interference.md#is-it-a-real-signal).
 - **Two marks of one line.** A marker remembers where the receiver was tuned.
   Mark a peak, retune, and mark the same peak again: the marker list says how
-  far each moved and what that means.
+  far each moved and what that means. Marks from tunings too far apart to show
+  the same line are not compared.
 - **Use a marker anywhere.** Frequency fields and band edges have a
   marker button (map pin) that fills them from a marker: the tuning and
   VFO fields, the analysis band, antenna ranges, the Scan window's ranges

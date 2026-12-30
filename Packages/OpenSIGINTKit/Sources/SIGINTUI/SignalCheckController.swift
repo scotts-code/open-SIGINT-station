@@ -407,9 +407,12 @@ extension StationController {
     }
 
     /// What two markers on one line, placed at different receiver centers,
-    /// say about where it is made. Nil when they were placed at one center.
+    /// say about where it is made. Nil when they were placed at one
+    /// center, or so far apart that the receiver never covered both: then
+    /// they are two signals being measured, not one line marked twice.
     public func movement(from first: MeasureMarker, to second: MeasureMarker) -> MarkerMovement? {
-        guard let a = first.tuning, let b = second.tuning, a.centerHz != b.centerHz else { return nil }
+        guard let a = first.tuning, let b = second.tuning, a.centerHz != b.centerHz,
+              abs(a.centerHz - b.centerHz) < min(a.sampleRateHz, b.sampleRateHz) else { return nil }
         let uncertainty = 1.5 * max(a.resolutionHz, b.resolutionHz)
         let usable = min(usableWidth > 0 ? usableWidth : b.sampleRateHz, b.sampleRateHz)
         let response = TuningResponse.compare(first: (first.frequency, a.centerHz), second: (second.frequency, b.centerHz), uncertainty: uncertainty)
