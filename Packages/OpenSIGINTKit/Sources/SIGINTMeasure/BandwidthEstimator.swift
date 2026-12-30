@@ -178,7 +178,7 @@ public struct BandwidthEstimator: Sendable {
             y = smooth(signal, w)
         }
 
-        func width(at level: Double) -> Double {
+        func width(of y: [Double], at level: Double) -> Double {
             let lo = y.firstIndex { $0 >= level } ?? peak, hi = y.lastIndex { $0 >= level } ?? peak
             let left = lo > 0 ? Double(lo) - (y[lo] - level) / max(y[lo] - y[lo - 1], 1e-300) : Double(lo) - 0.5
             let right = hi < y.count - 1 ? Double(hi) + (y[hi] - level) / max(y[hi] - y[hi + 1], 1e-300) : Double(hi) + 0.5
@@ -190,8 +190,12 @@ public struct BandwidthEstimator: Sendable {
         let atEdge = (1 + 2 * s.noise[peak] / y[peak]) / (averages * Double(w)).squareRoot()
         let shift = min(0.9, quadratureSum(error, atEdge))
         // The larger of the two: the edges may be steep on one side of it.
-        let value = width(at: half)
-        let spread = max(abs(width(at: half * (1 - shift)) - value), abs(width(at: half * (1 + shift)) - value))
+        let value = width(of: y, at: half)
+        let byChance = max(abs(width(of: y, at: half * (1 - shift)) - value), abs(width(of: y, at: half * (1 + shift)) - value))
+        // Another choice of smoothing would have given another width.
+        let smoother = smooth(signal, widest)
+        let bySmoothing = abs(width(of: smoother, at: (smoother.max() ?? 0) / 2) - value)
+        let spread = quadratureSum(byChance, bySmoothing)
         return (value, spread, Double(w) * s.binWidth)
     }
 
