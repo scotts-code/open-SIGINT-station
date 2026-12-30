@@ -354,7 +354,7 @@ struct ListenZoomHeader: View {
     }
 }
 
-private extension View {
+extension View {
     /// One line at its natural width: never wrapped into a letter column.
     func oneLine() -> some View {
         lineLimit(1).fixedSize()
