@@ -232,6 +232,13 @@ struct ListenZoomHeader: View {
             .menuStyle(.button)
             .fixedSize() // never cut off the unit ("199.4 kHz")
             .help("Filter width\nWhat you hear: the cyan passband. Pick a usual width for the mode; ↑/↓ with the zoom selected (or ⌥⌘↑/↓) step it, and so does dragging the passband's edge.")
+            // Up and down arrows, one click per step: not − and +, which
+            // are Zoom's.
+            Stepper("Filter width", onIncrement: { controller.stepFilter(by: 1) }, onDecrement: { controller.stepFilter(by: -1) })
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityLabel("Filter wider or narrower")
+                .help("Filter wider or narrower\nThe up arrow widens the filter one step, the down arrow narrows it (the same steps as ⌥⌘↑/↓).")
             FilterResetButton(controller: controller, outlined: true)
         }
         .buttonStyle(.bordered)
