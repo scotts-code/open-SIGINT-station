@@ -43,6 +43,7 @@ public struct WaterfallView: View {
                 BandPlanBars(controller: controller, pick: barPick)
                 WaterfallOverlay(controller: controller, barPick: $barPick)
                 CombMarks(controller: controller)
+                MadeLineMarks(controller: controller)
                 // The divider's drag owns the pointer: no crosshair readout meanwhile.
                 HistoryOverlay(controller: controller, hover: controller.dividerActive ? nil : hover)
                 BandColorKey(controller: controller)
@@ -762,6 +763,11 @@ private struct WaterfallOverlay: View {
                 controller.placeWaterfallMarker(frequency: here, fraction: fraction)
             } else {
                 controller.placeSpectrumMarker(frequency: here)
+            }
+        }
+        if controller.receiver != nil {
+            Button("Check Signal Here") {
+                controller.checkSignal(near: here)
             }
         }
         Menu("Peak Search") { PeakSearchMenuItems(controller: controller) }

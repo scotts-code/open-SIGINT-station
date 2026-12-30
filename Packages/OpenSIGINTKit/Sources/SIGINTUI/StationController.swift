@@ -761,6 +761,9 @@ public final class StationController {
     @ObservationIgnored public let ionosphere = IonosphereController()
     /// The Self-Test window (Receiver > Self-Test…).
     @ObservationIgnored public let selfTest: SelfTestController
+    /// Where a line is made, from how it moves when the receiver retunes
+    /// (the marker list's Check Signal).
+    @ObservationIgnored public let signalCheck = SignalCheckController()
     /// Counts what the displays drew, for the self-test.
     @ObservationIgnored let displayProbe = DisplayProbe()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -832,6 +835,7 @@ public final class StationController {
         chirps.attach(self)
         interference.attach(self)
         selfTest.attach(self)
+        signalCheck.station = self
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
@@ -965,6 +969,7 @@ public final class StationController {
         guard let receiver else { return }
         clampLNAStates()
         selfTest.receiverWillChange()
+        signalCheck.receiverWillChange()
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
@@ -1006,7 +1011,7 @@ public final class StationController {
     /// outside the captured span to its middle: nothing could be heard there.
     /// The scanner's own steps leave it alone, since the scan comes back.
     private func keepVFOInTunedSpan() {
-        guard audio.enabled, !scannerIsTuning, let settings = displayedSettings else { return }
+        guard audio.enabled, !scannerIsTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
         if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
             setVFO(settings.centerFrequencyHz)
         }
@@ -1072,6 +1077,7 @@ public final class StationController {
         guard let receiver else { return }
         clampLNAStates()
         selfTest.receiverWillChange()
+        signalCheck.receiverWillChange()
         noteChange("Receiver restarted: \(Self.describe(channelSettings))")
         stopProcessing()
         capture.resetDropCount()
@@ -1169,6 +1175,7 @@ public final class StationController {
     /// the next launch.
     public func stop() {
         selfTest.stop(reason: "Stop was pressed.")
+        signalCheck.cancel()
         saveSession()
         close()
         savedSource?.autoOpen = false
@@ -1178,6 +1185,7 @@ public final class StationController {
     /// Stops the source and releases the receiver.
     public func close() {
         selfTest.receiverWillClose()
+        signalCheck.receiverWillClose()
         // A retune still waiting to be logged goes in before the stop.
         if retuneSettleTask != nil {
             retuneSettleTask?.cancel()
@@ -1289,6 +1297,7 @@ public final class StationController {
     /// Starts recording the displayed channel now.
     public func startRecording() {
         selfTest.stop(reason: "a recording was started.")
+        signalCheck.cancel()
         guard let context = recordingContext() else { return }
         do {
             let url = try newRecordingURL()
@@ -1317,6 +1326,7 @@ public final class StationController {
     /// gigabytes); the recording counts as started straight away.
     public func recordFromBuffer(seconds: Double) {
         selfTest.stop(reason: "a recording was started.")
+        signalCheck.cancel()
         guard let context = recordingContext() else { return }
         let url: URL
         do {
@@ -1669,6 +1679,7 @@ public final class StationController {
     public func startAudioRecording() {
         // Before the check: it puts the user's own listening frequency back.
         selfTest.stop(reason: "an audio recording was started.")
+        signalCheck.cancel()
         if let block = listeningBlock {
             errorMessage = block.localizedDescription
             return
@@ -1858,6 +1869,7 @@ public final class StationController {
     /// running. It is reopened on wake.
     public func systemWillSleep() {
         selfTest.stop(reason: "the Mac went to sleep.")
+        signalCheck.cancel()
         guard let device = openDevice, receiver != nil else {
             log("System going to sleep")
             return

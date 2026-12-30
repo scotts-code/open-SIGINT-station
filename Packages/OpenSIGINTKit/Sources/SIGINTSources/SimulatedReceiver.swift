@@ -29,12 +29,23 @@ public struct SimulatedEmitter: Sendable, Equatable {
     /// Peak power relative to full scale, in dB.
     public var levelDBFS: Double
     public var kind: Kind
+    /// Nil for a real signal. A number makes it a false copy: the receiver
+    /// puts it at that many times its center, less `frequencyHz`, from the
+    /// center. 1 is a mirror image, 7 the copy by the seventh multiple of
+    /// the tuning oscillator, and 0 a line that doesn't move with the tuning.
+    public var falseMultiple: Int?
 
-    public init(name: String, frequencyHz: Double, levelDBFS: Double, kind: Kind = .carrier) {
+    public init(name: String, frequencyHz: Double, levelDBFS: Double, kind: Kind = .carrier, falseMultiple: Int? = nil) {
+        self.falseMultiple = falseMultiple
         self.name = name
         self.frequencyHz = frequencyHz
         self.levelDBFS = levelDBFS
         self.kind = kind
+    }
+
+    /// Where it shows, relative to the receiver's center, hertz.
+    public func offset(center: Double) -> Double {
+        falseMultiple.map { Double($0) * center - frequencyHz } ?? (frequencyHz - center)
     }
 
     /// A few HF signals around 10 MHz, where the Phase 1 test gate tunes
@@ -56,6 +67,16 @@ public struct SimulatedEmitter: Sendable, Equatable {
     public static let broadcastScene: [SimulatedEmitter] = [
         SimulatedEmitter(name: "Medium-wave carrier", frequencyHz: 1_250_000, levelDBFS: -35),
         SimulatedEmitter(name: "FM broadcast carrier", frequencyHz: 98_100_000, levelDBFS: -30),
+    ]
+
+    /// What an RSPduo was seen to make from its own 24 MHz clock (the 7th
+    /// multiple of its tuning against the 65th and 66th of the clock), and a
+    /// real carrier beside each, to try Check Signal on at 222.8 and 226.3 MHz.
+    public static let clockScene: [SimulatedEmitter] = [
+        SimulatedEmitter(name: "Clock line, 65 × 24 MHz", frequencyHz: 1_560_000_000, levelDBFS: -40, falseMultiple: 7),
+        SimulatedEmitter(name: "Clock line, 66 × 24 MHz", frequencyHz: 1_584_000_000, levelDBFS: -40, falseMultiple: 7),
+        SimulatedEmitter(name: "Carrier", frequencyHz: 223_100_000, levelDBFS: -45),
+        SimulatedEmitter(name: "Carrier", frequencyHz: 226_150_000, levelDBFS: -45),
     ]
 
     /// What the app's simulated receiver hears.
@@ -170,7 +191,7 @@ public struct SimulatedSignalGenerator: Sendable {
         }
 
         for (index, emitter) in emitters.enumerated() {
-            let offset = emitter.frequencyHz - settings.centerFrequencyHz
+            let offset = emitter.offset(center: settings.centerFrequencyHz)
             // The anti-alias filter removes anything outside the sampled band.
             var span = 0.0
             if case .sweep(let width, _) = emitter.kind { span = width / 2 }

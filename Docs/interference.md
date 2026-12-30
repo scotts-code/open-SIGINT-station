@@ -142,3 +142,49 @@ same frequency from two tunings is recognized everywhere.
 Swift), `SpectrumAverager` in SIGINTDetect, and `InterferenceController` in
 SIGINTUI. Signal identification should read line spacing from
 `SpectralComb` too, so that there is one measurement.
+
+## Is it a real signal?
+
+When you retune, a real signal stays at its frequency. Some lines don't, and
+that gives them away as made by the receiver:
+
+| When the center moves up 10 kHz, the line | What it is |
+| --- | --- |
+| stays at its frequency | A station, or interference from outside |
+| moves up 20 kHz, the wrong way across the display | A mirror image of a signal on the other side of the center |
+| moves up 10 kHz, staying put on the display | Made inside the receiver, after tuning |
+| moves by some other whole multiple | A false copy, picked up by a multiple of the tuning oscillator |
+
+**Check Signal** does this for you. Right-click the line and choose Check
+Signal Here, or use a marker's ⋯ menu. The receiver moves 4 to 11 kHz, the
+line is found again, and the receiver goes back, which takes about two seconds.
+Listening and decoding are interrupted meanwhile. The answer is at the foot of
+the marker list with the frequencies measured.
+
+What it can't tell:
+
+- **Interference from outside** moves just like a station. Use the comb finder
+  and the site noise survey for that.
+- **A receiver's own line can keep its frequency too**, for example one at a
+  multiple of its clock. Unplug the antenna: a real signal goes away.
+- **Wide, drifting or on-and-off signals.** It says "Can't tell" and why.
+
+### Patterns of the receiver's own clock
+
+The SDRplay RSPduo runs from a 24 MHz clock. Multiples of its tuning
+oscillator can pick up multiples of that clock. One such line was seen on a
+real RSPduo: at 222.792 MHz it showed at 222.333 MHz, because 7 × 222.792 MHz
+is 0.459 MHz short of 65 × 24 MHz. (That the clock is behind it is worked out
+from three such readings; SDRplay doesn't document it.)
+
+When a check finds this, **Save Pattern** repeats it with a larger move. If the
+line is where it should be, the rule is saved for that kind of receiver. From
+then on, a line that shows up where the rule puts one is labeled **Made by the
+receiver**, with no check needed, and carriers there read "receiver's own".
+
+- Only rules you confirmed are used, and only between the frequencies where the
+  tuning works the same way (60 to 108, 108 to 330, 330 to 960, and 960 to
+  2,000 MHz on the RSPduo).
+- A line is labeled, never hidden: a station can be at the same frequency.
+  Check Signal tells the two apart.
+- The Interference window lists the saved patterns and can delete them.
