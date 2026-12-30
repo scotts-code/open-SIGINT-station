@@ -28,6 +28,8 @@ public struct BandPlanTable: Sendable, Codable, Equatable {
         case rule
         /// A voluntary band plan or common practice.
         case plan
+        /// From listeners' logs, with no official source.
+        case log
     }
 
     /// The kind of signal, which picks the color on the band plan bars.

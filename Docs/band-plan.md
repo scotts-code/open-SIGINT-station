@@ -20,7 +20,8 @@ listening mode on a frequency.
 | `sources` | The title and link behind each entry's `source` | ARRL band plan |
 
 Segments and channels carry a `basis`: `rule` when a rule or the service sets
-the use, `plan` when it is a voluntary band plan or common practice.
+the use, `plan` when it is a voluntary band plan or common practice, `log` when only
+listeners' logs back it.
 
 `family` sets the color: `cw`, `data`, `voice` (SSB and AM), `fm` (FM
 and the digital voice used on the same channels),
@@ -97,3 +98,10 @@ the pages in `sources`. The Navy VLF list has no date and says it may contain
 errors; a second list agrees on those four stations. Left out: the NOAA 137 MHz
 picture satellites, shut down in 2025; CHU, off the air since 2026-06-22; and
 Coast Guard weather fax, which the Weather Service proposed ending in late 2026.
+
+The MARS frequencies were added on 2026-12-30. MARSRADIO names 13.927 and 7.6335
+MHz itself, and one of its operators named 4.457 and 11.407 MHz in 2024. The
+MARS ALE frequencies rest only on listeners' logs compiled in 2019, and say so.
+MARS publishes no full list. The frequencies of the yearly Armed Forces Day test
+are left out, because they change and the newest list that could be read is from
+2022.
