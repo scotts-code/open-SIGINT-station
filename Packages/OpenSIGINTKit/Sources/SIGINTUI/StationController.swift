@@ -143,9 +143,11 @@ public final class StationController {
     public var pendingRawImport: RawImportDraft?
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
-    /// The band the playing recording really holds, hertz, when it is a saved
-    /// region. Nil for any other recording, and for a receiver.
-    public private(set) var savedBand: ClosedRange<Double>?
+    /// The band the open recording was cut to, when it is a saved box: beyond
+    /// it there is only what the cutting filter left.
+    public internal(set) var savedBand: ClosedRange<Double>? { didSet { noteSavedBand() } }
+    /// The waterfall lines from saved boxes, oldest first.
+    var savedBandRuns: [SavedBandRun] = []
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     /// `recordingAnnotations` with the crowded ones joined, for a line gap.
     @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
@@ -544,6 +546,11 @@ public final class StationController {
     public var historySettings = HistorySettings() {
         didSet { historySettingsChanged(from: oldValue) }
     }
+    /// How much time the waterfall's rows stand for (`setTimeScale`).
+    public internal(set) var timeScale = TimeScale()
+    /// `history.capacity`, for menus: reading `history` itself would rebuild
+    /// them at every line.
+    @ObservationIgnored let waterfallRows: Int
     /// Every waterfall line for as far back as the depth setting reaches, at
     /// screen resolution. Not observed: the renderer reads it every frame,
     /// and `history` changing already redraws the overlay.
@@ -856,6 +863,7 @@ public final class StationController {
         saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
                                 fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("save-folder.json"))
         history = WaterfallHistory(capacity: historyRows)
+        waterfallRows = max(historyRows, 1)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
         settingsBox.value = waterfall
         refreshAntennas()

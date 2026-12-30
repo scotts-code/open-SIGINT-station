@@ -66,8 +66,8 @@ extension StationController {
     /// segments of the lines on screen. Returns how many were found.
     @discardableResult
     public func pickQuietZones(count: Int = 4) -> Int {
-        guard let top = topLineNumber, let span = displayHistory.newest?.span else { return 0 }
-        let lines = displayHistory.lines(from: top, count: linesOnScreen).filter { $0.span == span }
+        guard let span = displayHistory.newest?.span else { return 0 }
+        let lines = sampledLinesOnScreen().map(\.line).filter { $0.span == span }
         let found = BackgroundZones.quiet(lines: lines, span: span, count: count)
         guard !found.isEmpty else { return 0 }
         var zones = historySettings.backgroundZones.filter { !$0.overlaps(span) }

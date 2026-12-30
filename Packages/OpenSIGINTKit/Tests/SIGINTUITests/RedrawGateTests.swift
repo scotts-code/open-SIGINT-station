@@ -66,6 +66,7 @@ final class RedrawGateTests: XCTestCase {
                 _ = station.viewport
                 _ = station.displayGeneration
                 _ = station.historyAnchor
+                _ = station.timeScale
                 _ = station.spectrumFraction
                 _ = station.barGeometry(height: 0)
                 #endif
@@ -88,6 +89,9 @@ final class RedrawGateTests: XCTestCase {
         draw()
         station.historyAnchor = 0
         XCTAssertTrue(gate.tick(), "scrolling back")
+        draw()
+        station.setTimeScale(step: 1)
+        XCTAssertTrue(gate.tick(), "the time zoom, scrolled back")
         draw()
         station.resetDisplay()
         XCTAssertTrue(gate.tick(), "clearing the display")
