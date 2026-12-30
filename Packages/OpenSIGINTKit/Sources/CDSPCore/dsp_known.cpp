@@ -9,9 +9,9 @@
 
 int dsp_known_search(const float *iq, int count, const unsigned char *pattern, const int *positions, int pattern_blocks,
                      int block_length, int alternatives, int period, const double *frequencies, int frequency_count,
-                     double noise, dsp_known_match *out) {
-    if (!iq || !pattern || !positions || !frequencies || !out) return 0;
-    if (pattern_blocks < 1 || block_length < 1 || alternatives < 1 || period < 0 || frequency_count < 1) return 0;
+                     const double *stretches, int stretch_count, double noise, dsp_known_match *out) {
+    if (!iq || !pattern || !positions || !frequencies || !stretches || !out) return 0;
+    if (pattern_blocks < 1 || block_length < 1 || alternatives < 1 || period < 0 || frequency_count < 1 || stretch_count < 1) return 0;
     int reach = 0;
     for (int b = 0; b < pattern_blocks; ++b) {
         if (positions[b] < 0) return 0;
@@ -31,7 +31,8 @@ int dsp_known_search(const float *iq, int count, const unsigned char *pattern, c
     const int starts = period > 0 ? 2 * period : count - needed + 1;
     const int size = pattern_blocks * block_length;
     std::vector<float> re(static_cast<size_t>(size) * alternatives), im(re.size());
-    dsp_known_match best = {0.0, 0, 0.0, 0.0};
+    std::vector<float> fit(static_cast<size_t>(pattern_blocks) * count);
+    dsp_known_match best = {0.0, 0, 0.0, 0.0, 0.0};
     double best_score = 0.0;
     for (int f = 0; f < frequency_count; ++f) {
         // The conjugate of each expected symbol at this carrier offset.
@@ -45,43 +46,52 @@ int dsp_known_search(const float *iq, int count, const unsigned char *pattern, c
                 }
             }
         }
-        for (int start = 0; start < starts; ++start) {
-            double matched = 0.0, total = 0.0, squares = 0.0;
-            for (int frame = start;; frame += 2 * period) {
+        // How well each block fits at each sample, once for all starts and
+        // clock errors.
+        const int span = 2 * (block_length - 1) + 1;
+        const int places = count - span + 1;
+        for (int b = 0; b < pattern_blocks; ++b) {
+            float *row = &fit[static_cast<size_t>(b) * count];
+            for (int first = 0; first < places; ++first) {
+                float strongest = 0.0f;
+                for (int a = 0; a < alternatives; ++a) {
+                    const float *pr = &re[(a * pattern_blocks + b) * block_length];
+                    const float *pi_ = &im[(a * pattern_blocks + b) * block_length];
+                    float sr = 0.0f, si = 0.0f;
+                    for (int k = 0; k < block_length; ++k) {
+                        const float xr = iq[2 * (first + 2 * k)], xi = iq[2 * (first + 2 * k) + 1];
+                        sr += xr * pr[k] - xi * pi_[k];
+                        si += xr * pi_[k] + xi * pr[k];
+                    }
+                    strongest = std::max(strongest, sr * sr + si * si);
+                }
+                row[first] = strongest;
+            }
+        }
+        for (int s = 0; s < stretch_count; ++s) {
+            for (int start = 0; start < starts; ++start) {
+                double matched = 0.0, total = 0.0, squares = 0.0;
                 // A repeating frame may begin before the signal does.
-                for (int side = 0; side < (period > 0 && frame == start ? 2 : 1); ++side) {
-                    const int origin = side == 0 ? frame : frame - 2 * period;
+                for (int frame = period > 0 ? start - 2 * period : start; frame < count; frame += 2 * period) {
                     for (int b = 0; b < pattern_blocks; ++b) {
-                        const int first = origin + 2 * positions[b];
-                        const int last = first + 2 * (block_length - 1);
-                        if (first < 0 || last >= count) continue;
-                        double strongest = 0.0;
-                        for (int a = 0; a < alternatives; ++a) {
-                            const float *pr = &re[(a * pattern_blocks + b) * block_length];
-                            const float *pi_ = &im[(a * pattern_blocks + b) * block_length];
-                            float sr = 0.0f, si = 0.0f;
-                            for (int k = 0; k < block_length; ++k) {
-                                const float xr = iq[2 * (first + 2 * k)], xi = iq[2 * (first + 2 * k) + 1];
-                                sr += xr * pr[k] - xi * pi_[k];
-                                si += xr * pi_[k] + xi * pr[k];
-                            }
-                            strongest = std::max(strongest, static_cast<double>(sr) * sr + static_cast<double>(si) * si);
-                        }
-                        matched += strongest;
-                        const double held = (energy[last + 2] - energy[first]) * block_length;
+                        const int nominal = frame + 2 * positions[b];
+                        const int first = nominal + static_cast<int>(std::lround(stretches[s] * nominal));
+                        if (first < 0 || first >= places) continue;
+                        matched += fit[static_cast<size_t>(b) * count + first];
+                        const double held = (energy[first + span + 1] - energy[first]) * block_length;
                         total += held;
                         squares += held * held;
                     }
+                    if (period == 0) break;
                 }
-                if (period == 0 || frame + 2 * period >= count) break;
-            }
-            if (total <= 0.0) continue;
-            const double coherence = matched / total;
-            const double blocks = total * total / squares;
-            const double score = (coherence - noise) * std::sqrt(blocks);
-            if (score > best_score) {
-                best_score = score;
-                best = {coherence, start, frequencies[f], blocks};
+                if (total <= 0.0) continue;
+                const double coherence = matched / total;
+                const double blocks = total * total / squares;
+                const double score = (coherence - noise) * std::sqrt(blocks);
+                if (score > best_score) {
+                    best_score = score;
+                    best = {coherence, start, frequencies[f], stretches[s], blocks};
+                }
             }
         }
     }

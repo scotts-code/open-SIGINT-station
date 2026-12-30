@@ -67,15 +67,14 @@ final class SignalCheckTests: XCTestCase {
         return try XCTUnwrap(inspector.matches[id])
     }
 
-    func testABoxedSoundingIsNamed() async throws {
-        var rng = SystemRandomNumberGenerator()
+    func testABoxedSoundingIsNamedWithItsStation() async throws {
         let station = makeStation()
-        let wave = HFModemTestSignal.ale(words: 3, rate: rate, offset: dial + 1_625 - center, rng: &rng)
-        let match = try strongest(await inspect(wave, snr: 12, seconds: 3, station: station))
+        let wave = HFModemTestSignal.ale(from: "TESTONE", rate: rate, offset: dial + 1_625 - center)
+        let match = try strongest(await inspect(wave, snr: 12, seconds: 4, station: station))
         XCTAssertEqual(match.headline, "ALE")
         let details = try XCTUnwrap(match.confirmed).details
         XCTAssertTrue(details.contains { $0.contains("USB) on 13927.0") || $0.contains("USB) on 13926.9") }, "\(details)")
-        XCTAssertTrue(details.contains { $0.contains("No message or address was read") })
+        XCTAssertTrue(details.contains { $0.hasSuffix("Sounding from TESTONE") }, "\(details)")
     }
 
     func testABoxedModemIsNamed() async throws {

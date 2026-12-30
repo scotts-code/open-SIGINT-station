@@ -130,8 +130,9 @@ width alone say nothing about which it is. For such types the library names a
 `recognizer`: when a signal fits one, the inspector checks the signal itself
 right after measuring. Until that check confirms it, the type is never the
 headline. The check looks only for the parts that are the same in every
-transmission. It never reads a message or an address, so it works the same
-when the traffic is encrypted.
+transmission, so it works the same when the traffic is encrypted. Once ALE is
+confirmed, its decoder also reads the station addresses, which are sent in the
+clear ([decoders.md](decoders.md)). Messages are never read.
 
 | Type | What is checked |
 |---|---|
@@ -154,6 +155,15 @@ other signals was taken for either, among them RTTY, other 8-tone and PSK
 signals, a voice-like buzz and a PSK signal with known symbols of its own.
 Repeating radar sweeps did fit the modem's pattern at first. So the pattern must
 now also stand out from three made-up ones that no one sends.
+
+Checked too on 100 public sample recordings from the Signal Identification Wiki
+(sigidwiki.com; not in this repository): the one ALE recording and 13 of the
+14 of 110A serial tone (one of them STANAG 4415) were recognized. The speed
+fitted the file's name wherever it gives one. None of the other 85, among them
+RTTY, PACTOR, HFDL, STANAG 4285 and 4529, Link 11 and third generation ALE,
+was taken for either. In several, the sender's clock was off by up to 850
+millionths, which hid the speed at first. So the known symbols are now also
+tried with clocks up to 1000 millionths off.
 Not handled: lower sideband modems, third generation ALE, the wider waveforms
 of 110B and 110C, and frequency hopping.
 

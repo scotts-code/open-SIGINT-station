@@ -13,7 +13,8 @@ import SIGINTCore
 /// each bit comes back 49 bits later. 49 is not a multiple of 3, so the
 /// repeat uses other tones and only shows when tones, timing and the bits of
 /// each tone are all as in the standard. That repeat is the whole test: the
-/// error correction is not undone and no word or address is read.
+/// error correction is not undone and no word or address is read here;
+/// `ALEDecoder` reads the addresses.
 public struct ALERecognizer: SignalRecognizer {
     public let descriptor = DecoderDescriptor(
         id: "ale-2g", name: "ALE", modes: ["ale"], minimumSampleRate: 2_000,
@@ -78,18 +79,9 @@ public struct ALERecognizer: SignalRecognizer {
         result.snrDB = Self.snrDB(iq, sampleRate: Self.rate, seconds: Self.neededSeconds, bandwidthHz: width, noiseDensity: input.noiseDensity)
 
         let frames = amplitudes(iq)
-        var best = Run()
-        // Lowest tone at the middle minus half the seven spacings.
-        let middle = Self.fftSize / 2 - 7 * Self.binsPerTone / 2
-        let reach = Int((Self.searchHz / Self.binHz).rounded())
-        for bin in middle - reach ... middle + reach where bin >= 0 && bin + 7 * Self.binsPerTone < Self.fftSize {
-            for phase in 0 ..< Self.symbolSamples / Self.hop {
-                let bits = softBits(frames, bin: bin, phase: phase)
-                if let run = longestRun(bits, bin: bin, phase: phase), run.sigma > best.sigma { best = run }
-            }
-        }
+        let best = bestRun(wordMatches(frames))
         result.score = best.sigma
-        guard best.sigma >= Self.clearSigma, distinctTones(frames, best) >= 5, repeatsOnlyByWord(frames, best) else {
+        guard isALE(frames, best) else {
             result.verdict = miss(input, snrDB: result.snrDB, neededSNRDB: Self.neededSNRDB, neededSeconds: Self.neededSeconds)
             return result
         }
@@ -188,36 +180,68 @@ public struct ALERecognizer: SignalRecognizer {
         }
     }
 
-    /// The run of back to back words that stands out most.
-    func longestRun(_ bits: [Float], bin: Int, phase: Int) -> Run? {
-        let symbols = bits.count / 3
-        guard symbols >= Self.wordSymbols else { return nil }
+    /// How well a word starting at each symbol repeats, for one place of the
+    /// tones and one symbol phase.
+    struct WordMatches {
+        var bin: Int
+        var phase: Int
+        var correlation: [Float]
+    }
+
+    /// Every place of the tones within reach, and every symbol phase.
+    func wordMatches(_ frames: Frames) -> [WordMatches] {
+        // Lowest tone at the middle minus half the seven spacings.
+        let middle = Self.fftSize / 2 - 7 * Self.binsPerTone / 2
+        let reach = Int((Self.searchHz / Self.binHz).rounded())
+        var out: [WordMatches] = []
+        for bin in middle - reach ... middle + reach where bin >= 0 && bin + 7 * Self.binsPerTone < Self.fftSize {
+            for phase in 0 ..< Self.symbolSamples / Self.hop {
+                let bits = softBits(frames, bin: bin, phase: phase)
+                let places = bits.count / 3 - Self.wordSymbols + 1
+                guard places > 0 else { continue }
+                let correlation = bits.withUnsafeBufferPointer { b in (0 ..< places).map { wordCorrelation(b, symbol: $0) } }
+                out.append(WordMatches(bin: bin, phase: phase, correlation: correlation))
+            }
+        }
+        return out
+    }
+
+    /// The run of back to back words that stands out most, among symbols
+    /// `from` up to (not including) `to`.
+    func bestRun(_ matches: [WordMatches], from: Int = 0, to: Int = .max) -> Run {
         let pairs = Double(2 * Self.wordBits)
-        var best = Run(bin: bin, phase: phase)
-        bits.withUnsafeBufferPointer { b in
-            for residue in 0 ..< min(Self.wordSymbols, symbols - Self.wordSymbols + 1) {
-                var sum = 0.0, start = residue, words = 0
-                for s in stride(from: residue, through: symbols - Self.wordSymbols, by: Self.wordSymbols) {
-                    let c = Double(wordCorrelation(b, symbol: s))
-                    // A word that does not repeat ends the run.
-                    if c < 0.2 {
-                        (sum, words) = (0, 0)
-                        continue
-                    }
-                    if words == 0 { start = s }
-                    sum += c
-                    words += 1
-                    let sigma = sum * (pairs / Double(words)).squareRoot()
-                    if sigma > best.sigma {
-                        best.sigma = sigma
-                        best.correlation = sum / Double(words)
-                        best.symbol = start
-                        best.words = words
+        var best = Run()
+        for place in matches {
+            place.correlation.withUnsafeBufferPointer { correlation in
+                let last = min(to == .max ? correlation.count - 1 : to - Self.wordSymbols, correlation.count - 1)
+                guard last >= from else { return }
+                for first in from ... min(from + Self.wordSymbols - 1, last) {
+                    var sum = 0.0, start = first, words = 0
+                    for s in stride(from: first, through: last, by: Self.wordSymbols) {
+                        let c = Double(correlation[s])
+                        // A word that does not repeat ends the run.
+                        if c < 0.2 {
+                            (sum, words) = (0, 0)
+                            continue
+                        }
+                        if words == 0 { start = s }
+                        sum += c
+                        words += 1
+                        let sigma = sum * (pairs / Double(words)).squareRoot()
+                        if sigma > best.sigma {
+                            best = Run(sigma: sigma, correlation: sum / Double(words), bin: place.bin, phase: place.phase, symbol: start,
+                                       words: words)
+                        }
                     }
                 }
             }
         }
         return best
+    }
+
+    /// Whether a run is ALE, and not something else that repeats.
+    func isALE(_ frames: Frames, _ run: Run) -> Bool {
+        run.sigma >= Self.clearSigma && distinctTones(frames, run) >= 5 && repeatsOnlyByWord(frames, run)
     }
 
     private func symbolRows(_ run: Run) -> [Int] {

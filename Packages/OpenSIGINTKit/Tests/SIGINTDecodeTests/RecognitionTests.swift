@@ -147,6 +147,27 @@ final class RecognitionTests: XCTestCase {
         }
     }
 
+    /// A sound card's clock may be off by several hundred millionths, which
+    /// moves the symbols out of step within a second.
+    func testASpeedIsFoundWhenTheSendersClockIsOff() throws {
+        for (speed, variant) in [(HFModemTestSignal.Speed.fast, "2400 or 4800 bit/s"), (.slow, "150 to 1200 bit/s"), (.slowest, "75 bit/s")] {
+            for error in [-850e-6, 850e-6] {
+                let block = HFTestSignal.capture(seconds: 6, snr: 6) {
+                    HFTestSignal.psk(HFTestSignal.serialTone(speed, seconds: 5, rng: &$0), baud: 2_400 * (1 + error))
+                }
+                XCTAssertEqual(try check("mil-188-110a", block).variant, variant, "\(error)")
+            }
+        }
+    }
+
+    /// The strongest 4 s can lie wholly inside the long preamble.
+    func testASpeedIsFoundAfterALongPreamble() throws {
+        let block = HFTestSignal.capture(seconds: 8, snr: 10) {
+            HFTestSignal.psk(HFTestSignal.serialTone(.fast, segments: 24, seconds: 2, rng: &$0))
+        }
+        XCTAssertEqual(try check("mil-188-110a", block).variant, "2400 or 4800 bit/s")
+    }
+
     func testThePreambleAloneIsEnough() throws {
         let block = HFTestSignal.capture(seconds: 1, snr: -3) { HFTestSignal.psk(HFTestSignal.serialTone(.slow, seconds: 0, rng: &$0)) }
         let result = try check("mil-188-110a", block)

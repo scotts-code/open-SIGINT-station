@@ -78,6 +78,8 @@ struct KnownPattern {
         /// Start, samples, two a symbol.
         var offset = 0
         var frequencyHz = 0.0
+        /// Length of the sender's symbols against nominal, a fraction.
+        var stretch = 0.0
         /// How far above noise, in its standard deviations.
         var sigma: Double { (coherence - noise) / spread }
     }
@@ -98,7 +100,7 @@ struct KnownPattern {
         return [backwards, mirrored, both]
     }
 
-    func search(_ iq: [Float], symbolRate: Double, frequencies: [Double]) -> Match? {
+    func search(_ iq: [Float], symbolRate: Double, frequencies: [Double], stretches: [Double] = [0]) -> Match? {
         var found = dsp_known_match()
         let relative = frequencies.map { $0 / symbolRate }
         var where_: [Int32] = []
@@ -112,10 +114,10 @@ struct KnownPattern {
         }
         let length = Double(blockLength)
         guard dsp_known_search(iq, Int32(iq.count / 2), symbols, where_, Int32(positions.count), Int32(blockLength), Int32(alternatives),
-                               Int32(period), relative, Int32(relative.count),
+                               Int32(period), relative, Int32(relative.count), stretches, Int32(stretches.count),
                                mean / length, &found) == 1, found.blocks > 0 else { return nil }
         return Match(coherence: found.coherence, noise: mean / length, spread: (variance / found.blocks).squareRoot() / length,
-                     blocks: found.blocks, offset: Int(found.offset), frequencyHz: found.frequency * symbolRate)
+                     blocks: found.blocks, offset: Int(found.offset), frequencyHz: found.frequency * symbolRate, stretch: found.stretch)
     }
 }
 
@@ -141,6 +143,14 @@ public struct SerialToneRecognizer: SignalRecognizer {
     /// Known symbols are looked for in the strongest stretch this long.
     static let dataSeconds = 4.0
     static let maximumSeconds = 60.0
+    /// Longest preamble, and the shortest, seconds.
+    static let preambleSeconds = [4.8, 0.6]
+    /// When the known symbols do not fit well, clocks up to this far off are
+    /// tried too, over a shorter stretch, in steps that keep the symbols in
+    /// place to a fraction of one.
+    static let clockSeconds = 1.5
+    static let clockErrors = (-10 ... 10).map { Double($0) * 1e-4 }
+    static let goodCoherence = 0.6
     /// A match counts when it is both a clear share of the energy and far
     /// above what noise gives.
     static let clearCoherence = 0.15
@@ -226,39 +236,40 @@ public struct SerialToneRecognizer: SignalRecognizer {
         let width = min(input.signal.upperHz - input.signal.lowerHz, 0.82 * Self.rate)
         result.snrDB = Self.snrDB(iq, sampleRate: Self.rate, seconds: Self.neededSeconds, bandwidthHz: width, noiseDensity: input.noiseDensity)
 
-        let strongest = Self.strongestStretch(iq, length: Int(Self.dataSeconds * Self.rate))
-        let data = Array(iq[2 * strongest.lowerBound ..< 2 * strongest.upperBound])
-        var found: [(part: Part, match: KnownPattern.Match)] = []
-        for part in Part.allCases {
-            let pattern = part.pattern
-            // A block stays in step within half a cycle over its length.
-            let step = 0.5 * SerialTone.symbolRate / Double(pattern.blockLength)
-            let count = Int((Self.searchHz / step).rounded(.up))
-            let coarse = (-count ... count).map { Double($0) * step }
-            let samples = part == .preamble ? iq : data
-            guard var match = pattern.search(samples, symbolRate: SerialTone.symbolRate, frequencies: coarse), match.blocks >= Self.clearBlocks else { continue }
-            guard match.coherence >= Self.clearCoherence, match.sigma >= Self.clearSigma else { continue }
-            // The real pattern must stand out from ones nobody sends.
-            let excess = match.coherence - match.noise
-            let decoys = pattern.decoys.compactMap { $0.search(samples, symbolRate: SerialTone.symbolRate, frequencies: coarse) }
-            guard decoys.allSatisfy({ excess >= Self.clearOverDecoys * ($0.coherence - $0.noise) }) else { continue }
-            let fine = (-8 ... 8).map { match.frequencyHz + Double($0) * step / 8 }
-            match = pattern.search(samples, symbolRate: SerialTone.symbolRate, frequencies: fine) ?? match
-            if part != .preamble { match.offset += strongest.lowerBound }
-            result.score = max(result.score, match.coherence)
-            found.append((part, match))
+        var found: [Found] = []
+        if let preamble = fit(.preamble, iq, from: 0) { found.append(preamble) }
+        // The strongest stretch may hold nothing but a long preamble, so
+        // look after that too.
+        let n = iq.count / 2, length = Int(Self.dataSeconds * Self.rate)
+        var stretches = [Self.strongestStretch(iq, length: length)]
+        if let start = found.first?.match.offset {
+            let after = Self.preambleSeconds.map { start + Int($0 * Self.rate) }.first { $0 + Int(Self.rate) <= n }
+            if let after { stretches.append(after ..< min(after + length, n)) }
         }
+        let speeds: [Part] = [.fastData, .slowData, .slowest]
+        for stretch in stretches {
+            for part in speeds { if let fit = fit(part, iq, in: stretch) { found.append(fit) } }
+        }
+        if !found.contains(where: { $0.part != .preamble && $0.match.coherence >= Self.goodCoherence }) {
+            for stretch in stretches {
+                let short = max(stretch.lowerBound, stretch.upperBound - Int(Self.clockSeconds * Self.rate)) ..< stretch.upperBound
+                for part in speeds { if let fit = fit(part, iq, in: short, clockErrors: Self.clockErrors) { found.append(fit) } }
+            }
+        }
+        result.score = found.map(\.match.coherence).max() ?? 0
         guard let clearest = found.max(by: { $0.match.sigma < $1.match.sigma }) else {
             result.verdict = miss(input, snrDB: result.snrDB, neededSNRDB: Self.neededSNRDB, neededSeconds: Self.neededSeconds)
             return result
         }
         result.verdict = .confirmed
         // The data part tells the speed; the preamble alone does not.
-        let speed = found.filter { $0.part != .preamble }.max { $0.match.sigma < $1.match.sigma }
+        // The known symbols of one speed are partly those of another, so the
+        // speed is the one that fits best, not the one that is surest.
+        let speed = found.filter { $0.part != .preamble }.max { $0.match.coherence - $0.match.noise < $1.match.coherence - $1.match.noise }
         result.variant = speed?.part.variant
         result.dialFrequencyHz = input.centerHz + clearest.match.frequencyHz - SerialTone.carrierHz
-        let first = Double(clearest.match.offset) / Self.rate
-        let end = clearest.part == .preamble ? first + 0.2 : Double(strongest.upperBound) / Self.rate
+        let first = Double(clearest.start) / Self.rate
+        let end = Double(clearest.end) / Self.rate
         result.time = first ... max(end, first)
         result.findings = [part(.preamble, in: found), speed].compactMap { $0 }.map { item in
             item.part.finding + String(format: ": %.0f%% of their energy fits, and noise would give %.0f%%.",
@@ -267,8 +278,39 @@ public struct SerialToneRecognizer: SignalRecognizer {
         return result
     }
 
-    private func part(_ part: Part, in found: [(part: Part, match: KnownPattern.Match)]) -> (part: Part, match: KnownPattern.Match)? {
-        found.first { $0.part == part }
+    /// One part found in the signal, and where, in samples at `rate`.
+    struct Found {
+        var part: Part
+        var match: KnownPattern.Match
+        var start: Int
+        var end: Int
+    }
+
+    private func part(_ part: Part, in found: [Found]) -> Found? { found.first { $0.part == part } }
+
+    private func fit(_ part: Part, _ iq: [Float], from start: Int) -> Found? { fit(part, iq, in: start ..< iq.count / 2) }
+
+    /// Looks for one part in a stretch; nil unless it clearly is there.
+    private func fit(_ part: Part, _ iq: [Float], in stretch: Range<Int>, clockErrors: [Double] = [0]) -> Found? {
+        let samples = Array(iq[2 * stretch.lowerBound ..< 2 * stretch.upperBound])
+        let pattern = part.pattern
+        // A block stays in step within half a cycle over its length.
+        let step = 0.5 * SerialTone.symbolRate / Double(pattern.blockLength)
+        let count = Int((Self.searchHz / step).rounded(.up))
+        let coarse = (-count ... count).map { Double($0) * step }
+        guard var match = pattern.search(samples, symbolRate: SerialTone.symbolRate, frequencies: coarse, stretches: clockErrors),
+              match.blocks >= Self.clearBlocks, match.coherence >= Self.clearCoherence, match.sigma >= Self.clearSigma else { return nil }
+        // The real pattern must stand out from ones nobody sends.
+        let excess = match.coherence - match.noise
+        let decoys = pattern.decoys.compactMap {
+            $0.search(samples, symbolRate: SerialTone.symbolRate, frequencies: coarse, stretches: clockErrors)
+        }
+        guard decoys.allSatisfy({ excess >= Self.clearOverDecoys * ($0.coherence - $0.noise) }) else { return nil }
+        let fine = (-8 ... 8).map { match.frequencyHz + Double($0) * step / 8 }
+        match = pattern.search(samples, symbolRate: SerialTone.symbolRate, frequencies: fine, stretches: [match.stretch]) ?? match
+        let first = stretch.lowerBound + match.offset
+        return Found(part: part, match: match, start: first,
+                     end: part == .preamble ? first + 2 * SerialTone.segmentLength : stretch.upperBound)
     }
 
     /// The stretch of `length` samples with the most energy.

@@ -28,6 +28,34 @@ public enum HFModemTestSignal {
             let word = (0 ..< 49).map { _ in UInt8(Bool.random(using: &rng) ? 1 : 0) }
             for _ in 0 ..< 3 { bits += repeats ? word : (0 ..< 49).map { _ in UInt8(Bool.random(using: &rng) ? 1 : 0) } }
         }
+        return ale(bits: bits, rate: rate, offset: offset)
+    }
+
+    /// A readable ALE transmission between made-up stations: a call when
+    /// `to` is given, a sounding otherwise, sent `times` times over.
+    public static func ale(to: String? = nil, from: String, times: Int = 2, rate: Double, offset: Double = 0) -> [Float] {
+        var words: [ALEWord] = []
+        for _ in 0 ..< times {
+            if let to { words += address(.to, to) }
+        }
+        for _ in 0 ..< (to == nil ? times : 1) { words += address(.thisIs, from) }
+        return ale(words, rate: rate, offset: offset)
+    }
+
+    static func ale(_ words: [ALEWord], rate: Double, offset: Double = 0) -> [Float] {
+        ale(bits: words.flatMap { $0.bits + $0.bits + $0.bits }, rate: rate, offset: offset)
+    }
+
+    /// An address as words: its kind, then data and rep in turn.
+    static func address(_ kind: ALEWord.Kind, _ text: String) -> [ALEWord] {
+        var characters = Array(text.utf8)
+        while characters.count % 3 != 0 { characters.append(64) }
+        return stride(from: 0, to: characters.count, by: 3).map { i in
+            ALEWord(kind: i == 0 ? kind : i % 6 == 3 ? .data : .rep, characters: Array(characters[i ..< i + 3]))
+        }
+    }
+
+    private static func ale(bits: [UInt8], rate: Double, offset: Double) -> [Float] {
         var tones: [Int] = []
         for i in stride(from: 0, to: bits.count, by: 3) {
             let value = bits[i] << 2 | bits[i + 1] << 1 | bits[i + 2]

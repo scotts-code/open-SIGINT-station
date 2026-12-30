@@ -22,6 +22,8 @@ typedef struct dsp_known_match {
     int offset;
     /// Offset of the carrier from 0 Hz, cycles per symbol.
     double frequency;
+    /// How much longer the sender's symbols are than nominal, as a fraction.
+    double stretch;
     /// Blocks of known symbols compared, counting those with little energy
     /// for less: a signal's edge has the energy of one block, not of all.
     double blocks;
@@ -41,10 +43,12 @@ typedef struct dsp_known_match {
 ///
 /// `period` is the frame length in symbols: every repeat of the frame in the
 /// signal is added up. 0 looks for one frame only, anywhere.
+/// `stretches` are the clock errors to try: sound cards differ by up to about
+/// a thousandth, which moves the symbols by several over a few seconds.
 /// Returns 0 when the signal is too short or an argument is out of range.
 int dsp_known_search(const float *iq, int count, const unsigned char *pattern, const int *positions, int pattern_blocks,
                      int block_length, int alternatives, int period, const double *frequencies, int frequency_count,
-                     double noise, dsp_known_match *out);
+                     const double *stretches, int stretch_count, double noise, dsp_known_match *out);
 
 #ifdef __cplusplus
 }

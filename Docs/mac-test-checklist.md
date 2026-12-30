@@ -1142,7 +1142,8 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 - [ ] ⇧-drag a box over a whole burst, a little wider than the signal, and choose
   **Identify**. A second or so after the measurements, the line should read
   "ALE" or "MIL-STD-188-110A modem" with the speed, and the opened line should
-  say what fitted and the USB dial frequency.
+  say what fitted and the USB dial frequency. For ALE it should also list who
+  sounds or calls whom ("Sounding from …", "Call to … from …"), never a message.
 - [ ] Do the same on an SSB voice. It must not read as either.
 - [ ] Save each box with **Save I/Q**, right or wrong.
 

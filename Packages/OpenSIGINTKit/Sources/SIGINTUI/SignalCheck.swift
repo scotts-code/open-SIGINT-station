@@ -12,6 +12,13 @@ public struct SignalCheck: Sendable, Equatable, Identifiable {
     /// "ALE".
     public var name: String
     public var outcome: RecognitionOutcome
+    /// What the matching decoder read, for a type that has one: the station
+    /// addresses of ALE.
+    public var decoded: DecodeOutcome?
+
+    public static func == (a: SignalCheck, b: SignalCheck) -> Bool {
+        a.id == b.id && a.name == b.name && a.outcome == b.outcome && a.details == b.details
+    }
 
     public var isConfirmed: Bool {
         if case let .checked(result) = outcome { return result.verdict == .confirmed }
@@ -57,8 +64,42 @@ public struct SignalCheck: Sendable, Equatable, Identifiable {
         if let dial = result.dialFrequencyHz {
             lines.append(String(format: "To listen: upper sideband (USB) on %.2f kHz.", dial / 1_000))
         }
-        lines.append("Recognized by type only. No message or address was read.")
+        lines += addressLines
         return lines
+    }
+
+    /// Lines listed for one box.
+    static let maximumLines = 12
+
+    private var addressLines: [String] {
+        guard let decoded else { return ["Recognized by type only. No message or address was read."] }
+        let messages: [DecodedMessage]
+        switch decoded {
+        case let .decoded(found): messages = found
+        case .blocked: return ["The privacy rules do not allow reading addresses here."]
+        case let .failed(text): return ["Addresses could not be read: \(text)."]
+        case .unknownDecoder: return ["Recognized by type only. No message or address was read."]
+        }
+        guard !messages.isEmpty else { return ["No station address could be read. The signal may be too weak or fading."] }
+        var lines = messages.prefix(Self.maximumLines).map { String(format: "At %.1f s: ", $0.timeOffset) + $0.text }
+        if messages.count > Self.maximumLines { lines.append("And \(messages.count - Self.maximumLines) more.") }
+        if messages.contains(where: { $0.fields["other"] != nil }) {
+            lines.append("It also carries commands or a text message, which are not shown.")
+        }
+        return lines
+    }
+
+    /// The decoder that reads what a confirmed type sends in the clear.
+    static let readers = ["ale-2g": ALEDecoder.id]
+
+    private static func read(_ id: String, _ outcome: RecognitionOutcome, _ signal: DecoderInput, _ registry: DecoderRegistry) -> DecodeOutcome? {
+        guard let reader = readers[id], case let .checked(result) = outcome, result.verdict == .confirmed,
+              let dial = result.dialFrequencyHz else { return nil }
+        // Only the band of this signal: its tones and a little either side.
+        var input = signal
+        input.lowerHz = dial + 500
+        input.upperHz = dial + 2_750
+        return registry.run(reader, on: input)
     }
 
     /// Checks a cut-out for every type that fits one signal's measurements.
@@ -71,7 +112,8 @@ public struct SignalCheck: Sendable, Equatable, Identifiable {
         var checks: [SignalCheck] = []
         for candidate in candidates {
             guard let id = candidate.recognizer, registry.recognizers[id] != nil else { continue }
-            checks.append(SignalCheck(id: id, name: candidate.name, outcome: registry.recognize(id, in: input)))
+            let outcome = registry.recognize(id, in: input)
+            checks.append(SignalCheck(id: id, name: candidate.name, outcome: outcome, decoded: read(id, outcome, signal, registry)))
         }
         return checks
     }
