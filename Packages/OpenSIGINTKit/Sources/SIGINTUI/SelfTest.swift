@@ -213,6 +213,8 @@ public struct SelfTestLimits: Sendable {
     public var tagSeconds = 2.0
     /// Samples averaged for one level reading.
     public var levelSeconds = 0.2
+    /// How often a measurement is tried when samples go missing in it.
+    public var collectTries = 5
     /// Largest error of a gain step, dB.
     public var gainToleranceDB = 3.0
     /// Height above the noise a signal needs for the gain check, dB.

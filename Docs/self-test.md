@@ -63,6 +63,9 @@ the part.
 
 Some limits to know about:
 
+- A measurement during which samples go missing is made again, up to five
+  times, and the check's measurements say how often. If samples go missing
+  every time, the check fails and says so.
 - A frequency standard running near the receiver leaks a carrier at 10 MHz
   that looks the same as WWV.
 - A notch can only be seen to be as deep as the station is strong. When the

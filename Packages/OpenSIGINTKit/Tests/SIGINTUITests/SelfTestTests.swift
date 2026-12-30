@@ -155,6 +155,17 @@ final class SelfTestTests: XCTestCase {
         XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
     }
 
+    /// Lost samples are zeros in the buffer. Measured, they looked like a
+    /// noise floor 200 dB too low, and a band without a station failed.
+    func testGapsAreNotMeasuredAsNoise() async throws {
+        let controller = try makeController(driver: BrokenDriver(kind: .losesSamples))
+        defer { controller.close() }
+        let report = try await run(controller, [.notches])
+        XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
+        XCTAssertTrue(report.text().contains("Samples went missing during"), report.text())
+        XCTAssertFalse(report.text().contains("nothing could be measured"), report.text())
+    }
+
     func testAReceiverThatDoesNotOpenAgainFailsAndEndsTheRun() async throws {
         let driver = BrokenDriver(kind: .opensOnce)
         let controller = try makeController(driver: driver)
@@ -515,7 +526,7 @@ final class SelfTestTests: XCTestCase {
 
 /// A simulated receiver with a fault.
 private struct BrokenDriver: ReceiverDriver {
-    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind, missesOneTuning }
+    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind, missesOneTuning, losesSamples }
 
     /// Every setting asked for, and how often it was opened.
     final class Log: @unchecked Sendable {
@@ -547,7 +558,9 @@ private struct BrokenDriver: ReceiverDriver {
     func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
         if log.opened() > 1 && kind == .opensOnce { throw ReceiverError.deviceNotFound(device.name) }
         log.note(settings)
-        return try BrokenReceiver(inner: SimulatedReceiver(profile: Self.profile, settings: settings), kind: kind, log: log)
+        // The band without a station is wanted when samples go missing.
+        let used = kind == .losesSamples ? .rspduo : Self.profile
+        return try BrokenReceiver(inner: SimulatedReceiver(profile: used, settings: settings), kind: kind, log: log)
     }
 }
 
@@ -593,6 +606,21 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
 
     func makeBlockStream() -> AsyncStream<IQBlock> {
         let blocks = inner.makeBlockStream()
+        if kind == .losesSamples {
+            // Gaps of 0.12 s, longer than a measurement: some fall wholly
+            // inside one.
+            let (stream, put) = AsyncStream<IQBlock>.makeStream()
+            let task = Task.detached {
+                var number = 0
+                for await block in blocks {
+                    number += 1
+                    if number % 20 >= 6 { put.yield(block) }
+                }
+                put.finish()
+            }
+            put.onTermination = { _ in task.cancel() }
+            return stream
+        }
         if kind == .missesOneTuning {
             let (stream, put) = AsyncStream<IQBlock>.makeStream()
             let task = Task.detached {
