@@ -186,6 +186,7 @@ extension StationController {
 
     func startSession(_ schedule: MonitorSchedule, occurrence: ScheduleOccurrence, at now: Date) {
         selfTest.stop(reason: "a scheduled session started.")
+        signalCheck.cancel()
         var state = MonitorSessionState(occurrence: occurrence, name: schedule.name, action: schedule.action, startedAt: now)
         state.returnAfter = schedule.returnAfter
         state.summaryAtEnd = schedule.summaryAtEnd
@@ -370,7 +371,7 @@ extension StationController {
     /// Takes each waterfall line: the floor and occupancy once a second for
     /// the minute samples and the floor alerts.
     func monitorLine(_ row: WaterfallRow) {
-        guard monitorSettings.enabled, !selfTest.isRunning else { return }
+        guard monitorSettings.enabled, !selfTest.isRunning, !signalCheck.isRunning else { return }
         let now = Date().timeIntervalSinceReferenceDate
         guard now - monitor.lastLineCheck >= 1 else { return }
         monitor.lastLineCheck = now

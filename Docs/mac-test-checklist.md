@@ -687,6 +687,23 @@ use (light or dark), and anything cut off or hard to read.
 drop; Save Report… from the survey; any real signal that vanished from the
 carrier list.
 
+### A11e. Check Signal (needs the RSPduo)
+
+- [ ] Tune to 226.300 MHz at 2 MS/s, AGC off. A line should stand at about
+  226.400 MHz. Right-click it and choose Check Signal Here. In about two
+  seconds the marker list should say "A false copy made by the receiver", with
+  the 7th multiple and 66 × 24 MHz, and the center should be back at 226.300.
+- [ ] Press Label This Line Automatically. The receiver moves once more, further. Then tune to
+  222.800 MHz: within 10 seconds the line near 222.400 MHz should be labeled
+  "Made by the receiver".
+- [ ] Do the same check on a steady station, such as WWV at 10 MHz. It should
+  say "Moves like a real signal".
+- [ ] By hand: mark a peak, retune by 100 kHz, mark it again. The marker list
+  should compare the two.
+- [ ] Nothing you can click in the marker list moves while results come in.
+- [ ] Analysis > Interference > Interference Window lists it under "Lines labeled
+  automatically". Press Remove: the label goes.
+
 ### A12. Saved analyses (PR 54)
 
 - [ ] Open a recording, ⌥-click three markers, rename one and lock it, set a

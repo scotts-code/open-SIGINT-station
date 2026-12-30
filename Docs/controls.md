@@ -173,6 +173,14 @@ measurement bar or its text.
   line is solid instead of dashed. Peak Search leaves it and places a new
   marker, measured from it. Markers are not kept between launches on their
   own; a saved analysis carries them.
+- **Check Signal.** In a marker's ⋯ menu, or Check Signal Here in the
+  right-click menu. It moves the receiver a few kilohertz for about two
+  seconds and tells from how the line moves whether it is a false copy the
+  receiver makes. See [Is it a real signal?](interference.md#is-it-a-real-signal).
+- **Two marks of one line.** A marker remembers where the receiver was tuned.
+  Mark a peak, retune, and mark the same peak again: the marker list says how
+  far each moved and what that means. Marks from tunings too far apart to show
+  the same line are not compared.
 - **Use a marker anywhere.** Frequency fields and band edges have a
   marker button (map pin) that fills them from a marker: the tuning and
   VFO fields, the analysis band, antenna ranges, the Scan window's ranges
