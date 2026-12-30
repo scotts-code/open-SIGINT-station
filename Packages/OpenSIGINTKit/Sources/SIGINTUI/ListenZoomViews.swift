@@ -157,11 +157,9 @@ struct ListenZoomHeader: View {
                     .help(alert)
             }
             Spacer(minLength: 8)
-            tuning(withCenter: fit != .menu)
-            divider
-            filter
-            divider
-            zoom
+            tuning(withCenter: fit != .menu).controlGroupBox()
+            filter.controlGroupBox()
+            zoom.controlGroupBox()
             divider
             if fit == .menu {
                 moreMenu
@@ -174,7 +172,7 @@ struct ListenZoomHeader: View {
     }
 
     private var divider: some View {
-        Divider().frame(height: 16)
+        Rectangle().fill(Color.secondary.opacity(0.6)).frame(width: 2, height: 18)
     }
 
     /// A group's name, always shown so − and + can't be mistaken for zoom.
@@ -363,6 +361,17 @@ struct ListenZoomHeader: View {
 }
 
 extension View {
+    /// Tune, Filter and Zoom each sit in their own outlined box, so which
+    /// buttons belong to which is plain at a glance (Scott wanted stronger
+    /// separation than thin lines). Semantic colors keep it clear in light
+    /// and dark appearance.
+    func controlGroupBox() -> some View {
+        padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.55), lineWidth: 1))
+    }
+
     /// One line at its natural width: never wrapped into a letter column.
     func oneLine() -> some View {
         lineLimit(1).fixedSize()
