@@ -127,10 +127,8 @@ final class SignalCheckTests: XCTestCase {
         // also with the comb finder off. The real carrier gets no label.
         station.interference.settings.findCombs = false
         try await tune(station, 226.3e6)
-        // The first passes may still hold too few samples from this tuning,
-        // and until one succeeds the lines of a pass at another tuning stay
-        // (the display leaves those out by their center).
-        for _ in 0 ..< 100 where station.interference.madeLinesCenter != 226.3e6 || station.interference.madeLines.isEmpty {
+        // The first passes may still hold too few samples from this tuning.
+        for _ in 0 ..< 100 where station.interference.madeLines.isEmpty {
             await station.interference.step()
             try await Task.sleep(for: .milliseconds(100))
         }
