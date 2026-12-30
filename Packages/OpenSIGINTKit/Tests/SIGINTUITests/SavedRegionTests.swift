@@ -110,6 +110,37 @@ final class SavedRegionTests: XCTestCase {
         controller.close()
         XCTAssertNil(controller.savedBand)
     }
+
+    /// The signal kept for a paused view outlives its recording, and keeps
+    /// the band that recording held.
+    @MainActor
+    func testAPausedViewKeepsTheBandOfItsOwnRecording() async throws {
+        let region = try box((center - 20_000) ... (center + 20_000), capture(seconds: 4), savedBand: nil)
+        let file = try save(region).metadataURL, folder = file.deletingLastPathComponent()
+        let controller = StationController(drivers: [], profileDirectory: folder.appendingPathComponent("Profiles"),
+                                           recordingsDirectory: folder, historyRows: 64)
+        defer { controller.close() }
+        func wait(_ condition: () -> Bool) async throws {
+            for _ in 0 ..< 1_500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(condition())
+        }
+        controller.openRecording(url: file)
+        try await wait { controller.displayHistory.count >= 20 }
+        let band = try XCTUnwrap(controller.savedBand)
+        controller.holdViewForSelection()
+        try await wait { !controller.pausedSignals.isEmpty }
+        let top = try XCTUnwrap(controller.historyAnchor)
+
+        controller.close()
+        XCTAssertNil(controller.savedBand)
+        let late = try XCTUnwrap(controller.region(fromLine: top - 6, toLine: top, frequencies: center - 10_000, center + 10_000))
+        let found = await controller.rawSignal(of: late)
+        XCTAssertEqual(try XCTUnwrap(found).savedBand, band)
+
+        // The next recording starts live, so nothing of this one is kept for it.
+        controller.openRecording(url: file)
+        XCTAssertTrue(controller.pausedSignals.isEmpty)
+    }
     #endif
 
     /// The Radar Analysis window reads the raw samples itself.
