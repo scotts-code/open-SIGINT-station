@@ -122,7 +122,7 @@ final class InspectorColorTests: XCTestCase {
     }
 
     @MainActor
-    func testLimitsAndLookBelongToTheInspector() {
+    func testLimitsAndLookBelongToTheInspector() async {
         let station = StationController()
         let region = WaterfallRegion(channel: 0, frequency: 1e6 ... 1.1e6, lines: 0 ... 1, time: 0 ... 1, samples: 0 ..< 100, sampleRate: 1e6)
         let inspector = InspectorController(id: 1, station: station, region: region)

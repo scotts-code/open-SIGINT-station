@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
 

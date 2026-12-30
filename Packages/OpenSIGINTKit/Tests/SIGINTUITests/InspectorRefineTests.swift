@@ -43,7 +43,7 @@ final class InspectorRefineTests: XCTestCase {
         10 * log10(r.samples.reduce(0) { $0 + Double($1 * $1) } / Double(r.count))
     }
 
-    func testAPartKeepsItsPlaceInTimeAndFrequency() throws {
+    func testAPartKeepsItsPlaceInTimeAndFrequency() async throws {
         let box = box()
         // 5 to 15 kHz up, 1.0 to 2.0 s: x 0.625 to 0.875, newest at the top.
         let part = try XCTUnwrap(BoxPart(x0: 0.875, y0: 0.75, x1: 0.625, y1: 0.5))
@@ -121,7 +121,7 @@ final class InspectorRefineTests: XCTestCase {
         XCTAssertEqual(inspector.shownLines, kept)
     }
 
-    func testTooSmallAPartChangesNothing() {
+    func testTooSmallAPartChangesNothing() async {
         let station = StationController(), box = box()
         let inspector = InspectorController(id: 1, station: station, region: box.region)
         inspector.use(box)

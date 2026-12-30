@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTCore
 import SIGINTDisplay
 
 /// Averages the inspector's waterfall over neighboring frequencies and
@@ -157,9 +158,9 @@ struct InspectorColorControls: View {
             }
             if let range = inspector.colorRange {
                 HStack(spacing: 14) {
-                    NumberSlider(title: "Darkest", value: limit(\.floorDB), range: range, step: 0.5, decimals: 1, unit: "dBFS",
+                    NumberSlider(title: "Darkest", value: limit(\.floorDB), range: range, step: 0.5, unit: "dBFS", decimals: 1,
                                  help: "Levels at or below this get the darkest color. Set it just under the noise.")
-                    NumberSlider(title: "Brightest", value: limit(\.ceilingDB), range: range, step: 0.5, decimals: 1, unit: "dBFS",
+                    NumberSlider(title: "Brightest", value: limit(\.ceilingDB), range: range, step: 0.5, unit: "dBFS", decimals: 1,
                                  help: "Levels at or above this get the brightest color. Bring it down towards the noise to show faint signals.")
                 }
             }

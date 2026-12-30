@@ -9,7 +9,7 @@ import XCTest
 
 @MainActor
 final class InspectorShapeTests: XCTestCase {
-    func testThePictureKeepsTheBoxesShape() {
+    func testThePictureKeepsTheBoxesShape() async {
         // Tall and narrow, as a box 45 points wide and 130 tall.
         let tall = PictureSize.fitting(aspect: 45.0 / 130, width: 800)
         XCTAssertEqual(tall.height, 600)
@@ -20,7 +20,7 @@ final class InspectorShapeTests: XCTestCase {
         XCTAssertEqual(PictureSize.fitting(aspect: nil, width: 800), PictureSize(width: 800, height: 260))
     }
 
-    func testExtremeBoxesStayUsableAndSaySo() throws {
+    func testExtremeBoxesStayUsableAndSaySo() async throws {
         let narrow = PictureSize.fitting(aspect: 0.01, width: 800)
         XCTAssertEqual(narrow.width, 200)
         XCTAssertEqual(narrow.height, 600)
@@ -33,7 +33,7 @@ final class InspectorShapeTests: XCTestCase {
         XCTAssertLessThanOrEqual(PictureSize.fitting(aspect: 1, width: 300).width, 300)
     }
 
-    func testTheShapeIsTheOneOnTheMainWaterfallAndPartsKeepTheScale() throws {
+    func testTheShapeIsTheOneOnTheMainWaterfallAndPartsKeepTheScale() async throws {
         let station = StationController()
         station.viewport = FrequencyViewport(centerFrequency: 7e6, sampleRate: 1e6)
         station.mainDisplaySize = (1_000, 1_000)
@@ -62,7 +62,7 @@ final class InspectorShapeTests: XCTestCase {
         InspectorMath.timeTicks(start: start, duration: duration, height: height) { "at \(Int($0))" }
     }
 
-    func testTimeScale() {
+    func testTimeScale() async {
         // 5.2 s from 0.8 s past a full second, 480 points tall: whole seconds.
         let ticks = marks(start: 1_000.8, duration: 5.2, height: 480)
         XCTAssertEqual(ticks.count, 6)
