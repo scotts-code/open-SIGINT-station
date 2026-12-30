@@ -148,8 +148,8 @@ struct MadeLineMarks: View {
 /// list what the receiver makes itself.
 struct BirdieHuntView: View {
     let controller: StationController
-    @State private var low = 0.0
-    @State private var high = 0.0
+    @Binding var low: Double
+    @Binding var high: Double
 
     var body: some View {
         let check = controller.signalCheck
@@ -241,30 +241,38 @@ private struct BirdieResults: View {
     }
 }
 
-/// The saved patterns of the receiver in use, in the Interference window.
-struct PatternList: View {
+/// What the receiver in use makes itself, as cards of the noise source list.
+struct ReceiverSourceCards: View {
     let controller: StationController
 
     var body: some View {
-        let patterns = controller.interference.patterns
-        if !patterns.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Lines labeled automatically").font(.headline)
-                Text("Made by the receiver itself, as found with Check Signal or a birdie hunt. They are labeled, never hidden.")
-                    .font(.callout).foregroundStyle(.secondary)
-                ForEach(patterns) { pattern in
-                    HStack {
-                        Text(InterferenceFormat.pattern(pattern)).monospacedDigit()
-                        Spacer()
-                        Button("Remove") { controller.interference.delete(pattern) }
-                            .controlSize(.small)
-                            .help("Confirmed at \(FrequencyFormatting.string(hertz: pattern.confirmedFrequency, decimals: 3)). Remove stops the labels.")
-                    }
-                }
+        let interference = controller.interference
+        ForEach(interference.patterns) { pattern in
+            card("Made by the receiver: \(InterferenceFormat.pattern(pattern))",
+                 "Found with Check Signal or a birdie hunt at \(FrequencyFormatting.string(hertz: pattern.confirmedFrequency, decimals: 3)). Its lines are labeled automatically, never hidden.") {
+                Button("Remove") { interference.delete(pattern) }.help("Stops labeling these lines.")
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
         }
+        if interference.ownLineCount > 0 {
+            card("Made by the receiver: \(interference.ownLineCount) single lines",
+                 "Learned with the antenna unplugged, in a site noise survey or a birdie hunt.") {
+                Button("Forget") { interference.forgetOwnLines() }.help("Forgets all of these lines. Survey or hunt again to relearn them.")
+            }
+        }
+    }
+
+    private func card(_ title: String, _ detail: String, @ViewBuilder button: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            button().controlSize(.small)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
     }
 }
 #endif

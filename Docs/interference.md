@@ -187,8 +187,8 @@ receiver**, with no check needed, and carriers there read "receiver's own".
   2,000 MHz on the RSPduo).
 - A line is labeled, never hidden: a station can be at the same frequency.
   Check Signal tells the two apart.
-- The Interference window lists the rules under "Lines labeled automatically".
-  Remove stops the labels.
+- The Interference window lists the rules under Noise Sources. Remove stops the
+  labels.
 
 ### Birdie hunt
 
@@ -208,6 +208,5 @@ would miss it. Each pattern is confirmed with a larger move before it counts.
 
 Nothing is saved until you say so. Don't save if you heard stations during the
 hunt: the antenna was still connected, or a strong signal got in without it.
-Saved lines are labeled "Made by the receiver". Forget, on the Site Noise
-Survey tab, removes the lines that keep their frequency, and the Combs tab
-lists the patterns.
+Saved lines are labeled "Made by the receiver" and listed under Noise Sources,
+where Remove and Forget take them away again.

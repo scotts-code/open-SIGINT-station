@@ -701,8 +701,8 @@ carrier list.
 - [ ] By hand: mark a peak, retune by 100 kHz, mark it again. The marker list
   should compare the two.
 - [ ] Nothing you can click in the marker list moves while results come in.
-- [ ] Analysis > Interference > Interference Window lists it under "Lines labeled
-  automatically". Press Remove: the label goes.
+- [ ] Analysis > Interference > Interference Window lists it under Noise
+  Sources. Press Remove: the label goes.
 
 ### A11f. Birdie hunt (needs the RSPduo)
 
@@ -713,6 +713,9 @@ carrier list.
 - [ ] Press Save Birdies, connect the antenna and tune to 226.300 MHz. The line
   near 226.400 MHz should be labeled "Made by the receiver" within 10 seconds.
 - [ ] Start another hunt and press Stop. The receiver goes back at once.
+- [ ] The window says Interference in its title bar. Under Noise Sources the
+  list starts at the top, with or without combs. Switch to Site Noise Survey
+  and back: expanded cards and the hunt's range should be as you left them.
 
 ### A12. Saved analyses (PR 54)
 
