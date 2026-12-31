@@ -34,6 +34,7 @@ final class SSTVReceiver {
     private var held = 0
     private var end: Int { held + samples.count / 2 }
     /// Headers are looked for from here on, and pictures without one.
+    var isReceiving: Bool { current != nil }
     private var headerFrom = 0, syncFrom = 0, syncLooked = 0
     private var current: SSTVPicture?
     /// Lines of it before the first one heard.

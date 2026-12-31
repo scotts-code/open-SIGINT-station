@@ -57,6 +57,10 @@ public struct DecoderMenuItems: View {
             .help("Reads the strongest PSK31 signal inside the Listen filter as text, live or in a recording being played. Narrow the filter to choose one signal.")
         Toggle("Live MFSK16 to Text", isOn: live(\.mfsk16Live))
             .help("Reads the strongest MFSK16 signal inside the Listen filter as text, live or in a recording being played. The text comes about 5 s behind.")
+        Toggle("Live APRS", isOn: live(\.aprsLive))
+            .help("Reads amateur packet radio: positions, weather and messages. Watches 144.390 and 145.825 MHz inside the capture, and the Listen frequency.")
+        Toggle("Live SSTV Pictures", isOn: live(\.sstvLive, tab: "pictures"))
+            .help("Shows slow-scan TV pictures as they arrive, from inside the Listen filter, on sideband or FM, and from the space station on 145.800 MHz.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -220,6 +224,9 @@ struct DecoderWindow: View {
                 AircraftTab(controller: controller)
                     .tabItem { Text("Aircraft") }
                     .tag("aircraft")
+                PicturesTab(controller: controller)
+                    .tabItem { Text("Pictures") }
+                    .tag("pictures")
                 MeshTab(controller: controller)
                     .tabItem { Text("Meshtastic") }
                     .tag("mesh")
@@ -359,7 +366,7 @@ struct LiveStatusView: View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

@@ -1,0 +1,214 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+#if canImport(Observation)
+import Foundation
+import SIGINTCore
+@testable import SIGINTDecode
+import SIGINTMesh
+import SIGINTStation
+@testable import SIGINTUI
+import XCTest
+
+/// APRS packets and SSTV pictures while they are received.
+@MainActor
+final class PacketAndPictureLiveTests: XCTestCase {
+    private func noise(_ seconds: Double, rate: Double, level: Float = 0.2) -> [Float] {
+        var state: UInt32 = 7
+        return (0 ..< 2 * Int(seconds * rate)).map { _ -> Float in
+            state = state &* 1_664_525 &+ 1_013_904_223
+            return (Float(state >> 8) / Float(1 << 24) - 0.5) * level
+        }
+    }
+
+    private func plan(_ settings: DecoderSettings, center: Double, rate: Double, listen: Double?, filter: ClosedRange<Double> = -8_000 ... 8_000) -> DecoderPlan {
+        DecoderPlan.make(settings: settings, centerHz: center, sampleRate: rate, listenHz: listen, listenFilter: filter,
+                         registry: .station(keyring: MeshtasticKeyring()))
+    }
+
+    private func pipeline(_ plan: DecoderPlan, center: Double, rate: Double) -> DecoderPipeline {
+        DecoderPipeline(plan: plan, registry: .station(keyring: MeshtasticKeyring()), centerHz: center, sampleRate: rate,
+                        timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: 1_000, sampleRate: rate))
+    }
+
+    private func feed(_ iq: [Float], to pipeline: DecoderPipeline, from: Int = 0, rate: Double, piece: Double = 1.1) -> [DecoderPipelineEvent] {
+        var events: [DecoderPipelineEvent] = []
+        let chunk = 2 * Int(piece * rate)
+        for start in stride(from: 2 * from, to: iq.count, by: chunk) {
+            events += pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? []
+        }
+        return events
+    }
+
+    // MARK: APRS
+
+    func testAPRSAcrossWindows() async throws {
+        let rate = 96_000.0, center = 144.4e6
+        var settings = DecoderSettings()
+        settings.aprsLive = true
+        let plan = plan(settings, center: center, rate: rate, listen: nil)
+        XCTAssertEqual(plan.jobs.map(\.label), ["APRS 144.390 MHz"])
+        var iq = noise(9, rate: rate)
+        func send(_ text: String, at: Double, repeated: Bool = false) {
+            let path = [AX25Address(callsign: repeated ? "N0RPT" : "WIDE1", ssid: 1, repeated: repeated)]
+            let frame = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), path: path, information: Array(text.utf8))
+            APRSModulator.add(frame, to: &iq, sampleRate: rate, offsetHz: -10_000, startTime: at) { _ in 0.5 }
+        }
+        send(">one", at: 0.8)
+        // The same packet from a repeater counts once.
+        send(">one", at: 2.0, repeated: true)
+        send(">two", at: 3.3)
+        send(">three", at: 5.2)
+        send(">four", at: 7.9)
+        let pipeline = pipeline(plan, center: center, rate: rate)
+        let events = feed(iq, to: pipeline, rate: rate) + pipeline.finish()
+        let controller = DecoderController(directory: nil)
+        controller.applyPlan(plan)
+        controller.apply(events)
+        let expected = ["one", "two", "three", "four"].map { "N0CALL: status: \"\($0)\"" }
+        XCTAssertEqual(controller.entries.map(\.text), expected)
+        XCTAssertEqual(controller.jobs.first?.total, 4)
+        XCTAssertEqual(try XCTUnwrap(controller.entries.first).time.timeIntervalSince1970, 1_001, accuracy: 0.05)
+        // The same again, as a looping recording gives it.
+        controller.apply(events)
+        XCTAssertEqual(controller.entries.map(\.text), expected)
+    }
+
+    func testAPRSChannels() async {
+        var settings = DecoderSettings()
+        settings.aprsLive = true
+        func labels(center: Double, listen: Double?) -> [String] { plan(settings, center: center, rate: 2e6, listen: listen).jobs.map(\.label) }
+        XCTAssertEqual(labels(center: 145e6, listen: 145.01e6), ["APRS 144.390 MHz", "APRS 145.825 MHz", "APRS 145.010 MHz"])
+        XCTAssertEqual(labels(center: 145e6, listen: 144.391e6), ["APRS 144.390 MHz", "APRS 145.825 MHz"])
+        // Not on HF, where packets are sent another way, nor outside the amateur bands.
+        XCTAssertEqual(labels(center: 14e6, listen: 14.1e6), [])
+        let outside = plan(settings, center: 155e6, rate: 2e6, listen: 155.1e6)
+        XCTAssertTrue(outside.jobs.isEmpty)
+        XCTAssertEqual(outside.blocked.count, 1)
+    }
+
+    // MARK: SSTV
+
+    private func gray(_ value: UInt8) -> DecodedPicture {
+        DecodedPicture(width: 320, height: 240, rgb: Data(repeating: value, count: 3 * 320 * 240), rows: 240, isFinished: true)
+    }
+
+    func testPictureGrowsAndSurvivesTuning() async throws {
+        let rate = 24_000.0, center = 14.235e6, dial = 14.230e6
+        var settings = DecoderSettings()
+        settings.sstvLive = true
+        let first = plan(settings, center: center, rate: rate, listen: dial, filter: 200 ... 2_900)
+        XCTAssertEqual(first.jobs.map(\.label), ["SSTV 14.230 MHz"])
+        var iq = noise(43, rate: rate)
+        SSTVModulator.add(gray(180), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
+        let half = Int(20 * rate), controller = DecoderController(directory: nil)
+        let one = pipeline(first, center: center, rate: rate)
+        controller.applyPlan(first)
+        controller.apply(feed(Array(iq[..<(2 * half)]), to: one, rate: rate))
+        XCTAssertEqual(controller.pictures.count, 1)
+        let part = try XCTUnwrap(controller.pictures.first)
+        XCTAssertFalse(part.picture.isFinished)
+        XCTAssertTrue((60 ... 160).contains(part.picture.rows), "\(part.picture.rows)")
+        XCTAssertTrue(controller.entries.isEmpty)
+        XCTAssertEqual(one.receivingPicture, first.jobs[0])
+
+        // Another decoder turned on: the picture goes on in the new pipeline.
+        settings.cwLive = true
+        let second = plan(settings, center: center, rate: rate, listen: dial, filter: 200 ... 2_900)
+        let two = pipeline(second, center: center, rate: rate)
+        controller.applyPlan(second, goingOn: two.goOn(from: one))
+        controller.apply(feed(iq, to: two, from: half, rate: rate) + two.finish())
+        XCTAssertEqual(controller.pictures.count, 1)
+        let whole = try XCTUnwrap(controller.pictures.first)
+        XCTAssertTrue(whole.picture.isFinished)
+        XCTAssertEqual(whole.picture.rows, 240)
+        XCTAssertEqual(whole.mode, "Robot 36")
+        XCTAssertEqual(whole.frequencyHz, dial, accuracy: 5)
+        XCTAssertEqual(Double(whole.picture.rgb[3 * (120 * 320 + 160)]), 180, accuracy: 12)
+        XCTAssertTrue(whole.fileName.hasPrefix("sstv_19700101T0016") && whole.fileName.hasSuffix("_Robot-36.png"), whole.fileName)
+        XCTAssertEqual(controller.entries.filter { $0.decoderID == SSTVDecoder.liveID }.map(\.text), [whole.text])
+        XCTAssertNil(controller.entries.first?.picture)
+        controller.removePicture(whole.id)
+        XCTAssertTrue(controller.pictures.isEmpty)
+    }
+
+    /// The live loop: Listen moves by 200 Hz in the middle of a picture, and
+    /// later the band follows it.
+    func testEngineKeepsThePicturesBand() async throws {
+        let rate = 24_000.0, center = 14.235e6, dial = 14.230e6
+        var iq = noise(48, rate: rate)
+        SSTVModulator.add(gray(150), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine(), controller = DecoderController(directory: nil)
+        var settings = DecoderSettings()
+        settings.sstvLive = true
+        let block = Int(rate)
+        for i in 0 ..< iq.count / 2 / block {
+            capture.ingest(IQBlock(samples: Array(iq[(2 * i * block) ..< (2 * (i + 1) * block)]), sampleRate: rate, centerFrequency: center, startIndex: i * block))
+            if i == 25 {
+                settings.cwLive = true
+                await engine.planAgain()
+            }
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                           usableHalfWidth: rate / 2, listenHz: i < 15 ? dial : dial + 200, listenFilter: 200 ... 2_900, now: 1e9 + Double(i + 1))
+            if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
+            controller.apply(result.events)
+            if i == 30 { XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14230200", "sstv@14230000"]) }
+        }
+        XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
+        XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14230200", "sstv@14230200"])
+    }
+
+    func testPictureEndsWhenItsJobStops() async throws {
+        let controller = DecoderController(directory: nil)
+        var part = gray(50)
+        (part.rows, part.isFinished) = (80, false)
+        let entry = DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: 5), decoderID: SSTVDecoder.liveID, source: "SSTV", frequencyHz: 14.23e6, snrDB: nil,
+                                   text: "SSTV picture, Robot 36, 320 x 240, 80 rows so far", fields: ["mode": "Robot 36", "picture": "50"], picture: part)
+        controller.apply([.decoded(jobID: "sstv@1", [entry])])
+        XCTAssertEqual(controller.pictures.first?.picture.isFinished, false)
+        controller.applyPlan(DecoderPlan(jobs: [], blocked: [], notes: []))
+        XCTAssertEqual(controller.pictures.first?.picture.isFinished, true)
+        XCTAssertEqual(controller.pictures.first?.text, "Part of an SSTV picture, Robot 36, 320 x 240, 80 rows")
+    }
+
+    func testPictureInABox() async throws {
+        let rate = 24_000.0
+        var iq = noise(40, rate: rate)
+        SSTVModulator.add(gray(90), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: 2_000, path: .upperSideband, startTime: 1) { _ in 0.5 }
+        let (outcome, text) = DecoderController.decodeBox(registry: .station(keyring: MeshtasticKeyring()), decoderID: SSTVDecoder.id, samples: iq, sampleRate: rate,
+                                                          captureCenter: 14.228e6, lowerHz: 14.2312e6, upperHz: 14.2324e6, startTime: nil)
+        XCTAssertEqual(outcome.messages.compactMap(\.picture).map(\.rows), [240])
+        XCTAssertEqual(text, "SSTV: found 1 picture in this box.")
+    }
+
+    func testSSTVChannels() async {
+        var settings = DecoderSettings()
+        settings.sstvLive = true
+        func jobs(_ center: Double, _ listen: Double?, _ filter: ClosedRange<Double>) -> [DecodeJob] {
+            plan(settings, center: center, rate: 2e6, listen: listen, filter: filter).jobs
+        }
+        // On sideband the filter, on FM the whole channel.
+        XCTAssertEqual(jobs(14.2e6, 14.23e6, 200 ... 2_900).map { $0.upperHz - $0.lowerHz }, [2_700])
+        XCTAssertEqual(jobs(144.6e6, 144.5e6, -6_000 ... 6_000).map { $0.upperHz - $0.lowerHz }, [22_000])
+        XCTAssertEqual(jobs(146e6, 146.5e6, -6_000 ... 6_000).map(\.label), ["SSTV 145.800 MHz", "SSTV 146.500 MHz"])
+        XCTAssertEqual(jobs(146e6, 145.801e6, -6_000 ... 6_000).map(\.label), ["SSTV 145.800 MHz"])
+    }
+
+    func testSettingsAndStatus() async throws {
+        let old = try JSONDecoder().decode(DecoderSettings.self, from: Data(#"{"cwLive": true}"#.utf8))
+        XCTAssertFalse(old.aprsLive || old.sstvLive)
+        var new = DecoderSettings()
+        new.aprsLive = true
+        XCTAssertTrue(new.anyLive && new.onListenFrequency && !new.inListenFilter)
+        new.sstvLive = true
+        XCTAssertTrue(new.inListenFilter)
+        XCTAssertEqual(try JSONDecoder().decode(DecoderSettings.self, from: JSONEncoder().encode(new)), new)
+        var job = DecodeJobStatus(id: "aprs@144390000", label: "APRS 144.390 MHz")
+        XCTAssertEqual(job.text { _ in "" }, "listening")
+        (job.lastWindow, job.total) = (Date(), 1)
+        XCTAssertEqual(job.text { _ in "" }, "listening, no packet heard now, 1 packet so far")
+        job = DecodeJobStatus(id: "sstv@space", label: "SSTV 145.800 MHz", lastWindow: Date(), lastCount: 1)
+        XCTAssertEqual(job.text { _ in "" }, "receiving a picture")
+    }
+}
+#endif

@@ -1,0 +1,226 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+import Foundation
+import SIGINTCore
+@testable import SIGINTDecode
+import XCTest
+
+final class APRSTests: XCTestCase {
+    private let rate = 48_000.0, channel = 144.39e6
+
+    /// Gaussian noise with a power of 1 in 12.5 kHz.
+    private func noise(_ seconds: Double, seed: UInt64 = 5) -> [Float] {
+        var state = seed &* 0x9E37_79B9_7F4A_7C15 | 1
+        func uniform() -> Double {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            return Double(state >> 11) / Double(1 << 53)
+        }
+        let sigma = (rate / 12_500 / 2).squareRoot()
+        return (0 ..< Int(seconds * rate)).flatMap { _ -> [Float] in
+            let r = sigma * (-2 * log(max(uniform(), 1e-300))).squareRoot(), angle = 2 * Double.pi * uniform()
+            return [Float(r * cos(angle)), Float(r * sin(angle))]
+        }
+    }
+
+    private func frame(_ text: String, from: String = "N0CALL", ssid: Int = 9, path: [AX25Address] = [AX25Address(callsign: "WIDE1", ssid: 1)]) -> AX25Frame {
+        AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: from, ssid: ssid), path: path, information: Array(text.utf8))
+    }
+
+    private func decode(_ iq: [Float], half: Double = 7_500, at hz: Double? = nil) -> DecodeOutcome {
+        let hz = hz ?? channel
+        let block = IQBlock(samples: iq, sampleRate: rate, centerFrequency: hz, startIndex: 0)
+        return DecoderRegistry(decoders: [APRSDecoder()]).run("aprs", on: DecoderInput(block: block, lowerHz: hz - half, upperHz: hz + half))
+    }
+
+    private func level(_ snrDB: Double) -> Double { pow(10, snrDB / 20) }
+
+    // MARK: Frames
+
+    func testFrame() throws {
+        let path = [AX25Address(callsign: "N0RPT", ssid: 3, repeated: true), AX25Address(callsign: "WIDE2", ssid: 1)]
+        let sent = frame(">hello", path: path)
+        let read = try XCTUnwrap(AX25Frame(bytes: sent.bytes))
+        XCTAssertEqual(read, sent)
+        XCTAssertEqual(read.source.text, "N0CALL-9")
+        XCTAssertEqual(read.path.map(\.text), ["N0RPT-3", "WIDE2-1"])
+        XCTAssertEqual(read.path.map(\.repeated), [true, false])
+        // The check value of CRC-16/X.25.
+        XCTAssertEqual(AX25Frame.check(Array("123456789".utf8)), 0x906E)
+        var broken = sent.bytes
+        broken[8] = 0x02
+        XCTAssertNil(AX25Frame(bytes: broken))
+        XCTAssertNil(AX25Frame(bytes: Array(sent.bytes.prefix(10))))
+        XCTAssertNil(AX25Frame(bytes: []))
+    }
+
+    func testLineBits() throws {
+        // Many ones in a row must be stuffed, and come out again.
+        let sent = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), information: [0xFF, 0xFF, 0x7E, 0x00, 0xFF])
+        var reader = HDLCReader(), found: [AX25Frame] = []
+        let bits = APRSModulator.lineBits(sent, flags: 2)
+        for bit in bits + bits {
+            if let (frame, _) = reader.next(bit) { found.append(frame) }
+        }
+        XCTAssertEqual(found, [sent, sent])
+        var wrong = bits
+        wrong[60].toggle()
+        reader = HDLCReader()
+        XCTAssertFalse(wrong.contains { reader.next($0) != nil })
+    }
+
+    // MARK: Signals
+
+    func testStrongSignals() throws {
+        // Off tune, with and without raised high tones, one after the other.
+        var iq = noise(3.4)
+        let first = frame("!4903.50N/07201.75W>first"), second = frame(">second", from: "W1AW", ssid: 0)
+        APRSModulator.add(first, to: &iq, sampleRate: rate, offsetHz: 1_500, startTime: 0.3, deviation: 2_500, twist: 1.8) { _ in level(25) }
+        APRSModulator.add(second, to: &iq, sampleRate: rate, offsetHz: -1_200, startTime: 1.9, deviation: 3_500) { _ in level(15) }
+        let found = decode(iq).messages
+        XCTAssertEqual(found.map(\.text), ["N0CALL-9: car, 49.0583° N, 72.0292° W, \"first\"", "W1AW: status: \"second\""])
+        XCTAssertEqual(found.first?.fields["raw"], first.bytes.map { String(format: "%02X", $0) }.joined())
+        XCTAssertEqual(try XCTUnwrap(found.first?.timeOffset), 0.5, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(found.last?.snrDB), 15, accuracy: 1.5)
+        XCTAssertNil(found.first?.fields["weak"])
+    }
+
+    func testWeakSignals() {
+        // 3 dB in 12.5 kHz: far below where an FM receiver's audio is any use.
+        var read = 0
+        for seed in 1 ... 5 {
+            var iq = noise(1.6, seed: UInt64(seed))
+            APRSModulator.add(frame(">weak \(seed)"), to: &iq, sampleRate: rate, offsetHz: 300, startTime: 0.3) { _ in level(3) }
+            let found = decode(iq).messages
+            if found.map(\.text) == ["N0CALL-9: status: \"weak \(seed)\""], found[0].fields["weak"] == "true" { read += 1 } else { XCTAssertEqual(found.count, 0) }
+        }
+        XCTAssertGreaterThanOrEqual(read, 4)
+    }
+
+    func testTonesThatAreOff() {
+        var read = 0
+        for seed in 1 ... 4 {
+            var iq = noise(1.6, seed: UInt64(seed))
+            APRSModulator.add(frame(">tones \(seed)"), to: &iq, sampleRate: rate, offsetHz: -300, startTime: 0.3, tones: (1_200, 2_222)) { _ in level(6) }
+            read += decode(iq).messages.count
+        }
+        XCTAssertGreaterThanOrEqual(read, 3)
+    }
+
+    func testBoxes() {
+        // A box that holds nothing but the packet, and one that is much too wide.
+        let sent = frame(">box")
+        var tight = noise(0.9)
+        APRSModulator.add(sent, to: &tight, sampleRate: rate, offsetHz: 0, startTime: 0, flags: 40) { _ in level(8) }
+        XCTAssertEqual(decode(tight).messages.count, 1)
+        var wide = noise(1.6)
+        APRSModulator.add(sent, to: &wide, sampleRate: rate, offsetHz: 12_000, startTime: 0.3) { _ in level(20) }
+        XCTAssertEqual(decode(wide, half: 20_000).messages.count, 1)
+        XCTAssertEqual(decode([]).messages.count, 0)
+        XCTAssertEqual(decode(noise(0.01)).messages.count, 0)
+    }
+
+    func testOnlyInTheAmateurBands() {
+        guard case .blocked = decode(noise(0.1), at: 155e6) else { return XCTFail("ran outside the amateur bands") }
+    }
+
+    func testSilentOnOtherSignals() {
+        let seconds = 2.5
+        func fm(_ audio: (Double) -> Double) -> [Float] {
+            var phase = 0.0, out: [Float] = []
+            for n in 0 ..< Int(seconds * rate) {
+                phase += 2 * Double.pi * 3_000 * audio(Double(n) / rate) / rate
+                out.append(Float(10 * cos(phase)))
+                out.append(Float(10 * sin(phase)))
+            }
+            return out
+        }
+        func mixed(_ iq: [Float]) -> [Float] { zip(iq, noise(seconds)).map { $0 + $1 } }
+        var others: [String: [Float]] = ["noise": noise(seconds)]
+        others["voice"] = mixed(fm { t in
+            let pitch = 2 * Double.pi * (120 + 30 * sin(3 * t)) * t
+            var sum = 0.0
+            for h in 1 ... 16 { sum += sin(Double(h) * pitch) * exp(-pow((Double(h) * 120 - 700 - 400 * sin(8 * t)) / 300, 2)) }
+            return max(0, sin(2 * Double.pi * 3 * t)) * sum / 2
+        })
+        // Flags, but no packet; and the two tones at random.
+        others["flags"] = mixed(fm { t in sin(2 * Double.pi * (Int(t * 1_200) % 8 < 7 ? 1_200 : 2_200) * t) })
+        var bits: UInt64 = 0x1234_5678_9ABC_DEF1
+        others["random tones"] = mixed(fm { t in
+            bits ^= bits << 13
+            bits ^= bits >> 7
+            bits ^= bits << 17
+            return sin(2 * Double.pi * (Int(t * 1_200) &* 2_654_435_761 >> 13 & 1 == 0 ? 1_200 : 2_200) * t)
+        })
+        var picture = noise(seconds)
+        let size = SSTVModulator.size(of: "Robot 36") ?? (320, 240)
+        let gray = DecodedPicture(width: size.width, height: size.height, rgb: Data(repeating: 120, count: 3 * size.width * size.height), rows: size.height, isFinished: true)
+        SSTVModulator.add(gray, mode: "Robot 36", to: &picture, sampleRate: rate, offsetHz: 0, path: .fm(deviation: 3_000), startTime: 0.2) { _ in 10 }
+        others["SSTV"] = picture
+        for (name, iq) in others { XCTAssertEqual(decode(iq).messages.map(\.text), [], name) }
+    }
+
+    // MARK: What packets say
+
+    private func report(_ text: String, to: String = "APRS") -> APRSReport { APRSReport(information: Array(text.utf8), destination: to) }
+
+    func testPositions() throws {
+        // Examples from the APRS Protocol Reference.
+        let plain = report("!4903.50N/07201.75W-Test 001234")
+        XCTAssertEqual(try XCTUnwrap(plain.position?.latitude), 49.05833, accuracy: 1e-5)
+        XCTAssertEqual(try XCTUnwrap(plain.position?.longitude), -72.02917, accuracy: 1e-5)
+        XCTAssertEqual(plain.summary, "house, 49.0583° N, 72.0292° W, \"Test 001234\"")
+        let vague = report("!49  .  N/072  .  W-")
+        XCTAssertEqual(vague.position?.hiddenDigits, 4)
+        XCTAssertTrue(vague.summary.contains("about 49.5° N"))
+        let moving = report("@092345z4903.50N/07201.75W>088/036")
+        XCTAssertEqual(moving.course, 88)
+        XCTAssertEqual(moving.speedKnots, 36)
+        XCTAssertEqual(report("/092345z4903.50N/07201.75W>Test1234/A=001234").altitudeFeet, 1_234)
+        let packed = report("=/5L!!<*e7>7P[")
+        XCTAssertEqual(try XCTUnwrap(packed.position?.latitude), 49.5, accuracy: 1e-4)
+        XCTAssertEqual(try XCTUnwrap(packed.position?.longitude), -72.75, accuracy: 1e-4)
+        XCTAssertEqual(packed.course, 88)
+        XCTAssertEqual(try XCTUnwrap(packed.speedKnots), 36.2, accuracy: 0.1)
+        let radio = report("`(_fn\"Oj/", to: "S32U6T")
+        XCTAssertEqual(try XCTUnwrap(radio.position?.latitude), 33.42733, accuracy: 1e-5)
+        XCTAssertEqual(try XCTUnwrap(radio.position?.longitude), -12.129, accuracy: 1e-5)
+        XCTAssertEqual(radio.course, 251)
+        XCTAssertEqual(radio.speedKnots, 20)
+        XCTAssertEqual(try XCTUnwrap(report("$GPRMC,063909,A,3349.4302,N,11700.3721,W,43.022,89.3,291099,13.6,E*52").position?.latitude), 33.82384, accuracy: 1e-5)
+        // Impossible places are not shown.
+        XCTAssertNil(report("!9903.50N/07201.75W-").position)
+        XCTAssertNil(report("!4963.50N/07201.75W-").position)
+        XCTAssertNil(report("$GPRMC,063909,A,3349.4302,N,11700.3721,W,43.022,89.3,291099,13.6,E*53").position)
+    }
+
+    func testOtherReports() {
+        let weather = report("!4903.50N/07201.75W_220/004g005t077r000p000P000h50b09900wRSW")
+        XCTAssertEqual(weather.kind, .weather)
+        XCTAssertEqual(weather.weather?.temperature, 77)
+        XCTAssertEqual(weather.weather?.pressure, 990)
+        XCTAssertNil(weather.course)
+        XCTAssertEqual(report(":WU2Z     :Testing{003").summary, "message to WU2Z: \"Testing\"")
+        XCTAssertEqual(report(":WU2Z     :ack003").summary, "message 003 received, to WU2Z")
+        XCTAssertEqual(report(":BLN3     :Snow expected").kind, .bulletin)
+        let object = report(";LEADER   _092345z4903.50N/07201.75W>088/036")
+        XCTAssertTrue(object.isRemoved)
+        XCTAssertEqual(object.name, "LEADER")
+        XCTAssertEqual(report(")AID #2!4903.50N/07201.75WA").name, "AID #2")
+        XCTAssertEqual(report("}N0CALL>APRS,TCPIP:!4903.50N/07201.75W-hi").original, "N0CALL")
+        XCTAssertEqual(report("two\r\nlines\u{7}").text, "two lines")
+        // Nothing may crash on broken text.
+        var state: UInt64 = 99
+        for _ in 0 ..< 5_000 {
+            var bytes: [UInt8] = [Array("!=/@`';):>_T$}<?".utf8)[Int(state >> 20) % 16]]
+            for _ in 0 ..< Int(state >> 30) % 40 {
+                state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                bytes.append(UInt8(truncatingIfNeeded: state >> 40) & (state >> 60 == 0 ? 0xFF : 0x7F))
+            }
+            state = state &* 6_364_136_223_846_793_005 &+ 1
+            _ = APRSReport(information: bytes, destination: "S32U6T").summary
+        }
+    }
+}

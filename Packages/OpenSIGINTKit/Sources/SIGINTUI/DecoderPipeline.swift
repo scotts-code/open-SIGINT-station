@@ -19,6 +19,8 @@ public struct DecodeLogEntry: Identifiable, Equatable, Sendable {
     public var snrDB: Double?
     public var text: String
     public var fields: [String: String]
+    /// The picture, on its way to `DecoderController.pictures`; the log keeps none.
+    public var picture: DecodedPicture?
 
     /// The source as the log shows it. D-STAR's is its own frequency, which
     /// has a column already; FT8's and WSPR's is the band's dial frequency.
@@ -146,12 +148,15 @@ final class DecoderPipeline {
     private var lastHeard: [String: Double] = [:]
     /// Live text: end of the last character read, per job.
     private var readTo: [String: Double] = [:]
+    /// What decoders keep from one window to the next, per job.
+    private var memories: [String: DecoderMemory] = [:]
     /// Live radioteletype: the shift, and whether a new line is due, per job.
     private var teleprinter: [String: (text: RTTYText, newLine: Bool, hz: Double)] = [:]
     /// Decoders that give a live text one character at a time.
     static let byCharacter: Set<String> = [CWDecoder.liveID, RTTYDecoder.liveID, PSK31Decoder.liveID, MFSK16Decoder.liveID]
     /// Heard again within this many seconds, it is the same transmission.
     static let repeatSeconds = 10.0
+    static let packetRepeatSeconds = 30.0
     private var nextEntryID = 1
     /// Name used in place of the band label (a recording).
     let sourceName: String?
@@ -183,6 +188,7 @@ final class DecoderPipeline {
         lastHeard = old.lastHeard
         for job in plan.jobs where old.plan.jobs.contains(job) {
             taps[job.id] = old.taps[job.id]
+            memories[job.id] = old.memories[job.id]
             nextSlot[job.id] = old.nextSlot[job.id]
             acceptFrom[job.id] = old.acceptFrom[job.id]
             readTo[job.id] = old.readTo[job.id]
@@ -202,6 +208,13 @@ final class DecoderPipeline {
         }
         return out
     }
+
+    /// The job that is receiving a picture on the Listen frequency, if one is.
+    var receivingPicture: DecodeJob? {
+        plan.jobs.first { $0.decoderID == SSTVDecoder.liveID && $0.id != "sstv@space" && isReceivingPicture($0.id) }
+    }
+
+    func isReceivingPicture(_ jobID: String) -> Bool { memories[jobID].map(SSTVDecoder.isReceiving) ?? false }
 
     /// Moves the time reference (for example after the sample clock has
     /// drifted from the wall clock).
@@ -224,7 +237,8 @@ final class DecoderPipeline {
 
     /// Decodes what is left (the end of a recording).
     func finish() -> [DecoderPipelineEvent] {
-        plan.jobs.flatMap { job in taps[job.id].map { decodeReady(job, tap: $0, final: true) } ?? [] }
+        for job in plan.jobs { memories[job.id, default: DecoderMemory()].isLast = true }
+        return plan.jobs.flatMap { job in taps[job.id].map { decodeReady(job, tap: $0, final: true) } ?? [] }
     }
 
     private func time(_ tap: NarrowbandTap, _ n: Int) -> Double { timeBase.time(ofSample: tap.inputIndex(ofOutput: n)) }
@@ -319,6 +333,14 @@ final class DecoderPipeline {
     }
 
     private func isRepeat(_ m: DecodedMessage, job: DecodeJob, at t: Double) -> Bool {
+        if m.decoderID == APRSDecoder.id, let what = APRSDecoder.identity(m.fields) {
+            // Repeaters send a packet again within seconds.
+            let key = job.id + "|" + what
+            if let last = lastHeard[key], abs(t - last) < Self.packetRepeatSeconds { return true }
+            if lastHeard.count > 5_000 { lastHeard = lastHeard.filter { t - $0.value < 60 } }
+            lastHeard[key] = t
+            return false
+        }
         guard m.decoderID == DStarDecoder.id, let kind = m.fields["kind"], kind != "data" else { return false }
         let what = kind == "header" ? [m.fields["caller"], m.fields["called"]] : [m.fields["message"]]
         let key = ([job.id, kind] + what.map { $0 ?? "" }).joined(separator: "|")
@@ -343,14 +365,19 @@ final class DecoderPipeline {
         guard let (iq, start) = tap.samples(output(tap, at: from) ..< output(tap, at: to)) else { return [] }
         let startTime = time(tap, start)
         let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
-        let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz, startTime: startTime,
-                                 alreadyRead: max(0, from + job.lookback - startTime))
+        let isPicture = job.decoderID == SSTVDecoder.liveID
+        let memory = memories[job.id] ?? DecoderMemory()
+        memories[job.id] = memory
+        // Pictures go by the count of samples: the clock may be corrected in the middle of one.
+        let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz,
+                                 startTime: isPicture ? Double(tap.inputIndex(ofOutput: start)) / sampleRate : startTime,
+                                 alreadyRead: max(0, from + job.lookback - startTime), memory: memory)
         let endDate = Date(timeIntervalSince1970: to)
         switch registry.run(job.decoderID, on: input) {
         case let .decoded(messages):
             let entries: [DecodeLogEntry] = messages.compactMap { m in
                 let t = startTime + m.timeOffset
-                guard accept(t), !isRepeat(m, job: job, at: t) else { return nil }
+                guard isPicture || accept(t), !isRepeat(m, job: job, at: t) else { return nil }
                 var m = m
                 if let length = m.fields["end"].flatMap(Double.init), Self.byCharacter.contains(m.decoderID) {
                     let last = readTo[job.id] ?? t
@@ -367,7 +394,7 @@ final class DecoderPipeline {
                 defer { nextEntryID += 1 }
                 return DecodeLogEntry(id: nextEntryID, time: Date(timeIntervalSince1970: t), decoderID: m.decoderID,
                                       source: sourceName ?? job.label, frequencyHz: m.frequencyHz, snrDB: m.snrDB,
-                                      text: m.text, fields: m.fields)
+                                      text: m.text, fields: m.fields, picture: m.picture)
             }
             var out: [DecoderPipelineEvent] = [.window(jobID: job.id, end: endDate, count: entries.count,
                                                       heard: !entries.isEmpty || job.decoderID == CWDecoder.liveID && !messages.isEmpty

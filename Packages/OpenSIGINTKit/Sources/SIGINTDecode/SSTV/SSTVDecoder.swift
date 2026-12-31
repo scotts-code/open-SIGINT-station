@@ -29,6 +29,9 @@ public struct SSTVDecoder: SignalDecoder {
         )
     }
 
+    /// Whether a live job is in the middle of a picture.
+    public static func isReceiving(_ memory: DecoderMemory) -> Bool { (memory.state as? SSTVSession)?.isReceiving ?? false }
+
     /// Bands at least this wide may hold an FM signal, and up to the second a sideband one.
     static let leastFM = 7_000.0, mostSideband = 12_000.0
 
@@ -46,13 +49,13 @@ public struct SSTVDecoder: SignalDecoder {
             let skip = Int(((session.end - start) * rate).rounded())
             if session.fits(input), skip >= -Int(0.002 * rate) - 1, skip <= input.block.count + Int(0.002 * rate) + 1 {
                 let from = min(max(0, skip), input.block.count)
-                return session.add(Array(input.block.samples[(2 * from)...]), isLast: false).map { $0.message(id: descriptor.id, start: start) }
+                return session.add(Array(input.block.samples[(2 * from)...]), isLast: memory.isLast).map { $0.message(id: descriptor.id, start: start) }
             }
             out = session.add([], isLast: true).map { $0.message(id: descriptor.id, start: start) }
         }
         let session = SSTVSession(input, center: fc, start: start)
         memory.state = session
-        return out + session.add(input.block.samples, isLast: false).map { $0.message(id: descriptor.id, start: start) }
+        return out + session.add(input.block.samples, isLast: memory.isLast).map { $0.message(id: descriptor.id, start: start) }
     }
 }
 
@@ -92,6 +95,8 @@ final class SSTVSession {
     private var paths: [Path] = []
     /// The pictures' identities stay, though their start is found better and better.
     private var times: [String: Double] = [:]
+
+    var isReceiving: Bool { paths.contains { $0.receiver.isReceiving } }
 
     /// Time just after the last sample.
     var end: Double { origin + Double(count) / rate }

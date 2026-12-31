@@ -150,15 +150,24 @@ struct PacketReceiver {
             bursts = [Burst(range: 0 ..< count, signalShare: 0)]
         }
         for (burst, share) in bursts.map({ ($0.range, $0.signalShare) }) {
-            var at = burst.lowerBound
+            var at = burst.lowerBound, misses = 0
+            let least = max(Self.leastFit, 0.75 * share.squareRoot())
             while at + 200 * Self.perBit < burst.upperBound {
-                if let known = (strong + out).first(where: { $0.samples.contains(at + Self.lookBits * Self.perBit / 2) }) {
+                // A frame, or the flags before one.
+                let middle = at + Self.lookBits * Self.perBit / 2, flags = 700 * Self.perBit
+                if let known = (strong + out).first(where: { $0.samples.lowerBound - flags < middle && middle < $0.samples.upperBound }) {
                     at = known.samples.upperBound
                     continue
                 }
-                defer { at += 150 * Self.perBit }
-                guard let found = look(at: at), found.fit > max(Self.leastFit, 0.75 * share.squareRoot()) else { continue }
-                out += frames(found, in: burst)
+                // Less often where it has been something else so far, such as voice.
+                defer { at += 150 * Self.perBit * (misses > 3 ? 4 : 1) }
+                guard let found = look(at: at, least: least), found.fit > least else {
+                    misses += 1
+                    continue
+                }
+                let read = frames(found, in: burst, least: least)
+                misses = read.isEmpty ? misses + 1 : 0
+                out += read
             }
         }
         return out
@@ -220,7 +229,7 @@ struct PacketReceiver {
     private static let deviations = [(2_000.0, 2_000.0), (3_200, 3_200), (1_800, 3_200), (2_600, 4_500), (4_800, 4_800)]
 
     /// Finds the timing, tuning, deviation and tone phase that fit a stretch best.
-    func look(at: Int) -> Look? {
+    func look(at: Int, least: Double = PacketReceiver.leastFit) -> Look? {
         guard at >= 0, at + (Self.lookBits + 3) * Self.perBit < count else { return nil }
         let middle = carrier(at ..< at + Self.lookBits * Self.perBit)
         var best = Look()
@@ -239,7 +248,7 @@ struct PacketReceiver {
                 }
             }
         }
-        guard best.fit > Self.leastFit - 0.08 else { return nil }
+        guard best.fit > max(Self.leastFit - 0.08, least - 0.25) else { return nil }
         improve(&best, bits: Self.lookBits, sizes: [1, 1, 0.5, 0.5, 0.25])
         return best
     }
@@ -296,7 +305,7 @@ struct PacketReceiver {
     }
 
     /// Reads a burst with the shape found somewhere in it.
-    private func frames(_ look: Look, in burst: Range<Int>) -> [ReceivedFrame] {
+    private func frames(_ look: Look, in burst: Range<Int>, least: Double) -> [ReceivedFrame] {
         let end = min(burst.upperBound, count - 2 * Self.perBit)
         var look = look
         // Tones and clocks are not exact, which shows more the longer the
@@ -305,6 +314,8 @@ struct PacketReceiver {
         while bits < 700, Int(look.start) + (bits + 2) * Self.perBit < end {
             look.fit = -1
             improve(&look, bits: bits, sizes: [1, 0.5, 0.25, 0.12])
+            // Voice may look like the tones for a moment, but not for long.
+            guard least < 0.6 || look.fit > least - 0.12 else { return [] }
             bits *= 2
         }
         let start = look.start - ((look.start - Double(burst.lowerBound)) / look.step).rounded(.down) * look.step

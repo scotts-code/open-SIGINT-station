@@ -93,6 +93,8 @@ public struct DecoderInput: Sendable {
 /// never used from two places at once.
 public final class DecoderMemory: @unchecked Sendable {
     public var state: AnyObject?
+    /// Nothing follows this window: what is under way ends with it.
+    public var isLast = false
 
     public init() {}
 }

@@ -30,6 +30,10 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var psk31Live = false
     /// MFSK16 in the Listen filter as text, continuously.
     public var mfsk16Live = false
+    /// APRS packets on 144.390 and 145.825 MHz inside the capture and on the Listen frequency.
+    public var aprsLive = false
+    /// SSTV pictures in the Listen filter, and from the space station on 145.800 MHz.
+    public var sstvLive = false
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
     /// The nrsc5 program the user chose for HD Radio; nil looks in the usual folders.
@@ -49,9 +53,9 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
 
     public var anyLive: Bool { ft8Live || wsprLive || meshLive || adsbLive || onListenFrequency }
     /// Whether any live decoder works on the Listen frequency.
-    public var onListenFrequency: Bool { dstarLive || cwLive || inListenFilter }
+    public var onListenFrequency: Bool { dstarLive || cwLive || aprsLive || inListenFilter }
     /// Whether any live decoder searches the Listen filter.
-    public var inListenFilter: Bool { rttyLive || psk31Live || mfsk16Live }
+    public var inListenFilter: Bool { rttyLive || psk31Live || mfsk16Live || sstvLive }
 
     public var region: MeshtasticRegion { meshRegion == MeshtasticRegion.eu868.name ? .eu868 : .us }
 
@@ -67,6 +71,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         rttyLive = try c.decodeIfPresent(Bool.self, forKey: .rttyLive) ?? d.rttyLive
         psk31Live = try c.decodeIfPresent(Bool.self, forKey: .psk31Live) ?? d.psk31Live
         mfsk16Live = try c.decodeIfPresent(Bool.self, forKey: .mfsk16Live) ?? d.mfsk16Live
+        aprsLive = try c.decodeIfPresent(Bool.self, forKey: .aprsLive) ?? d.aprsLive
+        sstvLive = try c.decodeIfPresent(Bool.self, forKey: .sstvLive) ?? d.sstvLive
         rtty = try c.decodeIfPresent(RTTYChoice.self, forKey: .rtty) ?? d.rtty
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
         nrsc5Path = try c.decodeIfPresent(String.self, forKey: .nrsc5Path)
@@ -115,6 +121,23 @@ public enum DecoderFrequencies {
     public static let dstarChannelHz = 12_500.0
     /// Width searched around the Listen frequency for Morse, as wide as the usual CW filter.
     public static let cwChannelHz = 500.0
+    /// Where APRS is always looked for: the North American channel, and the
+    /// space station and other satellites that repeat packets.
+    public static let aprs: [Double] = [144.390e6, 145.825e6]
+    /// Width of an APRS channel's filter.
+    public static let aprsChannelHz = 15_000.0
+    /// Below this, packets are sent another way (300 baud on sideband).
+    public static let aprsLowestHz = 28e6
+    /// The space station's SSTV pictures, sent on FM.
+    public static let sstvSpaceStation = 145.800e6
+    /// Width searched for SSTV on an FM channel, with room for Doppler, and on sideband.
+    public static let sstvChannelHz = 22_000.0, sstvLeastHz = 2_600.0
+
+    /// The band searched for SSTV, from the Listen frequency: the whole
+    /// channel with a filter as wide as FM needs, or else the filter.
+    public static func sstvBand(filter: ClosedRange<Double>) -> ClosedRange<Double> {
+        filter.upperBound - filter.lowerBound >= 7_000 ? -sstvChannelHz / 2 ... sstvChannelHz / 2 : textBand(filter: filter, least: sstvLeastHz)
+    }
     /// Filter width for ADS-B, whose pulses last 0.5 microseconds.
     public static let adsbFilterHz = 2.4e6
 
@@ -312,6 +335,47 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: tail, preamble: 8), keepSeconds: 14 + tail))
             }
         }
+        if settings.aprsLive {
+            let bw = DecoderFrequencies.aprsChannelHz
+            func add(_ f: Double) {
+                let label = "APRS " + FrequencyLabel.mhz(f)
+                guard allowed(APRSDecoder.id, label, f - bw / 2, f + bw / 2) else { return }
+                plan.jobs.append(DecodeJob(id: "aprs@\(Int(f))", decoderID: APRSDecoder.id, label: label,
+                                           lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
+                                           decimation: autoDecimation(bw),
+                                           timing: .continuous(longest: APRSDecoder.longestSeconds, preamble: 0.6), keepSeconds: 10))
+            }
+            let standard = DecoderFrequencies.aprs.filter { inside($0 - bw / 2, $0 + bw / 2) }
+            standard.forEach(add)
+            // Other packet channels: only where the Listen frequency may be one.
+            if let f = listenHz, f >= DecoderFrequencies.aprsLowestHz, inside(f - bw / 2, f + bw / 2), !standard.contains(where: { abs($0 - f) < 5_000 }),
+               standard.isEmpty || AmateurBands.unitedStates.contains(where: { $0.contains(f) }) {
+                add(f)
+            } else if standard.isEmpty {
+                plan.notes.append("APRS: tune to 144.390 MHz (North America), or put the Listen frequency on another packet channel.")
+            }
+        }
+        if settings.sstvLive {
+            func add(_ id: String, _ label: String, _ lo: Double, _ hi: Double) {
+                guard allowed(SSTVDecoder.liveID, label, lo, hi) else { return }
+                plan.jobs.append(DecodeJob(id: id, decoderID: SSTVDecoder.liveID, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
+                                           timing: .continuous(longest: 1, preamble: 0.5), keepSeconds: 8))
+            }
+            let space = DecoderFrequencies.sstvSpaceStation, half = DecoderFrequencies.sstvChannelHz / 2
+            let hearsSpace = inside(space - half, space + half)
+            if hearsSpace { add("sstv@space", "SSTV " + FrequencyLabel.mhz(space), space - half, space + half) }
+            if let f = listenHz {
+                let band = DecoderFrequencies.sstvBand(filter: listenFilter), label = "SSTV " + FrequencyLabel.mhz(f)
+                if !inside(f + band.lowerBound, f + band.upperBound) {
+                    plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+                } else if !(hearsSpace && abs(f - space) < 10_000),
+                          // Listening elsewhere is no mistake while the space station's channel is watched.
+                          !hearsSpace || AmateurBands.unitedStates.contains(where: { $0.contains(f) }) {
+                    add("sstv@\(Int(f))", label, f + band.lowerBound, f + band.upperBound)
+                }
+            }
+        }
         if settings.meshLive {
             let region = settings.region
             for preset in settings.meshPresets {
@@ -390,7 +454,7 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, ADS-B and Meshtastic (every preset, with the
+    /// FT8, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, ADS-B and Meshtastic (every preset, with the
     /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
@@ -398,7 +462,8 @@ extension DecoderRegistry {
                                                                            CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder(),
                                                                            RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty),
                                                                            PSK31Decoder(), PSK31Decoder(byCharacter: true),
-                                                                           MFSK16Decoder(), MFSK16Decoder(byCharacter: true)],
+                                                                           MFSK16Decoder(), MFSK16Decoder(byCharacter: true),
+                                                                           APRSDecoder(), SSTVDecoder(), SSTVDecoder(live: true)],
                                        recognizers: [ALERecognizer(), SerialToneRecognizer()])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))
