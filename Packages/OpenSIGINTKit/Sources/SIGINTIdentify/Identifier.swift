@@ -31,6 +31,9 @@ public struct Identification: Sendable, Codable, Equatable, Identifiable {
     /// separately so the UI can show why the obvious guesses failed.
     public var candidates: [SignatureMatch]
     public var rejected: [SignatureMatch]
+    /// Signals that fit but take a look at the waveform to tell from others
+    /// (`Signature.recognizer`). They count for nothing in `status`.
+    public var unconfirmed: [SignatureMatch]
     /// For an ambiguous result: what, if measured or measured better,
     /// would tell the top candidates apart.
     public var separatingParameters: [String]
@@ -61,7 +64,9 @@ public struct Identifier: Sendable {
     }
 
     public func identify(_ report: SignalReport) -> Identification {
-        let all = matcher.candidates(for: report)
+        let compared = matcher.candidates(for: report)
+        let unconfirmed = compared.filter { $0.recognizer != nil && $0.verdict != .rejected }
+        let all = compared.filter { $0.recognizer == nil || $0.verdict == .rejected }
         let matches = all.filter { $0.verdict == .match }
         let possibles = all.filter { $0.verdict == .possible }
         var rejected = all.filter { $0.verdict == .rejected }
@@ -99,7 +104,7 @@ public struct Identifier: Sendable {
             candidates = []
         }
         return Identification(status: status, label: label, candidates: candidates,
-                              rejected: Array(rejected.prefix(keptRejections)), separatingParameters: separating,
+                              rejected: Array(rejected.prefix(keptRejections)), unconfirmed: unconfirmed, separatingParameters: separating,
                               allocation: allocation, report: report)
     }
 

@@ -1266,7 +1266,25 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
 **Report:** the list and the notes for both boxes.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
+### C8d. ALE and MIL-STD-188-110A on the air
+
+Not tried on the air yet (2026-12-30).
+
+- [ ] HF antenna, 2 MS/s, centered at 11.6 MHz by day or 7.6 MHz after dark,
+  with a waterfall slow enough to see bursts of a second. ALE is a burst
+  about 2 kHz wide made of eight tones, 1 to 10 s long. The modem is an even
+  block about 2.7 kHz wide.
+- [ ] ⇧-drag a box over a whole burst, a little wider than the signal, and choose
+  **Identify**. A second or so after the measurements, the line should read
+  "ALE" or "MIL-STD-188-110A modem" with the speed, and the opened line should
+  say what fitted and the USB dial frequency. For ALE it should also list who
+  sounds or calls whom ("Sounding from …", "Call to … from …"), never a message.
+- [ ] Do the same on an SSB voice. It must not read as either.
+- [ ] Save each box with **Save I/Q**, right or wrong.
+
+**Report:** the headline and the check's text for each box, and the saved files.
+
+### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1305,9 +1323,66 @@ The Decode menu is right after the Listen menu.
   put the Listen frequency on it and turn on Live D-STAR. The callsigns should
   appear while it plays, with the recording's times, and be listed once
   however often it loops. Pause it: the window should say so.
+- [ ] **CW to text:** put the Listen frequency on a Morse signal (mode CW, for
+  example near 7.030 or 14.030 MHz; W1AW sends practice code on 7.0475 and
+  14.0475 MHz at the times on arrl.org) and turn on Decode > Live CW to Text. The Decoders window
+  should open, the line at the top should change from "listening, no Morse
+  found now" to "Morse signal, reading it", and the text should grow on one
+  line, about 5 s behind the sound. Tune to a voice signal: no text should
+  appear.
+- [ ] **CW in a box:** draw a box over 10 s or more of one or several Morse
+  signals and use Decode > Decode Selection > CW (Morse). Each signal should
+  give a line with its own frequency.
+- [ ] **RTTY to text:** W1AW sends bulletins Monday to Friday at 6 PM and 9 PM
+  Eastern on 3.5975, 7.095 and 14.095 MHz, in RTTY, PSK31 and MFSK16, about 1.5 kHz
+  above those frequencies. RTTY comes first on Monday and Thursday, second on
+  Wednesday and Friday, and last on Tuesday (check arrl.org/digital-transmissions).
+  RTTY shows as two lines 170 Hz apart; during PSK31 (one line) and MFSK16 (a band
+  250 Hz wide) no text should appear. Set mode LSB, put both tones inside the Listen
+  filter and turn on Decode > Live RTTY to Text. The Decoders window should say
+  "RTTY signal, reading it", and each line sent should be a line in the log,
+  2 to 3 s behind the sound. In LSB with a 2.7 kHz filter, a Listen frequency
+  3 kHz above those published puts the signal in the middle of the filter. Weekends bring contest stations near 14.080-14.100 MHz.
+- [ ] **RTTY while tuning:** with text coming in, move the VFO by 100 Hz a few
+  times, both tones still inside the filter. The line should go on, without
+  pieces on lines of their own.
+- [ ] **RTTY in a box:** draw a box over 5 s or more of both tones and use
+  Decode > Decode Selection > RTTY. Hold the pointer over the RTTY Settings menu: Speed,
+  Shift and Tones should each say Automatic.
+- [ ] **Two tones without text:** box a steady two-tone signal that is not RTTY.
+  The result should say there is a two-tone signal and how far apart its tones
+  are, with no garbage text in the log.
+- [ ] **PSK31 and MFSK16 to text:** during W1AW's bulletins (above), turn on
+  Decode > Live PSK31 to Text and Decode > Live MFSK16 to Text as well. PSK31 is one
+  narrow line about 1.5 kHz above the published frequency, MFSK16 a band about
+  250 Hz wide. The text should grow line by line, PSK31 about 2 s behind the
+  sound and MFSK16 about 5 s, and only the decoder of the mode being sent should
+  show text. PSK31 is also heard most days at 14.070-14.073 MHz (USB): narrow the
+  Listen filter to choose one signal.
+- [ ] **PSK31 and MFSK16 in a box:** box 10 s of each and use Decode > Decode
+  Selection. A box over several PSK31 signals should give a line or more for each.
+- [ ] **No false text:** with Live RTTY, PSK31 and MFSK16 to Text on, listen to
+  SSB voice for a few minutes, then to Morse. None of the three should print text.
+- [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
+  Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.
+- [ ] **ADS-B (not tried on the air yet, 2026-12-30):** connect an antenna that works near 1 GHz, near a window or
+  outdoors. Set 6 MS/s, then choose Decode > Live ADS-B Aircraft. The Decoders
+  window should open on the Aircraft tab. Press Tune to 1090 MHz: the status
+  should read "listening", then "reading aircraft", with a row per aircraft.
+  Flight, altitude, speed and position fill in within about 10 seconds for a
+  near one. Compare a few with a flight tracking site or another ADS-B
+  receiver. If nothing shows, turn the gain up, then down: near aircraft can
+  overload the receiver.
+- [ ] **ADS-B, narrow:** set 2 MS/s. An orange line should say that only the
+  strongest aircraft can be read. Tune to 100 MHz: it should say 1090 MHz is
+  outside the capture. Click each column header: the list should sort by it.
+- [ ] **ADS-B from a recording:** record 10 s at 1090 MHz and 6 MS/s, open the
+  recording and play it with Live ADS-B on: the same aircraft should show. Then
+  try Decode Selection > ADS-B on a box: the Messages tab should list one line
+  per aircraft.
 - [ ] **Outside decoder:** install DSD-neo from its GitHub page. Put the
   Listen frequency on an unencrypted digital voice signal (your own D-STAR
   radio, or a P25 or DMR channel) and choose Decode > Send Channel to Another

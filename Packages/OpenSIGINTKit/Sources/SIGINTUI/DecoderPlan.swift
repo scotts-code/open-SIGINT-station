@@ -18,6 +18,18 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var meshLive = false
     /// D-STAR callsigns and messages on the Listen frequency, continuously.
     public var dstarLive = false
+    /// Morse code on the Listen frequency as text, continuously.
+    public var cwLive = false
+    /// Aircraft (ADS-B and Mode S) on 1090 MHz, continuously.
+    public var adsbLive = false
+    /// Radioteletype in the Listen filter as text, continuously.
+    public var rttyLive = false
+    /// Speed, shift and sense for radioteletype, live and in a box.
+    public var rtty = RTTYChoice()
+    /// PSK31 in the Listen filter as text, continuously.
+    public var psk31Live = false
+    /// MFSK16 in the Listen filter as text, continuously.
+    public var mfsk16Live = false
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
     /// The nrsc5 program the user chose for HD Radio; nil looks in the usual folders.
@@ -35,7 +47,11 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public var anyLive: Bool { ft8Live || wsprLive || meshLive || dstarLive }
+    public var anyLive: Bool { ft8Live || wsprLive || meshLive || adsbLive || onListenFrequency }
+    /// Whether any live decoder works on the Listen frequency.
+    public var onListenFrequency: Bool { dstarLive || cwLive || inListenFilter }
+    /// Whether any live decoder searches the Listen filter.
+    public var inListenFilter: Bool { rttyLive || psk31Live || mfsk16Live }
 
     public var region: MeshtasticRegion { meshRegion == MeshtasticRegion.eu868.name ? .eu868 : .us }
 
@@ -46,6 +62,12 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         wsprLive = try c.decodeIfPresent(Bool.self, forKey: .wsprLive) ?? d.wsprLive
         meshLive = try c.decodeIfPresent(Bool.self, forKey: .meshLive) ?? d.meshLive
         dstarLive = try c.decodeIfPresent(Bool.self, forKey: .dstarLive) ?? d.dstarLive
+        cwLive = try c.decodeIfPresent(Bool.self, forKey: .cwLive) ?? d.cwLive
+        adsbLive = try c.decodeIfPresent(Bool.self, forKey: .adsbLive) ?? d.adsbLive
+        rttyLive = try c.decodeIfPresent(Bool.self, forKey: .rttyLive) ?? d.rttyLive
+        psk31Live = try c.decodeIfPresent(Bool.self, forKey: .psk31Live) ?? d.psk31Live
+        mfsk16Live = try c.decodeIfPresent(Bool.self, forKey: .mfsk16Live) ?? d.mfsk16Live
+        rtty = try c.decodeIfPresent(RTTYChoice.self, forKey: .rtty) ?? d.rtty
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
         nrsc5Path = try c.decodeIfPresent(String.self, forKey: .nrsc5Path)
         meshPresets = try c.decodeIfPresent([MeshtasticPreset].self, forKey: .meshPresets) ?? d.meshPresets
@@ -91,6 +113,30 @@ public enum DecoderFrequencies {
     public static let wsprAudio = 1_390.0 ... 1_610.0
     /// Width of the channel searched around the Listen frequency for D-STAR.
     public static let dstarChannelHz = 12_500.0
+    /// Width searched around the Listen frequency for Morse, as wide as the usual CW filter.
+    public static let cwChannelHz = 500.0
+    /// Filter width for ADS-B, whose pulses last 0.5 microseconds.
+    public static let adsbFilterHz = 2.4e6
+
+    /// The band searched for radioteletype, from the Listen frequency: the
+    /// Listen filter, made wide enough for both tones and the noise beside
+    /// them, and no wider than a voice channel.
+    /// - Parameter filter: the filter's edges from the Listen frequency.
+    public static func rttyBand(filter: ClosedRange<Double>, shiftHz: Double?) -> ClosedRange<Double> {
+        textBand(filter: filter, least: max(600, (shiftHz ?? 0) + 350))
+    }
+
+    /// Least width searched for PSK31 and MFSK16: the signal, and noise beside it.
+    public static let psk31LeastHz = 200.0, mfsk16LeastHz = 500.0
+
+    /// The Listen filter, from the Listen frequency, but at least `least`
+    /// and at most a voice channel wide.
+    public static func textBand(filter: ClosedRange<Double>, least: Double) -> ClosedRange<Double> {
+        let most = 3_000.0
+        let center = (filter.lowerBound + filter.upperBound) / 2
+        let half = min(max(filter.upperBound - filter.lowerBound, least), most) / 2
+        return (center - half) ... (center + half)
+    }
 }
 
 /// When a decoder looks at its band.
@@ -143,9 +189,11 @@ public struct DecoderPlan: Equatable, Sendable {
     /// - Parameters:
     ///   - centerHz, sampleRate: the capture.
     ///   - usableHalfWidth: clean spectrum either side of the center.
-    ///   - listenHz: the Listen frequency, where D-STAR is decoded; nil for a recording.
+    ///   - listenHz: the Listen frequency, where D-STAR and Morse are decoded; nil for a recording.
+    ///   - listenFilter: the Listen filter's edges from that frequency, for radioteletype, PSK31 and MFSK16.
     public static func make(settings: DecoderSettings, centerHz: Double, sampleRate: Double, usableHalfWidth: Double? = nil,
-                            listenHz: Double? = nil, registry: DecoderRegistry) -> DecoderPlan {
+                            listenHz: Double? = nil, listenFilter: ClosedRange<Double> = -300 ... 300,
+                            registry: DecoderRegistry) -> DecoderPlan {
         var plan = DecoderPlan(jobs: [], blocked: [], notes: [])
         guard sampleRate > 0 else { return plan }
         let half = usableHalfWidth ?? 0.45 * sampleRate
@@ -196,6 +244,72 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: 1.5, preamble: 0.5), keepSeconds: 15,
                                            // Weak messages are put together from several copies.
                                            lookback: 6))
+            }
+        }
+        if settings.cwLive, let f = listenHz {
+            let bw = DecoderFrequencies.cwChannelHz
+            let label = "CW " + FrequencyLabel.mhz(f)
+            if !inside(f - bw / 2, f + bw / 2) {
+                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+            } else if allowed(CWDecoder.liveID, label, f - bw / 2, f + bw / 2) {
+                plan.jobs.append(DecodeJob(id: "cw@\(Int(f))", decoderID: CWDecoder.liveID, label: label,
+                                           lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
+                                           decimation: autoDecimation(bw),
+                                           // Longer than any character at 6 words a minute, and enough
+                                           // before it to know the speed.
+                                           timing: .continuous(longest: 4.5, preamble: 9), keepSeconds: 20))
+            }
+        }
+        if settings.adsbLive {
+            let f = ADSBDecoder.frequencyHz, bw = DecoderFrequencies.adsbFilterHz
+            let label = "ADS-B 1090 MHz"
+            if !inside(f - 500e3, f + 500e3) || sampleRate < 1.95e6 {
+                // Said only for a receiver: most recordings are of something else.
+                if usableHalfWidth != nil {
+                    plan.notes.append("\(label) is outside the capture: tune to it with Band > Aviation & marine > ADS-B 1090, at 2 MS/s or more.")
+                }
+            } else if allowed(ADSBDecoder.id, label, ADSBDecoder.band.lowerBound, ADSBDecoder.band.upperBound) {
+                if !inside(f - 1e6, f + 1e6) {
+                    plan.notes.append("Only the strongest aircraft can be read now, because the received band is too narrow around 1090 MHz. "
+                        + "Tune to 1090 MHz with a sample rate of 5 MS/s or more (8 MS/s or more with a HackRF).")
+                }
+                plan.jobs.append(DecodeJob(id: "adsb@1090", decoderID: ADSBDecoder.id, label: label,
+                                           lowerHz: ADSBDecoder.band.lowerBound, upperHz: ADSBDecoder.band.upperBound,
+                                           tapCenterHz: f, tapBandwidthHz: bw, decimation: max(1, Int(sampleRate / 2.9e6)),
+                                           // A message lasts 0.12 ms.
+                                           timing: .continuous(longest: 0.001, preamble: 0), keepSeconds: 3))
+            }
+        }
+        if settings.rttyLive, let f = listenHz {
+            let band = DecoderFrequencies.rttyBand(filter: listenFilter, shiftHz: settings.rtty.shiftHz)
+            let lo = f + band.lowerBound, hi = f + band.upperBound
+            let label = "RTTY " + FrequencyLabel.mhz(f)
+            if !inside(lo, hi) {
+                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+            } else if allowed(RTTYDecoder.liveID, label, lo, hi) {
+                plan.jobs.append(DecodeJob(id: "rtty@\(Int(f))", decoderID: RTTYDecoder.liveID, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
+                                           // Characters are judged with about 1 s on each side, and the
+                                           // speed and tones found from what came before.
+                                           timing: .continuous(longest: 2, preamble: 8), keepSeconds: 16))
+            }
+        }
+        // Characters are followed for 8 s before the newest ones, to know the
+        // signal well.
+        for (on, name, id, least, tail) in [
+            (settings.psk31Live, "PSK31", PSK31Decoder.liveID, DecoderFrequencies.psk31LeastHz, PSK31Decoder.tail),
+            (settings.mfsk16Live, "MFSK16", MFSK16Decoder.liveID, DecoderFrequencies.mfsk16LeastHz, MFSK16Decoder.tail),
+        ] {
+            guard on, let f = listenHz else { continue }
+            let band = DecoderFrequencies.textBand(filter: listenFilter, least: least)
+            let lo = f + band.lowerBound, hi = f + band.upperBound
+            let label = name + " " + FrequencyLabel.mhz(f)
+            if !inside(lo, hi) {
+                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+            } else if allowed(id, label, lo, hi) {
+                plan.jobs.append(DecodeJob(id: "\(name.lowercased())@\(Int(f))", decoderID: id, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(max(hi - lo, 400)),
+                                           timing: .continuous(longest: tail, preamble: 8), keepSeconds: 14 + tail))
             }
         }
         if settings.meshLive {
@@ -276,10 +390,16 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, WSPR, D-STAR and Meshtastic (every preset, with the user's keyring)
-    /// behind one privacy policy.
-    static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false) -> DecoderRegistry {
-        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), DStarDecoder(marsAndCAP: marsAndCAP)])
+    /// FT8, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, ADS-B and Meshtastic (every preset, with the
+    /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
+    static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
+                        rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
+        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), ALEDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
+                                                                           CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder(),
+                                                                           RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty),
+                                                                           PSK31Decoder(), PSK31Decoder(byCharacter: true),
+                                                                           MFSK16Decoder(), MFSK16Decoder(byCharacter: true)],
+                                       recognizers: [ALERecognizer(), SerialToneRecognizer()])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))
         }
