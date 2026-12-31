@@ -54,6 +54,18 @@ final class ChannelLinkTests: XCTestCase {
                 out.append(contentsOf: buffer[0 ..< got])
             }
         }
+
+        /// Adds what arrives until `data` holds this many seconds. A busy
+        /// computer can deliver it late, so only its absence for 30 s ends
+        /// the wait early.
+        func read(into data: inout Data, seconds: Double) async throws {
+            let limit = ContinuousClock.now + .seconds(30)
+            data += read()
+            while Double(data.count / 8) / 48_000 < seconds, ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(2))
+                data += read()
+            }
+        }
     }
 
     private let rate = 240_000.0
@@ -75,6 +87,7 @@ final class ChannelLinkTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(2))
             data += program.read()
         }
+        if case .sending = result.state { try await program.read(into: &data, seconds: Double(iq.count / 2) / rate - 0.01) }
         return (data, result.state, result.sampleRate)
     }
 
@@ -112,6 +125,7 @@ final class ChannelLinkTests: XCTestCase {
             let state = try await step()
             XCTAssertEqual(state, .sending(frequencyHz: 145.67e6, programs: 1))
         }
+        try await program.read(into: &data, seconds: 0.99)
         XCTAssertEqual(Double(data.count / 8) / 48_000, 1, accuracy: 0.02, "the lost block was sent as silence")
         // A new center: still sent, from there on only.
         data = Data()
@@ -119,6 +133,7 @@ final class ChannelLinkTests: XCTestCase {
             capture.ingest(IQBlock(samples: quiet, sampleRate: rate, centerFrequency: 145.65e6, startIndex: i * count))
             _ = try await step()
         }
+        try await program.read(into: &data, seconds: 0.49)
         XCTAssertEqual(Double(data.count / 8) / 48_000, 0.5, accuracy: 0.02)
     }
 
