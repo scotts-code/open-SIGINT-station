@@ -255,6 +255,61 @@ final class AircraftTrackerTests: XCTestCase {
         XCTAssertEqual(tracker.aircraft.first?.emergency, "Emergency")
         XCTAssertEqual(tracker.aircraft.first?.sendsADSB, false)
     }
+
+    func testASquawkCountsOnceHeardTwiceInARow() throws {
+        var tracker = AircraftTracker()
+        // 7700 and 7000.
+        let emergency = try XCTUnwrap(ModeSModulator.frame([0x28, 0x00, 0x0A, 0xAA], overlay: 0xA12345))
+        let normal = try XCTUnwrap(ModeSModulator.frame([0x28, 0x00, 0x0A, 0x80], overlay: 0xA12345))
+        XCTAssertEqual(normal.content, .squawk("7000"))
+        var seconds = 0.0
+        func squawk(after frame: ModeSFrame) -> String? {
+            tracker.add(frame, at: t0.addingTimeInterval(seconds))
+            seconds += 1
+            return tracker.all.first?.squawk
+        }
+        XCTAssertNil(squawk(after: emergency), "one reply alone may be a chance match")
+        XCTAssertNil(squawk(after: normal))
+        XCTAssertEqual(squawk(after: normal), "7000")
+        // One stray reply changes nothing, and neither does another one later.
+        XCTAssertEqual(squawk(after: emergency), "7000")
+        XCTAssertEqual(squawk(after: normal), "7000")
+        XCTAssertEqual(squawk(after: emergency), "7000")
+        // A real change comes again.
+        XCTAssertEqual(squawk(after: emergency), "7700")
+        XCTAssertEqual(tracker.all.first?.emergency, "Emergency")
+    }
+}
+
+final class AircraftFeedFormatTests: XCTestCase {
+    private let noon = Date(timeIntervalSince1970: 1_000_000_000.25)
+    private let utc = TimeZone(secondsFromGMT: 0)!
+
+    func testBeastDoublesTheMarker() throws {
+        let frame = try XCTUnwrap(ModeSFrame(hex: "8D4840D6202CC371C32CE0576098"))
+        // 0x1A8080 ticks of 12 MHz (a date is good to a few ticks), and a level of 0x1A.
+        let bytes = AircraftFeedFormat.beast(frame, at: Date(timeIntervalSince1970: Double(0x1A8080) / 12e6), powerDBFS: 20 * log10(26.0 / 255))
+        XCTAssertEqual(Array(bytes.prefix(8)), [0x1A, 0x33, 0, 0, 0, 0x1A, 0x1A, 0x80])
+        XCTAssertEqual(Array(bytes.dropFirst(9)), [0x1A, 0x1A] + frame.bytes)
+        let short = try XCTUnwrap(ModeSModulator.frame([0x28, 0x00, 0x0A, 0x80], overlay: 0xA12345))
+        XCTAssertEqual(AircraftFeedFormat.beast(short, at: noon, powerDBFS: nil).prefix(2), [0x1A, 0x32])
+    }
+
+    func testBaseStationLines() throws {
+        var tracker = AircraftTracker()
+        func line(_ frame: ModeSFrame) -> String {
+            AircraftFeedFormat.baseStation(frame, of: tracker.add(frame, at: noon), at: noon, timeZone: utc)
+        }
+        // The book's examples.
+        XCTAssertEqual(line(try XCTUnwrap(ModeSFrame(hex: "8D4840D6202CC371C32CE0576098"))),
+                       "MSG,1,1,1,4840D6,1,2001/09/09,01:46:40.250,2001/09/09,01:46:40.250,KLM1023,,,,,,,,,,,0\r\n")
+        XCTAssertEqual(line(try XCTUnwrap(ModeSFrame(hex: "8D485020994409940838175B284F"))),
+                       "MSG,4,1,1,485020,1,2001/09/09,01:46:40.250,2001/09/09,01:46:40.250,,,159,183,,,-832,,,,,0\r\n")
+        // A squawk is given out once it is believed.
+        let squawk = try XCTUnwrap(ModeSModulator.frame([0x28, 0x00, 0x0A, 0xAA], overlay: 0xA12345))
+        XCTAssertTrue(line(squawk).hasSuffix(",,,,,,,,,0,,0\r\n"))
+        XCTAssertTrue(line(squawk).hasSuffix(",7700,,-1,,0\r\n"))
+    }
 }
 
 /// Not run by default: writes what this decoder makes of the frames in

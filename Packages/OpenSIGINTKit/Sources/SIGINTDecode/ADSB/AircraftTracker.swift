@@ -24,6 +24,7 @@ public struct Aircraft: Identifiable, Equatable, Sendable {
     public var velocity: AircraftVelocity?
     public var position: AircraftPosition?
     public var positionTime: Date?
+    /// The code the pilot set, once heard twice in a row.
     public var squawk: String?
     /// Level of the last frame, dB below full scale, and above the noise.
     public var powerDBFS: Double?
@@ -56,6 +57,8 @@ public struct Aircraft: Identifiable, Equatable, Sendable {
     fileprivate var odd: (position: CompactPosition, time: Date)?
     /// A position that did not fit the last one, waiting for a second that agrees.
     fileprivate var doubted: AircraftPosition?
+    /// A squawk heard once, waiting for a second reply that agrees.
+    fileprivate var doubtedSquawk: String?
 
     fileprivate init(id: String, time: Date) {
         self.id = id
@@ -92,7 +95,9 @@ public struct AircraftTracker: Sendable {
         byID = byID.filter { now.timeIntervalSince($0.value.lastHeard) < Self.life }
     }
 
-    public mutating func add(_ frame: ModeSFrame, at time: Date, powerDBFS: Double? = nil, snrDB: Double? = nil) {
+    /// Returns the aircraft as it is with the frame added.
+    @discardableResult
+    public mutating func add(_ frame: ModeSFrame, at time: Date, powerDBFS: Double? = nil, snrDB: Double? = nil) -> Aircraft {
         let address = ADSBDecoder.hex(frame.address)
         // Positions carry the "other address" flag, the rest of such a frame's messages do not:
         // go by what the address is known as.
@@ -119,7 +124,14 @@ public struct AircraftTracker: Sendable {
         case let .velocity(velocity):
             a.velocity = velocity
         case let .squawk(code):
-            a.squawk = code
+            // Most replies with a squawk are checked only against addresses heard
+            // lately, so now and then a garbled one gets through.
+            if code == a.squawk || code == a.doubtedSquawk {
+                a.squawk = code
+                a.doubtedSquawk = nil
+            } else {
+                a.doubtedSquawk = code
+            }
         case let .altitude(feet):
             if let feet, !a.altitudeIsGPS || a.altitudeFeet == nil {
                 a.altitudeFeet = feet
@@ -143,6 +155,7 @@ public struct AircraftTracker: Sendable {
             break
         }
         byID[id] = a
+        return a
     }
 
     private func place(_ a: inout Aircraft, _ p: CompactPosition, at time: Date) {
