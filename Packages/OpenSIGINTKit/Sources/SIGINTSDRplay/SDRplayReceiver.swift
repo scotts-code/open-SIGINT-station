@@ -129,7 +129,8 @@ public struct SDRplayDriver: ReceiverDriver {
 /// port, notches and bias-T change in place while streaming; a change of
 /// mode, sample rate or filter restarts the stream, which shows as a jump in
 /// `IQBlock.startIndex`.
-public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainReporting, GainTimingReporting, @unchecked Sendable {
+public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainReporting, GainTimingReporting, DriverTracing,
+    @unchecked Sendable {
     public let device: ReceiverDeviceInfo
     public let profile: ReceiverProfile
 
@@ -223,6 +224,13 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
             oss_sdrplay_last_gain_timing(session, &update, &confirm, &timedOut)
             return GainChangeTiming(updateMS: Int(update), confirmMS: Int(confirm), timedOut: timedOut != 0)
         }
+    }
+
+    public func drainDriverTrace() -> [String] {
+        var buffer = [CChar](repeating: 0, count: 64 * 1024)
+        let used = oss_sdrplay_drain_trace(&buffer, Int32(buffer.count))
+        guard used > 0 else { return [] }
+        return String(cString: buffer).split(separator: "\n").map(String.init)
     }
 
     public func apply(_ channelSettings: [ReceiverSettings]) throws {

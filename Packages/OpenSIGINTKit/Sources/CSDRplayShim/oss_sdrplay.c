@@ -76,6 +76,11 @@ int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *c
 
 void oss_sdrplay_stop(oss_sdrplay_session *session) { (void)session; }
 
+int oss_sdrplay_drain_trace(char *buffer, int length) {
+    if (length > 0) buffer[0] = 0;
+    return 0;
+}
+
 void oss_sdrplay_last_gain_timing(oss_sdrplay_session *session, int *update_ms, int *confirm_ms, int *timed_out) {
     (void)session;
     *update_ms = 0;
@@ -86,6 +91,7 @@ void oss_sdrplay_last_gain_timing(oss_sdrplay_session *session, int *update_ms, 
 #else  // OSS_HAVE_SDRPLAY_API
 
 #include <dlfcn.h>
+#include <stdarg.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -151,6 +157,48 @@ static int64_t now_ns(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+// Driver trace for the event log (oss_sdrplay_drain_trace): a small ring of
+// text lines, so a dropout or a slow gain change can be read afterwards.
+enum { trace_lines = 512, trace_width = 160 };
+static char trace_ring[trace_lines][trace_width];
+static int trace_head, trace_count;
+static pthread_mutex_t trace_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void trace(const char *format, ...) __attribute__((format(printf, 1, 2)));
+static void trace(const char *format, ...) {
+    char line[trace_width];
+    int64_t ms10 = (now_ns() / 100000) % 100000000; // 0.1 ms, wraps after ~2.8 h
+    int prefix = snprintf(line, sizeof line, "t=%lld.%01lld ms ", (long long)(ms10 / 10), (long long)(ms10 % 10));
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line + prefix, sizeof line - (size_t)prefix, format, args);
+    va_end(args);
+    pthread_mutex_lock(&trace_mutex);
+    memcpy(trace_ring[(trace_head + trace_count) % trace_lines], line, sizeof line);
+    if (trace_count < trace_lines) trace_count++;
+    else trace_head = (trace_head + 1) % trace_lines;
+    pthread_mutex_unlock(&trace_mutex);
+}
+
+int oss_sdrplay_drain_trace(char *buffer, int length) {
+    int used = 0;
+    if (length > 0) buffer[0] = 0;
+    pthread_mutex_lock(&trace_mutex);
+    while (trace_count > 0) {
+        const char *line = trace_ring[trace_head];
+        int size = (int)strlen(line);
+        if (used + size + 2 > length) break;
+        memcpy(buffer + used, line, (size_t)size);
+        used += size;
+        buffer[used++] = '\n';
+        buffer[used] = 0;
+        trace_head = (trace_head + 1) % trace_lines;
+        trace_count--;
+    }
+    pthread_mutex_unlock(&trace_mutex);
+    return used;
 }
 
 /// A session whose last samples came longer ago than this when it stopped
@@ -387,6 +435,10 @@ static const float sample_scale = 1.0f / 32768.0f;
 static void stream(struct oss_sdrplay_session *session, int channel, const short *xi, const short *xq,
                    const sdrplay_api_StreamCbParamsT *params, unsigned int count, unsigned int reset) {
     atomic_store(&session->last_samples_ns, now_ns());
+    if (params->grChanged || params->rfChanged || params->fsChanged) {
+        trace("Stream channel %d: grChanged %d rfChanged %d fsChanged %d at sample %u", channel, params->grChanged,
+              params->rfChanged, params->fsChanged, params->firstSampleNum);
+    }
     if (reset) {
         session->have_expected[channel] = 0;
     }
@@ -454,12 +506,25 @@ static void stream_b(short *xi, short *xq, sdrplay_api_StreamCbParamsT *params, 
     in_api_callback = 0;
 }
 
+/// sdrplay_api_Update, traced: who called (app, event or start), the tuner,
+/// the reason flags, how long it took and the result.
+static sdrplay_api_ErrT traced_update(HANDLE dev, sdrplay_api_TunerSelectT tuner, unsigned int reasons,
+                                      const char *caller) {
+    int64_t start = now_ns();
+    trace("Update start %s tuner %d reasons 0x%x", caller, (int)tuner, reasons);
+    sdrplay_api_ErrT err = api.Update(dev, tuner, (sdrplay_api_ReasonForUpdateT)reasons, sdrplay_api_Update_Ext1_None);
+    trace("Update end %s tuner %d reasons 0x%x: %lld ms, result %d", caller, (int)tuner, reasons,
+          (long long)((now_ns() - start) / 1000000), (int)err);
+    return err;
+}
+
 static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT event_id,
                          sdrplay_api_TunerSelectT tuner, sdrplay_api_EventParamsT *params) {
     int channel = (tuner == sdrplay_api_Tuner_B && session->config.mode == OSS_SDRPLAY_DUAL_TUNER) ? 1 : 0;
     switch (event_id) {
     case sdrplay_api_PowerOverloadChange: {
         int detected = params->powerOverloadParams.powerOverloadChangeType == sdrplay_api_Overload_Detected;
+        trace("Event overload %s tuner %d", detected ? "detected" : "corrected", (int)tuner);
         // The API holds further overload messages until this one is
         // acknowledged, here in the callback as SDRplay's examples do, and
         // not under the update lock: a gain Update made while an overload is
@@ -467,11 +532,12 @@ static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT
         // thread that queued for the lock behind that Update, every second
         // gain step of a drag waited about 1.4 s for the API to give up
         // (Scott's log on 07d2058: "driver 1381 to 1479 ms").
-        note_service(api.Update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck, sdrplay_api_Update_Ext1_None));
+        note_service(traced_update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck, "overload-ack"));
         session->on_event(session->context, OSS_SDRPLAY_EVENT_OVERLOAD, channel, detected);
         break;
     }
     case sdrplay_api_GainChange:
+        trace("Event gain change tuner %d gRdB %u lnaGRdB %u", (int)tuner, params->gainParams.gRdB, params->gainParams.lnaGRdB);
         pthread_mutex_lock(&session->gain_mutex);
         session->gain_done[channel] = 1;
         pthread_cond_broadcast(&session->gain_cond);
@@ -479,11 +545,13 @@ static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT
         session->on_event(session->context, OSS_SDRPLAY_EVENT_GAIN_CHANGED, channel, (int)params->gainParams.gRdB);
         break;
     case sdrplay_api_DeviceRemoved:
+        trace("Event device removed");
         atomic_store(&session->removed, 1);
         atomic_store(&needs_reset, 1);
         session->on_event(session->context, OSS_SDRPLAY_EVENT_DEVICE_REMOVED, channel, 0);
         break;
     case sdrplay_api_DeviceFailure:
+        trace("Event device failure");
         atomic_store(&service_broken, 1);
         atomic_store(&needs_reset, 1);
         session->on_event(session->context, OSS_SDRPLAY_EVENT_DEVICE_FAILURE, channel, 0);
@@ -666,8 +734,7 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
             | sdrplay_api_Update_RspDuo_BiasTControl | sdrplay_api_Update_RspDuo_RfNotchControl
             | sdrplay_api_Update_RspDuo_RfDabNotchControl;
         pthread_mutex_lock(&session->update_lock);
-        err = api.Update(session->device.dev, tuner_of(config, 1), (sdrplay_api_ReasonForUpdateT)reasons,
-                         sdrplay_api_Update_Ext1_None);
+        err = traced_update(session->device.dev, tuner_of(config, 1), reasons, "start-tuner2");
         pthread_mutex_unlock(&session->update_lock);
         if (err != sdrplay_api_Success) {
             set_api_error(error, error_length, "Setting up tuner 2", err);
@@ -756,8 +823,7 @@ static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config 
             pthread_mutex_unlock(&session->gain_mutex);
         }
         int64_t sent = now_ns();
-        sdrplay_api_ErrT err = api.Update(session->device.dev, tuner_of(config, channel),
-                                          (sdrplay_api_ReasonForUpdateT)reasons, sdrplay_api_Update_Ext1_None);
+        sdrplay_api_ErrT err = traced_update(session->device.dev, tuner_of(config, channel), reasons, "app");
         if (err != sdrplay_api_Success) {
             set_api_error(error, error_length, "Changing the receiver's settings", err);
             return -1;
@@ -772,8 +838,7 @@ static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config 
     }
     if (config->ppm != previous.ppm && session->params->devParams) {
         session->params->devParams->ppm = config->ppm;
-        sdrplay_api_ErrT err = api.Update(session->device.dev, tuner_of(config, 0), sdrplay_api_Update_Dev_Ppm,
-                                          sdrplay_api_Update_Ext1_None);
+        sdrplay_api_ErrT err = traced_update(session->device.dev, tuner_of(config, 0), sdrplay_api_Update_Dev_Ppm, "app-ppm");
         if (err != sdrplay_api_Success) {
             set_api_error(error, error_length, "Changing the frequency correction", err);
             return -1;

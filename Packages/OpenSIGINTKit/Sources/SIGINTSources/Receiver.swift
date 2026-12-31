@@ -240,6 +240,12 @@ public struct GainChangeTiming: Sendable, Equatable {
     public var totalMS: Int { updateMS + confirmMS }
 }
 
+/// A driver that keeps a trace of its calls to the hardware, for the event log.
+public protocol DriverTracing: AnyObject {
+    /// The trace lines since the last call.
+    func drainDriverTrace() -> [String]
+}
+
 /// A receiver that times its gain changes.
 public protocol GainTimingReporting: AnyObject {
     var lastGainChangeTiming: GainChangeTiming? { get }

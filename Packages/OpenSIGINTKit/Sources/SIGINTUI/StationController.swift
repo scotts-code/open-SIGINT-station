@@ -2579,6 +2579,11 @@ public final class StationController {
                 overloadLoggedAt = Date()
             }
         }
+        // The SDRplay driver's own trace (every Update, gain-changed flags,
+        // overload events), to find what stops the service.
+        if let tracing = receiver as? any DriverTracing {
+            for line in tracing.drainDriverTrace() { log("SDRplay " + line) }
+        }
         refreshAGCGain()
         let tone = audio.enabled ? toneBox.value : nil
         if listenTone != tone { listenTone = tone }

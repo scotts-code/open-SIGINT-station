@@ -123,6 +123,12 @@ int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *c
 /// receiver's confirmation, and whether that wait ran out. Zeros if none.
 void oss_sdrplay_last_gain_timing(oss_sdrplay_session *session, int *update_ms, int *confirm_ms, int *timed_out);
 
+/// Copies the driver trace recorded since the last call (every Update with
+/// its tuner, reasons, caller and duration; gain-changed flags in the stream;
+/// GainChange and overload events), one line per entry, into `buffer`, and
+/// forgets it. Returns the number of bytes written (0 if nothing).
+int oss_sdrplay_drain_trace(char *buffer, int length);
+
 /// Stops streaming, releases the receiver and frees the session. No callback
 /// reaches the app after this returns. Safe to call from inside a callback:
 /// the release then finishes on a thread of its own.
