@@ -601,6 +601,10 @@ list), and a screenshot of the Labels tab after scoring.
   **Include probe requests** off, and save. An alert should say what was
   kept. Open the file in Wireshark: beacons and probe responses only.
 - [ ] Messages tab: Export CSV… writes the list; Clear empties it.
+- [ ] Messages tab: every line has a UTC and a Local time column, and the local
+  one agrees with the Mac's clock. While the UTC date is another one (after
+  7 PM Eastern in winter), both show their date. Hold the pointer over either
+  for both times in full. The exported CSV has `time_utc` and `time_local`.
 
 **Report:** how many packets and nodes the mesh recording gave; how many
 access points the import listed; whether Wireshark opened the export.
@@ -929,6 +933,19 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   main waterfall shows that tuner, and the controls under the list are
   headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
 - [ ] Click the other row: the main waterfall switches to that tuner.
+- [ ] Each row shows its frequency next to its name ("Tuner 2  145.000 MHz").
+  With Tuner 2 shown, type a new frequency: only Tuner 2's row changes.
+- [ ] Turn Dual tuner off, then on again: Tuner 2 comes back on the frequency,
+  input and gain it had, not on Tuner 1's. (The very first time, it starts on
+  Tuner 1's.)
+- [ ] With Tuner 2 shown, turn Dual tuner off: Tuner 2 keeps running alone on
+  its own frequency, input and gain. Turn it on again: Tuner 2 stays shown as it
+  was, and Tuner 1 comes back on its own settings.
+- [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
+  (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
+  without retuning it: it shows its own band at once, not Tuner 1's stations
+  or interference. (Before, the SDRplay API started tuner 2 with tuner 1's
+  settings until its first retune.)
 - [ ] Press Record I/Q, stop, wait a few seconds, record again. The grey line
   under the buttons reads "Recording since …" while recording, then "Last
   saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each
@@ -1106,6 +1123,14 @@ whether the messages made sense.
   overload: turn down IF gain" (only "turn down", never "raise"), its
   tooltip names the next LNA state to try, and nothing in the sidebar moves. Nothing in the Receiver section
   is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
+- [ ] Turn the gain up just until Overload flashes now and then: the red line
+  and the status bar's Overload stay on for about 3 seconds after each flash,
+  and the System Log shows "ADC overload reported N times".
+- [ ] Dual tuner on. Drag the IF gain hard back and forth for a few minutes,
+  on Tuner 1 and then on Tuner 2: the waterfall's noise follows the slider
+  while you drag (within a fraction of a second), and the receiver keeps
+  running. If a step is slow, the System Log says "Gain change slow: …"
+  with the time the driver and the confirmation took.
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
 - [ ] Leave it streaming for a minute with Signal History's trace on and
@@ -1126,7 +1151,7 @@ whether the messages made sense.
   the note goes and your mode stays.
 - [ ] Listen Zoom header, docked, at several main window widths: Tune,
   Filter and Zoom always show their names. Filter is a pop-up button of
-  usual widths (2.7 kHz for USB); Zoom has − and + magnifiers either side of
+  usual widths (2.7 kHz for USB) with narrower (→|←) and wider (←|→) arrow buttons either side; Tune, Filter and Zoom each sit in an outlined box; Zoom has bold − and + buttons either side of
   the span. Narrow the window: the extras turn to icons, then go into the …
   menu. ⌘-scroll and pinch over the zoom change the span.
 - [ ] Switch on Receiver follows Listen. Click or step Listen inside
@@ -1139,6 +1164,8 @@ whether the messages made sense.
   146.6 MHz): within a couple of seconds of someone talking, or in the tail
   after, "Access tone (CTCSS)" shows a tone such as "107.2 Hz". With no
   tone (a simplex call, or noise) it says "none heard". The line stays put.
+  NOT YET TRIED on the Mac (2026-12-30, PR 123): no repeater with a tone was
+  on the air during the test. Try it when one is.
 - [ ] Turn Receiver AGC on: the IF gain slider greys out and follows the
   AGC, with "AGC: N dB less" under it changing as signals come and go (at
   most twice a second). Turn AGC off: IF gain stays at the last AGC value
@@ -1418,7 +1445,8 @@ The Decode menu is right after the Listen menu.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.
-- [ ] **ADS-B (not tried on the air yet, 2026-12-30):** connect an antenna that works near 1 GHz, near a window or
+- [ ] **ADS-B (passed at 6 MS/s with an RSPduo, 2026-12-31: the aircraft matched
+  a flight tracking site):** connect an antenna that works near 1 GHz, near a window or
   outdoors. Set 6 MS/s, then choose Decode > Live ADS-B Aircraft. The Decoders
   window should open on the Aircraft tab. Press Tune to 1090 MHz: the status
   should read "listening", then "reading aircraft", with a row per aircraft.
@@ -1429,6 +1457,13 @@ The Decode menu is right after the Listen menu.
 - [ ] **ADS-B, narrow:** set 2 MS/s. An orange line should say that only the
   strongest aircraft can be read. Tune to 100 MHz: it should say 1090 MHz is
   outside the capture. Click each column header: the list should sort by it.
+- [ ] **ADS-B to a map program:** with aircraft on the list, turn on Send to map
+  programs on this Mac at the bottom of the Aircraft tab. It should say no
+  program is connected yet. Connect a map program to 127.0.0.1, port 30003
+  (BaseStation, also called SBS) or 30005 (Beast), whichever it reads: the
+  line should say 1 program is connected and count messages, and the map
+  should show the same aircraft. Turn it off: the map should stop. The ports
+  behind the Ports button should be editable only while it is off.
 - [ ] **ADS-B from a recording:** record 10 s at 1090 MHz and 6 MS/s, open the
   recording and play it with Live ADS-B on: the same aircraft should show. Then
   try Decode Selection > ADS-B on a box: the Messages tab should list one line
@@ -1461,8 +1496,14 @@ The Decode menu is right after the Listen menu.
   Radio there. The label should change from FM to HD1, with filter and squelch
   dimmed and a short note. Pick HD2 beside it: FM, then HD2. Weaken the
   signal (shorter antenna, less gain) until it drops out: the label should say
-  FM and the text that the HD signal dropped out. In NFM, or outside the FM
-  band, the row is not there.
+  FM and the text that the HD signal dropped out.
+- [ ] **HD Radio, whether it is looking:** with HD Radio on, pick CW, then
+  NFM. The row should dim, keep its check mark, have no FM or HD label, and
+  say it is not looking because it needs WFM. Pick WFM: it says it is
+  looking, then plays HD1. Move to a station without HD: after about 5
+  seconds it should say no HD signal was found there. Move to 120 MHz: it
+  should say the frequency is outside the FM band. With HD Radio off, the
+  row is only there on an FM station in WFM.
 - [ ] **HD Radio, away and back:** move the Listen frequency to a station
   without HD Radio, then to 120 MHz: FM (or nothing) plays and the tab says
   why. Turn Live HD Radio off, and check in Activity Monitor that no nrsc5

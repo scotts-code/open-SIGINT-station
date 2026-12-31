@@ -28,7 +28,7 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
     /// ADS-B: aircraft on the list.
     public var aircraft = 0
 
-    /// What the job is doing, in a few words. `clock` writes a time of day in UTC.
+    /// What the job is doing, in a few words. `clock` writes a time in UTC and in local time.
     func text(clock: (Date) -> String) -> String {
         if let problem { return problem }
         if id.hasPrefix("cw") {
@@ -55,7 +55,7 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
         }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
-            return "\(lastCount) in the window to \(clock(lastWindow)) UTC, \(total) in all"
+            return "\(lastCount) in the window to \(clock(lastWindow)), \(total) in all"
         }
         let read = total == 0 ? "" : ", \(total) listed"
         if lastWindow == nil { return "listening" }
@@ -115,6 +115,13 @@ public final class DecoderController {
     public internal(set) var jobs: [DecodeJobStatus] = []
     /// Bands left out of the live plan and why (privacy policy, coverage, sample rate).
     public private(set) var planNotes: [String] = []
+
+    /// The notes that concern `name`, as its label begins: its own, and that some bands had to be left out.
+    nonisolated static func notes(_ notes: [String], about name: String?) -> [String] {
+        guard let name else { return notes }
+        return notes.filter { $0.hasPrefix(name) || $0.hasPrefix("Only the first") }
+    }
+
     public private(set) var meshNodes: [MeshNodeSummary] = []
     /// Aircraft heard in the last 5 minutes, in the order they were first heard.
     public private(set) var aircraft: [Aircraft] = []
@@ -127,6 +134,8 @@ public final class DecoderController {
     public var tab = "log"
     /// Sends the Listen channel to a decoder the user installed.
     public let link = ChannelLink()
+    /// Sends the aircraft heard to map programs on this Mac.
+    public let aircraftOutput = AircraftOutput()
     #if os(macOS) || os(Linux)
     /// HD Radio on the Listen frequency, with nrsc5 installed by the user.
     public let hdRadio = HDRadio()
@@ -170,6 +179,7 @@ public final class DecoderController {
         self.station = station
         link.station = station
         freeDV.station = station
+        aircraftOutput.station = station
         #if os(macOS) || os(Linux)
         hdRadio.station = station
         #endif
@@ -367,7 +377,9 @@ public final class DecoderController {
             switch event {
             case let .decoded(jobID, list) where list.first?.decoderID == ADSBDecoder.id:
                 // Thousands of frames a minute: they go in the aircraft list, not the log.
-                Self.track(list, in: &tracker)
+                let heard = Self.track(list, in: &tracker)
+                // A recording is old news: map programs and feeders take what they get for now.
+                if station?.receiver != nil { aircraftOutput.send(heard) }
                 aircraft = tracker.aircraft
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) {
                     jobs[i].total += list.count
@@ -527,10 +539,13 @@ public final class DecoderController {
         return true
     }
 
-    nonisolated static func track(_ list: [DecodeLogEntry], in tracker: inout AircraftTracker) {
-        for entry in list {
-            guard let frame = entry.fields["raw"].flatMap(ModeSFrame.init(hex:)) else { continue }
-            tracker.add(frame, at: entry.time, powerDBFS: entry.fields["powerDBFS"].flatMap(Double.init), snrDB: entry.snrDB)
+    @discardableResult
+    nonisolated static func track(_ list: [DecodeLogEntry], in tracker: inout AircraftTracker) -> [HeardFrame] {
+        list.compactMap { entry in
+            guard let frame = entry.fields["raw"].flatMap(ModeSFrame.init(hex:)) else { return nil }
+            let power = entry.fields["powerDBFS"].flatMap(Double.init)
+            let aircraft = tracker.add(frame, at: entry.time, powerDBFS: power, snrDB: entry.snrDB)
+            return HeardFrame(frame: frame, aircraft: aircraft, time: entry.time, powerDBFS: power)
         }
     }
 
@@ -886,33 +901,38 @@ public final class DecoderController {
 
     // MARK: Export
 
-    /// The log as CSV (UTC times), for File > Export in the window.
-    public func csv(_ list: [DecodeLogEntry]? = nil) -> String {
+    /// The log as CSV (UTC and local times), for File > Export in the window.
+    public func csv(_ list: [DecodeLogEntry]? = nil, timeZone: TimeZone = .current) -> String {
         let formatter = ISO8601DateFormatter()
+        let local = DecodeClock.csvFormatter(timeZone)
         func quote(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
-        var lines = ["time_utc,decoder,source,frequency_hz,snr_db,message"]
+        var lines = ["time_utc,time_local,decoder,source,frequency_hz,snr_db,message"]
         for e in list ?? entries {
             let snr = e.snrDB.map { String(format: "%.1f", $0) } ?? ""
-            lines.append([formatter.string(from: e.time), e.decoderID, quote(e.source), String(format: "%.1f", e.frequencyHz), snr,
-                          quote(e.text)].joined(separator: ","))
+            lines.append([formatter.string(from: e.time), local.string(from: e.time), e.decoderID, quote(e.source),
+                          String(format: "%.1f", e.frequencyHz), snr, quote(e.text)].joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// The aircraft list as CSV (UTC times).
-    public func aircraftCSV() -> String {
+    /// The aircraft list as CSV (UTC and local times).
+    public func aircraftCSV(timeZone: TimeZone = .current) -> String {
         let formatter = ISO8601DateFormatter()
+        let local = DecodeClock.csvFormatter(timeZone)
         var lines = ["address,flight,registration,type,altitude_ft,altitude_source,on_ground,speed_kn,speed_kind,direction_deg,vertical_rate_ft_min,"
-            + "latitude,longitude,position_time_utc,squawk,relayed,snr_db,messages,first_heard_utc,last_heard_utc"]
+            + "latitude,longitude,position_time_utc,position_time_local,squawk,relayed,snr_db,messages,"
+            + "first_heard_utc,first_heard_local,last_heard_utc,last_heard_local"]
         func number(_ x: Double?, _ digits: Int = 0) -> String { x.map { String(format: "%.\(digits)f", $0) } ?? "" }
         for a in aircraft {
             var row: [String] = [a.id, a.flight ?? "", a.registration ?? "", a.category.map { "\"\($0)\"" } ?? ""]
             row += [a.altitudeFeet.map(String.init) ?? "", a.altitudeFeet == nil ? "" : a.altitudeIsGPS ? "gps" : "pressure", a.onGround ? "yes" : "no"]
             row += [number(a.velocity?.knots), a.velocity?.knots == nil ? "" : a.velocity?.kind == .ground ? "ground" : "air"]
             row += [number(a.velocity?.direction), number(a.velocity?.verticalRate)]
-            row += [number(a.position?.latitude, 5), number(a.position?.longitude, 5), a.positionTime.map(formatter.string) ?? ""]
+            row += [number(a.position?.latitude, 5), number(a.position?.longitude, 5)]
+            row += [a.positionTime.map(formatter.string) ?? "", a.positionTime.map(local.string) ?? ""]
             row += [a.squawk ?? "", a.origin == .aircraft ? "no" : "yes", number(a.snrDB, 1), String(a.frames)]
-            row += [formatter.string(from: a.firstHeard), formatter.string(from: a.lastHeard)]
+            row += [formatter.string(from: a.firstHeard), local.string(from: a.firstHeard)]
+            row += [formatter.string(from: a.lastHeard), local.string(from: a.lastHeard)]
             lines.append(row.joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"

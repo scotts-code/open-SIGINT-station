@@ -25,7 +25,7 @@ struct HDRadioTab: View {
                     .help("Plays the program's sound in place of the FM sound while Listen is on. FM plays until there is digital sound, and again when it drops out.")
                 if hd.isOn, hd.playsInListen { Text(soundStatus).font(.callout).foregroundStyle(.secondary) }
             } footer: {
-                Text("Put the Listen frequency on an FM station. The receiver must hear 200 kHz each side of it, with the MW and FM broadcast notch off.")
+                Text("Put the Listen frequency on an FM station, with the mode on WFM. The receiver must hear 200 kHz each side of it, with the MW and FM broadcast notch off.")
             }
             if case .decoding = hd.state { stationSection }
             decoderSection
@@ -67,15 +67,17 @@ struct HDRadioTab: View {
     private var status: String {
         switch hd.state {
         case .off: return "Off"
-        case let .waiting(reason): return reason
+        case let .waiting(reason), let .paused(reason): return reason
         case let .decoding(hz):
-            let what = hd.info.synchronized ? "receiving the digital signal" : "looking for a digital signal"
+            let what = hd.info.synchronized ? "receiving the digital signal"
+                : hd.info.notFound ? "no HD signal found. The station may not send one, or it is too weak here" : "looking for HD"
             return "\(FrequencyLabel.mhz(hz)): \(what)"
         }
     }
 
     private var soundStatus: String {
         if !controller.audio.enabled { return "Turn on Listen to hear it." }
+        if hd.isPaused { return "Listen is playing its own sound." }
         return hd.isPlaying ? "Listen is playing HD\(hd.program + 1)." : "Listen is playing the FM sound."
     }
 

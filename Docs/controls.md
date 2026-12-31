@@ -367,7 +367,7 @@ Listen Here on the waterfall or a marker, set the Listen mode and filter to
 suit the signal: what the app measured first (AM, FM narrow or wide by its
 width, a carrier or keying as CW, data or voice as the band's sideband),
 then the band plan's usual mode there. Otherwise the mode stays. A short
-note under the mode says which ("NFM: measured as FM"); picking a mode
+note under the mode says it was automatic and why ("Set to NFM, 12.5 kHz automatically: measured as FM"); picking a mode
 yourself clears it, and nothing changes your pick afterwards.
 With D-STAR picked, a signal that could be D-STAR (narrow FM or data, where
 D-STAR may be decoded) keeps it, and the note says so. With FreeDV
@@ -402,7 +402,8 @@ IF gain slides right for more gain. Its number is SDRplay's gain reduction
 48 dB less than full IF gain. Saved settings and recordings keep the same
 number.
 
-The overload line reads "No ADC overload" in grey, or in red "ADC overload:
+The overload line (and the status bar's Overload) stays on for 3 seconds
+after each overload, so a brief one isn't missed. It reads "No ADC overload" in grey, or in red "ADC overload:
 turn down IF gain" (with Receiver AGC on: "turn down the LNA (state N)",
 naming the next state; HackRF: "turn down Gain"). Its tooltip gives the next
 step if it doesn't clear (turn down the LNA too, or switch on a notch). It
@@ -434,8 +435,8 @@ carrier 300 Hz outside the voice; over plain noise it does nothing. It
 centres on the signal rather than jumping to the highest point, unlike
 the main display's peak search); Filter (a pop-up button
 showing the width in cyan, with the usual widths for the mode, Narrower and
-Wider, then the reset arrow); Zoom (zoom out with the − magnifier, the span
-as a pop-up button, zoom in with the + magnifier). Then Snap clicks, Main:
+Wider, with narrower (→|←) and wider (←|→) arrow buttons either side, then the reset arrow); Zoom (zoom out with a bold − button, the span
+as a pop-up button, zoom in with a bold + button). Then Snap clicks, Main:
 zoom here (zooms the main display in around the listening frequency; Main:
 zoom out undoes it) and Window. The names Tune, Filter and Zoom stay at every
 width: in a narrow strip Snap, Main zoom and Window drop to icons first, and

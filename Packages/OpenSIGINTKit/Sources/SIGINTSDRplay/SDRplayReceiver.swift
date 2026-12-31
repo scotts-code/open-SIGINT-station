@@ -129,7 +129,8 @@ public struct SDRplayDriver: ReceiverDriver {
 /// port, notches and bias-T change in place while streaming; a change of
 /// mode, sample rate or filter restarts the stream, which shows as a jump in
 /// `IQBlock.startIndex`.
-public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainReporting, @unchecked Sendable {
+public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainReporting, GainTimingReporting, DriverTracing,
+    @unchecked Sendable {
     public let device: ReceiverDeviceInfo
     public let profile: ReceiverProfile
 
@@ -140,10 +141,23 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
         set { sink.onOverloadChange = newValue }
     }
 
+    /// Held for each change to the session, which can wait on the SDRplay
+    /// service for a while (one gain step at a time during a slider drag).
     private let lock = NSLock()
-    private var currentSettings: [ReceiverSettings]
+    /// Guards only the settings and state below, so reading them never waits
+    /// for the service: the screen reads them on the main thread.
+    private let readLock = NSLock()
+    private var storedSettings: [ReceiverSettings]
+    private var storedState: ReceiverState = .idle
+    private var currentSettings: [ReceiverSettings] {
+        get { readLock.withLock { storedSettings } }
+        set { readLock.withLock { storedSettings = newValue } }
+    }
+    private var currentState: ReceiverState {
+        get { readLock.withLock { storedState } }
+        set { readLock.withLock { storedState = newValue } }
+    }
     private var session: OpaquePointer?
-    private var currentState: ReceiverState = .idle
     /// Counts streams, so a finished stream's termination handler cannot
     /// stop the stream that replaced it.
     private var generation = 0
@@ -154,7 +168,7 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
         _ = try SDRplayConfiguration.make(settings)
         self.device = device
         self.profile = profile
-        currentSettings = settings
+        storedSettings = settings
         sink = StreamSink()
         sink.update(settings)
     }
@@ -170,15 +184,16 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
                                 centerFrequency: first?.centerFrequencyHz)
     }
 
-    public var channelSettings: [ReceiverSettings] { lock.withLock { currentSettings } }
+    public var channelSettings: [ReceiverSettings] { currentSettings }
 
     public var state: ReceiverState {
         if let failure = sink.failure { return .failed(failure) }
-        return lock.withLock { currentState }
+        return currentState
     }
 
     /// Channels whose input is overloaded now.
     public var overloadedChannels: Set<Int> { sink.overloaded }
+    public var overloadReports: Int { sink.overloadReports }
     public var agcGainReductionDB: [Int: Double] { sink.agcGainReduction }
 
     public func makeBlockStream() -> AsyncStream<IQBlock> {
@@ -200,6 +215,22 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
             sink.fail(error.localizedDescription)
         }
         return stream
+    }
+
+    public var lastGainChangeTiming: GainChangeTiming? {
+        lock.withLock { () -> GainChangeTiming? in
+            guard let session else { return nil }
+            var update: Int32 = 0, confirm: Int32 = 0, timedOut: Int32 = 0
+            oss_sdrplay_last_gain_timing(session, &update, &confirm, &timedOut)
+            return GainChangeTiming(updateMS: Int(update), confirmMS: Int(confirm), timedOut: timedOut != 0)
+        }
+    }
+
+    public func drainDriverTrace() -> [String] {
+        var buffer = [CChar](repeating: 0, count: 64 * 1024)
+        let used = oss_sdrplay_drain_trace(&buffer, Int32(buffer.count))
+        guard used > 0 else { return [] }
+        return String(cString: buffer).split(separator: "\n").map(String.init)
     }
 
     public func apply(_ channelSettings: [ReceiverSettings]) throws {
@@ -278,6 +309,7 @@ final class StreamSink: @unchecked Sendable {
     private var frequencies: [Double] = []
     private var sampleRate = 0.0
     private var overloadedSet: Set<Int> = []
+    private var overloadCount = 0
     private var agcReduction: [Int: Double] = [:]
     private var failureMessage: String?
     private var overloadHandler: (@Sendable (Int, Bool) -> Void)?
@@ -291,6 +323,7 @@ final class StreamSink: @unchecked Sendable {
     }
 
     var overloaded: Set<Int> { lock.withLock { overloadedSet } }
+    var overloadReports: Int { lock.withLock { overloadCount } }
     var agcGainReduction: [Int: Double] { lock.withLock { agcReduction } }
     var failure: String? { lock.withLock { failureMessage } }
 
@@ -323,7 +356,12 @@ final class StreamSink: @unchecked Sendable {
 
     func overload(channel: Int, detected: Bool) {
         let handler = lock.withLock { () -> (@Sendable (Int, Bool) -> Void)? in
-            if detected { overloadedSet.insert(channel) } else { overloadedSet.remove(channel) }
+            if detected {
+                overloadedSet.insert(channel)
+                overloadCount += 1
+            } else {
+                overloadedSet.remove(channel)
+            }
             return overloadHandler
         }
         tagger.noteOverload(channel: channel, detected)
