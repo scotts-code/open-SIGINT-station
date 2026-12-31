@@ -35,7 +35,11 @@ final class NoiseBlankerTests: XCTestCase {
         IQBlock(samples: samples, sampleRate: Self.rate, centerFrequency: center, startIndex: start)
     }
 
-    private func power(_ x: ArraySlice<Float>) -> Double { x.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(x.count / 2) }
+    private func power(_ x: ArraySlice<Float>) -> Double {
+        var sum = 0.0
+        for v in x { sum += Double(v) * Double(v) }
+        return sum / Double(x.count / 2)
+    }
 
     func testClicksGoAndTheRestIsUntouched() {
         var x = noise(200_000)

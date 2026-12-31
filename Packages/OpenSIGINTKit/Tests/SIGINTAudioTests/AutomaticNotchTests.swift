@@ -16,7 +16,8 @@ final class AutomaticNotchTests: XCTestCase {
         var phase = 0.0
         return (0 ..< Int(seconds * Self.rate)).map { i -> Float in
             let t = Double(i) / Self.rate
-            let pitch = 130 + 25 * sin(2 * Double.pi * 0.9 * t) + 8 * sin(2 * Double.pi * 3.1 * t)
+            let slow: Double = 25 * sin(2 * Double.pi * 0.9 * t), fast: Double = 8 * sin(2 * Double.pi * 3.1 * t)
+            let pitch: Double = 130 + slow + fast
             phase += 2 * Double.pi * pitch / Self.rate
             var sum = 0.0
             for k in 1 ... 20 { sum += sin(Double(k) * phase) / Double(k) }
@@ -44,7 +45,7 @@ final class AutomaticNotchTests: XCTestCase {
     func testTwoWhistlesGoAndSpeechStays() {
         let voice = speech(seconds: 4)
         let a = tone(1_237.4, 0.1, seconds: 4), b = tone(2_410, 0.05, seconds: 4)
-        let x = voice.indices.map { voice[$0] + a[$0] + b[$0] }
+        let x = voice.indices.map { (i: Int) -> Float in voice[i] + a[i] + b[i] }
         let notch = AutomaticNotch()
         let y = run(notch, x)
         XCTAssertEqual(y.count, x.count)
@@ -55,8 +56,13 @@ final class AutomaticNotchTests: XCTestCase {
         XCTAssertLessThan(level(end, at: 1_237.4), 0.1 / 20)
         XCTAssertLessThan(level(end, at: 2_410), 0.05 / 15)
         // What is left differs from the speech by little.
-        let error = zip(end, before).map { Double($0 - $1) * Double($0 - $1) }.reduce(0, +)
-        XCTAssertLessThan(error, 0.1 * before.map { Double($0) * Double($0) }.reduce(0, +))
+        var error = 0.0, whole = 0.0
+        for (left, wanted) in zip(end, before) {
+            let off = Double(left - wanted), full = Double(wanted)
+            error += off * off
+            whole += full * full
+        }
+        XCTAssertLessThan(error, 0.1 * whole)
     }
 
     func testSpeechAloneIsNotTouched() {
