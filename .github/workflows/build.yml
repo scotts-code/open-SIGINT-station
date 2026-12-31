@@ -155,5 +155,5 @@ jobs:
           swift test --sanitize=address
           -Xcc -fsanitize=undefined -Xcc -fno-sanitize-recover=undefined
           -Xswiftc -Xclang-linker -Xswiftc -fsanitize=undefined
-          --filter "SIGINTAnalysisTests|SIGINTAudioTests|SIGINTDetectTests|SIGINTDecodeTests|SIGINTHackRFTests|SIGINTSDRplayTests|SIGINTStationTests|SIGINTLoRaTests"
+          --filter "SIGINTAnalysisTests|SIGINTAudioTests|SIGINTDetectTests|SIGINTDecodeTests|SIGINTHackRFTests|SIGINTSDRplayTests|SIGINTStationTests|SIGINTLoRaTests|SIGINTFreeDVTests"
           --skip "GeneratorScoringTests|MicrowaveScoringTests"

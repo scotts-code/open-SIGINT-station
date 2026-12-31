@@ -15,11 +15,15 @@ public struct ListenSuggestion: Equatable, Sendable {
     /// Why, for the note under the mode, such as "measured as AM" or
     /// "usual for 20 m CW".
     public var reason: String
+    /// The signal could also be a digital radio's, such as D-STAR: to the
+    /// measurement those look like narrow FM or data.
+    public var maybeDigital: Bool
 
-    public init(mode: DemodMode, bandwidth: Double? = nil, reason: String) {
+    public init(mode: DemodMode, bandwidth: Double? = nil, reason: String, maybeDigital: Bool = false) {
         self.mode = mode
         self.bandwidth = bandwidth
         self.reason = reason
+        self.maybeDigital = maybeDigital
     }
 }
 
@@ -35,7 +39,8 @@ extension StationController {
     static func suggestListening(estimate: ModulationEstimate?, width: Double?, at frequency: Double,
                                  usual: BandPlan.UsualListening?) -> ListenSuggestion? {
         let fromPlan = usual.map {
-            ListenSuggestion(mode: $0.mode, bandwidth: $0.filterWidth ?? $0.mode.defaultBandwidth, reason: "usual for \($0.entry)")
+            ListenSuggestion(mode: $0.mode, bandwidth: $0.filterWidth ?? $0.mode.defaultBandwidth, reason: "usual for \($0.entry)",
+                             maybeDigital: $0.mode == .nfm)
         }
         switch estimate?.modulation {
         case .am:
@@ -44,7 +49,7 @@ extension StationController {
             if let width, width >= wideFMWidthHz { return ListenSuggestion(mode: .wfm, reason: "measured as wide FM") }
             if width == nil, let usual, usual.mode == .wfm { return fromPlan }
             let bandwidth = usual?.mode == .nfm ? usual?.filterWidth : nil
-            return ListenSuggestion(mode: .nfm, bandwidth: bandwidth, reason: "measured as FM")
+            return ListenSuggestion(mode: .nfm, bandwidth: bandwidth, reason: "measured as FM", maybeDigital: true)
         case .carrier, .onOff:
             return ListenSuggestion(mode: .cw, reason: "measured as a carrier or on-off keying")
         case .psk, .fsk, .other:
@@ -52,7 +57,7 @@ extension StationController {
                 return ListenSuggestion(mode: usual.mode, bandwidth: usual.filterWidth,
                                         reason: "measured as data or voice; \(usual.mode.name) is usual for \(usual.entry)")
             }
-            return ListenSuggestion(mode: .usb, reason: "measured as data or voice")
+            return ListenSuggestion(mode: .usb, reason: "measured as data or voice", maybeDigital: true)
         case .unknown, nil:
             return fromPlan
         }
@@ -60,9 +65,20 @@ extension StationController {
 
     /// Sets the Listen mode and filter for a signal and says why, or keeps
     /// the mode (and says so) when nothing is known there.
-    func applyListenSuggestion(_ suggestion: ListenSuggestion?) {
+    func applyListenSuggestion(_ suggestion: ListenSuggestion?, at frequency: Double) {
         guard let suggestion else {
             listenModeNote = "Not set automatically: nothing known about this signal"
+            return
+        }
+        // Whoever picked D-STAR and then a signal that could be D-STAR
+        // wants it read, not played as FM.
+        if let digital = audio.digital, digital == .dstar, suggestion.maybeDigital, decoders.canRead(digital, at: frequency) {
+            listenModeNote = "Kept \(digital.name): this signal could be \(digital.name)"
+            return
+        }
+        // To the measurement FreeDV is data or voice on sideband.
+        if audio.digital == .freedv, suggestion.mode == .usb || suggestion.mode == .lsb, decoders.canRead(.freedv, at: frequency) {
+            listenModeNote = "Kept FreeDV: this signal could be FreeDV"
             return
         }
         setDemodMode(suggestion.mode)
@@ -87,13 +103,13 @@ extension StationController {
         let usual = usualListening(at: frequency)
         let estimate = carrier.flatMap { carrierInfo[$0.id]?.estimate }
         let width = carrier.map { $0.frequency.upperBound - $0.frequency.lowerBound }
-        applyListenSuggestion(Self.suggestListening(estimate: estimate, width: width, at: frequency, usual: usual))
+        applyListenSuggestion(Self.suggestListening(estimate: estimate, width: width, at: frequency, usual: usual), at: frequency)
         listen(at: frequency)
     }
 
     /// The person picked a mode: the note about a suggested one goes.
-    public func pickDemodMode(_ mode: DemodMode) {
+    public func pickListenMode(_ mode: ListenMode) {
         listenModeNote = nil
-        setDemodMode(mode)
+        setListenMode(mode)
     }
 }

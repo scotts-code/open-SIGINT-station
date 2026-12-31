@@ -8,6 +8,10 @@ import PackageDescription
 // 5.10 tools version).
 let strictConcurrency: [SwiftSetting] = [.enableExperimentalFeature("StrictConcurrency")]
 
+/// Where the FreeDV sources look for their headers, Opus's first.
+let freedvHeaders = [".", "ThirdParty/opus/include", "ThirdParty/opus/celt", "ThirdParty/opus/dnn", "ThirdParty/opus", "ThirdParty/rade_c",
+                     "ThirdParty/freedv-backend/pipeline"]
+
 let package = Package(
     name: "OpenSIGINTKit",
     platforms: [
@@ -25,7 +29,7 @@ let package = Package(
                 "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTDisplay", "SIGINTAudio",
                 "SIGINTPropagation", "SIGINTScan", "SIGINTFrames", "SIGINTRadar", "SIGINTStation",
                 "SIGINTOrbit",
-                "SIGINTIonosphere",
+                "SIGINTIonosphere", "SIGINTFreeDV",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -105,13 +109,15 @@ let package = Package(
         // first, then source engines, channels, the signal log and command
         // handling. No SwiftUI or AppKit, so it builds and is tested on
         // Linux, and a headless station can run it with no window.
-        .target(name: "SIGINTStation", dependencies: ["SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "CDSPCore"],
+        .target(name: "SIGINTStation", dependencies: ["SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "SIGINTAudio",
+                                                "CDSPCore"],
                 swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTStation", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
                                            "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper", "SIGINTFrames", "SIGINTIdentify",
-                                           "SIGINTDecode", "SIGINTRadar", "SIGINTMesh", "SIGINTIonosphere"]),
+                                           "SIGINTDecode", "SIGINTRadar", "SIGINTMesh", "SIGINTIonosphere", "SIGINTFreeDV"],
+                resources: [.process("Resources")]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
         // detection and measurement. Not linked into the app.
@@ -148,6 +154,22 @@ let package = Package(
         // decoder runs, and the decoders themselves.
         .target(name: "SIGINTDecode", dependencies: ["SIGINTCore", "CDSPCore"],
                 exclude: ["FT8/ThirdParty"], swiftSettings: strictConcurrency),
+        // The receive side of the FreeDV project's RADE library, with the parts
+        // of Opus it needs (ThirdParty/README.md), behind a small C
+        // interface. Optimized in debug builds too, like CDSPCore: it runs
+        // neural networks in real time.
+        .target(
+            name: "CFreeDV",
+            exclude: ["ThirdParty/README.md", "ThirdParty/rade_c/LICENSE", "ThirdParty/opus/COPYING", "ThirdParty/freedv-backend/LICENSE"],
+            cSettings: freedvHeaders.map { .headerSearchPath($0) } + [
+                .define("HAVE_CONFIG_H"), .unsafeFlags(["-O2"], .when(configuration: .debug)),
+            ],
+            cxxSettings: freedvHeaders.map { .headerSearchPath($0) } + [.unsafeFlags(["-O2"], .when(configuration: .debug))]
+        ),
+        // FreeDV digital voice: both versions of RADE, automatic centering and
+        // call signs. The trained models are files in its resources.
+        .target(name: "SIGINTFreeDV", dependencies: ["CFreeDV", "CDSPCore", "SIGINTCore", "SIGINTDecode"],
+                resources: [.process("Resources")], swiftSettings: strictConcurrency),
         // The bits workspace: signal traces, burst finding, slicing OOK, ASK,
         // 2-FSK and BPSK into chips, line decoding, frame structure, CRC
         // search, and CSV and pcap export behind the bits-saving switch.
@@ -174,13 +196,14 @@ let package = Package(
         .executableTarget(name: "sigint-rx", dependencies: ["SIGINTSDRplay", "SIGINTHackRF", "SIGINTSources", "SIGINTAnalysis", "SIGINTProfiles", "SIGINTCore"]),
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
-        .testTarget(name: "SIGINTStationTests", dependencies: ["SIGINTStation", "SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "SIGINTProfiles", "CDSPCore"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTStationTests", dependencies: ["SIGINTStation", "SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "SIGINTProfiles",
+                                                             "SIGINTAudio", "CDSPCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
         // Swift 6.1's Linux Observation library refers to a runtime symbol
         // it does not export; allowing that at link time lets the
         // controller tests run on Linux too.
         .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTIdentify", "SIGINTStation", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
-                                                   "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis", "SIGINTDetect", "SIGINTIonosphere"],
+                                                   "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis", "SIGINTDetect", "SIGINTIonosphere", "SIGINTFreeDV"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
@@ -211,6 +234,8 @@ let package = Package(
         .testTarget(name: "SIGINTFramesTests",
                     dependencies: ["SIGINTFrames", "SIGINTDecode", "SIGINTDetect", "SIGINTSynthesis", "SIGINTCore", "SIGINTMeasure"],
                     swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTFreeDVTests", dependencies: ["SIGINTFreeDV", "CFreeDV", "SIGINTCore", "SIGINTDecode"],
+                    resources: [.copy("Resources")], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDecodeTests", dependencies: ["SIGINTDecode", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDetectTests",
                     dependencies: ["SIGINTDetect", "SIGINTMeasure", "SIGINTProfiles", "SIGINTSynthesis", "SIGINTCore", "CDSPCore"],

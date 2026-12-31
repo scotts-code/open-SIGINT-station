@@ -111,6 +111,9 @@ public enum AudioOutput: String, CaseIterable, Identifiable, Sendable, Codable {
 public struct AudioSettings: Equatable, Sendable, Codable {
     public var enabled = false
     public var demod = DemodSettings(mode: .am)
+    /// A digital mode in place of `demod.mode`, or nil. Set it with
+    /// `StationController.setListenMode`.
+    public var digital: DigitalMode?
     /// The last filter width used in each mode.
     public var bandwidths: [DemodMode: Double] = [:]
     /// 0 to 1.
@@ -154,7 +157,9 @@ public final class StationController {
     public private(set) var sourceName: String?
     /// Blocked bands and modes for decoders (the bits workspace included),
     /// recording and listening (N-12).
-    public var privacyPolicy: PrivacyPolicy = .usDefault
+    public var privacyPolicy: PrivacyPolicy = .usDefault {
+        didSet { updateSound() }
+    }
     public internal(set) var errorMessage: String?
     /// Why the last recording was refused or stopped by itself: shown by the
     /// Record button until a recording starts or it is dismissed.
@@ -199,6 +204,7 @@ public final class StationController {
                 refreshAntennas()
                 moveListeningToTuner(from: oldValue, to: displayedChannel)
             }
+            updateSound()
         }
     }
 
@@ -428,7 +434,7 @@ public final class StationController {
         let vfo: String = FrequencyFormatting.string(hertz: d.vfoFrequency)
         let width: String = FrequencyFormatting.string(hertz: d.bandwidth, decimals: 1)
         let squelch: String = d.squelchDB.map { String(format: "squelch %.0f dB", $0) } ?? "squelch off"
-        return "\(d.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
+        return "\(audio.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
     }
 
     static func describe(_ band: AnalysisBand) -> String {
@@ -725,10 +731,13 @@ public final class StationController {
         didSet {
             audioBox.value = audio
             updateSpeaker()
+            updateSound()
             if !restoring && audio != oldValue { noteChange("Audio: \(Self.describe(audio))") }
             if !restoring && audio.enabled && audio.demod.vfoFrequency != oldValue.demod.vfoFrequency {
                 noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
             }
+            if audio.readsDStar != oldValue.readsDStar { decoders.listenModeChanged() }
+            if audio.playsFreeDV != oldValue.playsFreeDV { decoders.freeDV.listenChanged() }
             scheduleSave()
         }
     }
@@ -784,6 +793,9 @@ public final class StationController {
     /// Display lines skipped because the main thread fell behind (the raw
     /// IQ and audio carry on regardless).
     @ObservationIgnored public private(set) var skippedDisplayLines = 0
+    /// For tests: runs before the screen work on each block of the stream
+    /// started next, to stand in for a slow display.
+    @ObservationIgnored var beforeDisplayBlock: (@Sendable () -> Void)?
     @ObservationIgnored private var retuneSettleTask: Task<Void, Never>?
     /// Receiver center frequencies visited this session, for Back and
     /// Forward in the Receiver section (StationController+TuningHistory).
@@ -796,9 +808,9 @@ public final class StationController {
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
-    /// The CTCSS tone the listening loop reads, for the status refresh.
-    @ObservationIgnored private let toneBox = LockedBox<Double?>(nil)
     @ObservationIgnored private let audioSink = AudioSink()
+    /// Makes Listen's sound, on a thread of its own.
+    @ObservationIgnored private let soundPath: SoundPath
     /// HD Radio sound for Listen, from the decoder the user installed.
     @ObservationIgnored let hdRadioAudio = HDRadioAudio()
     #if canImport(AVFoundation)
@@ -899,6 +911,7 @@ public final class StationController {
         history = WaterfallHistory(capacity: historyRows)
         waterfallRows = max(historyRows, 1)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
+        soundPath = SoundPath(engine: capture, sink: audioSink, sources: [hdRadioAudio, decoders.freeDV.audio])
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
@@ -1392,6 +1405,8 @@ public final class StationController {
 
     /// Audio samples demodulated since launch, and how many were not silence.
     var audioTotals: (received: Int, audible: Int) { audioSink.totals() }
+    /// Capture samples Listen passed over because it fell too far behind.
+    var skippedSoundSamples: Int { soundPath.skippedSamples }
     /// How often the sound to the speakers broke since launch.
     var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
@@ -1802,7 +1817,7 @@ public final class StationController {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         var band = BandPreset(trimmed.isEmpty ? FrequencyFormatting.string(hertz: center) : trimmed, group: "Mine",
                               lowerMHz: (center - width / 2) / 1e6, upperMHz: (center + width / 2) / 1e6)
-        band.mode = audio.enabled ? audio.demod.mode : nil
+        band.mode = audio.enabled && audio.digital == nil ? audio.demod.mode : nil
         userBands.removeAll { $0.name == band.name }
         userBands.append(band)
         scheduleSave()
@@ -1908,14 +1923,20 @@ public final class StationController {
     }
 
     /// Changes the mode and restores the filter width last used with it.
-    public func setDemodMode(_ mode: DemodMode) {
-        guard mode != audio.demod.mode else { return }
-        audio.bandwidths[audio.demod.mode] = audio.demod.bandwidth
-        audio.demod.mode = mode
-        audio.demod.bandwidth = audio.bandwidths[mode] ?? mode.defaultBandwidth
+    public func setDemodMode(_ mode: DemodMode) { setListenMode(.analog(mode)) }
+
+    /// Changes the mode, analog or digital. Picking either kind ends the other.
+    public func setListenMode(_ mode: ListenMode) {
+        guard mode != audio.mode else { return }
+        var settings = audio
+        settings.setMode(mode)
+        audio = settings
+        // A silent digital mode leaves nothing more to record.
+        if let digital = audio.digital, digital.isSilent, isRecordingAudio { stopAudioRecording() }
     }
 
     public func setFilterWidth(_ hertz: Double) {
+        guard audio.digital == nil else { return }
         let range = audio.demod.mode.bandwidthRange
         audio.demod.bandwidth = min(max(hertz, range.lowerBound), range.upperBound)
     }
@@ -1947,6 +1968,10 @@ public final class StationController {
             errorMessage = block.localizedDescription
             return
         }
+        if let digital = audio.digital, digital.isSilent {
+            errorMessage = "\(digital.name) makes no sound to record. Pick another mode first."
+            return
+        }
         do {
             checkSaveFolder()
             let directory = recordingsDirectory.appendingPathComponent("Audio", isDirectory: true)
@@ -1955,7 +1980,7 @@ public final class StationController {
             formatter.timeZone = TimeZone(identifier: "UTC")
             formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
             let name = String(format: "audio_%@_%.3fkHz_%@.wav", formatter.string(from: Date()),
-                              audio.demod.vfoFrequency / 1e3, audio.demod.mode.name)
+                              audio.demod.vfoFrequency / 1e3, audio.mode.name)
             var url = directory.appendingPathComponent(name)
             var number = 2
             while FileManager.default.fileExists(atPath: url.path) {
@@ -2005,6 +2030,12 @@ public final class StationController {
             self.speaker = nil
         }
         #endif
+    }
+
+    /// Gives the sound thread what to listen to, or stops it.
+    private func updateSound() {
+        soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
+                                                       muted: audio.digital?.isSilent ?? false, policy: privacyPolicy) : nil)
     }
 
     // MARK: Stall watchdog
@@ -2243,12 +2274,8 @@ public final class StationController {
         let capture = self.capture
         let streamNumber = capture.beginStream()
         let channelBox = self.channelBox
-        let toneBox = self.toneBox
         let audioBox = self.audioBox
-        let audioSink = self.audioSink
-        let hdRadioAudio = self.hdRadioAudio
         let zoomFeed = listenZoom.feed
-        let policy = privacyPolicy
         let zoomTiming = listenZoom.timing
         settingsBox.value = waterfall
         audioBox.value = audio
@@ -2258,6 +2285,7 @@ public final class StationController {
         statusTask?.cancel()
         let mailbox = RowMailbox()
         rowMailbox = mailbox
+        let beforeDisplayBlock = self.beforeDisplayBlock
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
             // Every tuner's samples go into its ring as they arrive, on a
@@ -2289,21 +2317,17 @@ public final class StationController {
             let lines = SpectrumLineMaker(config: lineConfig())
             let detail = ZoomDetailMaker()
             var lastChannel = channelBox.value
-            var demodulator: AudioDemodulator?
+            // Listen Zoom draws a channel of its own around the VFO. The
+            // sound doesn't pass through here (SoundPath), so it doesn't
+            // skip when this loop does.
             var zoomAnalyzer: VFOZoomAnalyzer?
-            // Listening and Listen Zoom share one channel around the VFO,
-            // cut once from the capture (step 4): the demodulator and the
-            // zoom's FFT then work at its low rate.
-            var listenChannel: ChannelTap?
-            // Reads the access tone on narrowband FM, from the audio; starts
-            // again when the listening frequency or mode changes.
-            var toneReader: CTCSSReader?
-            var toneFor: (vfo: Double, mode: DemodMode)?
+            var zoomChannel: ChannelTap?
             // Where the next block of the shown tuner should start, to count
             // blocks the screen work skipped (timing readout).
             var expectedStart: Int?
 
             for await block in display {
+                beforeDisplayBlock?()
                 let channel = channelBox.value
                 if channel != lastChannel {
                     lastChannel = channel
@@ -2315,66 +2339,30 @@ public final class StationController {
                 let listening = audioBox.value
                 let skipped = expectedStart.map { block.startIndex != $0 } ?? false
                 expectedStart = block.startIndex + block.count
-                if listening.enabled {
+                if listening.enabled, zoomFeed.wanted {
                     let workStart = DispatchTime.now().uptimeNanoseconds
                     var zoomLines = 0
-                    defer {
-                        let seconds = Double(DispatchTime.now().uptimeNanoseconds - workStart) / 1e9
-                        zoomTiming.block(dropped: skipped, work: seconds, lines: zoomLines)
-                    }
                     let vfo = listening.demod.vfoFrequency
-                    let span = zoomFeed.wanted ? zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate) : nil
-                    let shape = Self.listenChannelShape(mode: listening.demod.mode, zoomSpan: span, captureRate: block.sampleRate)
-                    if let tap = listenChannel, tap.tuner == block.channel, tap.bandwidth == shape.bandwidth,
-                       tap.minimumRate == shape.minimumRate {
-                        tap.move(to: vfo)
-                    } else {
-                        listenChannel = ChannelTap(tuner: block.channel, centerFrequency: vfo, bandwidth: shape.bandwidth,
-                                                   minimumRate: shape.minimumRate)
-                    }
-                    guard let chunk = listenChannel?.process(block) else { continue }
-                    let demod = demodulator ?? AudioDemodulator(settings: listening.demod, policy: policy)
-                    demodulator = demod
-                    demod.update(listening.demod)
-                    var audio = demod.process(chunk.block)
-                    // Outside the capture there is nothing to hear.
-                    if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
-                    audio = hdRadioAudio.replace(audio)
-                    audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
-                                      squelchOpen: demod.squelchOpen)
-                    if listening.demod.mode == .nfm {
-                        let reader = toneReader ?? CTCSSReader(inputRate: demod.audioRate)
-                        toneReader = reader
-                        if let last = toneFor, last.mode == .nfm, abs(last.vfo - vfo) < 1_000 {} else { reader.reset() }
-                        toneFor = (vfo, .nfm)
-                        toneBox.value = reader.process(audio)
-                    } else if toneReader != nil {
-                        toneReader = nil
-                        toneFor = nil
-                        toneBox.value = nil
-                    }
-                    if let span {
+                    let span = zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate)
+                    let shape = ListenChannelShape(mode: listening.demod.mode, zoomSpan: span, captureRate: block.sampleRate)
+                    if let chunk = ChannelTap.follow(&zoomChannel, block: block, frequency: vfo, shape: shape) {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
-                        // The zoom works on the listening channel, already
-                        // narrowed around the VFO: give it the real capture's
-                        // edges so what lies beyond them is blanked, not
-                        // shown wrapped around from the far edge.
+                        // The zoom works on a channel already narrowed around
+                        // the VFO: give it the real capture's edges so what
+                        // lies beyond them is blanked, not shown wrapped
+                        // around from the far edge.
                         let capture = block.centerFrequency.map { ($0 - block.sampleRate / 2) ... ($0 + block.sampleRate / 2) }
                         for row in zoom.process(chunk.block, vfo: vfo, span: span, capture: capture) {
                             zoomFeed.append(row)
                             zoomLines += 1
                         }
-                    } else {
-                        zoomAnalyzer = nil
                     }
-                } else if demodulator != nil {
-                    demodulator = nil
-                    toneReader = nil
-                    toneFor = nil
-                    toneBox.value = nil
+                    let seconds = Double(DispatchTime.now().uptimeNanoseconds - workStart) / 1e9
+                    zoomTiming.block(dropped: skipped, work: seconds, lines: zoomLines)
+                } else if zoomAnalyzer != nil {
                     zoomAnalyzer = nil
-                    listenChannel = nil
+                    zoomChannel = nil
                 }
 
                 let config = lineConfig()
@@ -2401,16 +2389,6 @@ public final class StationController {
     /// Blocks the screen work may fall behind by before it skips some
     /// (the ring has every block regardless).
     nonisolated static let displayBacklog = 16
-
-    /// The shared listening channel: wide enough for the demodulator's
-    /// working rate and, when Listen Zoom is open, its span; at least the
-    /// rates both need (the zoom draws 1.25 times its span).
-    nonisolated static func listenChannelShape(mode: DemodMode, zoomSpan: Double?, captureRate: Double)
-        -> (bandwidth: Double, minimumRate: Double) {
-        let bandwidth = min(max(0.9 * mode.ifRate, zoomSpan ?? 0), captureRate)
-        let rate = min(max(mode.ifRate, 1.25 * (zoomSpan ?? 0)), captureRate)
-        return (bandwidth, rate)
-    }
 
     private func stopProcessing() {
         streamGeneration += 1
@@ -2591,7 +2569,7 @@ public final class StationController {
             for line in tracing.drainDriverTrace() { log("SDRplay " + line) }
         }
         refreshAGCGain()
-        let tone = audio.enabled ? toneBox.value : nil
+        let tone = audio.enabled ? soundPath.accessTone : nil
         if listenTone != tone { listenTone = tone }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
@@ -2704,73 +2682,6 @@ struct SessionState: Codable {
 final class SourceBox: @unchecked Sendable {
     let receiver: any ReceiverSource
     init(_ receiver: any ReceiverSource) { self.receiver = receiver }
-}
-
-/// Demodulated audio on its way to the speakers and the WAV file, fed from
-/// the processing task and controlled from the main actor.
-final class AudioSink: @unchecked Sendable {
-    struct Status {
-        var levelDB: Double
-        var squelchOpen: Bool
-        var recordedSeconds: Double
-        var problem: String?
-    }
-
-    let speakerBuffer = AudioRingBuffer()
-    private let lock = NSLock()
-    private var writer: WAVWriter?
-    private var problem: String?
-    private var levelDB = -200.0
-    private var open = true
-    private var received = 0
-    private var audible = 0
-
-    func receive(_ samples: [Float], toSpeakers: Bool, levelDB: Double, squelchOpen: Bool) {
-        if toSpeakers { speakerBuffer.write(samples) }
-        let sounding = samples.reduce(into: 0) { count, sample in if sample != 0 { count += 1 } }
-        lock.withLock {
-            received += samples.count
-            audible += sounding
-            self.levelDB = levelDB
-            open = squelchOpen
-            guard let writer else { return }
-            do {
-                try writer.append(samples)
-            } catch {
-                self.writer = nil
-                problem = "Audio recording stopped: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    func startFile(url: URL, sampleRate: Int) throws {
-        let new = try WAVWriter(url: url, sampleRate: sampleRate)
-        try lock.withLock {
-            try writer?.finish()
-            writer = new
-            problem = nil
-        }
-    }
-
-    func stopFile() throws {
-        try lock.withLock {
-            defer { writer = nil }
-            try writer?.finish()
-        }
-    }
-
-    func clearSpeakers() {
-        speakerBuffer.removeAll()
-    }
-
-    /// Audio samples taken since launch, and how many of them were not silence.
-    func totals() -> (received: Int, audible: Int) {
-        lock.withLock { (received, audible) }
-    }
-
-    func status() -> Status {
-        lock.withLock { Status(levelDB: levelDB, squelchOpen: open, recordedSeconds: writer?.duration ?? 0, problem: problem) }
-    }
 }
 
 /// A raw IQ file the user is describing: what was guessed, as edited.

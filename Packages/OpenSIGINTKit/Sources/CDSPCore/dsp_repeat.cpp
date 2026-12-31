@@ -1,6 +1,5 @@
 // open-SIGINT-station: search for exactly repeating waveforms.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
 
 #include "dsp_repeat.h"
 

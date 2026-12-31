@@ -1,6 +1,5 @@
 // open-SIGINT-station: search for exactly repeating waveforms, C interface.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Additional permission: see LICENSE-EXCEPTION.md at the repository root.
 //
 // The inner loops of RepeatFinder (SIGINTDetect); the method is described
 // there and in Docs/weak-signals.md.

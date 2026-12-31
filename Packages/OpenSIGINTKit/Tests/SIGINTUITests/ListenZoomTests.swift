@@ -277,14 +277,14 @@ final class ListenZoomTests: XCTestCase {
     }
 
     func testListenChannelIsWideEnoughForTheDemodulatorAndTheZoom() {
-        let wfm = StationController.listenChannelShape(mode: .wfm, zoomSpan: nil, captureRate: 2e6)
+        let wfm = ListenChannelShape(mode: .wfm, zoomSpan: nil, captureRate: 2e6)
         XCTAssertGreaterThanOrEqual(wfm.minimumRate, 240_000)
         XCTAssertGreaterThanOrEqual(wfm.bandwidth, 200_000)
-        let zoomed = StationController.listenChannelShape(mode: .usb, zoomSpan: 100_000, captureRate: 2e6)
+        let zoomed = ListenChannelShape(mode: .usb, zoomSpan: 100_000, captureRate: 2e6)
         XCTAssertEqual(zoomed.bandwidth, 100_000)
         XCTAssertEqual(zoomed.minimumRate, 125_000)
         // Never more than the capture.
-        XCTAssertEqual(StationController.listenChannelShape(mode: .usb, zoomSpan: 1e6, captureRate: 500_000).minimumRate, 500_000)
+        XCTAssertEqual(ListenChannelShape(mode: .usb, zoomSpan: 1e6, captureRate: 500_000).minimumRate, 500_000)
     }
 
     /// Through the shared channel, the demodulator hears an AM carrier at
@@ -295,7 +295,7 @@ final class ListenZoomTests: XCTestCase {
         let settings = DemodSettings(mode: .am, vfoFrequency: vfo)
         let wide = AudioDemodulator(settings: settings)
         let narrow = AudioDemodulator(settings: settings)
-        let shape = StationController.listenChannelShape(mode: .am, zoomSpan: 50_000, captureRate: rate)
+        let shape = ListenChannelShape(mode: .am, zoomSpan: 50_000, captureRate: rate)
         let tap = ChannelTap(centerFrequency: vfo, bandwidth: shape.bandwidth, minimumRate: shape.minimumRate)
         let zoom = VFOZoomAnalyzer()
         var rows: [VFOZoomRow] = []
