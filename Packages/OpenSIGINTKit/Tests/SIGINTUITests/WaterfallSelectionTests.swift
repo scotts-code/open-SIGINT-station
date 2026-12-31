@@ -236,7 +236,7 @@ final class WaterfallSelectionTests: XCTestCase {
         await controller.holdTask?.value
         let next = try XCTUnwrap(controller.activeSelection)
         XCTAssertNil(next.held)
-        XCTAssertTrue(controller.signalSummary(of: next).contains("Delete a selection"), controller.signalSummary(of: next))
+        XCTAssertTrue(controller.signalSummary(of: next).contains("Discard a selection"), controller.signalSummary(of: next))
     }
 
     func testASpanInABlockedBandStaysOffTheDisk() async throws {
@@ -255,6 +255,10 @@ final class WaterfallSelectionTests: XCTestCase {
     func testTheTimeShownWhileDrawingIsTheTimeTheBoxGets() async throws {
         let controller = try await makeController()
         defer { controller.close() }
+        // Drawing a box pauses the view, and half a second later the app keeps
+        // a paused view's signal. A slow Mac got that far before the box had
+        // aged out of the buffer; here only the buffer counts.
+        controller.historySettings.pausedLimitGB = 0
         let newest = try XCTUnwrap(controller.displayHistory.newestNumber)
         let short = try XCTUnwrap(controller.region(fromLine: newest - 5, toLine: newest, frequencies: 9.9e6, 10.1e6))
         let long = try XCTUnwrap(controller.region(fromLine: newest, toLine: newest - 20, frequencies: 9.9e6, 10.1e6))
@@ -263,7 +267,8 @@ final class WaterfallSelectionTests: XCTestCase {
         let bytes = controller.bytesToHold(short)
         XCTAssertGreaterThan(bytes, 0)
         XCTAssertEqual(controller.drawingSummary(of: short),
-                       "\(short.durationText), 200.0 kHz wide, \(StationController.megabytes(bytes))")
+                       StationController.edgesText(9.9e6 ... 10.1e6, visibleWidth: controller.viewport.visibleWidth)
+                           + "\n\(short.durationText), 200.0 kHz wide, \(StationController.megabytes(bytes))")
 
         controller.selectRegion(fromLine: newest - 20, toLine: newest, frequencies: 9.9e6, 10.1e6)
         XCTAssertEqual(controller.selection, long)
@@ -272,9 +277,38 @@ final class WaterfallSelectionTests: XCTestCase {
         await controller.holdTask?.value
         XCTAssertEqual(controller.activeSelection?.heldBytes, bytes, "the size shown is the size saved")
 
+        // Drawing the box paused the view, and half a second later a paused view
+        // keeps its raw signal. On a slow computer that came before the end.
+        controller.goLive()
         try await ageOut(short, controller)
         XCTAssertEqual(controller.bytesToHold(short), 0)
         XCTAssertTrue(controller.drawingSummary(of: short).hasSuffix("no raw signal"))
+    }
+
+    func testTheEdgesShowAsFinelyAsThePointerSetsThem() {
+        func text(_ low: Double, _ high: Double, _ width: Double) -> String { StationController.edgesText(low ... high, visibleWidth: width) }
+        XCTAssertEqual(text(99.35e6, 101.3e6, 2e6), "99.350 to 101.300 MHz")
+        XCTAssertEqual(text(14.0701e6, 14.07315e6, 50_000), "14.07010 to 14.07315 MHz")
+        XCTAssertEqual(text(1_089e6, 1_091e6, 8e6), "1089.000 to 1091.000 MHz")
+        XCTAssertEqual(text(472_000, 475_500, 10_000), "472.00 to 475.50 kHz")
+        // A recording that doesn't say its frequency counts from its middle.
+        XCTAssertEqual(text(-50_000, 20_000, 2e6), "-50 to 20 kHz")
+        XCTAssertEqual(text(14.07e6, 14.0701e6, 0), "14.070000 to 14.070100 MHz")
+    }
+
+    func testDiscardingABoxGivesItsSpaceBackAndHidingDoesNot() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        _ = try draw(controller)
+        await controller.holdTask?.value
+        let box = try XCTUnwrap(controller.activeSelection)
+        XCTAssertGreaterThan(box.heldBytes, 0)
+        XCTAssertEqual(controller.discardTitle(of: box), "Discard Selection 1 (\(StationController.megabytes(box.heldBytes)))")
+        controller.hideSelection(id: box.id)
+        XCTAssertEqual(controller.heldSignalBytes.disk + controller.heldSignalBytes.memory, box.heldBytes)
+        controller.removeSelection(id: box.id)
+        XCTAssertEqual(controller.heldSignalBytes.disk + controller.heldSignalBytes.memory, 0)
+        XCTAssertTrue(controller.selections.isEmpty)
     }
 
     func testRadarAndInspectButtonsGoToTheBoxsOwnWindows() async throws {

@@ -92,6 +92,10 @@ struct MarkerReading: Equatable {
     var frequencies: [UUID: Double]
     var signals: [UUID: SpectrumLevels] = [:]
     var between: SpectrumLevels?
+    /// Both markers stand in one signal. Its levels would be the same for
+    /// both, so each has those of the part around it instead.
+    var sameSignal = false
+    private var sameSignalChangedAt: Double?
     /// When a marker's signal was first seen to have come or gone, while
     /// that has not lasted long enough to show.
     private var changedAt: [UUID: Double] = [:]
@@ -105,10 +109,12 @@ struct MarkerReading: Equatable {
         guard !spectrum.isEmpty else { return }
         let previous = previous?.frequencies == frequencies ? previous : nil
         let noise = noise ?? SpectrumPeaks.quietFloor(spectrum)
+        var whole: [SpectrumLevels] = []
         for marker in [a, b] {
             let shown = previous?.signals[marker.id]
             let limit = previous != nil && shown != nil ? Self.leaveDB : Self.enterDB
             let found = Self.signal(at: marker.frequency, over: limit, in: spectrum, span: span, enbwBins: enbwBins, noise: noise)
+            if let found { whole.append(found) }
             guard let previous, (found == nil) != (shown == nil) else {
                 signals[marker.id] = found
                 continue
@@ -121,8 +127,33 @@ struct MarkerReading: Equatable {
                 changedAt[marker.id] = since
             }
         }
+        // As with a signal, a change must last: a dip that cuts the signal in
+        // two for a moment doesn't change what is read.
+        sameSignal = previous?.sameSignal ?? false
+        if whole.count == 2 {
+            let one = whole[0].lowerHz < whole[1].upperHz && whole[1].lowerHz < whole[0].upperHz
+            if let previous, one != previous.sameSignal {
+                let since = previous.sameSignalChangedAt ?? time
+                if time - since >= Self.holdSeconds { sameSignal = one } else { sameSignalChangedAt = since }
+            } else {
+                sameSignal = one
+            }
+        }
+        if sameSignal {
+            for (marker, other) in [(a, b), (b, a)] where signals[marker.id] != nil {
+                let around = Self.surroundings(of: marker.frequency, other: other.frequency, span: span)
+                signals[marker.id] = SpectrumLevels.band(around, in: spectrum, span: span, enbwBins: enbwBins, noise: noise)
+            }
+        }
         let low = min(a.frequency, b.frequency), high = max(a.frequency, b.frequency)
         between = high > low ? SpectrumLevels.band(low ... high, in: spectrum, span: span, enbwBins: enbwBins) : nil
+    }
+
+    /// The part of a wide signal read for a marker: 1/50 of the span, less
+    /// when the other marker is so near that the two would overlap.
+    static func surroundings(of frequency: Double, other: Double, span: ClosedRange<Double>) -> ClosedRange<Double> {
+        let half = min((span.upperBound - span.lowerBound) / 100, abs(frequency - other) / 2)
+        return (frequency - half) ... (frequency + half)
     }
 
     /// The signal at a marker. Its band is the bins 6 dB over the noise, or

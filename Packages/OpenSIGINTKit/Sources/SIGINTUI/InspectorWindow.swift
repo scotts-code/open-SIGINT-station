@@ -291,6 +291,7 @@ private struct InspectorContent: View {
             if inspector.source == .live {
                 Toggle("Freeze", isOn: $inspector.frozen)
                 Toggle("Follow band", isOn: $inspector.followsAnalysisBand)
+                    .help("Keeps to the analysis band, or without one to the active box or what is on screen, as those change.")
                 Button("Snapshot") { Task { await inspector.snapshot() } }
                     .help("Keeps the last 5 seconds as a region you can measure and save.")
             }

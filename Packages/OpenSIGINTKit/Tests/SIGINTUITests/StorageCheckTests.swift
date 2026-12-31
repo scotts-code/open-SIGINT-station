@@ -31,7 +31,13 @@ final class StorageCheckTests: XCTestCase {
         XCTAssertEqual(StorageCheck.speed(1e6), "1.0 MB/s")
         XCTAssertEqual(StorageCheck.length(30), "under a minute")
         XCTAssertEqual(StorageCheck.length(268), "about 4 min")
-        XCTAssertEqual(StorageCheck.length(4.4 * 3_600), "about 4 h")
+        XCTAssertEqual(StorageCheck.length(95 * 60), "about 1 h 35 min")
+        XCTAssertEqual(StorageCheck.length(12.7 * 3_600), "about 12 h")
+        // 225 GB free, 5 GB of it kept.
+        let home = DriveSpace(free: 225e9, total: 1e12, isHomeDrive: true)
+        XCTAssertEqual(StorageCheck.length(home.recordingTime(sampleRate: 2e6).seconds), "about 3 h 49 min")
+        XCTAssertEqual(home.reserveText, "5 GB")
+        XCTAssertEqual(DriveSpace(free: 1, total: 8e9, isHomeDrive: false).reserveText, "0.8 GB")
     }
 
     func testTheClockKeepsItsWidth() async {

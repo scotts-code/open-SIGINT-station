@@ -8,7 +8,7 @@ import SwiftUI
 
 extension SpectrumEvent {
     /// For sorting by kind.
-    var kindName: String { kind.name }
+    var kindName: String { name }
 }
 
 /// Every event in a resizable, sortable table, for monitoring beside the

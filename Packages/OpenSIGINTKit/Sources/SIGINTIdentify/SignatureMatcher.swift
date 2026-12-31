@@ -67,6 +67,8 @@ public struct SignatureMatch: Sendable, Codable, Equatable {
     /// Things to check that the pipeline does not measure.
     public var unmeasuredFeatures: [String]
     public var decoder: String?
+    /// See `Signature.recognizer`.
+    public var recognizer: String?
 
     /// The parameters that ruled the candidate out.
     public var conflicts: [ParameterEvidence] { evidence.filter { $0.outcome == .inconsistent } }
@@ -165,7 +167,8 @@ public struct SignatureMatcher: Sendable {
         return SignatureMatch(signatureID: signature.id, name: signature.name, category: signature.category,
                               variant: variant?.name, verdict: verdict, score: score, coverage: coverage,
                               informativeCount: informative, evidence: evidence,
-                              unmeasuredFeatures: signature.unmeasuredFeatures, decoder: signature.decoder)
+                              unmeasuredFeatures: signature.unmeasuredFeatures, decoder: signature.decoder,
+                              recognizer: signature.recognizer)
     }
 
     // MARK: - Categorical evidence

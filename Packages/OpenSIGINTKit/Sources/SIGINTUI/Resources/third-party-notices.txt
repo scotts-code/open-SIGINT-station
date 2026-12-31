@@ -33,8 +33,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Copyright lines in the files used:
 Copyright (c) 2022 Amazon
 Copyright (C) 2024 David Rowe
-Copyright (C) 2025 David Rowe
 Copyright (c) 2025 David Rowe
+Copyright (C) 2025 David Rowe
 Copyright (C) 2026 David Rowe
 Copyright (c) 2026 The FreeDV Project
 
