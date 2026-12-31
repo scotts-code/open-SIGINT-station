@@ -41,8 +41,7 @@ final class FT4LiveTests: XCTestCase {
 
     func testTheBandPlanShowsTheSameFrequencies() async {
         let shown = BandPlan.table.channels.filter { $0.label == "FT4" }.map { ($0.megahertz * 1e6).rounded() }
-        XCTAssertFalse(shown.isEmpty)
-        XCTAssertTrue(Set(shown).isSubset(of: DecoderFrequencies.ft4Dials.map { $0.rounded() }), "\(shown)")
+        XCTAssertEqual(shown.sorted(), DecoderFrequencies.ft4Dials.map { $0.rounded() }.sorted())
     }
 
     func testEverySlotIsReadOnce() async throws {
@@ -67,6 +66,48 @@ final class FT4LiveTests: XCTestCase {
         // The same slots read again, after a decoder was turned on or off.
         controller.apply(events)
         XCTAssertEqual(controller.entries.count, 2)
+    }
+
+    /// A recording of a narrow band is read in short pieces, so that none of
+    /// its transmissions has left the job's memory when its turn comes.
+    func testANarrowRecordingIsReadFromStartToEnd() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let rate = 12_000.0, center = dial + 1_600
+        var iq = try FT8Scene.samples(rate: rate, centerHz: center, duration: 45, signals: [])
+        let sent = [("CQ K1ABC FN42", 0.5), ("K1ABC W9XYZ -11", 15.5), ("W9XYZ K1ABC R-09", 38.0)]
+        for (text, start) in sent {
+            FT4Codec.add(try FT8Message.pack(text), to: &iq, sampleRate: rate, baseHz: dial + 1_000 - center, startTime: start, amplitude: 1)
+        }
+        let writer = try SigMFWriter(baseURL: directory.appendingPathComponent("ft4"), sampleRate: rate, centerFrequency: center,
+                                     startDate: Date(timeIntervalSince1970: 1_800_000_000))
+        try writer.append(iq)
+        _ = try writer.finish()
+        let controller = DecoderController(directory: nil)
+        controller.decodeRecording(url: directory.appendingPathComponent("ft4.sigmf-meta"))
+        for _ in 0 ..< 600 where controller.isDecodingRecording { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(controller.entries.filter { $0.decoderID == "ft4" }.map(\.text), sent.map(\.0), controller.lastResult ?? "")
+        XCTAssertEqual(DecoderPlan.pieceLength(sampleRate: 48_000, atMost: 1 << 20), 240_000)
+        XCTAssertEqual(DecoderPlan.pieceLength(sampleRate: 2e6, atMost: 1 << 20), 1 << 20)
+    }
+
+    /// FT4 bands never take the place of another band.
+    func testFT4GivesWayWhenThereAreTooManyBands() async {
+        var settings = DecoderSettings()
+        settings.ft8Live = true
+        settings.wsprLive = true
+        func labels(_ most: Int) -> DecoderPlan {
+            DecoderPlan.make(settings: settings, centerHz: 5.3e6, sampleRate: 10e6, mostJobs: most, registry: registry)
+        }
+        let without = labels(DecoderPlan.maximumJobs)
+        settings.ft4Live = true
+        let with = labels(DecoderPlan.maximumJobs), all = labels(.max)
+        XCTAssertEqual(with.jobs.count, DecoderPlan.maximumJobs)
+        XCTAssertEqual(with.jobs.filter { $0.decoderID != "ft4" }, without.jobs)
+        XCTAssertGreaterThan(all.jobs.count, DecoderPlan.maximumJobs)
+        XCTAssertTrue(all.notes.isEmpty)
+        XCTAssertTrue(with.notes.contains { $0.contains("Left out: FT4") }, "\(with.notes)")
     }
 
     func testABoxIsRead() async throws {

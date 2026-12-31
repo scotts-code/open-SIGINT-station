@@ -768,7 +768,8 @@ public final class DecoderController {
                 return .failure(SigMFError.missingField("core:frequency"))
             }
             let reader = try SigMFSampleReader(recording: recording)
-            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: recording.sampleRate, registry: registry)
+            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: recording.sampleRate,
+                                        mostJobs: .max, registry: registry)
             let t0 = recording.metadata.startDate?.timeIntervalSince1970 ?? 0
             let pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: recording.sampleRate,
                                            timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: t0, sampleRate: recording.sampleRate),
@@ -777,7 +778,7 @@ public final class DecoderController {
             let end = recording.metadata.captureStarts.dropFirst().first { $0 > 0 } ?? recording.sampleCount
             var events: [DecoderPipelineEvent] = []
             var index = 0
-            let chunk = 1 << 20
+            let chunk = DecoderPlan.pieceLength(sampleRate: recording.sampleRate, atMost: 1 << 20)
             while index < end {
                 let count = min(chunk, end - index)
                 let data = try reader.readRaw(at: index, count: count)
@@ -921,7 +922,7 @@ actor DecoderEngine {
             reset()
             return result
         }
-        let piece = 1 << 21
+        let piece = DecoderPlan.pieceLength(sampleRate: rate, atMost: 1 << 21)
         while position < range.upperBound {
             let end = min(position + piece, range.upperBound)
             guard let slice = capture.slice(channel: channel, range: position ..< end), slice.startIndex == position, !slice.retuned,

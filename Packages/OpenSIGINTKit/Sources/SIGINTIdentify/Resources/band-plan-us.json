@@ -474,6 +474,7 @@
     {"MHz": 50.318, "label": "FT4", "short": "FT4", "basis": "plan", "source": "wsjtx", "signalkHz": [0, 3], "mode": "usb", "family": "data", "tags": ["Amateur", "Digital mode"]},
     {"MHz": 52.525, "label": "FM simplex calling", "short": "FM call", "basis": "plan", "source": "arrl", "mode": "nfm", "family": "fm", "tags": ["Amateur", "Calling frequency"]},
     {"MHz": 121.5, "label": "Aircraft emergency", "short": "Emerg.", "basis": "rule", "source": "fcc-87", "widthkHz": 25, "mode": "am", "family": "voice", "tags": ["Aircraft", "Emergency"]},
+    {"MHz": 144.17, "label": "FT4", "short": "FT4", "basis": "plan", "source": "wsjtx", "signalkHz": [0, 3], "mode": "usb", "family": "data", "tags": ["Amateur", "Digital mode"]},
     {"MHz": 144.2, "label": "SSB calling", "short": "SSB call", "basis": "plan", "source": "arrl", "mode": "usb", "family": "voice", "tags": ["Amateur", "Calling frequency"]},
     {"MHz": 144.39, "label": "APRS", "short": "APRS", "basis": "plan", "source": "aprs", "widthkHz": 16, "mode": "nfm", "family": "data", "tags": ["Amateur", "Digital mode"]},
     {"MHz": 145.825, "label": "Space station packet", "short": "ISS", "basis": "plan", "source": "aprs", "widthkHz": 16, "mode": "nfm", "family": "data", "tags": ["Amateur", "Satellite", "Digital mode"]},

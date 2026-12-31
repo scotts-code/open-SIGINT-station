@@ -192,14 +192,22 @@ public struct DecoderPlan: Equatable, Sendable {
     /// the Mac with a dozen filters.
     public static let maximumJobs = 8
 
+    /// How many samples to hand over at once, at most: 5 s of them. A job
+    /// keeps little more than it needs, so a longer piece of a narrow
+    /// capture would push out transmissions that were not decoded yet.
+    static func pieceLength(sampleRate: Double, atMost limit: Int) -> Int {
+        min(limit, max(1, Int(5 * sampleRate)))
+    }
+
     /// - Parameters:
     ///   - centerHz, sampleRate: the capture.
     ///   - usableHalfWidth: clean spectrum either side of the center.
     ///   - listenHz: the Listen frequency, where D-STAR and Morse are decoded; nil for a recording.
     ///   - listenFilter: the Listen filter's edges from that frequency, for radioteletype, PSK31 and MFSK16.
+    ///   - mostJobs: how many bands at once; a recording has all the time it needs, and no limit.
     public static func make(settings: DecoderSettings, centerHz: Double, sampleRate: Double, usableHalfWidth: Double? = nil,
                             listenHz: Double? = nil, listenFilter: ClosedRange<Double> = -300 ... 300,
-                            registry: DecoderRegistry) -> DecoderPlan {
+                            mostJobs: Int = maximumJobs, registry: DecoderRegistry) -> DecoderPlan {
         var plan = DecoderPlan(jobs: [], blocked: [], notes: [])
         guard sampleRate > 0 else { return plan }
         let half = usableHalfWidth ?? 0.45 * sampleRate
@@ -353,9 +361,17 @@ public struct DecoderPlan: Equatable, Sendable {
                                            keepSeconds: 2 * preset.longestPacketSeconds + 8))
             }
         }
-        if plan.jobs.count > maximumJobs {
-            plan.notes.append("Only the first \(maximumJobs) of \(plan.jobs.count) bands are decoded; narrow the capture to pick.")
-            plan.jobs = Array(plan.jobs.prefix(maximumJobs))
+        if plan.jobs.count > mostJobs {
+            let all = plan.jobs
+            // FT4 gives way first: most FT8 bands have an FT4 band beside
+            // them, and together they would leave no room for the rest.
+            while plan.jobs.count > mostJobs, let last = plan.jobs.lastIndex(where: { $0.decoderID == FT4Decoder.id }) {
+                plan.jobs.remove(at: last)
+            }
+            plan.jobs = Array(plan.jobs.prefix(mostJobs))
+            let kept = Set(plan.jobs.map(\.id))
+            plan.notes.append("Only \(mostJobs) of \(all.count) bands are decoded; narrow the capture to pick. Left out: "
+                + all.filter { !kept.contains($0.id) }.map(\.label).joined(separator: ", ") + ".")
         }
         return plan
     }

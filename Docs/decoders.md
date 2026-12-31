@@ -126,14 +126,14 @@ signals than FT8's:
    up to 4 times. If that does not settle, the likeliest codeword is searched
    among those that change up to 2 of the most reliable bits.
 5. **Refusal.** The CRC must hold. The tones that were sent must also stand
-   out over the others (2.5 times their power, 2.8 after a search), and after
+   out over the others (2.5 times their power, 2.95 after a search), and after
    a search at most 27% of the bits may have been wrong.
 6. **Again.** Each transmission read is taken out of the signal, and the band
    is searched again, up to three times, for weaker ones under it.
 
 Measured when written, of 100 signals each, SNR in 2500 Hz: in steady noise all
-were read at -15 dB, 91 at -16.5 and 70 at -17; with two paths fading at 1 Hz,
-94 at -13 dB. Nothing was read from 1,430 stretches of 8 s of loud voice-like
+were read at -15 dB, about 90 at -16.5 and 70 at -17; with two paths fading at
+1 Hz, about 90 at -13 dB. Nothing was read from 1,430 stretches of 8 s of loud voice-like
 sound, and 130 each of noise, FT8, RTTY, PSK31, MFSK16, Morse, drifting
 carriers and clicks, all made by computer.
 
@@ -468,7 +468,8 @@ Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the li
 are those that were sent. PSK31 and MFSK16 are read the same way (at least 200 and
 500 Hz of the filter), about 2 s and 5 s behind. With several PSK31 signals in the filter
 the strongest is read; narrow the filter to choose one. Times come from the wall clock at
-the newest sample. At most 8 bands run at once. Changing frequency or
+the newest sample. At most 8 bands run at once; FT4's are left out
+first, and the window names those left out. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log. Moving the Listen frequency or filter a little does the same, but live
 Morse and RTTY then go on after the last character, on the same line.
@@ -487,7 +488,8 @@ but cannot be read, or that the raw signal has left memory.
 **Decode Recording** decodes a whole SigMF recording with every decoder
 whose standard frequency it covers, in UTC slots from the recording's
 `core:datetime` (from the start of the file without one). Only the first
-capture segment of a retuned recording is used.
+capture segment of a retuned recording is used. There is no limit of 8 bands
+here.
 
 **Send Channel to Another Program** opens the Outside Decoder tab. Its
 switch sends the 30 kHz around the Listen frequency, as raw I/Q, to a
