@@ -87,7 +87,7 @@ final class ListenModeTests: XCTestCase {
         station.pickListenMode(.analog(.am))
         station.applyListenSuggestion(ListenSuggestion(mode: .nfm, reason: "measured as FM", maybeDigital: true), at: 145.45e6)
         XCTAssertEqual(station.audio.mode, .analog(.nfm))
-        XCTAssertEqual(station.listenModeNote, "NFM: measured as FM")
+        XCTAssertEqual(station.listenModeNote, "Set to NFM automatically: measured as FM")
     }
 
     func testTheModeIsSaved() async throws {
