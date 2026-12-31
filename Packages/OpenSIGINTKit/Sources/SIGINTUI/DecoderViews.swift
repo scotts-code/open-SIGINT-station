@@ -358,9 +358,12 @@ private struct DecodeLogTab: View {
 /// What the live decoders are doing.
 struct LiveStatusView: View {
     let controller: StationController
+    /// Shows only this decoder's lines, by the start of its label ("ADS-B"); nil shows all.
+    var only: String?
 
     var body: some View {
         let decoders = controller.decoders
+        let jobs: [DecodeJobStatus] = decoders.jobs.filter { $0.label.hasPrefix(only ?? "") }
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
                 Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
@@ -372,19 +375,19 @@ struct LiveStatusView: View {
                 if !controller.isPlayingFile {
                     Text("The recording is paused. Press play to decode it.").foregroundStyle(.orange)
                 }
-                if decoders.settings.ft8Live || decoders.settings.wsprLive {
+                if only == nil, decoders.settings.ft8Live || decoders.settings.wsprLive {
                     Text("FT8 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
                         .foregroundStyle(.secondary)
                 }
             }
-            ForEach(decoders.jobs) { job in
+            ForEach(jobs) { job in
                 HStack {
                     Text(job.label).bold()
                     Text(job.text { DecodeClock.shared.both($0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
                 }
                 .font(.callout)
             }
-            ForEach(decoders.planNotes, id: \.self) { note in
+            ForEach(DecoderController.notes(decoders.planNotes, about: only), id: \.self) { note in
                 Text(note).font(.callout).foregroundStyle(.orange)
             }
         }
