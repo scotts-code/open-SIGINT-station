@@ -180,6 +180,26 @@ final class StationControllerTests: XCTestCase {
         XCTAssertNil(controller.errorMessage)
     }
 
+    func testATunerSwitchDuringAGainSendIsNotUndone() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        controller.setDualTuner(true)
+        for dB in stride(from: 20.0, through: 30.0, by: 1) {
+            controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
+        }
+        XCTAssertTrue(controller.gainSendRunning)
+        // While the send waits between steps: back to one tuner.
+        controller.setDualTuner(false)
+        XCTAssertEqual(controller.channelSettings.count, 1)
+        for _ in 0 ..< 100 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(controller.gainSendRunning)
+        XCTAssertEqual(controller.receiver?.channelSettings, controller.channelSettings,
+                       "the send must not put the two-tuner settings back")
+        XCTAssertNil(controller.errorMessage)
+    }
+
     func testRecordingPlaysThroughTheSameWaterfall() async throws {
         // Record a little live signal, then replay it as the source.
         let controller = makeController()
