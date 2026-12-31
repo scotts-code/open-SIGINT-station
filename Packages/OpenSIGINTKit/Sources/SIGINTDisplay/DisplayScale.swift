@@ -30,13 +30,66 @@ public struct DisplayScale: Equatable, Sendable, Codable {
     /// margin, but never less than `minimumSpanDB` above the floor.
     public static func fitted(to spectrum: [Float], noiseMarginDB: Float = 6, peakMarginDB: Float = 6,
                               minimumSpanDB: Float = 30) -> DisplayScale? {
-        let finite = spectrum.filter(\.isFinite)
-        guard !finite.isEmpty else { return nil }
-        let sorted = finite.sorted()
-        let noise = sorted[Int(Double(sorted.count - 1) * 0.2)]
-        let peak = sorted[sorted.count - 1]
+        guard let (noise, peak) = percentileAndPeak(of: spectrum, share: 0.2) else { return nil }
         let floor = noise - noiseMarginDB
         return DisplayScale(floorDB: floor, ceilingDB: max(peak + peakMarginDB, floor + minimumSpanDB))
+    }
+
+    /// The finite value that `share` (0 to 1) of the others lie below, and the
+    /// largest one; nil when none is finite.
+    ///
+    /// This runs on the main thread for every line, so it does not sort the
+    /// spectrum. It counts the values in narrow steps between the lowest and
+    /// the highest, finds the step that holds the one wanted, and sorts only
+    /// what is in that step. The answer is the same as from sorting them all.
+    static func percentileAndPeak(of values: [Float], share: Double) -> (value: Float, peak: Float)? {
+        values.withUnsafeBufferPointer { values -> (value: Float, peak: Float)? in
+            var low = Float.infinity, high = -Float.infinity
+            var count = 0
+            // Index loops: a `for in` is several times slower in a debug build.
+            var i = 0
+            while i < values.count {
+                let value = values[i]
+                if value.isFinite {
+                    if value < low { low = value }
+                    if value > high { high = value }
+                    count += 1
+                }
+                i += 1
+            }
+            guard count > 0 else { return nil }
+            var rank = Int(Double(count - 1) * share)
+            let steps = 1_024
+            let perDB = Float(steps - 1) / (high - low)
+            // All alike, or too far apart to divide into steps.
+            guard perDB.isFinite, perDB > 0 else {
+                return high == low ? (low, high) : (values.filter(\.isFinite).sorted()[rank], high)
+            }
+            return withUnsafeTemporaryAllocation(of: Int32.self, capacity: steps) { counts in
+                counts.initialize(repeating: 0)
+                i = 0
+                while i < values.count {
+                    let value = values[i]
+                    if value.isFinite { counts[Int((value - low) * perDB)] += 1 }
+                    i += 1
+                }
+                var step = 0
+                while rank >= Int(counts[step]) {
+                    rank -= Int(counts[step])
+                    step += 1
+                }
+                var inStep: [Float] = []
+                inStep.reserveCapacity(Int(counts[step]))
+                i = 0
+                while i < values.count {
+                    let value = values[i]
+                    if value.isFinite, Int((value - low) * perDB) == step { inStep.append(value) }
+                    i += 1
+                }
+                inStep.sort()
+                return (inStep[rank], high)
+            }
+        }
     }
 
     /// Moves towards `target` by `fraction` (0 to 1), so automatic scaling
