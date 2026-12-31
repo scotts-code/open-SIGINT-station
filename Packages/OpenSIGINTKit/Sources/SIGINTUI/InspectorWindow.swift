@@ -268,6 +268,7 @@ private struct InspectorContent: View {
         if let slice = inspector.slice, inspector.source == .region {
             SlicePanel(inspector: inspector, slice: slice)
         }
+        RepeatsSection(inspector: inspector, colorMap: inspector.look.colorMap ?? station.waterfall.colorMap)
         if !inspector.envelope.isEmpty {
             Text("Power over time").font(.headline)
             EnvelopePlot(values: inspector.envelope, interval: inspector.envelopeInterval)

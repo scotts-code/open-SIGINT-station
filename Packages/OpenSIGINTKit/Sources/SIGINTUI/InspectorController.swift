@@ -64,7 +64,11 @@ public final class InspectorController: Identifiable {
     public private(set) var lineInterval: Double = 0
     /// The latest (live) or the average (region) spectrum.
     public private(set) var spectrum: [Float] = []
-    public private(set) var extract: ExtractedRegion?
+    public private(set) var extract: ExtractedRegion? {
+        didSet { repeats = RepeatSearch() }
+    }
+    /// What Find Repeats found in `extract` (see InspectorRepeats).
+    public internal(set) var repeats = RepeatSearch()
     /// Power over time for a region, dBFS.
     public private(set) var envelope: [Float] = []
     public private(set) var envelopeInterval: Double = 0

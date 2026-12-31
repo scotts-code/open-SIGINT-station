@@ -374,6 +374,13 @@ With the `oth` recording playing:
   only that part, and a bar above them should say so. **Measure** should list
   only what is in it. **Back to All of Selection 1** should bring the rest
   back, and **Make New Selection** should open a second inspector on the part.
+- [ ] Box a faint repeating burst, such as radar sweeps on shortwave, with a
+  second before and after it. Press **Find Repeats** under the waterfall. Each
+  burst should be listed with the length of one repeat, how many there were and
+  how strong it was, and **All added** should show the sweep far clearer than
+  **One as received**. ⇧-drag to a smaller box: the list should empty.
+- [ ] Press **Find Repeats** on plain noise or a steady carrier: it should say
+  that nothing repeats.
 - [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.

@@ -176,6 +176,13 @@ when the marks are less than a second apart. Above it:
   Bring Brightest down towards the noise to show faint signals. **Auto range**
   fits both again.
 
+**Find Repeats**, under the waterfall, looks for a signal that sends the same
+thing again and again, such as the sweeps of an over-the-horizon radar, even
+when it is weaker than the noise. It gives the length and number of the repeats
+and shows one before and after adding them all together
+([weak signals](weak-signals.md)). It uses the raw signal of the box, up to
+100 kHz wide and the first 30 seconds, and changes nothing else.
+
 **Playing back a saved box.** The file holds the box's own band and, beyond
 it on both sides, only what the cutting filter left. Those sides are grayed
 out on the spectrum and the waterfall, with a line at each edge, and say
