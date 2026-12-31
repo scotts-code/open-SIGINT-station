@@ -1646,10 +1646,7 @@ private struct DisplaySection: View {
             .help("FFT window. Blackman-Harris: low leakage, good for weak signals beside strong ones. Hann: a little sharper, more leakage. Flat top: accurate levels, broad peaks. Rectangular: sharpest, but strong signals smear across the display.")
             NumberSlider(title: "Average", value: averaging, range: 0 ... 0.98, step: 0.01, decimals: 2,
                          help: "Smooths the spectrum and waterfall over successive FFTs. Higher hides noise and shows weak steady carriers, but blurs short bursts. 0 is off.")
-            Picker("Colors", selection: $controller.waterfall.colorMap) {
-                ForEach(ColorMap.allCases) { Text($0.name).tag($0) }
-            }
-            .help("Color map for the waterfall.")
+            ColorSettingsButton(settings: .main(controller))
             NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
                          help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
             Toggle("History follows tuning", isOn: $controller.waterfall.historyFollowsTuning)
@@ -1666,14 +1663,6 @@ private struct DisplaySection: View {
                 .help("A narrow bar above the waterfall, called Mine, with what you added or imported in the Band Plan window. It is there only when the receiver's span has some.")
             BandPlanColorsPicker(title: "Band plan colors", controller: controller)
                 .help("The color scheme of the bars above the waterfall and of the Band Plan window.")
-            Toggle("Auto range", isOn: $controller.waterfall.autoScale)
-                .help("Fit the color range to the noise floor and the strongest signal, slowly. Each waterfall line keeps the colors it was drawn with. Off lets you set the range yourself.")
-            if !controller.waterfall.autoScale {
-                NumberSlider(title: "Floor", value: scaleBinding(\.floorDB), range: -200 ... 0, step: 1, unit: "dB",
-                             help: "Level shown as the darkest color. Set it just below the noise floor.")
-                NumberSlider(title: "Ceiling", value: scaleBinding(\.ceilingDB), range: -150 ... 20, step: 1, unit: "dB",
-                             help: "Level shown as the brightest color. Set it near the strongest signal of interest.")
-            }
             HStack {
                 Text("Zoom")
                 Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
@@ -1689,13 +1678,6 @@ private struct DisplaySection: View {
             }
             Text(resolution).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
-    }
-
-    private func scaleBinding(_ key: WritableKeyPath<DisplayScale, Float>) -> Binding<Double> {
-        Binding(
-            get: { Double(controller.waterfall.scale[keyPath: key]) },
-            set: { controller.waterfall.scale[keyPath: key] = Float($0) }
-        )
     }
 
     private var fftHelp: String {

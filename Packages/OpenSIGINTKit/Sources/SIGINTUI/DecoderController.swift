@@ -644,10 +644,9 @@ public final class DecoderController {
         let part = Double(slice.count) / Double(max(region.samples.count, 1))
         let lo = region.frequency.lowerBound, hi = region.frequency.upperBound
         // A recording's own time, or the clock's for a receiver.
+        let start = signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
         let anchor = signal.anchor.flatMap { $0.source == .recording ? $0 : nil }
-        let length = station.fileSource?.recording.sampleCount
-        let start = anchor.map { Self.recordedTime(ofSample: slice.startIndex, anchor: $0, length: length) }
-            ?? signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
+        let length = (signal.reception == nil ? station.fileSource?.recording : signal.reception?.recording)?.sampleCount
         var (outcome, text) = await Task.detached(priority: .userInitiated) {
             Self.decodeBox(registry: registry, decoderID: decoderID, samples: slice.samples, sampleRate: slice.sampleRate,
                            captureCenter: fc, lowerHz: lo, upperHz: hi, startTime: start)
@@ -683,7 +682,7 @@ public final class DecoderController {
     /// Each time round, the stream's samples count on past the recording's `length`.
     nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor, length: Int?) -> Double {
         var position = index - anchor.sampleIndex
-        if let length, length > 0, position >= length { position %= length }
+        if let length, length > 0 { position = (position % length + length) % length }
         return anchor.time(ofSample: anchor.sampleIndex + position)
     }
 

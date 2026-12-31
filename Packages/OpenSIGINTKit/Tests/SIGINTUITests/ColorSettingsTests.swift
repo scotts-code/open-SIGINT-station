@@ -1,0 +1,79 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+#if canImport(Observation)
+import Foundation
+import SIGINTDisplay
+@testable import SIGINTUI
+import XCTest
+
+/// The Colors button's settings, the same for the main waterfall and an
+/// inspector's.
+@MainActor
+final class ColorSettingsTests: XCTestCase {
+    private func makeStation() -> StationController {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("colors-" + UUID().uuidString)
+        return StationController(drivers: [], profileDirectory: directory.appendingPathComponent("Profiles"),
+                                 recordingsDirectory: directory.appendingPathComponent("Recordings"),
+                                 sessionURL: directory.appendingPathComponent("session.json"))
+    }
+
+    private func check(_ settings: () -> ColorSettings, line: UInt = #line) {
+        XCTAssertTrue(settings().isDefault, line: line)
+        settings().setMidtones(0.25)
+        XCTAssertFalse(settings().isDefault, line: line)
+        XCTAssertTrue(settings().autoRange, "midtones leave Auto range on", line: line)
+
+        settings().setLimit(\.floorDB, -90)
+        XCTAssertFalse(settings().autoRange, "moving an end takes over", line: line)
+        settings().setLimit(\.ceilingDB, -50)
+        XCTAssertEqual(settings().scale, DisplayScale(floorDB: -90, ceilingDB: -50), line: line)
+        XCTAssertEqual(settings().midtonesLevel, -80, accuracy: 1e-9, line: line)
+        settings().setLimit(\.ceilingDB, -95)
+        XCTAssertEqual(settings().scale, DisplayScale(floorDB: -96, ceilingDB: -95), "one end pushes the other", line: line)
+        settings().setLimit(\.ceilingDB, -56)
+        settings().setMidtonesLevel(-84)
+        XCTAssertEqual(settings().midtones, 0.3, accuracy: 1e-9, line: line)
+
+        settings().setMap(.heat)
+        XCTAssertEqual(settings().colors, WaterfallColors(.heat, midtones: settings().midtones), line: line)
+        settings().reset()
+        XCTAssertTrue(settings().isDefault, line: line)
+        XCTAssertTrue(settings().autoRange, line: line)
+    }
+
+    func testBothWaterfallsBehaveAlikeAndApart() async {
+        let station = makeStation()
+        let inspector = InspectorController(id: 1, station: station, band: 1e6 ... 2e6)
+        check { .main(station) }
+        XCTAssertTrue(ColorSettings.inspector(inspector, station: station).isDefault)
+        check { .inspector(inspector, station: station) }
+        XCTAssertEqual(station.waterfall.colors, WaterfallSettings().colors)
+
+        // An inspector follows the main display's scheme, not its midtones.
+        station.waterfall.colorMap = .grayscale
+        station.waterfall.midtones = 0.2
+        XCTAssertEqual(ColorSettings.inspector(inspector, station: station).colors, WaterfallColors(.grayscale))
+    }
+
+    func testResetLeavesOtherSettingsAlone() async {
+        let station = makeStation()
+        station.waterfall.showPeakHold = true
+        station.waterfall.midtones = 0.3
+        ColorSettings.main(station).reset()
+        XCTAssertTrue(station.waterfall.showPeakHold)
+        let inspector = InspectorController(id: 1, station: station, band: 1e6 ... 2e6)
+        inspector.look = WaterfallLook(colorMap: .heat, smoothing: .strong)
+        ColorSettings.inspector(inspector, station: station).reset()
+        XCTAssertEqual(inspector.look, WaterfallLook(smoothing: .strong))
+    }
+
+    func testMidtonesAreSavedAndOldFilesLoad() async throws {
+        var settings = WaterfallSettings()
+        settings.midtones = 0.3
+        XCTAssertEqual(try JSONDecoder().decode(WaterfallSettings.self, from: JSONEncoder().encode(settings)).midtones, 0.3)
+        XCTAssertEqual(try JSONDecoder().decode(WaterfallSettings.self, from: Data("{}".utf8)).midtones, 0.5)
+        XCTAssertEqual(try JSONDecoder().decode(WaterfallSettings.self, from: Data(#"{"midtones": 40}"#.utf8)).midtones, 0.95)
+    }
+}
+#endif

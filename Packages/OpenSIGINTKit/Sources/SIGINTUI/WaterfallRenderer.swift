@@ -42,7 +42,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// whether the shader may show it (1) or must draw background (0).
     private var rowInfo: MTLBuffer?
     private var lutTexture: MTLTexture?
-    private var lutMap: ColorMap?
+    private var lutColors: WaterfallColors?
     private var columns = 0
     private var pendingColumns: Int?
     private var pendingSince = Date()
@@ -159,9 +159,9 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
 
     private func updateTextures(_ snapshot: Snapshot, width: Int) {
         rowsWaiting = false
-        if lutMap != snapshot.colorMap || lutTexture == nil {
-            lutTexture = makeLUT(snapshot.colorMap)
-            lutMap = snapshot.colorMap
+        if lutColors != snapshot.colors || lutTexture == nil {
+            lutTexture = makeLUT(snapshot.colors)
+            lutColors = snapshot.colors
         }
         // Columns come in powers of two, so resizing the window rebuilds the
         // texture from the history only when the width crosses one, not on
@@ -376,12 +376,12 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         return texture
     }
 
-    private func makeLUT(_ map: ColorMap) -> MTLTexture? {
-        let size = 256
+    private func makeLUT(_ colors: WaterfallColors) -> MTLTexture? {
+        let table = colors.rgbaTable()
+        let size = table.count / 4
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: size, height: 1, mipmapped: false)
         descriptor.usage = [.shaderRead]
         guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        let table = map.rgbaTable(size: size)
         table.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
             texture.replace(region: MTLRegionMake2D(0, 0, size, 1), mipmapLevel: 0, withBytes: base, bytesPerRow: 4 * size)
@@ -463,7 +463,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var lineScale: DisplayScale
         var spectrumDetail: WaterfallDetail?
         var detailPeakHold: WaterfallDetail?
-        var colorMap: ColorMap
+        var colors: WaterfallColors
         var generation: Int
         var autoScale: Bool
         var spectrumFraction: Double
@@ -489,7 +489,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             detailPeakHold = controller.spectrumDetail.map {
                 WaterfallDetail(powerDB: controller.detailPeakHold.levels, span: $0.span)
             }
-            colorMap = controller.waterfall.colorMap
+            colors = controller.waterfall.colors
             generation = controller.displayGeneration
             followTuning = controller.waterfall.historyFollowsTuning
             captureCenter = controller.captureCenter

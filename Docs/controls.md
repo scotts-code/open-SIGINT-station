@@ -114,7 +114,7 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **Narrow it down in the Inspector.** ⇧-drag a smaller box on the
   Inspector's waterfall. The plots, measurements, Listen and Save I/Q then use
   only that part. **Back to All of Selection 1** returns to the whole box, and
-  **Make New Selection** turns the part into a selection of its own.
+  **Turn Part into New Selection** turns the part into a selection of its own.
 - **Windows** show their box's name. Click the name in a window to go to the
   box. Each box has its own Radar Analysis window.
 - **From one tool to the next.** The tool bar and the Inspector have a Radar
@@ -153,13 +153,21 @@ Inspector, and the folder button beside it shows the file in Finder. It is
 **Save I/Q** again for another box, for a smaller part chosen in the Inspector,
 or when the file is gone. Saving an analysis is separate and always possible.
 
+The file's name gives when the signal was received, in UTC, and its center
+frequency. For a box on a recording that you play back, that is the recording's
+own time, if the recording says when it was made. The Inspector and Radar
+Analysis use the same time. The main waterfall shows when each line was drawn,
+so its times are those of the playback.
+
 ## The Inspector's waterfall
 
 Click for straight cuts through a point, drag a line at any angle to see the
 level along it (hold ⌥ to keep it flat or upright), and ⇧-drag to narrow down.
 Every line uses all of the signal in its stretch of time, up to 1,200 lines, so
-a smaller box also shows finer detail in time. The scale at its left shows the time of day, or the time since the box starts
-when the marks are less than a second apart. Above it:
+a smaller box also shows finer detail in time. The scale at its left shows the
+time of day, or the time since the box starts when the marks are less than a
+second apart. The line under the window's title adds the date when that isn't
+today, and names the file only while it holds exactly the part shown. Above it:
 
 - **Smoothing** averages neighboring frequencies and times. The noise settles,
   so a faint signal that is wide and lasts a while stands out. Narrow lines
@@ -168,13 +176,31 @@ when the marks are less than a second apart. Above it:
   steady lines and slopes don't use up the colors. A signal that is on for more
   than about three quarters of the box's time fades too, so draw the box with
   some time before and after a burst. It changes the picture only.
-- **Colors** is a color map for this waterfall only.
+- **Colors…** opens the color settings, the same ones as for the main waterfall
+  (see Waterfall colors below). They are for this waterfall only.
 - **Shape** keeps the box's own shape, as it looked on the main waterfall when
   the Inspector opened, or stretches it to fill the window. A very narrow or
   very short box is widened enough to use, and a note says by how much.
-- **Darkest** and **Brightest** set the levels of the color map's two ends.
-  Bring Brightest down towards the noise to show faint signals. **Auto range**
-  fits both again.
+
+**Waterfall colors.** **Colors…** is in the sidebar's Display section for the main
+waterfall, and above the waterfall in an Inspector. Both open the same controls,
+and each waterfall keeps its own settings. They change the picture only, not the
+measurements.
+
+- **Color scheme** is the set of colors. An Inspector starts with the main
+  display's. The bar under it shows the colors from darkest to brightest.
+- **Auto range** fits Darkest and Brightest to the signal. Moving either turns
+  it off.
+- **Darkest** and **Brightest** are the levels of the two ends. Bring Brightest
+  down towards the noise to show faint signals.
+- **Midtones** is the level that gets the middle color, as the middle handle of
+  Levels does in an image editor. Further left, weak signals get more of the
+  colors; further right, strong signals do. It keeps its place between the two
+  ends when they move.
+- **Reset to Defaults** puts back these settings and no others.
+
+Listen Zoom and the scan picture use the main waterfall's scheme and midtones,
+and fit their range by themselves.
 
 **Find Repeats**, under the waterfall, looks for a signal that sends the same
 thing again and again, such as the sweeps of an over-the-horizon radar, even

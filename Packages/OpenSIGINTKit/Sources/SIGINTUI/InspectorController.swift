@@ -115,7 +115,6 @@ public final class InspectorController: Identifiable {
     public var traceWindow: ClosedRange<Double>?
     public private(set) var notes: [String] = []
     public internal(set) var isWorking = false
-    public private(set) var lastSaved: URL?
     public private(set) var channelRate: Double = 0
     // Modulation spectrum.
     public var modulationLevel: ModulationSpectrum.Level = .median
@@ -654,7 +653,7 @@ public final class InspectorController: Identifiable {
     public func save() async {
         if source == .live { await snapshot() }
         guard let extracted = extract, let station else { return }
-        lastSaved = station.save(extracted)
+        station.save(extracted)
     }
 
     /// Moves the listening frequency and filter to the band and turns audio on.
@@ -719,14 +718,7 @@ public final class InspectorController: Identifiable {
     /// 1 dB apart: one pushes the other along.
     func setColorLimit(_ key: WritableKeyPath<DisplayScale, Float>, to level: Float) {
         autoScale = false
-        var new = colorScale
-        new[keyPath: key] = level
-        if key == \DisplayScale.floorDB {
-            new.ceilingDB = max(new.ceilingDB, level + 1)
-        } else {
-            new.floorDB = min(new.floorDB, level - 1)
-        }
-        colorScale = new
+        colorScale.setLimit(key, to: level)
     }
 
     static func average(_ lines: [[Float]]) -> [Float] {
