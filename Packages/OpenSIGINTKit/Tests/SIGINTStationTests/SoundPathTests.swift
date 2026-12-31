@@ -161,7 +161,7 @@ final class SoundPathTests: XCTestCase {
         let blocks = Self.station(blocks: 200)
         let demod = DemodSettings(mode: .am, vfoFrequency: 10.3e6)
         let direct = Listener(policy: .usDefault)
-        let expected = blocks.flatMap { direct.process($0, settings: demod)?.audio ?? [] }
+        let expected = blocks.flatMap { direct.process($0, settings: SoundSettings(tuner: 0, demod: demod, toSpeakers: false))?.audio ?? [] }
 
         let engine = SourceEngine(rollingSeconds: 1, storage: .float32), tap = Tap()
         let path = SoundPath(engine: engine, sink: AudioSink(), sources: [tap])
@@ -178,6 +178,58 @@ final class SoundPathTests: XCTestCase {
         XCTAssertLessThan(worst, 1e-4)
         XCTAssertGreaterThan(heard.suffix(4_800).map(abs).max() ?? 0, 0.05, "the tone is there")
         XCTAssertEqual(path.skippedSamples, 0)
+    }
+
+    /// Loudness of what is left when `clean` is taken away.
+    private func difference(_ audio: [Float], _ clean: [Float]) -> Double {
+        let sum = zip(audio, clean).dropFirst(4_800).reduce(0.0) { (sum: Double, pair: (Float, Float)) -> Double in
+            sum + Double(pair.0 - pair.1) * Double(pair.0 - pair.1)
+        }
+        return (sum / Double(max(audio.count - 4_800, 1))).squareRoot()
+    }
+
+    func testTheBlankerTakesClicksOutOfTheSound() {
+        // A weak station, and clicks of 4 microseconds 46 dB above it, 200
+        // times a second.
+        let clean = Self.station(blocks: 200).map { (block: IQBlock) -> IQBlock in
+            var out = block
+            for i in out.samples.indices { out.samples[i] *= 0.1 }
+            return out
+        }
+        let clicking = clean.map { (block: IQBlock) -> IQBlock in
+            var out = block
+            for n in 0 ..< block.count where (block.startIndex + n) % 10_000 < 8 { out.samples[2 * n] += 4 }
+            return out
+        }
+        func listen(_ blocks: [IQBlock], blankerDB: Double?) -> (audio: [Float], share: Double?) {
+            let listener = Listener(policy: .usDefault)
+            let settings = SoundSettings(tuner: 0, demod: DemodSettings(mode: .am, vfoFrequency: 10.3e6), toSpeakers: false, blankerDB: blankerDB)
+            return (blocks.flatMap { listener.process($0, settings: settings)?.audio ?? [] }, listener.blankedShare)
+        }
+        let wanted = listen(clean, blankerDB: nil), off = listen(clicking, blankerDB: nil), on = listen(clicking, blankerDB: 12)
+        XCTAssertNil(off.share)
+        XCTAssertGreaterThan(on.share ?? 0, 0.001)
+        XCTAssertLessThan(on.share ?? 1, 0.05)
+        XCTAssertLessThan(difference(on.audio, wanted.audio), 0.5 * difference(off.audio, wanted.audio))
+        // Nothing to blank: the same sound, 10 microseconds later.
+        XCTAssertLessThan(difference(listen(clean, blankerDB: 12).audio, wanted.audio), 0.02)
+    }
+
+    func testTheNotchTakesAWhistleOutAndSaysWhich() {
+        let blocks = Self.station(blocks: 800)
+        let listener = Listener(policy: .usDefault)
+        var settings = SoundSettings(tuner: 0, demod: DemodSettings(mode: .am, vfoFrequency: 10.3e6), toSpeakers: false, automaticNotch: true)
+        let audio = blocks.flatMap { listener.process($0, settings: settings)?.audio ?? [] }
+        XCTAssertGreaterThan(audio[4_800 ..< 9_600].map(abs).max() ?? 0, 0.05)
+        XCTAssertLessThan(audio.suffix(9_600).map(abs).max() ?? 1, 0.02)
+        XCTAssertTrue(listener.notches.contains { abs($0 - 1_000) < 2 }, "\(listener.notches)")
+        // It starts again on another station, and stays out of CW.
+        settings.demod.vfoFrequency += 5_000
+        _ = listener.process(blocks[0], settings: settings)
+        XCTAssertEqual(listener.notches, [])
+        settings.demod.mode = .cw
+        _ = listener.process(blocks[1], settings: settings)
+        XCTAssertEqual(listener.notches, [])
     }
 
     func testTurningItOffStopsTheSoundAndTheThreadLetsGo() {

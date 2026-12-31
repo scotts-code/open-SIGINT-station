@@ -117,6 +117,15 @@ public struct AudioSettings: Equatable, Sendable, Codable {
     public var volume: Float = 0.5
     public var muted = false
     public var output: AudioOutput = .speakers
+    /// Silences clicks this far above the average power, dB; nil is off.
+    public var blankerDB: Double?
+    /// Optional, so that settings saved before it existed still open.
+    private var notch: Bool?
+    /// Takes steady whistles out of the sound.
+    public var automaticNotch: Bool {
+        get { notch ?? false }
+        set { notch = newValue ? true : nil }
+    }
 
     public init() {}
 
@@ -429,7 +438,9 @@ public final class StationController {
         let vfo: String = FrequencyFormatting.string(hertz: d.vfoFrequency)
         let width: String = FrequencyFormatting.string(hertz: d.bandwidth, decimals: 1)
         let squelch: String = d.squelchDB.map { String(format: "squelch %.0f dB", $0) } ?? "squelch off"
-        return "\(d.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
+        let blanker: String = audio.blankerDB.map { String(format: ", noise blanker %.0f dB", $0) } ?? ""
+        let notch: String = audio.automaticNotch ? ", automatic notch" : ""
+        return "\(d.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch)\(blanker)\(notch), \(audio.output.name)"
     }
 
     static func describe(_ band: AnalysisBand) -> String {
@@ -759,6 +770,11 @@ public final class StationController {
     /// The access tone (CTCSS) heard on the narrowband FM signal being
     /// listened to, Hz, when the reader is sure of it.
     public private(set) var listenTone: Double?
+    /// The share of the signal the noise blanker silences, percent to one
+    /// decimal; nil while it is off.
+    public private(set) var blankedPercent: Double?
+    /// The whistles the automatic notch takes out now, whole Hz.
+    public private(set) var notchedTones: [Double] = []
     /// Which Listen mode a Listen action picked and why, until the person
     /// picks one.
     public internal(set) var listenModeNote: String?
@@ -2014,7 +2030,8 @@ public final class StationController {
     /// Gives the sound thread what to listen to, or stops it.
     private func updateSound() {
         soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
-                                                       policy: privacyPolicy) : nil)
+                                                       policy: privacyPolicy, blankerDB: audio.blankerDB,
+                                                       automaticNotch: audio.automaticNotch) : nil)
     }
 
     // MARK: Stall watchdog
@@ -2548,8 +2565,12 @@ public final class StationController {
             for line in tracing.drainDriverTrace() { log("SDRplay " + line) }
         }
         refreshAGCGain()
-        let tone = audio.enabled ? soundPath.accessTone : nil
-        if listenTone != tone { listenTone = tone }
+        let sound = audio.enabled ? soundPath.report : SoundReport()
+        if listenTone != sound.accessTone { listenTone = sound.accessTone }
+        let blanked = sound.blankedShare.map { (share: Double) -> Double in (share * 1_000).rounded() / 10 }
+        if blankedPercent != blanked { blankedPercent = blanked }
+        let notched = sound.notches.map { (tone: Double) -> Double in tone.rounded() }
+        if notchedTones != notched { notchedTones = notched }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }

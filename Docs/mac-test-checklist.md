@@ -1016,6 +1016,12 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Try USB/LSB on a 40 m or 20 m SSB signal, and CW. Drag the filter edge
   to change the width. Try squelch and AGC.
 - [ ] Record Audio and play the WAV from `Recordings/Audio`.
+- [ ] In AM on shortwave, find a station with a steady whistle on it and turn on
+  **Automatic notch** (under Squelch). The whistle should fade within a second,
+  with its pitch listed, and the voice should stay.
+- [ ] On a frequency with sharp clicks, turn on **Noise blanker**. The clicks
+  should get quieter and the line under it should show a small percentage. The
+  waterfall should look the same with it on and off.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 

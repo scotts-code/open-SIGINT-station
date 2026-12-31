@@ -1221,6 +1221,7 @@ struct ListenControls: View {
                 if demod.mode == .nfm { accessToneRow }
                 volumeRow
                 squelchRow
+                ListenCleanupRows(controller: controller, valueColumn: Self.listenValueColumn, accessoryWidth: Self.listenAccessoryWidth)
                 if demod.mode != .nfm && demod.mode != .wfm {
                     Picker("AGC", selection: $controller.audio.demod.agc) {
                         ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
@@ -1451,6 +1452,74 @@ struct ListenControls: View {
                     .help("Recordings/Audio/" + url.lastPathComponent + ". Each recording gets its own file.")
             }
         }
+    }
+}
+
+/// Noise blanker and automatic notch, under Squelch.
+private struct ListenCleanupRows: View {
+    @Bindable var controller: StationController
+    let valueColumn: CGFloat
+    let accessoryWidth: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Toggle("Noise blanker", isOn: blankerOn).help(Self.blankerHelp)
+            if let level = controller.audio.blankerDB { blankerLevel(level) }
+            notchToggle
+            if controller.audio.automaticNotch { notchNote }
+        }
+    }
+
+    private var blankerOn: Binding<Bool> {
+        Binding(get: { controller.audio.blankerDB != nil },
+                set: { (on: Bool) in controller.audio.blankerDB = on ? NoiseBlanker.defaultThreshold : nil })
+    }
+
+    private static let blankerHelp: String = """
+        Noise blanker
+        Silences short, strong clicks, such as ignition, electric fences and switching noise, before the filter can stretch them. \
+        It changes only what you hear and Record Audio; raw recordings, the display and the decoders are not touched.
+        """
+
+    private static let notchHelp: String = """
+        Automatic notch
+        Takes up to five steady whistles out of the sound, about half a second after they start. For AM, USB, LSB and NFM voice; \
+        not for CW, where the tone is the signal, or music, whose held notes it would remove. It changes only what you hear and Record Audio.
+        """
+
+    private func blankerLevel(_ level: Double) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            NumberSlider(title: "Above", value: Binding(get: { level }, set: { (new: Double) in controller.audio.blankerDB = new.rounded() }),
+                         range: NoiseBlanker.thresholdRange, step: 1, unit: "dB",
+                         help: "How far above the average a click must rise to be silenced. A lower number silences more clicks, and more of the signal.",
+                         fieldWidth: 48, valueColumn: valueColumn)
+                .padding(.trailing, accessoryWidth + 4)
+            Text(blankedText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .help("The share of the time that is silenced. Above about 5% the blanker costs signal too: raise the level.")
+        }
+    }
+
+    private var blankedText: String {
+        controller.blankedPercent.map { (share: Double) -> String in String(format: "Silencing %.1f%% of the time", share) } ?? "Silencing nothing yet"
+    }
+
+    private var notchToggle: some View {
+        Toggle("Automatic notch", isOn: $controller.audio.automaticNotch)
+            .disabled(!AutomaticNotch.isUseful(in: controller.audio.demod.mode))
+            .help(Self.notchHelp)
+    }
+
+    private var notchNote: some View {
+        Text(notchText).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+    }
+
+    private var notchText: String {
+        guard AutomaticNotch.isUseful(in: controller.audio.demod.mode) else { return "Not used in \(controller.audio.demod.mode.name)" }
+        let tones = controller.notchedTones.map { (tone: Double) -> String in String(format: "%.0f", tone) }
+        return tones.isEmpty ? "No steady whistle heard" : "Removing " + tones.joined(separator: ", ") + " Hz"
     }
 }
 

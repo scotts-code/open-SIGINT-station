@@ -466,6 +466,20 @@ back.
 Tuning steps: 10 Hz in CW, 100 Hz in USB and LSB, 1 kHz in AM, 2.5 kHz in
 NFM, 50 kHz in WFM. Steps land on the step grid.
 
+## Noise blanker and automatic notch
+
+Both are under Squelch in Listen, and both start off. They change what you hear
+and what Record Audio saves. Raw recordings, the display, measurements and the
+decoders use the signal as it was received ([how they work](weak-signals.md)).
+
+- **Noise blanker** silences short, strong clicks, such as ignition, electric
+  fences and switching noise. **Above** sets how far over the average a click
+  must rise, 12 dB to start with. The line under it says how much of the time
+  is silenced: above about 5% it costs signal too, so raise the level.
+- **Automatic notch** takes up to five steady whistles out of voice, about half
+  a second after they start, and lists their pitch. It is for AM, USB, LSB and
+  NFM; it stays out of CW and WFM.
+
 ## Sidebar
 
 Each sidebar section has a disclosure arrow. A folded section keeps one line
