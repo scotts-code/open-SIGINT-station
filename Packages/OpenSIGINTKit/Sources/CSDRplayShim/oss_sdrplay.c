@@ -684,8 +684,10 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
         unsigned int reasons = sdrplay_api_Update_Tuner_Frf | sdrplay_api_Update_Tuner_Gr | sdrplay_api_Update_Ctrl_Agc
             | sdrplay_api_Update_RspDuo_BiasTControl | sdrplay_api_Update_RspDuo_RfNotchControl
             | sdrplay_api_Update_RspDuo_RfDabNotchControl;
+        pthread_mutex_lock(&session->update_lock);
         err = api.Update(session->device.dev, tuner_of(config, 1), (sdrplay_api_ReasonForUpdateT)reasons,
                          sdrplay_api_Update_Ext1_None);
+        pthread_mutex_unlock(&session->update_lock);
         if (err != sdrplay_api_Success) {
             set_api_error(error, error_length, "Setting up tuner 2", err);
             note_service(api.Uninit(session->device.dev));
