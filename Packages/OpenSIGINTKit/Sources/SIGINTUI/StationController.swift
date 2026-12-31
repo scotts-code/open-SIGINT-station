@@ -1052,6 +1052,7 @@ public final class StationController {
             let oldCenter = receiver.channelSettings.indices.contains(displayedChannel)
                 ? receiver.channelSettings[displayedChannel].centerFrequencyHz : nil
             let oldVFO = audio.demod.vfoFrequency
+            gainSettingsBox.value = channelSettings
             try receiver.apply(channelSettings)
             if let oldCenter, oldCenter != displayedSettings?.centerFrequencyHz { noteTuningMoved(oldCenter: oldCenter) }
             errorMessage = nil
@@ -1094,7 +1095,7 @@ public final class StationController {
 
     /// Whether two sets of channel settings differ only in gain: IF gain,
     /// AGC or the LNA state.
-    static func differOnlyInGain(_ a: [ReceiverSettings]?, _ b: [ReceiverSettings], orEqual: Bool = false) -> Bool {
+    nonisolated static func differOnlyInGain(_ a: [ReceiverSettings]?, _ b: [ReceiverSettings], orEqual: Bool = false) -> Bool {
         guard let a, a.count == b.count, orEqual || a != b else { return false }
         for (x, y) in zip(a, b) {
             var x = x
@@ -1130,6 +1131,10 @@ public final class StationController {
                 if let lastSend { try? await Task.sleep(until: lastSend + Self.gainSendSpacing, clock: .continuous) }
                 let wanted = box.value
                 if wanted == sent { break }
+                // A restart, retune or tuner switch on the main thread since
+                // this step: sending these older settings would undo it, or
+                // restart the receiver from this thread with the wrong mode.
+                guard Self.differOnlyInGain(receiver.channelSettings, wanted, orEqual: true) else { break }
                 lastSend = .now
                 do {
                     try receiver.apply(wanted)
@@ -1218,6 +1223,8 @@ public final class StationController {
         stopProcessing()
         capture.resetDropCount()
         droppedSamples = 0
+        // A gain send still running then has nothing older to send.
+        gainSettingsBox.value = channelSettings
         do {
             try receiver.apply(channelSettings)
             errorMessage = nil
