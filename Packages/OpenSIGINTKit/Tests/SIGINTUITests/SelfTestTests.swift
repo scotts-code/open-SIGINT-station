@@ -45,6 +45,10 @@ final class SelfTestTests: XCTestCase {
         limits.rateTolerance = 0.95
         limits.settleSeconds = 0.06
         limits.startTimeout = 20
+        // The simulated receiver tags every change, so wait for the tag: a
+        // slow Mac can be more than the usual 2 s behind, and samples from
+        // before the change would be measured.
+        limits.tagSeconds = 15
         limits.levelSeconds = 0.05
         limits.bandJumps = 4
         limits.bandSteps = 2
