@@ -239,6 +239,45 @@ final class HistoryAndEventTests: XCTestCase {
         XCTAssertEqual(scene.list.events.map(\.kind), Array(repeating: .impulse, count: 20))
     }
 
+    /// 881.583 MHz at 2 MS/s: a cellular signal wider than the span, sloping
+    /// 10 dB across it, with 4 short bursts a second. No edge shows, so it
+    /// can't be told from noise, but it is no crowd of impulses.
+    func testManyBurstsOfASignalWiderThanTheSpanAreOneEntry() throws {
+        var detector = SpectrumEventDetector()
+        detector.usableFraction = 0.8
+        var list = SpectrumEventList()
+        var random = SplitMix(seed: 5)
+        func gauss() -> Float { Float((0 ..< 6).reduce(0.0) { sum, _ in sum + random.next01() } - 3) * 1.4 }
+        var line = 0
+        func step(_ load: Float, partly: Bool = false) {
+            let bins = (0 ..< 2_048).map { i -> Float in
+                let place = Float(i) / 2_048
+                // The receiver's filter falls off at both edges.
+                let edge = max(0, 0.08 - min(place, 1 - place)) * 300
+                return -76 - 10 * place - edge + (partly && place > 0.7 ? 0 : load) + gauss()
+            }
+            list.apply(detector.process(bins, line: line, time: Double(line) / 30, sampleIndex: line * 66_666, samplesPerLine: 4_096,
+                                        channel: 0, centerFrequency: 881.583e6, sampleRate: 2e6, linesPerSecond: 30))
+            line += 1
+        }
+        for _ in 0 ..< 90 { step(0) }
+        for burst in 0 ..< 90 {
+            for _ in 0 ..< 1 + burst % 3 { step(6 + Float(burst % 5) * 3, partly: burst % 7 == 3) }
+            for _ in 0 ..< 4 + burst % 4 { step(0) }
+        }
+        let first = try XCTUnwrap(list.events.first { $0.kind == .burstySignal })
+        XCTAssertEqual(list.events.map(\.kind), [.burstySignal])
+        XCTAssertEqual(first.bursts?.fillsSpan, true)
+        XCTAssertGreaterThan(first.bursts?.count ?? 0, 80)
+        XCTAssertGreaterThan(first.bandwidth, 1.5e6)
+        XCTAssertEqual(first.name, "Bursts across the span")
+        // Then quiet, and a click on its own is an impulse again.
+        for _ in 0 ..< 330 { step(0) }
+        for _ in 0 ..< 2 { step(9) }
+        for _ in 0 ..< 10 { step(0) }
+        XCTAssertEqual(list.events.map(\.kind), [.burstySignal, .impulse])
+    }
+
     func testMarksANewCarrierOnceAndEndsItWhenItGoes() {
         var scene = Scene()
         for _ in 0 ..< 120 { scene.step() }
