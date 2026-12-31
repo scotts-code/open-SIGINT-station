@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTOperations
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest

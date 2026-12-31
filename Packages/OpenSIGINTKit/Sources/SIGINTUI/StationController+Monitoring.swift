@@ -6,6 +6,7 @@ import Foundation
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
+import SIGINTOperations
 import SIGINTScan
 
 /// What a scheduled Scan session asks the scanner for.

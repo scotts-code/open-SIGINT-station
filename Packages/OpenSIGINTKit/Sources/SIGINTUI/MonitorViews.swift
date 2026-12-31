@@ -5,6 +5,7 @@
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
+import SIGINTOperations
 import SwiftUI
 #if os(macOS)
 import AppKit

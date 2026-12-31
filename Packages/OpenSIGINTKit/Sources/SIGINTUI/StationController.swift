@@ -14,6 +14,7 @@ import SIGINTDetect
 import SIGINTDisplay
 import SIGINTHackRF
 import SIGINTMeasure
+import SIGINTOperations
 import SIGINTProfiles
 import SIGINTScan
 import SIGINTSDRplay

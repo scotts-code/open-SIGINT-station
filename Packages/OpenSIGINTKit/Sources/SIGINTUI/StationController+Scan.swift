@@ -4,6 +4,7 @@
 import Foundation
 import SIGINTCore
 import SIGINTDisplay
+import SIGINTOperations
 import SIGINTProfiles
 import SIGINTScan
 

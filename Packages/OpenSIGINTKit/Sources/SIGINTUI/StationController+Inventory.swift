@@ -8,6 +8,7 @@ import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
 import SIGINTMeasure
+import SIGINTOperations
 import SIGINTSources
 import SIGINTStation
 
