@@ -188,7 +188,9 @@ measurement bar or its text.
   that fills most of the display, the level is compared with the quieter part
   of the band. Two markers in one signal each read the part around them
   (1/50 of the display), so you can compare its two ends. The diamonds on
-  the trace move with every line.
+  the trace move with every line. A marker outside what the receiver covers
+  reads "not received": then Δf still holds, but there is no measurement bar
+  and no power for the band between.
 - **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it. The list stays open while
@@ -286,7 +288,11 @@ recording's view stops at its edge.
 ## More or less time on the waterfall
 
 The pop-up button at the bottom right of the waterfall, "Time on screen",
-says how much time the waterfall shows. Choose more to see many minutes at a
+says how many lines each row of the waterfall stands for and, in parentheses,
+how much time that shows: "4 lines/row (2 min 17 s)". Each choice has twice as
+many lines as the one before; the time also depends on the window's height and
+the lines per second. Stretched the other way it reads "1 line over 2 rows".
+Choose more to see many minutes at a
 glance, or less to stretch the lines out. ⌥⌘-scroll over the waterfall does
 the same and keeps the moment under the pointer in place, as do More Time on
 Screen (⌥⌘[) and Less Time on Screen (⌥⌘]) in the View menu.
