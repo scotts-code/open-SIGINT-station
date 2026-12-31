@@ -182,9 +182,28 @@ static void trace(const char *format, ...) {
     pthread_mutex_unlock(&trace_mutex);
 }
 
+// Overload events and their acknowledgments come by the hundred a second in
+// a strong overload, so the trace counts them and writes one summary line a
+// second instead of a line each (see summarize_overloads).
+static atomic_int overloads_detected[2], overloads_corrected[2], acks_sent, slowest_ack_ms;
+static int64_t last_overload_summary_ns;
+
+static void summarize_overloads(void) {
+    int64_t now = now_ns();
+    if (now - last_overload_summary_ns < 1000000000) return;
+    int d0 = atomic_exchange(&overloads_detected[0], 0), c0 = atomic_exchange(&overloads_corrected[0], 0);
+    int d1 = atomic_exchange(&overloads_detected[1], 0), c1 = atomic_exchange(&overloads_corrected[1], 0);
+    int sent = atomic_exchange(&acks_sent, 0), slowest = atomic_exchange(&slowest_ack_ms, 0);
+    if (!(d0 | c0 | d1 | c1 | sent)) return;
+    trace("Overload events since the last summary: tuner A %d detected, %d corrected; tuner B %d detected, "
+          "%d corrected; %d acknowledged, slowest %d ms", d0, c0, d1, c1, sent, slowest);
+    last_overload_summary_ns = now;
+}
+
 int oss_sdrplay_drain_trace(char *buffer, int length) {
     int used = 0;
     if (length > 0) buffer[0] = 0;
+    summarize_overloads();
     pthread_mutex_lock(&trace_mutex);
     while (trace_count > 0) {
         const char *line = trace_ring[trace_head];
@@ -407,10 +426,20 @@ struct oss_sdrplay_session {
     /// Set when the API said the receiver was unplugged: a stall then is
     /// the unplug, not a sick service.
     atomic_int removed;
-    /// Held for each of the app's sdrplay_api_Update calls for this session,
-    /// so they reach the service one at a time. Overload acknowledgments
-    /// don't take it (see handle_event).
+    /// Held for every sdrplay_api_Update of this session, the app's and the
+    /// overload acknowledgments alike, so no two ever reach the service at
+    /// once (see handle_event).
     pthread_mutex_t update_lock;
+    /// Overload acknowledgments waiting to be sent, per tuner (A, B), and
+    /// the worker thread that sends them under update_lock.
+    pthread_mutex_t ack_mutex;
+    /// config.mode, fixed for the session, for the API's threads to read.
+    int mode;
+    pthread_cond_t ack_cond;
+    int ack_pending[2];
+    int ack_worker_stop;
+    int ack_worker_started;
+    pthread_t ack_worker;
     /// Per channel: set by the API's GainChange event, which says a gain
     /// change has taken effect. A gain Update waits for it (up to
     /// 100 ms) before the next Update goes out. SoapySDRPlay3 waits up to
@@ -518,21 +547,83 @@ static sdrplay_api_ErrT traced_update(HANDLE dev, sdrplay_api_TunerSelectT tuner
     return err;
 }
 
+/// Sends the overload acknowledgments waiting for this session. The caller
+/// holds update_lock, so these never overlap an app Update.
+static void send_pending_acks(struct oss_sdrplay_session *session, const char *before) {
+    int pending[2];
+    pthread_mutex_lock(&session->ack_mutex);
+    pending[0] = session->ack_pending[0];
+    pending[1] = session->ack_pending[1];
+    session->ack_pending[0] = session->ack_pending[1] = 0;
+    pthread_mutex_unlock(&session->ack_mutex);
+    for (int index = 0; index < 2; index++) {
+        if (!pending[index] || atomic_load(&session->stopping)) continue;
+        sdrplay_api_TunerSelectT tuner = index ? sdrplay_api_Tuner_B : sdrplay_api_Tuner_A;
+        int64_t start = now_ns();
+        sdrplay_api_ErrT err = api.Update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck,
+                                          sdrplay_api_Update_Ext1_None);
+        note_service(err);
+        int ms = (int)((now_ns() - start) / 1000000);
+        atomic_fetch_add(&acks_sent, 1);
+        int slowest = atomic_load(&slowest_ack_ms);
+        while (ms > slowest && !atomic_compare_exchange_weak(&slowest_ack_ms, &slowest, ms)) {}
+        if (before || ms > 5 || err != sdrplay_api_Success) {
+            trace("Overload acknowledged tuner %d%s%s: %d ms, result %d", (int)tuner, before ? " before " : "",
+                  before ? before : "", ms, (int)err);
+        }
+    }
+}
+
+static void *ack_worker_main(void *argument) {
+    struct oss_sdrplay_session *session = (struct oss_sdrplay_session *)argument;
+    pthread_mutex_lock(&session->ack_mutex);
+    while (!session->ack_worker_stop) {
+        if (!session->ack_pending[0] && !session->ack_pending[1]) {
+            pthread_cond_wait(&session->ack_cond, &session->ack_mutex);
+            continue;
+        }
+        pthread_mutex_unlock(&session->ack_mutex);
+        pthread_mutex_lock(&session->update_lock);
+        send_pending_acks(session, NULL);
+        pthread_mutex_unlock(&session->update_lock);
+        pthread_mutex_lock(&session->ack_mutex);
+    }
+    pthread_mutex_unlock(&session->ack_mutex);
+    return NULL;
+}
+
+static void stop_ack_worker(struct oss_sdrplay_session *session) {
+    if (!session->ack_worker_started) return;
+    pthread_mutex_lock(&session->ack_mutex);
+    session->ack_worker_stop = 1;
+    pthread_cond_signal(&session->ack_cond);
+    pthread_mutex_unlock(&session->ack_mutex);
+    pthread_join(session->ack_worker, NULL);
+    session->ack_worker_started = 0;
+}
+
 static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT event_id,
                          sdrplay_api_TunerSelectT tuner, sdrplay_api_EventParamsT *params) {
-    int channel = (tuner == sdrplay_api_Tuner_B && session->config.mode == OSS_SDRPLAY_DUAL_TUNER) ? 1 : 0;
+    // `mode`, not config.mode: an app Update rewrites config meanwhile.
+    int channel = (tuner == sdrplay_api_Tuner_B && session->mode == OSS_SDRPLAY_DUAL_TUNER) ? 1 : 0;
     switch (event_id) {
     case sdrplay_api_PowerOverloadChange: {
         int detected = params->powerOverloadParams.powerOverloadChangeType == sdrplay_api_Overload_Detected;
-        trace("Event overload %s tuner %d", detected ? "detected" : "corrected", (int)tuner);
+        atomic_fetch_add(detected ? &overloads_detected[tuner == sdrplay_api_Tuner_B]
+                                  : &overloads_corrected[tuner == sdrplay_api_Tuner_B], 1);
         // The API holds further overload messages until this one is
-        // acknowledged, here in the callback as SDRplay's examples do, and
-        // not under the update lock: a gain Update made while an overload is
-        // pending waits inside the API for this acknowledgment. Sent from a
-        // thread that queued for the lock behind that Update, every second
-        // gain step of a drag waited about 1.4 s for the API to give up
-        // (Scott's log on 07d2058: "driver 1381 to 1479 ms").
-        note_service(traced_update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck, "overload-ack"));
+        // acknowledged, with an Update. SDRplay's example sends it right
+        // here, but an acknowledgment sent from this callback while one of
+        // the app's Updates was still waiting for its answer hung both calls
+        // and the service with them (Scott's trace on d0a2d62: the gain
+        // Update failed after 5 s, the acknowledgment after 15 s, and the
+        // samples stopped). So the callback only marks it, and the worker
+        // thread sends it under update_lock; an app Update sends any waiting
+        // acknowledgment just before its own. Never call Update from here.
+        pthread_mutex_lock(&session->ack_mutex);
+        session->ack_pending[tuner == sdrplay_api_Tuner_B] = 1;
+        pthread_cond_signal(&session->ack_cond);
+        pthread_mutex_unlock(&session->ack_mutex);
         session->on_event(session->context, OSS_SDRPLAY_EVENT_OVERLOAD, channel, detected);
         break;
     }
@@ -651,7 +742,10 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
         return NULL;
     }
     session->config = *config;
+    session->mode = config->mode;
     pthread_mutex_init(&session->update_lock, NULL);
+    pthread_mutex_init(&session->ack_mutex, NULL);
+    pthread_cond_init(&session->ack_cond, NULL);
     pthread_mutex_init(&session->gain_mutex, NULL);
     pthread_cond_init(&session->gain_cond, NULL);
     session->on_block = on_block;
@@ -724,6 +818,9 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
         set_api_error(error, error_length, "Starting the receiver", err);
         goto fail_release;
     }
+    // Overload acknowledgments go out from this thread (see handle_event);
+    // events that come before it starts wait in ack_pending.
+    session->ack_worker_started = pthread_create(&session->ack_worker, NULL, ack_worker_main, session) == 0;
     // In dual-tuner mode sdrplay_api_Init copies channel A's parameters over
     // channel B's, so tuner B ran on tuner 1's frequency and gain until its
     // first retune (Scott saw his HF antenna's interference on Tuner 2's
@@ -734,10 +831,13 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
             | sdrplay_api_Update_RspDuo_BiasTControl | sdrplay_api_Update_RspDuo_RfNotchControl
             | sdrplay_api_Update_RspDuo_RfDabNotchControl;
         pthread_mutex_lock(&session->update_lock);
+        send_pending_acks(session, "tuner 2 setup");
         err = traced_update(session->device.dev, tuner_of(config, 1), reasons, "start-tuner2");
         pthread_mutex_unlock(&session->update_lock);
         if (err != sdrplay_api_Success) {
             set_api_error(error, error_length, "Setting up tuner 2", err);
+            atomic_store(&session->stopping, 1);
+            stop_ack_worker(session);
             note_service(api.Uninit(session->device.dev));
             goto fail_release;
         }
@@ -750,6 +850,11 @@ fail_release:
 fail_free:
     free(session->buffer[0]);
     free(session->buffer[1]);
+    pthread_mutex_destroy(&session->update_lock);
+    pthread_mutex_destroy(&session->ack_mutex);
+    pthread_cond_destroy(&session->ack_cond);
+    pthread_mutex_destroy(&session->gain_mutex);
+    pthread_cond_destroy(&session->gain_cond);
     free(session);
     return NULL;
 }
@@ -822,6 +927,7 @@ static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config 
             session->gain_done[channel] = 0;
             pthread_mutex_unlock(&session->gain_mutex);
         }
+        send_pending_acks(session, "app Update");
         int64_t sent = now_ns();
         sdrplay_api_ErrT err = traced_update(session->device.dev, tuner_of(config, channel), reasons, "app");
         if (err != sdrplay_api_Success) {
@@ -851,6 +957,7 @@ static void teardown(struct oss_sdrplay_session *session) {
     // Uninit returns once the API's streaming thread has stopped. After an
     // unplug the API has already ended its own threads, and the
     // specification still asks for Uninit and ReleaseDevice.
+    stop_ack_worker(session);
     note_service(api.Uninit(session->device.dev));
     api.LockDeviceApi();
     note_service(api.ReleaseDevice(&session->device));
@@ -859,6 +966,8 @@ static void teardown(struct oss_sdrplay_session *session) {
     free(session->buffer[0]);
     free(session->buffer[1]);
     pthread_mutex_destroy(&session->update_lock);
+    pthread_mutex_destroy(&session->ack_mutex);
+    pthread_cond_destroy(&session->ack_cond);
     pthread_mutex_destroy(&session->gain_mutex);
     pthread_cond_destroy(&session->gain_cond);
     free(session);
