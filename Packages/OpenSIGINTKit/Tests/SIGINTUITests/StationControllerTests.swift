@@ -418,6 +418,26 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(controller.recordedSpan, "9.000 to 11.000 MHz")
     }
 
+    /// The display stops for 0.4 s at a time, far longer than its own queue
+    /// lasts: lines are skipped, the sound is not.
+    func testABusyDisplayDoesNotBreakTheSound() async throws {
+        let controller = makeController()
+        controller.beforeDisplayBlock = { Thread.sleep(forTimeInterval: 0.4) }
+        try openSimulated(controller)
+        defer { controller.close() }
+        try await wait { controller.capture.sampleRange(channel: 0) != nil }
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        try await wait { controller.audioTotals.received > 0 }
+        let rate = try XCTUnwrap(controller.displayedSettings?.sampleRate)
+        let heard = controller.audioTotals.received, sample = try XCTUnwrap(controller.capture.sampleRange(channel: 0)?.upperBound)
+        try await Task.sleep(for: .seconds(3))
+        let seconds = Double(try XCTUnwrap(controller.capture.sampleRange(channel: 0)?.upperBound) - sample) / rate
+        XCTAssertGreaterThan(seconds, 1)
+        // To within the block or two under way at either end.
+        XCTAssertEqual(Double(controller.audioTotals.received - heard) / 48_000, seconds, accuracy: 0.25)
+    }
+
     func testListeningWritesAWAVFile() async throws {
         let controller = makeController()
         try openSimulated(controller)

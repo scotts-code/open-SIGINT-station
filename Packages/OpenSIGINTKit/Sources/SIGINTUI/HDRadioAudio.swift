@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTAudio
 import SIGINTStation
 
 /// Carries HD Radio sound from the outside decoder into Listen, in place of
 /// the sound the app demodulates: 44.1 kHz stereo in, 48 kHz mono out.
 /// While there is not enough of it, the ordinary FM sound plays on.
-final class HDRadioAudio: @unchecked Sendable {
+final class HDRadioAudio: ListenSoundSource, @unchecked Sendable {
     static let inputRate = 44_100.0
     static let outputRate = 48_000.0
     /// Sound held before it starts playing, so small delays leave no gaps.
