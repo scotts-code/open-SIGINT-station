@@ -19,6 +19,9 @@ public struct HDRadioInfo: Equatable, Sendable {
     }
 
     public var synchronized = false
+    /// The station was listened to for long enough, and no digital signal
+    /// was found. One that turns up later is still taken.
+    public internal(set) var notFound = false
     public var stationName: String?
     public var slogan: String?
     public var message: String?
@@ -47,6 +50,7 @@ public struct HDRadioInfo: Equatable, Sendable {
         if time.count == 9, time.last == " ", time.filter({ $0 == ":" }).count == 2 { text = line.dropFirst(9) }
         if text == "Synchronized" {
             synchronized = true
+            notFound = false
         } else if text == "Lost synchronization" {
             synchronized = false
             lowerMERDB = nil

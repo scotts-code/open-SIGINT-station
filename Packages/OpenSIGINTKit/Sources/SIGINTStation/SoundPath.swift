@@ -11,6 +11,8 @@ public struct SoundSettings: Equatable, Sendable {
     public var tuner: Int
     public var demod: DemodSettings
     public var toSpeakers: Bool
+    /// Silence in place of the sound, with its level still measured.
+    public var muted: Bool
     /// Bands where nothing may be heard.
     public var policy: PrivacyPolicy
     /// Silences clicks this far above the average power, dB; nil is off.
@@ -18,11 +20,12 @@ public struct SoundSettings: Equatable, Sendable {
     /// Takes steady whistles out, in the modes where that makes sense.
     public var automaticNotch: Bool
 
-    public init(tuner: Int, demod: DemodSettings, toSpeakers: Bool, policy: PrivacyPolicy = .usDefault, blankerDB: Double? = nil,
-                automaticNotch: Bool = false) {
+    public init(tuner: Int, demod: DemodSettings, toSpeakers: Bool, muted: Bool = false, policy: PrivacyPolicy = .usDefault,
+                blankerDB: Double? = nil, automaticNotch: Bool = false) {
         self.tuner = tuner
         self.demod = demod
         self.toSpeakers = toSpeakers
+        self.muted = muted
         self.policy = policy
         self.blankerDB = blankerDB
         self.automaticNotch = automaticNotch
@@ -143,6 +146,7 @@ public final class SoundPath: @unchecked Sendable {
                     if listener.policy != now.policy { listener = Listener(policy: now.policy) }
                     guard var sound = listener.process(block, settings: now) else { continue }
                     for source in sources { sound.audio = source.replace(sound.audio) }
+                    if now.muted { sound.audio = [Float](repeating: 0, count: sound.audio.count) }
                     let tone = listener.readTone(sound.audio, settings: now.demod)
                     var report = SoundReport()
                     report.accessTone = tone

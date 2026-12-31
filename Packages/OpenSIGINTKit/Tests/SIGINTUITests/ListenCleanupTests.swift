@@ -25,6 +25,22 @@ final class ListenCleanupTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(AudioSettings.self, from: JSONEncoder().encode(audio)), audio)
     }
 
+    /// The digital decoders read the signal themselves, and Listen hides both
+    /// switches, so neither may act; they come back with an analog mode.
+    func testBothRestInADigitalMode() async {
+        var audio = AudioSettings()
+        audio.blankerDB = 15
+        audio.automaticNotch = true
+        for mode in DigitalMode.allCases {
+            audio.setMode(.digital(mode))
+            XCTAssertNil(audio.blankerInUse)
+            XCTAssertFalse(audio.notchInUse)
+        }
+        audio.setMode(.analog(.am))
+        XCTAssertEqual(audio.blankerInUse, 15)
+        XCTAssertTrue(audio.notchInUse)
+    }
+
     func testResetTurnsBothOff() async {
         let station = StationController()
         station.audio.blankerDB = 15

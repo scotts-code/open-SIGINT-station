@@ -261,6 +261,17 @@ final class SoundPathTests: XCTestCase {
         XCTAssertNil(held)
     }
 
+    func testMutedKeepsTheLevelAndMakesSilence() {
+        let sink = AudioSink(), engine = SourceEngine(rollingSeconds: 1)
+        let path = SoundPath(engine: engine, sink: sink)
+        path.update(SoundSettings(tuner: 0, demod: DemodSettings(mode: .am, vfoFrequency: 10.3e6), toSpeakers: false, muted: true))
+        for block in Self.station(blocks: 20) { engine.ingest(block) }
+        waitUntil { sink.totals().received > 2_000 }
+        XCTAssertGreaterThan(sink.totals().received, 2_000)
+        XCTAssertEqual(sink.totals().audible, 0)
+        XCTAssertGreaterThan(sink.status().levelDB, -60)
+    }
+
     func testItHearsItsOwnTunerAndKeepsPrivateBandsSilent() {
         let sink = AudioSink(), engine = SourceEngine(rollingSeconds: 1)
         let path = SoundPath(engine: engine, sink: sink)

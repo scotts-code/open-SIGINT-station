@@ -153,7 +153,7 @@ struct ListenZoomHeader: View {
             // to the orange VFO line.
             HStack(spacing: 4) {
                 Circle().fill(Color.orange).frame(width: 8, height: 8)
-                Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name)
+                Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + controller.audio.mode.name)
                     .font(.callout.monospacedDigit().weight(.bold))
                     .foregroundStyle(.primary)
             }
@@ -239,6 +239,8 @@ struct ListenZoomHeader: View {
             }
         }
         .buttonStyle(.bordered)
+        // A digital mode has one width.
+        .disabled(controller.audio.digital != nil)
     }
 
     private var narrowerButton: some View {
@@ -805,7 +807,7 @@ struct ListenZoomDisplay: View {
         line.move(to: CGPoint(x: xv, y: 0))
         line.addLine(to: CGPoint(x: xv, y: size.height))
         context.stroke(line, with: .color(Color.orange), lineWidth: 1.5)
-        let label = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name
+        let label = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + controller.audio.mode.name
         context.draw(Text(label).font(.caption.monospacedDigit()).foregroundColor(.orange),
                      at: CGPoint(x: xv + 6, y: 14), anchor: .topLeading)
     }
@@ -1350,7 +1352,7 @@ struct ListenWindow: View {
     /// tuner when there are two.
     private var title: String {
         let demod = controller.audio.demod
-        var parts = [FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + demod.mode.name,
+        var parts = [FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + controller.audio.mode.name,
                      "filter " + FrequencyFormatting.compact(hertz: demod.bandwidth)]
         let rate = controller.captureRate > 0 ? controller.captureRate : 2_000_000
         _ = controller.listenZoom.span

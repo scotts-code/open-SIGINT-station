@@ -42,7 +42,7 @@ extension StationController {
             guard audio.enabled else { return "Off" }
             let demod = audio.demod
             let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
-            return demod.mode.name + " " + vfo + (audio.muted ? " · muted" : "")
+            return audio.mode.name + " " + vfo + (audio.muted ? " · muted" : "")
         case .antenna:
             return activeAntenna?.name ?? "None"
         case .display:

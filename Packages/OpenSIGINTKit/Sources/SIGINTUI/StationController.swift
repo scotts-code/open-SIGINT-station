@@ -111,6 +111,9 @@ public enum AudioOutput: String, CaseIterable, Identifiable, Sendable, Codable {
 public struct AudioSettings: Equatable, Sendable, Codable {
     public var enabled = false
     public var demod = DemodSettings(mode: .am)
+    /// A digital mode in place of `demod.mode`, or nil. Set it with
+    /// `StationController.setListenMode`.
+    public var digital: DigitalMode?
     /// The last filter width used in each mode.
     public var bandwidths: [DemodMode: Double] = [:]
     /// 0 to 1.
@@ -126,6 +129,10 @@ public struct AudioSettings: Equatable, Sendable, Codable {
         get { notch ?? false }
         set { notch = newValue ? true : nil }
     }
+    /// Both rest in a digital mode: its decoder has the signal to itself, as
+    /// it was received, and their controls are not shown.
+    var blankerInUse: Double? { digital == nil ? blankerDB : nil }
+    var notchInUse: Bool { digital == nil && automaticNotch }
 
     public init() {}
 
@@ -438,9 +445,9 @@ public final class StationController {
         let vfo: String = FrequencyFormatting.string(hertz: d.vfoFrequency)
         let width: String = FrequencyFormatting.string(hertz: d.bandwidth, decimals: 1)
         let squelch: String = d.squelchDB.map { String(format: "squelch %.0f dB", $0) } ?? "squelch off"
-        let blanker: String = audio.blankerDB.map { String(format: ", noise blanker %.0f dB", $0) } ?? ""
-        let notch: String = audio.automaticNotch ? ", automatic notch" : ""
-        return "\(d.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch)\(blanker)\(notch), \(audio.output.name)"
+        let blanker: String = audio.blankerInUse.map { String(format: ", noise blanker %.0f dB", $0) } ?? ""
+        let notch: String = audio.notchInUse ? ", automatic notch" : ""
+        return "\(audio.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch)\(blanker)\(notch), \(audio.output.name)"
     }
 
     static func describe(_ band: AnalysisBand) -> String {
@@ -738,6 +745,8 @@ public final class StationController {
             if !restoring && audio.enabled && audio.demod.vfoFrequency != oldValue.demod.vfoFrequency {
                 noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
             }
+            if audio.readsDStar != oldValue.readsDStar { decoders.listenModeChanged() }
+            if audio.playsFreeDV != oldValue.playsFreeDV { decoders.freeDV.listenChanged() }
             scheduleSave()
         }
     }
@@ -916,7 +925,7 @@ public final class StationController {
         history = WaterfallHistory(capacity: historyRows)
         waterfallRows = max(historyRows, 1)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
-        soundPath = SoundPath(engine: capture, sink: audioSink, sources: [hdRadioAudio])
+        soundPath = SoundPath(engine: capture, sink: audioSink, sources: [hdRadioAudio, decoders.freeDV.audio])
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
@@ -1822,7 +1831,7 @@ public final class StationController {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         var band = BandPreset(trimmed.isEmpty ? FrequencyFormatting.string(hertz: center) : trimmed, group: "Mine",
                               lowerMHz: (center - width / 2) / 1e6, upperMHz: (center + width / 2) / 1e6)
-        band.mode = audio.enabled ? audio.demod.mode : nil
+        band.mode = audio.enabled && audio.digital == nil ? audio.demod.mode : nil
         userBands.removeAll { $0.name == band.name }
         userBands.append(band)
         scheduleSave()
@@ -1928,14 +1937,20 @@ public final class StationController {
     }
 
     /// Changes the mode and restores the filter width last used with it.
-    public func setDemodMode(_ mode: DemodMode) {
-        guard mode != audio.demod.mode else { return }
-        audio.bandwidths[audio.demod.mode] = audio.demod.bandwidth
-        audio.demod.mode = mode
-        audio.demod.bandwidth = audio.bandwidths[mode] ?? mode.defaultBandwidth
+    public func setDemodMode(_ mode: DemodMode) { setListenMode(.analog(mode)) }
+
+    /// Changes the mode, analog or digital. Picking either kind ends the other.
+    public func setListenMode(_ mode: ListenMode) {
+        guard mode != audio.mode else { return }
+        var settings = audio
+        settings.setMode(mode)
+        audio = settings
+        // A silent digital mode leaves nothing more to record.
+        if let digital = audio.digital, digital.isSilent, isRecordingAudio { stopAudioRecording() }
     }
 
     public func setFilterWidth(_ hertz: Double) {
+        guard audio.digital == nil else { return }
         let range = audio.demod.mode.bandwidthRange
         audio.demod.bandwidth = min(max(hertz, range.lowerBound), range.upperBound)
     }
@@ -1967,6 +1982,10 @@ public final class StationController {
             errorMessage = block.localizedDescription
             return
         }
+        if let digital = audio.digital, digital.isSilent {
+            errorMessage = "\(digital.name) makes no sound to record. Pick another mode first."
+            return
+        }
         do {
             checkSaveFolder()
             let directory = recordingsDirectory.appendingPathComponent("Audio", isDirectory: true)
@@ -1975,7 +1994,7 @@ public final class StationController {
             formatter.timeZone = TimeZone(identifier: "UTC")
             formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
             let name = String(format: "audio_%@_%.3fkHz_%@.wav", formatter.string(from: Date()),
-                              audio.demod.vfoFrequency / 1e3, audio.demod.mode.name)
+                              audio.demod.vfoFrequency / 1e3, audio.mode.name)
             var url = directory.appendingPathComponent(name)
             var number = 2
             while FileManager.default.fileExists(atPath: url.path) {
@@ -2030,8 +2049,8 @@ public final class StationController {
     /// Gives the sound thread what to listen to, or stops it.
     private func updateSound() {
         soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
-                                                       policy: privacyPolicy, blankerDB: audio.blankerDB,
-                                                       automaticNotch: audio.automaticNotch) : nil)
+                                                       muted: audio.digital?.isSilent ?? false, policy: privacyPolicy,
+                                                       blankerDB: audio.blankerInUse, automaticNotch: audio.notchInUse) : nil)
     }
 
     // MARK: Stall watchdog
