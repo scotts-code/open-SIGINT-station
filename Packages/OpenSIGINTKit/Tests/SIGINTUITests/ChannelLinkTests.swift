@@ -92,6 +92,36 @@ final class ChannelLinkTests: XCTestCase {
         XCTAssertEqual(decoded.map(\.text), ["N0CALL to CQCQCQ, direct", "N0CALL: \"HELLO\""])
     }
 
+    /// The receiver retunes and loses samples while the channel is sent.
+    func testLostSamplesKeepTheRateAndARetuneStartsAfresh() async throws {
+        let server = try LocalSampleServer(port: 0)
+        let program = try XCTUnwrap(Program(port: server.port))
+        let engine = ChannelLinkEngine(server: server)
+        let capture = SourceEngine(rollingSeconds: 5)
+        var data = Data()
+        func step() async throws -> ChannelLink.State {
+            let state = await engine.step(capture: capture, channel: 0, listenHz: 145.67e6, usableHalfWidth: 100_000, policy: .usDefault).state
+            try await Task.sleep(for: .milliseconds(2))
+            data += program.read()
+            return state
+        }
+        let count = 24_000
+        let quiet = [Float](repeating: 0.001, count: 2 * count)
+        for i in 0 ..< 10 where i != 5 {
+            capture.ingest(IQBlock(samples: quiet, sampleRate: rate, centerFrequency: 145.7e6, startIndex: i * count))
+            let state = try await step()
+            XCTAssertEqual(state, .sending(frequencyHz: 145.67e6, programs: 1))
+        }
+        XCTAssertEqual(Double(data.count / 8) / 48_000, 1, accuracy: 0.02, "the lost block was sent as silence")
+        // A new center: still sent, from there on only.
+        data = Data()
+        for i in 10 ..< 15 {
+            capture.ingest(IQBlock(samples: quiet, sampleRate: rate, centerFrequency: 145.65e6, startIndex: i * count))
+            _ = try await step()
+        }
+        XCTAssertEqual(Double(data.count / 8) / 48_000, 0.5, accuracy: 0.02)
+    }
+
     func testAPrivateBandIsNeverSent() async throws {
         let (data, state, _) = try await run(centerHz: 881.5e6, listenHz: 881.53e6)
         XCTAssertTrue(data.isEmpty)

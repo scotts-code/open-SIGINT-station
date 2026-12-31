@@ -48,7 +48,7 @@ final class ChirpControllerTests: XCTestCase {
             let result = await engine.step(capture: capture, channel: 0, settings: ChirpFinderSettings(searchOtherRates: false),
                                            usableHalfWidth: nil, now: t0 + Double(index) / scene.sampleRate + late)
             sightings += result.sightings
-            if let stretch = result.listened { log.listened(stretch) }
+            for stretch in result.listened { log.listened(stretch) }
             XCTAssertNil(result.problem)
         }
         while index < 3_000_000, let block = stream.next(maxSamples: 65_536) { await feed(block, center: 10e6) }
@@ -58,10 +58,39 @@ final class ChirpControllerTests: XCTestCase {
         XCTAssertEqual(sightings.count, 1)
         let chirp = try XCTUnwrap(sightings.first)
         XCTAssertEqual(chirp.time(atHz: 9.76e6), t0 + 2, accuracy: 0.03)
-        XCTAssertEqual(log.listening.count, 1)
+        XCTAssertEqual(log.listening.map(\.lowHz), [9.775e6, 10.775e6], "one for each tuning")
         let stretch = try XCTUnwrap(log.listening.first)
         XCTAssertEqual(stretch.end - stretch.start, 5.9, accuracy: 0.2)
         XCTAssertTrue(chirp.highestIsLimit)
+    }
+
+    /// A block's worth of samples lost by the receiver in mid-sweep doesn't
+    /// move what comes after it, so the sweep is still followed.
+    func testLostSamplesDoNotBreakASweep() async throws {
+        let scene = Self.scene()
+        var stream = try SceneStream(scene: scene)
+        let capture = SourceEngine(rollingSeconds: 20)
+        let engine = ChirpEngine()
+        var index = 0
+        var sightings: [ChirpSighting] = []
+        func step() async {
+            sightings += await engine.step(capture: capture, channel: 0, settings: ChirpFinderSettings(searchOtherRates: false),
+                                           usableHalfWidth: nil, now: Double(index) / scene.sampleRate).sightings
+        }
+        while index < 3_000_000, let block = stream.next(maxSamples: 65_536) {
+            // The first one starts the search; one at second 4.2 is lost.
+            if index / 65_536 != 32 {
+                capture.ingest(IQBlock(samples: block, sampleRate: scene.sampleRate, centerFrequency: 10e6, startIndex: index))
+            }
+            index += block.count / 2
+            await step()
+        }
+        capture.ingest(IQBlock(samples: [Float](repeating: 0.001, count: 131_072), sampleRate: scene.sampleRate, centerFrequency: 11e6,
+                               startIndex: index))
+        index += 65_536
+        await step()
+        XCTAssertEqual(sightings.count, 1)
+        XCTAssertEqual(sightings.first?.time(atHz: 9.76e6) ?? 0, 2, accuracy: 0.03)
     }
 
     func testRecordingSearch() async throws {

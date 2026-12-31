@@ -38,7 +38,12 @@ holes in the sound. Now the sound has its own way from the ring:
   receiver dropped, marks where a recording loops, carries on through a new
   buffer length, notices a stream that started over (every unbroken run of
   sample numbers in a ring has a number of its own), and skips ahead, and
-  counts it, when it is more than a set time behind. New code that follows
+  counts it, when it is more than a set time behind. It can start a while
+  back, and can read lost samples as silence, for work that counts on even
+  time. `continues` says whether a block carries straight on from the last
+  one. The sound, the Chirp Finder and the link to outside decoders use it;
+  the live decoders, HD Radio, the interference tools and Check Signal
+  still have loops of their own. New code that follows
   the live signal should use it, not write another loop.
 - `SoundPath` (`SIGINTStation/SoundPath.swift`) is one listener: a thread
   that takes samples from its follower, cuts the channel, demodulates it,
@@ -243,10 +248,8 @@ sample index.
 - Stored in the device's own format: `int8` (HackRF, half the memory of
   16-bit), `int16` (RSPduo) or `float32`. Values beyond full scale are
   clipped.
-- One writer, many readers. Each `Reader` keeps its own place and says what
-  happens if it falls behind: `lossless` (the recorder) reports an
-  `Overrun` with the number of samples lost; `skipAhead(maxLag:)` (the
-  display) jumps to recent samples and says how many it skipped.
+- One writer, many readers. Whoever follows the live signal does it with a
+  `RingFollower` (see "The sound path"), which keeps its own place.
 - Readers get floats copied in chunks of at most 32,768 samples under a
   short lock, or the stored bytes lent without a copy
   (`withStoredSamples`).
