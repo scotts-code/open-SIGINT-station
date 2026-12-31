@@ -32,6 +32,9 @@ public struct MarkerMeasurement: Equatable, Sendable {
     public var toSignal: SpectrumLevels?
     /// The band between the two markers.
     public var between: SpectrumLevels?
+    /// Both markers stand in one signal: each has the levels of the part
+    /// around it, not the whole signal's.
+    public var sameSignal = false
     /// "dBm" when the levels were calibrated through the chain, else "dBFS".
     public var unit: String
     /// dB added to each dBFS level to make it `unit` (0 for dBFS).
@@ -134,7 +137,8 @@ public struct MarkerMeasurement: Equatable, Sendable {
         guard let signal = isFrom ? fromSignal : toSignal else { return marker.name + "  no signal over the noise" }
         let offset = isFrom ? fromOffsetDB : toOffsetDB
         return marker.name + "  " + String(format: "pk %.1f · avg %.1f ", signal.peakDB + offset, signal.averageDB + offset)
-            + unit + " over " + FrequencyFormatting.string(hertz: signal.widthHz, decimals: 1)
+            + unit + (sameSignal ? " in the " : " over ") + FrequencyFormatting.string(hertz: signal.widthHz, decimals: 1)
+            + (sameSignal ? " around it" : "")
     }
 
     /// The band between the markers: "Band A–B −38.2 dBFS (channel power)".
@@ -170,7 +174,7 @@ extension StationController {
         let offsets = [from.frequency, to.frequency, (low + high) / 2].map { calibratedLevelOffset(atHz: $0) }
         let calibrated = offsets.allSatisfy { $0 != nil }
         return MarkerMeasurement(from: from, to: to, fromSignal: reading.signals[from.id], toSignal: reading.signals[to.id],
-                                 between: reading.between,
+                                 between: reading.between, sameSignal: reading.sameSignal,
                                  unit: calibrated ? "dBm" : "dBFS",
                                  fromOffsetDB: calibrated ? offsets[0]! : 0,
                                  toOffsetDB: calibrated ? offsets[1]! : 0,
@@ -187,6 +191,9 @@ extension StationController {
         let noise = markerNoise(levels, span: span, whole: spectrum, wholeSpan: viewport.span)
         return [(from, measurement.fromSignal), (to, measurement.toSignal)].compactMap { frequency, shown in
             guard let shown else { return nil }
+            if measurement.sameSignal {
+                return SpectrumLevels.band(shown.lowerHz ... shown.upperHz, in: levels, span: span, enbwBins: enbw, noise: noise) ?? shown
+            }
             return MarkerReading.signal(at: frequency, over: MarkerReading.leaveDB, in: levels, span: span, enbwBins: enbw, noise: noise) ?? shown
         }
     }

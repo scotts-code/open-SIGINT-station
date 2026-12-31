@@ -38,6 +38,9 @@ final class BandPlanWindowTests: XCTestCase {
         }
         XCTAssertEqual(names("marine 16"), ["Distress and calling"])
         XCTAssertEqual(names("ads-b").first, "ADS-B")
+        XCTAssertEqual(names("mars").count, 12)
+        let ale = try XCTUnwrap(model.plan.channels.first { $0.name == "MARS ALE" })
+        XCTAssertEqual(BandBarDetails(ale, plan: model.plan).basis, "From listeners' logs, not an official list")
         XCTAssertTrue(names("railroad").contains("Train telemetry, rear to front"), "Found by its tag's other words")
         XCTAssertEqual(names("146.52").first, "FM simplex calling")
         XCTAssertEqual(names("518 kHz").first, "NAVTEX")
