@@ -493,14 +493,75 @@ struct SelfTestSpectrum: Sendable {
 /// What the main waterfall has drawn, counted for the self-test.
 @MainActor
 final class DisplayProbe {
-    private(set) var frames = 0
-    private(set) var framesWithNewLine = 0
+    /// Everything counted since launch.
+    struct Counts: Equatable {
+        /// Times the screen asked for a picture.
+        var ticks = 0
+        /// Ticks passed up because earlier pictures were not finished.
+        var held = 0
+        /// Ticks with nothing to draw into.
+        var noPicture = 0
+        var frames = 0
+        var framesWithNewLine = 0
+    }
+
+    private(set) var counts = Counts()
+    let times = FrameTimes()
+    var frames: Int { counts.frames }
+    var framesWithNewLine: Int { counts.framesWithNewLine }
     /// Whether the waterfall is in a window that can be seen; false until
     /// there is one.
     var isOnScreen: () -> Bool = { false }
 
-    func frame(showsNewLine: Bool) {
-        frames += 1
-        if showsNewLine { framesWithNewLine += 1 }
+    func tick(held: Bool) {
+        counts.ticks += 1
+        if held { counts.held += 1 }
+    }
+
+    func noPicture() { counts.noPicture += 1 }
+
+    /// `drawableWait`: seconds the main thread waited for a picture to draw into.
+    func frame(showsNewLine: Bool, drawableWait: Double = 0) {
+        counts.frames += 1
+        if showsNewLine { counts.framesWithNewLine += 1 }
+        times.waited(drawableWait)
+    }
+}
+
+/// How long the waterfall's pictures took. The graphics chip reports on a
+/// thread of its own.
+final class FrameTimes: @unchecked Sendable {
+    struct Window: Equatable {
+        var pictures = 0
+        /// From handing a picture over until it was finished, seconds.
+        var finishing = 0.0
+        var longestFinish = 0.0
+        /// The part of that spent drawing.
+        var drawing = 0.0
+        var longestWait = 0.0
+    }
+
+    private let lock = NSLock()
+    private var window = Window()
+
+    func finished(after seconds: Double, drawing: Double) {
+        lock.withLock {
+            window.pictures += 1
+            window.finishing += seconds
+            window.longestFinish = max(window.longestFinish, seconds)
+            window.drawing += max(drawing, 0)
+        }
+    }
+
+    func waited(_ seconds: Double) {
+        lock.withLock { window.longestWait = max(window.longestWait, seconds) }
+    }
+
+    /// What came in since the last call.
+    func take() -> Window {
+        lock.withLock {
+            defer { window = Window() }
+            return window
+        }
     }
 }

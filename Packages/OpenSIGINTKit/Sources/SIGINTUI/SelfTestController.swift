@@ -1204,7 +1204,8 @@ public final class SelfTestController {
         for attempt in 1 ... 4 {
             activity = attempt == 1 ? "Watching the display. Please leave the mouse still." : "The mouse moved. Watching again."
             let probe = station.displayProbe, timing = station.listenZoom.timing
-            let lines = probe.framesWithNewLine, zoom = timing.totals, pointer = Self.pointer()
+            let counts = probe.counts, linesIn = station.linesShown, zoom = timing.totals, pointer = Self.pointer()
+            _ = probe.times.take()
             station.capture.resetDropCount()
             let start = ContinuousClock.now
             var last = start
@@ -1220,15 +1221,43 @@ public final class SelfTestController {
             let seconds = Self.seconds(since: start)
             let after = timing.totals
             let zoomShown = station.listenZoom.feed.wanted
+            let drawn = probe.counts
+            let drawing = DrawingReading(lines: Double(station.linesShown - linesIn) / seconds,
+                                         ticks: Double(drawn.ticks - counts.ticks) / seconds,
+                                         held: Double(drawn.held - counts.held) / seconds,
+                                         noPicture: Double(drawn.noPicture - counts.noPicture) / seconds,
+                                         times: probe.times.take())
             let reading = DisplayReading(
-                linesWanted: min(station.waterfall.rowsPerSecond, 60), waterfall: Double(probe.framesWithNewLine - lines) / seconds,
+                linesWanted: min(station.waterfall.rowsPerSecond, 60), waterfall: Double(drawn.framesWithNewLine - counts.framesWithNewLine) / seconds,
                 zoomWaterfall: zoomShown ? Double(after.pictures - zoom.pictures) / seconds : nil,
                 zoomSpectrum: zoomShown ? Double(after.swiftUIFrames - zoom.swiftUIFrames) / seconds : nil,
-                longestPause: longest, dropped: station.capture.status().dropped)
+                longestPause: longest, dropped: station.capture.status().dropped, drawing: drawing)
             metrics.append(SelfTestMetric("The longest pause", longest * 1_000, unit: "ms", notable: 100))
             return reading.result(limits: limits)
         }
         throw NotTested(reason: "The mouse kept moving, and the display has to be watched with it still.")
+    }
+
+    /// How the main waterfall's pictures came about, per second, to show
+    /// where any that are missing went.
+    struct DrawingReading {
+        var lines: Double
+        var ticks: Double
+        var held: Double
+        var noPicture: Double
+        var times: FrameTimes.Window
+
+        var details: [String] {
+            var text = [String(format: "Lines received: %.0f a second. The screen asked for a picture %.0f times a second", lines, ticks),
+                        String(format: "Turns missed: %.0f a second waiting for earlier pictures, %.0f with nothing to draw into", held, noPicture)]
+            if times.pictures > 0 {
+                let count = Double(times.pictures)
+                text.append(String(format: "A picture was finished after %.1f ms (longest %.1f ms), %.1f ms of it drawing. Longest wait to start one: %.1f ms",
+                                   times.finishing / count * 1_000, times.longestFinish * 1_000, times.drawing / count * 1_000,
+                                   times.longestWait * 1_000))
+            }
+            return text
+        }
     }
 
     /// What was counted while the display was watched, per second.
@@ -1239,10 +1268,12 @@ public final class SelfTestController {
         var zoomSpectrum: Double?
         var longestPause: Double
         var dropped: Int
+        var drawing: DrawingReading?
 
         func result(limits: SelfTestLimits) -> SelfTestResult {
             var problems: [String] = []
             var details = [String(format: "Waterfall: %.0f updates a second", waterfall)]
+            details += drawing?.details ?? []
             if waterfall < 0.4 * linesWanted { problems.append("the waterfall hardly moved") }
             if let zoomWaterfall, let zoomSpectrum {
                 details.append(String(format: "Listen Zoom: waterfall %.0f and spectrum %.0f updates a second", zoomWaterfall, zoomSpectrum))

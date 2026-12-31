@@ -454,6 +454,26 @@ final class SelfTestTests: XCTestCase {
         }
     }
 
+    func testTheDisplayReportSaysWhereMissingPicturesWent() async {
+        let probe = DisplayProbe()
+        for i in 0 ..< 6 {
+            probe.tick(held: i % 3 == 2)
+            if i % 3 != 2 { probe.frame(showsNewLine: i % 3 == 0, drawableWait: 0.002) }
+        }
+        XCTAssertEqual(probe.counts, DisplayProbe.Counts(ticks: 6, held: 2, noPicture: 0, frames: 4, framesWithNewLine: 2))
+        probe.times.finished(after: 0.030, drawing: 0.001)
+        probe.times.finished(after: 0.050, drawing: 0.002)
+        let times = probe.times.take()
+        XCTAssertEqual(probe.times.take(), FrameTimes.Window())
+        let drawing = SelfTestController.DrawingReading(lines: 30, ticks: 60, held: 8, noPicture: 0, times: times)
+        let reading = SelfTestController.DisplayReading(linesWanted: 30, waterfall: 22, longestPause: 0.03, dropped: 0, drawing: drawing)
+        let details = reading.result(limits: SelfTestLimits()).details
+        XCTAssertTrue(details.contains("Lines received: 30 a second. The screen asked for a picture 60 times a second"), "\(details)")
+        XCTAssertTrue(details.contains("Turns missed: 8 a second waiting for earlier pictures, 0 with nothing to draw into"), "\(details)")
+        XCTAssertTrue(details.contains("A picture was finished after 40.0 ms (longest 50.0 ms), 1.5 ms of it drawing. "
+                + "Longest wait to start one: 2.0 ms"), "\(details)")
+    }
+
     func testJumpsStayOutOfPrivateBands() async {
         let input = ReceiverProfile.rspduo.inputs.first
         let bands = SelfTestController.jumpBands(count: 100, input: input, rate: 2e6, policy: .usDefault)
