@@ -744,6 +744,13 @@ public final class StationController {
     /// True once automatic restarts have given up; the UI offers Restart.
     public private(set) var needsManualRestart = false
     @ObservationIgnored var overloadReportsLogged = 0
+    @ObservationIgnored var overloadReportsSeen = 0
+    /// When each channel last reported an overload.
+    @ObservationIgnored var overloadSeen: [Int: Date] = [:]
+    /// Channels overloaded now or within the last `overloadHold` seconds.
+    public private(set) var overloadChannels: Set<Int> = []
+    /// How long the overload warning stays on after the last overload.
+    public nonisolated static let overloadHold: TimeInterval = 3
     @ObservationIgnored var overloadLoggedAt = Date.distantPast
     public private(set) var overloaded = false
     /// The IF gain reduction Receiver AGC is using, per channel, while it is
@@ -1118,7 +1125,7 @@ public final class StationController {
         return true
     }
 
-    static let gainSendSpacing = Duration.milliseconds(150)
+    static let gainSendSpacing = Duration.milliseconds(50)
 
     /// Sends the newest gain settings to the receiver on a thread of its
     /// own; steps that arrive meanwhile are folded into the next send.
@@ -1134,10 +1141,15 @@ public final class StationController {
             var failure: String?
             var sent: [ReceiverSettings]?
             var lastSend: ContinuousClock.Instant?
+            // The slowest step of this send, for the event log.
+            var slowest: GainChangeTiming?
             while failure == nil {
-                // At most one gain change every 150 ms: with both RSPduo
-                // tuners running each one costs the stream samples, so a fast
-                // drag sends its newest value rather than every step.
+                // At most one gain change every 50 ms, and always the newest
+                // value: a fast drag skips the steps in between. The SDRplay
+                // shim also waits for the receiver to confirm each change
+                // before the next goes out, which paces the sends; a longer
+                // spacing here only delayed the last value (up to 1.8 s
+                // behind the slider in Scott's test).
                 if let lastSend { try? await Task.sleep(until: lastSend + Self.gainSendSpacing, clock: .continuous) }
                 let wanted = box.value
                 if wanted == sent { break }
@@ -1149,13 +1161,22 @@ public final class StationController {
                 do {
                     try receiver.apply(wanted)
                     sent = wanted
+                    if let timing = (receiver as? any GainTimingReporting)?.lastGainChangeTiming,
+                       timing.totalMS > (slowest?.totalMS ?? -1) || timing.timedOut {
+                        slowest = timing
+                    }
                 } catch {
                     failure = error.localizedDescription
                 }
             }
+            let slowestStep = slowest
             await MainActor.run {
                 guard let self else { return }
                 self.gainSendRunning = false
+                if let timing = slowestStep, timing.totalMS > 300 || timing.timedOut {
+                    self.log("Gain change slow: \(timing.totalMS) ms (driver \(timing.updateMS) ms, confirmation "
+                             + (timing.timedOut ? "not received)" : "\(timing.confirmMS) ms)"))
+                }
                 if let failure {
                     self.errorMessage = failure
                     self.channelSettings = receiver.channelSettings
@@ -1407,6 +1428,8 @@ public final class StationController {
         captureCenter = nil
         captureRate = 0
         overloaded = false
+        overloadChannels = []
+        overloadSeen = [:]
         droppedSamples = 0
         streamStart = nil
         stallMessage = nil
@@ -1647,6 +1670,15 @@ public final class StationController {
 
     public var displayedSettings: ReceiverSettings? {
         channelSettings.indices.contains(displayedChannel) ? channelSettings[displayedChannel] : channelSettings.first
+    }
+
+    /// The shown tuner's settings as the receiver has them: a gain change
+    /// counts once the receiver has taken it, not when it was asked for, so
+    /// the waterfall's mark lands where the levels change.
+    var appliedDisplayedSettings: ReceiverSettings? {
+        guard let applied = receiver?.channelSettings, applied.count == channelSettings.count,
+              applied.indices.contains(displayedChannel) else { return displayedSettings }
+        return applied[displayedChannel]
     }
 
     /// The settings of `channel`, or nil when there is no such channel (as
@@ -2468,7 +2500,20 @@ public final class StationController {
             }
         }
         if let reporting = receiver as? any OverloadReporting {
-            let now = !reporting.overloadedChannels.isEmpty
+            // Each overload keeps the warning on for a few seconds, so a
+            // flash isn't missed: near the limit, turn the gain down.
+            let date = Date()
+            for channel in reporting.overloadedChannels { overloadSeen[channel] = date }
+            let newReports = reporting.overloadReports
+            if newReports > overloadReportsSeen, reporting.overloadedChannels.isEmpty {
+                // One that came and went between two reads: on the shown tuner.
+                overloadSeen[displayedChannel] = date
+            }
+            overloadReportsSeen = newReports
+            overloadSeen = overloadSeen.filter { date.timeIntervalSince($0.value) < Self.overloadHold }
+            let channels = Set(overloadSeen.keys)
+            if overloadChannels != channels { overloadChannels = channels }
+            let now = !channels.isEmpty
             if overloaded != now { overloaded = now }
             // In the event log, at most once a second: whether the receiver
             // was overloading when something went wrong (each report is also

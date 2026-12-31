@@ -1119,6 +1119,14 @@ whether the messages made sense.
   overload: turn down IF gain" (only "turn down", never "raise"), its
   tooltip names the next LNA state to try, and nothing in the sidebar moves. Nothing in the Receiver section
   is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
+- [ ] Turn the gain up just until Overload flashes now and then: the red line
+  and the status bar's Overload stay on for about 3 seconds after each flash,
+  and the System Log shows "ADC overload reported N times".
+- [ ] Dual tuner on. Drag the IF gain hard back and forth for a few minutes,
+  on Tuner 1 and then on Tuner 2: the waterfall's noise follows the slider
+  while you drag (within a fraction of a second), and the receiver keeps
+  running. If a step is slow, the System Log says "Gain change slow: …"
+  with the time the driver and the confirmation took.
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
 - [ ] Leave it streaming for a minute with Signal History's trace on and

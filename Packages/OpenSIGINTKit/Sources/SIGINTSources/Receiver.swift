@@ -222,6 +222,29 @@ extension OverloadReporting {
     public var overloadReports: Int { 0 }
 }
 
+/// How long the receiver took over its last gain change, for the event log.
+public struct GainChangeTiming: Sendable, Equatable {
+    /// Milliseconds the driver call took.
+    public var updateMS: Int
+    /// Milliseconds then spent waiting for the receiver to confirm it.
+    public var confirmMS: Int
+    /// The confirmation never came within the wait.
+    public var timedOut: Bool
+
+    public init(updateMS: Int, confirmMS: Int, timedOut: Bool) {
+        self.updateMS = updateMS
+        self.confirmMS = confirmMS
+        self.timedOut = timedOut
+    }
+
+    public var totalMS: Int { updateMS + confirmMS }
+}
+
+/// A receiver that times its gain changes.
+public protocol GainTimingReporting: AnyObject {
+    var lastGainChangeTiming: GainChangeTiming? { get }
+}
+
 /// A receiver whose own AGC reports the gain it sets.
 public protocol AGCGainReporting: AnyObject {
     /// The IF gain reduction (dB less than full IF gain) the receiver's AGC
