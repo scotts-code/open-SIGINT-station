@@ -743,6 +743,8 @@ public final class StationController {
     public private(set) var stallMessage: String?
     /// True once automatic restarts have given up; the UI offers Restart.
     public private(set) var needsManualRestart = false
+    @ObservationIgnored var overloadReportsLogged = 0
+    @ObservationIgnored var overloadLoggedAt = Date.distantPast
     public private(set) var overloaded = false
     /// The IF gain reduction Receiver AGC is using, per channel, while it is
     /// on (refreshed twice a second, so the number stays readable).
@@ -1972,7 +1974,18 @@ public final class StationController {
     /// Called from the status timer: restarts a receiver whose samples have
     /// stopped coming, a few times, then asks for a manual restart.
     private func checkStall() {
-        guard receiver != nil, processingTask != nil, !isRecovering else { return }
+        guard let receiver, processingTask != nil, !isRecovering else { return }
+        // The receiver said what went wrong (the SDRplay service stopped
+        // answering, or it was unplugged): its message stands, and restarting
+        // only adds tries and log lines that can't succeed.
+        if case .failed = receiver.state {
+            if !needsManualRestart {
+                needsManualRestart = true
+                stallMessage = nil
+                log("Stall: the receiver failed; no automatic restart")
+            }
+            return
+        }
         let silent = capture.secondsSinceLastBlock()
         if silent < Self.stallTimeout {
             if stallMessage != nil && silent < 1 {
@@ -2069,9 +2082,16 @@ public final class StationController {
         let match = devices.first { $0 == device }
             ?? devices.first { $0.driverName == device.driverName && $0.name == device.name && $0.profileID == device.profileID }
         guard let match else {
-            log("Reopen: \(device.name) is not attached")
             close()
-            errorMessage = "\(device.name) is not responding or not attached. Plug it back in, then choose it from the Source menu."
+            if let problem {
+                // The driver said why (for SDRplay, a service that stopped
+                // answering, with how to restart it): that, not "unplugged".
+                log("Reopen: \(device.name) could not be reopened")
+                errorMessage = problem
+            } else {
+                log("Reopen: \(device.name) is not attached")
+                errorMessage = "\(device.name) is not responding or not attached. Plug it back in, then choose it from the Source menu."
+            }
             return
         }
         open(match, settings: settings)
@@ -2450,6 +2470,16 @@ public final class StationController {
         if let reporting = receiver as? any OverloadReporting {
             let now = !reporting.overloadedChannels.isEmpty
             if overloaded != now { overloaded = now }
+            // In the event log, at most once a second: whether the receiver
+            // was overloading when something went wrong (each report is also
+            // acknowledged to the SDRplay service).
+            let reports = reporting.overloadReports
+            if reports < overloadReportsLogged { overloadReportsLogged = 0 }
+            if reports > overloadReportsLogged, Date().timeIntervalSince(overloadLoggedAt) >= 1 {
+                log("ADC overload reported \(reports - overloadReportsLogged) time\(reports - overloadReportsLogged == 1 ? "" : "s")")
+                overloadReportsLogged = reports
+                overloadLoggedAt = Date()
+            }
         }
         refreshAGCGain()
         let tone = audio.enabled ? soundPath.accessTone : nil

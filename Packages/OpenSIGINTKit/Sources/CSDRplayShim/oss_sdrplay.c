@@ -359,6 +359,12 @@ struct oss_sdrplay_session {
     pthread_mutex_t update_lock;
     /// Overload acknowledgments still being sent on their own threads.
     atomic_int acks_in_flight;
+    /// Per channel: set by the API's GainChange event, which says a gain
+    /// change has taken effect. A gain Update waits for it (up to half a
+    /// second) before the next Update goes out, as SoapySDRPlay3 does.
+    pthread_mutex_t gain_mutex;
+    pthread_cond_t gain_cond;
+    int gain_done[2];
 };
 
 /// Nonzero while this thread is inside one of the API's callbacks. The API's
@@ -497,6 +503,10 @@ static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT
         break;
     }
     case sdrplay_api_GainChange:
+        pthread_mutex_lock(&session->gain_mutex);
+        session->gain_done[channel] = 1;
+        pthread_cond_broadcast(&session->gain_cond);
+        pthread_mutex_unlock(&session->gain_mutex);
         session->on_event(session->context, OSS_SDRPLAY_EVENT_GAIN_CHANGED, channel, (int)params->gainParams.gRdB);
         break;
     case sdrplay_api_DeviceRemoved:
@@ -605,6 +615,8 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
     }
     session->config = *config;
     pthread_mutex_init(&session->update_lock, NULL);
+    pthread_mutex_init(&session->gain_mutex, NULL);
+    pthread_cond_init(&session->gain_cond, NULL);
     session->on_block = on_block;
     session->on_event = on_event;
     session->context = context;
@@ -724,6 +736,24 @@ int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *c
     return result;
 }
 
+/// Waits up to half a second for the API to report that a gain change has
+/// taken effect, so the next Update does not reach the receiver while it is
+/// still busy with this one.
+static void wait_for_gain_change(struct oss_sdrplay_session *session, int channel) {
+    struct timespec deadline;
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_nsec += 500000000;
+    if (deadline.tv_nsec >= 1000000000) {
+        deadline.tv_sec += 1;
+        deadline.tv_nsec -= 1000000000;
+    }
+    pthread_mutex_lock(&session->gain_mutex);
+    while (!session->gain_done[channel]) {
+        if (pthread_cond_timedwait(&session->gain_cond, &session->gain_mutex, &deadline) != 0) break;
+    }
+    pthread_mutex_unlock(&session->gain_mutex);
+}
+
 static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config *config, char *error, int error_length) {
     int channels = config->mode == OSS_SDRPLAY_DUAL_TUNER ? 2 : 1;
     oss_sdrplay_config previous = session->config;
@@ -742,12 +772,19 @@ static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config 
         if (a->dab_notch != b->dab_notch) reasons |= sdrplay_api_Update_RspDuo_RfDabNotchControl;
         if (!reasons) continue;
         write_tuner(session, channel);
+        int gain = (reasons & sdrplay_api_Update_Tuner_Gr) != 0;
+        if (gain) {
+            pthread_mutex_lock(&session->gain_mutex);
+            session->gain_done[channel] = 0;
+            pthread_mutex_unlock(&session->gain_mutex);
+        }
         sdrplay_api_ErrT err = api.Update(session->device.dev, tuner_of(config, channel),
                                           (sdrplay_api_ReasonForUpdateT)reasons, sdrplay_api_Update_Ext1_None);
         if (err != sdrplay_api_Success) {
             set_api_error(error, error_length, "Changing the receiver's settings", err);
             return -1;
         }
+        if (gain) wait_for_gain_change(session, channel);
     }
     if (config->ppm != previous.ppm && session->params->devParams) {
         session->params->devParams->ppm = config->ppm;
@@ -787,6 +824,8 @@ static void teardown(struct oss_sdrplay_session *session) {
     free(session->buffer[0]);
     free(session->buffer[1]);
     pthread_mutex_destroy(&session->update_lock);
+    pthread_mutex_destroy(&session->gain_mutex);
+    pthread_cond_destroy(&session->gain_cond);
     free(session);
 }
 
