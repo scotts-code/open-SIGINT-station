@@ -88,7 +88,8 @@ public struct DecodedMessage: Sendable, Codable, Equatable {
     public var decoderID: String
     /// Start of the transmission, seconds from the start of the input.
     public var timeOffset: Double
-    /// RF frequency of the transmission's lowest tone or carrier, hertz.
+    /// RF frequency of the transmission's lowest tone or carrier, hertz;
+    /// for radioteletype the mark tone, as amateurs give it.
     public var frequencyHz: Double
     /// Decoder's own SNR estimate, dB, in the bandwidth the mode uses for
     /// reports (2500 Hz for FT8 and WSPR).

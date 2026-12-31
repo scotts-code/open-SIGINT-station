@@ -316,6 +316,10 @@ final class WaterfallSelectionTests: XCTestCase {
     func testTheTimeShownWhileDrawingIsTheTimeTheBoxGets() async throws {
         let controller = try await makeController()
         defer { controller.close() }
+        // Drawing a box pauses the view, and half a second later the app keeps
+        // a paused view's signal. A slow Mac got that far before the box had
+        // aged out of the buffer; here only the buffer counts.
+        controller.historySettings.pausedLimitGB = 0
         let newest = try XCTUnwrap(controller.displayHistory.newestNumber)
         let short = try XCTUnwrap(controller.region(fromLine: newest - 5, toLine: newest, frequencies: 9.9e6, 10.1e6))
         let long = try XCTUnwrap(controller.region(fromLine: newest, toLine: newest - 20, frequencies: 9.9e6, 10.1e6))
@@ -334,6 +338,9 @@ final class WaterfallSelectionTests: XCTestCase {
         await controller.holdTask?.value
         XCTAssertEqual(controller.activeSelection?.heldBytes, bytes, "the size shown is the size saved")
 
+        // Drawing the box paused the view, and half a second later a paused view
+        // keeps its raw signal. On a slow computer that came before the end.
+        controller.goLive()
         try await ageOut(short, controller)
         XCTAssertEqual(controller.bytesToHold(short), 0)
         XCTAssertTrue(controller.drawingSummary(of: short).hasSuffix("no raw signal"))
