@@ -1194,25 +1194,53 @@ public final class StationController {
         if dual, let dualMode, profile.inputs.count >= 2 {
             first.modeName = dualMode.name
             first.sampleRate = dualMode.sampleRates.maximum
-            if first.inputName == profile.inputs.last?.name { first.inputName = profile.inputs.first?.name }
+            // Running on tuner 2 alone: it stays as it is, as tuner 2, and
+            // tuner 1 goes back to how it was last time.
+            let onSecond = first.inputName == profile.inputs.last?.name
+            func shared(_ settings: ReceiverSettings) -> ReceiverSettings {
+                var settings = settings
+                settings.modeName = first.modeName
+                settings.sampleRate = first.sampleRate
+                settings.fftSize = first.fftSize
+                return settings
+            }
             var second = first
-            second.inputName = profile.inputs.last?.name
-            second.centerFrequencyHz = first.centerFrequencyHz
-            // Tuner 2 goes back to how it was last time (frequency, input,
-            // gain, LNA state, AGC, notches), where it can: its antenna may
-            // be nothing like tuner 1's. The capture's mode, rate and FFT
-            // size are shared.
-            if var back = savedSource?.secondTuner {
-                back.modeName = first.modeName
-                back.sampleRate = first.sampleRate
-                back.fftSize = first.fftSize
-                if (try? profile.validate([first, back])) != nil { second = back }
+            if onSecond {
+                first.inputName = profile.inputs.first?.name
+                if let back = savedSource?.firstTuner.map(shared), back.inputName != profile.inputs.last?.name,
+                   (try? profile.validate([back, second])) != nil {
+                    first = back
+                }
+            } else {
+                second.inputName = profile.inputs.last?.name
+                // Tuner 2 goes back to how it was last time (frequency, input,
+                // gain, LNA state, AGC, notches), where it can: its antenna may
+                // be nothing like tuner 1's. The capture's mode, rate and FFT
+                // size are shared.
+                if let back = savedSource?.secondTuner.map(shared), (try? profile.validate([first, back])) != nil {
+                    second = back
+                }
             }
             channelSettings = [first, second]
+            displayedChannel = onSecond ? 1 : 0
         } else if let singleMode {
-            if channelSettings.count > 1 { savedSource?.secondTuner = channelSettings[1] }
-            first.modeName = singleMode.name
-            channelSettings = [first]
+            // Keeps the tuner that is shown, with all its own settings.
+            var kept = first
+            if channelSettings.count > 1 {
+                savedSource?.firstTuner = channelSettings[0]
+                savedSource?.secondTuner = channelSettings[1]
+                if displayedChannel == 1 {
+                    kept = channelSettings[1]
+                    kept.sampleRate = first.sampleRate
+                    kept.fftSize = first.fftSize
+                }
+            }
+            kept.modeName = singleMode.name
+            if (try? profile.validate([kept])) == nil {
+                kept = first
+                kept.modeName = singleMode.name
+            }
+            channelSettings = [kept]
             displayedChannel = 0
         }
         restartReceiver()
@@ -1747,7 +1775,10 @@ public final class StationController {
         if receiver != nil {
             savedSource?.channelSettings = channelSettings
             savedSource?.displayedChannel = displayedChannel
-            if channelSettings.count > 1 { savedSource?.secondTuner = channelSettings[1] }
+            if channelSettings.count > 1 {
+                savedSource?.firstTuner = channelSettings[0]
+                savedSource?.secondTuner = channelSettings[1]
+            }
         }
         // The analysis band, background zones and markers belong to analyses
         // (File > Save Analysis), not to every launch.
@@ -2499,6 +2530,9 @@ struct SessionState: Codable {
         /// Tuner 2's settings when dual-tuner mode was last used, so turning
         /// it on again does not start Tuner 2 on Tuner 1's frequency and gain.
         var secondTuner: ReceiverSettings?
+        /// Tuner 1's settings then, for turning dual-tuner mode on again
+        /// while running on tuner 2 alone.
+        var firstTuner: ReceiverSettings?
 
         func matches(_ device: ReceiverDeviceInfo) -> Bool {
             device.driverName == driverName && (device.name == deviceName || device.profileID == profileID)

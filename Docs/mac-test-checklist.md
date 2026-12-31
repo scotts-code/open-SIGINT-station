@@ -926,6 +926,9 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] Turn Dual tuner off, then on again: Tuner 2 comes back on the frequency,
   input and gain it had, not on Tuner 1's. (The very first time, it starts on
   Tuner 1's.)
+- [ ] With Tuner 2 shown, turn Dual tuner off: Tuner 2 keeps running alone on
+  its own frequency, input and gain. Turn it on again: Tuner 2 stays shown as it
+  was, and Tuner 1 comes back on its own settings.
 - [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
   (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
   without retuning it: it shows its own band at once, not Tuner 1's stations

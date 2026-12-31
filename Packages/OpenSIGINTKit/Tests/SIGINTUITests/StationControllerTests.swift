@@ -154,6 +154,32 @@ final class StationControllerTests: XCTestCase {
         XCTAssertNil(controller.errorMessage)
     }
 
+    func testTurningDualOffKeepsTheShownTuner() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        controller.setDualTuner(true)
+        let first = controller.channelSettings[0]
+        controller.updateSettings(forChannel: 1) {
+            $0.centerFrequencyHz = 145e6
+            $0.gain = .fixed(dB: 33)
+        }
+        controller.displayedChannel = 1
+        controller.setDualTuner(false)
+        XCTAssertEqual(controller.channelSettings.count, 1)
+        XCTAssertEqual(controller.channelSettings[0].centerFrequencyHz, 145e6)
+        XCTAssertEqual(controller.channelSettings[0].gain, .fixed(dB: 33))
+        XCTAssertEqual(controller.channelSettings[0].inputName, "Tuner 2 50 ohm")
+        // On again: tuner 2 stays as it is, tuner 1 comes back.
+        controller.setDualTuner(true)
+        XCTAssertEqual(controller.channelSettings[1].centerFrequencyHz, 145e6)
+        XCTAssertEqual(controller.channelSettings[1].inputName, "Tuner 2 50 ohm")
+        XCTAssertEqual(controller.channelSettings[0].centerFrequencyHz, first.centerFrequencyHz)
+        XCTAssertEqual(controller.channelSettings[0].gain, first.gain)
+        XCTAssertEqual(controller.displayedChannel, 1)
+        XCTAssertNil(controller.errorMessage)
+    }
+
     func testRecordingPlaysThroughTheSameWaterfall() async throws {
         // Record a little live signal, then replay it as the source.
         let controller = makeController()
