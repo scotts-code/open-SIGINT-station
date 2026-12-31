@@ -95,7 +95,7 @@ extension StationController {
 
     /// Short text for the range Listen can reach, such as
     /// "87.500–89.500 MHz".
-    public static func rangeText(_ range: ClosedRange<Double>) -> String {
+    nonisolated public static func rangeText(_ range: ClosedRange<Double>) -> String {
         String(format: "%.3f–%.3f MHz", range.lowerBound / 1e6, range.upperBound / 1e6)
     }
 }
