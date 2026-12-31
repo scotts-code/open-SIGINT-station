@@ -1394,6 +1394,8 @@ public final class StationController {
 
     /// Audio samples demodulated since launch, and how many were not silence.
     var audioTotals: (received: Int, audible: Int) { audioSink.totals() }
+    /// Capture samples Listen passed over because it fell too far behind.
+    var skippedSoundSamples: Int { soundPath.skippedSamples }
     /// How often the sound to the speakers broke since launch.
     var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
