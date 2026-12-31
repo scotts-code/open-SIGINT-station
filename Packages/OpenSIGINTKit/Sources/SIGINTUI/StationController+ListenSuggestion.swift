@@ -71,8 +71,13 @@ extension StationController {
         }
         // Whoever picked D-STAR and then a signal that could be D-STAR
         // wants it read, not played as FM.
-        if let digital = audio.digital, suggestion.maybeDigital, decoders.canRead(digital, at: frequency) {
+        if let digital = audio.digital, digital == .dstar, suggestion.maybeDigital, decoders.canRead(digital, at: frequency) {
             listenModeNote = "Kept \(digital.name): this signal could be \(digital.name)"
+            return
+        }
+        // To the measurement FreeDV is data or voice on sideband.
+        if audio.digital == .freedv, suggestion.mode == .usb || suggestion.mode == .lsb, decoders.canRead(.freedv, at: frequency) {
+            listenModeNote = "Kept FreeDV: this signal could be FreeDV"
             return
         }
         setDemodMode(suggestion.mode)

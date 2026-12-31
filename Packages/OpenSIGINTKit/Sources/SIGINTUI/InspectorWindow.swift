@@ -128,6 +128,18 @@ public struct InspectorScene: Scene {
         #if os(macOS)
         .defaultSize(width: 1_000, height: 720)
         #endif
+
+        // Help > Third-Party Notices.
+        WindowGroup("Third-Party Notices", id: ThirdPartyNoticesWindow.windowID) {
+            ThirdPartyNoticesWindow()
+                .secondaryWindow()
+                #if os(macOS)
+                .frame(minWidth: 560, minHeight: 360)
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 680, height: 720)
+        #endif
     }
 }
 

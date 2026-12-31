@@ -237,7 +237,7 @@ struct ListenZoomHeader: View {
             FilterResetButton(controller: controller, outlined: true)
         }
         .buttonStyle(.bordered)
-        // A digital mode has one width, the decoder's.
+        // A digital mode has one width.
         .disabled(controller.audio.digital != nil)
     }
 

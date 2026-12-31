@@ -105,6 +105,7 @@ tests on Linux with Swift 6.1 or later.
 | `Packages/OpenSIGINTKit/Sources/SIGINTDetect` | Phase 2 pipeline from IQ to reports: band selection, spectrogram CFAR, channelized pulse extraction (C++ `dsp_detect`), receiver-profile accuracy |
 | `Packages/OpenSIGINTKit/Sources/SIGINTIdentify` | Phase 4 identification on top of the measurements: signature library format and matcher (uses each measurement's uncertainty), US allocation lookup, unidentified log |
 | `Packages/OpenSIGINTKit/Sources/SIGINTDecode` | Decoder plug-ins behind the privacy gate (N-12): the registry checks the blocklist before any decoder runs; FT8, WSPR and D-STAR (callsigns and text) decoders |
+| `Packages/OpenSIGINTKit/Sources/SIGINTFreeDV`, `CFreeDV` | FreeDV digital voice (RADE V1 and V2): centering, voice and call signs. `CFreeDV` holds code from the FreeDV project and Opus, see THIRD_PARTY_NOTICES.md |
 | `Packages/OpenSIGINTKit/Sources/SIGINTPropagation` | Propagation context: NOAA SWPC space weather (Kp, solar flux, X-rays, flares) and ionosonde foF2/MUF, fetched only when turned on, cached, and explained for the timeline |
 | `Packages/OpenSIGINTKit/Sources/SIGINTIonosphere` | Electron content (TEC) and ROTI from GNSS observation files: RINEX 2 to 4 and compact RINEX readers, lost-cycle detection |
 | `Packages/OpenSIGINTKit/Sources/SIGINTAnalysis` | Signal processing in Swift: spectrum estimation now, measurements from Phase 2 |

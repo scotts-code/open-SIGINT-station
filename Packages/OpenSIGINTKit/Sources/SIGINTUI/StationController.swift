@@ -716,6 +716,7 @@ public final class StationController {
                 noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
             }
             if audio.readsDStar != oldValue.readsDStar { decoders.listenModeChanged() }
+            if audio.playsFreeDV != oldValue.playsFreeDV { decoders.freeDV.listenChanged() }
             scheduleSave()
         }
     }
@@ -1788,8 +1789,8 @@ public final class StationController {
         var settings = audio
         settings.setMode(mode)
         audio = settings
-        // A digital mode is silent, so there is nothing more to record.
-        if audio.digital != nil, isRecordingAudio { stopAudioRecording() }
+        // A silent digital mode leaves nothing more to record.
+        if let digital = audio.digital, !digital.hasSound, isRecordingAudio { stopAudioRecording() }
     }
 
     public func setFilterWidth(_ hertz: Double) {
@@ -1825,7 +1826,7 @@ public final class StationController {
             errorMessage = block.localizedDescription
             return
         }
-        if let digital = audio.digital {
+        if let digital = audio.digital, !digital.hasSound {
             errorMessage = "\(digital.name) makes no sound to record. Pick another mode first."
             return
         }
@@ -1837,7 +1838,7 @@ public final class StationController {
             formatter.timeZone = TimeZone(identifier: "UTC")
             formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
             let name = String(format: "audio_%@_%.3fkHz_%@.wav", formatter.string(from: Date()),
-                              audio.demod.vfoFrequency / 1e3, audio.demod.mode.name)
+                              audio.demod.vfoFrequency / 1e3, audio.mode.name)
             var url = directory.appendingPathComponent(name)
             var number = 2
             while FileManager.default.fileExists(atPath: url.path) {
@@ -2111,6 +2112,7 @@ public final class StationController {
         let audioBox = self.audioBox
         let audioSink = self.audioSink
         let hdRadioAudio = self.hdRadioAudio
+        let freeDVAudio = decoders.freeDV.audio
         let zoomFeed = listenZoom.feed
         let policy = privacyPolicy
         let zoomTiming = listenZoom.timing
@@ -2204,8 +2206,9 @@ public final class StationController {
                     // Outside the capture there is nothing to hear.
                     if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
                     audio = hdRadioAudio.replace(audio)
+                    audio = freeDVAudio.replace(audio)
                     // A digital mode heard as FM is only a buzz.
-                    if listening.digital != nil { audio = [Float](repeating: 0, count: audio.count) }
+                    if listening.digital?.hasSound == false { audio = [Float](repeating: 0, count: audio.count) }
                     audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
                                       squelchOpen: demod.squelchOpen)
                     if listening.demod.mode == .nfm {

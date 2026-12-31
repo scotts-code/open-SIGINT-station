@@ -10,6 +10,7 @@ import SIGINTCore
 import SIGINTDecode
 import SIGINTDetect
 import SIGINTFlipper
+import SIGINTFreeDV
 import SIGINTMesh
 import SIGINTSources
 import SIGINTStation
@@ -104,6 +105,8 @@ public final class DecoderController {
     /// HD Radio on the Listen frequency, with nrsc5 installed by the user.
     public let hdRadio = HDRadio()
     #endif
+    /// FreeDV voice on the Listen frequency.
+    public let freeDV = FreeDVListener()
     /// Search text for the log.
     public var filter = ""
 
@@ -139,6 +142,7 @@ public final class DecoderController {
     func attach(_ station: StationController) {
         self.station = station
         link.station = station
+        freeDV.station = station
         #if os(macOS) || os(Linux)
         hdRadio.station = station
         #endif
@@ -226,6 +230,11 @@ public final class DecoderController {
 
     /// The mode's decoder may run at this frequency.
     func canRead(_ mode: DigitalMode, at hertz: Double) -> Bool {
+        if mode == .freedv {
+            let half = FreeDVDecoder.halfWidthHz
+            if case .allowed = policy.check(FreeDVDecoder.descriptor, lowerHz: hertz - half, upperHz: hertz + half) { return true }
+            return false
+        }
         guard let decoder = registry.descriptors.first(where: { $0.id == mode.rawValue }) else { return false }
         return decoder.allowedBands?.contains { $0.contains(hertz) } ?? true
     }
@@ -351,6 +360,32 @@ public final class DecoderController {
         if entries.count > Self.maximumEntries { entries.removeFirst(entries.count - Self.maximumEntries) }
         for entry in list where entry.decoderID == MeshtasticSignalDecoder.id { recordNode(entry) }
         return added
+    }
+
+    /// Adds a FreeDV transmission. Its call sign is told as soon as it is read,
+    /// and its length at the end, on the same line.
+    func addListened(_ new: DecodeLogEntry) {
+        let same = entries.lastIndex {
+            $0.decoderID == new.decoderID && $0.source == new.source && $0.fields["callsign"] == new.fields["callsign"]
+                && abs($0.time.timeIntervalSince(new.time)) < 1
+        }
+        guard let same else {
+            add([new])
+            return
+        }
+        // A recording that plays in a loop brings the same signals again.
+        guard new.fields["seconds"] != nil, entries[same].fields["seconds"] == nil else { return }
+        let id = entries[same].id
+        entries[same] = new
+        entries[same].id = id
+    }
+
+    /// The FreeDV transmissions heard last around the Listen frequency.
+    var freeDVListenEntries: [DecodeLogEntry] {
+        guard let vfo = station?.audio.demod.vfoFrequency else { return [] }
+        return Array(entries.suffix(200).filter {
+            $0.decoderID == FreeDVDecoder.descriptor.id && abs($0.frequencyHz - vfo) <= FreeDVDecoder.halfWidthHz
+        }.suffix(3))
     }
 
     /// Whether a D-STAR line is in the log already, at the same time.

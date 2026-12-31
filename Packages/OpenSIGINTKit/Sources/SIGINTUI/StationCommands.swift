@@ -337,6 +337,7 @@ public struct StationCommands: Commands {
     private var helpMenu: some Commands {
         CommandGroup(replacing: .help) {
             Button("Mouse and Keyboard Controls") { openWindow(id: ControlsHelpWindow.windowID) }
+            Button("Third-Party Notices") { openWindow(id: ThirdPartyNoticesWindow.windowID) }
             Button("open-SIGINT-station on GitHub") {
                 if let url = URL(string: "https://github.com/scotts-code/open-SIGINT-station") { openURL(url) }
             }

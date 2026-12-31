@@ -1212,6 +1212,8 @@ struct ListenControls: View {
                     DStarListenRow(decoders: controller.decoders)
                     LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: nil, open: true)
                         .frame(height: 6)
+                } else if controller.audio.digital == .freedv {
+                    freeDVControls
                 } else {
                     soundControls
                 }
@@ -1237,10 +1239,22 @@ struct ListenControls: View {
                                                 set: { if $0 { controller.pickListenMode(.digital(mode)) } }))
                     .toggleStyle(.button)
                     .controlSize(.small)
-                    .help("\(mode.name) radios: shows callsigns, messages and data. The voice is not played. Pick AM to WFM to go back to sound.")
+                    .help(mode.help)
             }
             Spacer(minLength: 0)
         }
+    }
+
+    /// FreeDV has a fixed filter and no squelch, so only the volume, output and
+    /// recording stay.
+    @ViewBuilder
+    private var freeDVControls: some View {
+        FreeDVListenRow(controller: controller, freeDV: controller.decoders.freeDV)
+        LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: nil, open: true)
+            .frame(height: 6)
+        volumeRow
+        outputPicker
+        recordRow
     }
 
     /// The controls for sound, which a digital mode without sound leaves out.
@@ -1268,11 +1282,15 @@ struct ListenControls: View {
             .pickerStyle(.segmented)
             .help("Audio level control. Fast follows fading and CW quickly; Slow keeps SSB voice steady; Off uses a fixed gain, so loudness follows signal strength.")
         }
+        outputPicker
+        recordRow
+    }
+
+    private var outputPicker: some View {
         Picker("Output", selection: $controller.audio.output) {
             ForEach(AudioOutput.allCases) { Text($0.name).tag($0) }
         }
         .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
-        recordRow
     }
 
     private func syncVFO() {
@@ -1469,7 +1487,7 @@ struct ListenControls: View {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
             }
-            Text("Saves only what you hear: the signal inside the filter.")
+            Text(controller.audio.digital == nil ? "Saves only what you hear: the signal inside the filter." : "Saves only what you hear.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if let url = controller.lastAudioRecording {

@@ -9,6 +9,12 @@ directory.
 |-----------|----------|---------|----------|
 | FT8/FT4 LDPC (174,91) generator and parity-check tables from [ft8_lib](https://github.com/kgoba/ft8_lib) (`ft8/constants.c`), which took them from WSJT-X | `Packages/OpenSIGINTKit/Sources/SIGINTDecode/FT8/FTXTables.swift` (numbers only; license in `FT8/ThirdParty/ft8_lib-LICENSE.txt`) | MIT | https://github.com/kgoba/ft8_lib |
 | SGP4/SDP4 orbit propagator, a Swift port of `sgp4unit.cpp` (version 2020-07-13) from D. A. Vallado, P. Crawford, R. Hujsak and T. S. Kelso, "Revisiting Spacetrack Report #3", AIAA 2006-6753; `jday`, `days2mdhms` and `gstime` from the same code; and its verification set (`SGP4-VER.TLE`, `tcppver.out`) | `Packages/OpenSIGINTKit/Sources/SIGINTOrbit/SGP4.swift`, `Sources/SIGINTOrbit/Time.swift`, `Tests/SIGINTOrbitTests/Resources/` | [SGP4 Permission Notice](https://spdx.org/licenses/SGP4): no licence, "you may use it for any purpose"; the authors ask that the source be cited, which the file headers do. | https://celestrak.org/publications/AIAA/2006-6753/ |
+| RADE receiver for FreeDV voice: the receive side of [rade_c](https://github.com/freedv/rade_c) (commit 5f4b682) and its trained models | `Packages/OpenSIGINTKit/Sources/CFreeDV/ThirdParty/rade_c`, `Sources/SIGINTFreeDV/Resources/rade-*.weights` | BSD 2-Clause | https://github.com/freedv/rade_c |
+| Neural network code and FARGAN voice from [Opus](https://opus-codec.org) 1.6.1, with its trained model | `Packages/OpenSIGINTKit/Sources/CFreeDV/ThirdParty/opus`, `Sources/SIGINTFreeDV/Resources/fargan.weights` | BSD 3-Clause | https://opus-codec.org |
+| FreeDV call sign code from [freedv-backend](https://github.com/freedv/freedv-backend) (commit 04d8bed) | `Packages/OpenSIGINTKit/Sources/CFreeDV/ThirdParty/freedv-backend` | BSD 2-Clause | https://github.com/freedv/freedv-backend |
+
+`Tools/vendor_freedv.py` copies the FreeDV and Opus files and lists its changes
+to them. The app shows these licenses in Help > Third-Party Notices.
 
 ## References consulted, no code included
 
@@ -79,5 +85,6 @@ app does not use either.
 ## Adding a component
 
 When you add third-party code, add a row to the first table in the same pull
-request, keep the component's license file next to its code, and check that
+request, keep the component's license file next to its code, add it to
+`Tools/app_notices.py` and run that, and check that
 its license allows both noncommercial and paid versions (see CONTRIBUTING.md).

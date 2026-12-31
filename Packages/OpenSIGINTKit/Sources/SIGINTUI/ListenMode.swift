@@ -5,17 +5,33 @@ import Foundation
 import SIGINTAudio
 import SIGINTDecode
 
-/// A digital mode picked in Listen like AM or NFM. The app reads its text;
-/// it does not turn its voice into sound.
+/// A digital mode picked in Listen like AM or NFM.
 public enum DigitalMode: String, CaseIterable, Identifiable, Codable, Sendable {
-    case dstar
+    case dstar, freedv
 
     public var id: String { rawValue }
-    public var name: String { "D-STAR" }
+    public var name: String {
+        switch self {
+        case .dstar: return "D-STAR"
+        case .freedv: return "FreeDV"
+        }
+    }
+    /// Its voice is played. D-STAR's is not: the app only reads its text.
+    public var hasSound: Bool { self == .freedv }
     /// The demodulator that keeps the channel's level and place on screen.
-    var carrier: DemodMode { .nfm }
-    /// The channel the decoder reads, Hz. The Listen filter shows it.
-    var channelHz: Double { DecoderFrequencies.dstarChannelHz }
+    var carrier: DemodMode { self == .freedv ? .usb : .nfm }
+    /// The channel, Hz, that the Listen filter shows.
+    var channelHz: Double { self == .freedv ? DemodMode.usb.defaultBandwidth : DecoderFrequencies.dstarChannelHz }
+    /// For the button that picks it.
+    var help: String {
+        switch self {
+        case .dstar:
+            return "D-STAR radios: shows callsigns, messages and data. The voice is not played. Pick AM to WFM to go back to sound."
+        case .freedv:
+            return "FreeDV digital voice on the ham bands: plays the voice and shows the call sign (RADE V1 and V2, FreeDV 2.0 and later). "
+                + "Click the signal, or tune to its dial frequency; the app finds the exact middle."
+        }
+    }
 }
 
 /// Everything the Mode control offers.
@@ -53,6 +69,9 @@ extension AudioSettings {
 
     /// Listen is on in D-STAR, so its text is decoded.
     var readsDStar: Bool { enabled && digital == .dstar }
+
+    /// Listen is on in FreeDV, so its voice is decoded.
+    var playsFreeDV: Bool { enabled && digital == .freedv }
 
     /// Changes the mode. An analog mode gets back the filter width last
     /// used with it; a digital one has a fixed width.

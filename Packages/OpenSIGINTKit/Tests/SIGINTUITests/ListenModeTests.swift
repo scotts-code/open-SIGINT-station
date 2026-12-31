@@ -28,7 +28,7 @@ final class ListenModeTests: XCTestCase {
     }
 
     func testDStarIsPickedLikeAnyMode() async {
-        XCTAssertEqual(ListenMode.allCases.map(\.name), ["AM", "USB", "LSB", "CW", "NFM", "WFM", "D-STAR"])
+        XCTAssertEqual(ListenMode.allCases.map(\.name), ["AM", "USB", "LSB", "CW", "NFM", "WFM", "D-STAR", "FreeDV"])
         station.setListenMode(.analog(.nfm))
         station.setFilterWidth(9_000)
         station.setListenMode(.digital(.dstar))

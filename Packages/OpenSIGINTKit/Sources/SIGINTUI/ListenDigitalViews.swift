@@ -45,6 +45,72 @@ struct DStarListenRow: View {
     }
 }
 
+/// The Listen section in FreeDV: what is heard, who it is, and where else to
+/// listen.
+struct FreeDVListenRow: View {
+    let controller: StationController
+    @Bindable var freeDV: FreeDVListener
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(freeDV.statusText)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            if let place = freeDV.placeText {
+                Text(place).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(controller.decoders.freeDVListenEntries) { entry in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(entry.time, style: .time).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(entry.text).font(.callout).textSelection(.enabled)
+                }
+            }
+            Toggle("Play sideband between voices", isOn: $freeDV.playsOrdinarySound)
+                .controlSize(.small)
+                .help("Hear the band as ordinary upper sideband while no FreeDV voice is decoded. A FreeDV signal itself sounds like a rough hiss. "
+                      + "Off: silence between voices.")
+            HStack(spacing: 6) {
+                frequencyMenu
+                Spacer(minLength: 0)
+                FreeDVShowAllButton(decoders: controller.decoders)
+            }
+        }
+    }
+
+    private var frequencyMenu: some View {
+        Menu("FreeDV Frequencies") {
+            ForEach(FreeDVListener.dials, id: \.self) { (dial: Double) in
+                Button(String(format: "%.4f MHz", dial / 1e6)) { controller.listenToFreeDV(atDial: dial) }
+                    .disabled(!controller.canListen(at: dial) && !controller.receiverCanReach(dial))
+            }
+        }
+        .controlSize(.small)
+        .fixedSize()
+        .help("Where FreeDV is usually heard, from the list in FreeDV 3.0. 14.236 MHz is the busiest. Moves the receiver if it has to.")
+    }
+}
+
+/// Opens the log of everything decoded.
+private struct FreeDVShowAllButton: View {
+    let decoders: DecoderController
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        Button("Show All") {
+            decoders.tab = "log"
+            openWindow(id: DecoderWindow.windowID)
+        }
+        .controlSize(.small)
+        .help("Open the Decoders window with everything decoded so far.")
+        #else
+        EmptyView()
+        #endif
+    }
+}
+
 #if os(macOS)
 /// HD Radio in the Listen section, on an FM station: on or off, whether
 /// HD or FM is heard, and the station's programs.
