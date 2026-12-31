@@ -126,6 +126,8 @@ public final class DecoderController {
     public var tab = "log"
     /// Sends the Listen channel to a decoder the user installed.
     public let link = ChannelLink()
+    /// Sends the aircraft heard to map programs on this Mac.
+    public let aircraftOutput = AircraftOutput()
     #if os(macOS) || os(Linux)
     /// HD Radio on the Listen frequency, with nrsc5 installed by the user.
     public let hdRadio = HDRadio()
@@ -166,6 +168,7 @@ public final class DecoderController {
     func attach(_ station: StationController) {
         self.station = station
         link.station = station
+        aircraftOutput.station = station
         #if os(macOS) || os(Linux)
         hdRadio.station = station
         #endif
@@ -314,7 +317,9 @@ public final class DecoderController {
             switch event {
             case let .decoded(jobID, list) where list.first?.decoderID == ADSBDecoder.id:
                 // Thousands of frames a minute: they go in the aircraft list, not the log.
-                Self.track(list, in: &tracker)
+                let heard = Self.track(list, in: &tracker)
+                // A recording is old news: map programs and feeders take what they get for now.
+                if station?.receiver != nil { aircraftOutput.send(heard) }
                 aircraft = tracker.aircraft
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) {
                     jobs[i].total += list.count
@@ -448,10 +453,13 @@ public final class DecoderController {
         return true
     }
 
-    nonisolated static func track(_ list: [DecodeLogEntry], in tracker: inout AircraftTracker) {
-        for entry in list {
-            guard let frame = entry.fields["raw"].flatMap(ModeSFrame.init(hex:)) else { continue }
-            tracker.add(frame, at: entry.time, powerDBFS: entry.fields["powerDBFS"].flatMap(Double.init), snrDB: entry.snrDB)
+    @discardableResult
+    nonisolated static func track(_ list: [DecodeLogEntry], in tracker: inout AircraftTracker) -> [HeardFrame] {
+        list.compactMap { entry in
+            guard let frame = entry.fields["raw"].flatMap(ModeSFrame.init(hex:)) else { return nil }
+            let power = entry.fields["powerDBFS"].flatMap(Double.init)
+            let aircraft = tracker.add(frame, at: entry.time, powerDBFS: power, snrDB: entry.snrDB)
+            return HeardFrame(frame: frame, aircraft: aircraft, time: entry.time, powerDBFS: power)
         }
     }
 

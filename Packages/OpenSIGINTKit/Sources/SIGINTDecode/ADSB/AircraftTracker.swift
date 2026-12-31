@@ -24,6 +24,7 @@ public struct Aircraft: Identifiable, Equatable, Sendable {
     public var velocity: AircraftVelocity?
     public var position: AircraftPosition?
     public var positionTime: Date?
+    /// The code the pilot set, once heard twice in a row.
     public var squawk: String?
     /// Level of the last frame, dB below full scale, and above the noise.
     public var powerDBFS: Double?
@@ -56,6 +57,11 @@ public struct Aircraft: Identifiable, Equatable, Sendable {
     fileprivate var odd: (position: CompactPosition, time: Date)?
     /// A position that did not fit the last one, waiting for a second that agrees.
     fileprivate var doubted: AircraftPosition?
+    /// A squawk heard once, waiting for a second reply that agrees.
+    fileprivate var doubtedSquawk: String?
+    fileprivate var altitudeTime: Date?
+    /// An altitude that did not fit the last one, waiting for a second that agrees.
+    fileprivate var doubtedAltitude: (feet: Int, isGPS: Bool, time: Date)?
 
     fileprivate init(id: String, time: Date) {
         self.id = id
@@ -92,7 +98,9 @@ public struct AircraftTracker: Sendable {
         byID = byID.filter { now.timeIntervalSince($0.value.lastHeard) < Self.life }
     }
 
-    public mutating func add(_ frame: ModeSFrame, at time: Date, powerDBFS: Double? = nil, snrDB: Double? = nil) {
+    /// Returns the aircraft as it is with the frame added.
+    @discardableResult
+    public mutating func add(_ frame: ModeSFrame, at time: Date, powerDBFS: Double? = nil, snrDB: Double? = nil) -> Aircraft {
         let address = ADSBDecoder.hex(frame.address)
         // Positions carry the "other address" flag, the rest of such a frame's messages do not:
         // go by what the address is known as.
@@ -119,12 +127,16 @@ public struct AircraftTracker: Sendable {
         case let .velocity(velocity):
             a.velocity = velocity
         case let .squawk(code):
-            a.squawk = code
-        case let .altitude(feet):
-            if let feet, !a.altitudeIsGPS || a.altitudeFeet == nil {
-                a.altitudeFeet = feet
-                a.altitudeIsGPS = false
+            // Most replies with a squawk are checked only against addresses heard
+            // lately, so now and then a garbled one gets through.
+            if code == a.squawk || code == a.doubtedSquawk {
+                a.squawk = code
+                a.doubtedSquawk = nil
+            } else {
+                a.doubtedSquawk = code
             }
+        case let .altitude(feet):
+            if let feet, !a.altitudeIsGPS || a.altitudeFeet == nil { climb(&a, to: feet, isGPS: false, at: time) }
         case let .position(position, feet, gps, knots, track):
             if a.onGround != position.onGround {
                 a.even = nil
@@ -133,16 +145,38 @@ public struct AircraftTracker: Sendable {
             a.onGround = position.onGround
             if position.onGround {
                 a.altitudeFeet = nil
+                a.altitudeTime = nil
+                a.doubtedAltitude = nil
                 a.velocity = AircraftVelocity(kind: .ground, knots: knots, direction: track)
             } else if let feet {
-                a.altitudeFeet = feet
-                a.altitudeIsGPS = gps
+                climb(&a, to: feet, isGPS: gps, at: time)
             }
             place(&a, position, at: time)
         case .presence:
             break
         }
         byID[id] = a
+        return a
+    }
+
+    /// Takes an altitude that fits the last one. The first, or a jump, must
+    /// come up twice: garbled replies get through now and then. Any height
+    /// counts, because some aircraft do fly very high.
+    private func climb(_ a: inout Aircraft, to feet: Int, isGPS: Bool, at time: Date) {
+        func fits(_ old: Int, _ oldIsGPS: Bool, _ when: Date) -> Bool {
+            // 18,000 ft/min, and never more than 10,000 ft on trust.
+            let reach = min(10_000, 500 + 300 * abs(time.timeIntervalSince(when)))
+            return isGPS == oldIsGPS && Double(abs(feet - old)) <= reach
+        }
+        let follows = a.altitudeFeet.flatMap { old in a.altitudeTime.map { fits(old, a.altitudeIsGPS, $0) } } ?? false
+        guard follows || a.doubtedAltitude.map({ fits($0.feet, $0.isGPS, $0.time) }) ?? false else {
+            a.doubtedAltitude = (feet, isGPS, time)
+            return
+        }
+        a.altitudeFeet = feet
+        a.altitudeIsGPS = isGPS
+        a.altitudeTime = time
+        a.doubtedAltitude = nil
     }
 
     private func place(_ a: inout Aircraft, _ p: CompactPosition, at time: Date) {
