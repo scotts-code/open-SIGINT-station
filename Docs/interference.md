@@ -36,7 +36,9 @@ Combs**). Every five seconds it:
    one source probable, not certain.
 
 A comb needs at least five lines and a chance probability below 1 in 10,000
-after counting every spacing tried. Near the noise only a comb's stronger
+after counting every spacing tried. The chance is worked out from how crowded
+the lines are near the comb, because weak lines crowd together in the quiet
+gaps between strong signals. Near the noise only a comb's stronger
 lines show, so as few as 15 % of the predicted lines will do if the chance
 test is passed.
 
@@ -93,6 +95,20 @@ spaced but shifted, something at that rate is modulating another clock.
 
 The level is averaged over every line the comb should have, so it still
 reads when single lines are too weak to see.
+
+### Naming a source
+
+Once you know what makes a comb, type a name for it, such as "LED light", in
+its details and press **Name Source**. When a comb with the same spacing comes
+back, on any day and at any tuning, the app says **Looks like "LED light"**.
+Named sources stay under Noise Sources, where you can rename or remove them.
+
+Only the spacing counts. Strength doesn't, because moving a power cord can
+change it a lot, and neither do exact frequencies, because the lines of many
+supplies wander. The spacing may be 0.2 % outside what was seen while it was
+named. If a supply drifts further, name the comb again with the same name.
+Other devices can share a spacing, so the app never says more than "looks
+like". The names are kept on this Mac, in `noise-sources.json`.
 
 ## The site noise survey
 

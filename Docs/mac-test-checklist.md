@@ -812,6 +812,19 @@ carrier list.
   list starts at the top, with or without combs. Switch to Site Noise Survey
   and back: expanded cards and the hunt's range should be as you left them.
 
+### A11g. Naming a noise source (needs the RSPduo)
+
+- [ ] Tune to about 7.15 MHz at 2 MS/s with a known noise source on, such as an
+  LED light. Click its comb's label, type a name and press Name Source. The
+  label should read, for example, "16.000 kHz comb: LED light?".
+- [ ] Switch the source off for more than a minute, then on again. It should be
+  named again by itself, also after you move its cord or retune.
+- [ ] In Analysis > Interference, under Noise Sources, rename it, then quit and
+  start the app: the new name is there. Remove it: the label goes back to the
+  spacing alone.
+- [ ] In a quiet gap between two strong cellular signals (880.689 MHz at
+  6 MS/s), no comb should be listed unless there is one.
+
 ### A12. Saved analyses (PR 54)
 
 - [ ] Open a recording, ⌥-click three markers, rename one and lock it, set a
