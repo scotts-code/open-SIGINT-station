@@ -694,12 +694,10 @@ private struct TuningSection: View {
         return profile.model ?? profile.name
     }
 
-    /// Whether the tuner shown here is overloaded now. Reading
-    /// `controller.overloaded` keeps the view updating.
+    /// Whether the tuner shown here is overloaded, now or in the last few
+    /// seconds (the warning stays on so a flash isn't missed).
     private var tunerOverloaded: Bool {
-        guard controller.overloaded else { return false }
-        guard let reporting = controller.receiver as? any OverloadReporting else { return true }
-        return reporting.overloadedChannels.isEmpty || reporting.overloadedChannels.contains(channel)
+        controller.overloadChannels.contains(channel)
     }
 
     /// The converter's level, last in the box as it is in the receiver:

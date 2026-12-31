@@ -1111,6 +1111,9 @@ whether the messages made sense.
   overload: turn down IF gain" (only "turn down", never "raise"), its
   tooltip names the next LNA state to try, and nothing in the sidebar moves. Nothing in the Receiver section
   is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
+- [ ] Turn the gain up just until Overload flashes now and then: the red line
+  and the status bar's Overload stay on for about 3 seconds after each flash,
+  and the System Log shows "ADC overload reported N times".
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
 - [ ] Leave it streaming for a minute with Signal History's trace on and

@@ -385,7 +385,8 @@ IF gain slides right for more gain. Its number is SDRplay's gain reduction
 48 dB less than full IF gain. Saved settings and recordings keep the same
 number.
 
-The overload line reads "No ADC overload" in grey, or in red "ADC overload:
+The overload line (and the status bar's Overload) stays on for 3 seconds
+after each overload, so a brief one isn't missed. It reads "No ADC overload" in grey, or in red "ADC overload:
 turn down IF gain" (with Receiver AGC on: "turn down the LNA (state N)",
 naming the next state; HackRF: "turn down Gain"). Its tooltip gives the next
 step if it doesn't clear (turn down the LNA too, or switch on a notch). It
