@@ -1268,6 +1268,8 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
 ### C8d. ALE and MIL-STD-188-110A on the air
 
+Not tried on the air yet (2026-12-30).
+
 - [ ] HF antenna, 2 MS/s, centered at 11.6 MHz by day or 7.6 MHz after dark,
   with a waterfall slow enough to see bursts of a second. ALE is a burst
   about 2 kHz wide made of eight tones, 1 to 10 s long. The modem is an even
@@ -1359,10 +1361,14 @@ The Decode menu is right after the Listen menu.
   Listen filter to choose one signal.
 - [ ] **PSK31 and MFSK16 in a box:** box 10 s of each and use Decode > Decode
   Selection. A box over several PSK31 signals should give a line or more for each.
+- [ ] **No false text:** with Live RTTY, PSK31 and MFSK16 to Text on, listen to
+  SSB voice for a few minutes, then to Morse. None of the three should print text.
+- [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
+  Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.
-- [ ] **ADS-B:** connect an antenna that works near 1 GHz, near a window or
+- [ ] **ADS-B (not tried on the air yet, 2026-12-30):** connect an antenna that works near 1 GHz, near a window or
   outdoors. Set 6 MS/s, then choose Decode > Live ADS-B Aircraft. The Decoders
   window should open on the Aircraft tab. Press Tune to 1090 MHz: the status
   should read "listening", then "reading aircraft", with a row per aircraft.
