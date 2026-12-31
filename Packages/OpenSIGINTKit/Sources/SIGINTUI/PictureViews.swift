@@ -35,7 +35,7 @@ struct PicturesTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LiveStatusView(controller: controller)
+            LiveStatusView(controller: controller, only: "SSTV")
             PicturesBar(decoders: controller.decoders)
             if controller.decoders.pictures.isEmpty {
                 PicturesHint()

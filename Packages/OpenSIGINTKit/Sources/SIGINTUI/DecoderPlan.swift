@@ -139,10 +139,13 @@ public enum DecoderFrequencies {
     /// Width searched for SSTV on an FM channel, with room for Doppler, and on sideband.
     public static let sstvChannelHz = 22_000.0, sstvLeastHz = 2_600.0
 
-    /// The band searched for SSTV, from the Listen frequency: the whole
-    /// channel with a filter as wide as FM needs, or else the filter.
-    public static func sstvBand(filter: ClosedRange<Double>) -> ClosedRange<Double> {
-        filter.upperBound - filter.lowerBound >= 7_000 ? -sstvChannelHz / 2 ... sstvChannelHz / 2 : textBand(filter: filter, least: sstvLeastHz)
+    /// The band searched for SSTV, from the Listen frequency: the filter, or
+    /// with one as wide as FM needs, the whole channel. Below 28 MHz pictures
+    /// come on sideband, so a wide filter there means the usual sideband.
+    public static func sstvBand(filter: ClosedRange<Double>, listenHz: Double) -> ClosedRange<Double> {
+        guard filter.upperBound - filter.lowerBound >= 7_000 else { return textBand(filter: filter, least: sstvLeastHz) }
+        if listenHz >= 28e6 { return -sstvChannelHz / 2 ... sstvChannelHz / 2 }
+        return listenHz >= 10e6 ? 100 ... 3_000 : -3_000 ... -100
     }
     /// Filter width for ADS-B, whose pulses last 0.5 microseconds.
     public static let adsbFilterHz = 2.4e6
@@ -393,7 +396,7 @@ public struct DecoderPlan: Equatable, Sendable {
             let hearsSpace = inside(space - half, space + half)
             if hearsSpace { add("sstv@space", "SSTV " + FrequencyLabel.mhz(space), space - half, space + half) }
             if let f = listenHz {
-                let band = DecoderFrequencies.sstvBand(filter: listenFilter), label = "SSTV " + FrequencyLabel.mhz(f)
+                let band = DecoderFrequencies.sstvBand(filter: listenFilter, listenHz: f), label = "SSTV " + FrequencyLabel.mhz(f)
                 if !inside(f + band.lowerBound, f + band.upperBound) {
                     plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
                 } else if !(hearsSpace && abs(f - space) < 10_000),

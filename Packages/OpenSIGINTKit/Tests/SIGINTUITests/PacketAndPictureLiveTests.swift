@@ -210,5 +210,13 @@ final class PacketAndPictureLiveTests: XCTestCase {
         job = DecodeJobStatus(id: "sstv@space", label: "SSTV 145.800 MHz", lastWindow: Date(), lastCount: 1)
         XCTAssertEqual(job.text { _ in "" }, "receiving a picture")
     }
+
+    func testPicturesBelow28MHzAreLookedForOnSideband() async {
+        let fm = -6_250.0 ... 6_250.0
+        XCTAssertEqual(DecoderFrequencies.sstvBand(filter: fm, listenHz: 14.230e6), 100 ... 3_000)
+        XCTAssertEqual(DecoderFrequencies.sstvBand(filter: fm, listenHz: 3.845e6), -3_000 ... -100)
+        XCTAssertEqual(DecoderFrequencies.sstvBand(filter: fm, listenHz: 145.5e6), -11_000 ... 11_000)
+        XCTAssertEqual(DecoderFrequencies.sstvBand(filter: 200 ... 2_900, listenHz: 14.230e6), 200 ... 2_900)
+    }
 }
 #endif

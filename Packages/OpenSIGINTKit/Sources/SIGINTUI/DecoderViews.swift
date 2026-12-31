@@ -220,34 +220,69 @@ struct DecoderWindow: View {
                 ProgressView("Decoding recording…", value: decoders.recordingProgress)
                     .padding(8)
             }
+            #if os(macOS)
+            // A tab view would move all its tabs behind the toolbar's » button in a narrow window.
+            Picker("Show", selection: $decoders.tab) {
+                ForEach(DecoderTab.all) { Text($0.title).tag($0.id) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding([.horizontal, .top], 8)
+            DecoderTabContent(controller: controller, tab: decoders.tab)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(8)
+            #else
             TabView(selection: $decoders.tab) {
-                DecodeLogTab(controller: controller)
-                    .tabItem { Text("Messages") }
-                    .tag("log")
-                AircraftTab(controller: controller)
-                    .tabItem { Text("Aircraft") }
-                    .tag("aircraft")
-                PicturesTab(controller: controller)
-                    .tabItem { Text("Pictures") }
-                    .tag("pictures")
-                MeshTab(controller: controller)
-                    .tabItem { Text("Meshtastic") }
-                    .tag("mesh")
-                WiFiTab(controller: controller)
-                    .tabItem { Text("Wi-Fi") }
-                    .tag("wifi")
-                #if os(macOS)
-                HDRadioTab(controller: controller, hd: decoders.hdRadio)
-                    .tabItem { Text("HD Radio") }
-                    .tag("hdradio")
-                #endif
-                OutsideDecoderTab(link: decoders.link)
-                    .tabItem { Text("Outside Decoder") }
-                    .tag("outside")
+                ForEach(DecoderTab.all) { tab in
+                    DecoderTabContent(controller: controller, tab: tab.id)
+                        .tabItem { Text(tab.title) }
+                        .tag(tab.id)
+                }
             }
             .padding(8)
+            #endif
         }
         .navigationTitle("Decoders")
+    }
+}
+
+/// A part of the Decoders window; `id` is `DecoderController.tab`.
+private struct DecoderTab: Identifiable {
+    let id: String
+    let title: String
+
+    static let all: [DecoderTab] = {
+        var tabs = [
+            DecoderTab(id: "log", title: "Messages"),
+            DecoderTab(id: "aircraft", title: "Aircraft"),
+            DecoderTab(id: "pictures", title: "Pictures"),
+            DecoderTab(id: "mesh", title: "Meshtastic"),
+            DecoderTab(id: "wifi", title: "Wi-Fi"),
+        ]
+        #if os(macOS)
+        tabs.append(DecoderTab(id: "hdradio", title: "HD Radio"))
+        #endif
+        tabs.append(DecoderTab(id: "outside", title: "Outside Decoder"))
+        return tabs
+    }()
+}
+
+private struct DecoderTabContent: View {
+    let controller: StationController
+    let tab: String
+
+    var body: some View {
+        switch tab {
+        case "aircraft": AircraftTab(controller: controller)
+        case "pictures": PicturesTab(controller: controller)
+        case "mesh": MeshTab(controller: controller)
+        case "wifi": WiFiTab(controller: controller)
+        #if os(macOS)
+        case "hdradio": HDRadioTab(controller: controller, hd: controller.decoders.hdRadio)
+        #endif
+        case "outside": OutsideDecoderTab(link: controller.decoders.link)
+        default: DecodeLogTab(controller: controller)
+        }
     }
 }
 

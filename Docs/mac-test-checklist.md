@@ -1458,6 +1458,9 @@ The Decode menu is right after the Listen menu.
   Turn on Decode > Live SSTV Pictures. The Decoders window should open on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow
   line by line, with its mode under it. Afternoons and weekends are busiest.
+- [ ] **Decoders window, narrow:** make the window as narrow as it goes. All its
+  tabs, from Messages to Outside Decoder, should stay in view. The Pictures tab's
+  status lines should be about SSTV only.
 - [ ] **SSTV while tuning:** during a picture, move the Listen frequency a few
   kilohertz away and back. The picture should go on to its end.
 - [ ] **SSTV, keep it:** press Save Picture… and open the PNG file. Press Copy and

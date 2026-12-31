@@ -563,7 +563,8 @@ space station) whenever the capture holds them, and on the Listen frequency abov
 a relay station, is not listed again.
 
 SSTV is looked for inside the Listen filter (an FM filter means FM, and at least
-2.6 kHz is searched on sideband) and always on 145.800 MHz, the space station's
+2.6 kHz is searched on sideband; below 28 MHz a wide filter means the usual sideband,
+upper from 10 MHz up) and always on 145.800 MHz, the space station's
 picture frequency, when the capture holds it. Pictures go in the **Pictures** tab
 and grow line by line. A picture that has started goes on where it is, even when
 the Listen frequency moves. The newest 100 are kept in memory until you save
