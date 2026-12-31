@@ -166,7 +166,7 @@ public struct SaveAnalysisPanel: View {
         let items = controller.selections
         return VStack(alignment: .leading, spacing: 6) {
             Text("Save selections as recordings?").font(.headline)
-            Text("Selections you don't tick are deleted when the app quits.")
+            Text("Selections you don't tick are discarded when the app quits. Files already saved stay.")
                 .font(.caption)
                 .foregroundStyle(.orange)
             ScrollView {
@@ -179,8 +179,19 @@ public struct SaveAnalysisPanel: View {
         }
     }
 
+    @ViewBuilder
     private func selectionRow(_ item: WaterfallSelection) -> some View {
-        return Toggle(isOn: Binding(get: { savedSelections.contains(item.id) },
+        if let file = controller.savedFile(of: item.region) {
+            Label(item.summary + ", saved", systemImage: "checkmark").font(.callout).lineLimit(1)
+                .foregroundStyle(.secondary)
+                .help("Its I/Q is in \(file.lastPathComponent).")
+        } else {
+            selectionToggle(item)
+        }
+    }
+
+    private func selectionToggle(_ item: WaterfallSelection) -> some View {
+        Toggle(isOn: Binding(get: { savedSelections.contains(item.id) },
                                     set: { on in
                                         if on { savedSelections.insert(item.id) } else { savedSelections.remove(item.id) }
                                     })) {
