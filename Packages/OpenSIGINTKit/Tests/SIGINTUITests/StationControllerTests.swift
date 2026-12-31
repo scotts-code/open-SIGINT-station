@@ -180,6 +180,27 @@ final class StationControllerTests: XCTestCase {
         XCTAssertNil(controller.errorMessage)
     }
 
+    func testWithBothTunersTheGainGoesOutOnceTheSliderRests() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        controller.setDualTuner(true)
+        for _ in 0 ..< 100 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        let before = controller.receiver?.channelSettings.first?.gain
+        // A drag: a step every 50 ms for 400 ms.
+        for dB in stride(from: 20.0, through: 27.0, by: 1) {
+            controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
+            XCTAssertTrue(controller.gainApplying)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, before,
+                       "nothing goes out while the slider moves")
+        for _ in 0 ..< 200 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(controller.gainApplying)
+        XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, .fixed(dB: 27))
+        XCTAssertNil(controller.errorMessage)
+    }
+
     func testATunerSwitchDuringAGainSendIsNotUndone() async throws {
         let controller = makeController()
         try openSimulated(controller)
