@@ -438,45 +438,49 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(controller.recordedSpan, "9.000 to 11.000 MHz")
     }
 
-    /// The display stops for 0.4 s at a time, far longer than its own queue
-    /// lasts: lines are skipped, the sound is not.
+    /// The display stops altogether, and the sound goes on.
     func testABusyDisplayDoesNotBreakTheSound() async throws {
         let controller = makeController()
-        controller.beforeDisplayBlock = { Thread.sleep(forTimeInterval: 0.4) }
+        // The display takes one block and stays on it until the test ends.
+        let gate = DispatchSemaphore(value: 0), blocks = LockedBox(0)
+        controller.beforeDisplayBlock = {
+            blocks.value += 1
+            gate.wait()
+            gate.signal()
+        }
         try openSimulated(controller)
-        defer { controller.close() }
-        try await wait { controller.capture.sampleRange(channel: 0) != nil }
-        controller.audio.output = .fileOnly
-        controller.setAudioEnabled(true)
-        try await wait { controller.audioTotals.received > 0 }
+        defer {
+            gate.signal()
+            controller.close()
+        }
+        // The held display keeps one of Swift's few shared threads, so this
+        // waits without them. GitHub's Macs run a debug build slower than
+        // real time: nothing here depends on how fast the sound is made.
+        func wait(_ condition: () -> Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(60)
+            while !condition() {
+                guard Date() < deadline else { return false }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            return true
+        }
+        XCTAssertTrue(wait { blocks.value > 0 && controller.capture.sampleRange(channel: 0) != nil })
         let rate = try XCTUnwrap(controller.displayedSettings?.sampleRate)
         let heard = controller.audioTotals.received, sample = try XCTUnwrap(controller.capture.sampleRange(channel: 0)?.upperBound)
-        let began = Date()
-        try await Task.sleep(for: .seconds(3))
-        let took = Date().timeIntervalSince(began)
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
         /// Seconds of the stream so far, and what became of them.
-        func seconds() throws -> (stream: Double, sound: Double, skipped: Double) {
-            let end = try XCTUnwrap(controller.capture.sampleRange(channel: 0)?.upperBound)
-            return (Double(end - sample) / rate, Double(controller.audioTotals.received - heard) / 48_000,
-                    Double(controller.skippedSoundSamples) / rate)
+        func seconds() -> (stream: Double, sound: Double, skipped: Double) {
+            let sound = Double(controller.audioTotals.received - heard) / 48_000
+            let skipped = Double(controller.skippedSoundSamples) / rate
+            return (Double((controller.capture.sampleRange(channel: 0)?.upperBound ?? sample) - sample) / rate, sound, skipped)
         }
-        XCTAssertGreaterThan(try seconds().stream, 0.5)
-        // The sound may trail the stream on a busy machine, but it catches
-        // up, and every sample is played or counted as skipped. A machine
-        // too slow for the stream never catches up: there the sound may stay
-        // the 2 s behind that the sound path allows.
-        let behind = took < 4 ? 0.25 : 2.25
-        var now = try seconds()
-        let deadline = Date().addingTimeInterval(20)
-        while abs(now.sound + now.skipped - now.stream) > behind, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-            now = try seconds()
-        }
-        XCTAssertEqual(now.sound + now.skipped, now.stream, accuracy: behind, "\(now), after a 3 s wait that took \(took) s")
-        // Only a machine that stalls altogether may hold the sound up for
-        // longer than the 2 s it can trail.
-        if took < 4 { XCTAssertEqual(now.skipped, 0, "\(now)") }
-        print("Sound beside a stopped display: \(now), after a 3 s wait that took \(String(format: "%.1f", took)) s")
+        XCTAssertTrue(wait { seconds().sound >= 1.5 }, "\(seconds())")
+        // Every sample is played, counted as skipped, or among the 2 s the
+        // sound may trail. That nothing is skipped when the sound keeps up
+        // is tested in SoundPathTests, where no clock is involved.
+        XCTAssertTrue(wait { let now = seconds(); return now.stream - now.sound - now.skipped < 2.25 }, "\(seconds())")
+        XCTAssertEqual(blocks.value, 1, "the display was held all along")
     }
 
     func testListeningWritesAWAVFile() async throws {
