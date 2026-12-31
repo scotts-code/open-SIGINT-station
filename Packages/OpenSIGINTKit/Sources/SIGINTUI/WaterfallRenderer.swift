@@ -67,9 +67,13 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     /// The frame in flight: the GPU must be done reading the texture
     /// before rows are rewritten.
     private var lastCommandBuffer: MTLCommandBuffer?
+    /// The last frame ran out of time before every row was redrawn.
+    private var rowsWaiting = false
     /// Time allowed per frame for redrawing rows, so a zoom or a jump
     /// through the history never holds up the main thread.
     private static let rowBudget: Duration = .milliseconds(6)
+    /// Whether anything the picture is made from has changed.
+    private let gate = RedrawGate()
 
     init?(view: MTKView, controller: StationController) {
         guard let device = view.device ?? MTLCreateSystemDefaultDevice(),
@@ -100,13 +104,25 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { redraw() }
+
+    /// Draws the next frame even if nothing has changed.
+    func redraw() { gate.markChanged() }
 
     func draw(in view: MTKView) {
-        // MTKView calls this on the main thread.
-        let snapshot = MainActor.assumeIsolated { Snapshot(controller) }
+        // MTKView calls this on the main thread, 60 times a second. Most
+        // frames would show what is on the screen already: leave it there.
+        let wanted = gate.tick()
+        MainActor.assumeIsolated { controller.waterfallRedraw.tick(changed: wanted) }
+        guard wanted else { return }
+        // The rows are rewritten below, so the last frame must have finished
+        // reading them (writing under it tore the top of the waterfall).
+        // Seldom so late: try again at the next frame, not hold up the main
+        // thread for it.
+        if let last = lastCommandBuffer, last.status != .completed, last.status != .error { return }
         let size = view.drawableSize
         guard size.width > 1, size.height > 1 else { return }
+        let snapshot = MainActor.assumeIsolated { gate.reading { Snapshot(controller) } }
         let before = newestWritten
         updateTextures(snapshot, width: Int(size.width))
         let showsNewLine = newestWritten != before && newestWritten != .min
@@ -115,7 +131,10 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let buffer = queue.makeCommandBuffer(),
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass)
-        else { return }
+        else {
+            gate.markChanged()
+            return
+        }
 
         let spectrumHeight = Double(size.height) * snapshot.spectrumFraction
         // The band plan bars, sized in points, lie between the two.
@@ -132,15 +151,14 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         buffer.present(drawable)
         buffer.commit()
         lastCommandBuffer = buffer
+        // Rows left for the next frame, or a new width still settling.
+        if rowsWaiting || pendingColumns != nil { gate.markChanged() }
     }
 
     // MARK: Textures
 
     private func updateTextures(_ snapshot: Snapshot, width: Int) {
-        // Rows and the row info are rewritten below: the previous frame
-        // must have finished reading them (writing under it tore the top of
-        // the waterfall).
-        lastCommandBuffer?.waitUntilCompleted()
+        rowsWaiting = false
         if lutMap != snapshot.colorMap || lutTexture == nil {
             lutTexture = makeLUT(snapshot.colorMap)
             lutMap = snapshot.colorMap
@@ -221,6 +239,8 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             groups.dropRuns(before: timeScale.lines(inRow: top - rows).lowerBound)
         }
         topRow = slots.row(ofLine: top)
+        // At worst one frame too many.
+        rowsWaiting = ContinuousClock.now > deadline
         updateShown(top: top)
     }
 
@@ -429,7 +449,9 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     }
 
     /// What one frame needs from the controller, read on the main actor.
-    private struct Snapshot: Sendable {
+    struct Snapshot: Sendable {
+        /// Read so that each new line asks for a frame (`RedrawGate`).
+        var linesShown: Int
         var history: WaterfallHistory
         var spectrum: [Float]
         var peakHold: [Float]
@@ -455,6 +477,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
 
         @MainActor
         init(_ controller: StationController) {
+            linesShown = controller.linesShown
             history = controller.history
             spectrum = controller.spectrum
             peakHold = controller.peakHold.levels

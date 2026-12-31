@@ -255,6 +255,10 @@ final class WaterfallSelectionTests: XCTestCase {
     func testTheTimeShownWhileDrawingIsTheTimeTheBoxGets() async throws {
         let controller = try await makeController()
         defer { controller.close() }
+        // Drawing a box pauses the view, and half a second later the app keeps
+        // a paused view's signal. A slow Mac got that far before the box had
+        // aged out of the buffer; here only the buffer counts.
+        controller.historySettings.pausedLimitGB = 0
         let newest = try XCTUnwrap(controller.displayHistory.newestNumber)
         let short = try XCTUnwrap(controller.region(fromLine: newest - 5, toLine: newest, frequencies: 9.9e6, 10.1e6))
         let long = try XCTUnwrap(controller.region(fromLine: newest, toLine: newest - 20, frequencies: 9.9e6, 10.1e6))
