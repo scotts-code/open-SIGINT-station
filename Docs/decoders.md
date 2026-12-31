@@ -19,7 +19,8 @@ time:
   checked;
 * a decoder that names its own bands (`allowedBands`) runs only inside
   them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
-  when that switch is on; HD Radio only in the FM broadcast band.
+  when that switch is on; HD Radio only in the FM broadcast band; ADS-B only
+  at 1089-1091 MHz.
 
 This is enforced in code, not by convention: `decode` takes a
 `DecodeClearance`, and only the registry can create one. A blocked signal
@@ -140,6 +141,143 @@ Not yet handled:
 * type 2 and 3 messages (compound calls, 6-character locators);
 * a check against WSJT-X on the air.
 
+## ALE
+
+Automatic link establishment, second generation (MIL-STD-188-141 Appendix A,
+FED-STD-1045A). HF stations sound to say they are there, and call each other,
+with addresses of up to 15 characters sent in the clear.
+
+* **What it reads:** who sounds and who calls whom ("Sounding from ALPHA1",
+  "Call to BRAVO2 from ALPHA1"). Commands and text messages in the same
+  transmission are noted as being there but never shown.
+* **Where:** the inspector reads the addresses by itself once it has confirmed
+  that a boxed signal is ALE. Decode Selection also offers ALE. It is not a
+  live decoder yet.
+* **How:** the three copies of each word are added up, then the Golay (24,12)
+  code corrects up to three wrong bits in each half. A word needing more than
+  four corrections in all is dropped. "…" after an address means the next word
+  was lost, so there may be more of it. "Start not read" means the
+  transmission did not open with the sender's address, so it may be a call.
+* **Not readable:** linking protection scrambles whole words. They still
+  arrive intact, but hold no valid address, and the result says so.
+* **Limits**, from synthetic soundings of six words (SNR in 2500 Hz, 10 of
+  each): all read at -6 dB in steady noise. Over two fading paths 2 ms apart,
+  all at 0 dB, 8 of 10 at -3 dB. Below that, addresses were cut short but none
+  was wrong. A public sample recording of a real call was read too.
+
+## CW (Morse code)
+
+`CWDecoder` reads keyed carriers as text, from 5 to 60 words a minute. It is
+written for this project; the code table is Recommendation ITU-R M.1677-1.
+
+1. **Find the carriers.** Peaks of the averaged spectrum in the band,
+   compared with the noise beside them. Weak peaks close to a strong one are
+   its keying clicks and are left out. A box may hold up to 12 signals.
+2. **Read the keying and the timing together.** Each signal is shifted to
+   0 Hz at 1000 samples/s. For each speed, dynamic programming finds the most
+   likely sequence of dots, dashes and gaps from the level at each instant
+   (key down or only noise) and from how long each part should last. The
+   level follows fading. The speed that fits best wins, and the dots, dashes
+   and short gaps found then measure it more closely.
+3. **Spacing.** Practice transmissions send quick characters with longer gaps
+   between them; gaps stretched up to about 3 times are read as such.
+4. **Refuse what is not Morse.** Noise, voice and data signals give dots and
+   dashes too. Text is shown only if there are at least 3 characters, the
+   lengths fit, at least 8 in 10 patterns exist, and at most half the
+   characters are single dots or dashes. So a lone "K" or "R" with a long
+   pause around it is not shown, nor is very uneven hand keying.
+
+A pattern that is no character shows as `*`. Procedural signals sent as one
+character show as `<AR>`, `<SK>`, `<KN>`, `<AS>` and `<BK>`; `=` is the break
+sign. "SNR" is for the key-down level in 2500 Hz, as for FT8.
+
+On synthetic signals at 20 words a minute it makes no errors at -6 dB SNR and
+about one character error in 20 at -9 dB. Not handled yet: two signals less than about
+100 Hz apart, and fading much faster than once in 5 s.
+
+## RTTY (radioteletype)
+
+`RTTYDecoder` reads start-stop Baudot text sent with two tones: 45.45, 50, 75
+and 100 baud, with tones 85, 170, 200, 425, 450 or 850 Hz apart. It is
+written for this project; the code is Recommendation ITU-T S.1 (ITA2), with
+the American figures for amateur signals.
+
+1. **Find the tones.** Pairs of peaks in the averaged spectrum that are one
+   of the usual shifts apart. 85 Hz is tried only when it is chosen.
+2. **Measure both tones.** The power of each is taken over one bit, at 16
+   places in every bit. Each tone's level is followed separately, because
+   fading often takes one and leaves the other; each bit is judged by
+   whichever tone tells more.
+3. **Fit characters.** Dynamic programming finds the start elements, five
+   bits and stop elements that fit the whole stretch best, with 1, 1.5 or 2
+   stop bits, or any wait between characters typed by hand.
+4. **Speed and sense.** Every speed is tried with either tone as mark. The
+   reading that explains the most signal wins.
+5. **Refuse what is not RTTY.** Start and stop must be in place nearly
+   everywhere, exactly one tone must be on, and little may be sent between
+   the tones, which tells RTTY from MFSK16 and its 16 tones. If two tones are there but no
+   text, the app says that: the signal may be encrypted or use another code.
+
+Signals of about 45 baud with a narrow shift are taken as amateur ones: a
+space brings the letters back, and the figures are the American ones. All
+others keep the figures shift until letters are sent, as weather stations
+expect. The frequency shown is the mark tone. "SNR" is in 2500 Hz.
+
+On synthetic signals it makes about 2 errors in 100 characters at -5 dB SNR,
+and about 3 in 100 when each tone fades by 26 dB in turn. It reads signals made by the
+program minimodem, and minimodem reads the test signals made here. Off the air it
+has read W1AW's bulletins on 80 m, live and from saved boxes. Not handled: RTTY sent as audio tones on an FM channel, and
+speeds or shifts outside the list.
+
+## PSK31
+
+`PSK31Decoder` reads two-phase PSK31 (BPSK31) keyboard text. It is written
+for this project; the code table is Recommendation ITU-R M.2034.
+
+1. **Find the signals.** Peaks about 40 Hz wide in the averaged spectrum,
+   compared with the noise beside them. A box may hold up to 12 signals.
+2. **Frequency and timing.** Squaring a two-phase signal leaves a steady line
+   at twice its frequency error. The timing comes from the dips in amplitude
+   where the phase turns over.
+3. **Bits.** A filter shaped like one symbol takes the noise off. The phase of
+   each symbol is compared with that of the 10 on each side, which follows
+   slow drift. The most likely whole sequence is chosen, because symbols
+   overlap a little. A phase that stays is a one; a phase that turns is a zero.
+4. **Refuse what is not PSK31.** The phase must fit, the signal must stand
+   above the noise, at least 85% of the bits must be in codes that exist, and
+   there must be 5 characters or more.
+
+On synthetic signals it makes under 1 error in 100 characters at -8 dB SNR (in
+2500 Hz) and about 15 in 100 at -12 dB. It has read a bulletin from W1AW off the
+air. Not handled: QPSK31, PSK63 and
+faster, and PSK31 sent as audio tones on an FM channel.
+
+## MFSK16
+
+`MFSK16Decoder` reads MFSK16 keyboard text: one of 16 tones at a time,
+15.625 a second and 15.625 Hz apart, with error correction. It is written for
+this project from the description and code table its authors published.
+
+1. **Find the tones.** The place, timing and fine frequency where one of 16
+   neighboring tones stands out most, all the time.
+2. **Soft bits.** Each tone carries four bits (Gray coded). How much stronger
+   one tone is than the others says how sure each bit is.
+3. **Undo the spreading.** Each character is spread over 30 tones (about 2 s),
+   so a short fade or crash of static takes only a part of it.
+4. **Correct errors.** A soft Viterbi decoder finds the bits that fit the rate
+   1/2, length 7 convolutional code best. Either order of the tones is tried.
+5. **Refuse what is not MFSK16.** Nearly everything received must fit the
+   code; noise and other signals fit to about 80%.
+
+On synthetic signals it makes no errors at -8 dB SNR and under 1 in 100
+characters at -12 dB; at -16 dB it shows nothing. It has read a bulletin from W1AW
+off the air at about -3 dB. Not handled: MFSK8, MFSK32,
+Olivia and other modes with many tones, and pictures.
+
+Both show the lowest frequency they use: PSK31's carrier and MFSK16's lowest
+tone. A backspace takes the last character away. Long signals are read in
+pieces of 20 s, so slow drift does no harm.
+
 ## D-STAR
 
 `DStarDecoder` is written from the published standard ("Technical
@@ -202,6 +340,65 @@ Not yet handled:
 * slow data and late joining on signals that only the weak-signal receiver
   can read: those give the header and the message.
 
+## ADS-B
+
+Aircraft say where they are twice a second on 1090 MHz, in the clear.
+`ADSBDecoder` reads those messages (ADS-B) and the other replies of the same
+kind (Mode S) that aircraft send when a radar asks. It is written from the
+public description of the signal (J. Sun, ["The 1090 Megahertz
+Riddle"](https://mode-s.org/1090mhz/), 2nd edition), not from another
+program's code.
+
+What it shows for each aircraft: flight, US registration, type, altitude,
+climb, speed, direction, position, squawk and when it was last heard. The
+registration is worked out from the aircraft's address, because the FAA
+hands both out in the same order. Nothing is looked up on, or sent to, the
+internet.
+
+The receiver (`dsp_modes.cpp`):
+
+1. cuts out 2.4 MHz around 1090 MHz and interpolates it to about 8 MS/s, so
+   that a message can be read at the right moment whatever the receiver's
+   sample timing;
+2. looks for the preamble, four 0.5 microsecond pulses;
+3. reads each bit as the stronger half of its microsecond, at a few start
+   moments, until the 24-bit parity check holds;
+4. puts one wrong bit right, but only for an aircraft already heard.
+
+Most replies hide the aircraft's address in the parity check, so noise could
+pass for one. They count only for addresses heard openly in the last minute,
+and an aircraft is listed only after its second message.
+
+`AircraftTracker` puts the messages together. A position is sent in two
+halves, even and odd; the first position must come up twice, and a jump
+faster than 1,500 knots is not believed until it repeats. An aircraft leaves
+the list 5 minutes after its last message.
+
+**The sample rate matters.** The pulses need about 2 MHz of clean bandwidth.
+The share of messages read in simulated signals, by signal-to-noise ratio in
+2 MHz:
+
+| Capture | 10 dB | 12 dB | 15 dB | 20 dB | 30 dB |
+| --- | --- | --- | --- | --- | --- |
+| 2.4 MHz wide, 3 MS/s | 52% | 97% | 100% | 100% | 100% |
+| 1.5 MHz wide, 2 MS/s (RSPduo at 2 MS/s) | 0% | 1% | 3% | 9% | 25% |
+
+So use 5 MS/s or more with an RSPduo, where its filter opens to 5 MHz, and
+8 MS/s or more with a HackRF. The app says so when the band is too narrow.
+
+Checks: the worked examples in the book; 9,000 random messages gave the
+same fields as pyModeS 3.7; and on the same simulated file at 2.4 MS/s it
+read 89% of the messages at 12 dB where dump1090-mutability 1.15 read 39%
+(both without repairing bits). **Not yet tried on a real signal.**
+
+Not yet handled:
+
+* 978 MHz (UAT), which many small US aircraft use instead. Ground stations
+  repeat most of those on 1090 MHz near busy airspace, and they are listed;
+* positions of aircraft first heard on the ground, and the distance to an
+  aircraft: both need the station's location, which the app does not ask for;
+* a map.
+
 ## In the app
 
 Everything here is reachable from the **Decode** menu and the **Decoders**
@@ -211,9 +408,11 @@ band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
-Live D-STAR, all off by default) works while a receiver streams; turning
+Live D-STAR / Live CW to Text / Live RTTY to Text /
+Live PSK31 to Text / Live MFSK16 to Text / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
-Meshtastic and Live D-STAR also work on a recording being played, with the
+Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
+Live MFSK16 to Text and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -225,14 +424,26 @@ even-minute slot, both from a window starting 1 s before the slot.
 Meshtastic is decoded continuously in windows that overlap by the longest
 packet, and each packet is kept once. D-STAR is decoded the same way on the
 Listen frequency, in a 12.5 kHz channel; a header or message repeated
-within 10 s is listed once, and slow data grows on one line. Times come from the wall clock at
+within 10 s is listed once, and slow data grows on one line. Morse is read from the strongest signal within
+250 Hz of the Listen frequency, about 5 s behind; its text grows on one line,
+and a pause of 3 s starts a new one. RTTY is read from the strongest signal inside the
+Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the lines
+are those that were sent. PSK31 and MFSK16 are read the same way (at least 200 and
+500 Hz of the filter), about 2 s and 5 s behind. With several PSK31 signals in the filter
+the strongest is read; narrow the filter to choose one. Times come from the wall clock at
 the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
-log.
+log. Moving the Listen frequency or filter a little does the same, but live
+Morse and RTTY then go on after the last character, on the same line.
+
+ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
+thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
+in the message log. The list is kept in memory only, until you export it.
 
 **Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
 its raw signal: the box's band and time. For Meshtastic the box's center
-is taken as the channel. The Decoders window opens and always says how it
+is taken as the channel. For ADS-B only the box's time counts, and the log
+gets one line per aircraft. The Decoders window opens and always says how it
 went: what was read, that nothing was found, that a D-STAR signal is there
 but cannot be read, or that the raw signal has left memory.
 
@@ -340,6 +551,12 @@ because their addresses identify people's phones.
 
 Decoded messages stay in memory (the newest 5000) until you clear them or
 export them with Export CSV; nothing is written to disk on its own.
+
+Times are in UTC and, beside it, in the Mac's time zone. Where the two fall
+on different days, as in the evening in the Americas, both show their date.
+A help tag on either gives both in full. The CSV files have both too: the
+local ones end in `_local` and carry their distance from UTC
+(`2026-12-30T21:49:12-05:00`).
 
 ## Next
 

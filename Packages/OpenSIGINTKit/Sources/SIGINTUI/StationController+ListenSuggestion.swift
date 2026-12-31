@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTAudio
+import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
 
@@ -66,7 +67,7 @@ extension StationController {
     /// the mode (and says so) when nothing is known there.
     func applyListenSuggestion(_ suggestion: ListenSuggestion?, at frequency: Double) {
         guard let suggestion else {
-            listenModeNote = "Kept \(audio.mode.name): nothing known about this signal"
+            listenModeNote = "Not set automatically: nothing known about this signal"
             return
         }
         // Whoever picked D-STAR and then a signal that could be D-STAR
@@ -77,8 +78,17 @@ extension StationController {
         }
         setDemodMode(suggestion.mode)
         if let bandwidth = suggestion.bandwidth { setFilterWidth(bandwidth) }
-        listenModeNote = "\(suggestion.mode.name): \(suggestion.reason)"
+        listenModeNote = Self.automaticNote(suggestion)
         log("Listen mode \(suggestion.mode.name), \(suggestion.reason)")
+    }
+
+    /// The note under Mode after an automatic change, saying that it was
+    /// one (Scott: so a mode he didn't pick doesn't look like his):
+    /// "Set to NFM, 12.5 kHz automatically: measured as FM".
+    static func automaticNote(_ suggestion: ListenSuggestion) -> String {
+        var setting = suggestion.mode.name
+        if let bandwidth = suggestion.bandwidth { setting += ", " + FrequencyFormatting.compact(hertz: bandwidth) }
+        return "Set to \(setting) automatically: \(suggestion.reason)"
     }
 
     /// Listens at `frequency` with the mode that suits what is there: a

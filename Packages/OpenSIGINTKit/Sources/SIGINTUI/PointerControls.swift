@@ -346,6 +346,10 @@ extension StationController {
         guard a.time == nil, b.time == nil, let measurement = measurement(from: a.id, to: b.id) else { return readout(a, b, level: nil) }
         // The same reading as the measurement bar and the marker list.
         let level: String
+        let missing = measurement.notReceived
+        if let only = missing.first {
+            return readout(a, b, level: (missing.count == 1 ? only.name + ": " : "") + "not received")
+        }
         switch (measurement.fromSignal, measurement.toSignal) {
         case (nil, nil): level = "no signal"
         case (nil, _): level = a.name + ": no signal"
@@ -360,7 +364,8 @@ extension StationController {
     public var markerReadoutForms: [String] {
         guard let (a, b) = markerPair else { return [] }
         guard a.time == nil, b.time == nil else { return [readout(a, b, level: nil)] }
-        return [Self.peakDifference(0), a.name + ": no signal", b.name + ": no signal"].map { readout(a, b, level: $0) }
+        let levels = [Self.peakDifference(0)] + [a, b].flatMap { [$0.name + ": no signal", $0.name + ": not received"] }
+        return levels.map { readout(a, b, level: $0) }
     }
 
     private static func peakDifference(_ decibels: Double) -> String {
@@ -417,13 +422,15 @@ extension StationController {
     /// Time of the waterfall line `fraction` of the way down (0 is the
     /// newest line at the top), in seconds from the start of the stream.
     public func lineTime(atFraction fraction: Double) -> Double? {
-        guard let row = waterfallRow(atFraction: fraction) else { return nil }
+        guard let row = waterfallLine(atFraction: fraction) else { return nil }
         return Double(row.sampleIndex) / row.sampleRate
     }
 
-    private func waterfallRow(atFraction fraction: Double) -> WaterfallRow? {
-        let age = Int((min(max(fraction, 0), 1) * Double(history.capacity)).rounded(.down))
-        guard let row = history.row(age: min(age, history.capacity - 1)), row.sampleRate > 0 else { return nil }
+    /// The line drawn there, also with a longer time on screen or while the
+    /// view is held back.
+    private func waterfallLine(atFraction fraction: Double) -> HistoryLine? {
+        guard let number = lineNumber(atFraction: fraction), let row = displayHistory.line(number: number),
+              row.sampleRate > 0 else { return nil }
         return row
     }
 
@@ -431,10 +438,10 @@ extension StationController {
     /// line `fraction` of the way down, which may be from before a retune,
     /// or of the spectrum.
     func markerTuning(atFraction fraction: Double? = nil) -> MarkerTuning? {
-        let row = fraction.map { waterfallRow(atFraction: $0) } ?? nil
+        let row = fraction.map { waterfallLine(atFraction: $0) } ?? nil
         guard let center = fraction == nil ? captureCenter : row?.centerFrequency else { return nil }
         let rate = row?.sampleRate ?? captureRate
-        let bins = row?.powerDB.count ?? spectrum.count
+        let bins = row?.levels.count ?? spectrum.count
         guard rate > 0, bins > 0 else { return nil }
         return MarkerTuning(centerHz: center, sampleRateHz: rate, resolutionHz: rate / Double(bins))
     }

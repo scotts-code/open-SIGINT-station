@@ -105,7 +105,13 @@ struct ListenZoomHeader: View {
             row(.full)
             row(.icons)
             row(.menu)
+            row(.tight)
         }
+        // Narrower still, the row is cut off at the right instead of making
+        // the whole window wider than the screen (which pushed the sidebar
+        // off its left edge).
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .controlSize(.small)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
@@ -123,6 +129,9 @@ struct ListenZoomHeader: View {
         case icons
         /// Center, Snap, Main zoom and Window in a "More" menu.
         case menu
+        /// As `menu`, and the filter's arrows and reset leave the header
+        /// (Narrower and Wider stay in the filter's pop-up button).
+        case tight
     }
 
     private func row(_ fit: Fit) -> some View {
@@ -139,10 +148,16 @@ struct ListenZoomHeader: View {
             // The Listen window's title already says so; leave the room
             // for the controls there.
             if docked && fit == .full { Text("Listen Zoom").font(.headline).oneLine() }
-            Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + controller.audio.mode.name)
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.orange)
-                .oneLine()
+            // Bold in the primary text color, easy to read in light and dark
+            // (orange text was hard to see); the orange dot keeps the tie
+            // to the orange VFO line.
+            HStack(spacing: 4) {
+                Circle().fill(Color.orange).frame(width: 8, height: 8)
+                Text(FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + controller.audio.mode.name)
+                    .font(.callout.monospacedDigit().weight(.bold))
+                    .foregroundStyle(.primary)
+            }
+            .oneLine()
             // The full note and its button stay with the Listen controls;
             // this only makes sure it is seen.
             if let alert = controller.listenAlert {
@@ -157,13 +172,11 @@ struct ListenZoomHeader: View {
                     .help(alert)
             }
             Spacer(minLength: 8)
-            tuning(withCenter: fit != .menu)
+            tuning(withCenter: fit == .full || fit == .icons).controlGroupBox()
+            filter(arrows: fit != .tight).controlGroupBox()
+            zoom.controlGroupBox()
             divider
-            filter
-            divider
-            zoom
-            divider
-            if fit == .menu {
+            if fit == .menu || fit == .tight {
                 moreMenu
             } else {
                 snapToggle(compact: fit == .icons)
@@ -174,7 +187,7 @@ struct ListenZoomHeader: View {
     }
 
     private var divider: some View {
-        Divider().frame(height: 16)
+        Rectangle().fill(Color.secondary.opacity(0.6)).frame(width: 2, height: 18)
     }
 
     /// A group's name, always shown so − and + can't be mistaken for zoom.
@@ -213,32 +226,58 @@ struct ListenZoomHeader: View {
     /// Filter: its name and a pop-up button of usual widths for the mode,
     /// showing the width in cyan like the passband. No bare − and +, which
     /// read as zoom; ↑/↓ and dragging the passband edge still step it.
-    private var filter: some View {
+    private func filter(arrows: Bool) -> some View {
         HStack(spacing: 4) {
             groupName("Filter")
-            Menu {
-                ForEach(StationController.usualFilterWidths(for: demod.mode), id: \.self) { width in
-                    Button(FrequencyFormatting.string(hertz: width, decimals: width < 10_000 ? 1 : 0)) {
-                        controller.setFilterWidth(width)
-                    }
-                }
-                Divider()
-                Button("Narrower (↓)") { controller.stepFilter(by: -1) }
-                Button("Wider (↑)") { controller.stepFilter(by: 1) }
-            } label: {
-                Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
-                    .monospacedDigit()
-                    .foregroundStyle(.cyan)
-                    .oneLine()
+            // Arrows that close in and spread out show what happens to the
+            // passband (Scott's idea), and can't be taken for Zoom's − and +.
+            if arrows { narrowerButton }
+            filterMenu
+            if arrows {
+                widerButton
+                FilterResetButton(controller: controller, outlined: true)
             }
-            .menuStyle(.button)
-            .fixedSize() // never cut off the unit ("199.4 kHz")
-            .help("Filter width\nWhat you hear: the cyan passband. Pick a usual width for the mode; ↑/↓ with the zoom selected (or ⌥⌘↑/↓) step it, and so does dragging the passband's edge.")
-            FilterResetButton(controller: controller, outlined: true)
         }
         .buttonStyle(.bordered)
         // A digital mode has one width, the decoder's.
         .disabled(controller.audio.digital != nil)
+    }
+
+    private var narrowerButton: some View {
+        Button { controller.stepFilter(by: -1) } label: {
+            Image(systemName: "arrow.right.and.line.vertical.and.arrow.left")
+        }
+        .accessibilityLabel("Narrower filter")
+        .help("Narrower filter\nNarrows the filter one step (⌥⌘↓).")
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            ForEach(StationController.usualFilterWidths(for: demod.mode), id: \.self) { width in
+                Button(FrequencyFormatting.string(hertz: width, decimals: width < 10_000 ? 1 : 0)) {
+                    controller.setFilterWidth(width)
+                }
+            }
+            Divider()
+            Button("Narrower (↓)") { controller.stepFilter(by: -1) }
+            Button("Wider (↑)") { controller.stepFilter(by: 1) }
+        } label: {
+            Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
+                .monospacedDigit()
+                .foregroundStyle(.cyan)
+                .oneLine()
+        }
+        .menuStyle(.button)
+        .fixedSize() // never cut off the unit ("199.4 kHz")
+        .help("Filter width\nWhat you hear: the cyan passband. Pick a usual width for the mode; ↑/↓ with the zoom selected (or ⌥⌘↑/↓) step it, and so does dragging the passband's edge.")
+    }
+
+    private var widerButton: some View {
+        Button { controller.stepFilter(by: 1) } label: {
+            Image(systemName: "arrow.left.and.line.vertical.and.arrow.right")
+        }
+        .accessibilityLabel("Wider filter")
+        .help("Wider filter\nWidens the filter one step (⌥⌘↑).")
     }
 
     /// Zoom: out, the span shown (a pop-up button), in. Changes only what
@@ -246,7 +285,7 @@ struct ListenZoomHeader: View {
     private var zoom: some View {
         HStack(spacing: 2) {
             groupName("Zoom")
-            Button { controller.stepZoomSpan(by: 1) } label: { Image(systemName: "minus.magnifyingglass") }
+            Button { controller.stepZoomSpan(by: 1) } label: { zoomSign("minus") }
                 .accessibilityLabel("Zoom out")
                 .help("Zoom out\nShow a wider span around the listening frequency (⌘-scroll or pinch on the zoom).")
             Menu {
@@ -261,11 +300,19 @@ struct ListenZoomHeader: View {
             .menuStyle(.button)
             .fixedSize()
             .help("Zoom span\nHow much the zoom shows around the listening frequency. It doesn't change what you hear; the filter does.")
-            Button { controller.stepZoomSpan(by: -1) } label: { Image(systemName: "plus.magnifyingglass") }
+            Button { controller.stepZoomSpan(by: -1) } label: { zoomSign("plus") }
                 .accessibilityLabel("Zoom in")
                 .help("Zoom in\nShow a narrower span around the listening frequency (⌘-scroll or pinch on the zoom).")
         }
         .buttonStyle(.bordered)
+    }
+
+    /// A plain, bold − or + (Scott found the ones inside magnifier icons too
+    /// small to tell apart). The group's "Zoom" name sits just before them.
+    private func zoomSign(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.body.weight(.bold))
+            .frame(minWidth: 14)
     }
 
     private func snapToggle(compact: Bool) -> some View {
@@ -357,6 +404,17 @@ struct ListenZoomHeader: View {
 }
 
 extension View {
+    /// Tune, Filter and Zoom each sit in their own outlined box, so which
+    /// buttons belong to which is plain at a glance (Scott wanted stronger
+    /// separation than thin lines). Semantic colors keep it clear in light
+    /// and dark appearance.
+    func controlGroupBox() -> some View {
+        padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.55), lineWidth: 1))
+    }
+
     /// One line at its natural width: never wrapped into a letter column.
     func oneLine() -> some View {
         lineLimit(1).fixedSize()

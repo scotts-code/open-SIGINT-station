@@ -54,11 +54,14 @@ struct NumberSlider: View {
         HStack(spacing: 6) {
             Text(title)
                 .frame(minWidth: 56, alignment: .leading)
+            // The slider gives up room first, so the field and its unit
+            // ("dB less") always fit in the sidebar.
             Slider(value: sliderValue, in: sliderRange)
+                .frame(minWidth: 40, maxWidth: .infinity)
             if let valueColumn {
-                valueArea.frame(width: valueColumn, alignment: .trailing)
+                valueArea.frame(width: valueColumn, alignment: .trailing).layoutPriority(1)
             } else {
-                valueArea
+                valueArea.layoutPriority(1)
             }
         }
         .help(help)
@@ -78,7 +81,10 @@ struct NumberSlider: View {
                 .onSubmit(commit)
                 .accessibilityLabel(title)
             if !unit.isEmpty {
-                Text(unit).foregroundStyle(.secondary).frame(minWidth: valueColumn == nil ? 22 : 0, alignment: .leading)
+                // Never broken mid-word ("dB / les / s" in a narrow
+                // sidebar): the slider gives up the room instead.
+                Text(unit).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    .frame(minWidth: valueColumn == nil ? 22 : 0, alignment: .leading)
             }
         }
     }

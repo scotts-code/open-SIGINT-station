@@ -601,19 +601,23 @@ private struct TuningSection: View {
     private var frequencyRow: some View {
         HStack {
             Text("MHz")
-            TextField("Frequency", text: $frequencyText)
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .onSubmit {
-                    if let mhz = Double(frequencyText) { controller.tune(to: mhz * 1e6) }
-                    syncFrequencyText()
-                }
+            // The stepper belongs to the field, so it sits right against it.
+            // Each control has its own help: one on the row covers theirs.
+            HStack(spacing: 2) {
+                TextField("Frequency", text: $frequencyText)
+                    .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
+                    .help("The receiver's center frequency in MHz. Type a value and press Return.")
+                    .onSubmit {
+                        if let mhz = Double(frequencyText) { controller.tune(to: mhz * 1e6) }
+                        syncFrequencyText()
+                    }
+                Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
+                    .labelsHidden()
+                    .help("Tunes the receiver up or down by \(FrequencyFormatting.string(hertz: step)), onto round frequencies. The step is about a tenth of the sample rate.")
+            }
             MarkerFrequencyMenu { controller.tune(to: $0) }
-            Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
-                .labelsHidden()
-                .help("Retunes up or down by \(FrequencyFormatting.string(hertz: step)), about a tenth of the sample rate, onto round frequencies.")
         }
-        .help("The receiver's center frequency in MHz. Type a value and press Return.")
         TuningHistoryControls(history: controller.receiverHistory, what: "receiver",
                               step: { controller.stepReceiverHistory($0) },
                               go: { controller.goToReceiverHistory($0) })
@@ -690,12 +694,10 @@ private struct TuningSection: View {
         return profile.model ?? profile.name
     }
 
-    /// Whether the tuner shown here is overloaded now. Reading
-    /// `controller.overloaded` keeps the view updating.
+    /// Whether the tuner shown here is overloaded, now or in the last few
+    /// seconds (the warning stays on so a flash isn't missed).
     private var tunerOverloaded: Bool {
-        guard controller.overloaded else { return false }
-        guard let reporting = controller.receiver as? any OverloadReporting else { return true }
-        return reporting.overloadedChannels.isEmpty || reporting.overloadedChannels.contains(channel)
+        controller.overloadChannels.contains(channel)
     }
 
     /// The converter's level, last in the box as it is in the receiver:
@@ -837,7 +839,7 @@ private struct TuningSection: View {
                 help: "IF gain\nSlide right for more gain. The number is how much less than full IF gain: 48 means 48 dB less gain. "
                     + "SDRplay's own software calls this gain reduction, with the same number. "
                     + "Turn it up until weak signals show; turn it down if ADC overload appears or the noise floor jumps.",
-                reversed: true)
+                reversed: true, fieldWidth: 44)
             }
         }
     }
@@ -852,7 +854,7 @@ private struct TuningSection: View {
                          range: gainRange, step: 1, unit: "dB less",
                          help: "IF gain, set by Receiver AGC\nWhat the receiver's AGC is using now, as it reports it (updated twice a second). "
                              + "Turn AGC off to set it yourself: it starts from this value.",
-                         reversed: true)
+                         reversed: true, fieldWidth: 44)
                 .disabled(true)
                 .opacity(reading == nil ? 0 : 1)
             Text(reading.map { String(format: "AGC: %.0f dB less", $0) } ?? "AGC: waiting for the receiver's first report")
@@ -1282,13 +1284,16 @@ struct ListenControls: View {
     /// Shown while the listening filter sits on the receiver's own center
     /// spike, which comes through as a tone or hum.
     private var receiverCenterNote: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-            Text("Listening on the receiver center, where the receiver makes its own spike.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        // The button goes under the note: beside it, its title was cut off
+        // in the sidebar's width.
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                Text("Listening on the receiver center, where the receiver makes its own spike.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Button("Move Receiver Away") { controller.moveReceiverAwayFromVFO() }
                 .controlSize(.small)
                 .help("Retune the receiver so its center sits below the listening frequency, off the signal. The VFO stays where it is.")
@@ -1722,7 +1727,7 @@ private struct AnalysisBandSection: View {
                     }
                 }
             ))
-            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the display, to analyze only a band you choose.")
+            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the spectrum, to analyze only a band you choose.")
             if case .manual = controller.analysisBand.mode {
                 HStack {
                     TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
@@ -1739,7 +1744,7 @@ private struct AnalysisBandSection: View {
                 }
             } else {
                 HStack {
-                    Text("⇧-drag across the display to choose a band.").font(.caption).foregroundStyle(.secondary)
+                    Text("⇧-drag across the spectrum to choose a band.").font(.caption).foregroundStyle(.secondary)
                     MarkerRangeMenu(apply: setEdges)
                 }
             }

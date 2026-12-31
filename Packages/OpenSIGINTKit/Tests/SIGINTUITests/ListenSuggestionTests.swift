@@ -39,5 +39,12 @@ final class ListenSuggestionTests: XCTestCase {
         XCTAssertEqual(planned, ListenSuggestion(mode: .cw, bandwidth: 500, reason: "usual for 20 m CW"))
         XCTAssertNil(StationController.suggestListening(estimate: estimate(.unknown), width: nil, at: 5e9, usual: nil))
     }
+
+    func testTheNoteSaysTheChangeWasAutomatic() async throws {
+        XCTAssertEqual(StationController.automaticNote(ListenSuggestion(mode: .nfm, bandwidth: 12_500, reason: "measured as FM")),
+                       "Set to NFM, 12.5 kHz automatically: measured as FM")
+        XCTAssertEqual(StationController.automaticNote(ListenSuggestion(mode: .am, reason: "measured as AM")),
+                       "Set to AM automatically: measured as AM")
+    }
 }
 #endif
