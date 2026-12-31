@@ -87,9 +87,21 @@ jobs:
         working-directory: Packages/OpenSIGINTKit
         run: swift test
 
+      # Temporary, to be taken out before this branch merges: repeats the
+      # tests around the abort of run 52910324490.
+      - name: Repeat the tests that crashed
+        id: repeats
+        timeout-minutes: 15
+        working-directory: Packages/OpenSIGINTKit
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            echo "Repeat $i"
+            swift test --skip-build --filter 'SIGINTUITests\.(StationControllerTests|StationHistoryTests)'
+          done
+
       # A crashed test program leaves only a signal number in the log above.
       - name: Show crash reports
-        if: failure() && steps.tests.outcome == 'failure'
+        if: failure() && (steps.tests.outcome == 'failure' || steps.repeats.outcome == 'failure')
         run: python3 Tools/print_crash_reports.py
 
       - name: Build the macOS app
