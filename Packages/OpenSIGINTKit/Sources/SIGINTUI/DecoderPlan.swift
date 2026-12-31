@@ -214,6 +214,8 @@ public struct DecoderPlan: Equatable, Sendable {
     /// At most this many bands at once, so a wide capture does not load
     /// the Mac with a dozen filters.
     public static let maximumJobs = 8
+    /// The sample rate that ADS-B needs, for the notes.
+    static let adsbRate = "5 MS/s or more (8 MS/s or more with a HackRF)"
 
     /// How many samples to hand over at once, at most: 5 s of them. A job
     /// keeps little more than it needs, so a longer piece of a narrow
@@ -314,12 +316,12 @@ public struct DecoderPlan: Equatable, Sendable {
             if !inside(f - 500e3, f + 500e3) || sampleRate < 1.95e6 {
                 // Said only for a receiver: most recordings are of something else.
                 if usableHalfWidth != nil {
-                    plan.notes.append("\(label) is outside the capture: tune to it with Band > Aviation & marine > ADS-B 1090, at 2 MS/s or more.")
+                    plan.notes.append("\(label) is outside the capture: tune to it with Band > Aviation & marine > ADS-B 1090, at " + Self.adsbRate + ".")
                 }
             } else if allowed(ADSBDecoder.id, label, ADSBDecoder.band.lowerBound, ADSBDecoder.band.upperBound) {
                 if !inside(f - 1e6, f + 1e6) {
-                    plan.notes.append("Only the strongest aircraft can be read now, because the received band is too narrow around 1090 MHz. "
-                        + "Tune to 1090 MHz with a sample rate of 5 MS/s or more (8 MS/s or more with a HackRF).")
+                    plan.notes.append("\(label): only the strongest aircraft can be read now, because the received band is too narrow. "
+                        + "Tune to 1090 MHz at " + Self.adsbRate + ".")
                 }
                 plan.jobs.append(DecodeJob(id: "adsb@1090", decoderID: ADSBDecoder.id, label: label,
                                            lowerHz: ADSBDecoder.band.lowerBound, upperHz: ADSBDecoder.band.upperBound,

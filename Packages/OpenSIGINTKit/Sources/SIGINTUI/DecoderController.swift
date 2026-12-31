@@ -152,6 +152,13 @@ public final class DecoderController {
     public internal(set) var jobs: [DecodeJobStatus] = []
     /// Bands left out of the live plan and why (privacy policy, coverage, sample rate).
     public private(set) var planNotes: [String] = []
+
+    /// The notes that concern `name`, as its label begins: its own, and that some bands had to be left out.
+    nonisolated static func notes(_ notes: [String], about name: String?) -> [String] {
+        guard let name else { return notes }
+        return notes.filter { $0.hasPrefix(name) || $0.hasPrefix("Only the first") }
+    }
+
     public private(set) var meshNodes: [MeshNodeSummary] = []
     /// Aircraft heard in the last 5 minutes, in the order they were first heard.
     public private(set) var aircraft: [Aircraft] = []
