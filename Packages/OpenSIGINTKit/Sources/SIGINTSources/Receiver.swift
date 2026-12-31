@@ -213,6 +213,13 @@ public struct ReceiverCatalog: Sendable {
 public protocol OverloadReporting: AnyObject {
     /// Channels whose input is overloaded now.
     var overloadedChannels: Set<Int> { get }
+    /// Overloads reported since the stream began, for the event log: brief
+    /// ones come and go between two reads of `overloadedChannels`.
+    var overloadReports: Int { get }
+}
+
+extension OverloadReporting {
+    public var overloadReports: Int { 0 }
 }
 
 /// A receiver whose own AGC reports the gain it sets.

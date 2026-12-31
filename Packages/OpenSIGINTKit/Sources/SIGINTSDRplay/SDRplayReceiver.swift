@@ -192,6 +192,7 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
 
     /// Channels whose input is overloaded now.
     public var overloadedChannels: Set<Int> { sink.overloaded }
+    public var overloadReports: Int { sink.overloadReports }
     public var agcGainReductionDB: [Int: Double] { sink.agcGainReduction }
 
     public func makeBlockStream() -> AsyncStream<IQBlock> {
@@ -291,6 +292,7 @@ final class StreamSink: @unchecked Sendable {
     private var frequencies: [Double] = []
     private var sampleRate = 0.0
     private var overloadedSet: Set<Int> = []
+    private var overloadCount = 0
     private var agcReduction: [Int: Double] = [:]
     private var failureMessage: String?
     private var overloadHandler: (@Sendable (Int, Bool) -> Void)?
@@ -304,6 +306,7 @@ final class StreamSink: @unchecked Sendable {
     }
 
     var overloaded: Set<Int> { lock.withLock { overloadedSet } }
+    var overloadReports: Int { lock.withLock { overloadCount } }
     var agcGainReduction: [Int: Double] { lock.withLock { agcReduction } }
     var failure: String? { lock.withLock { failureMessage } }
 
@@ -336,7 +339,12 @@ final class StreamSink: @unchecked Sendable {
 
     func overload(channel: Int, detected: Bool) {
         let handler = lock.withLock { () -> (@Sendable (Int, Bool) -> Void)? in
-            if detected { overloadedSet.insert(channel) } else { overloadedSet.remove(channel) }
+            if detected {
+                overloadedSet.insert(channel)
+                overloadCount += 1
+            } else {
+                overloadedSet.remove(channel)
+            }
             return overloadHandler
         }
         tagger.noteOverload(channel: channel, detected)
