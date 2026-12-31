@@ -359,13 +359,10 @@ struct oss_sdrplay_session {
     /// Set when the API said the receiver was unplugged: a stall then is
     /// the unplug, not a sick service.
     atomic_int removed;
-    /// Held for every sdrplay_api_Update of this session, so no two reach
-    /// the service at once: the app's setting changes (a gain drag sends
-    /// several a second) and the overload acknowledgments the API's event
-    /// thread used to send by itself, in the middle of them.
+    /// Held for each of the app's sdrplay_api_Update calls for this session,
+    /// so they reach the service one at a time. Overload acknowledgments
+    /// don't take it (see handle_event).
     pthread_mutex_t update_lock;
-    /// Overload acknowledgments still being sent on their own threads.
-    atomic_int acks_in_flight;
     /// Per channel: set by the API's GainChange event, which says a gain
     /// change has taken effect. A gain Update waits for it (up to
     /// 100 ms) before the next Update goes out. SoapySDRPlay3 waits up to
@@ -457,47 +454,6 @@ static void stream_b(short *xi, short *xq, sdrplay_api_StreamCbParamsT *params, 
     in_api_callback = 0;
 }
 
-struct overload_ack {
-    struct oss_sdrplay_session *session;
-    sdrplay_api_TunerSelectT tuner;
-};
-
-static void *overload_ack_thread(void *argument) {
-    struct overload_ack *ack = (struct overload_ack *)argument;
-    struct oss_sdrplay_session *session = ack->session;
-    pthread_mutex_lock(&session->update_lock);
-    if (!atomic_load(&session->stopping)) {
-        note_service(api.Update(session->device.dev, ack->tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck,
-                                sdrplay_api_Update_Ext1_None));
-    }
-    pthread_mutex_unlock(&session->update_lock);
-    free(ack);
-    // Last: teardown waits for this before freeing the session.
-    atomic_fetch_sub(&session->acks_in_flight, 1);
-    return NULL;
-}
-
-static void send_overload_ack(struct oss_sdrplay_session *session, sdrplay_api_TunerSelectT tuner) {
-    struct overload_ack *ack = malloc(sizeof *ack);
-    if (ack) {
-        ack->session = session;
-        ack->tuner = tuner;
-        atomic_fetch_add(&session->acks_in_flight, 1);
-        pthread_t thread;
-        pthread_attr_t attributes;
-        pthread_attr_init(&attributes);
-        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
-        int failed = pthread_create(&thread, &attributes, overload_ack_thread, ack);
-        pthread_attr_destroy(&attributes);
-        if (!failed) return;
-        atomic_fetch_sub(&session->acks_in_flight, 1);
-        free(ack);
-    }
-    // No thread: acknowledge here, as before.
-    note_service(api.Update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck,
-                            sdrplay_api_Update_Ext1_None));
-}
-
 static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT event_id,
                          sdrplay_api_TunerSelectT tuner, sdrplay_api_EventParamsT *params) {
     int channel = (tuner == sdrplay_api_Tuner_B && session->config.mode == OSS_SDRPLAY_DUAL_TUNER) ? 1 : 0;
@@ -505,11 +461,13 @@ static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT
     case sdrplay_api_PowerOverloadChange: {
         int detected = params->powerOverloadParams.powerOverloadChangeType == sdrplay_api_Overload_Detected;
         // The API holds further overload messages until this one is
-        // acknowledged. The acknowledgment is an Update, sent on a thread of
-        // its own under the session's update lock: sent from here it could
-        // overlap the app's own Updates (gain drags set off overloads), and
-        // waiting here for that lock could hold up the API's event thread.
-        send_overload_ack(session, tuner);
+        // acknowledged, here in the callback as SDRplay's examples do, and
+        // not under the update lock: a gain Update made while an overload is
+        // pending waits inside the API for this acknowledgment. Sent from a
+        // thread that queued for the lock behind that Update, every second
+        // gain step of a drag waited about 1.4 s for the API to give up
+        // (Scott's log on 07d2058: "driver 1381 to 1479 ms").
+        note_service(api.Update(session->device.dev, tuner, sdrplay_api_Update_Ctrl_OverloadMsgAck, sdrplay_api_Update_Ext1_None));
         session->on_event(session->context, OSS_SDRPLAY_EVENT_OVERLOAD, channel, detected);
         break;
     }
@@ -825,19 +783,6 @@ static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config 
 }
 
 static void teardown(struct oss_sdrplay_session *session) {
-    // An overload acknowledgment still on its way sees `stopping` and sends
-    // nothing; wait for it to let go of the session (up to 10 s, a hung
-    // service's limit). If it never does, leave the session allocated
-    // rather than free it under that thread.
-    int leak = 0;
-    for (int waited = 0; atomic_load(&session->acks_in_flight) > 0; waited++) {
-        if (waited >= 10000) {
-            leak = 1;
-            break;
-        }
-        struct timespec pause = {0, 1000000};
-        nanosleep(&pause, NULL);
-    }
     // Uninit returns once the API's streaming thread has stopped. After an
     // unplug the API has already ended its own threads, and the
     // specification still asks for Uninit and ReleaseDevice.
@@ -846,7 +791,6 @@ static void teardown(struct oss_sdrplay_session *session) {
     note_service(api.ReleaseDevice(&session->device));
     api.UnlockDeviceApi();
     atomic_fetch_sub(&active_sessions, 1);
-    if (leak) return;
     free(session->buffer[0]);
     free(session->buffer[1]);
     pthread_mutex_destroy(&session->update_lock);

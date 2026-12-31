@@ -1135,6 +1135,7 @@ public final class StationController {
             var lastSend: ContinuousClock.Instant?
             // The slowest step of this send, for the event log.
             var slowest: GainChangeTiming?
+            var slowestApplyMS: Int?
             while failure == nil {
                 // At most one gain change every 50 ms, and always the newest
                 // value: a fast drag skips the steps in between. The SDRplay
@@ -1151,23 +1152,36 @@ public final class StationController {
                 guard Self.differOnlyInGain(receiver.channelSettings, wanted, orEqual: true) else { break }
                 lastSend = .now
                 do {
+                    let started = ContinuousClock.now
                     try receiver.apply(wanted)
+                    let took = started.duration(to: .now)
+                    let tookMS = Int(took.components.seconds * 1_000 + took.components.attoseconds / 1_000_000_000_000_000)
                     sent = wanted
-                    if let timing = (receiver as? any GainTimingReporting)?.lastGainChangeTiming,
-                       timing.totalMS > (slowest?.totalMS ?? -1) || timing.timedOut {
-                        slowest = timing
+                    if tookMS > (slowestApplyMS ?? -1) {
+                        slowestApplyMS = tookMS
+                        slowest = (receiver as? any GainTimingReporting)?.lastGainChangeTiming
                     }
                 } catch {
                     failure = error.localizedDescription
                 }
             }
             let slowestStep = slowest
+            let slowestMS = slowestApplyMS ?? 0
             await MainActor.run {
                 guard let self else { return }
                 self.gainSendRunning = false
-                if let timing = slowestStep, timing.totalMS > 300 || timing.timedOut {
-                    self.log("Gain change slow: \(timing.totalMS) ms (driver \(timing.updateMS) ms, confirmation "
-                             + (timing.timedOut ? "not received)" : "\(timing.confirmMS) ms)"))
+                // The whole step, and of it the driver call and the wait for
+                // the receiver's confirmation; the rest waited for the
+                // receiver to be free (another Update, such as an overload
+                // acknowledgment, still going).
+                if slowestMS > 300 {
+                    var text = "Gain change slow: \(slowestMS) ms"
+                    if let timing = slowestStep {
+                        text += " (driver \(timing.updateMS) ms, confirmation "
+                            + (timing.timedOut ? "not received" : "\(timing.confirmMS) ms")
+                            + ", waiting for the receiver \(max(0, slowestMS - timing.totalMS)) ms)"
+                    }
+                    self.log(text)
                 }
                 if let failure {
                     self.errorMessage = failure
