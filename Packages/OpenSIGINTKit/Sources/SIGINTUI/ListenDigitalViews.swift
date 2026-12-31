@@ -68,8 +68,10 @@ struct HDRadioListenRow: View {
                         hd.setOn(on)
                     }))
                     .help("Play the station's digital sound in place of its FM sound, where it sends one.")
+                    // Dimmed, not disabled: it can still be turned off.
+                    .opacity(hd.isPaused ? 0.5 : 1)
                     Spacer()
-                    if hd.isOn {
+                    if hd.isOn, !hd.isPaused {
                         if hd.programs.count > 1 {
                             Picker("Program", selection: $hd.program) {
                                 ForEach(hd.programs) { Text(HDRadioTab.label($0)).tag($0.number) }
@@ -87,6 +89,7 @@ struct HDRadioListenRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .help(hd.info.notFound ? "The station may not send an HD signal, or it is too weak here. If one turns up, it is used by itself." : "")
                 if hd.isPlaying, let title = hd.info.title {
                     Text(title + (hd.info.artist.map { " · \($0)" } ?? ""))
                         .font(.callout)

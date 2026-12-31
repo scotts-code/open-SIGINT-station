@@ -294,6 +294,11 @@ separate program. It is off at every launch.
 * The station is the US FM channel (87.9 to 107.9 MHz, every 0.2 MHz)
   nearest the Listen frequency. The receiver must hear 200 kHz each side of
   it. The privacy policy is checked ten times a second.
+* It looks only while the Listen mode is WFM and the Listen frequency is in
+  the FM broadcast band. Otherwise it is paused: nrsc5 is stopped, the
+  sound is left alone, and the switch stays on, dimmed, with the reason.
+  After 5 s of signal without a digital one it says that no HD signal was
+  found, and still takes one that turns up later.
 * 420 kHz around the station is cut out of the raw IQ buffer
   (`NarrowbandTap`), brought to nrsc5's 744,187.5 samples a second
   (`StreamResampler`) and written to its standard input as 32-bit floats.

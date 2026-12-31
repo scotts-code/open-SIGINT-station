@@ -1338,8 +1338,14 @@ The Decode menu is right after the Listen menu.
   Radio there. The label should change from FM to HD1, with filter and squelch
   dimmed and a short note. Pick HD2 beside it: FM, then HD2. Weaken the
   signal (shorter antenna, less gain) until it drops out: the label should say
-  FM and the text that the HD signal dropped out. In NFM, or outside the FM
-  band, the row is not there.
+  FM and the text that the HD signal dropped out.
+- [ ] **HD Radio, whether it is looking:** with HD Radio on, pick CW, then
+  NFM. The row should dim, keep its check mark, have no FM or HD label, and
+  say it is not looking because it needs WFM. Pick WFM: it says it is
+  looking, then plays HD1. Move to a station without HD: after about 5
+  seconds it should say no HD signal was found there. Move to 120 MHz: it
+  should say the frequency is outside the FM band. With HD Radio off, the
+  row is only there on an FM station in WFM.
 - [ ] **HD Radio, away and back:** move the Listen frequency to a station
   without HD Radio, then to 120 MHz: FM (or nothing) plays and the tab says
   why. Turn Live HD Radio off, and check in Activity Monitor that no nrsc5
