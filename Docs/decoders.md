@@ -574,6 +574,12 @@ because their addresses identify people's phones.
 Decoded messages stay in memory (the newest 5000) until you clear them or
 export them with Export CSV; nothing is written to disk on its own.
 
+Times are in UTC and, beside it, in the Mac's time zone. Where the two fall
+on different days, as in the evening in the Americas, both show their date.
+A help tag on either gives both in full. The CSV files have both too: the
+local ones end in `_local` and carry their distance from UTC
+(`2026-12-30T21:49:12-05:00`).
+
 ## Next
 
 * HFDL: the plan was to reuse dumphfdl (GPLv3). GPL code can't be

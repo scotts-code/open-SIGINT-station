@@ -601,6 +601,10 @@ list), and a screenshot of the Labels tab after scoring.
   **Include probe requests** off, and save. An alert should say what was
   kept. Open the file in Wireshark: beacons and probe responses only.
 - [ ] Messages tab: Export CSV… writes the list; Clear empties it.
+- [ ] Messages tab: every line has a UTC and a Local time column, and the local
+  one agrees with the Mac's clock. While the UTC date is another one (after
+  7 PM Eastern in winter), both show their date. Hold the pointer over either
+  for both times in full. The exported CSV has `time_utc` and `time_local`.
 
 **Report:** how many packets and nodes the mesh recording gave; how many
 access points the import listed; whether Wireshark opened the export.
