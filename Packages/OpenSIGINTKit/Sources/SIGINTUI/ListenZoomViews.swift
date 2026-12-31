@@ -105,7 +105,13 @@ struct ListenZoomHeader: View {
             row(.full)
             row(.icons)
             row(.menu)
+            row(.tight)
         }
+        // Narrower still, the row is cut off at the right instead of making
+        // the whole window wider than the screen (which pushed the sidebar
+        // off its left edge).
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .controlSize(.small)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
@@ -123,6 +129,9 @@ struct ListenZoomHeader: View {
         case icons
         /// Center, Snap, Main zoom and Window in a "More" menu.
         case menu
+        /// As `menu`, and the filter's arrows and reset leave the header
+        /// (Narrower and Wider stay in the filter's pop-up button).
+        case tight
     }
 
     private func row(_ fit: Fit) -> some View {
@@ -163,11 +172,11 @@ struct ListenZoomHeader: View {
                     .help(alert)
             }
             Spacer(minLength: 8)
-            tuning(withCenter: fit != .menu).controlGroupBox()
-            filter.controlGroupBox()
+            tuning(withCenter: fit == .full || fit == .icons).controlGroupBox()
+            filter(arrows: fit != .tight).controlGroupBox()
             zoom.controlGroupBox()
             divider
-            if fit == .menu {
+            if fit == .menu || fit == .tight {
                 moreMenu
             } else {
                 snapToggle(compact: fit == .icons)
@@ -217,42 +226,56 @@ struct ListenZoomHeader: View {
     /// Filter: its name and a pop-up button of usual widths for the mode,
     /// showing the width in cyan like the passband. No bare − and +, which
     /// read as zoom; ↑/↓ and dragging the passband edge still step it.
-    private var filter: some View {
+    private func filter(arrows: Bool) -> some View {
         HStack(spacing: 4) {
             groupName("Filter")
             // Arrows that close in and spread out show what happens to the
             // passband (Scott's idea), and can't be taken for Zoom's − and +.
-            Button { controller.stepFilter(by: -1) } label: {
-                Image(systemName: "arrow.right.and.line.vertical.and.arrow.left")
+            if arrows { narrowerButton }
+            filterMenu
+            if arrows {
+                widerButton
+                FilterResetButton(controller: controller, outlined: true)
             }
-            .accessibilityLabel("Narrower filter")
-            .help("Narrower filter\nNarrows the filter one step (⌥⌘↓).")
-            Menu {
-                ForEach(StationController.usualFilterWidths(for: demod.mode), id: \.self) { width in
-                    Button(FrequencyFormatting.string(hertz: width, decimals: width < 10_000 ? 1 : 0)) {
-                        controller.setFilterWidth(width)
-                    }
-                }
-                Divider()
-                Button("Narrower (↓)") { controller.stepFilter(by: -1) }
-                Button("Wider (↑)") { controller.stepFilter(by: 1) }
-            } label: {
-                Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
-                    .monospacedDigit()
-                    .foregroundStyle(.cyan)
-                    .oneLine()
-            }
-            .menuStyle(.button)
-            .fixedSize() // never cut off the unit ("199.4 kHz")
-            .help("Filter width\nWhat you hear: the cyan passband. Pick a usual width for the mode; ↑/↓ with the zoom selected (or ⌥⌘↑/↓) step it, and so does dragging the passband's edge.")
-            Button { controller.stepFilter(by: 1) } label: {
-                Image(systemName: "arrow.left.and.line.vertical.and.arrow.right")
-            }
-            .accessibilityLabel("Wider filter")
-            .help("Wider filter\nWidens the filter one step (⌥⌘↑).")
-            FilterResetButton(controller: controller, outlined: true)
         }
         .buttonStyle(.bordered)
+    }
+
+    private var narrowerButton: some View {
+        Button { controller.stepFilter(by: -1) } label: {
+            Image(systemName: "arrow.right.and.line.vertical.and.arrow.left")
+        }
+        .accessibilityLabel("Narrower filter")
+        .help("Narrower filter\nNarrows the filter one step (⌥⌘↓).")
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            ForEach(StationController.usualFilterWidths(for: demod.mode), id: \.self) { width in
+                Button(FrequencyFormatting.string(hertz: width, decimals: width < 10_000 ? 1 : 0)) {
+                    controller.setFilterWidth(width)
+                }
+            }
+            Divider()
+            Button("Narrower (↓)") { controller.stepFilter(by: -1) }
+            Button("Wider (↑)") { controller.stepFilter(by: 1) }
+        } label: {
+            Text(FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1))
+                .monospacedDigit()
+                .foregroundStyle(.cyan)
+                .oneLine()
+        }
+        .menuStyle(.button)
+        .fixedSize() // never cut off the unit ("199.4 kHz")
+        .help("Filter width\nWhat you hear: the cyan passband. Pick a usual width for the mode; ↑/↓ with the zoom selected (or ⌥⌘↑/↓) step it, and so does dragging the passband's edge.")
+    }
+
+    private var widerButton: some View {
+        Button { controller.stepFilter(by: 1) } label: {
+            Image(systemName: "arrow.left.and.line.vertical.and.arrow.right")
+        }
+        .accessibilityLabel("Wider filter")
+        .help("Wider filter\nWidens the filter one step (⌥⌘↑).")
     }
 
     /// Zoom: out, the span shown (a pop-up button), in. Changes only what

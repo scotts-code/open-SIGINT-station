@@ -1254,13 +1254,16 @@ struct ListenControls: View {
     /// Shown while the listening filter sits on the receiver's own center
     /// spike, which comes through as a tone or hum.
     private var receiverCenterNote: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-            Text("Listening on the receiver center, where the receiver makes its own spike.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        // The button goes under the note: beside it, its title was cut off
+        // in the sidebar's width.
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                Text("Listening on the receiver center, where the receiver makes its own spike.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Button("Move Receiver Away") { controller.moveReceiverAwayFromVFO() }
                 .controlSize(.small)
                 .help("Retune the receiver so its center sits below the listening frequency, off the signal. The VFO stays where it is.")
