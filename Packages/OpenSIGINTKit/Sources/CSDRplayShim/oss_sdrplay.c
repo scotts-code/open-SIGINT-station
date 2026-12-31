@@ -339,6 +339,10 @@ struct oss_sdrplay_session {
     int64_t block_start[2];
     unsigned int expected_first[2];
     int have_expected[2];
+    // Per channel: when counting started and `produced` then, to check a
+    // gap against the clock.
+    int64_t clock_start_ns[2];
+    int64_t clock_start_produced[2];
 
     /// Set once stopping starts; callbacks then return without calling the
     /// app, which may already have let go of `context`.
@@ -367,9 +371,24 @@ static void stream(struct oss_sdrplay_session *session, int channel, const short
     }
     // firstSampleNum counts samples on the receiver (a 32-bit counter that
     // wraps); a jump means the API dropped samples, so the index jumps too.
+    int64_t now = now_ns();
+    if (!session->have_expected[channel]) {
+        session->clock_start_ns[channel] = now;
+        session->clock_start_produced[channel] = session->produced[channel];
+    }
     if (session->have_expected[channel] && params->firstSampleNum != session->expected_first[channel]) {
         unsigned int gap = params->firstSampleNum - session->expected_first[channel];
-        if (gap < 0x80000000u) {
+        // No more samples can have been lost than the clock allows: with both
+        // RSPduo tuners running, firstSampleNum has jumped after gain changes
+        // with no samples missing, and the dropped count climbed by hundreds
+        // of millions while the waterfall ran on. Half a second of slack
+        // covers samples that arrive in bursts.
+        double rate = session->config.sample_rate_hz;
+        int64_t allowed = session->clock_start_produced[channel]
+            + (int64_t)((double)(now - session->clock_start_ns[channel]) * 1e-9 * rate + 0.5 * rate)
+            - session->produced[channel] - (int64_t)count;
+        if (gap < 0x80000000u && (int64_t)gap > allowed) gap = allowed > 0 ? (unsigned int)allowed : 0;
+        if (gap > 0 && gap < 0x80000000u) {
             // Flush what was collected, then skip the missing samples.
             if (session->filled[channel] > 0) {
                 session->on_block(session->context, channel, session->buffer[channel], session->filled[channel],
