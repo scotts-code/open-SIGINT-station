@@ -102,6 +102,47 @@ jobs:
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO
 
+  # TEMPORARY: finds out why one test stalls on this Mac; removed before merging.
+  stall-diagnosis:
+    name: TEMPORARY stall diagnosis
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the tests
+        working-directory: Packages/OpenSIGINTKit
+        run: sysctl hw.ncpu hw.memsize && swift build --build-tests 2>&1 | tail -3
+
+      - name: Run and sample
+        working-directory: Packages/OpenSIGINTKit
+        run: |
+          look() {
+            echo "=== $1"
+            swift test --skip-build --filter "$2" > run.log 2>&1 &
+            job=$!
+            for i in $(seq 40); do
+              sleep 5
+              kill -0 $job 2>/dev/null || break
+              pid=$(pgrep -x xctest | head -1)
+              if [ -n "$pid" ] && grep -q "$3" run.log; then
+                uptime
+                sample "$pid" 3 -file sample.txt > /dev/null 2>&1
+                grep -v '^ *$' sample.txt | head -260
+                break
+              fi
+            done
+            wait $job || true
+            grep -E "STALL|Sound beside|error:|passed \(|failed \(" run.log || true
+          }
+          look "no stall" "StationStallDiagnosisTests/testANoStall" "first sound"
+          look "stall" "StationStallDiagnosisTests/testBStall" "first s"
+          look "short stall" "StationStallDiagnosisTests/testCShortStall" "never"
+          look "pool thread held" "StationStallDiagnosisTests/testDPoolThreadHeld" "never"
+          look "the test itself" "StationControllerTests/testABusyDisplay" "never"
+          look "after earlier classes" "(SiteNoiseSurveyTests|SpikeGroupingTests|SignalTrialTests|StationControllerTests/testABusyDisplay)" "never"
+
   linux:
     needs: privacy
     # Pull requests, main and manual runs only; plain branch pushes skip it.
