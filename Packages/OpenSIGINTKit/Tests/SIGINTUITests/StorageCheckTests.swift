@@ -110,7 +110,7 @@ final class StorageCheckTests: XCTestCase {
         var schedule = MonitorSchedule()
         schedule.action = .record
         schedule.summaryAtEnd = false
-        controller.runScheduleNow(schedule)
+        controller.monitoring.runScheduleNow(schedule)
         let first = try XCTUnwrap(controller.monitorSessions.first?.recording)
 
         controller.stopRecordingIfFull(DriveSpace(free: 60e9, total: 64e9, isHomeDrive: false, fileLimit: 1))
@@ -119,7 +119,7 @@ final class StorageCheckTests: XCTestCase {
         XCTAssertNotEqual(first, second)
         controller.stopRecordingIfFull(DriveSpace(free: 0, total: 64e9, isHomeDrive: false))
         XCTAssertFalse(controller.isRecording)
-        controller.startPendingRecordings()
+        controller.monitoring.tick(now: Date())
         XCTAssertFalse(controller.isRecording)
         XCTAssertTrue(controller.monitorSessions.first?.notes.contains { $0.contains("almost full") } == true)
         controller.finishRecordingsBeforeQuitting()

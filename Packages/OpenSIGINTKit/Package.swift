@@ -114,7 +114,7 @@ let package = Package(
                 swiftSettings: strictConcurrency),
         // What the station does by itself (schedules, alert rules, summaries),
         // without a window.
-        .target(name: "SIGINTOperations", dependencies: ["SIGINTDetect", "SIGINTDisplay"], swiftSettings: strictConcurrency),
+        .target(name: "SIGINTOperations", dependencies: ["SIGINTCore", "SIGINTDetect", "SIGINTDisplay"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTStation", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",

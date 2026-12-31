@@ -83,11 +83,11 @@ final class MonitoringControllerTests: XCTestCase {
         var schedule = MonitorSchedule()
         schedule.name = "Try it"
         schedule.durationMinutes = 5
-        controller.runScheduleNow(schedule)
+        controller.monitoring.runScheduleNow(schedule)
         XCTAssertEqual(controller.monitorSessions.count, 1)
-        controller.monitorTick(now: Date())
+        controller.monitoring.tick(now: Date())
         XCTAssertEqual(controller.monitorSessions.count, 1, "a run started by hand is not ended by its schedule")
-        controller.endAllSessions()
+        controller.monitoring.endAllSessions()
         XCTAssertTrue(controller.monitorSessions.isEmpty)
         let url = try XCTUnwrap(controller.lastSummaryURL)
         let text = try String(contentsOf: url, encoding: .utf8)
@@ -96,7 +96,7 @@ final class MonitoringControllerTests: XCTestCase {
         XCTAssertTrue(url.path.contains("Recordings/Reports/session_"), url.path)
 
         // The alert is in the log on disk too.
-        let summary = controller.makeSummary(title: "x", start: alert.time - 1, end: alert.time + 1)
+        let summary = controller.monitoring.makeSummary(title: "x", start: alert.time - 1, end: alert.time + 1)
         XCTAssertEqual(summary.alerts.first?.id, alert.id)
     }
 
@@ -116,12 +116,12 @@ final class MonitoringControllerTests: XCTestCase {
         schedule.scanLowerHz = 9e6
         schedule.scanUpperHz = 12e6
         schedule.summaryAtEnd = false
-        controller.runScheduleNow(schedule)
+        controller.monitoring.runScheduleNow(schedule)
         XCTAssertTrue(controller.scanStatus.isRunning, controller.scanStatus.message ?? "")
         XCTAssertEqual(controller.scans.plan.ranges, savedRanges, "the saved plan is left as it was")
         let notes = try XCTUnwrap(controller.monitorSessions.first?.notes)
         XCTAssertTrue(notes.contains("Scanning 9.000–12.000 MHz."), "\(notes)")
-        controller.endAllSessions()
+        controller.monitoring.endAllSessions()
         XCTAssertFalse(controller.scanStatus.isRunning)
         XCTAssertEqual(controller.scanStatus.message, "The scheduled session ended.")
     }
@@ -139,11 +139,11 @@ final class MonitoringControllerTests: XCTestCase {
         schedule.name = "Record"
         schedule.action = .record
         schedule.summaryAtEnd = false
-        controller.runScheduleNow(schedule)
+        controller.monitoring.runScheduleNow(schedule)
         XCTAssertTrue(controller.isRecording)
         let recording = try XCTUnwrap(controller.monitorSessions.first?.recording)
         try await Task.sleep(for: .milliseconds(300))
-        controller.endAllSessions()
+        controller.monitoring.endAllSessions()
         XCTAssertFalse(controller.isRecording)
         XCTAssertTrue(FileManager.default.fileExists(atPath: recording.appendingPathExtension("sigmf-meta").path)
             || FileManager.default.fileExists(atPath: recording.path + ".sigmf-meta"))

@@ -33,7 +33,7 @@ public struct MonitorMenuItems: View {
         Button("Show Reports in Finder") { MonitorWindow.reveal(controller.lastSummaryURL ?? controller.reportsDirectory) }
         #endif
         Divider()
-        Button("End Running Sessions") { controller.endAllSessions() }
+        Button("End Running Sessions") { controller.monitoring.endAllSessions() }
             .disabled(controller.monitorSessions.isEmpty)
     }
 
@@ -155,7 +155,7 @@ struct MonitorStatusBar: View {
                         .foregroundStyle(.red)
                     Text("\(session.name): \(session.action.name) until \(Self.time(session.occurrence.end))")
                     Spacer()
-                    Button("End Now") { controller.endSession(session, reason: "stopped by hand") }
+                    Button("End Now") { controller.monitoring.endSession(session, reason: "stopped by hand") }
                         .help("Ends the session now and writes its summary.")
                 }
                 .font(.callout)
@@ -168,7 +168,7 @@ struct MonitorStatusBar: View {
 
     private var nextText: String {
         guard controller.monitorSettings.enabled else { return "Monitoring is off." }
-        guard let next = controller.nextScheduledRun else { return "No session is scheduled." }
+        guard let next = controller.monitoring.nextScheduledRun else { return "No session is scheduled." }
         return "Next: \(next.schedule.name), \(Self.dayTime(next.occurrence.start))."
     }
 
@@ -235,7 +235,7 @@ struct ScheduleEditor: View {
                 .labelsHidden()
                 .frame(width: 100)
                 .help(schedule.action.help)
-                Button("Run Now") { controller.runScheduleNow(schedule) }
+                Button("Run Now") { controller.monitoring.runScheduleNow(schedule) }
                     .disabled(!controller.monitorSettings.enabled)
                     .help("Starts this session now for its usual length, to try it out. Needs monitoring on.")
                 Button(action: remove) { Image(systemName: "minus.circle") }
@@ -561,7 +561,7 @@ struct AlertLogView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Clear List") { controller.clearAlertList() }
+                Button("Clear List") { controller.monitoring.clearAlertList() }
                     .disabled(controller.monitorAlerts.isEmpty)
                     .help("Clears this list. The alert log on disk keeps them for the summaries.")
             }

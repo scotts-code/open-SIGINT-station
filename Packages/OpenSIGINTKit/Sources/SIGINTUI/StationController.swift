@@ -688,23 +688,13 @@ public final class StationController {
 
     // MARK: Unattended monitoring (StationController+Monitoring)
 
-    /// Schedules, alert rules and the daily summary, saved in their own file.
-    public var monitorSettings = MonitorSettings() {
-        didSet { monitorSettingsChanged(from: oldValue) }
-    }
-    /// Alerts fired since launch, newest last (all are in the alert log).
-    public internal(set) var monitorAlerts: [MonitorAlert] = []
-    /// Scheduled sessions running now.
-    public internal(set) var monitorSessions: [MonitorSessionState] = []
-    /// The newest summary report written.
-    public internal(set) var lastSummaryURL: URL?
-    @ObservationIgnored var monitor = MonitorRuntime()
-    /// Starts a scan for a scheduled Scan session; set by the automatic
-    /// scanner when the app has one. Returns false when it cannot scan, and
-    /// the session watches instead.
-    @ObservationIgnored public var scheduledScanHandler: (@MainActor (MonitorScanRequest) -> Bool)?
-    /// Stops the scan a session started.
-    @ObservationIgnored public var scheduledScanStopHandler: (@MainActor (MonitorScanRequest) -> Void)?
+    /// Schedules, alert rules and summaries at work.
+    public let monitoring = MonitorRunner()
+    @ObservationIgnored var monitorNotifier: MonitorNotifier?
+    /// When the scan a session started began, so ending the session stops
+    /// that scan and not one started later by hand.
+    @ObservationIgnored var scheduledScanStart: Date?
+
     // MARK: Automatic scanning
 
     /// What the scan is doing (idle when none is running).
@@ -2270,7 +2260,7 @@ public final class StationController {
 
     func updateSleepBlocker() {
         let streaming = keepAwakeWhileStreaming && receiver != nil
-        sleepBlocker.set(streaming || monitorWantsAwake || selfTest.isRunning, reason: "open-SIGINT-station is streaming or monitoring")
+        sleepBlocker.set(streaming || monitoring.wantsAwake || selfTest.isRunning, reason: "open-SIGINT-station is streaming or monitoring")
     }
 
     /// Stops and restarts the receiver's stream off the main thread, since a
