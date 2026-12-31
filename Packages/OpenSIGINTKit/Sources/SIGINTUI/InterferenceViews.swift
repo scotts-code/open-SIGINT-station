@@ -233,6 +233,7 @@ private struct CombCard: View {
 
     @ViewBuilder private var expandedDetail: some View {
         CombNameField(controller: controller, item: item)
+        CombCheck(controller: controller, item: item)
         ForEach(item.causes) { cause in
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(cause.confidence.name): \(cause.name)").font(.callout)
@@ -275,6 +276,47 @@ private struct CombNameField: View {
     private func save() {
         controller.interference.name(item.id, text)
         text = ""
+    }
+}
+
+/// Tells by a small move of the receiver whether a comb is on the air at
+/// these frequencies, or a false copy.
+private struct CombCheck: View {
+    let controller: StationController
+    let item: TrackedComb
+
+    var body: some View {
+        let check = controller.signalCheck
+        let isMine = check.combID == item.id
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                if isMine, check.isRunning {
+                    Button("Stop") { check.cancel() }
+                    ProgressView(value: check.progress).frame(width: 120)
+                } else {
+                    Button("Check Signal") { check.check(comb: item.id) }
+                        .disabled(controller.receiver == nil || check.isRunning)
+                        .help(SignalCheckSummary.help)
+                }
+            }
+            .controlSize(.small)
+            if let problem {
+                Text("Can't tell. \(problem)").font(.caption).foregroundStyle(.secondary)
+            } else if let origin = item.origin {
+                Text(origin.title).font(.callout).bold()
+                Text(origin.explanation).font(.caption)
+                if let advice = origin.advice { Text(advice).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var problem: String? {
+        guard controller.signalCheck.combID == item.id, let outcome = controller.signalCheck.outcome else { return nil }
+        switch outcome {
+        case .found: return nil
+        case .unsure(let text), .stopped(let text): return text
+        }
     }
 }
 
@@ -398,6 +440,7 @@ struct CombDetail: View {
                     Text("\(InterferenceFormat.change(change)) since Set Reference").font(.callout).monospacedDigit()
                 }
                 CombNameField(controller: controller, item: item)
+                CombCheck(controller: controller, item: item)
                 Divider()
                 HStack {
                     Button("Zoom to Comb") {

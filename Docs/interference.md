@@ -96,6 +96,19 @@ spaced but shifted, something at that rate is modulating another clock.
 The level is averaged over every line the comb should have, so it still
 reads when single lines are too weak to see.
 
+### Is the comb really there?
+
+**Check Signal** in a comb's details moves the receiver a few kilohertz and
+back, and follows up to seven of the comb's strongest lines. Most of them must
+agree. The answer stays with the comb until you retune:
+
+- It keeps its frequencies: it is on the air there, or comes in by the cable.
+- It moves the opposite way, or several times as far: a false copy. Its source
+  is on another frequency, which the app names when it can.
+- It keeps its distance from the center: it is made after the tuning stage,
+  by the receiver itself or by strong outside signals mixing in it. Unplug the
+  antenna to tell which.
+
 ### Naming a source
 
 Once you know what makes a comb, type a name for it, such as "LED light", in
@@ -168,7 +181,7 @@ that gives them away as made by the receiver:
 | --- | --- |
 | stays at its frequency | A station, or interference from outside |
 | moves up 20 kHz, the wrong way across the display | A mirror image of a signal on the other side of the center |
-| moves up 10 kHz, staying put on the display | Made inside the receiver, after tuning |
+| moves up 10 kHz, staying put on the display | Made in the receiver after tuning, by itself or from strong outside signals mixing in it |
 | moves by some other whole multiple | A false copy, picked up by a multiple of the tuning oscillator |
 
 **Check Signal** does this for you. Right-click the line and choose Check

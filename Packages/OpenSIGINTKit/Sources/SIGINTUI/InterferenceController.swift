@@ -42,6 +42,8 @@ public struct TrackedComb: Identifiable, Sendable, Equatable {
     public var lastFound: Double
     /// Height when "Set Reference" was pressed: changes are shown against it.
     public var referenceDB: Double?
+    /// Where it is made, once checked by moving the receiver.
+    public var origin: SignalVerdict?
 
     public var heightDB: Double { heights.last?.dB ?? Double(comb.typicalHeightDB) }
     /// Change since the reference, dB; negative is quieter.
@@ -300,6 +302,11 @@ public final class InterferenceController {
         }
         if members != combOfCarrier { combOfCarrier = members }
         if result.ownCarriers != ownCarriers { ownCarriers = result.ownCarriers }
+    }
+
+    func setOrigin(_ verdict: SignalVerdict, of id: TrackedComb.ID) {
+        guard let i = combs.firstIndex(where: { $0.id == id }) else { return }
+        combs[i].origin = verdict
     }
 
     // MARK: Named sources

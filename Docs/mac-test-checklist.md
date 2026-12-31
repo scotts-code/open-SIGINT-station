@@ -822,6 +822,8 @@ carrier list.
 - [ ] In Analysis > Interference, under Noise Sources, rename it, then quit and
   start the app: the new name is there. Remove it: the label goes back to the
   spacing alone.
+- [ ] Click a strong comb's label and press Check Signal. The receiver moves for
+  about two seconds and goes back, and the answer stays in the comb's details.
 - [ ] In a quiet gap between two strong cellular signals (880.689 MHz at
   6 MS/s), no comb should be listed unless there is one.
 
