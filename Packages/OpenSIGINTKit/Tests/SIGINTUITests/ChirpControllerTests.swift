@@ -93,6 +93,27 @@ final class ChirpControllerTests: XCTestCase {
         XCTAssertEqual(sightings.first?.time(atHz: 9.76e6) ?? 0, 2, accuracy: 0.03)
     }
 
+    /// Samples that came in after the last look and before a retune are
+    /// searched too.
+    func testSamplesJustBeforeARetuneAreSearched() async {
+        let capture = SourceEngine(rollingSeconds: 20), engine = ChirpEngine()
+        let rate = 500_000.0, second = [Float](repeating: 0.001, count: 1_000_000)
+        func ingest(_ at: Int, center: Double) {
+            capture.ingest(IQBlock(samples: second, sampleRate: rate, centerFrequency: center, startIndex: at * 500_000))
+        }
+        func step(_ now: Double) async -> ChirpEngine.StepResult {
+            await engine.step(capture: capture, channel: 0, settings: ChirpFinderSettings(searchOtherRates: false), usableHalfWidth: nil, now: now)
+        }
+        ingest(0, center: 10e6)
+        _ = await step(1)
+        ingest(1, center: 10e6)
+        ingest(2, center: 10e6)
+        ingest(3, center: 11e6)
+        let listened = await step(4).listened
+        XCTAssertEqual(listened.map(\.lowHz), [9.775e6, 10.775e6])
+        XCTAssertEqual(listened.map { $0.end - $0.start }, [2, 1], "seconds on each tuning")
+    }
+
     func testRecordingSearch() async throws {
         let directory = try folder()
         defer { try? FileManager.default.removeItem(at: directory) }
