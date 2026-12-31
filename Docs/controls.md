@@ -247,7 +247,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
 | ⌘L | Listening on/off | Listen |
 | ⌥⌘M | Mute | Listen |
-| ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Listen |
+| ⌥⌘1 to ⌥⌘8 | AM, USB, LSB, CW, NFM, WFM, D-STAR, FreeDV | Listen |
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
 | ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
@@ -369,6 +369,17 @@ width, a carrier or keying as CW, data or voice as the band's sideband),
 then the band plan's usual mode there. Otherwise the mode stays. A short
 note under the mode says it was automatic and why ("Set to NFM, 12.5 kHz automatically: measured as FM"); picking a mode
 yourself clears it, and nothing changes your pick afterwards.
+With D-STAR picked, a signal that could be D-STAR (narrow FM or data, where
+D-STAR may be decoded) keeps it, and the note says so. With FreeDV
+picked, a signal that measures as USB or LSB keeps FreeDV.
+
+**FreeDV voice.** This is digital voice used on the ham bands, mostly on
+14.236 MHz. Pick FreeDV in Listen, then choose a frequency from the FreeDV
+Frequencies menu, set its dial frequency, or click the signal: the app finds
+the exact middle. It plays FreeDV's RADE voice, V1 and V2 (FreeDV 2.0 and
+later), and logs each transmission in the Decoders window. V2 call signs show
+5 to 15 seconds into a transmission; V1 call signs are not read. Between
+voices Listen is silent, unless "Play sideband between voices" is on.
 
 **Receiver follows Listen** (a switch under the VFO field): tune Listen
 anywhere the receiver can reach and the receiver comes along, parked to one

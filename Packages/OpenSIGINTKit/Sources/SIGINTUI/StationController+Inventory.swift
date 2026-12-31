@@ -323,7 +323,8 @@ extension StationController {
         let width = carrier.frequency.upperBound - carrier.frequency.lowerBound
         applyListenSuggestion(Self.suggestListening(estimate: carrierInfo[carrier.id]?.estimate, width: width,
                                                     at: carrier.centerFrequency,
-                                                    usual: usualListening(at: carrier.centerFrequency)))
+                                                    usual: usualListening(at: carrier.centerFrequency)),
+                              at: carrier.centerFrequency)
         // USB data modes are heard best tuned just below the signal.
         let mode = audio.demod.mode
         let frequency = mode == .usb ? carrier.frequency.lowerBound - 200 : carrier.centerFrequency

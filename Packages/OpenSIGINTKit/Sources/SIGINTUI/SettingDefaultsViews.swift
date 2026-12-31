@@ -16,7 +16,7 @@ struct FilterResetButton: View {
         let button = Button { controller.resetFilterWidth() } label: { Image(systemName: "arrow.counterclockwise") }
             .disabled(controller.isFilterAtDefault)
             .accessibilityLabel("Reset filter to \(controller.defaultFilterText)")
-            .help("Reset filter\nBack to \(controller.defaultFilterText), the usual filter width for \(controller.audio.demod.mode.name) (⌥⌘0).")
+            .help("Reset filter\nBack to \(controller.defaultFilterText), the usual filter width for \(controller.audio.mode.name) (⌥⌘0).")
         if outlined {
             button.buttonStyle(.bordered)
         } else {

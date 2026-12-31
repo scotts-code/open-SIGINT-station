@@ -155,6 +155,27 @@ final class HDRadioTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: decoder.path + ".args"), "never started")
     }
 
+    func testAStationWithoutHDIsSaidToHaveNone() async throws {
+        // Takes the signal and never finds anything in it.
+        let engine = HDRadioEngine(audio: HDRadioAudio(), confined: false)
+        let decoder = try standIn("cat > /dev/null")
+        let early = try await feed(engine, decoder: decoder, blocks: 45)
+        XCTAssertEqual(early.state, .decoding(stationHz: 105.1e6))
+        XCTAssertFalse(early.info.notFound, "still looking")
+        await engine.stop()
+        let late = try await feed(engine, decoder: decoder, blocks: 55)
+        XCTAssertEqual(late.state, .decoding(stationHz: 105.1e6), "one that turns up later is still taken")
+        XCTAssertTrue(late.info.notFound)
+        var info = late.info
+        info.read("20:18:00 Synchronized")
+        XCTAssertFalse(info.notFound)
+        await engine.stop()
+        // The usual stand-in finds one at once.
+        let found = try await feed(engine, decoder: try standIn(), blocks: 55)
+        XCTAssertFalse(found.info.notFound)
+        await engine.stop()
+    }
+
     func testADecoderThatQuitsIsReported() async throws {
         let decoder = try standIn("echo \"unknown option\" >&2; exit 1")
         let engine = HDRadioEngine(audio: HDRadioAudio(), confined: false)
@@ -274,7 +295,7 @@ final class HDRadioTests: XCTestCase {
         audio.enabled = true
         let engine = HDRadioEngine(audio: audio), capture = SourceEngine(rollingSeconds: 3)
         let count = Int(rate / 10)
-        var info = HDRadioInfo(), played = 0, blocks = 0, loud: Float = 0, busy = 0.0
+        var info = HDRadioInfo(), played = 0, blocks = 0, foundAt: Int?, notFoundAt: Int?, loud: Float = 0, busy = 0.0
         let start = ContinuousClock.now
         for at in stride(from: 0, through: data.count / 8 - count, by: count) {
             var samples = [Float](repeating: 0, count: 2 * count)
@@ -286,10 +307,12 @@ final class HDRadioTests: XCTestCase {
             busy += Double((ContinuousClock.now - before).components.attoseconds) / 1e18
             loud = max(loud, audio.replace([Float](repeating: 0, count: 4_800)).map(abs).max() ?? 0)
             if audio.isPlaying { played += 1 }
+            if info.synchronized, foundAt == nil { foundAt = blocks }
+            if info.notFound, notFoundAt == nil { notFoundAt = blocks }
             blocks += 1
             try await Task.sleep(until: start + .milliseconds(100 * blocks), clock: .continuous)
         }
-        print("HD Radio: \(info)\nplayed \(played) of \(blocks) blocks, loudest \(loud), \(busy / Double(blocks) * 1_000) ms a block")
+        print("HD Radio: \(info)\nplayed \(played) of \(blocks) blocks, loudest \(loud), \(busy / Double(blocks) * 1_000) ms a block; found at block \(foundAt ?? -1), given up at \(notFoundAt ?? -1)")
         XCTAssertNotNil(info.stationName)
         XCTAssertGreaterThan(played, blocks / 2)
         XCTAssertGreaterThan(loud, 0.05)
@@ -317,7 +340,23 @@ final class HDRadioControllerTests: XCTestCase {
         // Any program will do for being found.
         hd.chooseDecoder(URL(fileURLWithPath: "/bin/sh"))
         XCTAssertEqual(hd.decoder?.path, "/bin/sh")
+        // It looks only on an FM station in WFM, and stays on meanwhile.
+        station.setVFO(90.9e6)
+        for mode in [ListenMode.analog(.cw), .digital(.dstar)] {
+            station.setListenMode(mode)
+            await hd.step()
+            XCTAssertTrue(hd.isPaused)
+            XCTAssertTrue(hd.isOn)
+            XCTAssertFalse(hd.droppedOut)
+            XCTAssertEqual(hd.listenStatus, "Not looking for HD: it needs the WFM mode. It starts again when you pick WFM.")
+        }
+        station.setListenMode(.analog(.wfm))
+        station.setVFO(162.4e6)
         await hd.step()
+        XCTAssertTrue(hd.listenStatus.hasPrefix("Not looking for HD: the Listen frequency is outside"), hd.listenStatus)
+        station.setVFO(90.9e6)
+        await hd.step()
+        XCTAssertFalse(hd.isPaused)
         XCTAssertEqual(hd.state, .waiting("Waiting for a receiver or a recording."))
         hd.playsInListen = false
         XCTAssertFalse(station.hdRadioAudio.enabled)

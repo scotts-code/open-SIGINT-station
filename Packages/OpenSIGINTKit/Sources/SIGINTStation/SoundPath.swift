@@ -11,13 +11,16 @@ public struct SoundSettings: Equatable, Sendable {
     public var tuner: Int
     public var demod: DemodSettings
     public var toSpeakers: Bool
+    /// Silence in place of the sound, with its level still measured.
+    public var muted: Bool
     /// Bands where nothing may be heard.
     public var policy: PrivacyPolicy
 
-    public init(tuner: Int, demod: DemodSettings, toSpeakers: Bool, policy: PrivacyPolicy = .usDefault) {
+    public init(tuner: Int, demod: DemodSettings, toSpeakers: Bool, muted: Bool = false, policy: PrivacyPolicy = .usDefault) {
         self.tuner = tuner
         self.demod = demod
         self.toSpeakers = toSpeakers
+        self.muted = muted
         self.policy = policy
     }
 }
@@ -123,6 +126,7 @@ public final class SoundPath: @unchecked Sendable {
                     if listener.policy != now.policy { listener = Listener(policy: now.policy) }
                     guard var sound = listener.process(block, settings: now.demod) else { continue }
                     for source in sources { sound.audio = source.replace(sound.audio) }
+                    if now.muted { sound.audio = [Float](repeating: 0, count: sound.audio.count) }
                     let tone = listener.readTone(sound.audio, settings: now.demod)
                     let skipped = skippedBefore + follower.skipped
                     lock.withLock { reported = (tone, skipped) }

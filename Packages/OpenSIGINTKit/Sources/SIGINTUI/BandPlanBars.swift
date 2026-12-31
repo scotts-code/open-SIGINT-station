@@ -31,7 +31,8 @@ extension StationController {
     public func listenAsExpected(at hertz: Double) {
         // The one mode suggestion, from the band plan alone here; it keeps
         // the mode, and says so, where the plan has nothing.
-        applyListenSuggestion(Self.suggestListening(estimate: nil, width: nil, at: hertz, usual: usualListening(at: hertz)))
+        applyListenSuggestion(Self.suggestListening(estimate: nil, width: nil, at: hertz, usual: usualListening(at: hertz)),
+                              at: hertz)
         if canListen(at: hertz) {
             listen(at: hertz)
         } else {
