@@ -71,9 +71,9 @@ jobs:
     # Pull requests, main and manual runs only; plain branch pushes skip it.
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: macos-15
-    # Tests take 24 to 34 min and the two app builds about 10 more on the
-    # hosted runner, so 45 min left almost no room.
-    timeout-minutes: 60
+    # Tests take 40 to 50 min and the two app builds 12 or more on the hosted
+    # runner. A slow machine ran past 60 min with every test passed.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
