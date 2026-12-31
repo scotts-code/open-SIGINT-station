@@ -106,6 +106,43 @@ encoding agree with each other and with the published description. A
 real recording decoded side by side with WSJT-X is the next check, on the
 Mac with the RSPduo.
 
+## FT4
+
+FT4 carries the same messages as FT8, faster: transmissions of 5 s in slots of
+7.5 s, with four tones 20.8 Hz apart. `FT4Decoder` is written for this project
+from the same QEX paper. It uses a receiver of its own (`SlotReceiver`, with
+`dsp_slots.cpp` in the C++ core), which looks harder for weak and fading
+signals than FT8's:
+
+1. **Search.** The four 4-symbol sync blocks are compared with the signal at
+   steps of a quarter symbol and a quarter tone, each block with its phase.
+   The first or the last block may be missing. The best 120 places are tried.
+2. **Settle.** Time and frequency are refined for each place, and at least 43%
+   of the sync symbols must have the right tone as the strongest.
+3. **Soft bits.** Four symbols at a time are read as one, then two, then one:
+   long runs help with weak steady signals, short ones with fast fading. The
+   strength is followed over about 10 symbols.
+4. **Correction.** The tones and the error-correcting code are read in turns,
+   up to 4 times. If that does not settle, the likeliest codeword is searched
+   among those that change up to 2 of the most reliable bits.
+5. **Refusal.** The CRC must hold. The tones that were sent must also stand
+   out over the others (2.5 times their power, 2.95 after a search), and after
+   a search at most 27% of the bits may have been wrong.
+6. **Again.** Each transmission read is taken out of the signal, and the band
+   is searched again, up to three times, for weaker ones under it.
+
+Measured when written, of 100 signals each, SNR in 2500 Hz: in steady noise all
+were read at -15 dB, about 90 at -16.5 and 70 at -17; with two paths fading at
+1 Hz, about 90 at -13 dB. Nothing was read from 1,430 stretches of 8 s of loud voice-like
+sound, and 130 each of noise, FT8, RTTY, PSK31, MFSK16, Morse, drifting
+carriers and clicks, all made by computer.
+
+Checked with WSJT-X 3.0.2 both ways: it reads the test signals made here, and
+on three published recordings this decoder reads every message WSJT-X reads.
+It has not been tried on a live antenna yet.
+
+Not handled: Field Day, RTTY contest and long-call messages, which are left out.
+
 ## WSPR
 
 `WSPRDecoder` is written from the published protocol description (J.
@@ -485,20 +522,20 @@ policy is checked before any band is cut out or demodulated; a refused
 band is listed in the window and the system log, and nothing else happens
 to it.
 
-**Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
+**Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
 Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
 Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
-inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
+inside the clean part of the capture (FT8 and FT4 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
 a narrow band out of the raw IQ buffer once a second (`NarrowbandTap`:
 filtered and decimated by the C++ core in overlapping chunks, with the
 mixer phase carried over, so it is the same as filtering the whole stream).
-FT8 is decoded at the end of each 15 s UTC slot, WSPR at the end of each
-even-minute slot, both from a window starting 1 s before the slot.
+FT8 is decoded at the end of each 15 s UTC slot, FT4 about 1 s before the end
+of each 7.5 s slot, and WSPR at the end of each even-minute slot, all from a window starting 1 s before the slot.
 Meshtastic is decoded continuously in windows that overlap by the longest
 packet, and each packet is kept once. D-STAR is decoded the same way on the
 Listen frequency, in a 12.5 kHz channel; a header or message repeated
@@ -509,7 +546,8 @@ Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the li
 are those that were sent. PSK31 and MFSK16 are read the same way (at least 200 and
 500 Hz of the filter), about 2 s and 5 s behind. With several PSK31 signals in the filter
 the strongest is read; narrow the filter to choose one. Times come from the wall clock at
-the newest sample. At most 8 bands run at once. Changing frequency or
+the newest sample. At most 8 bands run at once; FT4's are left out
+first, and the window names those left out. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log. Moving the Listen frequency or filter a little does the same, but live
 Morse and RTTY then go on after the last character, on the same line.
@@ -540,7 +578,8 @@ but cannot be read, or that the raw signal has left memory.
 **Decode Recording** decodes a whole SigMF recording with every decoder
 whose standard frequency it covers, in UTC slots from the recording's
 `core:datetime` (from the start of the file without one). Only the first
-capture segment of a retuned recording is used.
+capture segment of a retuned recording is used. There is no limit of 8 bands
+here.
 
 **Send Channel to Another Program** opens the Outside Decoder tab. Its
 switch sends the 30 kHz around the Listen frequency, as raw I/Q, to a

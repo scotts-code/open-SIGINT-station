@@ -787,7 +787,7 @@ public final class StationController {
     /// The box whose Radar Analysis window was used last (0: the window for
     /// the newest signal).
     public internal(set) var currentRadarID = 0
-    /// FT8, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
+    /// FT8, FT4, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
