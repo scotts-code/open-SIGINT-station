@@ -1296,7 +1296,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1375,6 +1375,29 @@ The Decode menu is right after the Listen menu.
   Selection. A box over several PSK31 signals should give a line or more for each.
 - [ ] **No false text:** with Live RTTY, PSK31 and MFSK16 to Text on, listen to
   SSB voice for a few minutes, then to Morse. None of the three should print text.
+- [ ] **APRS (not tried on the air yet, 2026-12-31):** tune near 144.390 MHz (the North American
+  channel) at 2 MS/s with a VHF antenna and turn on Decode > Live APRS. The
+  Decoders window should list "APRS 144.390 MHz" as a live band. Packets should
+  appear one line each, with the sender and what it says: a position, a message,
+  weather. A busy area gives several a minute.
+- [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
+  band with Live APRS on, for a few minutes. No packet should appear.
+- [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode
+  Selection > APRS (Packet Radio).
+- [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
+  Turn on Decode > Live SSTV Pictures. The Decoders window should open on the
+  Pictures tab. When you hear the fast ticking warble of a picture, it should grow
+  line by line, with its mode under it. Afternoons and weekends are busiest.
+- [ ] **SSTV while tuning:** during a picture, move the Listen frequency a few
+  kilohertz away and back. The picture should go on to its end.
+- [ ] **SSTV, keep it:** press Save Picture… and open the PNG file. Press Copy and
+  paste it in Notes. Remove takes only that picture away.
+- [ ] **SSTV in a box:** box a whole picture and use Decode > Decode Selection > SSTV
+  (Pictures).
+- [ ] **SSTV, voice:** listen to SSB voice and then Morse for a few minutes. No
+  picture should appear.
+- [ ] **SSTV from the space station:** when ARISS announces pictures, tune near 145.800 MHz at
+  2 MS/s during a pass, with Live SSTV Pictures on.
 - [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
   Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say

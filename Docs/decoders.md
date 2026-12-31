@@ -19,7 +19,7 @@ time:
   checked;
 * a decoder that names its own bands (`allowedBands`) runs only inside
   them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
-  when that switch is on; HD Radio only in the FM broadcast band; ADS-B only
+  when that switch is on; APRS only in the US amateur bands; HD Radio only in the FM broadcast band; ADS-B only
   at 1089-1091 MHz.
 
 This is enforced in code, not by convention: `decode` takes a
@@ -278,6 +278,63 @@ Both show the lowest frequency they use: PSK31's carrier and MFSK16's lowest
 tone. A backspace takes the last character away. Long signals are read in
 pieces of 20 s, so slow drift does no harm.
 
+## APRS
+
+`APRSDecoder` reads APRS packets: positions, messages, weather, objects and
+telemetry that stations send on FM, 1200 bits a second as two tones (Bell 202:
+1200 and 2200 Hz), in AX.25 frames. It is written for this project from the
+AX.25 2.2 and APRS 1.0 protocol documents. It only receives: nothing is sent to
+APRS-IS or anywhere else.
+
+Two receivers work on each burst, and a packet both find is listed once:
+
+1. **The usual way.** FM is turned into sound and the strengths of the two tones
+   are compared, with five different balances between them, because some radios
+   weaken the higher tone and some do not. It keeps up with a sender whose bit
+   clock is off.
+2. **For weak signals.** FM turned into sound falls apart below about 10 dB. This
+   receiver follows the phase of the radio signal itself and finds the row of
+   bits that fits it best, while it narrows down the tuning, the deviation and
+   the tones. It runs only where something looks like a packet.
+3. **Refuse what is not a packet.** The 16-bit check at the end of the frame must
+   be right, and the addresses must be real AX.25 addresses.
+
+Positions are read in plain, compressed and Mic-E form and from raw GPS
+sentences, with symbol, course, speed and altitude. Impossible ones are refused.
+
+On synthetic packets the weak-signal receiver read 47 of 60 at 0 dB SNR (in 12.5 kHz), 56 of 60 at
+3 dB and all at 10 dB. With fading five times a second at 25 dB it read 40 of 40,
+where the usual way read 1. It found no packet in 30 minutes of noise, 12 minutes
+of random tones and 5 minutes of synthetic voice. Known limits: the weak-signal
+receiver needs the sender's bit clock within about 0.5%, and 9600 baud and
+300 baud (HF) packet are not read.
+
+## SSTV
+
+`SSTVDecoder` reads slow-scan TV: still pictures sent as sound, where the pitch
+(1500 to 2300 Hz) is the brightness. It is written for this project from
+published descriptions of the modes: Martin M1 and M2, Scottie S1, S2 and DX,
+Robot 36 and 72, PD50 to PD290, Wraase SC2-180 and Pasokon P3, P5 and P7, on
+either sideband and on FM.
+
+1. **Find the start.** A header of tones names the mode. When it was missed, the
+   steady beat of the line pulses names it, and the picture starts partway down.
+2. **Follow the pitch** through each line, over a longer stretch when the signal
+   is weak.
+3. **Straighten the picture.** The line pulses show how far the sender's clock is
+   from ours; the lines are read again with that corrected, so the picture does
+   not lean.
+4. **Stop** when the line pulses have gone.
+
+On synthetic signals it finds the header down to -7 dB SNR (2500 Hz, Robot 36)
+and a picture without a header down to about 0 dB. It found no picture in 3 hours
+of noise and 3.9 hours of other signals and voice. Known limits: one picture at a time
+in each band; a picture joined late is drawn from the top; Martin M3 and M4,
+Scottie S3 and S4, black and white modes, AVT and the call sign some programs send
+after a picture are not read. The MIT-licensed
+program [pySSTV](https://github.com/dnet/pySSTV) made test pictures to check it
+against; it is not part of the app.
+
 ## D-STAR
 
 `DStarDecoder` is written from the published standard ("Technical
@@ -409,10 +466,10 @@ to it.
 
 **Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
-Live PSK31 to Text / Live MFSK16 to Text / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
+Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
-Live MFSK16 to Text and Live ADS-B also work on a recording being played, with the
+Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -435,6 +492,18 @@ the newest sample. At most 8 bands run at once. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log. Moving the Listen frequency or filter a little does the same, but live
 Morse and RTTY then go on after the last character, on the same line.
+
+APRS is read on 144.390 MHz (North America) and 145.825 MHz (satellites and the
+space station) whenever the capture holds them, and on the Listen frequency above
+28 MHz. Each packet is a line; the same packet again within 30 s, passed on by
+a relay station, is not listed again.
+
+SSTV is looked for inside the Listen filter (an FM filter means FM, and at least
+2.6 kHz is searched on sideband) and always on 145.800 MHz, the space station's
+picture frequency, when the capture holds it. Pictures go in the **Pictures** tab
+and grow line by line. A picture that has started goes on where it is, even when
+the Listen frequency moves. The newest 100 are kept in memory until you save
+them with Save Picture….
 
 ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not

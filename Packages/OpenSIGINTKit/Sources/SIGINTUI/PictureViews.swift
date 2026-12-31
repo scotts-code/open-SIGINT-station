@@ -107,7 +107,8 @@ private struct PictureList: View {
             VStack(alignment: .leading, spacing: 2) {
                 PictureImage(picture: item.picture)
                     .frame(height: 90)
-                Text(DecoderFormat.clock.string(from: item.time) + " UTC").font(.caption).monospacedDigit()
+                Text(DecodeClock.shared.utcText(item.time) + " UTC").font(.caption).monospacedDigit()
+                Text(DecodeClock.shared.localText(item.time) + " local").font(.caption).monospacedDigit()
                 Text(item.mode).font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -143,7 +144,7 @@ private struct PictureDetail: View {
     }
 
     private func details(_ item: ReceivedPicture) -> String {
-        var text = FrequencyLabel.mhz(item.frequencyHz) + ", " + DecoderFormat.clock.string(from: item.time) + " UTC"
+        var text = FrequencyLabel.mhz(item.frequencyHz) + ", " + DecodeClock.shared.both(item.time)
         if let snr = item.snrDB { text += String(format: ", %.0f dB above the noise in 2.5 kHz", snr) }
         return text
     }
