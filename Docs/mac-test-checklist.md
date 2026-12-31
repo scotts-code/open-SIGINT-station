@@ -629,6 +629,10 @@ list), and a screenshot of the Labels tab after scoring.
   **Include probe requests** off, and save. An alert should say what was
   kept. Open the file in Wireshark: beacons and probe responses only.
 - [ ] Messages tab: Export CSV… writes the list; Clear empties it.
+- [ ] Messages tab: every line has a UTC and a Local time column, and the local
+  one agrees with the Mac's clock. While the UTC date is another one (after
+  7 PM Eastern in winter), both show their date. Hold the pointer over either
+  for both times in full. The exported CSV has `time_utc` and `time_local`.
 
 **Report:** how many packets and nodes the mesh recording gave; how many
 access points the import listed; whether Wireshark opened the export.
@@ -1409,7 +1413,8 @@ The Decode menu is right after the Listen menu.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.
-- [ ] **ADS-B (not tried on the air yet, 2026-12-30):** connect an antenna that works near 1 GHz, near a window or
+- [ ] **ADS-B (passed at 6 MS/s with an RSPduo, 2026-12-31: the aircraft matched
+  a flight tracking site):** connect an antenna that works near 1 GHz, near a window or
   outdoors. Set 6 MS/s, then choose Decode > Live ADS-B Aircraft. The Decoders
   window should open on the Aircraft tab. Press Tune to 1090 MHz: the status
   should read "listening", then "reading aircraft", with a row per aircraft.
@@ -1420,6 +1425,13 @@ The Decode menu is right after the Listen menu.
 - [ ] **ADS-B, narrow:** set 2 MS/s. An orange line should say that only the
   strongest aircraft can be read. Tune to 100 MHz: it should say 1090 MHz is
   outside the capture. Click each column header: the list should sort by it.
+- [ ] **ADS-B to a map program:** with aircraft on the list, turn on Send to map
+  programs on this Mac at the bottom of the Aircraft tab. It should say no
+  program is connected yet. Connect a map program to 127.0.0.1, port 30003
+  (BaseStation, also called SBS) or 30005 (Beast), whichever it reads: the
+  line should say 1 program is connected and count messages, and the map
+  should show the same aircraft. Turn it off: the map should stop. The ports
+  behind the Ports button should be editable only while it is off.
 - [ ] **ADS-B from a recording:** record 10 s at 1090 MHz and 6 MS/s, open the
   recording and play it with Live ADS-B on: the same aircraft should show. Then
   try Decode Selection > ADS-B on a box: the Messages tab should list one line

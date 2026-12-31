@@ -324,9 +324,13 @@ private struct DecodeLogTab: View {
             }
             Table(decoders.filteredEntries, selection: $selection) {
                 TableColumn("UTC") { (entry: DecodeLogEntry) in
-                    Text(DecoderFormat.clock.string(from: entry.time)).monospacedDigit()
+                    Text(DecodeClock.shared.utcText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
                 }
-                .width(min: 70, ideal: 80)
+                .width(min: 70, ideal: 110)
+                TableColumn("Local time") { (entry: DecodeLogEntry) in
+                    Text(DecodeClock.shared.localText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
+                }
+                .width(min: 70, ideal: 110)
                 TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
                     .width(min: 90, ideal: 140)
                 TableColumn("Frequency") { (entry: DecodeLogEntry) in
@@ -376,7 +380,7 @@ struct LiveStatusView: View {
             ForEach(decoders.jobs) { job in
                 HStack {
                     Text(job.label).bold()
-                    Text(job.text { DecoderFormat.clock.string(from: $0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
+                    Text(job.text { DecodeClock.shared.both($0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
                 }
                 .font(.callout)
             }
@@ -454,10 +458,14 @@ private struct MeshTab: View {
                     .width(min: 40, ideal: 45)
                 TableColumn("Direct level") { (node: MeshNodeSummary) in Text(level(node)).monospacedDigit() }
                     .width(min: 90, ideal: 120)
-                TableColumn("Last heard") { (node: MeshNodeSummary) in
-                    Text(DecoderFormat.clock.string(from: node.lastHeard)).monospacedDigit()
+                TableColumn("Last heard (UTC)") { (node: MeshNodeSummary) in
+                    Text(DecodeClock.shared.utcText(node.lastHeard)).monospacedDigit().help(DecodeClock.shared.full(node.lastHeard))
                 }
-                .width(min: 70, ideal: 80)
+                .width(min: 70, ideal: 110)
+                TableColumn("Last heard (local)") { (node: MeshNodeSummary) in
+                    Text(DecodeClock.shared.localText(node.lastHeard)).monospacedDigit().help(DecodeClock.shared.full(node.lastHeard))
+                }
+                .width(min: 70, ideal: 110)
             }
         }
     }
@@ -555,14 +563,5 @@ private struct WiFiTab: View {
 struct IdentifiedAccessPoint: Identifiable {
     let id: Int
     let value: WiFiAccessPoint
-}
-
-enum DecoderFormat {
-    static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter
-    }()
 }
 #endif

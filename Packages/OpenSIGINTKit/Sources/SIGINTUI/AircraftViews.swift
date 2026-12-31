@@ -75,17 +75,74 @@ struct AircraftTab: View {
                             .help(row.aircraft.emergency ?? "The four-digit code the pilot sets for air traffic control.")
                     }
                     .width(min: 50, ideal: 55)
-                    TableColumn("Last heard", value: \.lastHeard) { (row: AircraftRow) in
-                        Text(DecoderFormat.clock.string(from: row.lastHeard)).monospacedDigit().foregroundStyle(row.shade)
-                            .help("UTC. \(row.aircraft.frames) messages" + (row.aircraft.snrDB.map { String(format: ", the last one %.0f dB above the noise", $0) } ?? "") + ".")
+                    TableColumn("Last heard (UTC)", value: \.lastHeard) { (row: AircraftRow) in
+                        Text(DecodeClock.shared.utcText(row.lastHeard)).monospacedDigit().foregroundStyle(row.shade).help(row.heardHelp)
                     }
-                    .width(min: 70, ideal: 80)
+                    .width(min: 70, ideal: 105)
+                    TableColumn("Last heard (local)", value: \.lastHeard) { (row: AircraftRow) in
+                        Text(DecodeClock.shared.localText(row.lastHeard)).monospacedDigit().foregroundStyle(row.shade).help(row.heardHelp)
+                    }
+                    .width(min: 70, ideal: 105)
                 }
             }
+            AircraftOutputRow(output: decoders.aircraftOutput, isLive: decoders.settings.adsbLive, hasReceiver: controller.receiver != nil)
             Text("Aircraft stay on the list for 5 minutes after their last message. Gray: not heard for a minute. Aircraft without ADS-B show only an altitude and a squawk.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Sends the aircraft to a map program the user installed.
+private struct AircraftOutputRow: View {
+    @Bindable var output: AircraftOutput
+    let isLive: Bool
+    let hasReceiver: Bool
+    @State private var problem: String?
+    @State private var showsPorts = false
+
+    var body: some View {
+        HStack {
+            Toggle("Send to map programs on this Mac", isOn: Binding(get: { output.isOn }, set: { problem = output.setOn($0) }))
+                .help("Only programs on this Mac can connect, and nothing is sent to the internet by this app. Off each time the app starts.")
+            Button("Ports…") { showsPorts = true }
+                .popover(isPresented: $showsPorts) { AircraftPorts(output: output) }
+            if let problem {
+                Text(problem).foregroundStyle(.orange)
+            } else {
+                Text(status).foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout)
+    }
+
+    private var status: String { output.status(isLive: isLive, hasReceiver: hasReceiver) }
+}
+
+/// Which port to give a map program, by the format it reads.
+private struct AircraftPorts: View {
+    @Bindable var output: AircraftOutput
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("In the map program, enter the address 127.0.0.1 and the port for the format it reads:")
+            HStack {
+                Text("Beast (readsb, feeders)")
+                Spacer()
+                TextField("Beast port", value: $output.beastPort, format: .number.grouping(.never)).frame(width: 70).disabled(output.isOn)
+            }
+            HStack {
+                Text("BaseStation, also called SBS")
+                Spacer()
+                TextField("BaseStation port", value: $output.baseStationPort, format: .number.grouping(.never)).frame(width: 70).disabled(output.isOn)
+            }
+            Text("Beast carries the messages as received, BaseStation what they say. To change a port, turn sending off first. A map program or feeder may itself use the internet.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .labelsHidden()
+        .frame(width: 340)
+        .padding()
     }
 }
 
@@ -146,6 +203,10 @@ struct AircraftRow: Identifiable {
         case .otherBandRelay: text += ". Transmits on 978 MHz and is relayed by a ground station (ADS-R)"
         }
         return text + "."
+    }
+    var heardHelp: String {
+        let level = aircraft.snrDB.map { String(format: ", the last one %.0f dB above the noise", $0) } ?? ""
+        return DecodeClock.shared.full(aircraft.lastHeard) + "\n\(aircraft.frames) messages\(level)."
     }
     var speedHelp: String {
         switch aircraft.velocity?.kind {
