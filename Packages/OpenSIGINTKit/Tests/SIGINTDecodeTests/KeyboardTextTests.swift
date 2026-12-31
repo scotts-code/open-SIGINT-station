@@ -165,4 +165,44 @@ final class KeyboardTextTests: XCTestCase {
             XCTAssertEqual(Self.decode(MFSK16Decoder(), iq).map(\.text), [], "MFSK16 decoder on \(name)")
         }
     }
+    /// RTTY whose two tones fade apart fits MFSK16's code for a few
+    /// characters now and then, but it never uses more than two tones.
+    func testNoMFSK16TextFromFadingRTTY() {
+        for seed in [6, 7, 9] as [UInt64] {
+            var iq = Self.noise(60, seed: seed), rng = LCG(seed: seed)
+            let paths = (0 ..< 2).map { _ in (0 ..< 16).map { _ in (hz: 0.15 * rng.gaussian(), phase: 10 * rng.gaussian()) } }
+            let text = String(repeating: "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 599 ", count: 7)
+            RTTYModulator.add(RTTYModulator.elements(BaudotCode.american.codes(text), format: RTTYFormat()), to: &iq, sampleRate: Self.rate,
+                              markOffsetHz: 100, format: RTTYFormat(), startTime: 1) { mark, t in
+                var x = 0.0, y = 0.0
+                for path in paths[mark ? 0 : 1] {
+                    x += cos(2 * Double.pi * path.hz * t + path.phase)
+                    y += sin(2 * Double.pi * path.hz * t + path.phase)
+                }
+                return Self.amplitude(-1) * ((x * x + y * y) / 16).squareRoot()
+            }
+            // As live decoding reads it.
+            for start in stride(from: 0.0, to: 48, by: 1.5) {
+                let window = Array(iq[2 * Int(start * Self.rate) ..< 2 * Int((start + 12) * Self.rate)])
+                XCTAssertEqual(Self.decode(MFSK16Decoder(byCharacter: true), window).map(\.text).joined(), "", "seed \(seed), second \(start)")
+            }
+        }
+    }
+    /// Noise between the marks of a Morse signal turns the phase over at
+    /// random, and may give characters. In PSK31 the signal is there at every turn.
+    func testNoPSK31TextFromTurnsInGaps() {
+        let bits = [Bool](repeating: false, count: 32) + Varicode.psk31.bits(Self.text)
+        func read(gaps: Double) -> String {
+            var iq = Self.noise(24, seed: 3)
+            PSK31Modulator.add(Self.text, to: &iq, sampleRate: Self.rate, offsetHz: -433.7, startTime: 2) { t in
+                // Symbol k lies between bits k - 1 and k.
+                let k = Int(((t - 2) * PSK31Decoder.baud).rounded())
+                let turns = [k - 1, k].contains { bits.indices.contains($0) && !bits[$0] }
+                return Self.amplitude(3) * (turns ? gaps : 1)
+            }
+            return Self.decode(PSK31Decoder(), iq).map(\.text).joined()
+        }
+        XCTAssertEqual(read(gaps: 1), Self.text)
+        XCTAssertEqual(read(gaps: 0.4), "")
+    }
 }

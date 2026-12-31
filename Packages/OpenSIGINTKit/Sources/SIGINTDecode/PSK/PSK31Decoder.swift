@@ -115,12 +115,14 @@ public struct PSK31Decoder: SignalDecoder {
             func value(_ j: Int) -> Double { Double(filtered[2 * i + j]) * (1 - part) + Double(filtered[2 * i + 2 + j]) * part }
             return (value(0), value(1))
         }
-        let (bits, quality, power) = demodulate(symbols)
+        let (bits, quality, power, amplitude) = demodulate(symbols)
 
         // The matched filter passes noise 1/(1.5 symbols) wide.
         let noise = noiseDensity * baud * 2 / 3
         let start = first / rate, symbol = 1 / baud
         var level = 0.0, known: [TextCharacter] = [], knownBits = 0, allBits = 0
+        // Mean amplitude where the phase turned over, and where it stayed.
+        var turned = (sum: 0.0, count: 0), stayed = turned
         for found in Varicode.psk31.read(bits) {
             let sure = found.bits.reduce(0.0) { $0 + quality[$1] } / Double(found.bits.count)
             func mean(_ reach: Int) -> Double {
@@ -137,11 +139,19 @@ public struct PSK31Decoder: SignalDecoder {
             guard let number = found.number else { continue }
             knownBits += found.bits.count + 2
             level += strength
+            for k in max(1, found.bits.lowerBound - 1) ..< min(count, found.bits.upperBound + 1) {
+                let mean = (amplitude[k - 1] + amplitude[k]) / 2
+                if bits[k] { stayed = (stayed.sum + mean, stayed.count + 1) } else { turned = (turned.sum + mean, turned.count + 1) }
+            }
             let from = start + (Double(found.bits.lowerBound) - 0.5) * symbol
             known.append(TextCharacter(number: number, start: from, end: from + (Double(found.bits.count) + 1) * symbol))
         }
         // Other two-phase signals give codes that are no characters.
         guard known.count >= fewest, Double(knownBits) > 0.85 * Double(allBits) else { return nil }
+        // The phase turns over while the signal is there, not in the gaps of a
+        // Morse signal: real text gives 0.9 and more, Morse about a half.
+        let (atTurns, between) = (turned.sum / Double(max(1, turned.count)), stayed.sum / Double(max(1, stayed.count)))
+        guard atTurns > 0.7 * between else { return nil }
         let snr = 10 * log10(max(level / Double(known.count) - noise, 1e-30) / max(noiseDensity * 2_500, 1e-30))
         return TextReading(offsetHz: shift, snrDB: snr, characters: known)
     }
@@ -188,7 +198,7 @@ public struct PSK31Decoder: SignalDecoder {
     /// Bits, how surely each neighborhood holds a two-phase signal (about
     /// 0.3 for noise, 1 for a clean one), and the power of each symbol. Bit `k` is true when
     /// the phase stayed between symbols `k - 1` and `k`.
-    static func demodulate(_ symbols: [(re: Double, im: Double)]) -> (bits: [Bool], quality: [Double], power: [Double]) {
+    static func demodulate(_ symbols: [(re: Double, im: Double)]) -> (bits: [Bool], quality: [Double], power: [Double], amplitude: [Double]) {
         let n = symbols.count, reach = 10
         let squares = symbols.map { ($0.re * $0.re - $0.im * $0.im, 2 * $0.re * $0.im) }
         // The phase at each symbol comes from its neighbors only, so that
@@ -239,8 +249,10 @@ public struct PSK31Decoder: SignalDecoder {
             return (along[k] - expected) * (along[k] - expected) + across[k] * across[k]
         }, 10)
         let all = smooth({ along[$0] * along[$0] + across[$0] * across[$0] }, 10)
+        // Each symbol without the leak of its neighbors.
+        let amplitude = (0 ..< n).map { k in along[k] * sign(k) / (1 + leak * sign(k) * (sign(k - 1) + sign(k + 1))) }
         return ((0 ..< n).map { $0 > 0 && signs[$0] == signs[$0 - 1] }, (0 ..< n).map { max(0, 1 - rest[$0] / max(all[$0], 1e-30)) },
-                symbols.map { $0.re * $0.re + $0.im * $0.im })
+                symbols.map { $0.re * $0.re + $0.im * $0.im }, amplitude)
     }
 }
 

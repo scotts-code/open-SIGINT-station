@@ -134,10 +134,20 @@ public struct MFSK16Decoder: SignalDecoder {
                 if total > chosen?.total ?? 0 { chosen = (bits, fit, total, start, soft) }
             }
         }
-        guard let chosen, chosen.total > 0.85 else { return nil }
+        // Weak MFSK16 stays above 0.95 down to its limit. Voice, Morse and
+        // fading RTTY, read as MFSK16, reach 0.94 now and then.
+        guard let chosen, chosen.total > 0.95 else { return nil }
 
         let start = Double(top.phase) / rate - Double(MFSKCode.early) / baud, bit = 1 / (2 * baud)
-        var out: [TextCharacter] = [], wrong = 0
+        // Characters follow each other bit after bit. A few alone are chance,
+        // unless they fit very well.
+        var out: [TextCharacter] = [], row: [TextCharacter] = [], rowEnd = 0, crowding = 0.0, sure = 0.0, wrong = 0
+        func endRow() {
+            // Fading RTTY may fit too, but keeps to two tones.
+            let n = Double(row.count)
+            if row.count >= fewest, crowding < 0.55 * n, row.count >= 6 || sure > 0.985 * n { out += row }
+            (row, crowding, sure) = ([], 0, 0)
+        }
         for found in Varicode.mfsk.read(chosen.bits) {
             let fit = found.bits.reduce(0.0) { $0 + chosen.fit[$1] } / Double(found.bits.count)
             // The tones a character is spread over: with a third of them missing,
@@ -150,8 +160,13 @@ public struct MFSK16Decoder: SignalDecoder {
                 continue
             }
             let from = max(0, start + Double(found.bits.lowerBound) * bit)
-            out.append(TextCharacter(number: number, start: from, end: from + (Double(found.bits.count) - 0.5) * bit))
+            if found.bits.lowerBound > rowEnd + 1 { endRow() }
+            rowEnd = found.bits.upperBound
+            sure += fit
+            crowding += chosen.soft.crowding(from: sent, to: sent + 3 * MFSKCode.step + 6)
+            row.append(TextCharacter(number: number, start: from, end: from + (Double(found.bits.count) - 0.5) * bit))
         }
+        endRow()
         guard out.count >= fewest, out.count > 4 * wrong else { return nil }
         let offset = Double(lowest + chosen.first) * baud + top.shift
         return TextReading(offsetHz: offset, snrDB: 10 * log10(chosen.soft.signalToNoise * baud / 2_500), characters: out)
@@ -166,6 +181,18 @@ public struct MFSK16Decoder: SignalDecoder {
         /// The same for each symbol.
         private var strengths: [Double]
 
+        /// Strongest tone of each symbol.
+        private var strongest: [Int]
+
+        /// Share of a stretch of symbols taken by its two commonest tones: about
+        /// 0.25 for text, and far more for RTTY, which has only two.
+        func crowding(from: Int, to: Int) -> Double {
+            let a = min(max(0, from), strongest.count - 1), b = min(strongest.count, max(a + 1, to))
+            var counts = [Int](repeating: 0, count: MFSK16Decoder.tones)
+            for tone in strongest[a ..< b] { counts[tone] += 1 }
+            return Double(counts.sorted().suffix(2).reduce(0, +)) / Double(b - a)
+        }
+
         /// Share of a stretch of symbols where a tone stands out; about 0.2 in noise.
         func present(from: Int, to: Int) -> Double {
             let a = min(max(0, from), strengths.count - 1), b = min(strengths.count, max(a + 1, to))
@@ -176,9 +203,14 @@ public struct MFSK16Decoder: SignalDecoder {
             let symbols = power.count / bins
             bits = [Double](repeating: 0, count: 4 * symbols)
             strengths = [Double](repeating: 0, count: symbols)
+            strongest = []
             let mean = dsp_tones_bits(power, Int32(symbols), Int32(bins), Int32(first), reversed ? 1 : 0, &bits, &strengths)
             guard mean > 0 else { return nil }
             signalToNoise = max(mean, 0.01)
+            strongest = (0 ..< symbols).map { s -> Int in
+                let from = s * bins + first
+                return (0 ..< MFSK16Decoder.tones).max { power[from + $0] < power[from + $1] } ?? 0
+            }
         }
     }
 }

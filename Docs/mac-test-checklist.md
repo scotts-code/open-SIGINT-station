@@ -1311,7 +1311,8 @@ The Decode menu is right after the Listen menu.
   250 Hz wide) no text should appear. Set mode LSB, put both tones inside the Listen
   filter and turn on Decode > Live RTTY to Text. The Decoders window should say
   "RTTY signal, reading it", and each line sent should be a line in the log,
-  2 to 3 s behind the sound. Weekends bring contest stations near 14.080-14.100 MHz.
+  2 to 3 s behind the sound. In LSB with a 2.7 kHz filter, a Listen frequency
+  3 kHz above those published puts the signal in the middle of the filter. Weekends bring contest stations near 14.080-14.100 MHz.
 - [ ] **RTTY while tuning:** with text coming in, move the VFO by 100 Hz a few
   times, both tones still inside the filter. The line should go on, without
   pieces on lines of their own.
