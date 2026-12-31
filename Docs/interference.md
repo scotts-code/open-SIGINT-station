@@ -79,7 +79,7 @@ The spacing is a hint, not proof, so causes are only ever "Likely" or
 | 8.000 kHz | High-speed USB (possible) | its timing tick comes every 125 µs |
 | 1.000 kHz | Full-speed USB (possible) | its timing tick comes every 1 ms |
 | 61.07 kHz | 100 Mb/s Ethernet (likely) | its idle pattern is 2,047 bits long at 125 Mb/s |
-| 15.734, 31.469, 45, 67.5, 135 kHz | Monitor or video cable (possible) | common video line rates |
+| 15.734, 31.469, 33.75, 45, 67.5, 135 kHz | Monitor or video cable (possible) | common video line rates |
 | 30 to 500 kHz, exact multiples | Switching power supply (likely) | the range chargers, LED lights and adapters use |
 | 9 or 10 kHz in the medium-wave band | AM broadcast stations (likely) | these are the station channels, not noise |
 

@@ -210,6 +210,13 @@ final class CombFinderTests: XCTestCase {
         }
     }
 
+    /// Measured on the air near 1089 MHz.
+    func testVideoLineRateIsSuggested() {
+        let comb = SpectralComb(spacing: MeasuredValue(33_751, uncertainty: 2, unit: .hertz), anchor: 1_088.976e6, lines: [], expectedLines: 9,
+                                log10Chance: -20, alignment: .unknown)
+        XCTAssertEqual(CombCauses.suggest(for: comb).first?.kind, .video)
+    }
+
     func testNamedSourceIsKnownByItsSpacingAlone() {
         func comb(_ spacing: Double, error: Double = 0.5, height: Float = 10) -> SpectralComb {
             let lines = (0 ..< 20).map { SpectralLine(frequency: 7e6 + Double($0) * spacing, levelDB: -90, heightDB: height) }
