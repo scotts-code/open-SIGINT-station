@@ -191,6 +191,21 @@ final class ListenRangeTests: XCTestCase {
         XCTAssertFalse(controller.gainSendRunning)
     }
 
+    func testGainDragBackAndForthEndsOnTheLastValue() async throws {
+        let controller = try listeningController()
+        defer { controller.close() }
+        controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: 30) }
+        for _ in 0 ..< 100 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        // Out and back to where the receiver already is, while sends run.
+        for dB in [31.0, 32, 33, 32, 31, 30, 31, 30] {
+            controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
+        }
+        XCTAssertNil(controller.errorMessage)
+        for _ in 0 ..< 200 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(controller.gainSendRunning)
+        XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, .fixed(dB: 30))
+    }
+
     func testZoomStepsThroughTheSpansAndUsualFilterWidthsFitTheMode() async throws {
         let controller = try listeningController()
         defer {

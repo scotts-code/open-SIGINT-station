@@ -1037,7 +1037,13 @@ public final class StationController {
         // A gain step (a slider drag sends many) goes to the receiver off the
         // main thread, newest first: the SDRplay API waits on its service for
         // each, which held up the screen with both tuners running.
-        if Self.differOnlyInGain(receiver.channelSettings, channelSettings) {
+        // While a send is running, a step back to the value the receiver
+        // already has also goes this way: it used to fall through to the
+        // full apply below, which waited on the main thread for the send's
+        // lock and then for its own Update (Scott's sample: 1,740 of 3,159 ms
+        // of a back-and-forth drag spent there).
+        if Self.differOnlyInGain(receiver.channelSettings, channelSettings)
+            || (gainSendRunning && Self.differOnlyInGain(receiver.channelSettings, channelSettings, orEqual: true)) {
             sendGainChange(to: receiver)
             return
         }
@@ -1088,8 +1094,8 @@ public final class StationController {
 
     /// Whether two sets of channel settings differ only in gain: IF gain,
     /// AGC or the LNA state.
-    static func differOnlyInGain(_ a: [ReceiverSettings]?, _ b: [ReceiverSettings]) -> Bool {
-        guard let a, a.count == b.count, a != b else { return false }
+    static func differOnlyInGain(_ a: [ReceiverSettings]?, _ b: [ReceiverSettings], orEqual: Bool = false) -> Bool {
+        guard let a, a.count == b.count, orEqual || a != b else { return false }
         for (x, y) in zip(a, b) {
             var x = x
             x.gain = y.gain
@@ -1100,6 +1106,8 @@ public final class StationController {
         }
         return true
     }
+
+    static let gainSendSpacing = Duration.milliseconds(150)
 
     /// Sends the newest gain settings to the receiver on a thread of its
     /// own; steps that arrive meanwhile are folded into the next send.
@@ -1114,9 +1122,15 @@ public final class StationController {
         Task.detached(priority: .userInitiated) { [weak self] in
             var failure: String?
             var sent: [ReceiverSettings]?
+            var lastSend: ContinuousClock.Instant?
             while failure == nil {
+                // At most one gain change every 150 ms: with both RSPduo
+                // tuners running each one costs the stream samples, so a fast
+                // drag sends its newest value rather than every step.
+                if let lastSend { try? await Task.sleep(until: lastSend + Self.gainSendSpacing, clock: .continuous) }
                 let wanted = box.value
                 if wanted == sent { break }
+                lastSend = .now
                 do {
                     try receiver.apply(wanted)
                     sent = wanted
