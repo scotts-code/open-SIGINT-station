@@ -79,6 +79,10 @@ public struct StationView: View {
             #endif
         }
         #if os(macOS)
+        // Back from Finder, a saved file may be gone.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            controller.checkSavedSignals()
+        }
         // Release the receiver on quit, so the SDRplay service does not keep
         // it reserved for a process that is gone.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in

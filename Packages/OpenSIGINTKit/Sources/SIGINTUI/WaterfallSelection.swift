@@ -168,9 +168,10 @@ extension StationController {
 
     // MARK: Saving them when quitting
 
-    /// The boxes with raw signal that would be lost at quit.
+    /// The boxes with raw signal that would be lost at quit: not those whose
+    /// signal is in a file already.
     public var selectionsWorthSaving: [WaterfallSelection] {
-        selections.filter { !hasNoRawSignal($0) }
+        selections.filter { !hasNoRawSignal($0) && savedFile(of: $0.region) == nil }
     }
 
     /// Why a box can't be saved: it has no raw signal, or its band is one
@@ -203,6 +204,7 @@ extension StationController {
             let url = try newRecordingURL(prefix: "selection-\(selection.id)", centerFrequency: extracted.centerFrequency)
             _ = try await Task.detached(priority: .userInitiated) { try extracted.save(baseURL: url, context: context) }.value
             lastRecording = url
+            savedSignals.note(extracted, in: url)
             noteSessionRecording(url)
             return nil
         } catch {
@@ -394,6 +396,16 @@ extension StationController {
         guard let own = heldSignal(for: region) else { return buffer }
         let copy = IQCoverage(region: region, buffered: own.ring.indexRange)
         return copy.availableSeconds >= buffer.availableSeconds ? copy : buffer
+    }
+
+    /// Where to read a region's raw signal, for tools that read it in pieces
+    /// or want some of the signal around it: the IQ buffer, or what is kept
+    /// for the paused view, while it has as much of the region as the box's
+    /// own copy, which may end at the box.
+    func rawSignalRing(of region: WaterfallRegion) -> SampleRing? {
+        let recent = recentSignal(of: region)
+        if let own = heldSignal(for: region), held(own, covers: region) > recent?.coverage.availableSeconds ?? 0 { return own.ring }
+        return recent?.ring
     }
 
     /// Whether the source has started over since a region was received, which

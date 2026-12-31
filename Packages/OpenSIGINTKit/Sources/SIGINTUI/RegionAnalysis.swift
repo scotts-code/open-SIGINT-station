@@ -248,40 +248,65 @@ public struct ExtractedRegion: Sendable {
 
 /// What the inspector draws and measures, computed off the main thread.
 public enum InspectorMath {
+    /// Spectra that go into each of at most `maximumLines` lines: half
+    /// overlapped, enough of them to use every sample.
+    public static func framesPerLine(count: Int, fftSize: Int, maximumLines: Int) -> Int {
+        max(1, Int((Double(count) / Double(max(fftSize / 2, 1)) / Double(max(maximumLines, 1))).rounded()))
+    }
+
     /// Spectrum lines in dBFS (lowest frequency first), oldest first, at most
-    /// `maximumLines`: frames of `fftSize` samples spaced evenly through the
-    /// signal.
+    /// `maximumLines`. A signal too long for one spectrum a line gets the
+    /// mean power of all the spectra in each line's stretch of time: skipping
+    /// samples would throw away a weak signal, and show one that repeats at
+    /// the wrong rate, like a wheel that seems to turn backwards in a film.
     /// With `bandwidth`, each line keeps only the bins inside it: the
     /// cut-out is sampled faster than the box is wide, and the filter skirts
     /// beyond the box are not part of what was asked for.
     public static func spectrogram(samples: [Float], sampleRate: Double, fftSize: Int, maximumLines: Int,
                                    bandwidth: Double? = nil) -> [[Float]] {
         let count = samples.count / 2
-        guard count >= fftSize, maximumLines > 0 else { return [] }
-        let frames = max(1, min(maximumLines, count / max(fftSize / 2, 1)))
-        let hop = max((count - fftSize) / max(frames - 1, 1), 1)
-        guard let spectrogram = Spectrogram(samples: samples, sampleRate: sampleRate, fftSize: fftSize, hop: hop) else { return [] }
+        guard count >= fftSize, fftSize > 1, maximumLines > 0 else { return [] }
+        let rows = max(1, min(maximumLines, count / (fftSize / 2)))
+        let kept = bandwidth.map { keptBins(of: fftSize, sampleRate: sampleRate, bandwidth: $0) } ?? 0 ..< fftSize
         var lines: [[Float]] = []
-        lines.reserveCapacity(spectrogram.frames)
-        for f in 0 ..< spectrogram.frames {
-            var line = [Float](repeating: -300, count: fftSize)
-            for k in 0 ..< fftSize {
-                let p = spectrogram[f, k]
-                line[k] = p > 0 ? 10 * log10(p) : -300
+        lines.reserveCapacity(rows)
+        for row in 0 ..< rows {
+            // The line's own samples, and as many beyond as its last
+            // spectrum needs.
+            var first = Int(Double(row) / Double(rows) * Double(count)), last = Int(Double(row + 1) / Double(rows) * Double(count))
+            let frames = max(1, Int((Double(last - first) / Double(fftSize / 2)).rounded(.up)))
+            last = min(max(last, first + fftSize), count)
+            first = min(first, last - fftSize)
+            let hop = frames > 1 ? max((last - first - fftSize) / (frames - 1), 1) : fftSize
+            guard let spectra = Spectrogram(samples: Array(samples[(2 * first) ..< (2 * last)]), sampleRate: sampleRate, fftSize: fftSize, hop: hop)
+            else { return [] }
+            var sum = [Float](repeating: 0, count: kept.count)
+            spectra.power.withUnsafeBufferPointer { power in
+                for f in 0 ..< spectra.frames {
+                    let start = f * fftSize + kept.lowerBound
+                    for k in 0 ..< sum.count { sum[k] += power[start + k] }
+                }
             }
-            lines.append(line)
+            let scale = 1 / Float(spectra.frames)
+            lines.append(sum.map { $0 > 0 ? 10 * log10($0 * scale) : -300 })
         }
-        guard let bandwidth else { return lines }
-        return crop(lines, sampleRate: sampleRate, bandwidth: bandwidth)
+        return lines
+    }
+
+    /// The middle bins of `n` (DC in the middle) that fall inside `bandwidth`.
+    static func keptBins(of n: Int, sampleRate: Double, bandwidth: Double) -> Range<Int> {
+        guard n > 1, sampleRate > 0, bandwidth > 0, bandwidth < sampleRate else { return 0 ..< n }
+        let keep = min(n, max(2, Int((bandwidth / sampleRate * Double(n)).rounded(.up))))
+        let start = (n - keep) / 2
+        return start ..< (start + keep)
     }
 
     /// The middle bins of each line (DC in the middle) that fall inside
     /// `bandwidth`.
     public static func crop(_ lines: [[Float]], sampleRate: Double, bandwidth: Double) -> [[Float]] {
-        guard let n = lines.first?.count, n > 1, sampleRate > 0, bandwidth > 0, bandwidth < sampleRate else { return lines }
-        let keep = min(n, max(2, Int((bandwidth / sampleRate * Double(n)).rounded(.up))))
-        let start = (n - keep) / 2
-        return lines.map { $0.count == n ? Array($0[start ..< (start + keep)]) : $0 }
+        guard let n = lines.first?.count else { return lines }
+        let kept = keptBins(of: n, sampleRate: sampleRate, bandwidth: bandwidth)
+        return lines.map { $0.count == n ? Array($0[kept]) : $0 }
     }
 
     /// A colour range fitted to every line, not just their average: the
@@ -476,7 +501,8 @@ public enum RegionMeasurement {
         add("Center frequency", report.centerFrequency, note: report.drift == nil ? "" : "mean over the time it was on")
         if let drift = report.drift {
             add("Frequency drift", .measured(MeasuredValue(drift.highest - drift.lowest, uncertainty: 2.0.squareRoot() * drift.standardUncertainty, unit: .hertz)),
-                note: "from \(FrequencyFormatting.string(hertz: drift.start)) at the start to \(FrequencyFormatting.string(hertz: drift.end)) at the end")
+                note: "lowest to highest: \(FrequencyFormatting.string(hertz: drift.lowest)) to \(FrequencyFormatting.string(hertz: drift.highest)). "
+                    + "It started at \(FrequencyFormatting.string(hertz: drift.start)) and ended at \(FrequencyFormatting.string(hertz: drift.end)).")
         }
         if report.family == .continuous, report.lastSeen - report.firstSeen < 0.98 * duration {
             rows.append(MeasurementRow(signal: signal, name: "On time", value: String(format: "%.1f s", report.lastSeen - report.firstSeen), uncertainty: "",

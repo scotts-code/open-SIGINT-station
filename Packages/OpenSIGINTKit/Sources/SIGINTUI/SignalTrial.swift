@@ -167,16 +167,15 @@ extension InspectorController {
             trials[key] = SignalTrial(decoderName: name, outcome: .failed("the signal's frequency is not known"))
             return
         }
-        guard station.coverage(of: region).state != .displayOnly, let buffered = station.capture.sampleRange(channel: region.channel) else {
+        guard let ring = station.rawSignalRing(of: region) else {
             trials[key] = SignalTrial(decoderName: name, outcome: .failed("the raw signal is no longer in memory"))
             return
         }
         tryingDecoders.insert(key)
-        let capture = station.capture
         let width = report.bandwidth?.occupied99.value
         let result = await Task.detached(priority: .userInitiated) {
             SignalTrial.run(registry: registry, decoderID: decoder.rawValue, centerHz: center, measuredWidth: width, samples: region.samples,
-                            buffered: buffered, sampleRate: region.sampleRate) { capture.slice(channel: region.channel, range: $0) }
+                            buffered: ring.indexRange, sampleRate: region.sampleRate) { ring.slice(channel: region.channel, range: $0) }
         }.value
         tryingDecoders.remove(key)
         // The region may have been measured again meanwhile.
