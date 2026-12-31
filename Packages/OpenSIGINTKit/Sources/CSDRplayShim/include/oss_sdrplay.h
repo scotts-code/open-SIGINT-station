@@ -118,6 +118,11 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
 /// restart (mode, sample rate or bandwidth), or -1 with a message.
 int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *config, char *error, int error_length);
 
+/// Timing of the last oss_sdrplay_update that changed a gain, for the event
+/// log: milliseconds in sdrplay_api_Update, milliseconds waiting for the
+/// receiver's confirmation, and whether that wait ran out. Zeros if none.
+void oss_sdrplay_last_gain_timing(oss_sdrplay_session *session, int *update_ms, int *confirm_ms, int *timed_out);
+
 /// Stops streaming, releases the receiver and frees the session. No callback
 /// reaches the app after this returns. Safe to call from inside a callback:
 /// the release then finishes on a thread of its own.

@@ -76,6 +76,13 @@ int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *c
 
 void oss_sdrplay_stop(oss_sdrplay_session *session) { (void)session; }
 
+void oss_sdrplay_last_gain_timing(oss_sdrplay_session *session, int *update_ms, int *confirm_ms, int *timed_out) {
+    (void)session;
+    *update_ms = 0;
+    *confirm_ms = 0;
+    *timed_out = 0;
+}
+
 #else  // OSS_HAVE_SDRPLAY_API
 
 #include <dlfcn.h>
@@ -360,11 +367,15 @@ struct oss_sdrplay_session {
     /// Overload acknowledgments still being sent on their own threads.
     atomic_int acks_in_flight;
     /// Per channel: set by the API's GainChange event, which says a gain
-    /// change has taken effect. A gain Update waits for it (up to half a
-    /// second) before the next Update goes out, as SoapySDRPlay3 does.
+    /// change has taken effect. A gain Update waits for it (up to
+    /// 100 ms) before the next Update goes out. SoapySDRPlay3 waits up to
+    /// 500 ms, but with that a drag reached the receiver only every second
+    /// or so; 100 ms keeps the pace the slider had before (a7d16f8).
     pthread_mutex_t gain_mutex;
     pthread_cond_t gain_cond;
     int gain_done[2];
+    /// The last gain change's timing (see oss_sdrplay_last_gain_timing).
+    atomic_int last_update_ms, last_confirm_ms, last_timed_out;
 };
 
 /// Nonzero while this thread is inside one of the API's callbacks. The API's
@@ -736,13 +747,13 @@ int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *c
     return result;
 }
 
-/// Waits up to half a second for the API to report that a gain change has
+/// Waits up to 100 ms for the API to report that a gain change has
 /// taken effect, so the next Update does not reach the receiver while it is
 /// still busy with this one.
-static void wait_for_gain_change(struct oss_sdrplay_session *session, int channel) {
+static int wait_for_gain_change(struct oss_sdrplay_session *session, int channel) {
     struct timespec deadline;
     clock_gettime(CLOCK_REALTIME, &deadline);
-    deadline.tv_nsec += 500000000;
+    deadline.tv_nsec += 100000000;
     if (deadline.tv_nsec >= 1000000000) {
         deadline.tv_sec += 1;
         deadline.tv_nsec -= 1000000000;
@@ -751,7 +762,15 @@ static void wait_for_gain_change(struct oss_sdrplay_session *session, int channe
     while (!session->gain_done[channel]) {
         if (pthread_cond_timedwait(&session->gain_cond, &session->gain_mutex, &deadline) != 0) break;
     }
+    int done = session->gain_done[channel];
     pthread_mutex_unlock(&session->gain_mutex);
+    return done;
+}
+
+void oss_sdrplay_last_gain_timing(oss_sdrplay_session *session, int *update_ms, int *confirm_ms, int *timed_out) {
+    *update_ms = atomic_load(&session->last_update_ms);
+    *confirm_ms = atomic_load(&session->last_confirm_ms);
+    *timed_out = atomic_load(&session->last_timed_out);
 }
 
 static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config *config, char *error, int error_length) {
@@ -778,13 +797,20 @@ static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config 
             session->gain_done[channel] = 0;
             pthread_mutex_unlock(&session->gain_mutex);
         }
+        int64_t sent = now_ns();
         sdrplay_api_ErrT err = api.Update(session->device.dev, tuner_of(config, channel),
                                           (sdrplay_api_ReasonForUpdateT)reasons, sdrplay_api_Update_Ext1_None);
         if (err != sdrplay_api_Success) {
             set_api_error(error, error_length, "Changing the receiver's settings", err);
             return -1;
         }
-        if (gain) wait_for_gain_change(session, channel);
+        if (gain) {
+            int64_t updated = now_ns();
+            int confirmed = wait_for_gain_change(session, channel);
+            atomic_store(&session->last_update_ms, (int)((updated - sent) / 1000000));
+            atomic_store(&session->last_confirm_ms, (int)((now_ns() - updated) / 1000000));
+            atomic_store(&session->last_timed_out, !confirmed);
+        }
     }
     if (config->ppm != previous.ppm && session->params->devParams) {
         session->params->devParams->ppm = config->ppm;

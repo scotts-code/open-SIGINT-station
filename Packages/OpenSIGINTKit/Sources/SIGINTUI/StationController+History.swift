@@ -295,7 +295,7 @@ extension StationController {
         let number = displayHistory.appendedCount
         let settings = LineSettings(bins: row.powerDB.count, window: waterfall.window, averaging: waterfall.averaging,
                                     sampleRate: row.sampleRate, centerFrequency: row.centerFrequency, channel: displayedChannel,
-                                    receiver: displayedSettings)
+                                    receiver: appliedDisplayedSettings)
         if let previous = lastLineSettings, previous != settings {
             // Levels step when these change: start a new segment, and let
             // the detector start over instead of marking the step an impulse.
