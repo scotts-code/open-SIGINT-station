@@ -286,6 +286,53 @@ final class DecoderControllerTests: XCTestCase {
         XCTAssertTrue(controller.csv().contains("\"CQ K1ABC FN42\""))
     }
 
+    /// FT8 has nothing to do with the Listen frequency, but the decoders that
+    /// follow it share the live loop: every move read the last slot again.
+    func testMovingListenDoesNotRepeatFT8() async throws {
+        let rate = 48_000.0, dial = 7.074e6, center = dial + 5_000, slot = 1_800_000_000.0
+        let iq = try FT8Scene.samples(rate: rate, centerHz: center, duration: 36, signals: [
+            (text: "CQ K1ABC FN42", rfHz: dial + 1_500, start: 1.5), (text: "K1ABC W9XYZ EN37", rfHz: dial + 900, start: 16.5),
+        ])
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine(), controller = DecoderController(directory: nil)
+        var settings = DecoderSettings()
+        (settings.ft8Live, settings.cwLive) = (true, true)
+        let block = Int(rate / 2)
+        var read: [String] = []
+        for i in 0 ..< iq.count / 2 / block {
+            capture.ingest(IQBlock(samples: Array(iq[(2 * i * block) ..< (2 * (i + 1) * block)]), sampleRate: rate, centerFrequency: center, startIndex: i * block))
+            // Listen moves by 1 kHz every 2 s; a slot starts at second 1.
+            // Turning another decoder on starts all of them again, but nothing is listed twice.
+            if i == 62 {
+                XCTAssertEqual(controller.jobs.first { $0.label.hasPrefix("FT8") }?.total, 2, "moving Listen keeps the count")
+                await engine.reset()
+            }
+            let at = Double(i + 1) / 2, listen = center + 1_000 * (at / 2).rounded(.down)
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                           usableHalfWidth: rate / 2, listenHz: listen, now: slot - 1 + at)
+            if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
+            controller.apply(result.events)
+            for case let .decoded(_, list) in result.events { read += list.filter { $0.decoderID == "ft8" }.map(\.text) }
+        }
+        XCTAssertEqual(read, ["CQ K1ABC FN42", "K1ABC W9XYZ EN37", "K1ABC W9XYZ EN37"], "once, and once more after the reset")
+        let ft8 = controller.entries.filter { $0.decoderID == "ft8" }
+        XCTAssertEqual(ft8.map(\.text), ["CQ K1ABC FN42", "K1ABC W9XYZ EN37"])
+    }
+
+    /// WSPR looks back two minutes, further than the live loop may lag.
+    func testALongBufferDoesNotStopTheLiveLoop() async throws {
+        let rate = 48_000.0, dial = 7.074e6, center = dial - 17_000, slot = 1_800_000_000.0
+        let iq = try FT8Scene.samples(rate: rate, centerHz: center, duration: 40, signals: [(text: "CQ K1ABC FN42", rfHz: dial + 1_500, start: 25.5)])
+        let capture = SourceEngine(rollingSeconds: 60), engine = DecoderEngine(), controller = DecoderController(directory: nil)
+        capture.ingest(IQBlock(samples: iq, sampleRate: rate, centerFrequency: center, startIndex: 0))
+        var settings = DecoderSettings()
+        (settings.ft8Live, settings.wsprLive) = (true, true)
+        let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                       usableHalfWidth: rate / 2, now: slot + 15)
+        XCTAssertEqual(result.newPlan?.jobs.map(\.decoderID), ["ft8", "wspr"])
+        controller.apply(result.events)
+        XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42"])
+    }
+
     /// Plays `iq` round and round into the live engine, as a looping recording does.
     private func play(_ iq: [Float], rate: Double, center: Double, listenHz: Double, seconds: Double, startTime: Double,
                       into controller: DecoderController) async -> [DecoderPipelineEvent] {

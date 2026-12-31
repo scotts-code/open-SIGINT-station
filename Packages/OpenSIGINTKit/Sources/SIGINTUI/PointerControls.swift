@@ -346,6 +346,10 @@ extension StationController {
         guard a.time == nil, b.time == nil, let measurement = measurement(from: a.id, to: b.id) else { return readout(a, b, level: nil) }
         // The same reading as the measurement bar and the marker list.
         let level: String
+        let missing = measurement.notReceived
+        if let only = missing.first {
+            return readout(a, b, level: (missing.count == 1 ? only.name + ": " : "") + "not received")
+        }
         switch (measurement.fromSignal, measurement.toSignal) {
         case (nil, nil): level = "no signal"
         case (nil, _): level = a.name + ": no signal"
@@ -360,7 +364,8 @@ extension StationController {
     public var markerReadoutForms: [String] {
         guard let (a, b) = markerPair else { return [] }
         guard a.time == nil, b.time == nil else { return [readout(a, b, level: nil)] }
-        return [Self.peakDifference(0), a.name + ": no signal", b.name + ": no signal"].map { readout(a, b, level: $0) }
+        let levels = [Self.peakDifference(0)] + [a, b].flatMap { [$0.name + ": no signal", $0.name + ": not received"] }
+        return levels.map { readout(a, b, level: $0) }
     }
 
     private static func peakDifference(_ decibels: Double) -> String {

@@ -32,6 +32,8 @@ chain.
 | Y. Hatanaka, "A compression format and tools for GNSS observation data", 2008 | Compact RINEX (`SIGINTIonosphere`). The test files are synthetic data packed with Hatanaka's RNXCMP program; none of its code is included | Paper |
 | RFC 1951 and RFC 1952 | DEFLATE and gzip (`SIGINTIonosphere/Gzip.swift`) | Published specifications |
 | J. Taylor, WSPR documentation, and A. Talbot (G4JNT), "The WSPR Coding Process" | WSPR source coding, convolutional code polynomials, interleaver, sync vector (`SIGINTDecode/WSPR`) | Published descriptions |
+| Recommendation ITU-R M.2034 | PSK31 character code and bit sense (`SIGINTDecode/PSK`) | Published specification |
+| M. Greenman (ZL1BPU) and N. Porcino (IZ8BLY), [MFSK16 technical description](https://www.qsl.net/zl1bpu/MFSK/tech.htm) | MFSK16 character code, tones, Gray code, interleaver and code taps (`SIGINTDecode/MFSK`) | Published descriptions; only facts are used |
 
 ### Signal parameters in the signature library
 

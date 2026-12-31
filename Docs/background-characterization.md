@@ -73,7 +73,7 @@ The gear also sets each detector's sensitivity:
 | Detector | Settings |
 |---|---|
 | Broadband impulses | rise of the band (or zone) median above its baseline, dB |
-| Bursty signals | six or more impulses within 10 s in the same band or parts of it (a strong burst's spill beside its band is left out), when that band ends inside the receiver's or they typically last 0.3 s or longer; listed once with the band, the number of bursts and the share of time on, instead of an impulse each |
+| Bursty signals | six or more impulses within 10 s in the same band or parts of it (a strong burst's spill beside its band is left out), when that band ends inside the receiver's or they typically last 0.3 s or longer; listed once with the band, the number of bursts and the share of time on, instead of an impulse each. Thirty or more within 10 s that reach across the whole span, with no edge in sight, are listed once as "Bursts across the span": one signal wider than the span, or noise. A higher sample rate can show which |
 | New carriers | level above the slow background (dB), how long it lasts (s), minimum width (kHz) |
 
 With detection off the detector does no work at all; marks made earlier stay.
