@@ -14,6 +14,8 @@ public enum DigitalMode: String, CaseIterable, Identifiable, Codable, Sendable {
     public var name: String { "D-STAR" }
     /// The demodulator that keeps the channel's level and place on screen.
     var carrier: DemodMode { .nfm }
+    /// Listen plays nothing in this mode: heard as FM it is only a buzz.
+    var isSilent: Bool { self == .dstar }
     /// The channel the decoder reads, Hz. The Listen filter shows it.
     var channelHz: Double { DecoderFrequencies.dstarChannelHz }
 }
