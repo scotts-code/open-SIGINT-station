@@ -27,7 +27,7 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
     /// ADS-B: aircraft on the list.
     public var aircraft = 0
 
-    /// What the job is doing, in a few words. `clock` writes a time of day in UTC.
+    /// What the job is doing, in a few words. `clock` writes a time in UTC and in local time.
     func text(clock: (Date) -> String) -> String {
         if let problem { return problem }
         if id.hasPrefix("cw") {
@@ -64,7 +64,7 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
         }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
-            return "\(lastCount) in the window to \(clock(lastWindow)) UTC, \(total) in all"
+            return "\(lastCount) in the window to \(clock(lastWindow)), \(total) in all"
         }
         let read = total == 0 ? "" : ", \(total) listed"
         if lastWindow == nil { return "listening" }
@@ -945,33 +945,38 @@ public final class DecoderController {
 
     // MARK: Export
 
-    /// The log as CSV (UTC times), for File > Export in the window.
-    public func csv(_ list: [DecodeLogEntry]? = nil) -> String {
+    /// The log as CSV (UTC and local times), for File > Export in the window.
+    public func csv(_ list: [DecodeLogEntry]? = nil, timeZone: TimeZone = .current) -> String {
         let formatter = ISO8601DateFormatter()
+        let local = DecodeClock.csvFormatter(timeZone)
         func quote(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
-        var lines = ["time_utc,decoder,source,frequency_hz,snr_db,message"]
+        var lines = ["time_utc,time_local,decoder,source,frequency_hz,snr_db,message"]
         for e in list ?? entries {
             let snr = e.snrDB.map { String(format: "%.1f", $0) } ?? ""
-            lines.append([formatter.string(from: e.time), e.decoderID, quote(e.source), String(format: "%.1f", e.frequencyHz), snr,
-                          quote(e.text)].joined(separator: ","))
+            lines.append([formatter.string(from: e.time), local.string(from: e.time), e.decoderID, quote(e.source),
+                          String(format: "%.1f", e.frequencyHz), snr, quote(e.text)].joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// The aircraft list as CSV (UTC times).
-    public func aircraftCSV() -> String {
+    /// The aircraft list as CSV (UTC and local times).
+    public func aircraftCSV(timeZone: TimeZone = .current) -> String {
         let formatter = ISO8601DateFormatter()
+        let local = DecodeClock.csvFormatter(timeZone)
         var lines = ["address,flight,registration,type,altitude_ft,altitude_source,on_ground,speed_kn,speed_kind,direction_deg,vertical_rate_ft_min,"
-            + "latitude,longitude,position_time_utc,squawk,relayed,snr_db,messages,first_heard_utc,last_heard_utc"]
+            + "latitude,longitude,position_time_utc,position_time_local,squawk,relayed,snr_db,messages,"
+            + "first_heard_utc,first_heard_local,last_heard_utc,last_heard_local"]
         func number(_ x: Double?, _ digits: Int = 0) -> String { x.map { String(format: "%.\(digits)f", $0) } ?? "" }
         for a in aircraft {
             var row: [String] = [a.id, a.flight ?? "", a.registration ?? "", a.category.map { "\"\($0)\"" } ?? ""]
             row += [a.altitudeFeet.map(String.init) ?? "", a.altitudeFeet == nil ? "" : a.altitudeIsGPS ? "gps" : "pressure", a.onGround ? "yes" : "no"]
             row += [number(a.velocity?.knots), a.velocity?.knots == nil ? "" : a.velocity?.kind == .ground ? "ground" : "air"]
             row += [number(a.velocity?.direction), number(a.velocity?.verticalRate)]
-            row += [number(a.position?.latitude, 5), number(a.position?.longitude, 5), a.positionTime.map(formatter.string) ?? ""]
+            row += [number(a.position?.latitude, 5), number(a.position?.longitude, 5)]
+            row += [a.positionTime.map(formatter.string) ?? "", a.positionTime.map(local.string) ?? ""]
             row += [a.squawk ?? "", a.origin == .aircraft ? "no" : "yes", number(a.snrDB, 1), String(a.frames)]
-            row += [formatter.string(from: a.firstHeard), formatter.string(from: a.lastHeard)]
+            row += [formatter.string(from: a.firstHeard), local.string(from: a.firstHeard)]
+            row += [formatter.string(from: a.lastHeard), local.string(from: a.lastHeard)]
             lines.append(row.joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"
