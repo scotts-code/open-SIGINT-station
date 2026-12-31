@@ -166,6 +166,21 @@ final class CombFinderTests: XCTestCase {
         XCTAssertEqual(grouped.map(\.companions.count), [2, 0])
     }
 
+    /// Seen near 880 and 1,089 MHz: 24.140 with 36.211 kHz, and 193.12 with
+    /// 289.68 kHz, all multiples of 12.070 kHz.
+    func testPartsOfOneFinerCombAreOne() {
+        func comb(_ spacing: Double, from start: Double) -> SpectralComb {
+            SpectralComb(spacing: MeasuredValue(spacing, uncertainty: 0.3, unit: .hertz), anchor: start, lines: [], expectedLines: 0,
+                         log10Chance: -9, alignment: .unknown)
+        }
+        let base = 12_070.1, start = 879.2e6
+        XCTAssertTrue(comb(2 * base, from: start).sharesRate(with: comb(3 * base, from: start + 7 * base)))
+        XCTAssertTrue(comb(24 * base, from: start).sharesRate(with: comb(16 * base, from: start + 40 * base)))
+        XCTAssertFalse(comb(2 * base, from: start).sharesRate(with: comb(3 * base, from: start + 7.4 * base)), "off the grid")
+        XCTAssertFalse(comb(2 * base, from: start).sharesRate(with: comb(3.002 * base, from: start)), "not quite the ratio")
+        XCTAssertEqual(SpectralComb.grouped([comb(2 * base, from: start), comb(3 * base, from: start + 7 * base)]).count, 1)
+    }
+
     func testTwoCombsAreToldApart() throws {
         var scene = fmScene(seed: 4)
         for k in 397 ... 401 { scene.line(Double(k) * 259_213, levelDB: -82) }

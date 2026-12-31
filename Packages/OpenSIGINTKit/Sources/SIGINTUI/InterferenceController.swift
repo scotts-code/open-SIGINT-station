@@ -838,7 +838,7 @@ public enum InterferenceFormat {
     /// Says why a comb has several sets of lines, nil when it has one.
     public static func sets(_ comb: SpectralComb) -> String? {
         guard !comb.companions.isEmpty else { return nil }
-        return "\(comb.sets.count) sets of lines, shifted against each other. They share one spacing or a multiple of it, so they probably come from one source."
+        return "\(comb.sets.count) sets of lines. Their spacings are equal or in a simple ratio such as 1:2 or 2:3, so they probably come from one source."
     }
 
     public static func alignment(_ comb: SpectralComb) -> String {

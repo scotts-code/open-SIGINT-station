@@ -146,7 +146,7 @@ public struct SpectralComb: Sendable, Equatable, Codable {
     }
 
     /// True when the spacings are equal, or one is a small multiple of the
-    /// other: lines that are shifted but keep the same rate. Unrelated
+    /// other, or both are parts of one finer comb: lines that are shifted but keep the same rate. Unrelated
     /// sources rarely agree this closely.
     public func sharesRate(with other: SpectralComb) -> Bool {
         let small = spacing.value <= other.spacing.value ? spacing : other.spacing
@@ -154,11 +154,27 @@ public struct SpectralComb: Sendable, Equatable, Codable {
         guard small.value > 0 else { return false }
         let ratio = (large.value / small.value).rounded()
         guard ratio >= 1, ratio <= 8 else { return false }
+        if sharesGrid(with: other) { return true }
         let error = 3 * quadratureSum(large.standardUncertainty, ratio * small.standardUncertainty)
         // A fit that slips from one set to the next is off by up to a
         // thousandth; a multiple has more ways to agree by luck.
         let slack = (ratio == 1 ? 1e-3 : 2e-4) * large.value
         return abs(large.value - ratio * small.value) <= min(max(error, slack), 3e-3 * large.value)
+    }
+
+    /// True when both are parts of one finer comb of which only some lines
+    /// show: spacings such as 2:3 or 3:4, with the lines of both on the grid
+    /// of their common divisor.
+    func sharesGrid(with other: SpectralComb) -> Bool {
+        let (small, large) = spacing.value <= other.spacing.value ? (self, other) : (other, self)
+        for divisor in 2 ... 4 {
+            let common = small.spacing.value / Double(divisor)
+            let count = (large.spacing.value / common).rounded()
+            guard count <= 8, abs(large.spacing.value - count * common) <= 1e-4 * large.spacing.value else { continue }
+            let steps = (large.anchor - small.anchor) / common
+            if abs(steps - steps.rounded()) <= 0.1 { return true }
+        }
+        return false
     }
 
     /// The same comb with the set `other` leads by in front, if it has it, so

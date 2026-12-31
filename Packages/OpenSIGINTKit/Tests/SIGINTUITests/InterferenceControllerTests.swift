@@ -116,7 +116,7 @@ final class InterferenceControllerTests: XCTestCase {
         interference.apply(pass([comb(48_000, from: start, count: 12)], heights: 0), now: 0)
         let id = try XCTUnwrap(interference.combs.first?.id)
         interference.apply(pass([comb(64_000, from: start, count: 12)], heights: 1), now: 5)
-        XCTAssertEqual(interference.combs.count, 2, "neither holds the other's lines yet")
+        XCTAssertEqual(interference.combs.map(\.id), [id], "3:4, with the lines of both on one 16 kHz grid")
         interference.apply(pass([comb(8_000, from: start, count: 150)], heights: 2), now: 10)
         XCTAssertEqual(interference.combs.map(\.id), [id])
         XCTAssertEqual(interference.combs.first?.comb.spacing.value, 8_000)

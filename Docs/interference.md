@@ -32,7 +32,8 @@ Combs**). Every five seconds it:
 5. takes those lines out and looks again, for up to twelve sets of lines;
 6. puts sets with the same spacing, or a small multiple of it, together as
    one comb. A source that mixes two rates makes several sets, shifted
-   against each other. The app says how many there are. Equal spacing makes
+   against each other. Sets with spacings such as 2:3 count too, when the
+   lines of both fall on one finer grid. The app says how many there are. Equal spacing makes
    one source probable, not certain.
 
 A comb needs at least five lines and a chance probability below 1 in 10,000
