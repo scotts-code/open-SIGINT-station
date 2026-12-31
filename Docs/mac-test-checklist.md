@@ -601,6 +601,10 @@ list), and a screenshot of the Labels tab after scoring.
   **Include probe requests** off, and save. An alert should say what was
   kept. Open the file in Wireshark: beacons and probe responses only.
 - [ ] Messages tab: Export CSV… writes the list; Clear empties it.
+- [ ] Messages tab: every line has a UTC and a Local time column, and the local
+  one agrees with the Mac's clock. While the UTC date is another one (after
+  7 PM Eastern in winter), both show their date. Hold the pointer over either
+  for both times in full. The exported CSV has `time_utc` and `time_local`.
 
 **Report:** how many packets and nodes the mesh recording gave; how many
 access points the import listed; whether Wireshark opened the export.
@@ -663,12 +667,20 @@ use (light or dark), and anything cut off or hard to read.
   the Detections list. No impulse marks stay on top of it, also in strong
   bursts or when only a part of the signal is loaded. Clicks across the
   whole band (a light switch) stay separate impulses.
+- [ ] Tune to the middle of that signal at 2 MS/s, so it fills the span. After
+  some seconds of traffic the impulse marks give way to one outline, "across
+  the whole span: … bursts", and the Detections list says "Bursts across the
+  span".
 - [ ] Still there, put two markers inside the wide signal: both keep reading
   levels while the traffic comes and goes. One beside the signal, on the dark
   part, reads "no signal". Put them where the signal is stronger and weaker:
   Δpk and Δavg show the difference, and each diamond stays near its marker.
 - [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
   when both signals burst at the same time.
+- [ ] Set two markers, then tune so far away that only one is still in the
+  span. The chip and the marker list say the other is "not received", the
+  list says the band between can't be measured, and no bar crosses the
+  spectrum. Tune back: bar and levels return.
 - [ ] Set a marker. In the sidebar's Receiver section the stepper sits right
   against the MHz field and the marker button to its right. Point at each of
   the three: each shows its own help, and the stepper's gives its step.

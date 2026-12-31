@@ -101,8 +101,17 @@ final class TimeZoomTests: XCTestCase {
     }
 
     func testDurationsReadPlainly() async throws {
-        XCTAssertEqual([4.27, 34.1, 68.3, 136.5, 546, 8_738].map(StationController.durationText),
-                       ["4.3 s", "34 s", "68 s", "2.3 min", "9.1 min", "2.4 h"])
+        XCTAssertEqual([4.27, 8, 34.1, 59.6, 68.3, 120, 136.5, 546, 3_599.7, 8_738].map(StationController.durationText),
+                       ["4.3 s", "8 s", "34 s", "1 min", "1 min 8 s", "2 min", "2 min 17 s", "9 min 6 s", "1 h", "2 h 26 min"])
+    }
+
+    func testStepsAreNamedByLinesPerRow() async throws {
+        let controller = makeController(lines: 10)
+        let seconds = [-1, 0, 2].map { StationController.durationText(controller.secondsOnScreen(step: $0)) }
+        XCTAssertEqual([-1, 0, 2].map { controller.timeStepText($0) },
+                       ["1 line over 2 rows (\(seconds[0]))", "1 line/row (\(seconds[1]))", "4 lines/row (\(seconds[2]))"])
+        XCTAssertEqual(controller.timeStepText(), controller.timeStepText(0))
+        XCTAssertEqual(StationController.rowText(TimeScale(step: 7)), "128 lines/row")
     }
 
     /// Check Signal compares the receiver centers two markers were placed at:

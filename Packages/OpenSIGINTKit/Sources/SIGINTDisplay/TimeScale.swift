@@ -22,7 +22,7 @@ public struct TimeScale: Equatable, Hashable, Sendable {
     public static let maximumSqueeze = 12
 
     public var linesPerRow: Int { step > 0 ? 1 << step : 1 }
-    private var rowsPerLine: Int { step < 0 ? 1 << -step : 1 }
+    public var rowsPerLine: Int { step < 0 ? 1 << -step : 1 }
 
     /// Different rows a view with `rows` rows at step 0 shows.
     public func shownRows(of rows: Int) -> Int { max(rows / rowsPerLine, 1) }
