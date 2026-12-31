@@ -221,6 +221,7 @@ extension StationController {
     /// Starts scanning the plan.
     public func startScan() {
         selfTest.stop(reason: "a scan was started.")
+        signalCheck.cancel()
         if scanStatus.isRunning { stopScan(reason: nil, returnToStart: false) }
         if let reason = scanUnavailableReason {
             scanStatus.message = reason

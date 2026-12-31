@@ -59,12 +59,16 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showBandNames = true
     public var showExpectedModes = true
     public var showChannels = true
+    /// The user's own band plan entries, on a bar of their own.
+    public var showMine = true
+    /// The bars' and the Band Plan window's color scheme.
+    public var bandPlanColors = BandPlanColors.clear
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, bandPlanColors
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -87,6 +91,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showBandNames = (try? c.decodeIfPresent(Bool.self, forKey: .showBandNames)) ?? d.showBandNames
         showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
         showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
+        showMine = (try? c.decodeIfPresent(Bool.self, forKey: .showMine)) ?? d.showMine
+        bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
 }
 
@@ -137,9 +143,11 @@ public final class StationController {
     public var pendingRawImport: RawImportDraft?
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
-    /// The band the playing recording really holds, hertz, when it is a saved
-    /// region. Nil for any other recording, and for a receiver.
-    public private(set) var savedBand: ClosedRange<Double>?
+    /// The band the open recording was cut to, when it is a saved box: beyond
+    /// it there is only what the cutting filter left.
+    public internal(set) var savedBand: ClosedRange<Double>? { didSet { noteSavedBand() } }
+    /// The waterfall lines from saved boxes, oldest first.
+    var savedBandRuns: [SavedBandRun] = []
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     /// `recordingAnnotations` with the crowded ones joined, for a line gap.
     @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
@@ -224,6 +232,10 @@ public final class StationController {
     public private(set) var history: WaterfallHistory
     /// The latest averaged spectrum in dBFS, lowest frequency first.
     public private(set) var spectrum: [Float] = []
+    /// Counts the lines taken, for the waterfall to see that there is a new
+    /// one: the histories are not observed, and a line can have the same
+    /// levels as the last (a silent recording).
+    private(set) var linesShown = 0
     public private(set) var peakHold = PeakHold()
     /// The zoomed-in part of the latest line at finer resolution, while the
     /// display is zoomed in far enough to need it.
@@ -534,6 +546,11 @@ public final class StationController {
     public var historySettings = HistorySettings() {
         didSet { historySettingsChanged(from: oldValue) }
     }
+    /// How much time the waterfall's rows stand for (`setTimeScale`).
+    public internal(set) var timeScale = TimeScale()
+    /// `history.capacity`, for menus: reading `history` itself would rebuild
+    /// them at every line.
+    @ObservationIgnored let waterfallRows: Int
     /// Every waterfall line for as far back as the depth setting reaches, at
     /// screen resolution. Not observed: the renderer reads it every frame,
     /// and `history` changing already redraws the overlay.
@@ -774,14 +791,21 @@ public final class StationController {
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
+    /// The band plan with the user's edits (View > Band Plan…).
+    @ObservationIgnored public let bandPlan: BandPlanStore
     /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
     @ObservationIgnored public let interference: InterferenceController
     /// Electron content from GNSS observation files (the Ionosphere window).
     @ObservationIgnored public let ionosphere = IonosphereController()
     /// The Self-Test window (Receiver > Self-Test…).
     @ObservationIgnored public let selfTest: SelfTestController
+    /// Where a line is made, from how it moves when the receiver retunes
+    /// (the marker list's Check Signal).
+    @ObservationIgnored public let signalCheck = SignalCheckController()
     /// Counts what the displays drew, for the self-test.
     @ObservationIgnored let displayProbe = DisplayProbe()
+    /// Redraws what lies over and beside the waterfall along with it.
+    @ObservationIgnored let waterfallRedraw = WaterfallRedraw()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -831,6 +855,7 @@ public final class StationController {
         recentRadar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
+        bandPlan = BandPlanStore(url: sessionURL?.deletingLastPathComponent().appendingPathComponent("band-plan-edits.json"))
         interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
@@ -838,6 +863,7 @@ public final class StationController {
         saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
                                 fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("save-folder.json"))
         history = WaterfallHistory(capacity: historyRows)
+        waterfallRows = max(historyRows, 1)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
         settingsBox.value = waterfall
         refreshAntennas()
@@ -851,6 +877,7 @@ public final class StationController {
         chirps.attach(self)
         interference.attach(self)
         selfTest.attach(self)
+        signalCheck.station = self
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
@@ -984,6 +1011,7 @@ public final class StationController {
         guard let receiver else { return }
         clampLNAStates()
         selfTest.receiverWillChange()
+        signalCheck.receiverWillChange()
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
@@ -1025,7 +1053,7 @@ public final class StationController {
     /// outside the captured span to its middle: nothing could be heard there.
     /// The scanner's own steps leave it alone, since the scan comes back.
     private func keepVFOInTunedSpan() {
-        guard audio.enabled, !scannerIsTuning, let settings = displayedSettings else { return }
+        guard audio.enabled, !scannerIsTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
         if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
             setVFO(settings.centerFrequencyHz)
         }
@@ -1091,6 +1119,7 @@ public final class StationController {
         guard let receiver else { return }
         clampLNAStates()
         selfTest.receiverWillChange()
+        signalCheck.receiverWillChange()
         noteChange("Receiver restarted: \(Self.describe(channelSettings))")
         stopProcessing()
         capture.resetDropCount()
@@ -1191,6 +1220,7 @@ public final class StationController {
     /// the next launch.
     public func stop() {
         selfTest.stop(reason: "Stop was pressed.")
+        signalCheck.cancel()
         saveSession()
         close()
         savedSource?.autoOpen = false
@@ -1200,6 +1230,7 @@ public final class StationController {
     /// Stops the source and releases the receiver.
     public func close() {
         selfTest.receiverWillClose()
+        signalCheck.receiverWillClose()
         // A retune still waiting to be logged goes in before the stop.
         if retuneSettleTask != nil {
             retuneSettleTask?.cancel()
@@ -1312,6 +1343,7 @@ public final class StationController {
     /// Starts recording the displayed channel now.
     public func startRecording() {
         selfTest.stop(reason: "a recording was started.")
+        signalCheck.cancel()
         guard let context = recordingContext() else { return }
         do {
             let url = try newRecordingURL()
@@ -1341,6 +1373,7 @@ public final class StationController {
     /// gigabytes); the recording counts as started straight away.
     public func recordFromBuffer(seconds: Double) {
         selfTest.stop(reason: "a recording was started.")
+        signalCheck.cancel()
         guard let context = recordingContext() else { return }
         let url: URL
         do {
@@ -1709,6 +1742,7 @@ public final class StationController {
     public func startAudioRecording() {
         // Before the check: it puts the user's own listening frequency back.
         selfTest.stop(reason: "an audio recording was started.")
+        signalCheck.cancel()
         if let block = listeningBlock {
             errorMessage = block.localizedDescription
             return
@@ -1898,6 +1932,7 @@ public final class StationController {
     /// running. It is reopened on wake.
     public func systemWillSleep() {
         selfTest.macWillSleep()
+        signalCheck.cancel()
         guard let device = openDevice, receiver != nil else {
             log("System going to sleep")
             return
@@ -2188,6 +2223,7 @@ public final class StationController {
             lineRange.restart(jump: false)
             detailRange.restart(jump: false)
         }
+        linesShown &+= 1
         history.append(row)
         updateDetail(row)
         appendHistoryLine(row)

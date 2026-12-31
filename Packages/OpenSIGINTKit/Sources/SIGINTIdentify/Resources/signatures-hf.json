@@ -786,6 +786,106 @@
           "url": "https://www.etsi.org/deliver/etsi_ES/201900_201999/201980/04.03.01_60/es_201980v040301p.pdf"
         }
       ]
+    },
+    {
+      "id": "ale-2g",
+      "name": "ALE",
+      "category": "digital-mode",
+      "summary": "Automatic link establishment, second generation (MIL-STD-188-141 Appendix A, FED-STD-1045A): radios find a working frequency by calling and sounding.",
+      "families": [
+        "continuous",
+        "burst",
+        "pulsed",
+        "unknown"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 1600000.0,
+              "max": 30000000.0
+            }
+          ],
+          "note": "HF; the standard's 2 to 30 MHz, and the marine band below"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 1500.0,
+              "max": 2400.0
+            }
+          ],
+          "note": "eight tones 250 Hz apart span 1750 Hz; wider than nominal both ways, because short bursts and fading change it"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "warbling 8-tone burst, 0.8 s or longer, that comes back every so often"
+      ],
+      "recognizer": "ale-2g",
+      "sources": [
+        {
+          "title": "FED-STD-1045A, Appendix B",
+          "retrieved": "2026-12-30",
+          "url": "https://corpora.tika.apache.org/base/docs/govdocs1/678/678778.html"
+        },
+        {
+          "title": "NTIA Report 96-327",
+          "retrieved": "2026-12-30",
+          "url": "https://its.ntia.gov/publications/download/96-327.pdf"
+        }
+      ]
+    },
+    {
+      "id": "mil-188-110a",
+      "name": "MIL-STD-188-110A modem",
+      "category": "digital-mode",
+      "summary": "Serial tone HF data modem: 8-PSK at 2400 baud on 1800 Hz, 75 to 4800 bit/s.",
+      "families": [
+        "continuous",
+        "burst",
+        "pulsed",
+        "unknown"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 1600000.0,
+              "max": 30000000.0
+            }
+          ],
+          "note": "HF; the standard's 2 to 30 MHz, and the marine band below"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 2000.0,
+              "max": 3100.0
+            }
+          ],
+          "note": "2.4 to 3 kHz depending on the radio's filter; SigIDWiki gives 2.75 kHz"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "steady hiss-like tone with a rhythm of 5 or 15 beats a second"
+      ],
+      "recognizer": "mil-188-110a",
+      "sources": [
+        {
+          "title": "MIL-STD-188-110C with change 1, section 5.3.2",
+          "retrieved": "2026-12-30",
+          "url": "https://www.sigidwiki.com/images/c/c8/MIL-STD-188_110C_CHG_NOTICE-1.pdf"
+        },
+        {
+          "title": "Signal Identification Wiki: MIL-STD-188-110 Serial",
+          "retrieved": "2026-12-30",
+          "url": "https://sigidwiki.com/wiki/MIL-STD-188-110_Serial"
+        }
+      ]
     }
   ]
 }

@@ -164,7 +164,14 @@ struct SaveFolderSheet: View {
                     GridRow {
                         Text("Free space")
                         Text(SessionRecordings.size(Int64(max(drive.free, 0)))).fontWeight(.semibold)
-                        Text("Room for \(StorageCheck.length(drive.recordingTime(sampleRate: rate).seconds)) of recording").foregroundStyle(.secondary)
+                        let room = drive.recordingTime(sampleRate: rate)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Room for \(StorageCheck.length(room.seconds)) of recording")
+                            if !room.limitedByFormat {
+                                Text("Recording stops with \(drive.reserveText) left").font(.caption)
+                            }
+                        }
+                        .foregroundStyle(.secondary)
                     }
                 }
             }

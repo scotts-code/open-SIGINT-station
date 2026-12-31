@@ -5,7 +5,7 @@ says what to expect on a frequency in the United States. It is a guide, not a
 record of what was received, and not the full rules.
 
 It feeds the Band menu, the [band plan bars](controls.md#band-plan-bars) above
-the waterfall, and `BandPlan.usualListening(at:)`, which gives the usual
+the waterfall, the [Band Plan window](controls.md#band-plan-window), and `BandPlan.usualListening(at:)`, which gives the usual
 listening mode on a frequency.
 
 ## What is in it
@@ -20,7 +20,8 @@ listening mode on a frequency.
 | `sources` | The title and link behind each entry's `source` | ARRL band plan |
 
 Segments and channels carry a `basis`: `rule` when a rule or the service sets
-the use, `plan` when it is a voluntary band plan or common practice.
+the use, `plan` when it is a voluntary band plan or common practice, `log` when only
+listeners' logs back it.
 
 `family` sets the color: `cw`, `data`, `voice` (SSB and AM), `fm` (FM
 and the digital voice used on the same channels),
@@ -38,7 +39,7 @@ signals sit above the dial frequency.
 
 Every band, segment and channel has `tags` that say what it is about, such as
 "Aircraft", "Trains", "Emergency" or "Science project". They are for searching,
-sorting and highlighting, and do not change the bars above the waterfall. An
+sorting and highlighting in the Band Plan window, and do not change the bars above the waterfall. An
 entry can have several. A tag must be listed at the top of the file, so a
 misspelled one fails the test.
 
@@ -54,7 +55,24 @@ VLF stations (solar flares).
 - **Allocated services** stay in `allocations-us.json`. A test checks that the
   amateur band edges in both files agree.
 
-## Changing it
+## Your own entries and changes
+
+What you add or change in the Band Plan window is kept in a separate file,
+`band-plan-edits.json`, beside the app's session file. The built-in plan never
+changes, so an app update can improve it without touching your entries, and
+Revert to Built-In brings back any entry. Export and Import use the same format:
+
+- A changed entry carries the key of the built-in one, made from its limits and
+  name. If an update moves or renames that entry, your version stays as an
+  entry of your own.
+- An added entry has a key that begins with `mine/`, which puts it on the Mine
+  bar.
+- Private bands cannot be changed, and an entry of yours inside one lifts no
+  block.
+
+A file the app cannot read is kept under another name, never overwritten.
+
+## Changing the built-in plan
 
 1. Check the entry against its source, and add the source if it is new.
 2. Edit the file, one entry to a line, and set `checked` to today.
@@ -80,3 +98,10 @@ the pages in `sources`. The Navy VLF list has no date and says it may contain
 errors; a second list agrees on those four stations. Left out: the NOAA 137 MHz
 picture satellites, shut down in 2025; CHU, off the air since 2026-06-22; and
 Coast Guard weather fax, which the Weather Service proposed ending in late 2026.
+
+The MARS frequencies were added on 2026-12-30. MARSRADIO names 13.927 and 7.6335
+MHz itself, and one of its operators named 4.457 and 11.407 MHz in 2024. The
+MARS ALE frequencies rest only on listeners' logs compiled in 2019, and say so.
+MARS publishes no full list. The frequencies of the yearly Armed Forces Day test
+are left out, because they change and the newest list that could be read is from
+2022.

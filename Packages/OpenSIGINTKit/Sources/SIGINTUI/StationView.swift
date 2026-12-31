@@ -601,19 +601,23 @@ private struct TuningSection: View {
     private var frequencyRow: some View {
         HStack {
             Text("MHz")
-            TextField("Frequency", text: $frequencyText)
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .onSubmit {
-                    if let mhz = Double(frequencyText) { controller.tune(to: mhz * 1e6) }
-                    syncFrequencyText()
-                }
+            // The stepper belongs to the field, so it sits right against it.
+            // Each control has its own help: one on the row covers theirs.
+            HStack(spacing: 2) {
+                TextField("Frequency", text: $frequencyText)
+                    .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
+                    .help("The receiver's center frequency in MHz. Type a value and press Return.")
+                    .onSubmit {
+                        if let mhz = Double(frequencyText) { controller.tune(to: mhz * 1e6) }
+                        syncFrequencyText()
+                    }
+                Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
+                    .labelsHidden()
+                    .help("Tunes the receiver up or down by \(FrequencyFormatting.string(hertz: step)), onto round frequencies. The step is about a tenth of the sample rate.")
+            }
             MarkerFrequencyMenu { controller.tune(to: $0) }
-            Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
-                .labelsHidden()
-                .help("Retunes up or down by \(FrequencyFormatting.string(hertz: step)), about a tenth of the sample rate, onto round frequencies.")
         }
-        .help("The receiver's center frequency in MHz. Type a value and press Return.")
         TuningHistoryControls(history: controller.receiverHistory, what: "receiver",
                               step: { controller.stepReceiverHistory($0) },
                               go: { controller.goToReceiverHistory($0) })
@@ -1536,6 +1540,10 @@ private struct DisplaySection: View {
                 .help("A narrow bar above the waterfall with the modes to expect, from the band plans. It says what is usual there, not what was detected.")
             Toggle("Channels", isOn: $controller.waterfall.showChannels)
                 .help("A narrow bar above the waterfall with calling frequencies and the channels of CB, FRS and GMRS, MURS, marine and weather radio. Zoom in for their numbers. It is there only when the receiver's span has channels.")
+            Toggle("My band plan entries", isOn: $controller.waterfall.showMine)
+                .help("A narrow bar above the waterfall, called Mine, with what you added or imported in the Band Plan window. It is there only when the receiver's span has some.")
+            BandPlanColorsPicker(title: "Band plan colors", controller: controller)
+                .help("The color scheme of the bars above the waterfall and of the Band Plan window.")
             Toggle("Auto range", isOn: $controller.waterfall.autoScale)
                 .help("Fit the color range to the noise floor and the strongest signal, slowly. Each waterfall line keeps the colors it was drawn with. Off lets you set the range yourself.")
             if !controller.waterfall.autoScale {
@@ -1619,7 +1627,7 @@ private struct AnalysisBandSection: View {
                     }
                 }
             ))
-            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the display, to analyze only a band you choose.")
+            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the spectrum, to analyze only a band you choose.")
             if case .manual = controller.analysisBand.mode {
                 HStack {
                     TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
@@ -1636,7 +1644,7 @@ private struct AnalysisBandSection: View {
                 }
             } else {
                 HStack {
-                    Text("⇧-drag across the display to choose a band.").font(.caption).foregroundStyle(.secondary)
+                    Text("⇧-drag across the spectrum to choose a band.").font(.caption).foregroundStyle(.secondary)
                     MarkerRangeMenu(apply: setEdges)
                 }
             }

@@ -68,6 +68,12 @@ whole interface before any hardware is involved.
 - [ ] While zoomed, scroll sideways and drag: the view moves smoothly, the MHz
   field keeps its value and no "retuned" mark appears. Keep going past the
   edge: the receiver follows. At full span both retune at once.
+- [ ] The display draws only when something changes. With the mouse still, the
+  waterfall, its time labels and the strip beside it move together, line by
+  line. Scroll back and leave it: nothing flickers. While scrolled back,
+  change the color map, zoom, drag the divider and draw a box: each shows at
+  once. Resize the window, switch to another app and back, and let the
+  screen sleep and wake: the picture is right every time.
 - [ ] Make the window narrow while listening: the status bar drops the key
   hint first, then the timers, the clock and the listening summary, each
   whole. The receiver's name and "Overload" (raise the gain to see it) stay
@@ -197,6 +203,70 @@ A simulated receiver is enough; tune it to 14.2 MHz, then 146 MHz.
   say private band, Listen Here is off, and recording and listening are still
   refused.
 
+### A2c. Band Plan window
+
+Open the simulated receiver first, then View > Band Plan.
+
+- [ ] The strip at the top shows the whole range and a white box. Drag the box:
+  the larger picture follows. Whole Range, HF, VHF and UHF jump there.
+- [ ] In the larger picture: scroll up zooms in around the pointer, sideways
+  scrolling and dragging move, double-click zooms to an entry. No label runs
+  over another or under the tags at the left.
+- [ ] The search field has a magnifying glass, and an x that clears it once there
+  is text. It is not active when the window opens.
+- [ ] Search for two things, pressing Return each time, then clear the field and
+  click it: both are listed, newest first, over the controls below. Click one: it
+  runs again. The magnifying glass has the same list. Reopen the app: they are
+  still there. Clear Recent Searches empties the list.
+- [ ] Search for "marine 16", "railroad" and "146.52": the right entries are
+  listed, matches keep their color and the rest turns gray. Click a row: the
+  picture goes there and the details appear.
+- [ ] Search for "mars": 12 entries. 13.927 MHz names MARSRADIO as its source, and
+  a MARS ALE entry says it comes from listeners' logs.
+- [ ] Pick the tag Science project, then sort by name. Click a tag button in the
+  details: the list changes to that tag.
+- [ ] The receiver has a row: gray for what it can tune, light blue for what it
+  receives. Nothing so far has moved the receiver.
+- [ ] Go to 1500 to 3000 MHz with an RSPduo. The receiver's row says "Out of
+  range for" above 2000 MHz, and so do the details of an entry there. Nothing
+  else looks different.
+- [ ] Turn on Only in range: entries above 2000 MHz leave the list and turn gray.
+  It works together with a search and a tag, and is remembered. With no receiver
+  attached the checkbox is dimmed, and its tooltip says why.
+- [ ] Click VHF, search for "marine" and turn on Only in view: the list keeps only
+  what is on screen and follows as you move. Click through the results: each is
+  outlined and gets its details, and the list and the picture stay.
+- [ ] Click FT8 at 7.074 MHz, then Tune Here: the receiver moves there. Listen
+  Here listens in USB. Close the receiver: both buttons are off and say why.
+- [ ] The + and … buttons at the lower left are small and have tooltips.
+- [ ] + > Add Channel: name it, 146.55 MHz, 16 kHz wide, Save. A fourth row,
+  Mine, appears here, and above the waterfall when the receiver's span has it.
+- [ ] Add a band of 144 to 146 MHz and a use of 145 to 145.5 MHz: all are in the Mine row,
+  names don't overlap, and a click on each gives its details. The other rows
+  look the same as before.
+- [ ] Zoom the main display to where Mine has nothing: the waterfall doesn't move.
+  Turn off My band plan entries in the sidebar's Display section: Mine goes away
+  there and stays in the Band Plan window. Delete all: the row is gone.
+- [ ] The bars start in the Clear scheme. Pick each of the six under Colors in the
+  Band Plan window's toolbar: the window, the bars above the waterfall and the
+  color key change together, and every name is easy to read. Quit and reopen:
+  the choice is kept. Reset Settings to Defaults lists it.
+- [ ] Click an entry on each row: its outline shows in every scheme.
+- [ ] Right-click an entry of yours in the list, then in the Mine row: the menu has
+  its name, Zoom to This, Tune Here, Listen Here, Edit and Delete. Delete asks
+  first and names the entry; Cancel keeps it. A left click still selects.
+- [ ] Right-click a built-in entry: there is no Delete. The + and … menus both
+  have the header My Entries.
+- [ ] Edit 20 meter amateur, change its name, Save: it stays in the Band row with
+  a thin line under it. Then Revert to Built-In.
+- [ ] Letters without a number for a frequency give a message, and nothing is
+  saved. Return saves, Esc cancels.
+- [ ] In the … menu, Export Listed Entries counts only your own entries in the
+  list, follows a search, and is dimmed at 0. Export All My Entries counts all.
+- [ ] Add an entry, quit and reopen the app: it is still there. Export all,
+  delete it, then Import the file: it says "1 new" and brings it back.
+- [ ] Select Cellular: there is no Edit button, and Listen Here is off.
+
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 
 - [ ] Fold a few sidebar sections with their arrows. Each folded header
@@ -300,6 +370,7 @@ blank or obviously wrong.
 Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 
 - [ ] ⇧-drag a box over one radar. While you drag, a label at the box should
+  show its low and high frequency, both changing as you drag, and under them
   count its time, its width and the space it will take, such as "1.8 s, 400.0
   kHz wide, 29 MB". Near the top of the waterfall it should stay readable,
   over the radar labels. When you let go, "Selection 1 · 1.8 s" should show in the
@@ -311,8 +382,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Close both windows. Press **Radar Analysis** in the tool bar: the
   results should show again. Press **Inspect** there, then **Radar Analysis**
   in the Inspector: it should bring the first window forward, not open a
-  second one. Make the main window narrow: the tool bar's last buttons should
-  move into a More menu.
+  second one. Make the main window narrow: Discard Selection should move to a
+  row of its own in the tool bar, with no button cut off.
 - [ ] Draw three boxes in a row without using a tool on any of them. All three
   should stay on the waterfall. A tiny ⇧-drag should not make a box.
 - [ ] Scroll back a little so the waterfall pauses, and wait until it has been
@@ -351,8 +422,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Close Selection 1's windows. The box should stay, and open again with
   Inspect. Close the recording: Inspect should still work.
 - [ ] Analysis > Selections, and the same menu in the sidebar's Signal &
-  Waterfall Buffer section, should show the space used. Delete one box: the
-  space should drop, open windows should keep their results, and the next box
+  Waterfall Buffer section, should show the space used. Press **Discard Selection** in
+  one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
   should get a new number.
 - [ ] Quit with two or more boxes, one hidden. The window should list them all
   with time, frequency and size, none ticked. Tick one and press **Save and
@@ -594,7 +665,29 @@ use (light or dark), and anything cut off or hard to read.
   whole band (a light switch) stay separate impulses.
 - [ ] Still there, put two markers inside the wide signal: both keep reading
   levels while the traffic comes and goes. One beside the signal, on the dark
-  part, reads "no signal".
+  part, reads "no signal". Put them where the signal is stronger and weaker:
+  Δpk and Δavg show the difference, and each diamond stays near its marker.
+- [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
+  when both signals burst at the same time.
+- [ ] Set a marker. In the sidebar's Receiver section the stepper sits right
+  against the MHz field and the marker button to its right. Point at each of
+  the three: each shows its own help, and the stepper's gives its step.
+- [ ] Save a selection with Save I/Q and open that recording. Both sides,
+  beyond the band you saved, are gray on the spectrum and the waterfall, with
+  a line at each edge and "Processing artifacts: do not use". Zoom until a
+  side is narrow: the words wrap, then turn sideways. ⇧-drag across an edge:
+  the box stops there. Lines from before you opened it are not gray.
+- [ ] ⇧-drag a box on the waterfall: no yellow lines appear, and the side plot
+  shows the box's band. ⇧-drag on the spectrum: two yellow lines appear, named
+  "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
+  draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
+  pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Time on the waterfall: let it run for five minutes, then choose the
+  longest time from **Time on screen** at the bottom right. All five minutes
+  show at once, new lines still come in at the top, and the clock times, boxes
+  and detections sit where they belong. Choose the shortest: lines are tall
+  and sharp. ⌥⌘-scroll steps through the times; scrolled back in the history,
+  the moment under the pointer stays put. Scrolling and menus stay smooth.
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
@@ -624,6 +717,23 @@ use (light or dark), and anything cut off or hard to read.
 **Report:** the comb spacings at 103.2 and 7.15 MHz; which item made a comb
 drop; Save Report… from the survey; any real signal that vanished from the
 carrier list.
+
+### A11e. Check Signal (needs the RSPduo)
+
+- [ ] Tune to 226.300 MHz at 2 MS/s, AGC off. A line should stand at about
+  226.400 MHz. Right-click it and choose Check Signal Here. In about two
+  seconds the marker list should say "A false copy made by the receiver", with
+  the 7th multiple and 66 × 24 MHz, and the center should be back at 226.300.
+- [ ] Press Label This Line Automatically. The receiver moves once more, further. Then tune to
+  222.800 MHz: within 10 seconds the line near 222.400 MHz should be labeled
+  "Made by the receiver".
+- [ ] Do the same check on a steady station, such as WWV at 10 MHz. It should
+  say "Moves like a real signal".
+- [ ] By hand: mark a peak, retune by 100 kHz, mark it again. The marker list
+  should compare the two.
+- [ ] Nothing you can click in the marker list moves while results come in.
+- [ ] Analysis > Interference > Interference Window lists it under "Lines labeled
+  automatically". Press Remove: the label goes.
 
 ### A12. Saved analyses (PR 54)
 
@@ -677,8 +787,8 @@ fits on screen.
   Audio: the same beside Stop Audio Recording, and the status bar should say
   "Recording audio".
 - [ ] File > Save Folder… and press **Measure**. After about two seconds it
-  should show the drive's speed, a rating for Recording, free space and how
-  long there is room for. The Recordings section should show the same room.
+  should show the drive's speed, a rating for Recording, free space, how long
+  there is room for in hours and minutes, and how much is left free. The Recordings section should show the same room.
 - [ ] If you have an external hard disk: choose a folder on it and compare the
   rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
   note should appear beside Record, and recording should still work.
@@ -1149,15 +1259,32 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
 - [ ] Save a region that holds a signal you know (⇧-drag a box, **Save
   I/Q**), then open the saved file. Draw a box over all of the waterfall's
-  width and choose **Identify**. The list should show the same signal as a
-  box on the signal alone, and a note should give the limits of the band the
-  file holds.
+  width and choose **Identify**. The box stops at the gray sides, and the list
+  should show the same signal as a box on the signal alone.
 - [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
   with where it started and ended.
 
 **Report:** the list and the notes for both boxes.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR and HD Radio (Phase 3 and 4 gates, PR 43)
+### C8d. ALE and MIL-STD-188-110A on the air
+
+Not tried on the air yet (2026-12-30).
+
+- [ ] HF antenna, 2 MS/s, centered at 11.6 MHz by day or 7.6 MHz after dark,
+  with a waterfall slow enough to see bursts of a second. ALE is a burst
+  about 2 kHz wide made of eight tones, 1 to 10 s long. The modem is an even
+  block about 2.7 kHz wide.
+- [ ] ⇧-drag a box over a whole burst, a little wider than the signal, and choose
+  **Identify**. A second or so after the measurements, the line should read
+  "ALE" or "MIL-STD-188-110A modem" with the speed, and the opened line should
+  say what fitted and the USB dial frequency. For ALE it should also list who
+  sounds or calls whom ("Sounding from …", "Call to … from …"), never a message.
+- [ ] Do the same on an SSB voice. It must not read as either.
+- [ ] Save each box with **Save I/Q**, right or wrong.
+
+**Report:** the headline and the check's text for each box, and the saved files.
+
+### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1196,9 +1323,66 @@ The Decode menu is right after the Listen menu.
   put the Listen frequency on it and turn on Live D-STAR. The callsigns should
   appear while it plays, with the recording's times, and be listed once
   however often it loops. Pause it: the window should say so.
+- [ ] **CW to text:** put the Listen frequency on a Morse signal (mode CW, for
+  example near 7.030 or 14.030 MHz; W1AW sends practice code on 7.0475 and
+  14.0475 MHz at the times on arrl.org) and turn on Decode > Live CW to Text. The Decoders window
+  should open, the line at the top should change from "listening, no Morse
+  found now" to "Morse signal, reading it", and the text should grow on one
+  line, about 5 s behind the sound. Tune to a voice signal: no text should
+  appear.
+- [ ] **CW in a box:** draw a box over 10 s or more of one or several Morse
+  signals and use Decode > Decode Selection > CW (Morse). Each signal should
+  give a line with its own frequency.
+- [ ] **RTTY to text:** W1AW sends bulletins Monday to Friday at 6 PM and 9 PM
+  Eastern on 3.5975, 7.095 and 14.095 MHz, in RTTY, PSK31 and MFSK16, about 1.5 kHz
+  above those frequencies. RTTY comes first on Monday and Thursday, second on
+  Wednesday and Friday, and last on Tuesday (check arrl.org/digital-transmissions).
+  RTTY shows as two lines 170 Hz apart; during PSK31 (one line) and MFSK16 (a band
+  250 Hz wide) no text should appear. Set mode LSB, put both tones inside the Listen
+  filter and turn on Decode > Live RTTY to Text. The Decoders window should say
+  "RTTY signal, reading it", and each line sent should be a line in the log,
+  2 to 3 s behind the sound. In LSB with a 2.7 kHz filter, a Listen frequency
+  3 kHz above those published puts the signal in the middle of the filter. Weekends bring contest stations near 14.080-14.100 MHz.
+- [ ] **RTTY while tuning:** with text coming in, move the VFO by 100 Hz a few
+  times, both tones still inside the filter. The line should go on, without
+  pieces on lines of their own.
+- [ ] **RTTY in a box:** draw a box over 5 s or more of both tones and use
+  Decode > Decode Selection > RTTY. Hold the pointer over the RTTY Settings menu: Speed,
+  Shift and Tones should each say Automatic.
+- [ ] **Two tones without text:** box a steady two-tone signal that is not RTTY.
+  The result should say there is a two-tone signal and how far apart its tones
+  are, with no garbage text in the log.
+- [ ] **PSK31 and MFSK16 to text:** during W1AW's bulletins (above), turn on
+  Decode > Live PSK31 to Text and Decode > Live MFSK16 to Text as well. PSK31 is one
+  narrow line about 1.5 kHz above the published frequency, MFSK16 a band about
+  250 Hz wide. The text should grow line by line, PSK31 about 2 s behind the
+  sound and MFSK16 about 5 s, and only the decoder of the mode being sent should
+  show text. PSK31 is also heard most days at 14.070-14.073 MHz (USB): narrow the
+  Listen filter to choose one signal.
+- [ ] **PSK31 and MFSK16 in a box:** box 10 s of each and use Decode > Decode
+  Selection. A box over several PSK31 signals should give a line or more for each.
+- [ ] **No false text:** with Live RTTY, PSK31 and MFSK16 to Text on, listen to
+  SSB voice for a few minutes, then to Morse. None of the three should print text.
+- [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
+  Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
   D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
   MARS and CAP Bands: it should now say it is listening there. Turn it off.
+- [ ] **ADS-B (not tried on the air yet, 2026-12-30):** connect an antenna that works near 1 GHz, near a window or
+  outdoors. Set 6 MS/s, then choose Decode > Live ADS-B Aircraft. The Decoders
+  window should open on the Aircraft tab. Press Tune to 1090 MHz: the status
+  should read "listening", then "reading aircraft", with a row per aircraft.
+  Flight, altitude, speed and position fill in within about 10 seconds for a
+  near one. Compare a few with a flight tracking site or another ADS-B
+  receiver. If nothing shows, turn the gain up, then down: near aircraft can
+  overload the receiver.
+- [ ] **ADS-B, narrow:** set 2 MS/s. An orange line should say that only the
+  strongest aircraft can be read. Tune to 100 MHz: it should say 1090 MHz is
+  outside the capture. Click each column header: the list should sort by it.
+- [ ] **ADS-B from a recording:** record 10 s at 1090 MHz and 6 MS/s, open the
+  recording and play it with Live ADS-B on: the same aircraft should show. Then
+  try Decode Selection > ADS-B on a box: the Messages tab should list one line
+  per aircraft.
 - [ ] **Outside decoder:** install DSD-neo from its GitHub page. Put the
   Listen frequency on an unencrypted digital voice signal (your own D-STAR
   radio, or a P25 or DMR channel) and choose Decode > Send Channel to Another

@@ -31,6 +31,32 @@ public struct DecoderMenuItems: View {
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
         Toggle("Live D-STAR", isOn: live(\.dstarLive))
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
+        Toggle("Live CW to Text", isOn: live(\.cwLive))
+            .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
+        Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive, tab: "aircraft"))
+            .help("Lists the aircraft heard on 1090 MHz: flight, altitude, speed and position. Tune to 1090 MHz at 5 MS/s or more.")
+        Toggle("Live RTTY to Text", isOn: live(\.rttyLive))
+            .help("Reads radioteletype (RTTY) inside the Listen filter as text, live or in a recording being played.")
+        Menu("RTTY Settings") {
+            Picker("Speed", selection: binding(\.rtty.baud)) {
+                Text("Automatic").tag(Double?.none)
+                ForEach(RTTYChoice.bauds, id: \.self) { Text("\($0.formatted()) baud").tag(Double?.some($0)) }
+            }
+            Picker("Shift", selection: binding(\.rtty.shiftHz)) {
+                Text("Automatic").tag(Double?.none)
+                ForEach(RTTYChoice.shifts, id: \.self) { Text("\($0.formatted()) Hz").tag(Double?.some($0)) }
+            }
+            Picker("Tones", selection: binding(\.rtty.reversed)) {
+                Text("Automatic").tag(Bool?.none)
+                Text("Normal (mark is the higher tone)").tag(Bool?.some(false))
+                Text("Reversed (mark is the lower tone)").tag(Bool?.some(true))
+            }
+        }
+        .help("Leave these on Automatic unless the text is wrong. Radio amateurs use 45.45 baud, 170 Hz shift and normal tones.")
+        Toggle("Live PSK31 to Text", isOn: live(\.psk31Live))
+            .help("Reads the strongest PSK31 signal inside the Listen filter as text, live or in a recording being played. Narrow the filter to choose one signal.")
+        Toggle("Live MFSK16 to Text", isOn: live(\.mfsk16Live))
+            .help("Reads the strongest MFSK16 signal inside the Listen filter as text, live or in a recording being played. The text comes about 5 s behind.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -83,19 +109,19 @@ public struct DecoderMenuItems: View {
             .keyboardShortcut("k", modifiers: [.command, .shift])
     }
 
-    private func binding(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+    private func binding<Value>(_ path: WritableKeyPath<DecoderSettings, Value>) -> Binding<Value> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { decoders.settings[keyPath: path] = $0 })
     }
 
     /// A live decoder's switch: turned on, it also opens the window that
     /// shows what the decoder is doing.
-    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>, tab: String = "log") -> Binding<Bool> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { on in
             decoders.settings[keyPath: path] = on
             guard on else { return }
-            decoders.tab = "log"
+            decoders.tab = tab
             openWindow(id: DecoderWindow.windowID)
         })
     }
@@ -191,6 +217,9 @@ struct DecoderWindow: View {
                 DecodeLogTab(controller: controller)
                     .tabItem { Text("Messages") }
                     .tag("log")
+                AircraftTab(controller: controller)
+                    .tabItem { Text("Aircraft") }
+                    .tag("aircraft")
                 MeshTab(controller: controller)
                     .tabItem { Text("Meshtastic") }
                     .tag("mesh")
@@ -323,14 +352,14 @@ private struct DecodeLogTab: View {
 }
 
 /// What the live decoders are doing.
-private struct LiveStatusView: View {
+struct LiveStatusView: View {
     let controller: StationController
 
     var body: some View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic or D-STAR in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

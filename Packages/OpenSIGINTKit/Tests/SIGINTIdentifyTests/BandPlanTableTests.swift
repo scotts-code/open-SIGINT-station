@@ -81,6 +81,9 @@ final class BandPlanTableTests: XCTestCase {
         func tagged(_ tag: String) -> [Double] { plan.channels.filter { $0.tags?.contains(tag) == true }.map(\.megahertz) }
         XCTAssertEqual(Set(tagged("Trains")), [452.9375, 457.9375])
         XCTAssertTrue(Set(tagged("Science project")).isSuperset(of: [0.024, 20.1]))
+        XCTAssertEqual(Set(tagged("MARS")), [4.007, 4.457, 4.49, 4.6235, 4.802, 5.205, 5.332, 5.3995, 5.76, 7.6335, 11.407, 13.927])
+        XCTAssertEqual(plan.usualMode(at: 13_927_000)?.mode, "usb")
+        XCTAssertTrue(plan.channels.filter { $0.basis == .log }.allSatisfy { $0.note?.contains("not an official list") == true })
         XCTAssertEqual(plan.usualMode(at: 11_175_000)?.mode, "usb")
         XCTAssertEqual(plan.usualMode(at: 7_268_000)?.mode, "lsb")
         XCTAssertEqual(plan.usualMode(at: 160_800_000)?.mode, "nfm")

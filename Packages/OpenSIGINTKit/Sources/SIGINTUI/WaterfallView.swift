@@ -26,7 +26,7 @@ import UIKit
 public struct WaterfallView: View {
     @Bindable var controller: StationController
     @State private var hover: CGPoint?
-    @State private var displayWidth: CGFloat = 0
+    @State private var displaySize = CGSize.zero
     @State private var barPick: BandBarPick?
 
     public init(controller: StationController) {
@@ -41,9 +41,11 @@ public struct WaterfallView: View {
             }
             ZStack {
                 MetalWaterfall(controller: controller)
+                SavedBandShade(controller: controller)
                 BandPlanBars(controller: controller, pick: barPick)
                 WaterfallOverlay(controller: controller, barPick: $barPick)
                 CombMarks(controller: controller)
+                MadeLineMarks(controller: controller)
                 // The divider's drag owns the pointer: no crosshair readout meanwhile.
                 HistoryOverlay(controller: controller, hover: controller.dividerActive ? nil : hover)
                 BandColorKey(controller: controller)
@@ -52,8 +54,8 @@ public struct WaterfallView: View {
             .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
             .background(GeometryReader { geometry in
                 Color.clear
-                    .onAppear { displayWidth = geometry.size.width }
-                    .onChange(of: geometry.size.width) { displayWidth = geometry.size.width }
+                    .onAppear { displaySize = geometry.size }
+                    .onChange(of: geometry.size) { displaySize = geometry.size }
             })
             .onContinuousHover { phase in
                 switch phase {
@@ -78,8 +80,12 @@ public struct WaterfallView: View {
 
     /// The pointer for what a drag from here would do.
     private func updateCursor() {
-        let grab = hover.flatMap { controller.markerGrab(atX: Double($0.x), width: Double(displayWidth)) }
-        PointerCursor.update(controller.pointerSet, inside: hover != nil, over: grab)
+        let width = Double(displaySize.width)
+        let grab = hover.flatMap { controller.markerGrab(atX: Double($0.x), width: width) }
+        // Above the waterfall, a ⇧-drag moves the analysis band's lines.
+        let top = controller.barGeometry(height: Double(displaySize.height)).waterfallTop
+        let onEdge = hover.map { Double($0.y) < top && controller.analysisBandEdge(nearX: Double($0.x), width: width) != nil } ?? false
+        PointerCursor.update(controller.pointerSet, inside: hover != nil, over: grab, onBandEdge: onEdge)
     }
 }
 
@@ -130,6 +136,7 @@ private final class Coordinator {
                 guard let view else { return }
                 view.isPaused = true
                 view.isPaused = false
+                (view.delegate as? WaterfallRenderer)?.redraw()
             }
         }
         let workspace = NSWorkspace.shared.notificationCenter
@@ -283,6 +290,8 @@ private struct ScrollWheelCatcher: NSViewRepresentable {
                     guard let self, event.window === self.window else { return false }
                     let point = self.convert(event.locationInWindow, from: nil)
                     guard self.bounds.contains(point) else { return false }
+                    // ⌥⌘ is the waterfall's time zoom (VerticalScrollCatcher).
+                    if event.modifierFlags.contains([.option, .command]) { return false }
                     // ⌥ with vertical scrolling fine-tunes the listening VFO.
                     if event.modifierFlags.contains(.option), let onFineTune = self.onFineTune,
                        abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
@@ -426,7 +435,7 @@ private struct WaterfallOverlay: View {
     /// The band plan bar entry whose details are shown.
     @Binding var barPick: BandBarPick?
     @State private var dragStart: Double?
-    @State private var draggedEdge: Edge?
+    @State private var draggedEdge: AnalysisBandEdge?
     @State private var panStart: FrequencyViewport?
     @State private var zoomStart: FrequencyViewport?
     @State private var tuneDrag: Double?
@@ -450,7 +459,6 @@ private struct WaterfallOverlay: View {
     /// Scrolling not yet worth a whole waterfall line.
     @State private var scrollRemainder = ScrollAccumulator()
 
-    private enum Edge { case lower, upper }
     private static let space = "waterfallOverlay"
     private enum DragAction: Equatable { case filter, passband, band, box, pan, tune, marker(UUID), ignore }
 
@@ -473,7 +481,7 @@ private struct WaterfallOverlay: View {
                     drawStopbands(context, size: canvasSize, split: split, labelY: belowBars)
                     drawFrequencyAxis(context, size: canvasSize, split: split)
                     drawLevelAxis(context, split: split)
-                    drawBoxInProgress(context, split: top)
+                    drawBoxInProgress(context, size: canvasSize, split: top)
                 }
                 .allowsHitTesting(false)
 
@@ -514,10 +522,18 @@ private struct WaterfallOverlay: View {
                         .frame(height: max(split - 20, 24), alignment: .bottomLeading)
                 }
             }
+            .overlay(alignment: .topLeading) { AnalysisBandChip(controller: controller, width: size.width, split: split) }
             .overlay(alignment: .topTrailing) {
                 if controller.captureRate > 0 {
                     ZoomChip(controller: controller)
                         .padding(.top, 6)
+                        .padding(.trailing, 8)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if controller.captureRate > 0 {
+                    TimeScaleChip(controller: controller)
+                        .padding(.bottom, 6)
                         .padding(.trailing, 8)
                 }
             }
@@ -612,7 +628,7 @@ private struct WaterfallOverlay: View {
         guard let bar = bars.bar(at: Double(point.y)), Double(point.x) >= BandBarLayout.tagWidth else { return nil }
         let visible = controller.viewport.visible
         // Labels don't matter here, so nothing needs measuring.
-        let layout = BandBarLayout(plan: .us, lowHz: visible.lowerBound, highHz: visible.upperBound, width: Double(width)) { _ in .infinity }
+        let layout = BandBarLayout(plan: controller.bandPlan.bars, lowHz: visible.lowerBound, highHz: visible.upperBound, width: Double(width)) { _ in .infinity }
         return layout.entry(at: Double(point.x), in: bar)
     }
 
@@ -752,13 +768,14 @@ private struct WaterfallOverlay: View {
             // With nothing to retune (a recording), a plain drag pans.
             return controller.receiver != nil ? .tune : .pan
         case .analyze:
-            // Near a band edge: move it. On the waterfall: a time and
-            // frequency box (which also sets the band). On the spectrum: a
-            // band with no time limits.
-            draggedEdge = edge(near: x, width: width)
-            if draggedEdge != nil { return .band }
-            if inWaterfall { return .box }
-            dragStart = frequency(atX: x, width: width)
+            // On the waterfall: always a time and frequency box. On the
+            // spectrum: a band with no time limits, or near one of its
+            // lines, that line.
+            switch controller.analyzeDrag(fromX: Double(x), width: Double(width), inWaterfall: inWaterfall) {
+            case .box: return .box
+            case .edge(let edge): draggedEdge = edge
+            case .newBand: dragStart = frequency(atX: x, width: width)
+            }
             return .band
         case .view:
             return .pan
@@ -792,12 +809,21 @@ private struct WaterfallOverlay: View {
                 controller.placeSpectrumMarker(frequency: here)
             }
         }
+        if controller.receiver != nil {
+            Button("Check Signal Here") {
+                controller.checkSignal(near: here)
+            }
+        }
         Menu("Peak Search") { PeakSearchMenuItems(controller: controller) }
         if !controller.markers.isEmpty {
             MarkerMenuItems(controller: controller)
         }
         if controller.selection != nil {
+            Button("Use Selection as Analysis Band") { controller.useSelectionAsAnalysisBand() }
             Button("Add Selection as Background Zone") { controller.addSelectionAsBackgroundZone() }
+        }
+        if controller.manualBand != nil {
+            Button("Remove Analysis Band") { controller.removeAnalysisBand() }
         }
         Divider()
         Menu("Detection") { DetectionMenuItems(controller: controller) }
@@ -844,6 +870,11 @@ private struct WaterfallOverlay: View {
         }
         let f0 = frequency(atX: start.x, width: width)
         let f1 = frequency(atX: end.x, width: width)
+        guard controller.region(fromLine: lines.older, toLine: lines.newer, frequencies: f0, f1) != nil else {
+            // Wholly in the grayed-out side of a saved box.
+            if boxHeldView { controller.goLive() }
+            return
+        }
         controller.selectRegion(fromLine: lines.older, toLine: lines.newer, frequencies: f0, f1)
     }
 
@@ -856,10 +887,24 @@ private struct WaterfallOverlay: View {
         return (older, newer)
     }
 
-    private func drawBoxInProgress(_ context: GraphicsContext, split: CGFloat) {
+    /// The box being drawn, stopped at the edges of a saved box's band. It
+    /// has no width when it lies wholly outside them.
+    private func boxRect(from start: CGPoint, to end: CGPoint, newerLine: Int?, width: CGFloat, split: CGFloat) -> CGRect {
+        var x0 = min(start.x, end.x), x1 = max(start.x, end.x)
+        if let band = newerLine.flatMap({ controller.savedBand(ofLine: $0) }) {
+            let low: CGFloat = CGFloat(controller.viewport.fraction(of: band.lowerBound)) * width
+            let high: CGFloat = CGFloat(controller.viewport.fraction(of: band.upperBound)) * width
+            x0 = min(max(x0, low), high)
+            x1 = min(max(x1, low), high)
+        }
+        return CGRect(x: x0, y: split + min(start.y, end.y), width: x1 - x0, height: abs(end.y - start.y))
+    }
+
+    private func drawBoxInProgress(_ context: GraphicsContext, size: CGSize, split: CGFloat) {
         guard let start = boxStart, let end = boxEnd, WaterfallGeometry.isBox(from: start, to: end) else { return }
-        let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
-                          width: abs(end.x - start.x), height: abs(end.y - start.y))
+        let lines = boxLines(from: start, to: end, height: size.height - split)
+        let rect = boxRect(from: start, to: end, newerLine: lines?.newer, width: size.width, split: split)
+        guard rect.width > 0 else { return }
         context.fill(Path(rect), with: .color(Color.yellow.opacity(0.12)))
         context.stroke(Path(rect), with: .color(Color.yellow), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
     }
@@ -867,15 +912,22 @@ private struct WaterfallOverlay: View {
     /// What the box being dragged covers, for the label the overlay above
     /// draws, where nothing hides it.
     private func updateBoxLabel(width: CGFloat, height: CGFloat, split: CGFloat) {
-        guard let start = boxStart, let end = boxEnd, WaterfallGeometry.isBox(from: start, to: end), let lines = boxLines(from: start, to: end, height: height),
-              let region = controller.region(fromLine: lines.older, toLine: lines.newer,
+        guard let start = boxStart, let end = boxEnd, WaterfallGeometry.isBox(from: start, to: end),
+              let lines = boxLines(from: start, to: end, height: height) else {
+            controller.boxLabel = nil
+            return
+        }
+        let rect = boxRect(from: start, to: end, newerLine: lines.newer, width: width, split: split)
+        if rect.width <= 0 {
+            controller.boxLabel = BoxLabel(box: rect, text: StationController.artifactWarning)
+            return
+        }
+        guard let region = controller.region(fromLine: lines.older, toLine: lines.newer,
                                              frequencies: frequency(atX: start.x, width: width),
                                              frequency(atX: end.x, width: width)) else {
             controller.boxLabel = nil
             return
         }
-        let rect = CGRect(x: min(start.x, end.x), y: split + min(start.y, end.y),
-                          width: abs(end.x - start.x), height: abs(end.y - start.y))
         controller.boxLabel = BoxLabel(box: rect, text: controller.drawingSummary(of: region))
     }
 
@@ -885,11 +937,14 @@ private struct WaterfallOverlay: View {
         // The catcher sums the scroll and reports it once a frame; whole
         // lines move, the remainder carries over, so a slow trackpad scroll
         // moves steadily instead of rounding to nothing.
-        VerticalScrollCatcher { points, precise in
-            let linesPerPoint = precise ? Double(controller.linesOnScreen) / Double(height) : 30
+        VerticalScrollCatcher(onScroll: { points, precise in
+            // A wheel notch moves 30 rows, however many lines they hold.
+            let linesPerPoint = precise ? Double(controller.linesOnScreen) / Double(height) : 30 * Double(controller.timeScale.linesPerRow)
             let lines = scrollRemainder.add(points: Double(points), linesPerPoint: linesPerPoint)
             if lines != 0 { controller.scrollHistory(byLines: lines) }
-        }
+        }, onTimeZoom: { steps, fraction in
+            controller.changeTimeScale(by: steps, keeping: fraction)
+        })
         #else
         Color.clear
         #endif
@@ -1130,20 +1185,9 @@ private struct WaterfallOverlay: View {
     }
 
     private func setBand(_ a: Double, _ b: Double) {
-        let lower = min(a, b)
-        let upper = max(a, b)
-        guard upper > lower else { return }
-        controller.analysisBand.mode = .manual(lower: lower, upper: upper)
-    }
-
-    /// The band edge within a few points of `x`, if any.
-    private func edge(near x: CGFloat, width: CGFloat) -> Edge? {
-        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return nil }
-        let lowerX = CGFloat(controller.viewport.fraction(of: lower)) * width
-        let upperX = CGFloat(controller.viewport.fraction(of: upper)) * width
-        if abs(x - lowerX) < 8 { return .lower }
-        if abs(x - upperX) < 8 { return .upper }
-        return nil
+        // Stops at the edges of a saved box's band, as a box does.
+        guard let kept = StationController.clamp(a, b, to: controller.savedBand), kept.upperBound > kept.lowerBound else { return }
+        controller.analysisBand.mode = .manual(lower: kept.lowerBound, upper: kept.upperBound)
     }
 
     private func zoomGesture(width: CGFloat) -> some Gesture {
@@ -1215,7 +1259,7 @@ private struct WaterfallOverlay: View {
         let captionSize = caption.measure(in: size)
         // The frequency labels stand on the divider, as tall as this caption.
         // With markers, the marker chip is on the line above those.
-        let y: CGFloat = split - 2 - captionSize.height - 4 - captionSize.height / 2 - controller.markerChipRow
+        let y: CGFloat = split - 5 - captionSize.height - 4 - captionSize.height / 2 - controller.markerChipRow
         guard y > captionSize.height / 2,
               let x = ReceiverCenter.captionStart(zone: Double(box.minX) ... Double(box.maxX), captionWidth: Double(captionSize.width),
                                                   displayWidth: Double(size.width)) else { return }
@@ -1237,6 +1281,9 @@ private struct WaterfallOverlay: View {
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: size.height))
             context.stroke(line, with: .color(Color.yellow.opacity(0.8)), lineWidth: 1.5)
+            // A grip on the spectrum, where ⇧-drag moves the line.
+            let grip = CGRect(x: x - 3, y: 0, width: 6, height: 12)
+            context.fill(Path(roundedRect: grip, cornerRadius: 2), with: .color(Color.yellow))
         }
     }
 
@@ -1253,10 +1300,11 @@ private struct WaterfallOverlay: View {
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: split))
             context.stroke(line, with: .color(grid), lineWidth: 1)
-            // Clear of the level labels on the left and the right edge.
+            // Clear of the level labels on the left, the right edge and the
+            // divider's grip below.
             if let text = tick.label, x >= half + 30, x <= size.width - half {
                 context.draw(Text(text).font(.caption2.monospacedDigit()).foregroundColor(label),
-                             at: CGPoint(x: x, y: split - 2), anchor: .bottom)
+                             at: CGPoint(x: x, y: split - 5), anchor: .bottom)
             }
         }
         var divider = Path()
@@ -1335,7 +1383,7 @@ private struct PointerModeBadge: View {
 /// ⌥ (measurement) is held, an open hand while ⌘ (view: drag pans).
 @MainActor
 private enum PointerCursor {
-    static func update(_ set: PointerSet, inside: Bool, over grab: MarkerGrab? = nil) {
+    static func update(_ set: PointerSet, inside: Bool, over grab: MarkerGrab? = nil, onBandEdge: Bool = false) {
         #if os(macOS)
         guard inside else { return }
         // Over a marker's line: a drag moves it, or it is locked.
@@ -1348,10 +1396,114 @@ private enum PointerCursor {
         }
         switch set {
         case .navigate: NSCursor.arrow.set()
+        case .analyze where onBandEdge: NSCursor.resizeLeftRight.set()
         case .analyze, .measure: NSCursor.crosshair.set()
         case .view: NSCursor.openHand.set()
         }
         #endif
+    }
+}
+
+// MARK: Analysis band chip
+
+/// Names the two yellow lines, on the spectrum between them or beside a
+/// narrow band, with a button that removes them.
+private struct AnalysisBandChip: View {
+    let controller: StationController
+    let width: CGFloat
+    /// The bottom of the spectrum.
+    let split: CGFloat
+    @State private var chipWidth: CGFloat = 130
+
+    var body: some View {
+        if let band = controller.manualBand, split > 90 {
+            let x0: CGFloat = CGFloat(controller.viewport.fraction(of: band.lowerBound)) * width
+            let x1: CGFloat = CGFloat(controller.viewport.fraction(of: band.upperBound)) * width
+            if x1 > 0, x0 < width {
+                HStack(spacing: 5) {
+                    Text("Analysis band " + FrequencyFormatting.string(hertz: band.upperBound - band.lowerBound))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.yellow)
+                    Button { controller.removeAnalysisBand() } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Color.white.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove the analysis band and its two yellow lines. The whole capture is analyzed again.")
+                    .accessibilityLabel("Remove Analysis Band")
+                }
+                .font(.caption)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.black.opacity(0.75), in: Capsule())
+                .background(GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { chipWidth = geometry.size.width }
+                        .onChange(of: geometry.size.width) { chipWidth = geometry.size.width }
+                })
+                .help("The two yellow lines limit what the side plot, Inspect Band Live and live radar analysis look at. To move a line, ⇧-drag it here on the spectrum. Boxes drawn on the waterfall have limits of their own.")
+                // Above the frequency labels, the receiver center caption
+                // and the marker chip.
+                .offset(x: place(from: x0, to: x1), y: split - 64 - controller.markerChipRow)
+            }
+        }
+    }
+
+    /// Between the lines when there is room, else right of them, else left.
+    private func place(from x0: CGFloat, to x1: CGFloat) -> CGFloat {
+        let left: CGFloat = max(x0, 40), right: CGFloat = min(x1, width)
+        if right - left >= chipWidth + 12 { return (left + right - chipWidth) / 2 }
+        if x1 + 8 + chipWidth <= width { return x1 + 8 }
+        return max(x0 - 8 - chipWidth, 0)
+    }
+}
+
+// MARK: Time zoom
+
+/// A pop-up button at the bottom right of the waterfall: how much time it
+/// shows, and the choices.
+private struct TimeScaleChip: View {
+    let controller: StationController
+
+    var body: some View {
+        Menu {
+            TimeScaleMenuItems(controller: controller)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "clock")
+                Text("Time on screen: " + StationController.durationText(controller.secondsOnScreen()))
+                    .monospacedDigit()
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
+            }
+            .font(.caption)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color(white: 0.12).opacity(0.9), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("How much time the waterfall shows, lines already drawn included. More time squeezes lines together: each row averages about a second and keeps the strongest, so short signals stay visible. What is recorded doesn't change. Also ⌥⌘-scroll over the waterfall.")
+    }
+}
+
+/// The amounts of time to choose from, most first.
+struct TimeScaleMenuItems: View {
+    let controller: StationController
+
+    var body: some View {
+        Picker("Time on Screen", selection: Binding(get: { controller.timeScale.step },
+                                                    set: { controller.setTimeScale(step: $0) })) {
+            ForEach(controller.timeSteps, id: \.self) { step in
+                Text(StationController.durationText(controller.secondsOnScreen(step: step)) + (step == 0 ? " (each line once)" : ""))
+                    .tag(step)
+            }
+        }
+        .pickerStyle(.inline)
     }
 }
 

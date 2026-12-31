@@ -125,12 +125,22 @@ public struct StationCommands: Commands {
                 .keyboardShortcut("0", modifiers: .command)
                 .disabled(!controller.isZoomed)
             Divider()
+            Button("More Time on Screen") { controller.changeTimeScale(by: 1) }
+                .keyboardShortcut("[", modifiers: [.command, .option])
+                .disabled(!controller.canShowMoreTime)
+            Button("Less Time on Screen") { controller.changeTimeScale(by: -1) }
+                .keyboardShortcut("]", modifiers: [.command, .option])
+                .disabled(!controller.canShowLessTime)
+            Divider()
             Toggle("Peak Hold", isOn: displayChoice(\.showPeakHold))
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Toggle("Auto Range", isOn: displayChoice(\.autoScale))
             Toggle("Band Names", isOn: displayChoice(\.showBandNames))
             Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
             Toggle("Channels", isOn: displayChoice(\.showChannels))
+            Toggle("My Band Plan Entries", isOn: displayChoice(\.showMine))
+            BandPlanMenuItem()
+            BandPlanColorsPicker(title: "Band Plan Colors", controller: controller)
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
             Divider()
             Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }
@@ -253,9 +263,13 @@ public struct StationCommands: Commands {
                 get: { controller.analysisBand.mode == .auto },
                 set: { auto in if auto { controller.analysisBand.mode = .auto } }
             ))
-            Button("Zoom to Analysis Band") { zoomToBand() }
-                .keyboardShortcut("b", modifiers: [.command, .option])
-                .disabled(controller.analysisBand.mode == .auto)
+            Button(controller.manualBand == nil && controller.selection != nil ? "Zoom to Selection" : "Zoom to Analysis Band") {
+                controller.zoomToChosenBand()
+            }
+            .keyboardShortcut("b", modifiers: [.command, .option])
+            .disabled(controller.manualBand == nil && controller.selection == nil)
+            Button("Remove Analysis Band") { controller.removeAnalysisBand() }
+                .disabled(controller.manualBand == nil)
             Divider()
             SelectionCommand(controller: controller, title: "Inspect Selection",
                              shortcut: KeyboardShortcut("i", modifiers: .command)) { id in
@@ -311,12 +325,6 @@ public struct StationCommands: Commands {
         CommandMenu("Radar") {
             RadarMenuItems(controller: controller)
         }
-    }
-
-    private func zoomToBand() {
-        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
-        let margin = (upper - lower) * 0.1
-        controller.zoom(to: (lower - margin) ... (upper + margin))
     }
 
     // MARK: Calibration
