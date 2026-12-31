@@ -132,6 +132,34 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertTrue(controller.markerReadoutForms.contains(quiet))
     }
 
+    /// To a marker the receiver doesn't cover there is a distance, but no
+    /// level, no band power and nothing made up from the part received.
+    func testAMarkerOutsideTheSpanIsNotMeasured() async throws {
+        let controller = makeController()
+        feed(controller)
+        XCTAssertTrue(controller.measureTwoStrongestPeaks())
+        let both = try XCTUnwrap(controller.pairMeasurement)
+        XCTAssertTrue(both.notReceived.isEmpty)
+        XCTAssertNotNil(both.between)
+
+        controller.setMarkerFrequency(id: both.from.id, to: 224.256e6)
+        let far = try XCTUnwrap(controller.pairMeasurement)
+        XCTAssertEqual(far.notReceived.map(\.id), [both.from.id])
+        XCTAssertNil(far.between)
+        XCTAssertNotNil(far.toSignal, "the received one keeps its reading")
+        XCTAssertEqual(far.detail(for: far.from), "A  not received: outside 6.500–7.500 MHz")
+        XCTAssertEqual(far.betweenDetail, "Band A–B  can't be measured: A is not received")
+        let readout = try XCTUnwrap(controller.markerReadout)
+        XCTAssertTrue(readout.hasSuffix(" · A: not received"), readout)
+        XCTAssertTrue(controller.markerReadoutForms.contains(readout))
+
+        // Just past the edge, beside a signal at the edge, is outside too.
+        controller.setMarkerFrequency(id: both.from.id, to: 7.5005e6)
+        XCTAssertEqual(controller.pairMeasurement?.notReceived.count, 1)
+        controller.setMarkerFrequency(id: both.to.id, to: 100e6)
+        XCTAssertEqual(controller.pairMeasurement?.betweenDetail, "Band A–B  can't be measured: A and B are not received")
+    }
+
     /// The text holds still between refreshes, a weak signal's flicker does
     /// not reach it, and a signal that really stops is reported.
     func testReadingsAreSteadyAndShared() async throws {
