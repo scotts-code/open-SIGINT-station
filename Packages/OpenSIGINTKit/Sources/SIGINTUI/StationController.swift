@@ -346,6 +346,8 @@ public final class StationController {
     public private(set) var isRecording = false
     public private(set) var recordingSeconds: Double = 0
     public internal(set) var lastRecording: URL?
+    /// The boxes whose raw signal is in a file already.
+    var savedSignals = SavedSignals()
     /// The IQ recording just saved, for the note in the status bar (with
     /// Show in Finder) until it is dismissed or another recording starts.
     public var savedRecording: URL? {
@@ -616,6 +618,10 @@ public final class StationController {
     public internal(set) var periodicity: PeriodicityEstimate?
     /// Open inspector windows.
     public internal(set) var inspectors: [InspectorController] = []
+    /// How the next inspector starts out drawing its waterfall.
+    @ObservationIgnored var inspectorLook = WaterfallLook()
+    /// The main spectrum and waterfall together, points.
+    @ObservationIgnored var mainDisplaySize: (width: Double, height: Double) = (0, 0)
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
     /// Event detection and the carrier inventory, on a queue of their own
