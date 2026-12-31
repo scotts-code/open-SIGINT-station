@@ -371,8 +371,33 @@ and an aircraft is listed only after its second message.
 
 `AircraftTracker` puts the messages together. A position is sent in two
 halves, even and odd; the first position must come up twice, and a jump
-faster than 1,500 knots is not believed until it repeats. An aircraft leaves
-the list 5 minutes after its last message.
+faster than 1,500 knots is not believed until it repeats. A squawk is shown,
+or changed, once it is heard twice in a row, whatever the code. A first
+altitude, or one the aircraft could not have reached since the last, must
+repeat too, however high or low it is. An aircraft leaves the list 5 minutes after its last message.
+
+**Send to map programs on this Mac**, at the bottom of the Aircraft tab,
+gives other programs what the receiver hears:
+
+| Port (can be changed) | Format | Read by |
+| --- | --- | --- |
+| 30005 | Beast, binary: the messages as received, with time and level | readsb and most feeders |
+| 30003 | BaseStation (SBS), text: what the messages say, with positions worked out | most map programs |
+
+The app listens on 127.0.0.1, so only programs on the same computer can
+connect. It connects to nothing itself, and it is off at every launch.
+Recordings are not sent, so that old messages never pass for live ones. In
+the text format an aircraft appears after its second message, a squawk
+or an altitude once it is believed, and speed through the air is left out, because the
+format has no place for it. Checked with readsb 3.16.23 reading each port:
+it gave the same positions, altitude, squawk, flight and speeds. A map or
+feeder program may use the internet itself; that is up to the person who
+sets it up.
+
+One such map program is AirBear, free in the Mac App Store: add an ADS-B
+(SBS) source with host 127.0.0.1 and port 30003. If its map opens on an
+empty area, zoom out and go to your own area first. Its Follow button does
+nothing for an aircraft that has sent no position.
 
 **The sample rate matters.** The pulses need about 2 MHz of clean bandwidth.
 The share of messages read in simulated signals, by signal-to-noise ratio in
@@ -389,7 +414,8 @@ So use 5 MS/s or more with an RSPduo, where its filter opens to 5 MHz, and
 Checks: the worked examples in the book; 9,000 random messages gave the
 same fields as pyModeS 3.7; and on the same simulated file at 2.4 MS/s it
 read 89% of the messages at 12 dB where dump1090-mutability 1.15 read 39%
-(both without repairing bits). **Not yet tried on a real signal.**
+(both without repairing bits). It has read real
+aircraft with an RSPduo at 6 MS/s.
 
 Not yet handled:
 

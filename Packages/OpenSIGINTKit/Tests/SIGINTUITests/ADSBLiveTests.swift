@@ -28,6 +28,13 @@ final class ADSBPlanTests: XCTestCase {
         let away = plan(centerHz: 1_100e6, rate: 6e6, usable: 6e6)
         XCTAssertTrue(away.jobs.isEmpty)
         XCTAssertTrue(away.notes.first?.contains("outside the capture") ?? false)
+        for note in narrow.notes + away.notes {
+            XCTAssertTrue(note.hasSuffix("at 5 MS/s or more (8 MS/s or more with a HackRF)."), note)
+        }
+        // The Aircraft tab leaves out what concerns other decoders.
+        let others = ["CW 90.9 MHz is outside the capture.", "Only the first 8 of 9 bands are decoded."]
+        XCTAssertEqual(DecoderController.notes(others + away.notes, about: "ADS-B"), [others[1]] + away.notes)
+        XCTAssertEqual(DecoderController.notes(others, about: nil), others)
         XCTAssertTrue(plan(centerHz: 14e6, rate: 2e6, usable: nil).notes.isEmpty, "nothing said about a recording of something else")
     }
 
