@@ -45,6 +45,10 @@ final class SelfTestTests: XCTestCase {
         limits.rateTolerance = 0.95
         limits.settleSeconds = 0.06
         limits.startTimeout = 20
+        // The simulated receiver tags every change, so wait for the tag: a
+        // slow Mac can be more than the usual 2 s behind, and samples from
+        // before the change would be measured.
+        limits.tagSeconds = 15
         limits.levelSeconds = 0.05
         limits.bandJumps = 4
         limits.bandSteps = 2
@@ -339,7 +343,7 @@ final class SelfTestTests: XCTestCase {
                 && controller.decoders.link.state == .waiting(paused)
         }
         #if os(macOS) || os(Linux)
-        try await wait { controller.decoders.hdRadio.state == .waiting(paused) }
+        try await wait { controller.decoders.hdRadio.state == .paused(paused) }
         #endif
         XCTAssertTrue(controller.selfTest.isRunning, "they paused before it ended")
         controller.selfTest.stop()
@@ -351,8 +355,45 @@ final class SelfTestTests: XCTestCase {
         }
         #if os(macOS) || os(Linux)
         XCTAssertTrue(controller.decoders.hdRadio.isOn)
-        try await wait { controller.decoders.hdRadio.state != .waiting(paused) }
+        try await wait { controller.decoders.hdRadio.state != .paused(paused) }
         #endif
+    }
+
+    /// FreeDV and D-STAR are Listen modes: they pause too, and the mode is
+    /// back afterwards, also when the test listened in another one.
+    func testDigitalListenModesPauseAndComeBack() async throws {
+        let paused = SelfTestController.pausedText
+        for mode in [DigitalMode.freedv, .dstar] {
+            let controller = try makeController()
+            defer { controller.close() }
+            try await wait { controller.captureCenter != nil }
+            controller.decoders.tick = .milliseconds(20)
+            controller.setListenMode(.digital(mode))
+            controller.setAudioEnabled(true)
+            let freeDV = controller.decoders.freeDV
+            let isPaused = {
+                mode == .freedv ? freeDV.state == .waiting(paused)
+                    : controller.decoders.planNotes == [paused] && controller.decoders.dstarListenStatus == paused
+            }
+            XCTAssertFalse(isPaused())
+            controller.selfTest.chosenChecks = [.streaming]
+            controller.selfTest.start()
+            try await wait { isPaused() }
+            XCTAssertTrue(controller.selfTest.isRunning, "it paused before the test ended")
+            controller.selfTest.listenSilently(controller)
+            XCTAssertNil(controller.audio.digital)
+            XCTAssertEqual(freeDV.state, .off)
+            controller.selfTest.stop()
+
+            XCTAssertEqual(controller.audio.mode, .digital(mode))
+            XCTAssertTrue(controller.audio.enabled)
+            if mode == .freedv {
+                try await wait { freeDV.state != .off && freeDV.state != .waiting("Starting.") && !isPaused() }
+            } else {
+                XCTAssertTrue(controller.decoders.isDStarLive)
+                try await wait { !controller.decoders.planNotes.isEmpty && !isPaused() || !controller.decoders.jobs.isEmpty }
+            }
+        }
     }
 
     // MARK: Rules

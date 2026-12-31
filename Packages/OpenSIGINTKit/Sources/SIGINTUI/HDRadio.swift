@@ -16,6 +16,8 @@ import SIGINTStation
 public final class HDRadio {
     public enum State: Equatable, Sendable {
         case off
+        /// On, but not looking, because of the Listen mode or frequency.
+        case paused(String)
         /// On, but nothing is decoded, and why.
         case waiting(String)
         case decoding(stationHz: Double)
@@ -26,13 +28,23 @@ public final class HDRadio {
     /// Listen is playing the station's digital sound now.
     public private(set) var isPlaying = false
     /// The program decoded: 0 is HD1.
-    public var program = 0
+    public var program = 0 {
+        didSet {
+            guard program != oldValue else { return }
+            isPlaying = false
+            droppedOut = false
+        }
+    }
     /// Play the program's sound in Listen in place of the FM sound.
     public var playsInListen = true {
         didSet { updateSound() }
     }
+    /// The digital sound of this program was heard and then ran out.
+    public private(set) var droppedOut = false
     /// Where nrsc5 was found; nil when it is not installed.
     public private(set) var decoder: URL?
+    /// Installs nrsc5 when the user asks.
+    let installer = HDRadioInstaller()
 
     @ObservationIgnored weak var station: StationController? {
         didSet { updateSound() }
@@ -83,26 +95,83 @@ public final class HDRadio {
         }
     }
 
+    /// The programs to offer: the station's own, and always HD1 and the one chosen.
+    var programs: [HDRadioInfo.Program] {
+        var list = info.programs
+        for number in Set([0, program]) where !list.contains(where: { $0.number == number }) {
+            list.append(HDRadioInfo.Program(number: number, type: ""))
+        }
+        return list.sorted { $0.number < $1.number }
+    }
+
+    /// Whether the Listen section has HD Radio controls: on an FM station.
+    static func isOffered(_ audio: AudioSettings) -> Bool {
+        audio.digital == nil && audio.demod.mode == .wfm && HDRadioEngine.station(near: audio.demod.vfoFrequency) != nil
+    }
+
+    /// Why HD Radio has nothing to look for at these Listen settings; nil
+    /// on an FM station in WFM.
+    static func pauseReason(_ audio: AudioSettings) -> String? {
+        guard HDRadioEngine.station(near: audio.demod.vfoFrequency) != nil else {
+            return "Not looking for HD: the Listen frequency is outside the FM broadcast band, 87.9 to 107.9 MHz."
+        }
+        guard isOffered(audio) else { return "Not looking for HD: it needs the WFM mode. It starts again when you pick WFM." }
+        return nil
+    }
+
+    /// On, but standing aside until the Listen mode or frequency changes.
+    var isPaused: Bool {
+        if case .paused = state { return true }
+        return false
+    }
+
+    /// What is heard in Listen and why, for the Listen section.
+    var listenStatus: String {
+        let name = "HD\(program + 1)"
+        if case let .paused(reason) = state { return reason }
+        if isPlaying { return "Playing \(name)" + (info.stationName.map { " of \($0)" } ?? "") + "." }
+        guard playsInListen else { return "Playing FM. \"Play it in Listen\" is off in the HD Radio tab." }
+        switch state {
+        case .off, .paused: return "Playing FM."
+        case let .waiting(reason): return "Playing FM. " + reason
+        case let .decoding(hz):
+            if droppedOut { return "Playing FM: the \(name) signal dropped out. It comes back by itself." }
+            if info.synchronized { return "Playing FM until \(name) is ready." }
+            let station = FrequencyLabel.mhz(hz)
+            return info.notFound ? "Playing FM. No HD signal found on \(station)." : "Playing FM. Looking for HD on \(station)…"
+        }
+    }
+
     private func updateSound() {
         station?.hdRadioAudio.enabled = isOn && playsInListen
-        if !isOn || !playsInListen, isPlaying { isPlaying = false }
+        if !isOn || !playsInListen {
+            if isPlaying { isPlaying = false }
+            if droppedOut { droppedOut = false }
+        }
     }
 
     func step() async {
         guard let engine else { return }
         if decoder == nil { findDecoder() }
+        var startedProgram = program
         var next: State
         var nextInfo = HDRadioInfo()
         if station?.selfTest.isRunning == true {
             await engine.stop()
-            next = .waiting(SelfTestController.pausedText)
+            next = .paused(SelfTestController.pausedText)
+        } else if decoder != nil, let reason = station.flatMap({ Self.pauseReason($0.audio) }) {
+            await engine.stop()
+            next = .paused(reason)
         } else if let decoder, let station, station.sourceName != nil {
             let listenHz = station.audio.demod.vfoFrequency
             // Another station: its own HD1 first.
             if let hz = HDRadioEngine.station(near: listenHz), hz != stationHz {
                 if stationHz != nil, program != 0 { program = 0 }
                 stationHz = hz
+                isPlaying = false
+                droppedOut = false
             }
+            startedProgram = program
             // A recording has no receiver filter to stay inside of.
             let width = station.receiver == nil ? station.captureRate : station.usableWidth
             (next, nextInfo) = await engine.step(capture: station.capture, channel: station.displayedChannel, listenHz: listenHz,
@@ -115,7 +184,12 @@ public final class HDRadio {
         guard self.engine === engine else { return }
         if next != state { state = next }
         if nextInfo != info { info = nextInfo }
-        let playing = station.map { $0.audio.enabled && $0.hdRadioAudio.isPlaying } ?? false
+        // A program picked meanwhile starts in the next step.
+        guard program == startedProgram else { return }
+        let playing = station.map { $0.audio.enabled && $0.audio.digital == nil && $0.hdRadioAudio.isPlaying } ?? false
+        // Standing aside is not a dropout.
+        let dropped = !playing && !isPaused && playsInListen && (isPlaying || droppedOut)
+        if dropped != droppedOut { droppedOut = dropped }
         if playing != isPlaying { isPlaying = playing }
     }
 }
@@ -134,6 +208,9 @@ actor HDRadioEngine {
                                               allowedBands: [87.6e6 ... 108.2e6], allowedBandsName: "the FM broadcast band")
     /// How long to wait before starting nrsc5 again after it quit.
     static let retryDelay = Duration.seconds(5)
+    /// Seconds of signal without a digital one before saying there is none.
+    /// A strong one is found in under a second.
+    static let searchSeconds = 5.0
 
     private struct Plan: Equatable {
         var channel: Int
@@ -157,6 +234,8 @@ actor HDRadioEngine {
     private var process: HDRadioProcess?
     private var run: Run?
     private var info = HDRadioInfo()
+    /// Samples given to nrsc5 since it last had the digital signal.
+    private var searched = 0
     private var failure: (run: Run, text: String, retry: ContinuousClock.Instant)?
 
     private let confined: Bool
@@ -238,6 +317,7 @@ actor HDRadioEngine {
         if let (samples, start) = tap.samples(sent ..< tap.outputEnd) {
             sent = start + samples.count / 2
             let out = resampler.process(samples)
+            searched += out.count / 2
             // Mac and PC processors are little-endian, as nrsc5 expects.
             if !process.send(out.withUnsafeBytes { Data($0) }), process.isRunning {
                 fail(wanted, "nrsc5 cannot keep up on this computer.")
@@ -245,6 +325,8 @@ actor HDRadioEngine {
         }
         if process.usesTooMuchMemory { fail(wanted, "nrsc5 used too much memory and was stopped.") }
         for line in process.newLines() { info.read(line) }
+        if info.synchronized { searched = 0 }
+        if Double(searched) >= Self.searchSeconds * HDRadioProcess.sampleRate { info.notFound = true }
         return (.decoding(stationHz: stationHz), info)
     }
 
@@ -269,6 +351,8 @@ actor HDRadioEngine {
             info = HDRadioInfo()
         }
         info.synchronized = false
+        info.notFound = false
+        searched = 0
         tap = nil
         let audio = audio
         let number = audio.begin()

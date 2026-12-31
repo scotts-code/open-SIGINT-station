@@ -29,7 +29,8 @@ public struct DecoderMenuItems: View {
             .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
         Toggle("Live Meshtastic", isOn: live(\.meshLive))
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
-        Toggle("Live D-STAR", isOn: live(\.dstarLive))
+        Toggle("Live D-STAR", isOn: Binding(get: { decoders.isDStarLive }, set: { live(\.dstarLive).wrappedValue = $0 }))
+            .disabled(controller.audio.readsDStar)
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
         Toggle("Live CW to Text", isOn: live(\.cwLive))
             .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
@@ -358,9 +359,12 @@ private struct DecodeLogTab: View {
 /// What the live decoders are doing.
 struct LiveStatusView: View {
     let controller: StationController
+    /// Shows only this decoder's lines, by the start of its label ("ADS-B"); nil shows all.
+    var only: String?
 
     var body: some View {
         let decoders = controller.decoders
+        let jobs: [DecodeJobStatus] = decoders.jobs.filter { $0.label.hasPrefix(only ?? "") }
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
                 Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
@@ -372,19 +376,19 @@ struct LiveStatusView: View {
                 if !controller.isPlayingFile {
                     Text("The recording is paused. Press play to decode it.").foregroundStyle(.orange)
                 }
-                if decoders.settings.ft8Live || decoders.settings.wsprLive {
+                if only == nil, decoders.settings.ft8Live || decoders.settings.wsprLive {
                     Text("FT8 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
                         .foregroundStyle(.secondary)
                 }
             }
-            ForEach(decoders.jobs) { job in
+            ForEach(jobs) { job in
                 HStack {
                     Text(job.label).bold()
                     Text(job.text { DecodeClock.shared.both($0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
                 }
                 .font(.callout)
             }
-            ForEach(decoders.planNotes, id: \.self) { note in
+            ForEach(DecoderController.notes(decoders.planNotes, about: only), id: \.self) { note in
                 Text(note).font(.callout).foregroundStyle(.orange)
             }
         }

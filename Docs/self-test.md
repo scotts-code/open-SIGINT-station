@@ -17,7 +17,7 @@ Before you start:
 
 - Connect an antenna if you can. The gain and notch checks need a strong
   station, and the frequency check needs a standard-frequency station.
-- Live decoders, HD Radio, the chirp finder and sending the channel to
+- Live decoders, FreeDV, D-STAR, HD Radio, the chirp finder and sending the channel to
   another program can stay on. They pause while the test runs and go on when
   it ends.
 - If the Run button is gray, the orange line beside it says why.

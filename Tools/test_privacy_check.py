@@ -188,6 +188,8 @@ results = [
     expect("env variant", run("config/.env.local", "x"), True),
     expect("png outside assets", run("Docs/shot.png", "x"), True),
     expect("png in assets ok", run("App/Assets.xcassets/AppIcon.appiconset/icon_16x16.png", "x"), False),
+    expect("large file", run("model.weights", "\0" * 5_300_000), True),
+    expect("reviewed large file, changed", run("Packages/OpenSIGINTKit/Sources/SIGINTFreeDV/Resources/rade-v2.weights", "\0" * 5_300_000), True),
     expect("svg ok", run("Docs/icons/a.svg", "<svg/>"), False),
     # Commit messages.
     expect("message mac", message(f"Fix the scan of {MAC_COLON}"), True),

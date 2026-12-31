@@ -394,6 +394,11 @@ it gave the same positions, altitude, squawk, flight and speeds. A map or
 feeder program may use the internet itself; that is up to the person who
 sets it up.
 
+One such map program is AirBear, free in the Mac App Store: add an ADS-B
+(SBS) source with host 127.0.0.1 and port 30003. If its map opens on an
+empty area, zoom out and go to your own area first. Its Follow button does
+nothing for an aircraft that has sent no position.
+
 **The sample rate matters.** The pulses need about 2 MHz of clean bandwidth.
 The share of messages read in simulated signals, by signal-to-noise ratio in
 2 MHz:
@@ -497,6 +502,12 @@ the same rate, format and port. The app never gives a program a
 decryption key. You start these programs yourself, so the app cannot confine
 them as it does nrsc5.
 
+**D-STAR as a Listen mode.** Digital > D-STAR in the Listen section, or
+⌥⌘7, sets the filter to the 12.5 kHz the decoder reads, runs Live D-STAR
+while Listen is on, and shows the last callsigns, message and data. It is
+silent, since the voice is not decoded, and it cannot be recorded as audio.
+Picking AM to WFM ends it. `ListenMode` holds both kinds of mode.
+
 **Live HD Radio** (macOS) shows and plays the HD Radio programs of the FM
 station at the Listen frequency. The app has no HD Radio decoder in it: it
 runs [nrsc5](https://github.com/theori-io/nrsc5), which you install, as a
@@ -504,7 +515,10 @@ separate program. It is off at every launch.
 
 * The app looks for nrsc5 in `/opt/homebrew/bin`, `/usr/local/bin`,
   `/opt/local/bin` and the search path; Choose… in the HD Radio tab picks
-  another place. The tab has the lines to install it with Homebrew: a
+  another place. Install nrsc5… shows the lines that install it with
+  Homebrew, then runs them in a Terminal window (`HDRadioInstaller`), where
+  the user answers Homebrew's question about trusting the recipe. The app
+  only waits for the result. The lines can be pasted by hand too: a
   recipe in a local tap (Homebrew no longer installs from a file) that names
   the exact commits of nrsc5 and its sound library that were tested.
 * nrsc5 reads whatever is transmitted, so it runs confined
@@ -517,6 +531,11 @@ separate program. It is off at every launch.
 * The station is the US FM channel (87.9 to 107.9 MHz, every 0.2 MHz)
   nearest the Listen frequency. The receiver must hear 200 kHz each side of
   it. The privacy policy is checked ten times a second.
+* It looks only while the Listen mode is WFM and the Listen frequency is in
+  the FM broadcast band. Otherwise it is paused: nrsc5 is stopped, the
+  sound is left alone, and the switch stays on, dimmed, with the reason.
+  After 5 s of signal without a digital one it says that no HD signal was
+  found, and still takes one that turns up later.
 * 420 kHz around the station is cut out of the raw IQ buffer
   (`NarrowbandTap`), brought to nrsc5's 744,187.5 samples a second
   (`StreamResampler`) and written to its standard input as 32-bit floats.
@@ -529,6 +548,9 @@ separate program. It is off at every launch.
   replaces the FM sound in Listen and in audio recordings. FM plays until
   0.4 s of digital sound is held, and again when it runs out, with a short
   fade each way.
+* The Listen section has the same switch on an FM station in WFM, with the
+  program and a label that says whether HD or FM is heard. While HD sound
+  plays, filter and squelch are dimmed: they act on the FM signal only.
 * Changing the station or the program starts nrsc5 again, which takes about
   5 seconds. If it quits, the tab shows its last log line and tries again
   every 5 seconds.

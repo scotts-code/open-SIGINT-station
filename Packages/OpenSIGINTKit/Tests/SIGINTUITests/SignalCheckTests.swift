@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTCore
 import SIGINTMeasure
+import SIGINTProfiles
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -176,6 +177,20 @@ final class SignalCheckTests: XCTestCase {
         guard case .stopped = station.signalCheck.outcome else { return XCTFail("stopped") }
     }
 
+    /// Right after a move there and back, samples from before it still
+    /// arrive. They have the center the check waits for, but end too soon.
+    func testSamplesFromBeforeAMoveThereAndBackDoNotEndACheck() async throws {
+        let station = StationController(drivers: [LateDriver()], profileDirectory: directory.appendingPathComponent("Profiles"),
+                                        recordingsDirectory: directory.appendingPathComponent("Recordings"), historyRows: 64,
+                                        sessionURL: directory.appendingPathComponent("Session/session.json"))
+        defer { station.close() }
+        try await open(station, at: 222.8e6)
+        station.tune(to: 222.81e6)
+        try await Task.sleep(for: .milliseconds(200))
+        station.tune(to: 222.8e6)
+        _ = try finding(try await check(station, 223.1e6))
+    }
+
     func testListeningStaysPutThroughACheck() async throws {
         let station = makeStation()
         defer { station.close() }
@@ -185,6 +200,33 @@ final class SignalCheckTests: XCTestCase {
         _ = try finding(try await check(station, 223.1e6))
         XCTAssertEqual(station.audio.demod.vfoFrequency, vfo)
         XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 222.8e6)
+    }
+
+    func testReceiverFollowsListenSitsOutACheck() async throws {
+        let station = makeStation()
+        defer {
+            // Saved in the shared defaults: later tests expect it off.
+            station.listenZoom.receiverFollowsListen = false
+            station.close()
+        }
+        try await open(station, at: 222.8e6)
+        station.listenZoom.receiverFollowsListen = true
+        station.listen(at: 223.1e6)
+        let vfo = station.audio.demod.vfoFrequency
+        let center = try XCTUnwrap(station.displayedSettings?.centerFrequencyHz)
+        let marker = station.placeSpectrumMarker(frequency: 223.1e6)
+        station.signalCheck.check(marker: marker.id)
+        var moved = Set<Double>()
+        while station.signalCheck.isRunning {
+            moved.insert(station.audio.demod.vfoFrequency)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        _ = try finding(try XCTUnwrap(station.signalCheck.outcome))
+        XCTAssertEqual(moved, [vfo])
+        // Check Signal's retunes neither carry Listen along nor bring a
+        // retune of their own; the receiver goes back where it was.
+        XCTAssertEqual(station.audio.demod.vfoFrequency, vfo)
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, center)
     }
 
     func testNeedsAReceiver() async throws {
@@ -226,6 +268,49 @@ final class SignalCheckTests: XCTestCase {
         let new = AnalysisSession.Marker(name: "A", frequencyHz: 1, locked: false,
                                          tuning: MarkerTuning(centerHz: 2, sampleRateHz: 3, resolutionHz: 4))
         XCTAssertEqual(try JSONDecoder().decode(AnalysisSession.Marker.self, from: JSONEncoder().encode(new)), new)
+    }
+}
+
+/// A simulated receiver whose samples arrive late, as on a busy computer.
+private struct LateDriver: ReceiverDriver {
+    let name = "Simulated"
+    let inner = SimulatedReceiverDriver(emitters: SimulatedEmitter.clockScene)
+    var unavailableReason: String? { nil }
+    func devices() throws -> [ReceiverDeviceInfo] { try inner.devices() }
+    func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
+        LateReceiver(inner: try inner.open(device, settings: settings, profile: profile))
+    }
+}
+
+private final class LateReceiver: ReceiverSource, @unchecked Sendable {
+    let inner: any ReceiverSource
+    init(inner: any ReceiverSource) { self.inner = inner }
+
+    var profile: ReceiverProfile { inner.profile }
+    var info: SignalSourceInfo { inner.info }
+    var state: ReceiverState { inner.state }
+    var channelSettings: [ReceiverSettings] { inner.channelSettings }
+    func apply(_ settings: [ReceiverSettings]) throws { try inner.apply(settings) }
+    func stop() { inner.stop() }
+    func close() { inner.close() }
+
+    func makeBlockStream() -> AsyncStream<IQBlock> {
+        let blocks = inner.makeBlockStream()
+        let (waiting, put) = AsyncStream<(IQBlock, ContinuousClock.Instant)>.makeStream()
+        Task.detached {
+            for await block in blocks { put.yield((block, .now + .milliseconds(500))) }
+            put.finish()
+        }
+        return AsyncStream { continuation in
+            let task = Task.detached {
+                for await (block, due) in waiting {
+                    try? await Task.sleep(until: due, clock: .continuous)
+                    continuation.yield(block)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 }
 #endif

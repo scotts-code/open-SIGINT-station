@@ -163,6 +163,7 @@ public final class SourceEngine: @unchecked Sendable {
                 ringRates[block.channel] = rate
             }
         }
+        defer { announceSamples() }
         // The ring append and the recorder share their own lock, so a
         // recording from the buffer can catch up without missing a block,
         // and a slow disk never holds the lock the screen reads through.
@@ -184,6 +185,32 @@ public final class SourceEngine: @unchecked Sendable {
                 recorderSkipped = skipped
                 if let problem { recorderProblem = problem }
             }
+        }
+    }
+
+    // MARK: Following (threads of their own)
+
+    /// Counts blocks taken, for threads that follow the rings.
+    private let arrivals = NSCondition()
+    private var arrivalCount = 0
+
+    /// How many blocks have been taken so far.
+    var blocksTaken: Int { arrivals.withLock { arrivalCount } }
+
+    private func announceSamples() {
+        arrivals.withLock {
+            arrivalCount += 1
+            arrivals.broadcast()
+        }
+    }
+
+    /// Blocks the calling thread until more blocks than `count` have been
+    /// taken, or until `seconds` have passed. Only for a thread of its own,
+    /// never the main thread or a Swift task.
+    func waitForBlocks(after count: Int, seconds: Double) {
+        let deadline = Date(timeIntervalSinceNow: seconds)
+        arrivals.withLock {
+            while arrivalCount == count, arrivals.wait(until: deadline) {}
         }
     }
 
