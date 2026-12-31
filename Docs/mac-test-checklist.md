@@ -923,8 +923,14 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] Click the other row: the main waterfall switches to that tuner.
 - [ ] Each row shows its frequency next to its name ("Tuner 2  145.000 MHz").
   With Tuner 2 shown, type a new frequency: only Tuner 2's row changes.
-- [ ] Turn Dual tuner off, then on again: Tuner 2 comes back on the frequency
-  it had, not on Tuner 1's. (The very first time, it starts on Tuner 1's.)
+- [ ] Turn Dual tuner off, then on again: Tuner 2 comes back on the frequency,
+  input and gain it had, not on Tuner 1's. (The very first time, it starts on
+  Tuner 1's.)
+- [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
+  (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
+  without retuning it: it shows its own band at once, not Tuner 1's stations
+  or interference. (Before, the SDRplay API started tuner 2 with tuner 1's
+  settings until its first retune.)
 - [ ] Press Record I/Q, stop, wait a few seconds, record again. The grey line
   under the buttons reads "Recording since …" while recording, then "Last
   saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each

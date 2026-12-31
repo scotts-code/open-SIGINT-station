@@ -603,6 +603,23 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
         set_api_error(error, error_length, "Starting the receiver", err);
         goto fail_release;
     }
+    // In dual-tuner mode sdrplay_api_Init copies channel A's parameters over
+    // channel B's, so tuner B ran on tuner 1's frequency and gain until its
+    // first retune (Scott saw his HF antenna's interference on Tuner 2's
+    // 1090 MHz view). Write tuner B's own settings again and send them.
+    if (config->mode == OSS_SDRPLAY_DUAL_TUNER) {
+        write_tuner(session, 1);
+        unsigned int reasons = sdrplay_api_Update_Tuner_Frf | sdrplay_api_Update_Tuner_Gr | sdrplay_api_Update_Ctrl_Agc
+            | sdrplay_api_Update_RspDuo_BiasTControl | sdrplay_api_Update_RspDuo_RfNotchControl
+            | sdrplay_api_Update_RspDuo_RfDabNotchControl;
+        err = api.Update(session->device.dev, tuner_of(config, 1), (sdrplay_api_ReasonForUpdateT)reasons,
+                         sdrplay_api_Update_Ext1_None);
+        if (err != sdrplay_api_Success) {
+            set_api_error(error, error_length, "Setting up tuner 2", err);
+            note_service(api.Uninit(session->device.dev));
+            goto fail_release;
+        }
+    }
     atomic_fetch_add(&active_sessions, 1);
     return session;
 

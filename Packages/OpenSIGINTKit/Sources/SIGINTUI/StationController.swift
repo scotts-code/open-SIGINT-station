@@ -1184,15 +1184,19 @@ public final class StationController {
             var second = first
             second.inputName = profile.inputs.last?.name
             second.centerFrequencyHz = first.centerFrequencyHz
-            // Tuner 2 goes back to where it was last time, where it can.
-            if let last = savedSource?.secondTunerHz {
-                var back = second
-                back.centerFrequencyHz = last
+            // Tuner 2 goes back to how it was last time (frequency, input,
+            // gain, LNA state, AGC, notches), where it can: its antenna may
+            // be nothing like tuner 1's. The capture's mode, rate and FFT
+            // size are shared.
+            if var back = savedSource?.secondTuner {
+                back.modeName = first.modeName
+                back.sampleRate = first.sampleRate
+                back.fftSize = first.fftSize
                 if (try? profile.validate([first, back])) != nil { second = back }
             }
             channelSettings = [first, second]
         } else if let singleMode {
-            if channelSettings.count > 1 { savedSource?.secondTunerHz = channelSettings[1].centerFrequencyHz }
+            if channelSettings.count > 1 { savedSource?.secondTuner = channelSettings[1] }
             first.modeName = singleMode.name
             channelSettings = [first]
             displayedChannel = 0
@@ -1729,7 +1733,7 @@ public final class StationController {
         if receiver != nil {
             savedSource?.channelSettings = channelSettings
             savedSource?.displayedChannel = displayedChannel
-            if channelSettings.count > 1 { savedSource?.secondTunerHz = channelSettings[1].centerFrequencyHz }
+            if channelSettings.count > 1 { savedSource?.secondTuner = channelSettings[1] }
         }
         // The analysis band, background zones and markers belong to analyses
         // (File > Save Analysis), not to every launch.
@@ -2478,9 +2482,9 @@ struct SessionState: Codable {
         var displayedChannel: Int?
         /// False after Stop: remember the settings but do not reopen at launch.
         var autoOpen: Bool?
-        /// Where Tuner 2 was when dual-tuner mode was last used, so turning
-        /// it on again does not start Tuner 2 on Tuner 1's frequency.
-        var secondTunerHz: Double?
+        /// Tuner 2's settings when dual-tuner mode was last used, so turning
+        /// it on again does not start Tuner 2 on Tuner 1's frequency and gain.
+        var secondTuner: ReceiverSettings?
 
         func matches(_ device: ReceiverDeviceInfo) -> Bool {
             device.driverName == driverName && (device.name == deviceName || device.profileID == profileID)

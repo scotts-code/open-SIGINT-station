@@ -139,10 +139,17 @@ final class StationControllerTests: XCTestCase {
         controller.setDualTuner(true)
         let first = try XCTUnwrap(controller.channelSettings.first?.centerFrequencyHz)
         XCTAssertEqual(controller.channelSettings[1].centerFrequencyHz, first)
-        controller.updateSettings(forChannel: 1) { $0.centerFrequencyHz = 145e6 }
+        controller.updateSettings(forChannel: 1) {
+            $0.centerFrequencyHz = 145e6
+            $0.gain = .fixed(dB: 33)
+        }
+        let firstGain = controller.channelSettings[0].gain
         controller.setDualTuner(false)
         controller.setDualTuner(true)
         XCTAssertEqual(controller.channelSettings[1].centerFrequencyHz, 145e6)
+        XCTAssertEqual(controller.channelSettings[1].gain, .fixed(dB: 33), "Tuner 2 keeps its own gain")
+        XCTAssertEqual(controller.channelSettings[0].gain, firstGain)
+        XCTAssertEqual(controller.channelSettings[1].inputName, "Tuner 2 50 ohm")
         XCTAssertEqual(controller.channelSettings[0].centerFrequencyHz, first)
         XCTAssertNil(controller.errorMessage)
     }
