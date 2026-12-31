@@ -24,13 +24,18 @@ struct NumberSlider: View {
     /// figure where a lower number means more of the thing, so right is
     /// always "more". The field still shows the plain number.
     let reversed: Bool
+    /// Width of the text field: sized to the longest value it shows.
+    let fieldWidth: CGFloat
+    /// When set, the field and unit sit right-aligned in a column this
+    /// wide, so the sliders of several rows end at the same place.
+    let valueColumn: CGFloat?
 
     @State private var text = ""
     @FocusState private var editing: Bool
 
     init(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double? = nil, logarithmic: Bool = false,
          unit: String = "", decimals: Int = 0, display: ((Double) -> String)? = nil, help: String = "",
-         reversed: Bool = false) {
+         reversed: Bool = false, fieldWidth: CGFloat = 64, valueColumn: CGFloat? = nil) {
         self.title = title
         _value = value
         self.range = range
@@ -41,29 +46,47 @@ struct NumberSlider: View {
         self.display = display
         self.help = help
         self.reversed = reversed
+        self.fieldWidth = fieldWidth
+        self.valueColumn = valueColumn
     }
 
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
                 .frame(minWidth: 56, alignment: .leading)
+            // The slider gives up room first, so the field and its unit
+            // ("dB less") always fit in the sidebar.
             Slider(value: sliderValue, in: sliderRange)
-            TextField(title, text: $text)
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .frame(width: 64)
-                .focused($editing)
-                .onSubmit(commit)
-                .accessibilityLabel(title)
-            if !unit.isEmpty {
-                Text(unit).foregroundStyle(.secondary).frame(minWidth: 22, alignment: .leading)
+                .frame(minWidth: 40, maxWidth: .infinity)
+            if let valueColumn {
+                valueArea.frame(width: valueColumn, alignment: .trailing).layoutPriority(1)
+            } else {
+                valueArea.layoutPriority(1)
             }
         }
         .help(help)
         .onAppear(perform: sync)
         .onChange(of: value) { if !editing { sync() } }
         .onChange(of: editing) { if !editing { commit() } }
+    }
+
+    private var valueArea: some View {
+        HStack(spacing: 4) {
+            TextField(title, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: fieldWidth)
+                .focused($editing)
+                .onSubmit(commit)
+                .accessibilityLabel(title)
+            if !unit.isEmpty {
+                // Never broken mid-word ("dB / les / s" in a narrow
+                // sidebar): the slider gives up the room instead.
+                Text(unit).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    .frame(minWidth: valueColumn == nil ? 22 : 0, alignment: .leading)
+            }
+        }
     }
 
     private var sliderRange: ClosedRange<Double> {

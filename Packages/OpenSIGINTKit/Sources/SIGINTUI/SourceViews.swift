@@ -25,6 +25,13 @@ struct SourcesList: View {
         }
     }
 
+    /// Green while samples flow, orange while stalled, grey when stopped or
+    /// failed (a failed receiver used to keep its green dots).
+    private var statusColor: Color {
+        guard controller.isRunning, !controller.needsManualRestart else { return .secondary }
+        return controller.stallMessage == nil ? .green : .orange
+    }
+
     private func rowView(_ row: SourceRow) -> some View {
         let selected = row.isShownInMain
         return HStack(spacing: 6) {
@@ -33,10 +40,13 @@ struct SourcesList: View {
             } label: {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(controller.isRunning ? Color.green : Color.secondary)
+                        .fill(statusColor)
                         .frame(width: 7, height: 7)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(row.title).fontWeight(.semibold)
+                        HStack(spacing: 6) {
+                            Text(row.title).fontWeight(.semibold)
+                            Text(row.frequency).monospacedDigit()
+                        }
                         Text(row.detail)
                             .font(.caption)
                             .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)

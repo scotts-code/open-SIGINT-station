@@ -287,7 +287,7 @@ private struct MarkerRow: View {
                 Divider()
                 Button("Tune Here") { controller.tune(to: marker.frequency) }
                     .disabled(controller.receiver == nil)
-                Button("Listen Here") { controller.listen(at: marker.frequency) }
+                Button("Listen Here") { controller.listenSuggested(at: marker.frequency) }
                 Button("Zoom In Here") { controller.zoomIn(at: marker.frequency) }
                 Divider()
                 Button("Delete", role: .destructive) { controller.removeMarker(id: marker.id) }
