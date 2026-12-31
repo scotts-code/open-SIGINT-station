@@ -372,8 +372,9 @@ and an aircraft is listed only after its second message.
 `AircraftTracker` puts the messages together. A position is sent in two
 halves, even and odd; the first position must come up twice, and a jump
 faster than 1,500 knots is not believed until it repeats. A squawk is shown,
-or changed, once it is heard twice in a row, whatever the code. An aircraft
-leaves the list 5 minutes after its last message.
+or changed, once it is heard twice in a row, whatever the code. A first
+altitude, or one the aircraft could not have reached since the last, must
+repeat too, however high or low it is. An aircraft leaves the list 5 minutes after its last message.
 
 **Send to map programs on this Mac**, at the bottom of the Aircraft tab,
 gives other programs what the receiver hears:
@@ -387,7 +388,7 @@ The app listens on 127.0.0.1, so only programs on the same computer can
 connect. It connects to nothing itself, and it is off at every launch.
 Recordings are not sent, so that old messages never pass for live ones. In
 the text format an aircraft appears after its second message, a squawk
-once it is believed, and speed through the air is left out, because the
+or an altitude once it is believed, and speed through the air is left out, because the
 format has no place for it. Checked with readsb 3.16.23 reading each port:
 it gave the same positions, altitude, squawk, flight and speeds. A map or
 feeder program may use the internet itself; that is up to the person who

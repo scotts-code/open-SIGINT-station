@@ -39,6 +39,8 @@ public enum AircraftFeedFormat {
         var kind = 8
         var flight = "", altitude = "", speed = "", track = "", latitude = "", longitude = "", climb = "", squawk = "", emergency = ""
         func whole(_ x: Double?) -> String { x.map { String(Int($0.rounded())) } ?? "" }
+        /// Blank until the tracker believes it.
+        func believed(_ feet: Int?) -> String { feet.flatMap { $0 == aircraft.altitudeFeet ? String($0) : nil } ?? "" }
         func place() {
             guard aircraft.positionTime == time, let p = aircraft.position else { return }
             latitude = String(format: "%.5f", p.latitude)
@@ -51,7 +53,7 @@ public enum AircraftFeedFormat {
         case let .position(position, feet, gps, knots, direction):
             kind = position.onGround ? 2 : 3
             // The format's altitude is the barometric one.
-            if !gps { altitude = feet.map { String($0) } ?? "" }
+            if !gps { altitude = believed(feet) }
             speed = whole(knots)
             track = whole(direction)
             place()
@@ -65,7 +67,7 @@ public enum AircraftFeedFormat {
             climb = whole(v.verticalRate)
         case let .altitude(feet):
             kind = frame.format == 0 || frame.format == 16 ? 7 : 5
-            altitude = feet.map { String($0) } ?? ""
+            altitude = believed(feet)
         case .squawk:
             kind = 6
             // The one the tracker believes, not the one just heard.

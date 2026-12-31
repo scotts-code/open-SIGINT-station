@@ -256,6 +256,37 @@ final class AircraftTrackerTests: XCTestCase {
         XCTAssertEqual(tracker.aircraft.first?.sendsADSB, false)
     }
 
+    func testAnAltitudeJumpIsNotBelievedAtOnce() throws {
+        var tracker = AircraftTracker()
+        var seconds = 0.0
+        /// An altitude reply (format 4) in the older 100 ft code or in 25 ft steps.
+        func altitude(after code: Int) throws -> Int? {
+            let reply = try XCTUnwrap(ModeSModulator.frame([0x20, 0x00, UInt8(code >> 8), UInt8(code & 0xFF)], overlay: 0xA12345))
+            guard case .altitude = reply.content else { throw XCTSkip("not an altitude") }
+            tracker.add(reply, at: t0.addingTimeInterval(seconds))
+            seconds += 1
+            return tracker.all.first?.altitudeFeet
+        }
+        // 13 bits: the 12-bit code with a 0 in the middle.
+        func code(_ feet: Int) throws -> Int {
+            let twelve = try XCTUnwrap((1 ..< 4_096).first { ModeSFrame.altitude12($0) == feet })
+            return (twelve & 0xFC0) << 1 | twelve & 0x3F
+        }
+        let cruise = try code(35_000), higher = try code(35_100), wrong = try code(75_100)
+        XCTAssertNil(try altitude(after: wrong), "a first altitude waits for a second")
+        XCTAssertNil(try altitude(after: cruise))
+        XCTAssertEqual(try altitude(after: cruise), 35_000)
+        XCTAssertEqual(try altitude(after: higher), 35_100, "a normal climb shows at once")
+        XCTAssertEqual(try altitude(after: wrong), 35_100)
+        XCTAssertEqual(try altitude(after: cruise), 35_000)
+        XCTAssertEqual(try altitude(after: wrong), 35_000)
+        // Said again, it is believed, however high.
+        XCTAssertEqual(try altitude(after: wrong), 75_100)
+        // A long silence is no licence for any jump.
+        seconds += 200
+        XCTAssertEqual(try altitude(after: cruise), 75_100)
+    }
+
     func testASquawkCountsOnceHeardTwiceInARow() throws {
         var tracker = AircraftTracker()
         // 7700 and 7000.
