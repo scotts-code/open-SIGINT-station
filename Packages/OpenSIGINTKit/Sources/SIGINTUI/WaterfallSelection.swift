@@ -260,11 +260,30 @@ extension StationController {
         return min(bytes, max(heldMemoryLimit - heldSignalBytes.memory, 0))
     }
 
-    /// For the label of a box being drawn: "6.7 s, 1.95 MHz wide, 107 MB".
+    /// For the label of a box being drawn: its edges, "99.350 to 101.300 MHz",
+    /// and under them "6.7 s, 1.95 MHz wide, 107 MB".
     func drawingSummary(of region: WaterfallRegion) -> String {
         let bytes = bytesToHold(region)
         let size = bytes > 0 ? Self.megabytes(bytes) : "no raw signal"
-        return "\(region.durationText), \(region.widthText) wide, \(size)"
+        return Self.edgesText(region.frequency, visibleWidth: viewport.visibleWidth)
+            + "\n\(region.durationText), \(region.widthText) wide, \(size)"
+    }
+
+    /// Two frequencies in one unit, as finely as the pointer can set them:
+    /// to about a thousandth of the width on screen, at least to 1 kHz.
+    nonisolated static func edgesText(_ range: ClosedRange<Double>, visibleWidth: Double) -> String {
+        let step = min(max(visibleWidth / 1_000, 1), 1_000)
+        let places = Int((-log10(step / 1e6)).rounded(.up))
+        let low = range.lowerBound, high = range.upperBound
+        if max(abs(low), abs(high)) >= 1e6 {
+            return String(format: "%.\(places)f to %.\(places)f MHz", low / 1e6, high / 1e6)
+        }
+        return String(format: "%.\(places - 3)f to %.\(places - 3)f kHz", low / 1e3, high / 1e3)
+    }
+
+    /// "Discard Selection 2 (107 MB)": the space it gives back.
+    func discardTitle(of selection: WaterfallSelection) -> String {
+        "Discard \(selection.name)" + (selection.heldBytes > 0 ? " (\(Self.megabytes(selection.heldBytes)))" : "")
     }
 
     /// "128 MB", "1.2 GB".
@@ -405,7 +424,7 @@ extension StationController {
                     : "This part is older than the raw IQ buffer." + (pausedShortfallText.map { " " + $0 } ?? ""))
             }
             return coverage.summary + (heldSignalBytes.memory >= heldMemoryLimit
-                ? " There is no room to keep it with the box, so tools work only until it leaves the raw IQ buffer. Delete a selection to make room."
+                ? " There is no room to keep it with the box, so tools work only until it leaves the raw IQ buffer. Discard a selection to make room."
                 : "")
         }
         let place = held.ring.isInFile ? "on disk" : "in memory"

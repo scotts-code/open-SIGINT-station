@@ -43,6 +43,32 @@ final class DisplayModelTests: XCTestCase {
         XCTAssertEqual(eased, DisplayScale(floorDB: -110, ceilingDB: -10))
     }
 
+    /// Auto range no longer sorts the spectrum; it must read the same levels.
+    func testNoiseAndPeakMatchASortedSpectrum() throws {
+        var random = SystemRandomNumberGenerator()
+        var spectra: [[Float]] = [
+            [-50], [-50, -40], [.nan, -70, .infinity, -90, -.infinity], [-90, -90, -90, -30],
+            [0, .greatestFiniteMagnitude, -.greatestFiniteMagnitude], [0, .leastNonzeroMagnitude],
+        ]
+        for count in [3, 100, 4_096, 65_536] {
+            // Noise with a few strong lines and some bins without a level.
+            spectra.append((0 ..< count).map { i in
+                if i % 97 == 5 { return Float.random(in: -80 ... -10, using: &random) }
+                if i % 331 == 7 { return -.infinity }
+                return Float.random(in: -112 ... -95, using: &random)
+            })
+        }
+        for spectrum in spectra {
+            let sorted = spectrum.filter(\.isFinite).sorted()
+            for share in [0, 0.2, 0.5, 1] {
+                let read = try XCTUnwrap(DisplayScale.percentileAndPeak(of: spectrum, share: share))
+                XCTAssertEqual(read.value, sorted[Int(Double(sorted.count - 1) * share)], "\(spectrum.count) bins, \(share)")
+                XCTAssertEqual(read.peak, sorted.last)
+            }
+        }
+        XCTAssertNil(DisplayScale.percentileAndPeak(of: [], share: 0.2))
+    }
+
     func testViewportZoomAndPan() {
         var view = FrequencyViewport(centerFrequency: 10e6, sampleRate: 2e6)
         XCTAssertEqual(view.visible, 9e6 ... 11e6)

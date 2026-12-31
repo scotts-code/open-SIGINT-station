@@ -160,6 +160,10 @@ final class SelfTestTests: XCTestCase {
     func testGapsAreNotMeasuredAsNoise() async throws {
         let controller = try makeController(driver: BrokenDriver(kind: .losesSamples))
         defer { controller.close() }
+        // Almost a third of the samples are missing here, far more than a receiver
+        // loses. On a busy computer the tries fall at any moment, not one after
+        // the other, and then five in a row do hit a gap now and then.
+        controller.selfTest.limits.collectTries = 40
         let report = try await run(controller, [.notches])
         XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
         XCTAssertTrue(report.text().contains("Samples went missing during"), report.text())

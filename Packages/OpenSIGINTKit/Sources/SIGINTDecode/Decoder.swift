@@ -88,7 +88,8 @@ public struct DecodedMessage: Sendable, Codable, Equatable {
     public var decoderID: String
     /// Start of the transmission, seconds from the start of the input.
     public var timeOffset: Double
-    /// RF frequency of the transmission's lowest tone or carrier, hertz.
+    /// RF frequency of the transmission's lowest tone or carrier, hertz;
+    /// for radioteletype the mark tone, as amateurs give it.
     public var frequencyHz: Double
     /// Decoder's own SNR estimate, dB, in the bandwidth the mode uses for
     /// reports (2500 Hz for FT8 and WSPR).
@@ -149,10 +150,18 @@ public enum DecodeOutcome: Sendable {
 public struct DecoderRegistry: Sendable {
     public var policy: PrivacyPolicy
     public private(set) var decoders: [String: any SignalDecoder] = [:]
+    /// Checks for a signal type that never read the message (see
+    /// `SignalRecognizer`).
+    public private(set) var recognizers: [String: any SignalRecognizer] = [:]
 
-    public init(policy: PrivacyPolicy = .usDefault, decoders: [any SignalDecoder] = []) {
+    public init(policy: PrivacyPolicy = .usDefault, decoders: [any SignalDecoder] = [], recognizers: [any SignalRecognizer] = []) {
         self.policy = policy
         for d in decoders { register(d) }
+        for r in recognizers { register(r) }
+    }
+
+    public mutating func register(_ recognizer: any SignalRecognizer) {
+        recognizers[recognizer.descriptor.id] = recognizer
     }
 
     public mutating func register(_ decoder: any SignalDecoder) {

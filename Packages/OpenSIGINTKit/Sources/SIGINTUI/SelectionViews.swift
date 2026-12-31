@@ -40,7 +40,7 @@ struct SelectionTag: View {
         .help("Shows this box's tool bar, and makes the menu commands use it. Its raw signal takes \(StationController.megabytes(selection.heldBytes)).")
         .contextMenu {
             Button("Hide \(selection.name)") { controller.hideSelection(id: selection.id) }
-            Button("Delete \(selection.name)", role: .destructive) { controller.removeSelection(id: selection.id) }
+            Button(controller.discardTitle(of: selection), role: .destructive) { controller.removeSelection(id: selection.id) }
         }
     }
 }
@@ -124,7 +124,7 @@ struct SelectionPicker: View {
 }
 
 /// Analysis > Selections, also in the sidebar: every box of the session,
-/// hidden ones too, to show again or delete.
+/// hidden ones too, to show again or discard.
 struct SelectionsMenu: View {
     let controller: StationController
 
@@ -135,9 +135,9 @@ struct SelectionsMenu: View {
             // How much memory they take, so it is not easy to miss.
             Text(controller.heldSignalSummary)
             ForEach(controller.selections) { item in
-                Button("Delete \(item.name) (\(StationController.megabytes(item.heldBytes)))") { controller.removeSelection(id: item.id) }
+                Button(controller.discardTitle(of: item)) { controller.removeSelection(id: item.id) }
             }
-            Button("Delete All Selections") { controller.removeAllSelections() }
+            Button("Discard All Selections") { controller.removeAllSelections() }
         }
         .disabled(controller.selections.isEmpty)
     }
