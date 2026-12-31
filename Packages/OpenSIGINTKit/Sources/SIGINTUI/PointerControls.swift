@@ -417,13 +417,15 @@ extension StationController {
     /// Time of the waterfall line `fraction` of the way down (0 is the
     /// newest line at the top), in seconds from the start of the stream.
     public func lineTime(atFraction fraction: Double) -> Double? {
-        guard let row = waterfallRow(atFraction: fraction) else { return nil }
+        guard let row = waterfallLine(atFraction: fraction) else { return nil }
         return Double(row.sampleIndex) / row.sampleRate
     }
 
-    private func waterfallRow(atFraction fraction: Double) -> WaterfallRow? {
-        let age = Int((min(max(fraction, 0), 1) * Double(history.capacity)).rounded(.down))
-        guard let row = history.row(age: min(age, history.capacity - 1)), row.sampleRate > 0 else { return nil }
+    /// The line drawn there, also with a longer time on screen or while the
+    /// view is held back.
+    private func waterfallLine(atFraction fraction: Double) -> HistoryLine? {
+        guard let number = lineNumber(atFraction: fraction), let row = displayHistory.line(number: number),
+              row.sampleRate > 0 else { return nil }
         return row
     }
 
@@ -431,10 +433,10 @@ extension StationController {
     /// line `fraction` of the way down, which may be from before a retune,
     /// or of the spectrum.
     func markerTuning(atFraction fraction: Double? = nil) -> MarkerTuning? {
-        let row = fraction.map { waterfallRow(atFraction: $0) } ?? nil
+        let row = fraction.map { waterfallLine(atFraction: $0) } ?? nil
         guard let center = fraction == nil ? captureCenter : row?.centerFrequency else { return nil }
         let rate = row?.sampleRate ?? captureRate
-        let bins = row?.powerDB.count ?? spectrum.count
+        let bins = row?.levels.count ?? spectrum.count
         guard rate > 0, bins > 0 else { return nil }
         return MarkerTuning(centerHz: center, sampleRateHz: rate, resolutionHz: rate / Double(bins))
     }

@@ -68,6 +68,12 @@ whole interface before any hardware is involved.
 - [ ] While zoomed, scroll sideways and drag: the view moves smoothly, the MHz
   field keeps its value and no "retuned" mark appears. Keep going past the
   edge: the receiver follows. At full span both retune at once.
+- [ ] The display draws only when something changes. With the mouse still, the
+  waterfall, its time labels and the strip beside it move together, line by
+  line. Scroll back and leave it: nothing flickers. While scrolled back,
+  change the color map, zoom, drag the divider and draw a box: each shows at
+  once. Resize the window, switch to another app and back, and let the
+  screen sleep and wake: the picture is right every time.
 - [ ] Make the window narrow while listening: the status bar drops the key
   hint first, then the timers, the clock and the listening summary, each
   whole. The receiver's name and "Overload" (raise the gain to see it) stay
@@ -215,6 +221,8 @@ Open the simulated receiver first, then View > Band Plan.
 - [ ] Search for "marine 16", "railroad" and "146.52": the right entries are
   listed, matches keep their color and the rest turns gray. Click a row: the
   picture goes there and the details appear.
+- [ ] Search for "mars": 12 entries. 13.927 MHz names MARSRADIO as its source, and
+  a MARS ALE entry says it comes from listeners' logs.
 - [ ] Pick the tag Science project, then sort by name. Click a tag button in the
   details: the list changes to that tag.
 - [ ] The receiver has a row: gray for what it can tune, light blue for what it
@@ -362,6 +370,7 @@ blank or obviously wrong.
 Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 
 - [ ] ⇧-drag a box over one radar. While you drag, a label at the box should
+  show its low and high frequency, both changing as you drag, and under them
   count its time, its width and the space it will take, such as "1.8 s, 400.0
   kHz wide, 29 MB". Near the top of the waterfall it should stay readable,
   over the radar labels. When you let go, "Selection 1 · 1.8 s" should show in the
@@ -373,8 +382,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Close both windows. Press **Radar Analysis** in the tool bar: the
   results should show again. Press **Inspect** there, then **Radar Analysis**
   in the Inspector: it should bring the first window forward, not open a
-  second one. Make the main window narrow: the tool bar's last buttons should
-  move into a More menu.
+  second one. Make the main window narrow: Discard Selection should move to a
+  row of its own in the tool bar, with no button cut off.
 - [ ] Draw three boxes in a row without using a tool on any of them. All three
   should stay on the waterfall. A tiny ⇧-drag should not make a box.
 - [ ] Scroll back a little so the waterfall pauses, and wait until it has been
@@ -413,8 +422,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Close Selection 1's windows. The box should stay, and open again with
   Inspect. Close the recording: Inspect should still work.
 - [ ] Analysis > Selections, and the same menu in the sidebar's Signal &
-  Waterfall Buffer section, should show the space used. Delete one box: the
-  space should drop, open windows should keep their results, and the next box
+  Waterfall Buffer section, should show the space used. Press **Discard Selection** in
+  one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
   should get a new number.
 - [ ] Quit with two or more boxes, one hidden. The window should list them all
   with time, frequency and size, none ticked. Tick one and press **Save and
@@ -656,7 +665,29 @@ use (light or dark), and anything cut off or hard to read.
   whole band (a light switch) stay separate impulses.
 - [ ] Still there, put two markers inside the wide signal: both keep reading
   levels while the traffic comes and goes. One beside the signal, on the dark
-  part, reads "no signal".
+  part, reads "no signal". Put them where the signal is stronger and weaker:
+  Δpk and Δavg show the difference, and each diamond stays near its marker.
+- [ ] At 6 MS/s there, with a second signal at the lower edge: no impulse marks
+  when both signals burst at the same time.
+- [ ] Set a marker. In the sidebar's Receiver section the stepper sits right
+  against the MHz field and the marker button to its right. Point at each of
+  the three: each shows its own help, and the stepper's gives its step.
+- [ ] Save a selection with Save I/Q and open that recording. Both sides,
+  beyond the band you saved, are gray on the spectrum and the waterfall, with
+  a line at each edge and "Processing artifacts: do not use". Zoom until a
+  side is narrow: the words wrap, then turn sideways. ⇧-drag across an edge:
+  the box stops there. Lines from before you opened it are not gray.
+- [ ] ⇧-drag a box on the waterfall: no yellow lines appear, and the side plot
+  shows the box's band. ⇧-drag on the spectrum: two yellow lines appear, named
+  "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
+  draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
+  pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Time on the waterfall: let it run for five minutes, then choose the
+  longest time from **Time on screen** at the bottom right. All five minutes
+  show at once, new lines still come in at the top, and the clock times, boxes
+  and detections sit where they belong. Choose the shortest: lines are tall
+  and sharp. ⌥⌘-scroll steps through the times; scrolled back in the history,
+  the moment under the pointer stays put. Scrolling and menus stay smooth.
 - [ ] With **Auto range** on and an FM station on screen, open each menu in the
   menu bar and move down it slowly for 20 seconds. The highlight should stay
   and every item should click. Then hold **Analysis > Peak Search** open for
@@ -756,8 +787,8 @@ fits on screen.
   Audio: the same beside Stop Audio Recording, and the status bar should say
   "Recording audio".
 - [ ] File > Save Folder… and press **Measure**. After about two seconds it
-  should show the drive's speed, a rating for Recording, free space and how
-  long there is room for. The Recordings section should show the same room.
+  should show the drive's speed, a rating for Recording, free space, how long
+  there is room for in hours and minutes, and how much is left free. The Recordings section should show the same room.
 - [ ] If you have an external hard disk: choose a folder on it and compare the
   rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
   note should appear beside Record, and recording should still work.
@@ -1228,9 +1259,8 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
 
 - [ ] Save a region that holds a signal you know (⇧-drag a box, **Save
   I/Q**), then open the saved file. Draw a box over all of the waterfall's
-  width and choose **Identify**. The list should show the same signal as a
-  box on the signal alone, and a note should give the limits of the band the
-  file holds.
+  width and choose **Identify**. The box stops at the gray sides, and the list
+  should show the same signal as a box on the signal alone.
 - [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
   with where it started and ended.
 

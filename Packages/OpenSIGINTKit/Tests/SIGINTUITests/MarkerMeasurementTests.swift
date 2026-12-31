@@ -218,6 +218,44 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertNil(controller.pairMeasurement?.toSignal)
     }
 
+    /// Two markers in one wide signal compare the levels around each, not the
+    /// signal with itself.
+    func testTwoMarkersInOneSignalReadTheirOwnParts() async throws {
+        let controller = makeController()
+        var time = 100.0
+        controller.markerClock = { time }
+        // From bin 1,000 up a carrier at -60, its upper part 5 dB lower.
+        // `cut`: a dip between the two parts.
+        func line(_ number: Int, cut: Bool = false) {
+            let bins = (0 ..< 4_096).map { i -> Float in
+                if i < 1_000 || (cut && (2_490 ..< 2_510).contains(i)) { return -90 }
+                return (i < 2_500 ? -60 : -65) + (i % 7 == 0 ? 2 : 0)
+            }
+            controller.receive(WaterfallRow(powerDB: bins, centerFrequency: 882.4e6, sampleRate: 6e6, sampleIndex: number * 200_000))
+            time += 1.0 / 30
+        }
+        line(0)
+        controller.placeSpectrumMarker(frequency: 881.65e6)
+        controller.placeSpectrumMarker(frequency: 883.97e6)
+        for number in 1 ..< 60 { line(number) }
+        let m = try XCTUnwrap(controller.pairMeasurement)
+        XCTAssertTrue(m.sameSignal)
+        XCTAssertEqual(try XCTUnwrap(m.deltaPeakDB), -5, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(m.deltaAverageDB), -5, accuracy: 0.2)
+        XCTAssertTrue(m.detail(for: m.from).hasSuffix(" kHz around it"), m.detail(for: m.from))
+        // The marks on the trace are of the same parts.
+        let marks = controller.signalMarks(for: m)
+        XCTAssertEqual(marks.map(\.peakHz)[0], 881.65e6, accuracy: 61e3)
+        XCTAssertEqual(marks.map(\.peakHz)[1], 883.97e6, accuracy: 61e3)
+        // Cut in two for a moment: nothing changes. For longer: two signals.
+        for number in 60 ..< 90 { line(number, cut: true) }
+        XCTAssertTrue(try XCTUnwrap(controller.pairMeasurement).sameSignal)
+        for number in 90 ..< 200 { line(number, cut: true) }
+        let two = try XCTUnwrap(controller.pairMeasurement)
+        XCTAssertFalse(two.sameSignal)
+        XCTAssertGreaterThan(try XCTUnwrap(two.fromSignal).widthHz, 2e6)
+    }
+
     /// Zoomed inside a wide signal, the noise comes from the whole capture.
     func testNoiseWhenZoomedInsideAWideSignal() async throws {
         let controller = makeController()
