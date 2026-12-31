@@ -78,7 +78,10 @@ struct NumberSlider: View {
                 .onSubmit(commit)
                 .accessibilityLabel(title)
             if !unit.isEmpty {
-                Text(unit).foregroundStyle(.secondary).frame(minWidth: valueColumn == nil ? 22 : 0, alignment: .leading)
+                // Never broken mid-word ("dB / les / s" in a narrow
+                // sidebar): the slider gives up the room instead.
+                Text(unit).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    .frame(minWidth: valueColumn == nil ? 22 : 0, alignment: .leading)
             }
         }
     }
