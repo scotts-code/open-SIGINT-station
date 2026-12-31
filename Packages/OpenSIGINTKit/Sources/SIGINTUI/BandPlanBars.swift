@@ -29,10 +29,9 @@ extension StationController {
     /// there, or the current ones where it does not say. Moves the receiver
     /// only when it can't hear that frequency now.
     public func listenAsExpected(at hertz: Double) {
-        if let usual = usualListening(at: hertz) {
-            setDemodMode(usual.mode)
-            setFilterWidth(usual.filterWidth ?? usual.mode.defaultBandwidth)
-        }
+        // The one mode suggestion, from the band plan alone here; it keeps
+        // the mode, and says so, where the plan has nothing.
+        applyListenSuggestion(Self.suggestListening(estimate: nil, width: nil, at: hertz, usual: usualListening(at: hertz)))
         if canListen(at: hertz) {
             listen(at: hertz)
         } else {

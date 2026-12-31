@@ -154,7 +154,7 @@ private struct AircraftStatus: View {
 
     var body: some View {
         if controller.decoders.settings.adsbLive {
-            LiveStatusView(controller: controller)
+            LiveStatusView(controller: controller, only: "ADS-B")
         } else {
             Text("Live ADS-B is off. Turn it on here or in the Decode menu to list aircraft heard on 1090 MHz.")
                 .foregroundStyle(.secondary)

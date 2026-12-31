@@ -213,4 +213,47 @@ public struct ReceiverCatalog: Sendable {
 public protocol OverloadReporting: AnyObject {
     /// Channels whose input is overloaded now.
     var overloadedChannels: Set<Int> { get }
+    /// Overloads reported since the stream began, for the event log: brief
+    /// ones come and go between two reads of `overloadedChannels`.
+    var overloadReports: Int { get }
+}
+
+extension OverloadReporting {
+    public var overloadReports: Int { 0 }
+}
+
+/// How long the receiver took over its last gain change, for the event log.
+public struct GainChangeTiming: Sendable, Equatable {
+    /// Milliseconds the driver call took.
+    public var updateMS: Int
+    /// Milliseconds then spent waiting for the receiver to confirm it.
+    public var confirmMS: Int
+    /// The confirmation never came within the wait.
+    public var timedOut: Bool
+
+    public init(updateMS: Int, confirmMS: Int, timedOut: Bool) {
+        self.updateMS = updateMS
+        self.confirmMS = confirmMS
+        self.timedOut = timedOut
+    }
+
+    public var totalMS: Int { updateMS + confirmMS }
+}
+
+/// A driver that keeps a trace of its calls to the hardware, for the event log.
+public protocol DriverTracing: AnyObject {
+    /// The trace lines since the last call.
+    func drainDriverTrace() -> [String]
+}
+
+/// A receiver that times its gain changes.
+public protocol GainTimingReporting: AnyObject {
+    var lastGainChangeTiming: GainChangeTiming? { get }
+}
+
+/// A receiver whose own AGC reports the gain it sets.
+public protocol AGCGainReporting: AnyObject {
+    /// The IF gain reduction (dB less than full IF gain) the receiver's AGC
+    /// last set, per channel. Empty until the AGC reports a change.
+    var agcGainReductionDB: [Int: Double] { get }
 }
