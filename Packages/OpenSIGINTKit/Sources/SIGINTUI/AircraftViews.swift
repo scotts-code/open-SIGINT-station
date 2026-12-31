@@ -75,11 +75,14 @@ struct AircraftTab: View {
                             .help(row.aircraft.emergency ?? "The four-digit code the pilot sets for air traffic control.")
                     }
                     .width(min: 50, ideal: 55)
-                    TableColumn("Last heard", value: \.lastHeard) { (row: AircraftRow) in
-                        Text(DecoderFormat.clock.string(from: row.lastHeard)).monospacedDigit().foregroundStyle(row.shade)
-                            .help("UTC. \(row.aircraft.frames) messages" + (row.aircraft.snrDB.map { String(format: ", the last one %.0f dB above the noise", $0) } ?? "") + ".")
+                    TableColumn("Last heard (UTC)", value: \.lastHeard) { (row: AircraftRow) in
+                        Text(DecodeClock.shared.utcText(row.lastHeard)).monospacedDigit().foregroundStyle(row.shade).help(row.heardHelp)
                     }
-                    .width(min: 70, ideal: 80)
+                    .width(min: 70, ideal: 105)
+                    TableColumn("Last heard (local)", value: \.lastHeard) { (row: AircraftRow) in
+                        Text(DecodeClock.shared.localText(row.lastHeard)).monospacedDigit().foregroundStyle(row.shade).help(row.heardHelp)
+                    }
+                    .width(min: 70, ideal: 105)
                 }
             }
             Text("Aircraft stay on the list for 5 minutes after their last message. Gray: not heard for a minute. Aircraft without ADS-B show only an altitude and a squawk.")
@@ -146,6 +149,10 @@ struct AircraftRow: Identifiable {
         case .otherBandRelay: text += ". Transmits on 978 MHz and is relayed by a ground station (ADS-R)"
         }
         return text + "."
+    }
+    var heardHelp: String {
+        let level = aircraft.snrDB.map { String(format: ", the last one %.0f dB above the noise", $0) } ?? ""
+        return DecodeClock.shared.full(aircraft.lastHeard) + "\n\(aircraft.frames) messages\(level)."
     }
     var speedHelp: String {
         switch aircraft.velocity?.kind {
