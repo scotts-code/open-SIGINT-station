@@ -139,20 +139,27 @@ final class APRSTests: XCTestCase {
         }
         func mixed(_ iq: [Float]) -> [Float] { zip(iq, noise(seconds)).map { $0 + $1 } }
         var others: [String: [Float]] = ["noise": noise(seconds)]
-        others["voice"] = mixed(fm { t in
-            let pitch = 2 * Double.pi * (120 + 30 * sin(3 * t)) * t
+        func voice(_ t: Double) -> Double {
+            let pitch: Double = 2 * Double.pi * (120 + 30 * sin(3 * t)) * t
+            let formant: Double = 700 + 400 * sin(8 * t)
             var sum = 0.0
-            for h in 1 ... 16 { sum += sin(Double(h) * pitch) * exp(-pow((Double(h) * 120 - 700 - 400 * sin(8 * t)) / 300, 2)) }
-            return max(0, sin(2 * Double.pi * 3 * t)) * sum / 2
-        })
+            for h in 1 ... 16 {
+                let away: Double = (Double(h) * 120 - formant) / 300
+                sum += sin(Double(h) * pitch) * exp(-away * away)
+            }
+            let loudness: Double = max(0, sin(2 * Double.pi * 3 * t))
+            return loudness * sum / 2
+        }
+        func tone(_ low: Bool, _ t: Double) -> Double {
+            let hertz: Double = low ? 1_200 : 2_200
+            return sin(2 * Double.pi * hertz * t)
+        }
+        others["voice"] = mixed(fm(voice))
         // Flags, but no packet; and the two tones at random.
-        others["flags"] = mixed(fm { t in sin(2 * Double.pi * (Int(t * 1_200) % 8 < 7 ? 1_200 : 2_200) * t) })
-        var bits: UInt64 = 0x1234_5678_9ABC_DEF1
-        others["random tones"] = mixed(fm { t in
-            bits ^= bits << 13
-            bits ^= bits >> 7
-            bits ^= bits << 17
-            return sin(2 * Double.pi * (Int(t * 1_200) &* 2_654_435_761 >> 13 & 1 == 0 ? 1_200 : 2_200) * t)
+        others["flags"] = mixed(fm { (t: Double) -> Double in tone(Int(t * 1_200) % 8 < 7, t) })
+        others["random tones"] = mixed(fm { (t: Double) -> Double in
+            let mix: Int = Int(t * 1_200) &* 2_654_435_761
+            return tone((mix >> 13) & 1 == 0, t)
         })
         var picture = noise(seconds)
         let size = SSTVModulator.size(of: "Robot 36") ?? (320, 240)
