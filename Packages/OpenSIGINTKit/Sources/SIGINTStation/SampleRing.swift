@@ -117,6 +117,9 @@ public final class SampleRing: @unchecked Sendable {
     private var tagList: [StreamTag] = []
     private var segmentList: [Segment] = []
     private var droppedTotal = 0
+    /// Which unbroken run of sample numbers the ring holds: a new number
+    /// each time it starts over, never used by another ring.
+    private var run = 0
 
     /// A ring holding `capacity` complex samples.
     public init(storage: SampleStorage, capacity: Int) {
@@ -234,6 +237,7 @@ public final class SampleRing: @unchecked Sendable {
             // stream, even those at indices the new one will reach.
             let backwards = started && startIndex < end
             started = true
+            run = Self.nextRun()
             start = startIndex
             end = startIndex
             tagList = backwards ? [] : tagList.filter { $0.sampleIndex >= startIndex }
@@ -319,10 +323,10 @@ public final class SampleRing: @unchecked Sendable {
         // copied outside it, so readers are not held up by a copy of up to
         // gigabytes. That is safe because only the writer changes samples,
         // and it is the one calling this.
-        let held = lock.withLock { () -> (start: Int, end: Int, dropped: Int, tags: [StreamTag], segments: [Segment])? in
+        let held = lock.withLock { () -> (start: Int, end: Int, dropped: Int, run: Int, tags: [StreamTag], segments: [Segment])? in
             guard started else { return nil }
             let lower = max(start, end - newCapacity)
-            return (lower, end, droppedTotal, Self.kept(tagList, from: lower), segmentList)
+            return (lower, end, droppedTotal, run, Self.kept(tagList, from: lower), segmentList)
         }
         guard let held else { return copy }
         let width = storage.bytesPerSample
@@ -339,6 +343,8 @@ public final class SampleRing: @unchecked Sendable {
             copy.start = held.start
             copy.end = held.end
             copy.droppedTotal = held.dropped
+            // The same samples under the same numbers: a follower carries on.
+            copy.run = held.run
             copy.tagList = held.tags
             copy.segmentList = held.segments
             copy.prune()
@@ -593,6 +599,109 @@ public final class SampleRing: @unchecked Sendable {
             case .index(let i): position = min(max(i, held.lowerBound), max(held.upperBound, held.lowerBound))
             }
         }
+    }
+
+    // MARK: Following (see RingFollower)
+
+    private static let runLock = NSLock()
+    nonisolated(unsafe) private static var lastRun = 0
+
+    private static func nextRun() -> Int {
+        runLock.withLock {
+            lastRun += 1
+            return lastRun
+        }
+    }
+
+    /// A follower's place: the next sample it wants, and the run that
+    /// sample number belongs to.
+    struct Place: Equatable {
+        var run: Int
+        var index: Int
+    }
+
+    /// Samples in one piece: one tuning, no gap and no seam inside.
+    struct Stretch {
+        var block: IQBlock
+        /// Where the next one starts.
+        var next: Place
+        /// Samples passed over because the follower was too far behind.
+        var skipped: Int
+    }
+
+    /// The place just past the newest sample; nil before the first block.
+    var newestPlace: Place? {
+        lock.withLock { started ? Place(run: run, index: end) : nil }
+    }
+
+    /// The next samples from `place` on, at most `limit`, up to the next
+    /// retune, gap or seam. Everything is decided and copied under one lock,
+    /// so the samples always belong to the tuning they come with.
+    ///
+    /// - Samples the receiver dropped (zeros in the ring) are passed over:
+    ///   the block after them starts at a later index than expected.
+    /// - When the ring has started over since, it begins at the oldest sample
+    ///   of the new run.
+    /// - More than `maximumLag` samples behind, it skips to `resumeLag`
+    ///   before the newest.
+    ///
+    /// Nil when there is nothing new; `place` is then still right to use.
+    func stretch(from place: Place, limit: Int, maximumLag: Int, resumeLag: Int, tuner: Int) -> Stretch? {
+        let waiting = lock.withLock { place.run == run ? end - place.index : end - start }
+        let room = min(max(waiting, 0), limit, Self.chunkLimit)
+        guard room > 0 else { return nil }
+        var found: (index: Int, count: Int, skipped: Int, segment: Segment, tags: [StreamTag], run: Int)?
+        let samples = [Float](unsafeUninitializedCapacity: 2 * room) { out, written in
+            guard let base = out.baseAddress else { return }
+            lock.withLock {
+                var index = place.run == run ? place.index : start
+                var skipped = 0
+                if index < start {
+                    skipped = start - index
+                    index = start
+                }
+                index = Self.pastGap(index, tags: tagList)
+                if end - index > maximumLag {
+                    let target = max(index, end - resumeLag)
+                    skipped += target - index
+                    index = Self.pastGap(target, tags: tagList)
+                }
+                guard index < end, let at = segmentList.lastIndex(where: { $0.startIndex <= index }) else { return }
+                var stop = min(end, index + room)
+                if at + 1 < segmentList.count { stop = min(stop, segmentList[at + 1].startIndex) }
+                var here: [StreamTag] = []
+                for tag in tagList.reversed() {
+                    if tag.sampleIndex < index { break }
+                    if tag.sampleIndex > index {
+                        if case .samplesDropped(let lost) = tag.kind { stop = min(stop, max(index + 1, tag.sampleIndex - lost)) }
+                        if tag.kind == .streamStart { stop = min(stop, tag.sampleIndex) }
+                    }
+                    here.append(tag)
+                }
+                var done = 0
+                while done < stop - index {
+                    let slot = (index + done) % capacity
+                    let part = min(stop - index - done, capacity - slot)
+                    Self.load(from: buffer, slot: slot, count: part, storage: storage, into: base + 2 * done)
+                    done += part
+                }
+                written = 2 * done
+                found = (index, done, skipped, segmentList[at], here.reversed().filter { $0.sampleIndex < stop }, run)
+            }
+        }
+        guard let found else { return nil }
+        return Stretch(block: IQBlock(samples: samples, sampleRate: found.segment.sampleRate, centerFrequency: found.segment.centerFrequency,
+                                      startIndex: found.index, channel: tuner, tags: found.tags),
+                       next: Place(run: found.run, index: found.index + found.count), skipped: found.skipped)
+    }
+
+    /// `index`, or the first sample after the gap it lies in.
+    private static func pastGap(_ index: Int, tags: [StreamTag]) -> Int {
+        for tag in tags.reversed() {
+            if tag.sampleIndex <= index { break }
+            if case .samplesDropped(let lost) = tag.kind, tag.sampleIndex - lost <= index { return tag.sampleIndex }
+        }
+        return index
     }
 
     // MARK: Conversion

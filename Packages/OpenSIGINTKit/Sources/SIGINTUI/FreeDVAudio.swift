@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTAudio
 import SIGINTFreeDV
 import SIGINTStation
 
 /// Carries FreeDV speech from the decoder into Listen, in place of the sound
 /// the app demodulates: 16 kHz in, 48 kHz mono out. Between transmissions it
 /// gives silence, or the ordinary sideband sound when asked to.
-final class FreeDVAudio: @unchecked Sendable {
+final class FreeDVAudio: ListenSoundSource, @unchecked Sendable {
     static let outputRate = 48_000.0
     /// Sound held before it starts playing, so small delays leave no gaps:
     /// 0.3 s. V1's speech comes 0.12 s at a time.

@@ -16,10 +16,10 @@ public enum DigitalMode: String, CaseIterable, Identifiable, Codable, Sendable {
         case .freedv: return "FreeDV"
         }
     }
-    /// Its voice is played. D-STAR's is not: the app only reads its text.
-    public var hasSound: Bool { self == .freedv }
     /// The demodulator that keeps the channel's level and place on screen.
     var carrier: DemodMode { self == .freedv ? .usb : .nfm }
+    /// Listen plays nothing in this mode: heard as FM it is only a buzz.
+    var isSilent: Bool { self == .dstar }
     /// The channel, Hz, that the Listen filter shows.
     var channelHz: Double { self == .freedv ? DemodMode.usb.defaultBandwidth : DecoderFrequencies.dstarChannelHz }
     /// For the button that picks it.
