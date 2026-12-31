@@ -359,7 +359,7 @@ extension StatusBar {
         let demod = controller.audio.demod
         let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
         let width: String = FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1)
-        return "\(demod.mode.name) \(vfo) · \(width)"
+        return "\(controller.audio.mode.name) \(vfo) · \(width)"
     }
 }
 
@@ -694,12 +694,10 @@ private struct TuningSection: View {
         return profile.model ?? profile.name
     }
 
-    /// Whether the tuner shown here is overloaded now. Reading
-    /// `controller.overloaded` keeps the view updating.
+    /// Whether the tuner shown here is overloaded, now or in the last few
+    /// seconds (the warning stays on so a flash isn't missed).
     private var tunerOverloaded: Bool {
-        guard controller.overloaded else { return false }
-        guard let reporting = controller.receiver as? any OverloadReporting else { return true }
-        return reporting.overloadedChannels.isEmpty || reporting.overloadedChannels.contains(channel)
+        controller.overloadChannels.contains(channel)
     }
 
     /// The converter's level, last in the box as it is in the receiver:
@@ -821,11 +819,13 @@ private struct TuningSection: View {
             }
             Toggle("Receiver AGC", isOn: Binding(
                 get: { !(controller.settings(forChannel: channel)?.gain.isFixed ?? true) },
-                set: { on in
-                    controller.updateSettings(forChannel: channel) { $0.gain = on ? .agc : .fixed(dB: 40) }
-                }
+                set: { on in controller.setReceiverAGC(on, forChannel: channel) }
             ))
-            .help("Let the receiver set its own IF gain. Off gives a steady level, which measurements need.")
+            .help("Let the receiver set its own IF gain. Off gives a steady level, which measurements need; "
+                  + "turning it off keeps the gain AGC was using.")
+            if controller.settings(forChannel: channel)?.gain.isFixed == false {
+                agcGainReading
+            }
             if controller.settings(forChannel: channel)?.gain.isFixed == true {
                 NumberSlider(title: "IF gain", value: Binding(
                     get: {
@@ -839,8 +839,28 @@ private struct TuningSection: View {
                 help: "IF gain\nSlide right for more gain. The number is how much less than full IF gain: 48 means 48 dB less gain. "
                     + "SDRplay's own software calls this gain reduction, with the same number. "
                     + "Turn it up until weak signals show; turn it down if ADC overload appears or the noise floor jumps.",
-                reversed: true)
+                reversed: true, fieldWidth: 44)
             }
+        }
+    }
+
+    /// What Receiver AGC is doing: the IF gain slider follows it, greyed out,
+    /// with "Set by Receiver AGC" under it. One line is kept for it before
+    /// the first report, so nothing moves when it arrives.
+    private var agcGainReading: some View {
+        let reading = controller.agcGainReductionDB[channel]
+        return VStack(alignment: .leading, spacing: 1) {
+            NumberSlider(title: "IF gain", value: .constant(reading ?? StationController.defaultIFGainReductionDB),
+                         range: gainRange, step: 1, unit: "dB less",
+                         help: "IF gain, set by Receiver AGC\nWhat the receiver's AGC is using now, as it reports it (updated twice a second). "
+                             + "Turn AGC off to set it yourself: it starts from this value.",
+                         reversed: true, fieldWidth: 44)
+                .disabled(true)
+                .opacity(reading == nil ? 0 : 1)
+            Text(reading.map { String(format: "AGC: %.0f dB less", $0) } ?? "AGC: waiting for the receiver's first report")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .oneLine()
         }
     }
 
@@ -1124,6 +1144,22 @@ struct NotchWarning: View {
 }
 
 struct ListenControls: View {
+    /// The CTCSS access tone heard on narrowband FM, read by itself. The
+    /// line is always there in NFM, so nothing moves when a tone is found.
+    private var accessToneRow: some View {
+        let tone = controller.listenTone
+        return HStack(spacing: 4) {
+            Text("Access tone (CTCSS)").foregroundStyle(.secondary)
+            Text(tone.map { String(format: "%.1f Hz", $0) } ?? "none heard")
+                .monospacedDigit()
+                .foregroundStyle(tone == nil ? .secondary : .primary)
+        }
+        .font(.caption)
+        .oneLine()
+        .help("Access tone (CTCSS)\nThe steady low tone (67 to 254.1 Hz) many repeaters and radios send under the voice to open squelch, "
+              + "often called PL. Read from what you hear, shown only when one standard tone is clearly there; it can take a second or two.")
+    }
+
     @Bindable var controller: StationController
     @State private var vfoText = ""
     /// A frequency entered outside the receiver's span, waiting on Move
@@ -1159,36 +1195,30 @@ struct ListenControls: View {
                 if let hit = controller.notchAtVFO, hit != controller.notchAtReceiverCenter {
                     NotchWarning(controller: controller, hit: hit, what: "The listening frequency")
                 }
-                #if os(macOS)
-                if controller.decoders.hdRadio.isPlaying {
-                    Text("Playing HD\(controller.decoders.hdRadio.program + 1) of the station (Decode > Live HD Radio). Mode, filter and squelch do not change it.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                #endif
-                Picker("Mode", selection: Binding(get: { demod.mode }, set: { controller.setDemodMode($0) })) {
-                    ForEach(DemodMode.allCases) { Text($0.name).tag($0) }
+                Picker("Mode", selection: Binding(get: { controller.audio.mode }, set: { controller.pickListenMode($0) })) {
+                    ForEach(DemodMode.allCases) { Text($0.name).tag(ListenMode.analog($0)) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)
                 .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
-                filterRow
-                volumeRow
-                squelchRow
-                if demod.mode != .nfm && demod.mode != .wfm {
-                    Picker("AGC", selection: $controller.audio.demod.agc) {
-                        ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .help("Audio level control. Fast follows fading and CW quickly; Slow keeps SSB voice steady; Off uses a fixed gain, so loudness follows signal strength.")
+                digitalModeRow
+                if let note = controller.listenModeNote {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2, reservesSpace: false)
+                        .help("Why Listen picked this mode. Pick another and it stays.")
                 }
-                Picker("Output", selection: $controller.audio.output) {
-                    ForEach(AudioOutput.allCases) { Text($0.name).tag($0) }
+                if controller.audio.digital == .dstar {
+                    DStarListenRow(decoders: controller.decoders)
+                    LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: nil, open: true)
+                        .frame(height: 6)
+                } else if controller.audio.digital == .freedv {
+                    freeDVControls
+                } else {
+                    soundControls
                 }
-                .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
-                recordRow
                 Text("Click the display to move the VFO; drag the cyan passband to move it, or its edge to change the width. The Listen Zoom under the waterfall shows the signal close up (drag the bar above it to resize; the white bracket on the spectrum marks what it covers).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1201,6 +1231,70 @@ struct ListenControls: View {
         }
     }
 
+    /// The digital modes, on a row of their own: the sidebar has no room for
+    /// more segments. Picking one ends the analog mode, and the other way round.
+    private var digitalModeRow: some View {
+        HStack(spacing: 6) {
+            Text("Digital").font(.callout).foregroundStyle(.secondary)
+            ForEach(DigitalMode.allCases) { mode in
+                Toggle(mode.name, isOn: Binding(get: { controller.audio.digital == mode },
+                                                set: { if $0 { controller.pickListenMode(.digital(mode)) } }))
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                    .help(mode.help)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// FreeDV has a fixed filter and no squelch, so only the volume, output and
+    /// recording stay.
+    @ViewBuilder
+    private var freeDVControls: some View {
+        FreeDVListenRow(controller: controller, freeDV: controller.decoders.freeDV)
+        LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: nil, open: true)
+            .frame(height: 6)
+        volumeRow
+        outputPicker
+        recordRow
+    }
+
+    /// The controls for sound, which a digital mode without sound leaves out.
+    @ViewBuilder private var soundControls: some View {
+        #if os(macOS)
+        let hd = controller.decoders.hdRadio
+        if hd.isOn || HDRadio.isOffered(controller.audio) { HDRadioListenRow(controller: controller, hd: hd) }
+        let playsHD = hd.isPlaying
+        #else
+        let playsHD = false
+        #endif
+        filterRow.disabled(playsHD)
+        if playsHD {
+            Text("Mode, filter and squelch act on the FM signal, not on HD sound.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        if demod.mode == .nfm { accessToneRow }
+        volumeRow
+        squelchRow.disabled(playsHD)
+        if demod.mode != .nfm && demod.mode != .wfm {
+            Picker("AGC", selection: $controller.audio.demod.agc) {
+                ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .help("Audio level control. Fast follows fading and CW quickly; Slow keeps SSB voice steady; Off uses a fixed gain, so loudness follows signal strength.")
+        }
+        outputPicker
+        recordRow
+    }
+
+    private var outputPicker: some View {
+        Picker("Output", selection: $controller.audio.output) {
+            ForEach(AudioOutput.allCases) { Text($0.name).tag($0) }
+        }
+        .help("Speakers plays through the Mac's current output device. File only stays silent; use Record Audio to save a WAV.")
+    }
+
     private func syncVFO() {
         vfoText = String(format: "%.6f", demod.vfoFrequency / 1e6)
     }
@@ -1208,13 +1302,16 @@ struct ListenControls: View {
     /// Shown while the listening filter sits on the receiver's own center
     /// spike, which comes through as a tone or hum.
     private var receiverCenterNote: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-            Text("Listening on the receiver center, where the receiver makes its own spike.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        // The button goes under the note: beside it, its title was cut off
+        // in the sidebar's width.
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                Text("Listening on the receiver center, where the receiver makes its own spike.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Button("Move Receiver Away") { controller.moveReceiverAwayFromVFO() }
                 .controlSize(.small)
                 .help("Retune the receiver so its center sits below the listening frequency, off the signal. The VFO stays where it is.")
@@ -1245,6 +1342,15 @@ struct ListenControls: View {
                     .monospacedDigit()
                     .help("The clean part of the span the receiver is tuned to: its center frequency (under Receiver) sets it, and the filtered edges of the capture are left out. Listen picks a frequency inside it.")
             }
+            Toggle("Receiver follows Listen", isOn: Binding(
+                get: { controller.listenZoom.receiverFollowsListen },
+                set: { controller.receiverFollowsListen = $0 }
+            ))
+            .controlSize(.small)
+            .disabled(controller.fileSource != nil)
+            .help("Receiver follows Listen\nTune Listen anywhere and the receiver comes along, parked to one side so its center spike stays off the signal. "
+                  + "Small moves inside the clean span leave the receiver where it is, since each retune briefly interrupts the sound and the waterfall. "
+                  + "Retuning the receiver carries Listen along. Not for recordings.")
             if let wanted = outsideEntry {
                 outsideNote(wanted: wanted, typed: true)
             } else if controller.listeningOutsideReceiver {
@@ -1260,7 +1366,7 @@ struct ListenControls: View {
     /// Listens at `frequency` if the receiver's span holds it; otherwise
     /// leaves the VFO where it is and asks what to do.
     private func listen(at frequency: Double) {
-        if controller.canListen(at: frequency) {
+        if controller.canListen(at: frequency) || (controller.followsListenNow && controller.receiverCanReach(frequency)) {
             outsideEntry = nil
             controller.listen(at: frequency)
         } else {
@@ -1316,8 +1422,10 @@ struct ListenControls: View {
             NumberSlider(title: "Filter", value: Binding(get: { demod.bandwidth }, set: { controller.setFilterWidth($0) }),
                          range: demod.mode.bandwidthRange, logarithmic: true,
                          display: { FrequencyFormatting.string(hertz: $0, decimals: 1) },
-                         help: "Width of the channel filter. Narrower cuts noise and neighbors; too narrow muffles the signal. Typical: AM 6–10 kHz, SSB 2.4–3 kHz, CW 200–500 Hz, NFM 12.5 kHz, WFM 180 kHz. Type 2.7k for 2.7 kHz.")
+                         help: "Width of the channel filter. Narrower cuts noise and neighbors; too narrow muffles the signal. Typical: AM 6–10 kHz, SSB 2.4–3 kHz, CW 200–500 Hz, NFM 12.5 kHz, WFM 180 kHz. Type 2.7k for 2.7 kHz.",
+                         fieldWidth: 90, valueColumn: Self.listenValueColumn)
             FilterResetButton(controller: controller)
+                .frame(width: Self.listenAccessoryWidth)
         }
     }
 
@@ -1327,17 +1435,25 @@ struct ListenControls: View {
         return (hertz / magnitude).rounded() * magnitude
     }
 
+    /// The Listen rows' value column (field and unit) and the button
+    /// after it, the same in every row so the sliders line up.
+    static let listenValueColumn: CGFloat = 90
+    static let listenAccessoryWidth: CGFloat = 22
+
     private var volumeRow: some View {
-        HStack {
+        HStack(spacing: 4) {
             NumberSlider(title: "Volume", value: Binding(
                 get: { Double(controller.audio.volume) * 100 },
                 set: { controller.audio.volume = Float($0 / 100) }
-            ), range: 0 ... 100, step: 1, unit: "%", help: "Speaker volume. Does not change what goes into a WAV file.")
+            ), range: 0 ... 100, step: 1, unit: "%", help: "Speaker volume. Does not change what goes into a WAV file.",
+                         fieldWidth: 40, valueColumn: Self.listenValueColumn)
             Button {
                 controller.audio.muted.toggle()
             } label: {
                 Image(systemName: controller.audio.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }
+            .buttonStyle(.borderless)
+            .frame(width: Self.listenAccessoryWidth)
             .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
             .help("Mute the speakers.")
         }
@@ -1356,7 +1472,9 @@ struct ListenControls: View {
             if let threshold = demod.squelchDB {
                 NumberSlider(title: "Level", value: Binding(get: { threshold }, set: { controller.audio.demod.squelchDB = $0.rounded() }),
                              range: -140 ... 0, step: 1, unit: "dB",
-                             help: "Squelch threshold: channel power in dBFS at which audio opens (it closes 3 dB lower). The bar below shows the current level.")
+                             help: "Squelch threshold: channel power in dBFS at which audio opens (it closes 3 dB lower). The bar below shows the current level.",
+                             fieldWidth: 48, valueColumn: Self.listenValueColumn)
+                    .padding(.trailing, Self.listenAccessoryWidth + 4)
             }
             LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: demod.squelchDB, open: controller.squelchOpen)
                 .frame(height: 6)
@@ -1374,7 +1492,7 @@ struct ListenControls: View {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
             }
-            Text("Saves only what you hear: the signal inside the filter.")
+            Text(controller.audio.digital == nil ? "Saves only what you hear: the signal inside the filter." : "Saves only what you hear.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if let url = controller.lastAudioRecording {

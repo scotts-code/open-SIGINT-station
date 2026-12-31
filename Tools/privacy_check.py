@@ -57,6 +57,7 @@ Usage:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -173,6 +174,12 @@ SYNTHETIC_RECORDERS = {
     "open-SIGINT-station SIGINTSynthesis",
 }
 MAX_FILE_BYTES = 5 * 1024 * 1024
+# Larger files reviewed by hand, each with the SHA-256 of what was reviewed.
+# FreeDV's trained model: numbers only, made by Tools/vendor_freedv.py.
+LARGE_FILES = {
+    "Packages/OpenSIGINTKit/Sources/SIGINTFreeDV/Resources/rade-v2.weights":
+        "4989e756c516230bf5341a68557dee0e746db39635dede0d06996e3fd200c9b2",
+}
 SKIP_CONTENT = {"LICENSE", "GPL-3.0-or-later.txt"}  # license texts, unchanged from their publishers
 SELF_TEST_FILES = {"privacy_check.py", "test_privacy_check.py"}  # hold the example patterns they enforce
 
@@ -352,7 +359,7 @@ def check_file(path, data, all_paths, read, blocklist, report):
     if ext in IMAGE_EXTENSIONS and not path.startswith(IMAGE_ALLOWED_PREFIXES):
         report.add(path, "images can show SSIDs, addresses or locations; review by hand, then allow the path in IMAGE_ALLOWED_PREFIXES in Tools/privacy_check.py")
         return
-    if len(data) > MAX_FILE_BYTES and ext != ".sigmf-data":
+    if len(data) > MAX_FILE_BYTES and ext != ".sigmf-data" and LARGE_FILES.get(path) != hashlib.sha256(data).hexdigest():
         report.add(path, f"file is larger than {MAX_FILE_BYTES // (1024 * 1024)} MB")
     if ext == ".sigmf-data":
         meta = path[: -len(".sigmf-data")] + ".sigmf-meta"

@@ -10,6 +10,7 @@ import SIGINTCore
 import SIGINTDecode
 import SIGINTDetect
 import SIGINTFlipper
+import SIGINTFreeDV
 import SIGINTMesh
 import SIGINTSources
 import SIGINTStation
@@ -181,6 +182,8 @@ public final class DecoderController {
     /// HD Radio on the Listen frequency, with nrsc5 installed by the user.
     public let hdRadio = HDRadio()
     #endif
+    /// FreeDV voice on the Listen frequency.
+    public let freeDV = FreeDVListener()
     /// Search text for the log.
     public var filter = ""
 
@@ -218,6 +221,7 @@ public final class DecoderController {
     func attach(_ station: StationController) {
         self.station = station
         link.station = station
+        freeDV.station = station
         aircraftOutput.station = station
         #if os(macOS) || os(Linux)
         hdRadio.station = station
@@ -299,9 +303,58 @@ public final class DecoderController {
 
     // MARK: Live decoding
 
+    /// The settings with D-STAR added while it is the Listen mode.
+    private var liveSettings: DecoderSettings {
+        var live = settings
+        if station?.audio.readsDStar == true { live.dstarLive = true }
+        return live
+    }
+
+    /// D-STAR is being decoded, by its switch or as the Listen mode.
+    public var isDStarLive: Bool { liveSettings.dstarLive }
+
+    /// The mode's decoder may run at this frequency.
+    func canRead(_ mode: DigitalMode, at hertz: Double) -> Bool {
+        if mode == .freedv {
+            let half = FreeDVDecoder.halfWidthHz
+            if case .allowed = policy.check(FreeDVDecoder.descriptor, lowerHz: hertz - half, upperHz: hertz + half) { return true }
+            return false
+        }
+        guard let decoder = registry.descriptors.first(where: { $0.id == mode.rawValue }) else { return false }
+        return decoder.allowedBands?.contains { $0.contains(hertz) } ?? true
+    }
+
+    /// D-STAR became the Listen mode, or stopped being it.
+    func listenModeChanged() {
+        guard !settings.dstarLive else { return }
+        restartLive()
+    }
+
+    /// How D-STAR on the Listen frequency is doing, for the Listen section.
+    var dstarListenStatus: String {
+        guard let station, station.sourceName != nil else { return "Waiting for a receiver or a recording." }
+        if let job = jobs.first(where: { $0.id.hasPrefix("dstar") }) { return Self.sentence(job.text { _ in "" }) }
+        return Self.sentence(planNotes.first { $0.contains("D-STAR") } ?? "starting")
+    }
+
+    private static func sentence(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst() + (text.hasSuffix(".") ? "" : ".")
+    }
+
+    /// The last D-STAR transmission on the Listen frequency: its callsigns,
+    /// and the message and data that came with them.
+    var dstarListenEntries: [DecodeLogEntry] {
+        guard let vfo = station?.audio.demod.vfoFrequency else { return [] }
+        let here = entries.suffix(200).filter {
+            $0.decoderID == DStarDecoder.id && abs($0.frequencyHz - vfo) <= DecoderFrequencies.dstarChannelHz / 2
+        }
+        guard let start = here.lastIndex(where: { $0.fields["kind"] == "header" }) else { return Array(here.suffix(3)) }
+        return Array(here[start...].prefix(1) + here[(start + 1)...].suffix(2))
+    }
+
     private func restartLive() {
         let engine = engine
-        if settings.anyLive {
+        if liveSettings.anyLive {
             // What the change does not touch goes on: a picture takes minutes.
             Task { await engine.planAgain() }
         } else {
@@ -313,7 +366,7 @@ public final class DecoderController {
     }
 
     private func updateLoop() {
-        guard settings.anyLive else {
+        guard liveSettings.anyLive else {
             loop?.cancel()
             loop = nil
             jobs = []
@@ -334,14 +387,14 @@ public final class DecoderController {
     func step() async {
         // A recording plays at its own times, so the decoders that go by the
         // clock (FT8, FT4 and WSPR) wait for a receiver.
-        guard settings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
+        guard liveSettings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
             if !jobs.isEmpty { jobs = [] }
             endPictures()
             await engine.reset()
             return
         }
         let isRecording = station.receiver == nil
-        var settings = settings
+        var settings = liveSettings
         if isRecording {
             settings.ft8Live = false
             settings.ft4Live = false
@@ -477,6 +530,32 @@ public final class DecoderController {
         if entries.count > Self.maximumEntries { entries.removeFirst(entries.count - Self.maximumEntries) }
         for entry in list where entry.decoderID == MeshtasticSignalDecoder.id { recordNode(entry) }
         return added
+    }
+
+    /// Adds a FreeDV transmission. Its call sign is told as soon as it is read,
+    /// and its length at the end, on the same line.
+    func addListened(_ new: DecodeLogEntry) {
+        let same = entries.lastIndex {
+            $0.decoderID == new.decoderID && $0.source == new.source && $0.fields["callsign"] == new.fields["callsign"]
+                && abs($0.time.timeIntervalSince(new.time)) < 1
+        }
+        guard let same else {
+            add([new])
+            return
+        }
+        // A recording that plays in a loop brings the same signals again.
+        guard new.fields["seconds"] != nil, entries[same].fields["seconds"] == nil else { return }
+        let id = entries[same].id
+        entries[same] = new
+        entries[same].id = id
+    }
+
+    /// The FreeDV transmissions heard last around the Listen frequency.
+    var freeDVListenEntries: [DecodeLogEntry] {
+        guard let vfo = station?.audio.demod.vfoFrequency else { return [] }
+        return Array(entries.suffix(200).filter {
+            $0.decoderID == FreeDVDecoder.descriptor.id && abs($0.frequencyHz - vfo) <= FreeDVDecoder.halfWidthHz
+        }.suffix(3))
     }
 
     /// Whether an FT8, FT4 or WSPR message, a D-STAR line or a character of live text is in the log already, at the same time.

@@ -20,10 +20,46 @@ its own FFT elsewhere), so the Mac keeps the fast path.
 |------|--------------|--------|
 | 1. Contracts and the sample ring | IDs, stream time and tags, data products, commands; `SampleRing`; drivers tag their blocks; sanitizer CI job | Done (PR 75) |
 | 2. One source engine under today's screen | Processing and recording move into a source engine that reads the ring | Done (PR 76) |
-| 3. Analysis off the main thread | Detection and carrier inventory run on their own queue; large copies and file writes leave the main thread; fixes from the step 1-2 review | This step |
-| 4. Channels | One channelizer; listening, Listen Zoom and live decoders use channels | This step (with step 3) |
+| 3. Analysis off the main thread | Detection and carrier inventory run on their own queue; large copies and file writes leave the main thread; fixes from the step 1-2 review | Done (PR 79) |
+| 4. Channels | One channelizer; listening, Listen Zoom and live decoders use channels | Done (PR 79) |
+| Sound path | Listen has a thread and a place in the ring of its own; `RingFollower`, the shared way to follow a ring | Done |
 | 5. Several sources at once | An engine per device, tuner leases, session and analysis format v2 | Planned |
 | 6. Commands and the signal log | Commands for every action, one SQLite signal log, a headless build | Planned |
+
+## The sound path
+
+Listen's sound used to be made in the display's loop, from the display's
+queue, which skips blocks when it falls behind. A busy display could so put
+holes in the sound. Now the sound has its own way from the ring:
+
+- `RingFollower` (`SIGINTStation/RingFollower.swift`) follows one tuner's
+  samples at its own pace. Each block it gives sits on one tuning with
+  nothing missing inside. It splits at retunes, passes over samples the
+  receiver dropped, marks where a recording loops, carries on through a new
+  buffer length, notices a stream that started over (every unbroken run of
+  sample numbers in a ring has a number of its own), and skips ahead, and
+  counts it, when it is more than a set time behind. New code that follows
+  the live signal should use it, not write another loop.
+- `SoundPath` (`SIGINTStation/SoundPath.swift`) is one listener: a thread
+  that takes samples from its follower, cuts the channel, demodulates it,
+  reads the access tone and hands the sound to the `AudioSink` (speakers and
+  WAV file). `SourceEngine` wakes it when a block arrives. It gets its tuner
+  and settings from outside and knows nothing of what is on screen, so
+  several can run at once. The privacy policy is applied in the
+  demodulator, as before.
+- It skips only when it is over 2 seconds behind, which a Mac that keeps up
+  never reaches.
+- `ListenSoundSource` (SIGINTAudio) is how sound made elsewhere, such as HD
+  Radio, takes the place of the demodulator's.
+- Listen Zoom stays with the display, which may skip. It cuts a channel of
+  its own, so zooming no longer restarts the sound's filters. That costs a
+  second channel (16 to 29 ns per capture sample) while the zoom shows.
+
+A test stops the display for 0.4 s at a time while listening: before, 0.14 s
+of sound was left of 3 s; now all of it is there.
+
+Still to do: one mixer for several listeners (volume, balance, mute), and
+steering each one's rate to the sound card's clock.
 
 ## Selections and their raw signal
 
@@ -70,10 +106,9 @@ down-converter in the C++ core instead of three separate ones.
   favours powers of two (FT8 at 2 MS/s: 256 instead of 266). Measured on
   the Linux CI machine for one band: FT8 56 to 16 ns per capture sample,
   WSPR 39 to 16 ns, Meshtastic 250 kHz 69 to 29 ns.
-- Listening and Listen Zoom share one channel around the VFO, wide enough
-  for the demodulator's working rate and the zoom's span. The demodulator
-  and the zoom's FFT work at its low rate instead of each mixing the whole
-  capture.
+- Listening and Listen Zoom use channels around the VFO, so the demodulator
+  and the zoom's FFT work at a low rate instead of each mixing the whole
+  capture. They shared one until the sound got its own path (above).
 
 Not yet: a polyphase filter bank for many channels at once, channels on a
 tuner that is not shown (step 5), and the inspector and multi-span child
@@ -94,7 +129,7 @@ thread, and the ring and recorder no longer wait on each other.
   Scan and monitoring rules still read the results on the main thread;
   they are cheap.
 - The ring is fed by a task that does nothing else. The screen work (lines,
-  listening, Listen Zoom) reads its own short queue of the newest 16 blocks
+  Listen Zoom) reads its own short queue of the newest 16 blocks
   and skips blocks when it falls behind, so a busy screen can no longer
   make the receiver drop samples.
 - In the engine, ring appends and the recorder share their own lock, and
@@ -147,7 +182,7 @@ engine.
   samples, not the clock, and no faster than real time for a recording
   played fast. It has its own tests on Linux.
 
-Listening and Listen Zoom still run on the shown tuner's blocks; they move
+Listening and Listen Zoom still ran on the shown tuner's blocks; they moved
 to channels in step 4. Detection and the other analyses still run on the
 main thread until step 3.
 
