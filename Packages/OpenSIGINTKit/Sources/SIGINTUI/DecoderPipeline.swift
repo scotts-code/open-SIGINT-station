@@ -21,7 +21,7 @@ public struct DecodeLogEntry: Identifiable, Equatable, Sendable {
     public var fields: [String: String]
 
     /// The source as the log shows it. D-STAR's is its own frequency, which
-    /// has a column already; FT8's and WSPR's is the band's dial frequency.
+    /// has a column already; FT8's, FT4's and WSPR's is the band's dial frequency.
     var shownSource: String { decoderID == DStarDecoder.id && source.hasPrefix("D-STAR ") ? "D-STAR" : source }
 }
 

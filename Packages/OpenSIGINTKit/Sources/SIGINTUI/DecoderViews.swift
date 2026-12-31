@@ -25,6 +25,8 @@ public struct DecoderMenuItems: View {
         let decoders = controller.decoders
         Toggle("Live FT8", isOn: live(\.ft8Live))
             .help("Decodes FT8 on every standard FT8 frequency inside the capture, each 15 s slot.")
+        Toggle("Live FT4", isOn: live(\.ft4Live))
+            .help("Decodes FT4 on every standard FT4 frequency inside the capture, each 7.5 s slot.")
         Toggle("Live WSPR", isOn: live(\.wsprLive))
             .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
         Toggle("Live Meshtastic", isOn: live(\.meshLive))
@@ -359,7 +361,7 @@ struct LiveStatusView: View {
         let decoders = controller.decoders
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")
@@ -368,8 +370,8 @@ struct LiveStatusView: View {
                 if !controller.isPlayingFile {
                     Text("The recording is paused. Press play to decode it.").foregroundStyle(.orange)
                 }
-                if decoders.settings.ft8Live || decoders.settings.wsprLive {
-                    Text("FT8 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
+                if decoders.settings.ft8Live || decoders.settings.ft4Live || decoders.settings.wsprLive {
+                    Text("FT8, FT4 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
                         .foregroundStyle(.secondary)
                 }
             }

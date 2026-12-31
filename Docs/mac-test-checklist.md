@@ -1284,7 +1284,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1293,6 +1293,11 @@ The Decode menu is right after the Listen menu.
   Messages tab should list "FT8 14.074 MHz" as a live band, and decodes
   should appear at the end of each 15 s slot with UTC times. Run WSJT-X on
   another radio at the same time if you can and compare a few minutes.
+- [ ] **FT4:** Hi-Z, 14.080 MHz, 2 MS/s. Turn on Decode > Live FT4. The
+  Messages tab should list "FT4 14.080 MHz" as a live band, with messages
+  every 7.5 s while FT4 is on the air (busiest in contests and on weekends).
+  With Live FT8 on too, both should go on. Then ⇧-drag a box over one FT4
+  signal, at least 5 s tall, and use Decode > Decode Selection > FT4.
 - [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use

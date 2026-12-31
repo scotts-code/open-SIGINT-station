@@ -917,7 +917,7 @@
       "id": "ft4",
       "name": "FT4",
       "category": "digital-mode",
-      "summary": "Amateur contest mode: 4-FSK, 20.8 baud, 4.5 s transmissions in 7.5 s slots.",
+      "summary": "Amateur contest mode: 4-FSK, 20.8 baud, 5 s transmissions in 7.5 s slots.",
       "families": [
         "burst",
         "continuous"
@@ -979,6 +979,7 @@
       "unmeasuredFeatures": [
         "transmissions start on UTC 7.5 s slots"
       ],
+      "decoder": "ft4",
       "sources": [
         {
           "title": "Signal Identification Wiki: FT4",

@@ -178,7 +178,7 @@ public final class DecoderController {
 
     private func settingsChanged(from old: DecoderSettings) {
         save(settings, to: settingsURL, privateFile: false)
-        let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
+        let names = [("FT8", old.ft8Live, settings.ft8Live), ("FT4", old.ft4Live, settings.ft4Live), ("WSPR", old.wsprLive, settings.wsprLive),
                      ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
                      ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
                      ("PSK31", old.psk31Live, settings.psk31Live), ("MFSK16", old.mfsk16Live, settings.mfsk16Live),
@@ -273,7 +273,7 @@ public final class DecoderController {
     /// One pass of the live loop: new samples into the bands, decode what is due.
     func step() async {
         // A recording plays at its own times, so the decoders that go by the
-        // clock (FT8 and WSPR) wait for a receiver.
+        // clock (FT8, FT4 and WSPR) wait for a receiver.
         guard settings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
             if !jobs.isEmpty { jobs = [] }
             await engine.reset()
@@ -283,6 +283,7 @@ public final class DecoderController {
         var settings = settings
         if isRecording {
             settings.ft8Live = false
+            settings.ft4Live = false
             settings.wsprLive = false
         }
         let filter = station.audio.demod.mode.passband(bandwidth: station.audio.demod.bandwidth)
@@ -361,7 +362,7 @@ public final class DecoderController {
         return added
     }
 
-    /// Whether an FT8 or WSPR message, a D-STAR line or a character of live text is in the log already, at the same time.
+    /// Whether an FT8, FT4 or WSPR message, a D-STAR line or a character of live text is in the log already, at the same time.
     private func isListed(_ new: DecodeLogEntry) -> Bool {
         if DecoderPipeline.byCharacter.contains(new.decoderID) {
             return entries.contains {
@@ -370,7 +371,7 @@ public final class DecoderController {
             }
         }
         // Only live bands, whose source is their label: a box decoded twice lists its messages twice.
-        if ["ft8", "wspr"].contains(new.decoderID), new.source.hasPrefix(new.decoderID.uppercased() + " ") {
+        if ["ft8", FT4Decoder.id, "wspr"].contains(new.decoderID), new.source.hasPrefix(new.decoderID.uppercased() + " ") {
             // Read again after a decoder was turned on or off, or the receiver was retuned.
             return entries.contains {
                 $0.decoderID == new.decoderID && $0.source == new.source && $0.text == new.text
@@ -513,7 +514,8 @@ public final class DecoderController {
 
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
-        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
+        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: FT4Decoder.id, name: "FT4"),
+                                        SelectionDecoder(id: "wspr", name: "WSPR"),
                                         SelectionDecoder(id: ALEDecoder.id, name: "ALE"),
                                         SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"),
                                         SelectionDecoder(id: RTTYDecoder.id, name: "RTTY"),
@@ -634,6 +636,10 @@ public final class DecoderController {
             // Room for noise beside the signal, and for a box drawn a little off it.
             (lo, hi) = (lo - 100, hi + 100)
         }
+        if decoderID == FT4Decoder.id, hi - lo < 3_000 {
+            // Room for noise beside the tones, and for a box drawn a little off them.
+            (lo, hi) = (lo - 50, hi + 50)
+        }
         if sampleRate < descriptor.minimumSampleRate {
             return failed("\(name) could not look: it needs a sample rate of at least \(FrequencyLabel.khz(descriptor.minimumSampleRate)), "
                 + "and this signal has \(FrequencyLabel.khz(sampleRate)).")
@@ -670,6 +676,7 @@ public final class DecoderController {
             var text = "No \(name) found in this box."
             switch decoderID {
             case "ft8": text += " The box must take in a whole 15-second transmission."
+            case FT4Decoder.id: text += " The box must take in a whole transmission, about 5 seconds long."
             case CWDecoder.id: text += " The box must take in at least 3 characters, with evenly sent dots and dashes."
             case RTTYDecoder.id:
                 text += " The box must take in both tones and at least 5 characters. If RTTY Settings are not on Automatic, they must match the signal."
@@ -709,7 +716,7 @@ public final class DecoderController {
     }
 
     /// Decodes a whole SigMF recording with every decoder whose band it
-    /// covers: FT8 and WSPR on their standard frequencies (in UTC slots
+    /// covers: FT8, FT4 and WSPR on their standard frequencies (in UTC slots
     /// from the recording's start time), Meshtastic on the chosen presets,
     /// ADS-B on 1090 MHz.
     /// Only the first capture segment is used if the recording was retuned.
@@ -721,6 +728,7 @@ public final class DecoderController {
         tab = "log"
         var all = settings
         all.ft8Live = true
+        all.ft4Live = true
         all.wsprLive = true
         all.meshLive = true
         all.adsbLive = true
@@ -739,7 +747,7 @@ public final class DecoderController {
                 apply(events)
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
-                text += plan.jobs.isEmpty ? ". No FT8, WSPR, Meshtastic or ADS-B frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, Meshtastic or ADS-B frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
                 if plan.jobs.contains(where: { $0.decoderID == ADSBDecoder.id }) { text += " The Aircraft tab lists \(aircraft.count) aircraft." }

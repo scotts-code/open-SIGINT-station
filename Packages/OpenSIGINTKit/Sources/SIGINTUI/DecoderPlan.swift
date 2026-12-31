@@ -12,6 +12,8 @@ import SIGINTMesh
 public struct DecoderSettings: Codable, Equatable, Sendable {
     /// FT8 on every standard FT8 frequency inside the capture, each 15 s slot.
     public var ft8Live = false
+    /// FT4 on every standard FT4 frequency inside the capture, each 7.5 s slot.
+    public var ft4Live = false
     /// WSPR on every standard WSPR frequency inside the capture, each even minute.
     public var wsprLive = false
     /// Meshtastic on the chosen presets' channels, continuously.
@@ -47,7 +49,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public var anyLive: Bool { ft8Live || wsprLive || meshLive || adsbLive || onListenFrequency }
+    public var anyLive: Bool { ft8Live || ft4Live || wsprLive || meshLive || adsbLive || onListenFrequency }
     /// Whether any live decoder works on the Listen frequency.
     public var onListenFrequency: Bool { dstarLive || cwLive || inListenFilter }
     /// Whether any live decoder searches the Listen filter.
@@ -59,6 +61,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = DecoderSettings()
         ft8Live = try c.decodeIfPresent(Bool.self, forKey: .ft8Live) ?? d.ft8Live
+        ft4Live = try c.decodeIfPresent(Bool.self, forKey: .ft4Live) ?? d.ft4Live
         wsprLive = try c.decodeIfPresent(Bool.self, forKey: .wsprLive) ?? d.wsprLive
         meshLive = try c.decodeIfPresent(Bool.self, forKey: .meshLive) ?? d.meshLive
         dstarLive = try c.decodeIfPresent(Bool.self, forKey: .dstarLive) ?? d.dstarLive
@@ -97,17 +100,20 @@ public struct MeshChannelSetting: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// Standard dial frequencies (USB dial, hertz), as WSJT-X lists them for
-/// region 2. The signals sit 200-3000 Hz (FT8) and 1400-1600 Hz (WSPR)
+/// region 2. The signals sit 200-3000 Hz (FT8, FT4) and 1400-1600 Hz (WSPR)
 /// above the dial.
 public enum DecoderFrequencies {
     public static let ft8Dials: [Double] = [
         1.840, 3.573, 5.357, 7.074, 10.136, 14.074, 18.100, 21.074, 24.915, 28.074, 50.313, 50.323, 144.174, 222.065, 432.065,
     ].map { $0 * 1e6 }
+    public static let ft4Dials: [Double] = [
+        3.575, 7.0475, 10.140, 14.080, 18.104, 21.140, 24.919, 28.180, 50.318, 144.170,
+    ].map { $0 * 1e6 }
     public static let wsprDials: [Double] = [
         0.136, 0.4742, 1.8366, 3.5686, 5.2872, 7.0386, 10.1387, 14.0956, 18.1046, 21.0946, 24.9246, 28.1246, 50.293, 144.489, 432.300,
     ].map { $0 * 1e6 }
 
-    /// FT8 audio passband searched above the dial.
+    /// Audio passband searched above the dial for FT8, and for FT4.
     public static let ft8Audio = 100.0 ... 3_100.0
     /// WSPR's 200 Hz window above the dial, with a little margin.
     public static let wsprAudio = 1_390.0 ... 1_610.0
@@ -218,6 +224,17 @@ public struct DecoderPlan: Equatable, Sendable {
                 plan.jobs.append(DecodeJob(id: "ft8@\(Int(dial))", decoderID: "ft8", label: label, lowerHz: lo, upperHz: hi,
                                            tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
                                            timing: .slotted(period: 15, preroll: 1, length: 15), keepSeconds: 40))
+            }
+        }
+        if settings.ft4Live {
+            for dial in DecoderFrequencies.ft4Dials {
+                let lo = dial + DecoderFrequencies.ft8Audio.lowerBound, hi = dial + DecoderFrequencies.ft8Audio.upperBound
+                let label = "FT4 " + FrequencyLabel.mhz(dial)
+                guard inside(lo, hi), allowed(FT4Decoder.id, label, lo, hi) else { continue }
+                plan.jobs.append(DecodeJob(id: "ft4@\(Int(dial))", decoderID: FT4Decoder.id, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
+                                           // Each window starts where the one before ends.
+                                           timing: .slotted(period: 7.5, preroll: 1, length: 7.5), keepSeconds: 25))
             }
         }
         if settings.wsprLive {
@@ -390,11 +407,11 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, ADS-B and Meshtastic (every preset, with the
+    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, ADS-B and Meshtastic (every preset, with the
     /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
-        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), WSPRDecoder(), ALEDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
+        var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), FT4Decoder(), WSPRDecoder(), ALEDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
                                                                            CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder(),
                                                                            RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty),
                                                                            PSK31Decoder(), PSK31Decoder(byCharacter: true),
