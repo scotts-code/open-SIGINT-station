@@ -462,17 +462,14 @@ final class StationControllerTests: XCTestCase {
         }
         XCTAssertGreaterThan(try seconds().stream, 0.5)
         // The sound may trail the stream on a busy machine, but it catches
-        // up, and every sample is played or counted as skipped. A machine
-        // too slow for the stream never catches up: there the sound may stay
-        // the 2 s behind that the sound path allows.
-        let behind = took < 4 ? 0.25 : 2.25
+        // up, and every sample is played or counted as skipped.
         var now = try seconds()
         let deadline = Date().addingTimeInterval(20)
-        while abs(now.sound + now.skipped - now.stream) > behind, Date() < deadline {
+        while abs(now.sound + now.skipped - now.stream) > 0.25, Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
             now = try seconds()
         }
-        XCTAssertEqual(now.sound + now.skipped, now.stream, accuracy: behind, "\(now), after a 3 s wait that took \(took) s")
+        XCTAssertEqual(now.sound + now.skipped, now.stream, accuracy: 0.25, "\(now), after a 3 s wait that took \(took) s")
         // Only a machine that stalls altogether may hold the sound up for
         // longer than the 2 s it can trail.
         if took < 4 { XCTAssertEqual(now.skipped, 0, "\(now)") }
