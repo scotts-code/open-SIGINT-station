@@ -247,7 +247,7 @@ struct HistorySection: View {
                 Button("Inspect Band Live") {
                     openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
                 }
-                .help("Opens a window with a zoomed live view of the analysis band, its modulation spectrum and measurements.")
+                .help("Opens a window with a zoomed live view of the analysis band (without one, of the active box or what is on screen), its modulation spectrum and measurements.")
             }
         }
     }
@@ -585,10 +585,11 @@ struct IntensityTraceStrip: View {
     static let width: CGFloat = 70
 
     var body: some View {
-        // Redrawn every frame from the per-line values, so it scrolls with
-        // the waterfall line by line instead of in jumps.
-        TimelineView(.animation) { _ in
+        // Redrawn with the waterfall from the per-line values, so it scrolls
+        // with it line by line instead of in jumps.
+        FollowsWaterfall(redraw: controller.waterfallRedraw) { redraw in
             Canvas { context, size in
+                let _ = redraw.count
                 draw(context, size: size)
             }
         }
@@ -634,7 +635,8 @@ struct IntensityTraceStrip: View {
         .fixedSize()
         .padding(.leading, 4)
         .padding(.top, 3)
-        .help("What the trace shows, its smoothing and side")
+        .help("What the trace shows, its smoothing and side. Now it looks at " + controller.chosenBandName
+            + ". An analysis band comes first, then the active box, then everything on screen.")
     }
 
     static func header(_ metric: IntensityMetric) -> String {
@@ -648,17 +650,24 @@ struct IntensityTraceStrip: View {
     private func draw(_ context: GraphicsContext, size: CGSize) {
         let split = CGFloat(controller.barGeometry(height: Double(size.height)).waterfallTop)
         let metric = controller.historySettings.traceMetric
-        guard let top = controller.topLineNumber else { return }
-        let rows = max(controller.linesOnScreen, 1)
+        guard let top = controller.topEdgeLine else { return }
+        let scale = controller.timeScale
+        let rows = scale.shownRows(of: controller.history.capacity)
+        // Up to 16 of a row's lines, its newest among them.
+        let between = max(scale.linesPerRow / 16, 1)
         let ring = controller.traceRing
         // Values top (newest) down, with their segments.
         var values = [Float](repeating: .nan, count: rows)
         var segments = [Int](repeating: Int.min, count: rows)
         for i in 0 ..< rows {
-            if let entry = ring.value(line: top - i) {
-                values[i] = entry.value
+            var sum: Float = 0, count: Float = 0
+            for number in stride(from: top - i * scale.linesPerRow, to: top - (i + 1) * scale.linesPerRow, by: -between) {
+                guard let entry = ring.value(line: number), count == 0 || entry.segment == segments[i] else { continue }
+                sum += entry.value
+                count += 1
                 segments[i] = entry.segment
             }
+            if count > 0 { values[i] = sum / count }
         }
         // Each settings segment against its own median.
         var baselines: [Int: Float] = [:]
@@ -913,19 +922,26 @@ struct HistoryBar: View {
 /// for tuning) and reports it in points; positive scrolls back in time.
 struct VerticalScrollCatcher: NSViewRepresentable {
     let onScroll: (_ points: CGFloat, _ precise: Bool) -> Void
+    /// ⌥⌘-scroll: steps of time zoom (positive: more time on screen) and
+    /// the pointer's height, 0 at the top.
+    var onTimeZoom: (_ steps: Int, _ fraction: Double) -> Void = { _, _ in }
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
         view.onScroll = onScroll
+        view.onTimeZoom = onTimeZoom
         return view
     }
 
     func updateNSView(_ view: CatcherView, context: Context) {
         view.onScroll = onScroll
+        view.onTimeZoom = onTimeZoom
     }
 
     final class CatcherView: NSView {
         var onScroll: ((CGFloat, Bool) -> Void)?
+        var onTimeZoom: ((Int, Double) -> Void)?
+        private var zoomTravel: CGFloat = 0
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -938,8 +954,13 @@ struct VerticalScrollCatcher: NSViewRepresentable {
                 let consumed = MainActor.assumeIsolated { () -> Bool in
                     guard let self, let window = self.window, event.window === window else { return false }
                     // ⌘-scroll zooms and ⌥ is for measurement; leave those to their handlers.
-                    guard event.modifierFlags.intersection([.command, .option]).isEmpty else { return false }
+                    let held = event.modifierFlags.intersection([.command, .option])
                     let point = self.convert(event.locationInWindow, from: nil)
+                    if held == [.command, .option], self.bounds.contains(point) {
+                        self.zoomTime(event, at: point)
+                        return true
+                    }
+                    guard held.isEmpty else { return false }
                     guard self.bounds.contains(point), abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return false }
                     // Swiping up (content moving up) shows older lines.
                     self.add(-event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas)
@@ -947,6 +968,23 @@ struct VerticalScrollCatcher: NSViewRepresentable {
                 }
                 return consumed ? nil : event
             }
+        }
+
+        /// One step for a wheel notch, or for 40 points on a trackpad.
+        /// Scrolling up shows less time, as it zooms in with ⌘.
+        private func zoomTime(_ event: NSEvent, at point: NSPoint) {
+            if event.phase == .began { zoomTravel = 0 }
+            var steps = 0
+            if event.hasPreciseScrollingDeltas {
+                zoomTravel -= event.scrollingDeltaY
+                steps = Int((zoomTravel / 40).rounded(.towardZero))
+                zoomTravel -= CGFloat(steps) * 40
+            } else if event.scrollingDeltaY != 0 {
+                steps = event.scrollingDeltaY > 0 ? -1 : 1
+            }
+            guard steps != 0 else { return }
+            let down = isFlipped ? point.y : bounds.height - point.y
+            onTimeZoom?(steps, Double(down / max(bounds.height, 1)))
         }
 
         private var pending: CGFloat = 0

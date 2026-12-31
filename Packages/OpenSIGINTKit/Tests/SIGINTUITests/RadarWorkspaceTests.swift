@@ -28,8 +28,21 @@ final class RadarWorkspaceTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func makeController() -> StationController {
-        StationController(drivers: [SimulatedReceiverDriver()],
+    /// The simulated receiver at a quarter of real time. GitHub's Macs lose
+    /// samples of a debug build at full speed, and pulses with them.
+    private struct UnhurriedDriver: ReceiverDriver {
+        let inner = SimulatedReceiverDriver()
+        var name: String { inner.name }
+        var unavailableReason: String? { nil }
+        func devices() throws -> [ReceiverDeviceInfo] { try inner.devices() }
+        func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
+            try SimulatedReceiver(profile: profile ?? inner.profile, deviceName: device.name, settings: settings, emitters: inner.emitters,
+                                  pacing: .accelerated(0.25))
+        }
+    }
+
+    private func makeController(driver: any ReceiverDriver = SimulatedReceiverDriver()) -> StationController {
+        StationController(drivers: [driver],
                           profileDirectory: directory.appendingPathComponent("Profiles"),
                           recordingsDirectory: directory.appendingPathComponent("Recordings"),
                           historyRows: 64,
@@ -49,7 +62,7 @@ final class RadarWorkspaceTests: XCTestCase {
     }
 
     func testAnalyzesTheNewestSignalInTheBandAndSavesThePulseTable() async throws {
-        let controller = makeController()
+        let controller = makeController(driver: UnhurriedDriver())
         controller.scanReceivers()
         let device = try XCTUnwrap(controller.catalog.first?.devices.first)
         controller.open(device)
@@ -61,21 +74,27 @@ final class RadarWorkspaceTests: XCTestCase {
         let second = 2_000_000
         var missing = second
         let deadline = Date().addingTimeInterval(60)
+        controller.analysisBand.mode = .manual(lower: 10.40e6, upper: 10.50e6)
+        controller.radar.recentSeconds = 1
         while true {
             if let range = controller.bufferedSamples, range.count >= second,
                let slice = controller.capture.slice(channel: controller.displayedChannel,
                                                     range: (range.upperBound - second) ..< range.upperBound) {
                 missing = slice.missingSamples
-                if missing <= second / 100 { break }
+                if missing <= second / 100 {
+                    await controller.analyzeRecentAsRadar()
+                    // The analysis takes the newest second when it starts, and
+                    // a slow runner can drop samples in that one too.
+                    let note = controller.radar.analysis?.notes.first { $0.contains("samples the receiver dropped") }
+                    missing = note.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+                    if missing <= second / 100 { break }
+                }
             }
             guard Date() < deadline else {
                 return XCTFail("no second of raw signal arrived without drops (\(missing) samples missing in the newest second)")
             }
             try await Task.sleep(for: .milliseconds(50))
         }
-        controller.analysisBand.mode = .manual(lower: 10.40e6, upper: 10.50e6)
-        controller.radar.recentSeconds = 1
-        await controller.analyzeRecentAsRadar()
         controller.close()
         let analysis = try XCTUnwrap(controller.radar.analysis, controller.radar.problem ?? "")
         XCTAssertTrue(controller.radar.sourceDescription.hasPrefix("Last 1.0 s"), controller.radar.sourceDescription)

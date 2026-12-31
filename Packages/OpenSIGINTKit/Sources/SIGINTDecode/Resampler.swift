@@ -1,6 +1,7 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import CDSPCore
 import Foundation
 
 /// Complex baseband helpers for decoders: shift a band to 0 Hz and bring
@@ -16,12 +17,7 @@ enum Resampler {
         var re = [Double](repeating: 0, count: n)
         var im = [Double](repeating: 0, count: n)
         let w = -2 * Double.pi * shiftHz / sampleRate
-        for k in 0 ..< n {
-            let c = cos(w * Double(k)), s = sin(w * Double(k))
-            let x = Double(iq[2 * k]), y = Double(iq[2 * k + 1])
-            re[k] = x * c - y * s
-            im[k] = x * s + y * c
-        }
+        dsp_text_shift(iq, Int32(n), w, &re, &im)
         var rate = sampleRate
         let ratio = sampleRate / outputRate
         if ratio > 8 {
@@ -49,20 +45,7 @@ enum Resampler {
         let count = re.count / d
         var oRe = [Double](repeating: 0, count: count)
         var oIm = [Double](repeating: 0, count: count)
-        for k in 0 ..< count {
-            let center = k * d
-            var a = 0.0, b = 0.0
-            let lo = max(0, center - half), hi = min(re.count - 1, center + half)
-            if lo <= hi {
-                for j in lo ... hi {
-                    let t = taps[j - center + half]
-                    a += t * re[j]
-                    b += t * im[j]
-                }
-            }
-            oRe[k] = a
-            oIm[k] = b
-        }
+        dsp_text_decimate(re, im, Int32(re.count), taps, Int32(half), Int32(d), &oRe, &oIm)
         return (oRe, oIm)
     }
 
@@ -77,22 +60,7 @@ enum Resampler {
         // lines between (within 1e-5 of the kernel itself).
         let fine = 512.0
         let table = (0 ... Int(halfWidth * fine) + 2).map { kernel(Double($0) / fine, cutoff: cutoff, halfWidth: halfWidth) }
-        for k in 0 ..< count {
-            let t = Double(k) * step
-            let lo = max(0, Int((t - halfWidth).rounded(.up))), hi = min(re.count - 1, Int((t + halfWidth).rounded(.down)))
-            var a = 0.0, b = 0.0
-            if lo <= hi {
-                for j in lo ... hi {
-                    let x = abs(Double(j) - t) * fine
-                    let i = Int(x)
-                    let h = table[i] + (x - Double(i)) * (table[i + 1] - table[i])
-                    a += h * re[j]
-                    b += h * im[j]
-                }
-            }
-            out[2 * k] = Float(a)
-            out[2 * k + 1] = Float(b)
-        }
+        dsp_text_interpolate(re, im, Int32(re.count), table, fine, halfWidth, step, &out, Int32(count))
         return out
     }
 }
