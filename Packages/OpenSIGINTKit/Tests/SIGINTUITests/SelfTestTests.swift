@@ -302,17 +302,6 @@ final class SelfTestTests: XCTestCase {
         defer { controller.close() }
         try await wait { controller.captureCenter != nil }
         XCTAssertNil(controller.selfTest.unavailableReason)
-        #if os(macOS) || os(Linux)
-        // Programs fed from the Listen frequency would be dragged along.
-        controller.decoders.hdRadio.setOn(true)
-        XCTAssertTrue(controller.selfTest.unavailableReason?.contains("HD Radio") == true)
-        controller.decoders.hdRadio.setOn(false)
-        controller.decoders.link.port = 0
-        XCTAssertNil(controller.decoders.link.setOn(true))
-        XCTAssertTrue(controller.selfTest.unavailableReason?.contains("another program") == true)
-        controller.decoders.link.setOn(false)
-        XCTAssertNil(controller.selfTest.unavailableReason)
-        #endif
         controller.startRecording()
         XCTAssertNotNil(controller.selfTest.unavailableReason)
         controller.selfTest.start()
@@ -320,6 +309,50 @@ final class SelfTestTests: XCTestCase {
         XCTAssertTrue(controller.isRecording)
         controller.close()
         XCTAssertNotNil(controller.selfTest.unavailableReason)
+    }
+
+    /// Live decoders need not be turned off first: they pause, and go on.
+    func testLiveDecodersPauseAndGoOn() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        try await wait { controller.captureCenter != nil }
+        controller.decoders.tick = .milliseconds(20)
+        controller.chirps.tick = .milliseconds(20)
+        controller.audio.demod.vfoFrequency = try XCTUnwrap(controller.captureCenter) + 100_000
+        controller.decoders.settings.cwLive = true
+        controller.chirps.settings.live = true
+        controller.decoders.link.port = 0
+        XCTAssertNil(controller.decoders.link.setOn(true))
+        #if os(macOS) || os(Linux)
+        controller.decoders.hdRadio.setOn(true)
+        #endif
+        try await wait { !controller.decoders.jobs.isEmpty && controller.chirps.band != nil }
+        let settings = controller.decoders.settings
+
+        XCTAssertNil(controller.selfTest.unavailableReason)
+        controller.selfTest.chosenChecks = [.streaming]
+        controller.selfTest.start()
+        XCTAssertTrue(controller.selfTest.isRunning)
+        let paused = SelfTestController.pausedText
+        try await wait {
+            controller.decoders.jobs.isEmpty && controller.decoders.planNotes == [paused] && controller.chirps.problem == paused
+                && controller.decoders.link.state == .waiting(paused)
+        }
+        #if os(macOS) || os(Linux)
+        try await wait { controller.decoders.hdRadio.state == .waiting(paused) }
+        #endif
+        XCTAssertTrue(controller.selfTest.isRunning, "they paused before it ended")
+        controller.selfTest.stop()
+
+        XCTAssertEqual(controller.decoders.settings, settings)
+        try await wait {
+            !controller.decoders.jobs.isEmpty && controller.decoders.planNotes != [paused] && controller.chirps.problem != paused
+                && controller.decoders.link.state != .waiting(paused)
+        }
+        #if os(macOS) || os(Linux)
+        XCTAssertTrue(controller.decoders.hdRadio.isOn)
+        try await wait { controller.decoders.hdRadio.state != .waiting(paused) }
+        #endif
     }
 
     // MARK: Rules

@@ -61,7 +61,7 @@ private struct SelfTestHeader: View {
                 Text("Takes you through five short steps at the radio, in about five minutes.").font(.headline)
                 Text("""
                     You listen to a station, watch the waterfall, unplug the antenna and the USB cable in turn, and put the Mac to sleep. \
-                    Any step can be skipped. The bias-T stays off, and your settings come back at the end.
+                    Any step can be skipped. Live decoders pause, the bias-T stays off, and your settings come back at the end.
                     """)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -69,7 +69,8 @@ private struct SelfTestHeader: View {
                 Text("Checks the receiver and the app by itself, in about three minutes.").font(.headline)
                 Text("""
                     Keep the main window in view with Listen Zoom open, and connect an antenna if you can: some checks need a \
-                    strong station. Nothing plays through the speakers, the bias-T stays off, and your settings come back at the end.
+                    strong station. Nothing plays through the speakers, live decoders pause, the bias-T stays off, and your settings \
+                    come back at the end.
                     """)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -157,7 +158,6 @@ private struct SelfTestFooter: View {
     var body: some View {
         let reason = test.isRunning ? nil : test.unavailableReason
         VStack(alignment: .leading, spacing: 8) {
-            if let reason { Text(reason).font(.callout).foregroundStyle(.secondary) }
             // All choices in view: in a pop-up button the guided one was missed.
             Picker("Checks:", selection: $test.part) {
                 ForEach(SelfTestPart.allCases) { part in
@@ -175,6 +175,13 @@ private struct SelfTestFooter: View {
                 .disabled(test.isRunning || test.part == .guided)
                 .help("Adds a last check that streams with your own settings for 30 minutes and looks for lost samples.")
             HStack {
+                // Beside the button it holds back, or nobody finds it.
+                if let reason {
+                    Label(reason, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("self-test.reason")
+                }
                 Spacer()
                 #if os(macOS)
                 Button("Copy Report") {

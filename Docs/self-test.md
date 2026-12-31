@@ -17,8 +17,10 @@ Before you start:
 
 - Connect an antenna if you can. The gain and notch checks need a strong
   station, and the frequency check needs a standard-frequency station.
-- Turn off live decoding, Live HD Radio and sending the channel to another
-  program. The test does not start while they run.
+- Live decoders, HD Radio, the chirp finder and sending the channel to
+  another program can stay on. They pause while the test runs and go on when
+  it ends.
+- If the Run button is gray, the orange line beside it says why.
 - Keep the main window in view, with Listen Zoom open, and leave the mouse
   still. The display check looks for a picture that moves by itself.
 

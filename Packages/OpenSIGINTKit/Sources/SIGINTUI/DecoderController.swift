@@ -275,6 +275,7 @@ public final class DecoderController {
 
     /// One pass of the live loop: new samples into the bands, decode what is due.
     func step() async {
+        if station?.selfTest.isRunning == true { return await pauseForSelfTest() }
         // A recording plays at its own times, so the decoders that go by the
         // clock (FT8 and WSPR) wait for a receiver.
         guard settings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
@@ -294,8 +295,18 @@ public final class DecoderController {
                                        listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil,
                                        listenFilter: filter.low ... filter.high, now: Date().timeIntervalSince1970,
                                        isRecording: isRecording)
+        // The self-test took the receiver while this ran.
+        if station.selfTest.isRunning { return await pauseForSelfTest() }
         if let plan = result.newPlan { applyPlan(plan, goingOn: result.goingOn) }
         apply(result.events)
+    }
+
+    /// The settings stay as they are, so the next step after the test makes
+    /// a new plan.
+    private func pauseForSelfTest() async {
+        if !jobs.isEmpty { jobs = [] }
+        if planNotes != [SelfTestController.pausedText] { planNotes = [SelfTestController.pausedText] }
+        await engine.reset()
     }
 
     /// - Parameter goingOn: jobs that go on with the text of an earlier one, by its ID.

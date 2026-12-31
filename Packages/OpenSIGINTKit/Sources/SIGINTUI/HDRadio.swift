@@ -93,7 +93,10 @@ public final class HDRadio {
         if decoder == nil { findDecoder() }
         var next: State
         var nextInfo = HDRadioInfo()
-        if let decoder, let station, station.sourceName != nil {
+        if station?.selfTest.isRunning == true {
+            await engine.stop()
+            next = .waiting(SelfTestController.pausedText)
+        } else if let decoder, let station, station.sourceName != nil {
             let listenHz = station.audio.demod.vfoFrequency
             // Another station: its own HD1 first.
             if let hz = HDRadioEngine.station(near: listenHz), hz != stationHz {

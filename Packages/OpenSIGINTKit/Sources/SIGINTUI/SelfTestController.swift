@@ -131,14 +131,13 @@ public final class SelfTestController {
         if station.scanStatus.isRunning { return "Stop the scan first." }
         if let run = station.guidedRun, !run.finished { return "Finish or cancel the guided calibration first." }
         if !station.monitorSessions.isEmpty { return "A scheduled session is running." }
-        if !station.decoders.jobs.isEmpty { return "Turn off live decoding first (the Decode menu)." }
-        #if os(macOS) || os(Linux)
-        if station.decoders.hdRadio.isOn { return "Turn off Live HD Radio first (the Decode menu)." }
-        if station.decoders.link.isOn { return "Stop sending the channel to another program first (the Decoders window)." }
-        #endif
-        if station.chirps.settings.live { return "Turn off Listen for Chirps first (the Analysis menu)." }
         return nil
     }
+
+    /// What the live decoders, the chirp finder, HD Radio and the link to
+    /// another program show while the test has the receiver. They stay on
+    /// and go on by themselves when it ends, so nothing has to be turned off.
+    static let pausedText = "Paused while the self-test runs."
 
     public func start() {
         guard !isRunning, unavailableReason == nil, let station, let device = station.openDevice else { return }
