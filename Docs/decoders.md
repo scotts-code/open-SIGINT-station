@@ -339,8 +339,8 @@ Two receivers work on each burst, and a packet both find is listed once:
 Positions are read in plain, compressed and Mic-E form and from raw GPS
 sentences, with symbol, course, speed and altitude. Impossible ones are refused.
 
-On synthetic packets the weak-signal receiver read 47 of 60 at 0 dB SNR (in 12.5 kHz), 56 of 60 at
-3 dB and all at 10 dB. With fading five times a second at 25 dB it read 40 of 40,
+On synthetic packets the weak-signal receiver read 57 of 60 at 0 dB SNR (in 12.5 kHz) and all at
+3 dB; at -2 dB it read 44. With fading five times a second at 25 dB it read 40 of 40,
 where the usual way read 1. It found no packet in 30 minutes of noise, 12 minutes
 of random tones and 5 minutes of synthetic voice. Known limits: the weak-signal
 receiver needs the sender's bit clock within about 0.5%, and 9600 baud and

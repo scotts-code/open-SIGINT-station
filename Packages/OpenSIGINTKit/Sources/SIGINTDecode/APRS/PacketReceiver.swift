@@ -248,7 +248,8 @@ struct PacketReceiver {
                 }
             }
         }
-        guard best.fit > max(Self.leastFit - 0.08, least - 0.25) else { return nil }
+        // This grid is coarse, so the weakest packets fit much better once improved.
+        guard best.fit > max(Self.leastFit - 0.2, least - 0.4) else { return nil }
         improve(&best, bits: Self.lookBits, sizes: [1, 1, 0.5, 0.5, 0.25])
         return best
     }
