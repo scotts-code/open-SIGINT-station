@@ -109,6 +109,49 @@ final class APRSTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(read, 3)
     }
 
+    func testV23TonesAndWideDeviation() {
+        // Some modems send 1300 and 2100 Hz, and some stations deviate 5 kHz.
+        var read = 0
+        for seed in 1 ... 4 {
+            var iq = noise(1.6, seed: UInt64(seed))
+            APRSModulator.add(frame(">other tones \(seed)"), to: &iq, sampleRate: rate, offsetHz: 900, startTime: 0.3, deviation: 5_000, tones: (1_300, 2_100)) { _ in level(1) }
+            let found = decode(iq).messages.map(\.text)
+            if found == ["N0CALL-9: status: \"other tones \(seed)\""] { read += 1 } else { XCTAssertEqual(found, []) }
+        }
+        XCTAssertGreaterThanOrEqual(read, 3)
+    }
+
+    func testUnsteadyCarrier() {
+        // A transmitter that hums at 60 Hz and swings as it starts.
+        var read = 0
+        for seed in 1 ... 4 {
+            var iq = [Float](repeating: 0, count: 2 * Int(1.6 * rate))
+            APRSModulator.add(frame(">swinging \(seed)"), to: &iq, sampleRate: rate, offsetHz: 0, startTime: 0.3, deviation: 5_000) { _ in level(2) }
+            for n in 0 ..< iq.count / 2 {
+                let t = Double(n) / rate - 0.3
+                let settling: Double = t > 0 ? 8 * exp(-t / 0.03) * cos(2 * Double.pi * 40 * t) : 0
+                let turn: Double = settling + 1.5 * sin(2 * Double.pi * 60 * t) + 2 * sin(2 * Double.pi * 23 * t)
+                let c = Float(cos(turn)), s = Float(sin(turn)), re = iq[2 * n], im = iq[2 * n + 1]
+                iq[2 * n] = re * c - im * s
+                iq[2 * n + 1] = re * s + im * c
+            }
+            iq = zip(iq, noise(1.6, seed: UInt64(seed))).map { $0 + $1 }
+            let found = decode(iq).messages.map(\.text)
+            if found == ["N0CALL-9: status: \"swinging \(seed)\""] { read += 1 } else { XCTAssertEqual(found, []) }
+        }
+        XCTAssertGreaterThanOrEqual(read, 3)
+    }
+
+    func testRepairsNeedTwoReadings() {
+        // Many tries at wrong bits can pass the check by chance, but not twice from different readings.
+        var repairs = Repairs()
+        let one: [UInt8] = [0, 1, 1, 0, 1], same: [UInt8] = [1, 0, 0, 1, 0], other: [UInt8] = [0, 1, 0, 0, 1]
+        XCTAssertFalse(repairs.confirm(frame(">a"), readFrom: one))
+        XCTAssertFalse(repairs.confirm(frame(">a"), readFrom: same), "the same bits, sent as the other tones")
+        XCTAssertFalse(repairs.confirm(frame(">b"), readFrom: other))
+        XCTAssertTrue(repairs.confirm(frame(">a"), readFrom: other))
+    }
+
     func testBoxes() {
         // A box that holds nothing but the packet, and one that is much too wide.
         let sent = frame(">box")

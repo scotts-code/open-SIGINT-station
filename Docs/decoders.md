@@ -318,8 +318,9 @@ pieces of 20 s, so slow drift does no harm.
 ## APRS
 
 `APRSDecoder` reads APRS packets: positions, messages, weather, objects and
-telemetry that stations send on FM, 1200 bits a second as two tones (Bell 202:
-1200 and 2200 Hz), in AX.25 frames. It is written for this project from the
+telemetry that stations send on FM, 1200 bits a second as two tones, in AX.25 frames.
+The tones are usually 1200 and 2200 Hz (Bell 202). Some modems send 1300 and
+2100 Hz (V.23) instead, and those are read too. It is written for this project from the
 AX.25 2.2 and APRS 1.0 protocol documents. It only receives: nothing is sent to
 APRS-IS or anywhere else.
 
@@ -332,16 +333,24 @@ Two receivers work on each burst, and a packet both find is listed once:
 2. **For weak signals.** FM turned into sound falls apart below about 10 dB. This
    receiver follows the phase of the radio signal itself and finds the row of
    bits that fits it best, while it narrows down the tuning, the deviation and
-   the tones. It runs only where something looks like a packet.
-3. **Refuse what is not a packet.** The 16-bit check at the end of the frame must
+   the tones. Real transmitters hum and swing by tens of hertz while they send, so
+   it measures the swings, takes them out and reads the packet again. It runs
+   only where something looks like a packet.
+3. **Repair a few bits.** When the check fails, up to three of the least certain
+   bits are tried the other way. With so many tries the check alone could pass
+   by chance, so a repaired packet counts only when two different readings of
+   it give the very same one.
+4. **Refuse what is not a packet.** The 16-bit check at the end of the frame must
    be right, and the addresses must be real AX.25 addresses.
 
 Positions are read in plain, compressed and Mic-E form and from raw GPS
 sentences, with symbol, course, speed and altitude. Impossible ones are refused.
 
-On synthetic packets the weak-signal receiver read 57 of 60 at 0 dB SNR (in 12.5 kHz) and all at
-3 dB; at -2 dB it read 44. With fading five times a second at 25 dB it read 40 of 40,
-where the usual way read 1. It found no packet in 30 minutes of noise, 12 minutes
+On synthetic packets the weak-signal receiver read 59 of 60 at -2 dB SNR (in 12.5 kHz),
+52 at -3 dB and 60 at 3 dB. With 1300 and 2100 Hz tones and 5 kHz deviation it read 46 of 60 at -2 dB
+and 58 at 0 dB. With fading five times a second at 25 dB it read 40 of 40. Of eight
+real packets between -2.4 and -0.1 dB, all sent on by one station with these tones, that deviation and an
+unsteady carrier, it read four. It found no packet in 25 minutes of noise, 5 minutes
 of random tones and 5 minutes of synthetic voice. Known limits: the weak-signal
 receiver needs the sender's bit clock within about 0.5%, and 9600 baud and
 300 baud (HF) packet are not read.

@@ -1445,7 +1445,7 @@ The Decode menu is right after the Listen menu.
   Selection. A box over several PSK31 signals should give a line or more for each.
 - [ ] **No false text:** with Live RTTY, PSK31 and MFSK16 to Text on, listen to
   SSB voice for a few minutes, then to Morse. None of the three should print text.
-- [ ] **APRS (not tried on the air yet, 2026-12-31):** tune near 144.390 MHz (the North American
+- [ ] **APRS (four real packets read from recordings, live not yet, 2026-12-31):** tune near 144.390 MHz (the North American
   channel) at 2 MS/s with a VHF antenna and turn on Decode > Live APRS. The
   Decoders window should list "APRS 144.390 MHz" as a live band. Packets should
   appear one line each, with the sender and what it says: a position, a message,
@@ -1454,6 +1454,9 @@ The Decode menu is right after the Listen menu.
   band with Live APRS on, for a few minutes. No packet should appear.
 - [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode
   Selection > APRS (Packet Radio).
+- [ ] **A recording after Tuner 2:** in dual tuner mode show Tuner 2, then open a
+  recording. It should draw, sound and decode at once. Open the receiver again:
+  Tuner 2 should still be the one shown.
 - [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
   Turn on Decode > Live SSTV Pictures. The Decoders window should open on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow

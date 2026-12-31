@@ -13,7 +13,7 @@ struct ReceivedFrame {
     var weak: Bool
 }
 
-/// Reads 1200 baud packets (Bell 202 tones on FM) from a channel's I/Q.
+/// Reads 1200 baud packets (Bell 202 or V.23 tones on FM) from a channel's I/Q.
 struct PacketReceiver {
     static let baud = 1_200.0
     /// Samples a bit.
@@ -34,6 +34,12 @@ struct PacketReceiver {
     init(iq: [Float]) {
         self.iq = Self.lowPass(iq, cutoff: 7_000)
         count = iq.count / 2
+    }
+
+    /// A signal already filtered, with its carrier made steady.
+    private init(steady: [Float]) {
+        iq = steady
+        count = steady.count / 2
     }
 
     static func lowPass(_ iq: [Float], cutoff: Double) -> [Float] {
@@ -131,8 +137,20 @@ struct PacketReceiver {
 
     /// How quickly the tones' phase is corrected, turns a bit.
     static let follow = 0.02
+    /// How a carrier is followed: see `dsp_packet_follow`.
+    typealias Tracker = (hold: Double, pull: Double)
+    /// Tried in turn: for a steady carrier, and for transmitters whose frequency swings while they send.
+    static let trackers: [Tracker] = [(0.85, 0), (0.5, 0.05), (0.35, 0.05)]
+    /// For a carrier whose swings are taken out, and how many times that is done.
+    static let steadyTracker: Tracker = (0.7, 0), rounds = 2
+    /// `hold` while the swings are measured.
+    static let steadyHold = 0.5
+    /// `hold` while a signal's shape is measured.
+    static let fitHold = 0.5
     /// Bits the shape of a signal is found from.
     static let lookBits = 48
+    /// Bits every shape is tried on first, and how many shapes are tried on more.
+    static let firstBits = 16, finalists = 40
     /// Least fit for a stretch to be a packet signal. Noise gives up to about 0.45.
     static let leastFit = 0.5
 
@@ -150,7 +168,7 @@ struct PacketReceiver {
             bursts = [Burst(range: 0 ..< count, signalShare: 0)]
         }
         for (burst, share) in bursts.map({ ($0.range, $0.signalShare) }) {
-            var at = burst.lowerBound, misses = 0
+            var at = burst.lowerBound, misses = 0, repairs = Repairs()
             let least = max(Self.leastFit, 0.75 * share.squareRoot())
             while at + 200 * Self.perBit < burst.upperBound {
                 // A frame, or the flags before one.
@@ -165,7 +183,7 @@ struct PacketReceiver {
                     misses += 1
                     continue
                 }
-                let read = frames(found, in: burst, least: least)
+                let read = frames(found, in: burst, least: least, repairs: &repairs)
                 misses = read.isEmpty ? misses + 1 : 0
                 out += read
             }
@@ -217,36 +235,52 @@ struct PacketReceiver {
         var fit = -1.0
     }
 
-    private func wave(_ look: Look) -> OpaquePointer? {
-        dsp_packet_wave_create(Int32(Self.perBit), Self.rate, look.offset, look.lowTone, look.highTone, look.low, look.high)
+    static func wave(_ look: Look) -> OpaquePointer? {
+        dsp_packet_wave_create(Int32(perBit), rate, look.offset, look.lowTone, look.highTone, look.low, look.high)
     }
 
     private func fit(_ wave: OpaquePointer, _ look: Look, bits: Int) -> Double {
-        dsp_packet_follow(wave, iq, Int32(count), look.phase, 0, look.start, look.step, Int32(bits), nil)
+        dsp_packet_follow(wave, iq, Int32(count), look.phase, 0, Self.fitHold, 0, look.start, look.step, Int32(bits), nil, nil, nil, nil)
     }
 
     /// Deviations tried for the two tones, hertz.
-    private static let deviations = [(2_000.0, 2_000.0), (3_200, 3_200), (1_800, 3_200), (2_600, 4_500), (4_800, 4_800)]
+    private static let deviations = [(2_000.0, 2_000.0), (3_200, 3_200), (1_800, 3_200), (2_600, 4_500), (4_800, 4_800), (5_000, 5_300)]
+
+    /// Bell 202's tones, which nearly every station uses, and V.23's, which some modems send instead.
+    static let tonePairs = [(low: 1_200.0, high: 2_200.0), (low: 1_300.0, high: 2_100.0)]
 
     /// Finds the timing, tuning, deviation and tone phase that fit a stretch best.
     func look(at: Int, least: Double = PacketReceiver.leastFit) -> Look? {
         guard at >= 0, at + (Self.lookBits + 3) * Self.perBit < count else { return nil }
         let middle = carrier(at ..< at + Self.lookBits * Self.perBit)
-        var best = Look()
-        for (low, high) in Self.deviations {
-            for shift in stride(from: -300.0, through: 300, by: 150) {
-                var look = Look(offset: middle + shift, low: low, high: high)
-                guard let wave = wave(look) else { return nil }
-                defer { dsp_packet_wave_destroy(wave) }
-                for phase in 0 ..< 3 {
-                    look.phase = Double(phase) / 18
-                    for timing in 0 ..< 8 {
-                        look.start = Double(at + 3 * timing)
-                        look.fit = fit(wave, look, bits: Self.lookBits)
-                        if look.fit > best.fit { best = look }
+        // The whole grid on a few bits, then the best of it on all of them.
+        var likely: [Look] = [], worst = 0.0
+        for tones in Self.tonePairs {
+            for (low, high) in Self.deviations {
+                for shift in stride(from: -300.0, through: 300, by: 150) {
+                    var look = Look(offset: middle + shift, low: low, high: high, lowTone: tones.low, highTone: tones.high)
+                    guard let wave = Self.wave(look) else { return nil }
+                    defer { dsp_packet_wave_destroy(wave) }
+                    for phase in 0 ..< 3 {
+                        look.phase = Double(phase) / 18
+                        for timing in 0 ..< 8 {
+                            look.start = Double(at + 3 * timing)
+                            look.fit = fit(wave, look, bits: Self.firstBits)
+                            guard look.fit > worst || likely.count < Self.finalists else { continue }
+                            likely.insert(look, at: likely.firstIndex { $0.fit < look.fit } ?? likely.count)
+                            if likely.count > Self.finalists { likely.removeLast() }
+                            worst = likely.last?.fit ?? 0
+                        }
                     }
                 }
             }
+        }
+        var best = Look()
+        for var look in likely {
+            guard let wave = Self.wave(look) else { return nil }
+            look.fit = fit(wave, look, bits: Self.lookBits)
+            dsp_packet_wave_destroy(wave)
+            if look.fit > best.fit { best = look }
         }
         // This grid is coarse, so the weakest packets fit much better once improved.
         guard best.fit > max(Self.leastFit - 0.2, least - 0.4) else { return nil }
@@ -270,7 +304,7 @@ struct PacketReceiver {
                 for way in [-size, size] {
                     var look = best
                     move(&look, way)
-                    guard let wave = wave(look) else { continue }
+                    guard let wave = Self.wave(look) else { continue }
                     look.fit = fit(wave, look, bits: bits)
                     dsp_packet_wave_destroy(wave)
                     if look.fit > best.fit { best = look }
@@ -305,8 +339,8 @@ struct PacketReceiver {
         return sum > 0 ? moment / sum : 0
     }
 
-    /// Reads a burst with the shape found somewhere in it.
-    private func frames(_ look: Look, in burst: Range<Int>, least: Double) -> [ReceivedFrame] {
+    /// The shape measured on more of the burst than it was found from.
+    private func lengthen(_ look: Look, in burst: Range<Int>, least: Double) -> Look? {
         let end = min(burst.upperBound, count - 2 * Self.perBit)
         var look = look
         // Tones and clocks are not exact, which shows more the longer the
@@ -316,23 +350,53 @@ struct PacketReceiver {
             look.fit = -1
             improve(&look, bits: bits, sizes: [1, 0.5, 0.25, 0.12])
             // Voice may look like the tones for a moment, but not for long.
-            guard least < 0.6 || look.fit > least - 0.12 else { return [] }
+            guard least < 0.6 || look.fit > least - 0.12 else { return nil }
             bits *= 2
         }
+        return look
+    }
+
+    /// Bits from the look's start that its shape is measured on in the end.
+    private func measured(from look: Look, in burst: Range<Int>) -> Int {
+        max(Self.lookBits, min(8 * Self.lookBits, Int((Double(min(burst.upperBound, count)) - look.start) / look.step) - 3))
+    }
+
+    /// Reads all of a burst with one shape.
+    private func read(_ look: Look, in burst: Range<Int>, tracker: Tracker) -> Reading? {
         let start = look.start - ((look.start - Double(burst.lowerBound)) / look.step).rounded(.down) * look.step
-        bits = Int((Double(end) - start) / look.step) - 1
-        guard bits > 150, let wave = wave(look) else { return [] }
-        defer { dsp_packet_wave_destroy(wave) }
-        var tones = [UInt8](repeating: 0, count: bits), out: [ReceivedFrame] = []
-        guard dsp_packet_follow(wave, iq, Int32(count), look.phase, Self.follow, start, look.step, Int32(bits), &tones) >= 0 else { return [] }
-        var reader = HDLCReader(), before: UInt8 = 0
-        for tone in tones {
-            if let (frame, place) = reader.next(tone == before) {
-                let first = start + Double(place.lowerBound) * look.step
-                out.append(ReceivedFrame(frame: frame, samples: Int(first) ..< Int(first + Double(place.count) * look.step), weak: true))
+        let bits = Int((Double(min(burst.upperBound, count - 2 * Self.perBit)) - start) / look.step) - 1
+        guard bits > 150 else { return nil }
+        return Reading(look, start: start, bits: bits, tracker: tracker, iq: iq, count: count)
+    }
+
+    private func frames(_ reading: Reading, repairs: inout Repairs) -> [ReceivedFrame] {
+        var found = reading.frames()
+        if found.isEmpty { found = reading.repaired().filter { repairs.confirm($0.frame, readFrom: Array(reading.tones[$0.bits])) } }
+        return found.map { ReceivedFrame(frame: $0.frame, samples: reading.samples($0.bits), weak: true) }
+    }
+
+    /// Reads a burst with the shape found somewhere in it.
+    private func frames(_ look: Look, in burst: Range<Int>, least: Double, repairs: inout Repairs) -> [ReceivedFrame] {
+        guard let look = lengthen(look, in: burst, least: least) else { return [] }
+        var out: [ReceivedFrame] = []
+        for tracker in Self.trackers {
+            guard var reading = read(look, in: burst, tracker: tracker) else { return [] }
+            out += frames(reading, repairs: &repairs)
+            // Not worth more work on what doesn't look like a packet.
+            if !out.isEmpty { break }
+            guard reading.hasFlagRun else { continue }
+            // With the swings of the carrier taken out, the shape shows better, and so do the tones.
+            var signal = self, look = look
+            for _ in 0 ..< Self.rounds where out.isEmpty {
+                guard let steady = reading.steadied(iq: signal.iq, count: count) else { break }
+                signal = PacketReceiver(steady: steady)
+                signal.improve(&look, bits: measured(from: look, in: burst), sizes: [0.5, 0.25, 0.12])
+                guard let again = signal.read(look, in: burst, tracker: Self.steadyTracker) else { break }
+                reading = again
+                out += frames(reading, repairs: &repairs)
             }
-            before = tone
+            if !out.isEmpty { break }
         }
-        return out
+        return Self.unique(out)
     }
 }

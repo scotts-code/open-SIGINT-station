@@ -1374,6 +1374,9 @@ public final class StationController {
     }
 
     private func play(_ source: FileSource) throws {
+        // A recording has one channel: with Tuner 2 still shown, nothing of it
+        // would reach the screen, the sound or the decoders.
+        if displayedChannel != 0 { displayedChannel = 0 }
         fileSource = source
         sourceName = source.recording.name
         // The buffer keeps the receiver's resolution when the recording
