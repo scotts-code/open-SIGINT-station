@@ -28,6 +28,13 @@ final class ADSBPlanTests: XCTestCase {
         let away = plan(centerHz: 1_100e6, rate: 6e6, usable: 6e6)
         XCTAssertTrue(away.jobs.isEmpty)
         XCTAssertTrue(away.notes.first?.contains("outside the capture") ?? false)
+        for note in narrow.notes + away.notes {
+            XCTAssertTrue(note.hasSuffix("at 5 MS/s or more (8 MS/s or more with a HackRF)."), note)
+        }
+        // The Aircraft tab leaves out what concerns other decoders.
+        let others = ["CW 90.9 MHz is outside the capture.", "Only the first 8 of 9 bands are decoded."]
+        XCTAssertEqual(DecoderController.notes(others + away.notes, about: "ADS-B"), [others[1]] + away.notes)
+        XCTAssertEqual(DecoderController.notes(others, about: nil), others)
         XCTAssertTrue(plan(centerHz: 14e6, rate: 2e6, usable: nil).notes.isEmpty, "nothing said about a recording of something else")
     }
 
@@ -93,7 +100,11 @@ final class ADSBListTests: XCTestCase {
         XCTAssertEqual(controller.aircraft.map(\.altitudeFeet), [5_000, 6_000, 7_000])
         XCTAssertEqual(controller.aircraft[1].position?.latitude ?? 0, 39.0, accuracy: 0.001)
         XCTAssertEqual(controller.aircraft[0].lastHeard.timeIntervalSince1970, 1_002.911, accuracy: 0.001)
-        XCTAssertEqual(controller.aircraftCSV().split(separator: "\n").count, 4)
+        let csv = controller.aircraftCSV(timeZone: TimeZone(secondsFromGMT: -5 * 3600)!).split(separator: "\n")
+        XCTAssertEqual(csv.count, 4)
+        XCTAssertTrue(csv[0].hasSuffix(",last_heard_utc,last_heard_local"))
+        XCTAssertEqual(Set(csv.map { $0.split(separator: ",", omittingEmptySubsequences: false).count }), [23], "a value or a blank for every column")
+        XCTAssertTrue(csv[1].hasSuffix(",1970-01-01T00:16:42Z,1969-12-31T19:16:42-05:00"), String(csv[1]))
         controller.clearAircraft()
         XCTAssertTrue(controller.aircraft.isEmpty)
     }

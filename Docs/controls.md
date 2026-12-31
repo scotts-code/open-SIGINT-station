@@ -188,7 +188,9 @@ measurement bar or its text.
   that fills most of the display, the level is compared with the quieter part
   of the band. Two markers in one signal each read the part around them
   (1/50 of the display), so you can compare its two ends. The diamonds on
-  the trace move with every line.
+  the trace move with every line. A marker outside what the receiver covers
+  reads "not received": then Δf still holds, but there is no measurement bar
+  and no power for the band between.
 - **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it. The list stays open while
@@ -286,7 +288,11 @@ recording's view stops at its edge.
 ## More or less time on the waterfall
 
 The pop-up button at the bottom right of the waterfall, "Time on screen",
-says how much time the waterfall shows. Choose more to see many minutes at a
+says how many lines each row of the waterfall stands for and, in parentheses,
+how much time that shows: "4 lines/row (2 min 17 s)". Each choice has twice as
+many lines as the one before; the time also depends on the window's height and
+the lines per second. Stretched the other way it reads "1 line over 2 rows".
+Choose more to see many minutes at a
 glance, or less to stretch the lines out. ⌥⌘-scroll over the waterfall does
 the same and keeps the moment under the pointer in place, as do More Time on
 Screen (⌥⌘[) and Less Time on Screen (⌥⌘]) in the View menu.
@@ -331,7 +337,9 @@ either side of the center), shown under the Listen section's VFO field as
 that span is not taken: the VFO stays put and the Listen section offers
 Move Receiver There, which retunes the receiver (just below the frequency on
 receivers with a center spike) and listens there. If a retune leaves the VFO
-outside, the section and the zoom's header say so, with Bring VFO Back.
+far outside the span, Listen follows to the new center. If it leaves the VFO
+in the filtered strip at an edge, the section and the zoom's header say
+nothing is heard there, with Bring VFO Back.
 "Receiver hears" is the clean part of the capture (the receiver's usable
 bandwidth, 1.6 MHz at 2 MS/s); the filtered edges are left out. Sliding the
 receiver keeps the VFO where it is while it stays in that part, then holds
@@ -354,12 +362,37 @@ converter is the last stage. HackRF One: RF amp, then Gain (IF plus
 baseband). The app adds no gain of its own before the display; Listen's AGC
 and volume stay in Listen.
 
+**Listen picks a mode.** Listen on a carrier in the Detections list, and
+Listen Here on the waterfall or a marker, set the Listen mode and filter to
+suit the signal: what the app measured first (AM, FM narrow or wide by its
+width, a carrier or keying as CW, data or voice as the band's sideband),
+then the band plan's usual mode there. Otherwise the mode stays. A short
+note under the mode says it was automatic and why ("Set to NFM, 12.5 kHz automatically: measured as FM"); picking a mode
+yourself clears it, and nothing changes your pick afterwards.
+
+**Receiver follows Listen** (a switch under the VFO field): tune Listen
+anywhere the receiver can reach and the receiver comes along, parked to one
+side of the signal (below it by Move Receiver Away's offset; above it at the
+receiver's tuning limit) so its center spike stays off it. Moves that stay
+clear inside "Receiver hears" leave the receiver alone. Retuning the receiver
+carries Listen along by the same shift. Off for recordings.
+
+In NFM the Listen section shows "Access tone (CTCSS)": the steady low tone
+(67 to 254.1 Hz, often called PL) many repeaters send under the voice, read
+from the audio by itself and shown only when one standard tone is clearly
+there, such as "107.2 Hz"; otherwise "none heard".
+
+While Receiver AGC is on, the IF gain slider is greyed out and follows the
+gain the AGC is using, as the receiver reports it, with "AGC: 38 dB less"
+under it (updated twice a second). Turning AGC off keeps that gain.
+
 IF gain slides right for more gain. Its number is SDRplay's gain reduction
 (what SDRplay's own software calls it), shown as "48 dB less", so 48 means
 48 dB less than full IF gain. Saved settings and recordings keep the same
 number.
 
-The overload line reads "No ADC overload" in grey, or in red "ADC overload:
+The overload line (and the status bar's Overload) stays on for 3 seconds
+after each overload, so a brief one isn't missed. It reads "No ADC overload" in grey, or in red "ADC overload:
 turn down IF gain" (with Receiver AGC on: "turn down the LNA (state N)",
 naming the next state; HackRF: "turn down Gain"). Its tooltip gives the next
 step if it doesn't clear (turn down the LNA too, or switch on a notch). It
@@ -389,9 +422,14 @@ at the right spot for the mode: AM and CW on the carrier (CW only on a
 narrow tone), NFM and WFM in its middle, USB and LSB at the suppressed
 carrier 300 Hz outside the voice; over plain noise it does nothing. It
 centres on the signal rather than jumping to the highest point, unlike
-the main display's peak search); Filter (narrower, the filter
-width in cyan, wider); Span (a pop-up button). Then Snap clicks, Main: zoom here (zooms the main display in around the
-listening frequency; Main: zoom out undoes it) and Window. The span is only
+the main display's peak search); Filter (a pop-up button
+showing the width in cyan, with the usual widths for the mode, Narrower and
+Wider, with narrower (→|←) and wider (←|→) arrow buttons either side, then the reset arrow); Zoom (zoom out with a bold − button, the span
+as a pop-up button, zoom in with a bold + button). Then Snap clicks, Main:
+zoom here (zooms the main display in around the listening frequency; Main:
+zoom out undoes it) and Window. The names Tune, Filter and Zoom stay at every
+width: in a narrow strip Snap, Main zoom and Window drop to icons first, and
+then Center, Snap, Main zoom and Window move into a More (…) menu. The span is only
 how much the zoom shows; the filter is what you hear. Its buttons are
 outlined, so it is clear where each one is. Hold the pointer still over a
 control for about a second for its tooltip, which starts with the control's
@@ -420,6 +458,7 @@ back.
 | Drag inside the passband | Move it |
 | Drag an edge | Change the filter width |
 | Scroll | Tune one step a notch (⇧: ten steps) |
+| ⌘-scroll or pinch | Zoom the span in or out |
 | ⌥ Scroll | Filter width (⇧: ten steps) |
 | ← / → (click the zoom first) | Tune one step (⇧: ten) |
 | ↑ / ↓ (click the zoom first) | Wider / narrower filter |

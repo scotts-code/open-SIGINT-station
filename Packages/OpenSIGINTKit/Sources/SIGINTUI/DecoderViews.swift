@@ -324,9 +324,13 @@ private struct DecodeLogTab: View {
             }
             Table(decoders.filteredEntries, selection: $selection) {
                 TableColumn("UTC") { (entry: DecodeLogEntry) in
-                    Text(DecoderFormat.clock.string(from: entry.time)).monospacedDigit()
+                    Text(DecodeClock.shared.utcText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
                 }
-                .width(min: 70, ideal: 80)
+                .width(min: 70, ideal: 110)
+                TableColumn("Local time") { (entry: DecodeLogEntry) in
+                    Text(DecodeClock.shared.localText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
+                }
+                .width(min: 70, ideal: 110)
                 TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
                     .width(min: 90, ideal: 140)
                 TableColumn("Frequency") { (entry: DecodeLogEntry) in
@@ -354,9 +358,12 @@ private struct DecodeLogTab: View {
 /// What the live decoders are doing.
 struct LiveStatusView: View {
     let controller: StationController
+    /// Shows only this decoder's lines, by the start of its label ("ADS-B"); nil shows all.
+    var only: String?
 
     var body: some View {
         let decoders = controller.decoders
+        let jobs: [DecodeJobStatus] = decoders.jobs.filter { $0.label.hasPrefix(only ?? "") }
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
                 Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
@@ -368,19 +375,19 @@ struct LiveStatusView: View {
                 if !controller.isPlayingFile {
                     Text("The recording is paused. Press play to decode it.").foregroundStyle(.orange)
                 }
-                if decoders.settings.ft8Live || decoders.settings.wsprLive {
+                if only == nil, decoders.settings.ft8Live || decoders.settings.wsprLive {
                     Text("FT8 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
                         .foregroundStyle(.secondary)
                 }
             }
-            ForEach(decoders.jobs) { job in
+            ForEach(jobs) { job in
                 HStack {
                     Text(job.label).bold()
-                    Text(job.text { DecoderFormat.clock.string(from: $0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
+                    Text(job.text { DecodeClock.shared.both($0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
                 }
                 .font(.callout)
             }
-            ForEach(decoders.planNotes, id: \.self) { note in
+            ForEach(DecoderController.notes(decoders.planNotes, about: only), id: \.self) { note in
                 Text(note).font(.callout).foregroundStyle(.orange)
             }
         }
@@ -454,10 +461,14 @@ private struct MeshTab: View {
                     .width(min: 40, ideal: 45)
                 TableColumn("Direct level") { (node: MeshNodeSummary) in Text(level(node)).monospacedDigit() }
                     .width(min: 90, ideal: 120)
-                TableColumn("Last heard") { (node: MeshNodeSummary) in
-                    Text(DecoderFormat.clock.string(from: node.lastHeard)).monospacedDigit()
+                TableColumn("Last heard (UTC)") { (node: MeshNodeSummary) in
+                    Text(DecodeClock.shared.utcText(node.lastHeard)).monospacedDigit().help(DecodeClock.shared.full(node.lastHeard))
                 }
-                .width(min: 70, ideal: 80)
+                .width(min: 70, ideal: 110)
+                TableColumn("Last heard (local)") { (node: MeshNodeSummary) in
+                    Text(DecodeClock.shared.localText(node.lastHeard)).monospacedDigit().help(DecodeClock.shared.full(node.lastHeard))
+                }
+                .width(min: 70, ideal: 110)
             }
         }
     }
@@ -555,14 +566,5 @@ private struct WiFiTab: View {
 struct IdentifiedAccessPoint: Identifiable {
     let id: Int
     let value: WiFiAccessPoint
-}
-
-enum DecoderFormat {
-    static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter
-    }()
 }
 #endif
