@@ -1118,6 +1118,9 @@ private struct WaterfallOverlay: View {
                 average.addLine(to: CGPoint(x: max(x(signal.upperHz), px + 6), y: ay))
                 context.stroke(average, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
+            // To a marker the receiver doesn't cover there is nothing to
+            // measure across; the chip and the list say so.
+            guard m.notReceived.isEmpty else { continue }
             // The bar and its text, at a fixed height under the badges and
             // marker names, so they hold still while the levels change; the
             // next bar goes below. Nothing to draw when the whole bar is off
@@ -1472,7 +1475,7 @@ private struct TimeScaleChip: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "clock")
-                Text("Time on screen: " + StationController.durationText(controller.secondsOnScreen()))
+                Text("Time on screen: " + controller.timeStepText())
                     .monospacedDigit()
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
             }
@@ -1487,7 +1490,7 @@ private struct TimeScaleChip: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("How much time the waterfall shows, lines already drawn included. More time squeezes lines together: each row averages about a second and keeps the strongest, so short signals stay visible. What is recorded doesn't change. Also ⌥⌘-scroll over the waterfall.")
+        .help("How many lines each row of the waterfall stands for, and in parentheses the time that shows from top to bottom. The time also depends on the window's height. More lines squeeze more time in: each row averages about a second and keeps the strongest, so short signals stay visible. What is recorded doesn't change. Also ⌥⌘-scroll over the waterfall.")
     }
 }
 
@@ -1499,7 +1502,7 @@ struct TimeScaleMenuItems: View {
         Picker("Time on Screen", selection: Binding(get: { controller.timeScale.step },
                                                     set: { controller.setTimeScale(step: $0) })) {
             ForEach(controller.timeSteps, id: \.self) { step in
-                Text(StationController.durationText(controller.secondsOnScreen(step: step)) + (step == 0 ? " (each line once)" : ""))
+                Text(controller.timeStepText(step))
                     .tag(step)
             }
         }
