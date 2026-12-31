@@ -431,6 +431,11 @@ it gave the same positions, altitude, squawk, flight and speeds. A map or
 feeder program may use the internet itself; that is up to the person who
 sets it up.
 
+One such map program is AirBear, free in the Mac App Store: add an ADS-B
+(SBS) source with host 127.0.0.1 and port 30003. If its map opens on an
+empty area, zoom out and go to your own area first. Its Follow button does
+nothing for an aircraft that has sent no position.
+
 **The sample rate matters.** The pulses need about 2 MHz of clean bandwidth.
 The share of messages read in simulated signals, by signal-to-noise ratio in
 2 MHz:
