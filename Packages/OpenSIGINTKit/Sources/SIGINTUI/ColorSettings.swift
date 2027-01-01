@@ -130,12 +130,12 @@ private struct ColorSettingsView: View {
             Toggle("Auto range", isOn: Binding(get: { now.autoRange }, set: { now.setAutoRange($0) }))
                 .help(now.rangeHelp)
             NumberSlider(title: "Darkest", value: limit(\.floorDB), range: now.range, step: 0.5, unit: "dBFS", decimals: 1,
-                         help: "Levels at or below this get the darkest color. Set it just under the noise.")
+                         help: "Levels at or below this get the darkest color. Set it just under the noise.", isAutomatic: now.autoRange)
             NumberSlider(title: "Midtones", value: Binding(get: { settings().midtonesLevel }, set: { settings().setMidtonesLevel($0) }),
                          range: now.midtonesLevels, unit: "dBFS", decimals: 1,
                          help: "The level that gets the middle color. Further left, weak signals get more of the colors; further right, strong signals do.")
             NumberSlider(title: "Brightest", value: limit(\.ceilingDB), range: now.range, step: 0.5, unit: "dBFS", decimals: 1,
-                         help: "Levels at or above this get the brightest color. Bring it down towards the noise to show faint signals.")
+                         help: "Levels at or above this get the brightest color. Bring it down towards the noise to show faint signals.", isAutomatic: now.autoRange)
             HStack {
                 Text("Changes only the picture.").font(.caption).foregroundStyle(.secondary)
                 Spacer()

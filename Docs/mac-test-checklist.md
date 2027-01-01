@@ -367,6 +367,9 @@ With the `oth` recording playing:
   the main waterfall and Listen Zoom, and not the open inspector's midtones.
 - [ ] With **Auto range** on, open the sidebar's **Colors…** and wait 20 seconds
   with a signal on: the popover should stay open and its numbers follow.
+- [ ] In **Colors…**, drag **Darkest**, turn **Auto range** on and click outside
+  the popover. The colors should not change as it closes. Open it again: **Auto
+  range** should still be on. Do the same in an inspector.
 - [ ] Box a signal that shows on the main waterfall as repeating stripes for
   20 s or more, and inspect it. It should stand out from the noise at least as
   well as on the main waterfall. ⇧-drag a second or two of it in the

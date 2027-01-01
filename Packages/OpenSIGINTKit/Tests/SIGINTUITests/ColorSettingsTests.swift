@@ -56,6 +56,40 @@ final class ColorSettingsTests: XCTestCase {
         XCTAssertEqual(ColorSettings.inspector(inspector, station: station).colors, WaterfallColors(.grayscale))
     }
 
+    /// Closing the popover ends the editing of whichever field has the
+    /// keyboard, which the first one gets as the popover opens.
+    func testLeavingAFieldUntouchedSetsNothing() async {
+        var entry = NumberEntry()
+        entry.show("-98.5")
+        XCTAssertNil(entry.typed)
+        entry.text = "-90"
+        XCTAssertEqual(entry.typed, -90)
+        // Shown again once entered, or once Auto range takes over.
+        entry.show("-90.0")
+        XCTAssertNil(entry.typed)
+        entry.text = "2.7k"
+        XCTAssertEqual(entry.typed, 2_700)
+        entry.text = "1.5 MHz"
+        XCTAssertEqual(entry.typed, 1.5e6)
+        entry.text = "-"
+        XCTAssertNil(entry.typed)
+
+        // As the popover does it, for both waterfalls.
+        let station = makeStation(), inspector = InspectorController(id: 1, station: station, band: 1e6 ... 2e6)
+        let both: [@MainActor () -> ColorSettings] = [{ .main(station) }, { .inspector(inspector, station: station) }]
+        for settings in both {
+            settings().setMidtones(0.3)
+            settings().setLimit(\.floorDB, -90.26)
+            entry.show("-90.3")
+            settings().setAutoRange(true)
+            let before = settings()
+            if let level = entry.typed { settings().setLimit(\.floorDB, Float(level)) }
+            XCTAssertTrue(settings().autoRange)
+            XCTAssertEqual(settings().scale, before.scale)
+            XCTAssertEqual(settings().colors, before.colors)
+        }
+    }
+
     func testResetLeavesOtherSettingsAlone() async {
         let station = makeStation()
         station.waterfall.showPeakHold = true
