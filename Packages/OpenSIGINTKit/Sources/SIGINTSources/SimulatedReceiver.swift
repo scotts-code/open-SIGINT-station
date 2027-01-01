@@ -233,7 +233,7 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
     private var generator: SimulatedSignalGenerator
     private var currentState: ReceiverState = .idle
     private var task: Task<Void, Never>?
-    private var continuation: AsyncStream<IQBlock>.Continuation?
+    private var outlet: (any BlockOutlet)?
     private let tagger = StreamTagger()
     /// Blocks that wait for a slow reader before the oldest is lost: 5 s in
     /// real time. Making the samples loads the same processor that reads
@@ -257,7 +257,7 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
 
     deinit {
         task?.cancel()
-        continuation?.finish()
+        outlet?.finish()
     }
 
     public var info: SignalSourceInfo {
@@ -284,36 +284,36 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
         tagger.noteSettings(channelSettings)
     }
 
-    public func makeBlockStream() -> AsyncStream<IQBlock> {
+    public func makeBlockStream() -> AsyncStream<IQBlock> { blockStream(backlog: Self.backlog) }
+
+    public func deliver(to outlet: any BlockOutlet) {
         stop()
         tagger.reset()
-        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(Self.backlog))
         let closed = lock.withLock { currentState == .closed }
         if closed {
-            continuation.finish()
-            return stream
+            outlet.finish()
+            return
         }
         let task = Task.detached(priority: .userInitiated) { [weak self] in
-            await self?.run(continuation: continuation)
-            continuation.finish()
+            await self?.run(outlet: outlet)
+            outlet.finish()
         }
         lock.withLock {
-            self.continuation = continuation
+            self.outlet = outlet
             self.task = task
             currentState = .streaming
         }
-        continuation.onTermination = { _ in task.cancel() }
-        return stream
+        outlet.onTermination { task.cancel() }
     }
 
     public func stop() {
-        let (oldTask, oldContinuation) = lock.withLock { () -> (Task<Void, Never>?, AsyncStream<IQBlock>.Continuation?) in
+        let (oldTask, oldOutlet) = lock.withLock { () -> (Task<Void, Never>?, (any BlockOutlet)?) in
             if currentState == .streaming { currentState = .idle }
-            defer { task = nil; continuation = nil }
-            return (task, continuation)
+            defer { task = nil; outlet = nil }
+            return (task, outlet)
         }
         oldTask?.cancel()
-        oldContinuation?.finish()
+        oldOutlet?.finish()
     }
 
     public func close() {
@@ -321,7 +321,7 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
         lock.withLock { currentState = .closed }
     }
 
-    private func run(continuation: AsyncStream<IQBlock>.Continuation) async {
+    private func run(outlet: any BlockOutlet) async {
         let speed: Double
         switch pacing {
         case .realTime: speed = 1
@@ -339,7 +339,7 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
             for var block in blocks {
                 block.tags = tagger.tags(channel: block.channel, startIndex: block.startIndex, count: block.count,
                                          centerFrequency: block.centerFrequency, sampleRate: block.sampleRate)
-                continuation.yield(block)
+                outlet.yield(block)
             }
             let count = blocks.first?.count ?? 0
             deadline = deadline.advanced(by: .seconds(Double(count) / rate / speed))
