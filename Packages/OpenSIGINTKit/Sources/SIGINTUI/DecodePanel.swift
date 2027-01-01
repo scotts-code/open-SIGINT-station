@@ -126,7 +126,7 @@ struct DecodePanelTab: Identifiable, Equatable {
 }
 
 /// A decoder that Add Decoder offers.
-struct DecoderOffer: Identifiable, Equatable {
+struct PanelOffer: Identifiable, Equatable {
     var id: String
     var name: String
     /// Where it would read, "at 7.074 MHz"; nil when it can read nothing now.
@@ -189,10 +189,10 @@ extension DecoderController {
 
     /// The decoders that are off, with where each would read now: what the
     /// plan would do with that one alone.
-    var offers: [DecoderOffer] {
-        var list: [DecoderOffer] = []
+    var offers: [PanelOffer] {
+        var list: [PanelOffer] = []
         for decoder in PanelDecoder.all where !settings[keyPath: decoder.isLive] && !isListenModeDecoder(decoder.id) {
-            list.append(DecoderOffer(id: decoder.id, name: decoder.name, place: placeNow(of: decoder)))
+            list.append(PanelOffer(id: decoder.id, name: decoder.name, place: placeNow(of: decoder)))
         }
         return list
     }
