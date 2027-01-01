@@ -375,5 +375,27 @@ final class MemoriesTests: XCTestCase {
         memory.source = "club.csv"
         XCTAssertTrue(StationController.details(of: memory).hasSuffix("From “club.csv”"))
     }
+
+    func testToneSquelchComesAndGoesWithAMemory() throws {
+        let controller = try listening()
+        defer { controller.close() }
+        let center = try XCTUnwrap(controller.displayedSettings).centerFrequencyHz
+        let toned = try save(controller, "Toned", center) { $0.toneSquelchHz = 100 }
+        let plain = try save(controller, "Plain", center + 50_000)
+        controller.jump(toMemory: toned.id)
+        XCTAssertEqual(controller.audio.demod.toneSquelchHz, 100)
+        XCTAssertTrue(try XCTUnwrap(controller.memories.notice).text.contains("opens only on tone 100.0 Hz"))
+        XCTAssertNil(controller.movedFromMemory)
+        XCTAssertEqual(controller.memoryOfNow().toneSquelchHz, 100)
+        // The next one would stay silent with it.
+        controller.jump(toMemory: plain.id)
+        XCTAssertNil(controller.audio.demod.toneSquelchHz)
+        controller.goBackFromMemory()
+        XCTAssertEqual(controller.audio.demod.toneSquelchHz, 100)
+        controller.audio.demod.toneSquelchHz = 123
+        XCTAssertEqual(controller.movedFromMemory, "Tone squelch changed")
+        controller.updateMemory()
+        XCTAssertEqual(controller.memories.book[toned.id]?.toneSquelchHz, 123)
+    }
 }
 #endif

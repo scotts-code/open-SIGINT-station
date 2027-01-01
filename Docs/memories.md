@@ -9,7 +9,8 @@ your Mac unless you export them.
 
 Listen to something, then choose Save Memory (⌘D).
 
-- **Always saved:** frequency, mode, filter, squelch and AGC.
+- **Always saved:** frequency, mode, filter, squelch and AGC, and in NFM the tone
+  squelch, which is off unless you choose a tone.
 - **If you tick it:** antenna input (ticked at first), sample rate, gain, zoom,
   and a decoder to start.
 - **Never saved:** volume, mute, and power to the antenna (bias-T and the
@@ -49,6 +50,17 @@ sidebar's tabs.
   yourself stays on.
 - When you tune away, **Return** goes back to the memory, and **Update** saves
   the present settings in it.
+
+## Tone squelch
+
+With tone squelch, Listen stays silent until one access tone (CTCSS) is under the
+sound, as on a ham radio. Choose the tone when you save or edit an NFM memory, or under
+Listen for the present frequency. It opens in about half a second. A memory
+without one turns it off.
+
+Not every repeater sends a tone. If Access tone, under Listen, shows none while you hear
+the station, leave tone squelch off. An imported memory has it off, whatever
+its file says, until you choose it.
 
 ## Banks
 
@@ -93,7 +105,7 @@ memories, and untick what you don't want.
   as it is unless you choose the other one.
 - CHIRP's FM is NFM in this app.
 - Tones, offsets, power and D-STAR call signs are kept and go back out with an
-  export, but Listen doesn't use them. A station's details say which tone it sends
+  export, but Listen doesn't use them by itself. A station's details say which tone it sends
   and which one it opens on.
 - From RT Systems files, only the setting that sends a tone is known. A station with
   tone squelch or DCS keeps both tone frequencies, and its details say that the setting was

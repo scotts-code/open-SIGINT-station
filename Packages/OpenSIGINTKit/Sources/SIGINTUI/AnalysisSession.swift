@@ -158,14 +158,16 @@ public struct AnalysisSession: Codable, Equatable, Sendable {
         public var vfoHz: Double
         public var filterHz: Double
         public var squelchDB: Double?
+        public var toneSquelchHz: Double?
         /// `AudioAGC` raw value.
         public var agc: String?
 
-        public init(mode: String, vfoHz: Double, filterHz: Double, squelchDB: Double?, agc: String?) {
+        public init(mode: String, vfoHz: Double, filterHz: Double, squelchDB: Double?, agc: String?, toneSquelchHz: Double? = nil) {
             self.mode = mode
             self.vfoHz = vfoHz
             self.filterHz = filterHz
             self.squelchDB = squelchDB
+            self.toneSquelchHz = toneSquelchHz
             self.agc = agc
         }
     }

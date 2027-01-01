@@ -49,6 +49,7 @@ extension StationController {
         let demod = audio.demod
         var memory = Memory(station: Station(name: name, frequencyHz: demod.vfoFrequency, mode: audio.mode.id))
         memory.sound = .init(filterHz: demod.bandwidth, squelchDB: demod.squelchDB, agc: demod.agc.rawValue)
+        if audio.mode == .analog(.nfm) { memory.toneSquelchHz = demod.toneSquelchHz }
         if receiver != nil, let settings = displayedSettings {
             memory.inputName = settings.inputName ?? activeProfile?.inputs.first?.name
             memory.sampleRate = settings.sampleRate
@@ -283,6 +284,8 @@ extension StationController {
             sound.demod.squelchDB = saved.squelchDB
             if let agc = AudioAGC(rawValue: saved.agc) { sound.demod.agc = agc }
         }
+        // Off unless the memory has it, or the next memory would stay silent.
+        sound.demod.toneSquelchHz = memory.toneSquelchHz
         audio = sound
         listenModeNote = nil
 
@@ -418,6 +421,9 @@ extension StationController {
         } else {
             parts.append("Listen moved")
         }
+        if audio.demod.toneSquelchHz != before.audio.demod.toneSquelchHz {
+            parts.append(audio.demod.toneSquelchHz.map { String(format: "Listen opens only on tone %.1f Hz", $0) } ?? "tone squelch is off")
+        }
         if let decoder = before.turnedOff { parts.append("the \(decoder.name) decoder stopped") }
         if let decoder = before.turnedOn { parts.append("the \(decoder.name) decoder started") }
         if receiverChanged, isRecording { parts.append("the recording goes on and notes the change") }
@@ -477,6 +483,7 @@ extension StationController {
             if audio.demod.squelchDB != sound.squelchDB { parts.append("squelch changed") }
             if audio.demod.agc.rawValue != sound.agc { parts.append("AGC changed") }
         }
+        if audio.mode == .analog(.nfm), audio.demod.toneSquelchHz != memory.toneSquelchHz { parts.append("tone squelch changed") }
         guard let first = parts.first else { return nil }
         return ([first.prefix(1).uppercased() + first.dropFirst()] + parts.dropFirst()).joined(separator: ", ")
     }
@@ -489,6 +496,7 @@ extension StationController {
         memory.station.frequencyHz = now.station.frequencyHz
         memory.station.mode = now.station.mode
         memory.sound = now.sound
+        memory.toneSquelchHz = now.toneSquelchHz
         if memory.inputName != nil, now.inputName != nil { memory.inputName = now.inputName }
         if memory.sampleRate != nil, now.sampleRate != nil { memory.sampleRate = now.sampleRate }
         if memory.gain != nil, now.gain != nil { memory.gain = now.gain }

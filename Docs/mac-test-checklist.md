@@ -289,6 +289,9 @@ or the RSPduo.
   point out unusual modes row by row, and add nothing until you press Import. Import it once
   to a bank and once as a list.
 - [ ] **Lists:** open the list, search it, jump to a station, and copy one to your memories.
+- [ ] **Tone squelch:** on an NFM station that sends an access tone, edit its memory and
+  choose that tone. Jump to it: the sound should open about half a second after the
+  station starts sending. Choose another tone: it should stay silent and say what it waits for.
 - [ ] **Where it came from:** edit an imported memory, and click its flag on the Memory bar.
   Both should name the file.
 - [ ] **Save a detected signal:** in the Signals tab, open ⋯ beside a carrier and choose Save

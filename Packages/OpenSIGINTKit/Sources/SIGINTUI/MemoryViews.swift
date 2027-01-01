@@ -520,6 +520,9 @@ struct MemorySheet: View {
             option("Sample rate", draft.memory.sampleRate.map(FrequencyFormatting.sampleRate), $draft.keepsRate)
             option("Gain", draft.memory.gain.map(StationController.describe), $draft.keepsGain)
             option("Zoom", draft.memory.visibleWidthHz.map { FrequencyFormatting.compact(hertz: $0, digits: 3) + " on screen" }, $draft.keepsZoom)
+            if draft.memory.station.mode == ListenMode.analog(.nfm).id {
+                ToneSquelchPicker(title: "Tone squelch", tone: $draft.memory.toneSquelchHz)
+            }
             Picker("Decoder to start", selection: $draft.decoder) {
                 Text("None").tag(MemoryDecoder?.none)
                 ForEach(MemoryDecoder.allCases) { Text($0.name).tag(MemoryDecoder?.some($0)) }
@@ -640,7 +643,7 @@ struct StationImportSheet: View {
             destination
             List(work.file.stations) { item in row(item) }
                 .frame(minHeight: 300)
-            Text("CHIRP's FM is NFM in this app. Tones, offset, power and call signs are kept for export. Listen doesn't use the tones. The file has no antenna input or gain, so those stay as they are when you jump, unless the frequency needs another input.")
+            Text("CHIRP's FM is NFM in this app. Tones, offset, power and call signs are kept for export. Tone squelch is off until you choose it for a memory. The file has no antenna input or gain, so those stay as they are when you jump, unless the frequency needs another input.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
