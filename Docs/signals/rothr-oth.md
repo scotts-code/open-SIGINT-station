@@ -56,7 +56,7 @@ That suits aircraft better than ships. This is our arithmetic, and it treats the
 | JORN (Australia) | The closest look-alike: also sweeps in bursts. It uses one lead-in tone, not three, and its sweep rates vary more |
 | PLUTO II (Cyprus) | Wider: 20 or 40 kHz, at 50, 25 or 12.5 sweeps per second |
 | 29B6 Kontayner (Russia) | Pulses with gaps between them, often 40 per second and about 14 kHz wide |
-| Chirp sounder | One sweep that crosses many megahertz over minutes |
+| [Chirp sounder](chirp-sounder.md) | One sweep that crosses many megahertz over minutes. ROTHR runs two of its own |
 | A steady carrier or [power-supply line](led-light-noise.md) | It also repeats perfectly, so Find Repeats can pick it up. It has no slant when zoomed in |
 
 ## What it is used for
