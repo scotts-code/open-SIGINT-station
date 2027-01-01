@@ -844,8 +844,23 @@ private struct TuningSection: View {
                     + "SDRplay's own software calls this gain reduction, with the same number. "
                     + "Turn it up until weak signals show; turn it down if ADC overload appears or the noise floor jumps.",
                 reversed: true, fieldWidth: 44)
+                if (controller.receiver?.channelSettings.count ?? 1) > 1 {
+                    gainApplyingNote
+                }
             }
         }
+    }
+
+    /// With both tuners on, each gain change takes the receiver about 1.4 s;
+    /// the line is kept when idle, so nothing moves when it appears.
+    private var gainApplyingNote: some View {
+        Text("Applying gain… (about 1.5 s with both tuners on)")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .oneLine()
+            .opacity(controller.gainApplying ? 1 : 0)
+            .help("With both tuners on, the SDRplay driver takes about 1.5 s for each gain change. "
+                  + "The new gain is sent once the slider rests, and the picture changes when the receiver has it.")
     }
 
     /// What Receiver AGC is doing: the IF gain slider follows it, greyed out,
