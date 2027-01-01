@@ -77,26 +77,38 @@ extension InspectorMath {
     /// tall. A second or more apart they are clock times; closer together,
     /// time since the box starts, which is easier to read than parts of a
     /// second on a clock. `clock` writes a time of day.
-    static func timeTicks(start: Double, duration: Double, height: Double, spacing: Double = 44, clock: (Double) -> String) -> [InspectorTimeTick] {
+    static func timeTicks(start: Double, duration: Double, height: Double, spacing: Double = 44, clock: @escaping (Double) -> String) -> [InspectorTimeTick] {
+        guard duration > 0, duration.isFinite else { return [] }
+        return timeTicks(start: start, shown: 0 ... duration, height: height, spacing: spacing, clock: clock)
+    }
+
+    /// The same for a picture that shows only a part of the box, `shown` in
+    /// seconds from its start. Without `clock` every mark is a time since
+    /// the box starts.
+    static func timeTicks(start: Double, shown: ClosedRange<Double>, height: Double, spacing: Double = 44, clock: ((Double) -> String)?) -> [InspectorTimeTick] {
+        let duration = shown.upperBound - shown.lowerBound
         guard duration > 0, duration.isFinite, height > 0 else { return [] }
         let wanted = spacing * duration / height
-        if wanted > 0.5 || duration >= 5 {
+        func place(_ time: Double) -> Double { min(max((shown.upperBound - time) / duration, 0), 1) }
+        if let clock, wanted > 0.5 || duration >= 5 {
             let interval = TimeTicks.interval(pointsPerSecond: height / duration, minimumSpacing: spacing)
             var ticks: [InspectorTimeTick] = []
-            var time = (start / interval).rounded(.up) * interval
-            while time <= start + duration {
-                ticks.append(InspectorTimeTick(place: 1 - (time - start) / duration, label: clock(time)))
+            var time = ((start + shown.lowerBound) / interval).rounded(.up) * interval
+            while time <= start + shown.upperBound {
+                ticks.append(InspectorTimeTick(place: place(time - start), label: clock(time)))
                 time += interval
             }
             return ticks
         }
         let power = pow(10, log10(wanted).rounded(.down))
         let interval = [1, 2, 5, 10].map { $0 * power }.first { $0 >= wanted * 0.999 } ?? 10 * power
-        let (unit, factor) = duration >= 1 ? ("s", 1.0) : duration >= 1e-3 ? ("ms", 1e3) : ("µs", 1e6)
+        let (unit, factor) = shown.upperBound >= 1 ? ("s", 1.0) : shown.upperBound >= 1e-3 ? ("ms", 1e3) : ("µs", 1e6)
         let decimals = min(max(Int((-log10(interval * factor) - 1e-9).rounded(.up)), 0), 6)
-        return (0 ... Int(duration / interval + 1e-6)).map { i in
+        let first = Int((shown.lowerBound / interval - 1e-6).rounded(.up)), last = Int((shown.upperBound / interval + 1e-6).rounded(.down))
+        guard first <= last else { return [] }
+        return (first ... last).map { i in
             let time = Double(i) * interval
-            return InspectorTimeTick(place: max(1 - time / duration, 0), label: String(format: "%.\(decimals)f ", time * factor) + unit)
+            return InspectorTimeTick(place: place(time), label: String(format: "%.\(decimals)f ", time * factor) + unit)
         }
     }
 }
@@ -133,12 +145,11 @@ import SwiftUI
 /// The time scale left of the inspector's waterfall, newest at the top.
 struct InspectorTimeAxis: View {
     static let width: CGFloat = 60
-    let start: Double
-    let duration: Double
+    let ticks: (CGFloat) -> [InspectorTimeTick]
 
     var body: some View {
         Canvas { context, size in
-            for tick in InspectorMath.timeTicks(start: start, duration: duration, height: size.height, clock: HistoryFormat.clock) {
+            for tick in ticks(size.height) {
                 let y = min(max(CGFloat(tick.place) * size.height, 0.5), size.height - 0.5)
                 var mark = Path()
                 mark.move(to: CGPoint(x: size.width - 5, y: y))

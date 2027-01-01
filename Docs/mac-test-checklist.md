@@ -418,6 +418,10 @@ With the `oth` recording playing:
   everything in the popover back, but leave **Smoothing** alone. Do the same with
   **Colors…** under Waterfall in the sidebar's View tab: the same controls should change
   the main waterfall and Listen Zoom, and not the open inspector's midtones.
+- [ ] **Auto range** should be on the same line as **Colors…** and before it, in
+  the sidebar's View tab, under Waterfall, and above the inspector's waterfall, and no
+  longer in the popover. The sidebar's should change only the main waterfall,
+  the inspector's only that inspector.
 - [ ] With **Auto range** on, open the sidebar's **Colors…** and wait 20 seconds
   with a signal on: the popover should stay open and its numbers follow.
 - [ ] In **Colors…**, drag **Darkest**, turn **Auto range** on and click outside
@@ -451,6 +455,18 @@ With the `oth` recording playing:
   line under the title should show that day's date and time. Press **Save I/Q**:
   the file's name should have that date and time (in UTC) and the signal's
   frequency, not "unknown".
+- [ ] In an inspector, pinch on the waterfall. It should zoom at the pointer, and
+  turn from blocky to sharp a moment after you stop. ⌘-scroll should zoom in
+  frequency only, ⌥⌘-scroll in time only, and a plain scroll should move the
+  view. **Esc** should bring the whole box back. The measured signals should not
+  change, and their marks should stay on the signals.
+- [ ] Zoom in and ⇧-drag a smaller box. The inspector should narrow to exactly
+  that part.
+- [ ] Turn **Grid** on. The lines should meet the labels at the left and below,
+  and take finer steps as you zoom in. Set **Scales** to **From start and
+  center**: the middle should read 0 and a line below should name the center.
+- [ ] Scroll the inspector with the pointer over the waterfall, not zoomed. The
+  window should scroll as before.
 - [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
