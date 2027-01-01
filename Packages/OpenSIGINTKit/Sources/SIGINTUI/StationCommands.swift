@@ -21,7 +21,6 @@ public struct StationCommands: Commands {
 
     public var body: some Commands {
         aboutItem
-        resetItem
         fileMenu
         viewMenu
         receiverMenu
@@ -50,15 +49,6 @@ public struct StationCommands: Commands {
         }
     }
 
-    // MARK: Reset
-
-    /// In the app menu, where a Mac app's settings are.
-    private var resetItem: some Commands {
-        CommandGroup(after: .appSettings) {
-            Button("Reset Settings to Defaults…") { controller.showingResetSettings = true }
-        }
-    }
-
     // MARK: File
 
     private var fileMenu: some Commands {
@@ -74,7 +64,6 @@ public struct StationCommands: Commands {
                 for id in controller.restoreLastAnalysis() { openWindow(id: InspectorScene.windowID, value: id) }
             }
             .disabled(controller.analysisToContinue == nil)
-            Toggle("Ask to Save Analysis When Quitting", isOn: $controller.askToSaveAnalysisOnQuit)
             Divider()
             if controller.isRecording {
                 Button("Stop I/Q Recording") { controller.stopRecording() }
@@ -101,7 +90,7 @@ public struct StationCommands: Commands {
                 controller.checkSaveFolder()
                 MonitorWindow.reveal(controller.recordingsDirectory)
             }
-            Button("Save Folder…") { controller.showingSaveFolder = true }
+            OpenSettingsButton(controller: controller, title: "Save Folder Settings…", tab: .files)
         }
     }
 
@@ -139,6 +128,9 @@ public struct StationCommands: Commands {
             Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
             Toggle("Channels", isOn: displayChoice(\.showChannels))
             Toggle("My Band Plan Entries", isOn: displayChoice(\.showMine))
+            Toggle("Memories", isOn: displayChoice(\.showMemories))
+            Toggle("Decoder Marks", isOn: displayChoice(\.showDecoderMarks))
+            Toggle("Decode Panel", isOn: Binding(get: { controller.decoders.panel.isShown }, set: { controller.decoders.panel.isShown = $0 }))
             BandPlanMenuItem()
             BandPlanColorsPicker(title: "Band Plan Colors", controller: controller)
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
@@ -191,7 +183,6 @@ public struct StationCommands: Commands {
                 .disabled(controller.receiver == nil)
             Divider()
             Button("Self-Test…") { openWindow(id: SelfTestWindow.windowID) }
-            Toggle("Keep Mac Awake While Streaming", isOn: $controller.keepAwakeWhileStreaming)
         }
     }
 
@@ -202,6 +193,7 @@ public struct StationCommands: Commands {
     @CommandsBuilder
     private var listenAndDecodeMenus: some Commands {
         audioMenu
+        MemoryCommands(controller: controller)
         DecoderCommands(controller: controller)
     }
 
@@ -238,10 +230,6 @@ public struct StationCommands: Commands {
                     .disabled(controller.isFilterAtDefault)
                 Button("Tune to Carrier Center") { controller.snapVFOToSignal() }
                     .keyboardShortcut("j", modifiers: [.command, .option])
-                Toggle("Snap Clicks to Signals", isOn: Binding(
-                    get: { controller.listenZoom.snapClicks },
-                    set: { controller.listenZoom.snapClicks = $0 }
-                ))
             }
             .disabled(!controller.audio.enabled)
             Divider()

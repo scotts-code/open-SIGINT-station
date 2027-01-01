@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 /// controls.
 public struct StationView: View {
     @State private var controller: StationController
+    @Environment(\.openWindow) private var openWindow
 
     /// A station screen with its own controller.
     public init() {
@@ -45,6 +46,10 @@ public struct StationView: View {
                 }
                 StatusBar(controller: controller)
                 Divider()
+                if let notice = controller.memories.notice {
+                    MemoryNoticeBar(controller: controller, notice: notice)
+                    Divider()
+                }
                 if !controller.messages.isEmpty {
                     MessageBar(controller: controller)
                     Divider()
@@ -57,6 +62,9 @@ public struct StationView: View {
                         ListenZoomStrip(controller: controller)
                     }
                 }
+                if controller.decoders.panel.isShown, controller.sourceName != nil || controller.decoders.anyOn {
+                    DecodePanel(controller: controller)
+                }
                 if controller.fileSource != nil {
                     Divider()
                     FileTransport(controller: controller)
@@ -64,6 +72,8 @@ public struct StationView: View {
             }
         }
         .environment(controller)
+        // From the Decode panel, a box's result or the mark of a signal sent to another program.
+        .onChange(of: controller.decoders.openRequests) { openWindow(id: DecoderWindow.windowID) }
         .onAppear {
             let controller = controller
             controller.scanReceiversInBackground { controller.reopenLastReceiver() }
@@ -111,7 +121,7 @@ public struct StationView: View {
         .sheet(isPresented: $controller.showingOpenAnalysis) {
             OpenAnalysisPanel(controller: controller) { controller.showingOpenAnalysis = false }
         }
-        .sheet(isPresented: $controller.showingResetSettings) { ResetSettingsSheet(controller: controller) }
+        .memorySheets(controller)
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
@@ -331,14 +341,14 @@ private struct TimerStrip: View {
                 }
             }
             Menu {
+                #if os(macOS)
+                OpenSettingsButton(controller: controller, title: "Choose Timers…", tab: .general)
+                #else
                 ForEach(StationTimer.allCases) { timer in
-                    Toggle(timer.name, isOn: Binding(
-                        get: { controller.visibleTimers.contains(timer) },
-                        set: { on in
-                            if on { controller.visibleTimers.insert(timer) } else { controller.visibleTimers.remove(timer) }
-                        }
-                    ))
+                    Toggle(timer.name, isOn: Binding(get: { controller.visibleTimers.contains(timer) },
+                                                     set: { controller.setTimer(timer, shown: $0) }))
                 }
+                #endif
                 Divider()
                 Button("Show System Log") { openWindow(id: EventLogWindow.windowID) }
             } label: {
@@ -469,6 +479,8 @@ private struct Sidebar: View {
         case .source: SourceSection(controller: controller)
         case .receiver: TuningSection(controller: controller)
         case .audio: ListenSection(controller: controller)
+        case .memories: MemoriesSection(controller: controller)
+        case .lists: ListsSection(controller: controller)
         case .display: DisplaySection(controller: controller)
         case .waterfall: WaterfallSection(controller: controller)
         case .analysisBand: AnalysisBandSection(controller: controller)
@@ -481,8 +493,8 @@ private struct Sidebar: View {
     }
 }
 
-/// Zoom and Listen, above the tabs: both are used while tuning, whichever
-/// tab is open.
+/// Zoom, Listen and the memory steps, above the tabs: all are used while
+/// tuning, whichever tab is open.
 private struct PinnedControls: View {
     let controller: StationController
 
@@ -524,6 +536,7 @@ private struct PinnedControls: View {
                 .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
                 .help("Mute the speakers (⌥⌘M).")
             }
+            if !controller.memories.book.memories.isEmpty { MemoryStepRow(controller: controller) }
         }
     }
 }
@@ -1770,6 +1783,8 @@ private struct DisplaySection: View {
             SidebarGroupTitle("Changes only the picture")
             Toggle("Peak hold", isOn: $controller.waterfall.showPeakHold)
                 .help("Keep the highest level seen in each bin, in orange, to catch intermittent signals.")
+            Toggle("Decoder marks", isOn: $controller.waterfall.showDecoderMarks)
+                .help("Violet marks with each running decoder's name, where it reads on the spectrum and waterfall. Decoding goes on without them.")
             BandPlanBarsMenu(controller: controller)
         }
     }
@@ -1827,20 +1842,21 @@ private struct BandPlanBarsMenu: View {
                 Toggle("Expected Modes", isOn: choice(\.showExpectedModes))
                 Toggle("Channels", isOn: choice(\.showChannels))
                 Toggle("My Entries", isOn: choice(\.showMine))
+                Toggle("Memories", isOn: choice(\.showMemories))
                 Divider()
                 BandPlanColorsPicker(title: "Colors", controller: controller)
                 Toggle("Color Key", isOn: $controller.showBandColorKey)
             } label: {
                 Text(shownText)
             }
-            .help("Narrow bars above the waterfall, from the band plans: the name of each band, the modes to expect there, and calling frequencies and channels such as CB, FRS and marine. They say what is usual, not what was detected. My Entries is what you added or imported in the Band Plan window. Channels and My Entries show only when the receiver's span has some.")
+            .help("Narrow bars above the waterfall, from the band plans: the name of each band, the modes to expect there, and calling frequencies and channels such as CB, FRS and marine. They say what is usual, not what was detected. My Entries is what you added or imported in the Band Plan window. Memories are the ones you saved. Channels, My Entries and Memories show only when the receiver's span has some.")
         }
     }
 
     private var shownText: String {
         let choices = controller.displayChoices
-        let shown = [choices.showBandNames, choices.showExpectedModes, choices.showChannels, choices.showMine].filter { $0 }.count
-        return shown == 0 ? "None shown" : "\(shown) of 4 shown"
+        let shown = [choices.showBandNames, choices.showExpectedModes, choices.showChannels, choices.showMine, choices.showMemories].filter { $0 }.count
+        return shown == 0 ? "None shown" : "\(shown) of 5 shown"
     }
 
     private func choice(_ path: WritableKeyPath<WaterfallSettings, Bool>) -> Binding<Bool> {

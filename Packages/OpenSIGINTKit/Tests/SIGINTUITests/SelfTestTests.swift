@@ -71,6 +71,11 @@ final class SelfTestTests: XCTestCase {
         }
     }
 
+    /// For waits on live decoding. A decoder that gets too little of a busy
+    /// Mac falls behind the samples, and then takes many times longer: 1 s on
+    /// most builds, over 20 s on one.
+    private static let decodingLimit = 120.0
+
     /// A whole run takes about a minute on a hosted Mac, and has taken two
     /// when that Mac was busy.
     private func run(_ controller: StationController, _ checks: [SelfTestCheck]) async throws -> SelfTestReport {
@@ -319,7 +324,7 @@ final class SelfTestTests: XCTestCase {
     func testLiveDecodersPauseAndGoOn() async throws {
         let controller = try makeController()
         defer { controller.close() }
-        try await wait { controller.captureCenter != nil }
+        try await wait(Self.decodingLimit) { controller.captureCenter != nil }
         controller.decoders.tick = .milliseconds(20)
         controller.chirps.tick = .milliseconds(20)
         controller.audio.demod.vfoFrequency = try XCTUnwrap(controller.captureCenter) + 100_000
@@ -330,7 +335,7 @@ final class SelfTestTests: XCTestCase {
         #if os(macOS) || os(Linux)
         controller.decoders.hdRadio.setOn(true)
         #endif
-        try await wait { !controller.decoders.jobs.isEmpty && controller.chirps.band != nil }
+        try await wait(Self.decodingLimit) { !controller.decoders.jobs.isEmpty && controller.chirps.band != nil }
         let settings = controller.decoders.settings
 
         XCTAssertNil(controller.selfTest.unavailableReason)
@@ -338,24 +343,24 @@ final class SelfTestTests: XCTestCase {
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
         let paused = SelfTestController.pausedText
-        try await wait {
+        try await wait(Self.decodingLimit) {
             controller.decoders.jobs.isEmpty && controller.decoders.planNotes == [paused] && controller.chirps.problem == paused
                 && controller.decoders.link.state == .waiting(paused)
         }
         #if os(macOS) || os(Linux)
-        try await wait { controller.decoders.hdRadio.state == .paused(paused) }
+        try await wait(Self.decodingLimit) { controller.decoders.hdRadio.state == .paused(paused) }
         #endif
         XCTAssertTrue(controller.selfTest.isRunning, "they paused before it ended")
         controller.selfTest.stop()
 
         XCTAssertEqual(controller.decoders.settings, settings)
-        try await wait {
+        try await wait(Self.decodingLimit) {
             !controller.decoders.jobs.isEmpty && controller.decoders.planNotes != [paused] && controller.chirps.problem != paused
                 && controller.decoders.link.state != .waiting(paused)
         }
         #if os(macOS) || os(Linux)
         XCTAssertTrue(controller.decoders.hdRadio.isOn)
-        try await wait { controller.decoders.hdRadio.state != .paused(paused) }
+        try await wait(Self.decodingLimit) { controller.decoders.hdRadio.state != .paused(paused) }
         #endif
     }
 
@@ -366,7 +371,7 @@ final class SelfTestTests: XCTestCase {
         for mode in [DigitalMode.freedv, .dstar] {
             let controller = try makeController()
             defer { controller.close() }
-            try await wait { controller.captureCenter != nil }
+            try await wait(Self.decodingLimit) { controller.captureCenter != nil }
             controller.decoders.tick = .milliseconds(20)
             controller.setListenMode(.digital(mode))
             controller.setAudioEnabled(true)
@@ -378,7 +383,7 @@ final class SelfTestTests: XCTestCase {
             XCTAssertFalse(isPaused())
             controller.selfTest.chosenChecks = [.streaming]
             controller.selfTest.start()
-            try await wait { isPaused() }
+            try await wait(Self.decodingLimit) { isPaused() }
             XCTAssertTrue(controller.selfTest.isRunning, "it paused before the test ended")
             controller.selfTest.listenSilently(controller)
             XCTAssertNil(controller.audio.digital)
@@ -388,10 +393,10 @@ final class SelfTestTests: XCTestCase {
             XCTAssertEqual(controller.audio.mode, .digital(mode))
             XCTAssertTrue(controller.audio.enabled)
             if mode == .freedv {
-                try await wait { freeDV.state != .off && freeDV.state != .waiting("Starting.") && !isPaused() }
+                try await wait(Self.decodingLimit) { freeDV.state != .off && freeDV.state != .waiting("Starting.") && !isPaused() }
             } else {
                 XCTAssertTrue(controller.decoders.isDStarLive)
-                try await wait { !controller.decoders.planNotes.isEmpty && !isPaused() || !controller.decoders.jobs.isEmpty }
+                try await wait(Self.decodingLimit) { !controller.decoders.planNotes.isEmpty && !isPaused() || !controller.decoders.jobs.isEmpty }
             }
         }
     }

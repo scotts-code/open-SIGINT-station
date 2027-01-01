@@ -9,7 +9,7 @@ outline and a badge, and the status bar lists what the mouse does.
 
 | Input | Plain (navigate, listen) | ⇧ Shift (analyze) | ⌥ Option (measure) | ⌘ Command (view) |
 |---|---|---|---|---|
-| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
+| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Settings > Display > Snap Listen clicks to signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
 | Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector | | Pan the view |
 | Drag on spectrum | The same | Analysis band (no time limits) | | Pan the view |
@@ -24,10 +24,11 @@ outline and a badge, and the status bar lists what the mouse does.
 
 ## Band plan bars
 
-Up to four narrow bars lie between the spectrum and the waterfall. Switch
-each with View > Band Names, View > Expected Modes, View > Channels and
-View > My Band Plan Entries, or in the
-sidebar's View tab, under Spectrum > Band plan bars.
+Up to five narrow bars lie between the spectrum and the waterfall. Switch
+each with View > Band Names, View > Expected Modes, View > Channels,
+View > My Band Plan Entries and View > Memories, or in the
+sidebar's View tab, under Spectrum > Band plan bars. The last one, the Memory bar,
+is described in [Memories](memories.md).
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
 - **Expected modes** says what is usual there: CW, data, SSB, FM. The color
@@ -54,12 +55,38 @@ sidebar's View tab, under Spectrum > Band plan bars.
   keep that open; Zoom to This shows the stretch without retuning.
 - **Listen Here**, in the details, listens with the mode and filter usual
   there. The receiver moves only if it can't hear that frequency now. It is
-  off in private bands. Clicking the bar itself never retunes.
+  off in private bands. Clicking a bar never retunes; only a double-click on
+  the Memory bar does.
 - **QRP** means low power: by custom, 5 W or less for CW and 10 W peak or less
   for SSB.
 - Labels shorten, share one label ("FT8, JS8") or disappear when there is no room. "4 uses, zoom in" means
   several narrow stretches share the space.
 - Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
+
+While a decoder is switched on, one more bar, **Decode**, shows the running
+decoders' names in violet: filled while reading a signal, outlined while
+waiting for one. Click a name to see what it has read in the Decode panel, or the tag
+at the left to open the panel. View > Decoder Marks, or the Spectrum section in the sidebar's View tab, hides the
+bar and the violet lines; decoding goes on. See [where it is decoding](decoders.md#in-the-app).
+
+## Decode panel
+
+The **Decode** panel is at the bottom of the main window, under the waterfall and the
+Listen Zoom. With no decoder running it is one line.
+
+- **Add Decoder** starts a live decoder. Those that can read something now come
+  first, each with its place: "FT8, at 7.074 MHz". The others can be started too;
+  their tab then says what they need.
+- Each running decoder has a tab. Its dot is filled while the decoder reads a signal,
+  and a triangle means it cannot read where the receiver is now.
+- Under the tabs are the exact band and what the decoder is doing, then its text, oldest at the
+  top. It stays at the newest line unless you scroll up. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
+  new heading after a minute's pause or a move of 100 Hz or more.
+- **Listen Here** tunes Listen to the decoder's frequency, **Copy Text** copies the text
+  with its times, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
+- Drag the panel's top edge to change its height; double-click the edge for the default
+  height. The disclosure triangle folds it to its tabs. View > Decode Panel hides it.
+  Decoding goes on in both cases.
 
 ## Band Plan window
 
@@ -135,8 +162,8 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **While the waterfall is paused**, the raw signal of what it shows is kept
   past the raw I/Q buffer, so a box drawn minutes later still works. The app
   copies what the buffer holds when you pause, and more when you scroll to
-  newer lines. **Kept while paused**, under Raw Signal in the
-  sidebar's Signals tab, sets the most it may take: 4 GB unless you change it, up to
+  newer lines. **Raw signal kept while paused**, in
+  Settings > Files, sets the most it may take: 4 GB unless you change it, up to
   32 GB, or Off. It always leaves 10 GB of the drive free, whatever the limit
   is, and the section says when not everything could be kept. **Live** frees
   it; boxes drawn meanwhile keep their own copy. Signal that arrives and
@@ -348,7 +375,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 |---|---|---|
 | ⌘O | Open Recording (SigMF, or a raw IQ file: see [raw IQ import](raw-iq-import.md)) | File |
 | ⌘S | Save Analysis (markers, bands, zoom and so on, by name: see [saved analyses](analysis-sessions.md)) | File |
-| (none) | Save Folder: where recordings, reports and analyses go ([save folder](save-folder.md)) | File |
+| ⌘, | [Settings](settings.md): the save folder, where decoders look, downloads and other choices made once | app menu |
 | ⇧⌘O | Open Analysis | File |
 | ⇧⌘R | Record I/Q / Stop | File |
 | ⌘= / ⌘- | Zoom in / out | View |
@@ -362,6 +389,9 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
 | ⌘1, ⌘2, ⌘3 | Sidebar tab: Radio, View, Signals | View |
 | ⌘L | Listening on/off | Listen |
+| ⌘D | Save Memory | Memories |
+| ⌃⌘↑ / ⌃⌘↓ | Previous / next [memory](memories.md) in the chosen bank | Memories |
+| ⌃⌘1 to ⌃⌘6 | Jump to the memory on a quick button | Memories |
 | ⌥⌘M | Mute | Listen |
 | ⌥⌘1 to ⌥⌘8 | AM, USB, LSB, CW, NFM, WFM, D-STAR, FreeDV | Listen |
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
@@ -596,11 +626,12 @@ NFM, 50 kHz in WFM. Steps land on the step grid.
 ## Sidebar
 
 Zoom and the Listen switch, with its mode, frequency and mute button, stay in
-view at the top. Below them, three tabs hold the rest:
+view at the top, and so do the previous and next memory buttons once you have saved a
+[memory](memories.md). Below them, three tabs hold the rest:
 
 | Tab | Shortcut | Sections |
 |---|---|---|
-| Radio | ⌘1 | Source, Receiver (with the antenna profile), Listen, Propagation |
+| Radio | ⌘1 | Source, Receiver (with the antenna profile), Listen, Memories, Lists, Propagation |
 | View | ⌘2 | Spectrum, Waterfall |
 | Signals | ⌘3 | Analysis (band and background zones), Detections, Raw Signal |
 
@@ -608,8 +639,8 @@ The tab you used last is remembered between launches. In Spectrum, the first
 group of settings (FFT size, Finer detail, Window, Average) also changes what
 markers, peak search and detections read. The second group changes only the
 picture. Saving the raw signal around detected events is in the Detection
-settings (the gear beside Detections). "Keep Mac awake while streaming" is in
-the Receiver menu.
+settings (the gear beside Detections). Keeping the Mac awake, and
+how the waterfall follows a retune, are in [Settings](settings.md) (⌘,).
 
 Each sidebar section has a disclosure arrow. A folded section keeps one line
 with its key values (for example the analysis band limits or the listening
