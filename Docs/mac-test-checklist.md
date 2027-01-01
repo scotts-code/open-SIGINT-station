@@ -1617,7 +1617,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
 three steps, which need only the main window.
@@ -1785,6 +1785,9 @@ The Decode menu is right after the Listen menu.
   145.050 MHz: the list should show it beside 144.390. In Decode > Where Decoders Look,
   set APRS to Standard frequencies: 145.050 and its violet mark should go, and stay away
   when Listen moves.
+- [ ] **APRS, no waiting:** with Live FT8, FT4, CW, PSK31 and SSTV on as well, watch
+  144.390 MHz in the waterfall. A packet should be listed 1 to 3 seconds after its
+  burst appears, and each one only once.
 - [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
   band with Live APRS on, for a few minutes. No packet should appear.
 - [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode
@@ -1812,6 +1815,16 @@ The Decode menu is right after the Listen menu.
   picture should appear.
 - [ ] **SSTV from the space station:** when ARISS announces pictures, tune near 145.800 MHz at
   2 MS/s during a pass, with Live SSTV Pictures on.
+- [ ] **SELCAL, live (read from a recording, not yet live):** tune to 8.9 MHz and turn on
+  Decode > Live SELCAL Aircraft Calls. The Decode bar should mark 8.815 to 8.965 MHz and
+  the panel's tab should say it is listening. Put Listen on 8.846 MHz, USB. After two pairs
+  of tones, a code such as AB-CD should be listed within about 4 s, with its time and the channel's
+  frequency. Voice should list nothing.
+- [ ] **SELCAL in a box:** box both pairs of tones and use Decode > Decode Selection >
+  SELCAL (Aircraft Calls). The code should show under the box.
+- [ ] **Band plan on HF:** with Expected Modes and Channels on, look at 8.8 to 9 MHz: "USB
+  voice, SELCAL" and the oceanic routes, such as Caribbean at 8.846 MHz. At 6 MHz it should say AM,
+  at 7.2 MHz LSB and at 14.2 MHz USB.
 - [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
   Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say

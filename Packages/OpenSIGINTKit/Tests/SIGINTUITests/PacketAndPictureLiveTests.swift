@@ -74,6 +74,130 @@ final class PacketAndPictureLiveTests: XCTestCase {
         XCTAssertEqual(controller.entries.map(\.text), expected)
     }
 
+    /// Strong or weak, a packet is listed within a second of its end, and once.
+    func testPacketIsListedAtOnce() async throws {
+        let rate = 48_000.0, center = 144.395e6, seconds = 0.5
+        var settings = DecoderSettings()
+        settings.aprsLive = true
+        for level in [0.5, 0.032] {
+            var iq = noise(12, rate: rate)
+            for (i, at) in [4.0, 6.6, 9.3].enumerated() {
+                let frame = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), path: [], information: Array(">number \(i)".utf8))
+                APRSModulator.add(frame, to: &iq, sampleRate: rate, offsetHz: 144.39e6 - center, startTime: at) { _ in level }
+            }
+            let pipeline = pipeline(plan(settings, center: center, rate: rate, listen: nil), center: center, rate: rate)
+            var heard: [String] = []
+            for start in stride(from: 0, to: 12, by: seconds) {
+                let from = Int(start * rate), to = Int((start + seconds) * rate)
+                for case let .decoded(_, list) in try XCTUnwrap(pipeline.ingest(Array(iq[(2 * from) ..< (2 * to)]), startIndex: from)) {
+                    for entry in list {
+                        let i = heard.count
+                        heard.append(entry.text)
+                        XCTAssertEqual(entry.fields["weak"] != nil, level < 0.1)
+                        XCTAssertLessThan(start + seconds - entry.time.timeIntervalSince1970 + 1_000, 1.8, "packet \(i), level \(level)")
+                    }
+                }
+            }
+            heard += pipeline.finish().flatMap { event -> [String] in
+                if case let .decoded(_, list) = event { return list.map(\.text) }
+                return []
+            }
+            XCTAssertEqual(heard, (0 ..< 3).map { "N0CALL: status: \"number \($0)\"" }, "level \(level)")
+        }
+    }
+
+    /// Holds its lane until it is let go.
+    private struct StuckDecoder: SignalDecoder {
+        let descriptor = DecoderDescriptor(id: RTTYDecoder.liveID, name: "Stuck", modes: ["rtty", "amateur"], minimumSampleRate: 1_000, summary: "")
+        let gate: DispatchSemaphore
+        func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] {
+            gate.wait()
+            gate.signal()
+            return []
+        }
+    }
+
+    private actor Inbox {
+        var texts: [String] = []
+        func add(_ events: [DecoderPipelineEvent]) {
+            for case let .decoded(_, list) in events { texts += list.map(\.text) }
+        }
+    }
+
+    /// A decoder that takes forever holds up no other one.
+    func testSlowDecoderHoldsUpNoOther() async throws {
+        let rate = 96_000.0, center = 144.4e6
+        var iq = noise(12, rate: rate)
+        for (i, at) in [1.0, 9.0].enumerated() {
+            let frame = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), path: [], information: Array(">number \(i)".utf8))
+            APRSModulator.add(frame, to: &iq, sampleRate: rate, offsetHz: -10_000, startTime: at) { _ in 0.5 }
+        }
+        let expected = (0 ..< 2).map { "N0CALL: status: \"number \($0)\"" }
+        var settings = DecoderSettings()
+        (settings.aprsLive, settings.rttyLive) = (true, true)
+        let gate = DispatchSemaphore(value: 0), inbox = Inbox()
+        let registry = DecoderRegistry(decoders: [APRSDecoder(), StuckDecoder(gate: gate)])
+        func step(_ engine: DecoderEngine, _ capture: SourceEngine, _ second: Int, _ deliver: DecoderEngine.Delivery?) async -> DecoderEngine.StepResult {
+            await engine.step(capture: capture, channel: 0, settings: settings, registry: registry, usableHalfWidth: rate / 2,
+                              listenHz: 144.41e6, listenFilter: 200 ... 2_900, now: 1e9 + Double(second), deliver: deliver)
+        }
+        func add(_ second: Int, to capture: SourceEngine) {
+            let from = second * Int(rate), to = from + Int(rate)
+            capture.ingest(IQBlock(samples: Array(iq[(2 * from) ..< (2 * to)]), sampleRate: rate, centerFrequency: center, startIndex: from))
+        }
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine(maximumBusy: 2)
+        for second in 0 ..< 12 {
+            add(second, to: capture)
+            // By rounds, not by the clock: a few more of them on a slow Mac.
+            for _ in 0 ..< 3 {
+                let result = await step(engine, capture, second + 1) { await inbox.add($0) }
+                if let plan = result.newPlan { XCTAssertEqual(Set(plan.jobs.map(\.decoderID)), [RTTYDecoder.liveID, APRSDecoder.id]) }
+            }
+        }
+        for _ in 0 ..< 3_000 where await inbox.texts.count < 2 {
+            _ = await step(engine, capture, 12) { await inbox.add($0) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let texts = await inbox.texts
+        XCTAssertEqual(texts, expected)
+        gate.signal()
+
+        // One at a time, and waiting for all of them, gives the same.
+        let second = SourceEngine(rollingSeconds: 30), single = DecoderEngine(maximumBusy: 1)
+        var found: [String] = []
+        for i in 0 ..< 12 {
+            add(i, to: second)
+            for case let .decoded(_, list) in await step(single, second, i + 1, nil).events { found += list.map(\.text) }
+        }
+        XCTAssertEqual(found, expected)
+    }
+
+    /// A recording without clock times that jumps back counts on from the
+    /// moment of the jump: what is heard then is listed at the time it is heard.
+    func testClockAfterARecordingJumpsBack() async throws {
+        let rate = 96_000.0, center = 144.4e6
+        var iq = noise(12, rate: rate)
+        for (i, at) in [2.0, 9.0].enumerated() {
+            let frame = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), path: [], information: Array(">number \(i)".utf8))
+            APRSModulator.add(frame, to: &iq, sampleRate: rate, offsetHz: -10_000, startTime: at) { _ in 0.5 }
+        }
+        var settings = DecoderSettings()
+        (settings.aprsLive, settings.cwLive) = (true, true)
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine()
+        var heard: [Double] = []
+        // Ten seconds from second 2, then from second 0 again.
+        for (i, second) in (Array(2 ..< 12) + Array(0 ..< 12)).enumerated() {
+            let from = second * Int(rate), to = from + Int(rate)
+            capture.ingest(IQBlock(samples: Array(iq[(2 * from) ..< (2 * to)]), sampleRate: rate, centerFrequency: center, startIndex: from))
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()), usableHalfWidth: rate / 2,
+                                           listenHz: 144.41e6, now: 1_000 + Double(i + 1), isRecording: true)
+            for case let .decoded(_, list) in result.events { heard += list.filter { $0.decoderID == APRSDecoder.id }.map { $0.time.timeIntervalSince1970 - 1_000 } }
+        }
+        // Played 0, 7, 12 and 19 seconds after the start.
+        XCTAssertEqual(heard.count, 4, "\(heard)")
+        for (time, played) in zip(heard, [0.0, 7, 12, 19]) { XCTAssertEqual(time, played, accuracy: 0.5) }
+    }
+
     func testAPRSChannels() async {
         var settings = DecoderSettings()
         settings.aprsLive = true

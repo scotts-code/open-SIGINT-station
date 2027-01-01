@@ -64,6 +64,8 @@ public struct DecoderMenuItems: View {
             .help("Reads amateur packet radio: positions, weather and messages. Watches 144.390 and 145.825 MHz inside the capture, and the Listen frequency.")
         Toggle("Live SSTV Pictures", isOn: live(\.sstvLive))
             .help("Shows slow-scan TV pictures as they arrive, on sideband or FM: on 14.230 MHz and the other usual SSTV frequencies inside the capture, and inside the Listen filter.")
+        Toggle("Live SELCAL Aircraft Calls", isOn: live(\.selcalLive))
+            .help("Lists the code of each aircraft that is called with SELCAL tones, on every channel of the HF air route bands inside the capture. To read one channel, such as a VHF one, choose the Listen frequency in Decoder Settings.")
         #if os(macOS)
         Toggle(decoders.hdRadio.menuTitle, isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -464,7 +466,7 @@ struct LiveStatusView: View {
         let notes: [String] = DecoderController.notes(decoders.planNotes, about: only)
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

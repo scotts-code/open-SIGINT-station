@@ -110,6 +110,8 @@ struct DecodePanelTab: Identifiable, Equatable {
         switch id {
         case "ft8", "ft4": return job.lowerHz - DecoderFrequencies.ft8Audio.lowerBound
         case "wspr": return job.lowerHz - DecoderFrequencies.wsprAudio.lowerBound
+        // A whole route band has no one frequency to listen to.
+        case "selcal": return job.upperHz - job.lowerHz > 3_600 ? nil : job.lowerHz - DecoderFrequencies.selcalReach.lowerBound
         default: return (job.lowerHz + job.upperHz) / 2
         }
     }
@@ -118,6 +120,7 @@ struct DecodePanelTab: Identifiable, Equatable {
     var emptyText: String {
         switch id {
         case "sstv": return "No picture yet. Each one is listed here, and shown in the Decoders window."
+        case "selcal": return hasProblem ? "Nothing can be read here now." : "No call yet. Each aircraft code that is called is listed here."
         case "adsb": return "No aircraft heard in the last 5 minutes."
         case "hdradio": return "The station's programs are in the Decoders window."
         default: return hasProblem ? "Nothing can be read here now." : "Nothing read yet. Text appears when a \(name) signal is heard."
