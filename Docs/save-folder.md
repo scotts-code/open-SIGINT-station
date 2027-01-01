@@ -4,7 +4,7 @@ The first time you save something, the app asks where your files should go. It
 saves first and asks afterwards, so the question never delays a recording. Pick
 a folder and the file you just saved moves there; everything you save later
 follows. The app then says where the file is, with a Show in Finder button.
-The Recordings section in the sidebar has one for the last recording too. Change it at any time with File > Save Folder….
+The Recordings section in the sidebar has one for the last recording too. Change it at any time in Settings > Files (⌘,).
 
 ## What goes where
 
@@ -26,11 +26,11 @@ app needs them at every launch, whether or not a disk is connected:
 ## Files you already have
 
 Nothing already saved is moved or deleted when you choose or change the folder.
-The one exception is the file the question is about. File > Save Folder… >
+The one exception is the file the question is about. Settings > Files > Change… >
 Show Older Files in Library opens the old place. Saved analyses are listed from
 both places, and saving over an older one replaces it where it is.
 
-The disk limit for saved carrier data (Carriers section) deletes the oldest
+The disk limit for saved carrier data (Settings > Files) deletes the oldest
 files in `Recordings/Carriers` of the folder in use. It only touches files
 whose names start with `carrier_`.
 
@@ -51,7 +51,7 @@ A recording you started by hand stops with a message instead.
 
 ## Which drives work
 
-File > Save Folder… rates the drive for two uses:
+Settings > Files > Change… rates the drive for two uses:
 
 - **Recording** writes without a break, at a speed set by the sample rate:
   16 MB/s at 2 MS/s, 80 MB/s at 10 MS/s, 160 MB/s at 20 MS/s. The rating is OK

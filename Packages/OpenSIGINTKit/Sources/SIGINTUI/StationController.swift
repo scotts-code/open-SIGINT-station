@@ -484,8 +484,8 @@ public final class StationController {
     }
     /// The Open Recording file panel (the sidebar button and File menu).
     public var showingImporter = false
-    /// The Reset Settings to Defaults sheet is up.
-    public var showingResetSettings = false
+    /// The tab the Settings window shows.
+    public var settingsTab = SettingsTab.general
 
     /// Modifier keys held over the display (drives the status-bar legend).
     public var heldModifiers: PointerModifiers = []
@@ -534,7 +534,7 @@ public final class StationController {
     @ObservationIgnored public var quitSnapshotNeeded = true
     public var showingSaveAnalysis = false
     public var showingOpenAnalysis = false
-    /// The Save Folder sheet (File > Save Folder…, and after the first save).
+    /// The Save Folder sheet (after the first save).
     public var showingSaveFolder = false
     @ObservationIgnored var saveFolderProblemReported = false
     @ObservationIgnored var lastSpaceCheck: ContinuousClock.Instant?

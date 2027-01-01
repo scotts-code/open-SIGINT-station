@@ -9,7 +9,7 @@ outline and a badge, and the status bar lists what the mouse does.
 
 | Input | Plain (navigate, listen) | ⇧ Shift (analyze) | ⌥ Option (measure) | ⌘ Command (view) |
 |---|---|---|---|---|
-| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
+| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Settings > Display > Snap Listen clicks to signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
 | Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector | | Pan the view |
 | Drag on spectrum | The same | Analysis band (no time limits) | | Pan the view |
@@ -285,7 +285,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 |---|---|---|
 | ⌘O | Open Recording (SigMF, or a raw IQ file: see [raw IQ import](raw-iq-import.md)) | File |
 | ⌘S | Save Analysis (markers, bands, zoom and so on, by name: see [saved analyses](analysis-sessions.md)) | File |
-| (none) | Save Folder: where recordings, reports and analyses go ([save folder](save-folder.md)) | File |
+| ⌘, | [Settings](settings.md): the save folder, where decoders look, downloads and other choices made once | app menu |
 | ⇧⌘O | Open Analysis | File |
 | ⇧⌘R | Record I/Q / Stop | File |
 | ⌘= / ⌘- | Zoom in / out | View |

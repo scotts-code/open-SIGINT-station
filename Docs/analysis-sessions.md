@@ -51,7 +51,7 @@ analysis will then reopen that recording.
 - **When quitting** with markers, a manual band, zones, a zoom, inspectors
   or a recording open, a panel asks whether to save them, with the same
   tiles. **Don't Save** quits. Turn the question off with the switch in the
-  panel or with File > Ask to Save Analysis When Quitting.
+  panel or with Settings > General > Ask to save the analysis when quitting.
 
 Whenever the app quits without a save from that panel, it also keeps
 everything in `last-session.analysis.json`, listed as "Last session (not

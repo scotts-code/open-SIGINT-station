@@ -73,12 +73,17 @@ public struct DecoderMenuItems: View {
         }))
         .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, which you install.")
         #endif
+        #if os(macOS)
+        OpenSettingsButton(controller: controller, title: "Decoder Settings…", tab: .decoders)
+            .help("Where each live decoder looks, the MARS and CAP bands, and the Meshtastic region.")
+        #else
         Toggle("Include MARS and CAP Bands", isOn: binding(\.marsAndCAP))
             .help("D-STAR is decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
         Menu("Where Decoders Look") {
             DecoderPlaceList(controller: controller)
         }
         .help("Lets each live decoder look only in the Listen filter or the analysis band, or on all its standard frequencies.")
+        #endif
         Divider()
         Menu("Decode Selection") {
             // With several boxes: which one. Choosing one makes it active.

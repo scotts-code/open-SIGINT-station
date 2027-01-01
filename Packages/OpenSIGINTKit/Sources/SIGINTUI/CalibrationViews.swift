@@ -28,7 +28,9 @@ public struct CalibrationMenuItems: View {
         Divider()
         Button("Level Calibration…") { open("levels") }
         Divider()
+        #if !os(macOS)
         Toggle("Show Filter Stopbands", isOn: $controller.shadeStopbands)
+        #endif
         Picker("Measured Levels", selection: $controller.levelPlane) {
             Text("At the Antenna").tag(ReferencePlane.antennaTerminals)
             Text("At the Receiver Input").tag(ReferencePlane.receiverInput)
