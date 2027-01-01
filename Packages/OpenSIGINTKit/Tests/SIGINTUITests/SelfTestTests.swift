@@ -779,53 +779,30 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
         lock.withLock { shown = settings }
     }
 
-    func makeBlockStream() -> AsyncStream<IQBlock> {
-        let blocks = inner.makeBlockStream()
-        if kind == .losesSamples {
+    func makeBlockStream() -> AsyncStream<IQBlock> { blockStream() }
+
+    func deliver(to outlet: any BlockOutlet) {
+        switch kind {
+        case .losesSamples:
             // Gaps of 0.12 s, longer than a measurement: some fall wholly
             // inside one.
-            let (stream, put) = AsyncStream<IQBlock>.makeStream()
-            let task = Task.detached {
-                var number = 0
-                for await block in blocks {
-                    number += 1
-                    if number % 20 >= 6 { put.yield(block) }
-                }
-                put.finish()
-            }
-            put.onTermination = { _ in task.cancel() }
-            return stream
-        }
-        if kind == .missesOneTuning {
-            let (stream, put) = AsyncStream<IQBlock>.makeStream()
-            let task = Task.detached {
-                for await var block in blocks {
-                    // The receiver does not know that it missed.
-                    if block.centerFrequency == Self.missedCenterHz - Self.missHz { block.centerFrequency = Self.missedCenterHz }
-                    put.yield(block)
-                }
-                put.finish()
-            }
-            put.onTermination = { _ in task.cancel() }
-            return stream
-        }
-        guard kind == .lagsBehind else { return blocks }
-        let (waiting, put) = AsyncStream<(IQBlock, ContinuousClock.Instant)>.makeStream()
-        Task.detached {
-            for await block in blocks { put.yield((block, .now + .milliseconds(200))) }
-            put.finish()
-        }
-        return AsyncStream { continuation in
-            let task = Task.detached {
-                for await (block, due) in waiting {
-                    try? await Task.sleep(until: due, clock: .continuous)
-                    continuation.yield(block)
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
+            var number = 0
+            inner.deliver(to: ChangingOutlet(outlet) { block in
+                number += 1
+                return number % 20 >= 6 ? block : nil
+            })
+        case .missesOneTuning:
+            inner.deliver(to: ChangingOutlet(outlet) { block in
+                // The receiver does not know that it missed.
+                var block = block
+                if block.centerFrequency == Self.missedCenterHz - Self.missHz { block.centerFrequency = Self.missedCenterHz }
+                return block
+            })
+        case .lagsBehind: inner.deliver(to: LateOutlet(outlet, seconds: 0.2))
+        default: inner.deliver(to: outlet)
         }
     }
+
     func stop() { inner.stop() }
     func close() { inner.close() }
 }
