@@ -1,0 +1,47 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+import Foundation
+
+/// Every live decoder a memory can start, by the name it is saved under.
+/// (`LiveDecoder` has only those the signal matches can offer.)
+enum MemoryDecoder: String, CaseIterable, Identifiable, Sendable {
+    case cw, rtty, psk31, mfsk16, ft8, ft4, wspr, aprs, sstv, dstar, mesh, adsb
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .cw: return "CW"
+        case .rtty: return "RTTY"
+        case .psk31: return "PSK31"
+        case .mfsk16: return "MFSK16"
+        case .ft8: return "FT8"
+        case .ft4: return "FT4"
+        case .wspr: return "WSPR"
+        case .aprs: return "APRS"
+        case .sstv: return "SSTV"
+        case .dstar: return "D-STAR"
+        case .mesh: return "Meshtastic"
+        case .adsb: return "ADS-B"
+        }
+    }
+
+    /// Its switch.
+    var path: WritableKeyPath<DecoderSettings, Bool> {
+        switch self {
+        case .cw: return \.cwLive
+        case .rtty: return \.rttyLive
+        case .psk31: return \.psk31Live
+        case .mfsk16: return \.mfsk16Live
+        case .ft8: return \.ft8Live
+        case .ft4: return \.ft4Live
+        case .wspr: return \.wsprLive
+        case .aprs: return \.aprsLive
+        case .sstv: return \.sstvLive
+        case .dstar: return \.dstarLive
+        case .mesh: return \.meshLive
+        case .adsb: return \.adsbLive
+        }
+    }
+}

@@ -416,6 +416,17 @@ final class DecoderControllerTests: XCTestCase {
         XCTAssertEqual(decoders.entries.first?.time.timeIntervalSince(started) ?? 0, 0.31, accuracy: 0.05)
         XCTAssertTrue(decoders.lastResult?.hasPrefix("D-STAR: read 1 message in this box. The recording starts again") ?? false,
                       decoders.lastResult ?? "")
+        // The same beside the box, until the box goes.
+        let box = try XCTUnwrap(controller.activeSelection?.id), result = try XCTUnwrap(decoders.boxResults[box])
+        XCTAssertFalse(result.isRunning)
+        XCTAssertEqual(result.summary, decoders.lastResult)
+        XCTAssertEqual(result.lines.map(\.text), ["N0CALL to CQCQCQ, direct"])
+        controller.removeSelection(id: box)
+        XCTAssertTrue(decoders.boxResults.isEmpty)
+        // What can run on a recording: not the ones that go by the clock.
+        controller.audio.demod.vfoFrequency = center
+        XCTAssertEqual(decoders.offers.first { $0.id == "dstar" }?.place, "at the Listen frequency")
+        XCTAssertNil(decoders.offers.first { $0.id == "ft8" }?.place)
     }
 
     func testEveryDecodeSaysHowItWent() async {
