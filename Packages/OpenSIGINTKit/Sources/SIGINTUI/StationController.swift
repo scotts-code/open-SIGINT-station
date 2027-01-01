@@ -1084,7 +1084,11 @@ public final class StationController {
             sourceName = device.name
             errorMessage = nil
             dismissedMessage = nil
+            // The single-tuner rate is kept, for a receiver that was left
+            // with both tuners on.
+            let singleTunerRate = savedSource.flatMap { $0.matches(device) ? $0.singleTunerRate : nil }
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
+            savedSource?.singleTunerRate = singleTunerRate
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
@@ -1318,6 +1322,8 @@ public final class StationController {
         let dualMode = profile.operatingModes.first { $0.channels == 2 }
         let singleMode = profile.operatingModes.first { $0.channels == 1 }
         if dual, let dualMode, profile.inputs.count >= 2 {
+            // Both tuners may need another rate (the RSPduo: 2 MS/s each).
+            if channelSettings.count == 1 { savedSource?.singleTunerRate = first.sampleRate }
             first.modeName = dualMode.name
             first.sampleRate = dualMode.sampleRates.maximum
             // Running on tuner 2 alone: it stays as it is, as tuner 2, and
@@ -1365,6 +1371,12 @@ public final class StationController {
             if (try? profile.validate([kept])) == nil {
                 kept = first
                 kept.modeName = singleMode.name
+            }
+            // Back to the rate from before both tuners ran.
+            if channelSettings.count > 1, let rate = savedSource?.singleTunerRate {
+                var back = kept
+                back.sampleRate = rate
+                if (try? profile.validate([back])) != nil { kept = back }
             }
             channelSettings = [kept]
             displayedChannel = 0
@@ -2747,6 +2759,9 @@ struct SessionState: Codable {
         /// Tuner 1's settings then, for turning dual-tuner mode on again
         /// while running on tuner 2 alone.
         var firstTuner: ReceiverSettings?
+        /// The sample rate from before dual-tuner mode was turned on, for
+        /// turning it off again: both tuners share a rate of their own.
+        var singleTunerRate: Double?
 
         func matches(_ device: ReceiverDeviceInfo) -> Bool {
             device.driverName == driverName && (device.name == deviceName || device.profileID == profileID)
