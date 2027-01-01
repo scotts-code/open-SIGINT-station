@@ -1311,6 +1311,9 @@ actor DecoderEngine {
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
               let fc = probe.centerFrequency, probe.sampleRate > 0 else { return result }
         let rate = probe.sampleRate
+        // A recording that jumped counts its samples anew, and no wall clock
+        // puts its times right: everything starts over, the clock too.
+        if isRecording, lanes.contains(where: \.hasFailed) || timeBase.map({ range.upperBound < $0.referenceIndex }) ?? false { reset() }
         let heldEnded = heldJob.map { id in !lanes.contains { $0.lane.job.id == id && $0.isReceivingPicture } } ?? false
         let isSameTuning = tuning.map { $0.hz == fc && $0.rate == rate } ?? false
         if !isSameTuning || isStale || heldEnded || lanes.contains(where: \.hasFailed) || planListenHz != listenHz || planBand != analysisBand
