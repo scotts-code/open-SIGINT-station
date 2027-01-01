@@ -891,13 +891,20 @@ C3. See [the self-test](self-test.md).
 
 - [ ] Open the RSPduo with an antenna on it, turn on Listen so that Listen
   Zoom shows, and note your frequency, gain and notch switches.
-- [ ] Choose Receiver > Self-Test… and press Run Self-Test. Keep the main
-  window partly in view and leave the mouse still.
+- [ ] Choose Receiver > Self-Test…, set Checks to *By itself* and press Run
+  by Itself. Keep the main window partly in view and leave the mouse still.
 - [ ] No sound should come from the speakers while it runs.
 - [ ] When it finishes, the frequency, gain, notch switches and Listen should
   be as they were.
-- [ ] If Frequency accuracy says *Needs a look*, do step C7 and run the test
-  again: it should pass with the correction saved.
+- [ ] If Frequency accuracy says *Needs a look* and that a second station
+  agrees, run that check again at other times. Do step C7 only if it always
+  reads the same.
+- [ ] Make the window as narrow as it goes: the checkboxes, the three choices
+  and the buttons should all stay in view.
+- [ ] Press Run Again beside Display: only that check runs, and the other
+  results stay in the list, marked "earlier run".
+- [ ] Untick two checks: the button counts the rest, and the copied report
+  names the two that were left out. Tick All brings them back.
 - [ ] Run it again and retune by hand in the middle: the test should stop at
   once, and your settings from before it should be back.
 
@@ -910,7 +917,7 @@ About five minutes at the radio. It covers the unplug and sleep steps of B2.
 - [ ] Save anything you need first: this step pulls the receiver's cable
   while it runs.
 - [ ] In Receiver > Self-Test…, set Checks to *Guided, with you at the
-  radio* and press Run Self-Test.
+  radio* and press Run Guided Steps.
 - [ ] Follow the five steps: listen, watch the waterfall, unplug the antenna,
   unplug the USB cable, sleep and wake. The text and buttons should fit in
   the window, and each step should go on by itself once it is done.

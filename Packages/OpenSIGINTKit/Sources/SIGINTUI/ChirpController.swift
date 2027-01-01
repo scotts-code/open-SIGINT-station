@@ -184,15 +184,16 @@ public final class ChirpController {
     /// One pass of the live loop: search the samples that came in since.
     func step() async {
         guard settings.live else { return }
-        guard let station, station.receiver != nil else {
+        let paused = station?.selfTest.isRunning == true
+        guard let station, station.receiver != nil, !paused else {
             band = nil
-            problem = "No receiver is running."
+            problem = paused ? SelfTestController.pausedText : "No receiver is running."
             await engine.reset()
             return
         }
         let result = await engine.step(capture: station.capture, channel: station.displayedChannel, settings: settings.finder,
                                        usableHalfWidth: station.usableWidth / 2, now: Date().timeIntervalSince1970)
-        guard settings.live else { return }  // turned off meanwhile
+        guard settings.live, !station.selfTest.isRunning else { return }  // turned off or paused meanwhile
         apply(result)
     }
 
