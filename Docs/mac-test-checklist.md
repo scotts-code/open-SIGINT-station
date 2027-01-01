@@ -1676,6 +1676,9 @@ The Decode menu is right after the Listen menu.
   145.050 MHz: the list should show it beside 144.390. In Decode > Where Decoders Look,
   set APRS to Standard frequencies: 145.050 and its violet mark should go, and stay away
   when Listen moves.
+- [ ] **APRS, no waiting:** with Live FT8, FT4, CW, PSK31 and SSTV on as well, watch
+  144.390 MHz in the waterfall. A packet should be listed 1 to 3 seconds after its
+  burst appears, and each one only once.
 - [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
   band with Live APRS on, for a few minutes. No packet should appear.
 - [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode

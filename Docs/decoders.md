@@ -587,6 +587,10 @@ sample rate makes a new plan; the bands in use are written to the event
 log. Moving the Listen frequency or filter a little does the same, but live
 Morse and RTTY then go on after the last character, on the same line.
 
+Live decoders run side by side, so a slow one holds up no other. At most half of the
+Mac's processor cores work on them at once. An APRS packet is listed as soon as its
+checksum shows that it is whole, usually within a second of its end.
+
 APRS is read on 144.390 MHz (North America) and 145.825 MHz (satellites and the
 space station) whenever the capture holds them, and on the Listen frequency above
 28 MHz unless **Where it looks** below says otherwise. Each packet is a line; the same packet again within 30 s, passed on by

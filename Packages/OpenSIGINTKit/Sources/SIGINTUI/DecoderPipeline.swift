@@ -273,13 +273,16 @@ final class DecoderPipeline {
             nextSlot[job.id] = slot
         case let .continuous(longest, preamble):
             let from = acceptFrom[job.id] ?? (oldest + preamble)
-            guard final || newest - from >= longest + 1 else { break }
-            let acceptUntil = final ? Double.infinity : newest - longest
+            guard final || newest - from >= longest + job.every else { break }
+            // A packet whose checksum is right is whole, so it need not wait
+            // for later signal; `isRepeat` drops it when it is read again.
+            let isProven = job.decoderID == APRSDecoder.id
+            let acceptUntil = final || isProven ? Double.infinity : newest - longest
             // A character is known by the ones around it, so one missed in an
             // earlier window may turn up in a later one: go on from the last read.
             let first = Self.byCharacter.contains(job.decoderID) ? readTo[job.id] ?? from : from
             if Self.byCharacter.contains(job.decoderID) { readTo[job.id] = first }
-            events += run(job, tap: tap, from: from - preamble - job.lookback - 0.05, to: newest) { t in t >= first && t < acceptUntil }
+            events += run(job, tap: tap, from: from - preamble - job.lookback - 0.05, to: newest) { t in (t >= first || isProven) && t < acceptUntil }
             acceptFrom[job.id] = final ? newest : newest - longest
         }
         return events

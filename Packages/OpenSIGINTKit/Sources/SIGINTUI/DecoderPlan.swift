@@ -234,6 +234,8 @@ public struct DecodeJob: Equatable, Sendable, Identifiable {
     /// Continuous jobs: seconds of signal already decoded that each window
     /// takes in again, for what builds up over a transmission.
     public var lookback = 0.0
+    /// Continuous jobs: seconds of new signal before the next window is decoded.
+    public var every = 1.0
     /// Its band comes from the Listen frequency or filter.
     public var followsListen = false
 
@@ -483,7 +485,10 @@ public struct DecoderPlan: Equatable, Sendable {
                 plan.jobs.append(DecodeJob(id: "aprs@\(Int(f))", decoderID: APRSDecoder.id, label: label,
                                            lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
                                            decimation: autoDecimation(bw),
-                                           timing: .continuous(longest: APRSDecoder.longestSeconds, preamble: 0.6), keepSeconds: 10))
+                                           timing: .continuous(longest: APRSDecoder.longestSeconds, preamble: 0.6), keepSeconds: 10,
+                                           // Packets are listed as soon as they are read whole. What a busy
+                                           // channel has held back (`APRSDecoder.busySeconds`) is still there.
+                                           lookback: APRSDecoder.busySeconds, every: 0.5))
             }
             let chosen = settings.place("aprs")
             let isInBand = chosen == .analysis && analysisBand.map { $0.upperBound - $0.lowerBound <= 2 * bw } ?? true
