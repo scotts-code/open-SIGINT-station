@@ -1868,8 +1868,6 @@ private struct BandPlanBarsMenu: View {
 
 private struct AnalysisBandSection: View {
     @Bindable var controller: StationController
-    @State private var lowerText = ""
-    @State private var upperText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1879,35 +1877,22 @@ private struct AnalysisBandSection: View {
                 get: { controller.analysisBand.mode == .auto },
                 set: { auto in
                     if auto {
-                        controller.analysisBand.mode = .auto
+                        controller.removeAnalysisBand()
                     } else {
-                        let view = controller.viewport
-                        let quarter = view.visibleWidth / 4
-                        let middle = view.frequency(atFraction: 0.5)
-                        controller.analysisBand.mode = .manual(lower: middle - quarter, upper: middle + quarter)
+                        let band = controller.startingBand
+                        controller.setAnalysisBand(band.lowerBound, band.upperBound)
                     }
                 }
             ))
-            .help("The band the live inspector, the intensity trace and radar analysis use. Detections do not follow it: they watch the whole span. Auto: no band is set, and they use the active box or what is on screen. Turn it off, or ⇧-drag across the spectrum, to choose a band.")
-            if case .manual = controller.analysisBand.mode {
-                HStack {
-                    TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
-                    Text("to")
-                    TextField("Upper MHz", text: $upperText).textFieldStyle(.roundedBorder).onSubmit(commit)
-                    MarkerRangeMenu(apply: setEdges)
-                }
-                .monospacedDigit()
-                Button("Zoom to band") {
-                    if case .manual(let lower, let upper) = controller.analysisBand.mode {
-                        let margin = (upper - lower) * 0.1
-                        controller.zoom(to: (lower - margin) ... (upper + margin))
-                    }
-                }
+            .help("The band the live inspector, the intensity trace and radar analysis use. Detections do not follow it: they watch the whole span. Auto: no band is set, and they use the active box or what is on screen. Turn it off, type a number below, or ⇧-drag across the spectrum, to choose a band.")
+            AnalysisBandFields(controller: controller)
+            if controller.manualBand != nil {
+                Button("Zoom to band") { controller.zoomToChosenBand() }
             } else {
-                HStack {
-                    Text("⇧-drag across the spectrum to choose a band.").font(.caption).foregroundStyle(.secondary)
-                    MarkerRangeMenu(apply: setEdges)
-                }
+                Text("Type an edge, a center or a width, or ⇧-drag across the spectrum, to choose a band.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(controller.analysisBandNotes, id: \.self) { note in
                 Text(note).font(.caption).foregroundStyle(.orange)
@@ -1916,35 +1901,94 @@ private struct AnalysisBandSection: View {
             SidebarGroupTitle("Background zones")
             BackgroundZoneRows(controller: controller)
         }
-        .onAppear(perform: sync)
-        .onChange(of: controller.analysisBand) { sync() }
     }
+}
 
-    private func sync() {
-        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
-        lowerText = String(format: "%.6f", lower / 1e6)
-        upperText = String(format: "%.6f", upper / 1e6)
-    }
+/// The analysis band in numbers: its two edges, or its center and width.
+/// All four always agree, and are empty while no band is set.
+private struct AnalysisBandFields: View {
+    let controller: StationController
 
-    /// Sets one or both edges (from markers); turns Auto off.
-    private func setEdges(_ lower: Double?, _ upper: Double?) {
-        var low = lower, high = upper
-        if case .manual(let l, let u) = controller.analysisBand.mode {
-            low = low ?? l
-            high = high ?? u
-        } else {
-            let view = controller.viewport
-            low = low ?? view.frequency(atFraction: 0)
-            high = high ?? view.frequency(atFraction: 1)
+    var body: some View {
+        let band = controller.manualBand
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                MegahertzField(title: "From", value: band?.lowerBound,
+                               help: "The band's lower edge in MHz. Type a value and press Return. The upper edge stays where it is; type a value above it and the whole band moves there, as wide as before.") {
+                    controller.setAnalysisBand(.lower, to: $0)
+                }
+                Text("to")
+                MegahertzField(title: "To", value: band?.upperBound,
+                               help: "The band's upper edge in MHz. Type a value and press Return. The lower edge stays where it is; type a value below it and the whole band moves there, as wide as before.") {
+                    controller.setAnalysisBand(.upper, to: $0)
+                }
+                Text("MHz").foregroundStyle(.secondary)
+                MarkerRangeMenu(apply: setEdges)
+            }
+            HStack(spacing: 6) {
+                Text("Center").frame(minWidth: 56, alignment: .leading)
+                MegahertzField(title: "Center", value: band.map { ($0.lowerBound + $0.upperBound) / 2 },
+                               help: "The middle of the band in MHz. Type a value and press Return. The width stays the same.") {
+                    controller.setAnalysisBand(.center, to: $0)
+                }
+                Text("MHz").foregroundStyle(.secondary)
+                MarkerFrequencyMenu { controller.setAnalysisBand(.center, to: $0) }
+            }
+            NumberSlider(title: "Width", value: Binding(
+                get: {
+                    let shown = controller.manualBand ?? controller.startingBand
+                    return shown.upperBound - shown.lowerBound
+                },
+                set: { controller.setAnalysisBand(.width, to: $0) }
+            ), range: StationController.narrowestAnalysisBand ... controller.widestAnalysisBand, logarithmic: true,
+                         display: { controller.manualBand == nil ? "" : FrequencyFormatting.compact(hertz: $0) },
+                         help: "How wide the band is. The center stays where it is. Type 25k for 25 kHz or 1.2M for 1.2 MHz; a number alone is in Hz.",
+                         fieldWidth: 90, valueColumn: 90, isAutomatic: band == nil)
         }
-        guard let a = low, let b = high, a != b else { return }
-        controller.analysisBand.mode = .manual(lower: min(a, b), upper: max(a, b))
     }
+
+    /// Sets one or both edges from markers; turns Auto off.
+    private func setEdges(_ lower: Double?, _ upper: Double?) {
+        if let lower, let upper {
+            controller.setAnalysisBand(lower, upper)
+        } else if let lower {
+            controller.setAnalysisBand(.lower, to: lower)
+        } else if let upper {
+            controller.setAnalysisBand(.upper, to: upper)
+        }
+    }
+}
+
+/// A frequency field in MHz that also takes a unit ("7100k"). Return, or
+/// leaving the field, sets what was typed. Empty while `value` is nil.
+private struct MegahertzField: View {
+    let title: String
+    let value: Double?
+    let help: String
+    let apply: (Double) -> Void
+
+    @State private var entry = NumberEntry()
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        TextField(title, text: $entry.text)
+            .textFieldStyle(.roundedBorder)
+            .monospacedDigit()
+            .focused($editing)
+            .onSubmit(commit)
+            .accessibilityLabel(title)
+            .help(help)
+            .onAppear(perform: sync)
+            .onChange(of: shownText) { if !editing || entry.isUntouched { sync() } }
+            .onChange(of: editing) { if !editing { commit() } }
+    }
+
+    private var shownText: String { value.map { String(format: "%.6f", $0 / 1e6) } ?? "" }
+
+    private func sync() { entry.show(shownText) }
 
     private func commit() {
-        if let lower = Double(lowerText), let upper = Double(upperText), upper > lower {
-            controller.analysisBand.mode = .manual(lower: lower * 1e6, upper: upper * 1e6)
-        }
+        if let hertz = entry.typed(plainUnit: 1e6) { apply(hertz) }
         sync()
     }
 }
