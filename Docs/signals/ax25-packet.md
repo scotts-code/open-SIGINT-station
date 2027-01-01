@@ -1,3 +1,5 @@
+<!-- types: ax25-packet -->
+
 # Packet radio, 1,200 baud
 
 A short, solid FM burst with evenly spaced spikes in its spectrum. Hams use it to send data between computers, and [APRS](aprs.md) is built on it.

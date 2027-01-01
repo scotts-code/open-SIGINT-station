@@ -42,8 +42,10 @@ struct ControlsHelpWindow: View {
     }
 }
 
-private struct HelpBlockView: View {
+/// One block of a help page. `picture` finds the image for a path.
+struct HelpBlockView: View {
     let block: HelpDocument.Block
+    var picture: (String) -> Image? = { _ in nil }
 
     var body: some View {
         switch block {
@@ -54,13 +56,17 @@ private struct HelpBlockView: View {
         case .paragraph(let text):
             Text(inline(text)).fixedSize(horizontal: false, vertical: true)
         case .bullets(let items):
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("•")
-                        Text(inline(item)).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            list(items) { _ in "•" }
+        case .numbered(let items):
+            list(items) { "\($0 + 1)." }
+        case .image(let alt, let source):
+            if let image = picture(source) {
+                image.resizable().scaledToFit()
+                    .frame(maxWidth: 900)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .accessibilityLabel(alt)
+            } else {
+                Text(alt).italic().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         case .table(let header, let rows):
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
@@ -81,6 +87,17 @@ private struct HelpBlockView: View {
             }
             .padding(10)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    private func list(_ items: [String], mark: @escaping (Int) -> String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(mark(index)).monospacedDigit()
+                    Text(inline(item)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 

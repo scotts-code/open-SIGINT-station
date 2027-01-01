@@ -15,6 +15,7 @@ The Recordings section in the sidebar has one for the last recording too. Change
 | `Recordings/Carriers` | Saved carrier data |
 | `Recordings/Reports` | Monitoring reports |
 | `Analyses` | Saved analyses |
+| `Signal Catalog` | Catalog entries you write yourself |
 
 These stay in `~/Library/Application Support/open-SIGINT-station`, because the
 app needs them at every launch, whether or not a disk is connected:
@@ -27,8 +28,8 @@ app needs them at every launch, whether or not a disk is connected:
 
 Nothing already saved is moved or deleted when you choose or change the folder.
 The one exception is the file the question is about. File > Save Folder… >
-Show Older Files in Library opens the old place. Saved analyses are listed from
-both places, and saving over an older one replaces it where it is.
+Show Older Files in Library opens the old place. Saved analyses and your own
+catalog entries are listed from both places, and saving over an older one replaces it where it is.
 
 The disk limit for saved carrier data (Carriers section) deletes the oldest
 files in `Recordings/Carriers` of the folder in use. It only touches files

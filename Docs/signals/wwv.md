@@ -1,3 +1,5 @@
+<!-- types: wwv-wwvh -->
+
 # WWV time station
 
 A strong, steady carrier on exactly 5, 10 or 15 MHz, with a tick every second, a tone for most of the minute and a voice giving the time. WWV is run by the US National Institute of Standards and Technology (NIST) in Colorado. Its sister station, WWVH, is in Hawaii.
