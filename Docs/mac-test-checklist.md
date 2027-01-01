@@ -751,8 +751,9 @@ access points the import listed; whether Wireshark opened the export.
   the third chirp should read exactly 80 kHz/s. Restore Defaults puts the
   list back.
 - [ ] Turn on Listen for Chirps with the simulated receiver running. The
-  window should say which frequencies it is listening to, and find nothing.
-  Turn it off again.
+  window should say which frequencies it is listening to, and add a "Heard
+  once" row about every 2 seconds: the simulated band has a sweep of its own
+  from 9.5 to 10.1 MHz (300 kHz/s). Turn it off again.
 
 **Report:** the three rows (a screenshot is best), and anything in the window
 that is cut off or hard to read.
@@ -1091,6 +1092,9 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] With Tuner 2 shown, turn Dual tuner off: Tuner 2 keeps running alone on
   its own frequency, input and gain. Turn it on again: Tuner 2 stays shown as it
   was, and Tuner 1 comes back on its own settings.
+- [ ] With one tuner at 6 MS/s, turn Dual tuner on (2 MS/s each), then off: the
+  Sample rate pop-up button is back at 6 MS/s. Do it again, but quit and reopen the
+  app while Dual tuner is on: turning it off still goes back to 6 MS/s.
 - [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
   (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
   without retuning it: it shows its own band at once, not Tuner 1's stations
