@@ -79,7 +79,7 @@ private struct SelfTestHeader: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -198,10 +198,13 @@ private struct SelfTestFooter: View {
             #if os(macOS)
             .pickerStyle(.radioGroup)
             #endif
-            .fixedSize()
             .disabled(test.isRunning)
             .help("By itself needs nobody at the controls. Guided asks you to listen, look, and unplug cables.")
             .accessibilityIdentifier("self-test.part")
+            if let note = test.part.note {
+                Text(note).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 // Beside the button it holds back, or nobody finds it.
                 if let reason {
@@ -233,6 +236,8 @@ private struct SelfTestFooter: View {
                 }
             }
         }
+        // Too wide for the window, it would be cut off at both sides.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 }
 #endif

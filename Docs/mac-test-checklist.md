@@ -881,6 +881,8 @@ C3. See [the self-test](self-test.md).
   be as they were.
 - [ ] If Frequency accuracy says *Needs a look* and names Calibration, do step C7 and run the test
   again: it should pass with the correction saved.
+- [ ] Make the window as narrow as it goes: the checkboxes, the three choices
+  and the buttons should all stay in view.
 - [ ] Press Run Again beside Display: only that check runs, and the other
   results stay in the list, marked "earlier run".
 - [ ] Untick two checks: the button counts the rest, and the copied report
