@@ -108,6 +108,14 @@ final class DecodePanelTests: XCTestCase {
         XCTAssertEqual(last.last?.text, "400")
     }
 
+    func testAMessageKeepsWhatSetsTheAppsOwnWordsApart() async {
+        var coded = entry("aprs", "PHG5130 (25 watts)", at: 15)
+        coded.fields[DecodedMessage.explanationField] = "(25 watts)"
+        coded.isLive = true
+        let line = DecodePanelLine.lines([coded], key: "aprs")[0]
+        XCTAssertEqual(DecodedTextPart.parts(line.text, explanation: line.fields[DecodedMessage.explanationField]).map(\.isExplanation), [false, true])
+    }
+
     func testAddDecoderSaysWhereEachWouldRead() async throws {
         let none = makeController { $0.cwLive = true }.offers
         XCTAssertFalse(none.contains { $0.id == "cw" }, "it is on already")

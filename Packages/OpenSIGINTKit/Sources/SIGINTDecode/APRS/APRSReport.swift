@@ -34,6 +34,36 @@ public struct APRSReport: Equatable, Sendable {
         var isEmpty: Bool { self == Weather() }
     }
 
+    /// What a fixed station says it transmits with (the code "PHG5132").
+    public struct Equipment: Equatable, Sendable {
+        /// The code as sent.
+        public var code: String
+        public var watts: Int
+        /// Above the average terrain around it.
+        public var antennaFeet: Int
+        public var gainDB: Int
+        /// Degrees of the strongest direction, 45 to 360; nil for all alike.
+        public var direction: Int?
+
+        /// Reads the code at the start of a comment. Some stations add how
+        /// many packets they send an hour, and a slash.
+        init?(_ comment: ArraySlice<UInt8>) {
+            let start = Array(comment.prefix(9)), c = start.dropFirst(3).prefix(4).map { Int($0) - 0x30 }
+            guard start.starts(with: Array("PHG".utf8)), c.count == 4, (0 ... 9).contains(c[0]), (0 ... 11).contains(c[1]), (0 ... 9).contains(c[2]), (0 ... 8).contains(c[3]) else { return nil }
+            watts = c[0] * c[0]
+            antennaFeet = 10 << c[1]
+            gainDB = c[2]
+            direction = c[3] == 0 ? nil : c[3] * 45
+            let rated = start.count == 9 && start[8] == UInt8(ascii: "/") && (isDigit(start[7]) || (0x41 ... 0x5A).contains(start[7]))
+            code = string(start.prefix(rated ? 9 : 7))
+        }
+
+        /// The code in words.
+        var text: String {
+            "\(watts) W, antenna \(antennaFeet) ft above average terrain, \(gainDB) dB gain " + (direction.map { "toward \($0)°" } ?? "in all directions")
+        }
+    }
+
     public var kind: Kind
     public var position: Position?
     /// The two characters that choose the map symbol: table, then symbol.
@@ -50,6 +80,8 @@ public struct APRSReport: Equatable, Sendable {
     public var addressee: String?
     public var messageNumber: String?
     public var weather: Weather?
+    /// The sender's transmitter and antenna.
+    public var equipment: Equipment?
     /// What a Mic-E radio is set to ("En route", "Emergency").
     public var micEStatus: String?
     /// Comment, status or message text.
@@ -238,6 +270,10 @@ public struct APRSReport: Equatable, Sendable {
             }
             rest = rest.dropFirst(7)
         }
+        if let found = Equipment(rest[...]) {
+            equipment = found
+            rest = rest.dropFirst(found.code.utf8.count)
+        }
         var comment = Self.string(rest)
         if let mark = comment.range(of: "/A="), let end = comment.index(mark.upperBound, offsetBy: 6, limitedBy: comment.endIndex),
            let feet = Int(comment[mark.upperBound ..< end]) {
@@ -358,6 +394,8 @@ public struct APRSReport: Equatable, Sendable {
             report.micEStatus = ["Emergency", "Priority", "Special", "Committed", "Returning", "In service", "En route", "Off duty"][code]
         }
         var rest = Array(s.dropFirst(8))
+        // Some radios end the packet with a carriage return, after their make.
+        while let last = rest.last, last < 0x20 { rest.removeLast() }
         // A radio's make: one byte before the text, and one or two after it.
         if let first = rest.first, [0x20, 0x3E, 0x5D, 0x60, 0x27].contains(first) {
             rest.removeFirst()
@@ -483,6 +521,7 @@ public struct APRSReport: Equatable, Sendable {
         }
         if let altitudeFeet { parts.append("altitude \(altitudeFeet) ft") }
         if let weather { parts += weather.parts }
+        if let equipment { parts.append("\(equipment.code): \(equipment.text)") }
         if !text.isEmpty { parts.append("\"\(text)\"") }
         return joined(parts)
     }

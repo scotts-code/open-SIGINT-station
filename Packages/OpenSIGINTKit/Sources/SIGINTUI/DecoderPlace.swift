@@ -8,6 +8,8 @@ import SIGINTCore
 public enum DecoderPlace: String, Codable, CaseIterable, Sendable {
     /// Its standard frequencies inside the capture; APRS and SSTV also look where Listen is.
     case usual
+    /// For APRS and SSTV: their standard frequencies alone, wherever Listen is.
+    case standard
     /// The Listen frequency or filter only, whether Listen is on or off.
     case listen
     /// The analysis band only.
@@ -34,8 +36,8 @@ public struct PlacedDecoder: Sendable, Identifiable {
         onListen("dstar", "D-STAR", \.dstarLive, filter: false), onListen("cw", "CW", \.cwLive, filter: false),
         onListen("rtty", "RTTY", \.rttyLive, filter: true), onListen("psk31", "PSK31", \.psk31Live, filter: true),
         onListen("mfsk16", "MFSK16", \.mfsk16Live, filter: true),
-        PlacedDecoder(id: "aprs", name: "APRS", places: [.usual, .listen, .analysis], listensByDefault: true, searchesFilter: false, isLive: \.aprsLive),
-        PlacedDecoder(id: "sstv", name: "SSTV", places: [.usual, .listen, .analysis], listensByDefault: true, searchesFilter: true, isLive: \.sstvLive),
+        PlacedDecoder(id: "aprs", name: "APRS", places: [.usual, .standard, .listen, .analysis], listensByDefault: true, searchesFilter: false, isLive: \.aprsLive),
+        PlacedDecoder(id: "sstv", name: "SSTV", places: [.usual, .standard, .listen, .analysis], listensByDefault: true, searchesFilter: true, isLive: \.sstvLive),
     ]
 
     private static func standard(_ id: String, _ name: String, _ path: WritableKeyPath<DecoderSettings, Bool>) -> PlacedDecoder {
@@ -52,6 +54,7 @@ public struct PlacedDecoder: Sendable, Identifiable {
     public func title(of place: DecoderPlace) -> String {
         switch place {
         case .usual: return listensByDefault ? "Standard frequencies and Listen" : "Standard frequencies"
+        case .standard: return "Standard frequencies"
         case .listen: return searchesFilter ? "Listen filter" : "Listen frequency"
         case .analysis: return "Analysis band"
         }
