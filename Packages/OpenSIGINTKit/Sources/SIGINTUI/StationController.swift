@@ -525,6 +525,9 @@ public final class StationController {
     public var carrierSort: CarrierSort = .frequency
     /// The Open Recording file panel (the sidebar button and File menu).
     public var showingImporter = false
+    /// A frequency typed for Listen that the receiver's span doesn't hold:
+    /// see `waitingListenEntry`.
+    var listenEntryOutside: Double?
     /// The tab the Settings window shows.
     public var settingsTab = SettingsTab.general
 
@@ -1059,6 +1062,18 @@ public final class StationController {
               let device = catalog.flatMap(\.devices).first(where: saved.matches) else { return false }
         open(device)
         return receiver != nil
+    }
+
+    /// The receiver used last, while nothing is open and it is plugged in:
+    /// the toolbar's Start opens it.
+    public var startableReceiver: ReceiverDeviceInfo? {
+        guard sourceName == nil, let saved = savedSource else { return nil }
+        return catalog.flatMap(\.devices).first(where: saved.matches)
+    }
+
+    /// Start: opens the receiver used last, with the settings it had.
+    public func startLastReceiver() {
+        if let device = startableReceiver { open(device) }
     }
 
     /// Opens the receiver used last, for a scheduled session: like

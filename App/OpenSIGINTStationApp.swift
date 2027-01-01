@@ -24,7 +24,8 @@ struct OpenSIGINTStationApp: App {
                 #endif
         }
         #if os(macOS)
-        .windowToolbarStyle(.unified)
+        // Its name is in the menu bar and the Window menu: the toolbar needs the room.
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             StationCommands(controller: controller)
             MonitorCommands(controller: controller)

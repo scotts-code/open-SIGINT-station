@@ -105,7 +105,7 @@ extension StationController {
     /// inside a notch that is on.
     public var listenAlert: String? {
         if listeningOutsideReceiver {
-            return "The listening frequency is outside what the receiver is tuned to, so nothing is heard. See Listen in the sidebar's Radio tab."
+            return "The listening frequency is outside what the receiver is tuned to, so nothing is heard. The bar above the spectrum offers to fix it."
         }
         if listeningOnReceiverCenter { return "Listening on the receiver center spike. See Listen in the sidebar's Radio tab: Move Receiver Away." }
         if let hit = notchAtVFO {

@@ -1408,7 +1408,7 @@ struct ListenWindow: View {
     var body: some View {
         HStack(spacing: 0) {
             ScrollView {
-                ListenControls(controller: controller)
+                ListenControls(controller: controller, isComplete: true)
                     .padding(12)
                     .frame(width: 300, alignment: .leading)
             }

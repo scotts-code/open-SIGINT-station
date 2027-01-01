@@ -525,13 +525,13 @@ caption under Spectrum in the sidebar's View tab shows the bin width and resolut
 
 The receiver's center frequency sets what can be heard: listening picks a
 frequency inside the span the receiver is tuned to (half the sample rate
-either side of the center), shown under the Listen section's VFO field as
-"Receiver hears …". A frequency typed there (or picked from a marker) outside
-that span is not taken: the VFO stays put and the Listen section offers
+either side of the center), shown in the sidebar's Listen section as
+"Receiver hears …". A frequency typed in the toolbar (or picked from a marker) outside
+that span is not taken: the VFO stays put and a bar above the spectrum offers
 Move Receiver There, which retunes the receiver (just below the frequency on
 receivers with a center spike) and listens there. If a retune leaves the VFO
 far outside the span, Listen follows to the new center. If it leaves the VFO
-in the filtered strip at an edge, the section and the zoom's header say
+in the filtered strip at an edge, that bar and the zoom's header say
 nothing is heard there, with Bring VFO Back.
 "Receiver hears" is the clean part of the capture (the receiver's usable
 bandwidth, 1.6 MHz at 2 MS/s); the filtered edges are left out. Sliding the
@@ -539,8 +539,8 @@ receiver keeps the VFO where it is while it stays in that part, then holds
 it just inside the edge with the whole filter in. The zoom is black beyond
 the capture's edges.
 
-Back and Forward (with a Recent pop-up button) sit under the Receiver
-section's frequency and the Listen section's VFO field. They step through
+Back, Forward and the recent frequencies are in the arrow menu beside each
+frequency in the toolbar. They step through
 the receiver and listening frequencies visited this session; a drag or a run
 of quick changes counts as one step. Going back to a listening frequency the
 receiver no longer covers moves the receiver there too.
@@ -602,7 +602,7 @@ later), and logs each transmission in the Decoders window. V2 call signs show
 5 to 15 seconds into a transmission; V1 call signs are not read. Between
 voices Listen is silent, unless "Play sideband between voices" is on.
 
-**Receiver follows Listen** (a switch under the VFO field): tune Listen
+**Receiver follows Listen** (a switch in the sidebar's Listen section): tune Listen
 anywhere the receiver can reach and the receiver comes along, parked to one
 side of the signal (below it by Move Receiver Away's offset; above it at the
 receiver's tuning limit) so its center spike stays off it. Moves that stay
@@ -744,11 +744,30 @@ on its radio frequency when you retune, and is kept for that receiver.
 A notch also removes any real signal inside its width, so keep it narrow.
 Raw recordings and measurements always have the full signal.
 
+## Toolbar
+
+The toolbar, across the top of the window, has what is used all the time:
+
+- **Start or Stop.** Start opens the receiver used last, with the settings it
+  had. Choose another under Source in the sidebar's Radio tab, or in the
+  Receiver menu.
+- **Receiver center** and **Listen frequency**, in MHz. Type a value and press
+  Return. The arrow beside each opens the frequencies visited this session and
+  your markers, and for Listen also the memories in the chosen bank. With two
+  tuners, the first is the center of the tuner shown.
+- **Listen**, on or off, with its mode, mute and volume.
+- **Record I/Q.** The arrow beside it has Save Last N s of I/Q and Record
+  Audio (WAV).
+
+The line under it, above the spectrum, has the Zoom buttons. While something
+records it says for how long.
+
+While the Listen window is open, its controls and the toolbar's do the same.
+
 ## Sidebar
 
-Zoom and the Listen switch, with its mode, frequency and mute button, stay in
-view at the top, and so do the previous and next memory buttons once you have saved a
-[memory](memories.md). Below them, three tabs hold the rest:
+Once you have saved a [memory](memories.md), the previous and next memory
+buttons stay in view at the top. Below them, three tabs hold the rest:
 
 | Tab | Shortcut | Sections |
 |---|---|---|

@@ -8,8 +8,8 @@ import SIGINTDisplay
 
 /// The receiver sets what can be heard: listening picks a frequency inside
 /// the span the receiver is tuned to. A frequency typed into Listen outside
-/// that span is not taken silently; the Listen section says so and offers
-/// to move the receiver there instead.
+/// that span is not taken silently; a bar above the spectrum says so and
+/// offers to move the receiver there instead.
 extension StationController {
     /// The frequencies the listening VFO can usefully reach: the clean part
     /// of the span the receiver is tuned to (its usable bandwidth around the

@@ -34,43 +34,20 @@ public struct StationView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            Sidebar(controller: controller)
-                .frame(width: Self.sidebarWidth)
-                // Nothing in the sidebar draws over the spectrum next to it.
-                .clipped()
+        window
+            #if os(macOS)
+            .toolbar { StationToolbar(controller: controller) }
+            #endif
+    }
+
+    /// Everything under the toolbar.
+    private var window: some View {
+        VStack(spacing: 0) {
+            #if !os(macOS)
+            StationToolbarRow(controller: controller)
             Divider()
-            VStack(spacing: 0) {
-                if let offer = controller.continueAnalysisOffer {
-                    ContinueAnalysisBar(controller: controller, offer: offer)
-                    Divider()
-                }
-                StatusBar(controller: controller)
-                Divider()
-                if let notice = controller.memories.notice {
-                    MemoryNoticeBar(controller: controller, notice: notice)
-                    Divider()
-                }
-                if !controller.messages.isEmpty {
-                    MessageBar(controller: controller)
-                    Divider()
-                }
-                if controller.sourceName == nil {
-                    emptyState
-                } else {
-                    WaterfallView(controller: controller)
-                    if controller.audio.enabled && !controller.listenZoom.poppedOut {
-                        ListenZoomStrip(controller: controller)
-                    }
-                }
-                if controller.decoders.panel.isShown, controller.sourceName != nil || controller.decoders.anyOn {
-                    DecodePanel(controller: controller)
-                }
-                if controller.fileSource != nil {
-                    Divider()
-                    FileTransport(controller: controller)
-                }
-            }
+            #endif
+            panes
         }
         .environment(controller)
         // From the Decode panel, a box's result or the mark of a signal sent to another program.
@@ -136,6 +113,48 @@ public struct StationView: View {
         }
     }
 
+    private var panes: some View {
+        HStack(spacing: 0) {
+            Sidebar(controller: controller)
+                .frame(width: Self.sidebarWidth)
+                // Nothing in the sidebar draws over the spectrum next to it.
+                .clipped()
+            Divider()
+            VStack(spacing: 0) {
+                if let offer = controller.continueAnalysisOffer {
+                    ContinueAnalysisBar(controller: controller, offer: offer)
+                    Divider()
+                }
+                StatusBar(controller: controller)
+                Divider()
+                ListenOutsideBar(controller: controller)
+                if let notice = controller.memories.notice {
+                    MemoryNoticeBar(controller: controller, notice: notice)
+                    Divider()
+                }
+                if !controller.messages.isEmpty {
+                    MessageBar(controller: controller)
+                    Divider()
+                }
+                if controller.sourceName == nil {
+                    emptyState
+                } else {
+                    WaterfallView(controller: controller)
+                    if controller.audio.enabled && !controller.listenZoom.poppedOut {
+                        ListenZoomStrip(controller: controller)
+                    }
+                }
+                if controller.decoders.panel.isShown, controller.sourceName != nil || controller.decoders.anyOn {
+                    DecodePanel(controller: controller)
+                }
+                if controller.fileSource != nil {
+                    Divider()
+                    FileTransport(controller: controller)
+                }
+            }
+        }
+    }
+
     static let sidebarWidth: CGFloat = 300
 
     private var emptyState: some View {
@@ -145,7 +164,8 @@ public struct StationView: View {
                 .foregroundStyle(.secondary)
             Text("Choose a receiver or open a recording")
                 .font(.title2)
-            Text("Pick one from the Source menu on the left. The simulated receiver works without hardware.")
+            Text("Press Start in the toolbar for the receiver used last, or choose one under Source in the sidebar or in the Receiver menu. The simulated receiver works without hardware.")
+                .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -196,7 +216,7 @@ private struct StatusBar: View {
     /// narrow window the least important items go first and whole, so
     /// warnings and the receiver's name are never squeezed.
     private enum Detail: Int {
-        case essentials, listening, clock, timers, all
+        case essentials, clock, timers, all
     }
 
     var body: some View {
@@ -204,7 +224,6 @@ private struct StatusBar: View {
             bar(.all)
             bar(.timers)
             bar(.clock)
-            bar(.listening)
             bar(.essentials)
         }
         .font(.callout)
@@ -220,9 +239,6 @@ private struct StatusBar: View {
     private func bar(_ detail: Detail) -> some View {
         HStack(spacing: 16) {
             Text(controller.sourceName ?? "No source").font(.headline).lineLimit(1)
-            if let center = controller.captureCenter {
-                Text(FrequencyFormatting.string(hertz: center)).monospacedDigit().fixedSize()
-            }
             if controller.captureRate > 0, detail != .essentials {
                 Text(FrequencyFormatting.sampleRate(controller.captureRate)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
@@ -239,12 +255,16 @@ private struct StatusBar: View {
                 Text("\(controller.droppedSamples) samples dropped").monospacedDigit().foregroundStyle(.orange).fixedSize()
                     .help("Samples the receiver delivered that the app could not take in time, counted since the stream started or was last reconfigured. They show as gaps in recordings.")
             }
-            // The word alone: the time and size are beside the Stop button.
             if let recording = RecordingLabel.indicator(iq: controller.isRecording, audio: controller.isRecordingAudio) {
                 Label(recording.text, systemImage: "record.circle.fill")
                     .foregroundStyle(.red)
                     .fixedSize()
                     .help(recording.help)
+                // How long, as the sidebar can be at another tab.
+                Text(RecordingLabel.clock(controller.isRecording ? controller.recordingSeconds : controller.audioRecordingSeconds))
+                    .monospacedDigit()
+                    .foregroundStyle(.red)
+                    .fixedSize()
             }
             #if os(macOS)
             if let saved = controller.savedRecording, !controller.isRecording {
@@ -279,19 +299,14 @@ private struct StatusBar: View {
             Spacer(minLength: 0)
             if controller.audio.enabled {
                 if let block = controller.listeningBlock {
-                    // In place of the summary, and a warning, so it stays in
-                    // a narrow window.
+                    // A warning, so it stays in a narrow window.
                     Label("Private band: no audio", systemImage: "hand.raised")
                         .foregroundStyle(.orange)
                         .fixedSize()
                         .help(block.localizedDescription)
-                } else if detail != .essentials {
-                    Label(listeningSummary, systemImage: controller.audio.output == .speakers && !controller.audio.muted ? "speaker.wave.2" : "speaker.slash")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
                 }
             }
+            if controller.sourceName != nil { ZoomButtons(controller: controller) }
             TimerStrip(controller: controller, showsTimers: detail.rawValue >= Detail.timers.rawValue,
                        showsClock: detail.rawValue >= Detail.clock.rawValue)
             if controller.sourceName != nil, detail == .all {
@@ -359,15 +374,6 @@ private struct TimerStrip: View {
             .fixedSize()
             .help("Choose which timers show here, or open the event log. All timers are tracked all the time.")
         }
-    }
-}
-
-extension StatusBar {
-    var listeningSummary: String {
-        let demod = controller.audio.demod
-        let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
-        let width: String = FrequencyFormatting.string(hertz: demod.bandwidth, decimals: 1)
-        return "\(controller.audio.mode.name) \(vfo) · \(width)"
     }
 }
 
@@ -519,7 +525,7 @@ private struct Sidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                if controller.sourceName != nil { PinnedControls(controller: controller) }
+                if controller.sourceName != nil, !controller.memories.book.memories.isEmpty { MemoryStepRow(controller: controller) }
                 Picker("Sidebar tab", selection: $controller.sidebarTab) {
                     ForEach(SidebarTab.allCases) { tab in Text(tab.title).tag(tab) }
                 }
@@ -575,51 +581,30 @@ private struct Sidebar: View {
     }
 }
 
-/// Zoom, Listen and the memory steps, above the tabs: all are used while
-/// tuning, whichever tab is open.
-private struct PinnedControls: View {
+/// Zoom, in the line above the spectrum, so it is there whichever sidebar
+/// tab is open.
+private struct ZoomButtons: View {
     let controller: StationController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Zoom")
-                Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
-                    .help("Zoom in (⌘=), centered on the listening frequency or the analysis band if one is on screen, else the middle. Pinch, or scroll with ⌘ held, to zoom at the pointer.")
-                Button { controller.zoom(by: 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
-                    .help("Zoom out (⌘-).")
-                Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .disabled(!controller.canZoomBack)
-                    .help("Back to the previous zoom (⌘[).")
-                Button("Full span") { controller.zoomToFullSpan() }
-                    .disabled(!controller.isZoomed)
-                    .help("Show the whole capture (⌘0, or Esc while zoomed).")
-            }
-            HStack {
-                Toggle("Listen", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Listen to the signal under the VFO (⌘L). Its other controls are in the Radio tab.")
-                Text(controller.summary(for: .audio) ?? "")
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                // Always there, so nothing moves when Listen goes on.
-                Button {
-                    controller.audio.muted.toggle()
-                } label: {
-                    Image(systemName: controller.audio.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .frame(width: 18)
-                }
-                .disabled(!controller.audio.enabled)
-                .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
-                .help("Mute the speakers (⌥⌘M).")
-            }
-            if !controller.memories.book.memories.isEmpty { MemoryStepRow(controller: controller) }
+        HStack(spacing: 4) {
+            Text("Zoom").foregroundStyle(.secondary)
+            Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
+                .accessibilityLabel("Zoom in")
+                .help("Zoom in (⌘=), centered on the listening frequency or the analysis band if one is on screen, else the middle. Pinch, or scroll with ⌘ held, to zoom at the pointer.")
+            Button { controller.zoom(by: 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
+                .accessibilityLabel("Zoom out")
+                .help("Zoom out (⌘-).")
+            Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
+                .disabled(!controller.canZoomBack)
+                .accessibilityLabel("Zoom back")
+                .help("Back to the previous zoom (⌘[).")
+            Button("Full Span") { controller.zoomToFullSpan() }
+                .disabled(!controller.isZoomed)
+                .help("Show the whole capture (⌘0, or Esc while zoomed).")
         }
+        .controlSize(.small)
+        .fixedSize()
     }
 }
 
@@ -711,10 +696,6 @@ private struct SourceSection: View {
                     Text(controller.sourceName ?? "Choose a source").lineLimit(1)
                 }
                 .help("Choose a receiver or open a SigMF recording. Look for Receivers looks again for radios plugged in after the app started (⌘R).")
-                if controller.sourceName != nil {
-                    Button("Stop", role: .destructive) { controller.stop() }
-                        .help("Stop and release the receiver. It will not reopen at the next launch until you choose it again.")
-                }
             }
             Text("Plugged a receiver in after starting? Use Look for Receivers.")
                 .font(.caption)
@@ -735,7 +716,6 @@ private struct SourceSection: View {
 
 private struct TuningSection: View {
     @Bindable var controller: StationController
-    @State private var frequencyText = ""
 
     private var channel: Int { min(controller.displayedChannel, max(controller.channelSettings.count - 1, 0)) }
     private var isDual: Bool { controller.channelSettings.count > 1 }
@@ -767,7 +747,6 @@ private struct TuningSection: View {
             }
             if controller.settings(forChannel: channel) != nil {
                 BandControls(controller: controller)
-                frequencyRow
                 if let hit = controller.notchAtReceiverCenter {
                     NotchWarning(controller: controller, hit: hit, what: "This frequency")
                 }
@@ -781,9 +760,6 @@ private struct TuningSection: View {
                 }
             }
         }
-        .onAppear { syncFrequencyText() }
-        .onChange(of: controller.displayedChannel) { syncFrequencyText() }
-        .onChange(of: controller.captureCenter) { syncFrequencyText() }
     }
 
     private var hasDualMode: Bool {
@@ -794,47 +770,6 @@ private struct TuningSection: View {
         guard let profile = controller.receiver?.profile, let settings = controller.settings(forChannel: channel) else { return [] }
         return profile.issues(with: settings).map(\.description)
     }
-
-    private func syncFrequencyText() {
-        guard let settings = controller.settings(forChannel: channel) else { return }
-        frequencyText = String(format: "%.6f", settings.centerFrequencyHz / 1e6)
-    }
-
-    @ViewBuilder
-    private var frequencyRow: some View {
-        HStack {
-            Text("MHz")
-            // The stepper belongs to the field, so it sits right against it.
-            // Each control has its own help: one on the row covers theirs.
-            HStack(spacing: 2) {
-                TextField("Frequency", text: $frequencyText)
-                    .textFieldStyle(.roundedBorder)
-                    .monospacedDigit()
-                    .help("The receiver's center frequency in MHz. Type a value and press Return.")
-                    .onSubmit {
-                        if let mhz = Double(frequencyText) { controller.tune(to: mhz * 1e6) }
-                        syncFrequencyText()
-                    }
-                Stepper("Tune", onIncrement: { tune(by: step) }, onDecrement: { tune(by: -step) })
-                    .labelsHidden()
-                    .help("Tunes the receiver up or down by \(FrequencyFormatting.string(hertz: step)), onto round frequencies. The step is about a tenth of the sample rate.")
-            }
-            MarkerFrequencyMenu { controller.tune(to: $0) }
-        }
-        TuningHistoryControls(history: controller.receiverHistory, what: "receiver",
-                              step: { controller.stepReceiverHistory($0) },
-                              go: { controller.goToReceiverHistory($0) })
-    }
-
-    private func tune(by hertz: Double) {
-        guard let current = controller.settings(forChannel: channel)?.centerFrequencyHz, hertz != 0 else { return }
-        controller.tune(to: TuningStep.stepped(current, by: hertz))
-        syncFrequencyText()
-    }
-
-    /// Tuning step: about a tenth of the sample rate, rounded to 1, 2 or 5
-    /// times a power of ten (200 kHz at 2 MS/s).
-    private var step: Double { TuningStep.size(sampleRate: controller.settings(forChannel: channel)?.sampleRate ?? 0) }
 
     private var sampleRatePicker: some View {
         Picker("Sample rate", selection: Binding(
@@ -1399,10 +1334,10 @@ struct ListenControls: View {
     }
 
     @Bindable var controller: StationController
+    /// In the Listen window: with the switch, frequency, mode, volume and
+    /// Record Audio, which the main window has in its toolbar.
+    var isComplete = false
     @State private var vfoText = ""
-    /// A frequency entered outside the receiver's span, waiting on Move
-    /// Receiver There or Cancel.
-    @State private var outsideEntry: Double?
 
     private var demod: DemodSettings { controller.audio.demod }
 
@@ -1412,10 +1347,12 @@ struct ListenControls: View {
                 SectionTitle("Listen")
                 Spacer()
                 if controller.audio.enabled { AreaResetButton(controller: controller, area: .listen) }
-                Toggle("On", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .help("Listen to the signal under the VFO: demodulate it and play it on the speakers (⌘L). Same as Listen Here on the display's menu.")
+                if isComplete {
+                    Toggle("On", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .help("Listen to the signal under the VFO: demodulate it and play it on the speakers (⌘L). Same as Listen Here on the display's menu.")
+                }
             }
             if controller.audio.enabled {
                 vfoRow
@@ -1433,14 +1370,16 @@ struct ListenControls: View {
                 if let hit = controller.notchAtVFO, hit != controller.notchAtReceiverCenter {
                     NotchWarning(controller: controller, hit: hit, what: "The listening frequency")
                 }
-                Picker("Mode", selection: Binding(get: { controller.audio.mode }, set: { controller.pickListenMode($0) })) {
-                    ForEach(DemodMode.allCases) { Text($0.name).tag(ListenMode.analog($0)) }
+                if isComplete {
+                    Picker("Mode", selection: Binding(get: { controller.audio.mode }, set: { controller.pickListenMode($0) })) {
+                        ForEach(DemodMode.allCases) { Text($0.name).tag(ListenMode.analog($0)) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
+                    digitalModeRow
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .help("Demodulator. AM: broadcast and aircraft. USB/LSB: voice on HF (LSB below 10 MHz by convention). CW: Morse, heard as a 700 Hz tone. NFM: VHF/UHF voice. WFM: FM broadcast (mono).")
-                digitalModeRow
                 if let note = controller.listenModeNote {
                     Text(note)
                         .font(.caption)
@@ -1460,13 +1399,12 @@ struct ListenControls: View {
                 Text("Click the display to move the VFO; drag the cyan passband to move it, or its edge to change the width. The Listen Zoom under the waterfall shows the signal close up (drag the bar above it to resize; the white bracket on the spectrum marks what it covers).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if !isComplete {
+                Text("Listen is off. Turn it on in the toolbar (⌘L).").font(.caption).foregroundStyle(.secondary)
             }
         }
         .onAppear(perform: syncVFO)
         .onChange(of: controller.audio.demod.vfoFrequency) { syncVFO() }
-        .onChange(of: controller.listenRange) {
-            if let wanted = outsideEntry, controller.canListen(at: wanted) { outsideEntry = nil }
-        }
     }
 
     /// The digital modes, on a row of their own: the sidebar has no room for
@@ -1492,7 +1430,7 @@ struct ListenControls: View {
         FreeDVListenRow(controller: controller, freeDV: controller.decoders.freeDV)
         LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: nil, open: true)
             .frame(height: 6)
-        volumeRow
+        if isComplete { volumeRow }
         outputPicker
         recordRow
     }
@@ -1519,7 +1457,7 @@ struct ListenControls: View {
                 Text(String(format: "Silent until tone %.1f Hz is heard", tone)).font(.caption).foregroundStyle(.orange).oneLine()
             }
         }
-        volumeRow
+        if isComplete { volumeRow }
         SMeterCard(controller: controller, squelchEnabled: !playsHD)
         ListenCleanupRows(controller: controller, valueColumn: Self.listenValueColumn, accessoryWidth: Self.listenAccessoryWidth)
             .disabled(playsHD)
@@ -1566,21 +1504,23 @@ struct ListenControls: View {
 
     private var vfoRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("VFO MHz")
-                TextField("VFO", text: $vfoText)
-                    .textFieldStyle(.roundedBorder)
-                    .monospacedDigit()
-                    .help(vfoHelp)
-                    .onSubmit {
-                        if let mhz = Double(vfoText) { listen(at: mhz * 1e6) }
-                        syncVFO()
-                    }
-                MarkerFrequencyMenu { listen(at: $0) }
+            if isComplete {
+                HStack {
+                    Text("VFO MHz")
+                    TextField("VFO", text: $vfoText)
+                        .textFieldStyle(.roundedBorder)
+                        .monospacedDigit()
+                        .help(vfoHelp)
+                        .onSubmit {
+                            controller.enterListenFrequency(vfoText)
+                            syncVFO()
+                        }
+                    MarkerFrequencyMenu { controller.requestListening(at: $0) }
+                }
+                TuningHistoryControls(history: controller.listenHistory, what: "listening",
+                                      step: { controller.stepListenHistory($0) },
+                                      go: { controller.goToListenHistory($0) })
             }
-            TuningHistoryControls(history: controller.listenHistory, what: "listening",
-                                  step: { controller.stepListenHistory($0) },
-                                  go: { controller.goToListenHistory($0) })
             if let range = controller.listenRange {
                 Text("Receiver hears \(StationController.rangeText(range))")
                     .font(.caption)
@@ -1597,70 +1537,13 @@ struct ListenControls: View {
             .help("Receiver follows Listen\nTune Listen anywhere and the receiver comes along, parked to one side so its center spike stays off the signal. "
                   + "Small moves inside the clean span leave the receiver where it is, since each retune briefly interrupts the sound and the waterfall. "
                   + "Retuning the receiver carries Listen along. Not for recordings.")
-            if let wanted = outsideEntry {
-                outsideNote(wanted: wanted, typed: true)
-            } else if controller.listeningOutsideReceiver {
-                outsideNote(wanted: demod.vfoFrequency, typed: false)
-            }
+            // The main window has this bar above the spectrum.
+            if isComplete { ListenOutsideBar(controller: controller) }
         }
     }
 
     private var vfoHelp: String {
         "The frequency being listened to. It moves within the span the receiver is tuned to without retuning the receiver; click the waterfall to set it. A frequency outside that span asks before moving the receiver."
-    }
-
-    /// Listens at `frequency` if the receiver's span holds it; otherwise
-    /// leaves the VFO where it is and asks what to do.
-    private func listen(at frequency: Double) {
-        if controller.canListen(at: frequency) || (controller.followsListenNow && controller.receiverCanReach(frequency)) {
-            outsideEntry = nil
-            controller.listen(at: frequency)
-        } else {
-            outsideEntry = frequency
-        }
-    }
-
-    /// Says a frequency is outside what the receiver hears, and offers to
-    /// move the receiver there. `typed` is an entry that was not taken; the
-    /// other case is a VFO left behind by a retune.
-    private func outsideNote(wanted: Double, typed: Bool) -> some View {
-        let reachable = controller.receiverCanReach(wanted)
-        let mhz = String(format: "%.6f MHz", wanted / 1e6)
-        let message: String
-        if typed {
-            message = reachable
-                ? "\(mhz) is outside what the receiver is tuned to. The VFO stayed where it was."
-                : "\(mhz) is outside what this receiver can tune to. The VFO stayed where it was."
-        } else {
-            message = "The VFO is outside what the receiver is tuned to, so nothing is heard."
-        }
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 6) {
-                Spacer(minLength: 0)
-                if reachable {
-                    Button("Move Receiver There") {
-                        outsideEntry = nil
-                        controller.moveReceiver(toListenAt: wanted)
-                    }
-                    .help("Retune the receiver so \(mhz) is inside its span, then listen there. On a receiver with a center spike the center goes a little below, off the signal.")
-                }
-                if typed {
-                    Button("Cancel") { outsideEntry = nil }
-                        .help("Keep listening where you were.")
-                } else {
-                    Button("Bring VFO Back") { controller.bringVFOIntoReceiverSpan() }
-                        .help("Move the VFO into the middle of the span the receiver is tuned to.")
-                }
-            }
-            .controlSize(.small)
-        }
     }
 
     private var filterRow: some View {
@@ -1709,14 +1592,14 @@ struct ListenControls: View {
         VStack(alignment: .leading, spacing: 2) {
             if controller.isRecordingAudio {
                 HStack {
-                    Button("Stop Audio Recording") { controller.stopAudioRecording() }
+                    if isComplete { Button("Stop Audio Recording") { controller.stopAudioRecording() } }
                     RecordingProgress(seconds: controller.audioRecordingSeconds, bytesPerSecond: RecordingLabel.audioBytesPerSecond)
                 }
-            } else {
+            } else if isComplete {
                 Button("Record Audio (WAV)") { controller.startAudioRecording() }
                     .help("Save the demodulated audio as a 48 kHz, 16-bit mono WAV file in Recordings/Audio.")
             }
-            Text(controller.audio.digital == nil ? "Saves only what you hear: the signal inside the filter." : "Saves only what you hear.")
+            Text(controller.audio.digital == nil ? "Record Audio (WAV) saves only what you hear: the signal inside the filter." : "Record Audio (WAV) saves only what you hear.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if let url = controller.lastAudioRecording {
@@ -2216,22 +2099,12 @@ private struct RecordingSection: View {
             // A recording being played back has no receiver to record.
             if controller.receiver != nil {
                 if controller.isRecording {
-                    HStack {
-                        Button("Stop I/Q Recording") { controller.stopRecording() }
-                        RecordingProgress(seconds: controller.recordingSeconds,
-                                          bytesPerSecond: StorageCheck.streamRate(sampleRate: controller.displayedSettings?.sampleRate ?? 0))
-                    }
-                } else {
-                    Button("Record I/Q") { controller.startRecording() }
-                        .help("Record the raw I/Q of the displayed channel as SigMF, with the receiver and antenna profiles.")
-                    Button("Save Last \(HistoryFormat.seconds(controller.rollingBufferSeconds)) of I/Q") {
-                        controller.recordFromBuffer(seconds: controller.rollingBufferSeconds)
-                    }
-                    .help("Start an I/Q recording with what is already in memory. It keeps recording until you stop it.")
+                    RecordingProgress(seconds: controller.recordingSeconds,
+                                      bytesPerSecond: StorageCheck.streamRate(sampleRate: controller.displayedSettings?.sampleRate ?? 0))
                 }
             }
             if controller.receiver != nil, let span = controller.recordedSpan {
-                Text("Saves everything the receiver captures, \(span), not only what you hear.")
+                Text("Record I/Q, in the toolbar, saves everything the receiver captures, \(span), not only what you hear.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

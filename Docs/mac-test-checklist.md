@@ -328,13 +328,11 @@ or the RSPduo.
 
 ### A3b. Sidebar tabs
 
-- [ ] The sidebar should show Zoom and Listen at the top, then the tabs Radio,
-  View and Signals. Scroll a tab: the top part should stay put. All three tab
-  names and the Listen mode and frequency should fit.
+- [ ] The sidebar should show the tabs Radio, View and Signals at the top,
+  under the memory buttons if you have saved a memory. Scroll a tab: the top
+  part should stay put. All three tab names should fit.
 - [ ] Press ⌘1, ⌘2 and ⌘3: each opens its tab, from the top. View should have
   the same three, with a check mark on the open one.
-- [ ] Open the View tab. Zoom with the buttons and switch Listen on and off
-  without leaving it. Mute with the speaker button; nothing should move.
 - [ ] Spectrum > Band plan bars: open the menu while the spectrum runs and
   switch each bar off and on, and pick another color scheme. The menu should stay open until you click.
 - [ ] Scroll back in the waterfall with the Radio tab open and press End: the
@@ -353,6 +351,26 @@ or the RSPduo.
 
 **Report:** any control you looked for in the wrong tab, and where you
 expected it.
+
+### A3c. Toolbar
+
+- [ ] The toolbar runs across the whole window, above the sidebar too. At the
+  smallest window size everything should fit, with nothing behind a » button.
+- [ ] Press Stop, then Start: the same receiver comes back with its frequency
+  and gain. After a relaunch that follows Stop, Start does it too.
+- [ ] Type a receiver center and press Return. Use the up and down arrows
+  beside it. Its arrow menu has Back, Forward, the recent frequencies and the
+  markers.
+- [ ] Press Listen: the button should say On. Type a listening frequency, pick
+  a mode, mute, and drag the volume. Nothing in the toolbar should move.
+- [ ] Press Record I/Q: the button turns into Stop I/Q and the line above the
+  spectrum counts. Stop it. Its arrow has Save Last and Record Audio (WAV).
+- [ ] Zoom with the buttons above the spectrum, at the window's smallest size too.
+- [ ] Open a recording: the receiver's frequency is gray, Record offers the
+  sound only, and Stop closes the recording.
+- [ ] With VoiceOver (⌘F5), every button in the toolbar should say its name.
+
+**Report:** anything cut off, or that moves when a number changes.
 
 ### A4. Recordings, annotations and raw IQ files (Phase 0 gate, PR 36)
 
@@ -1360,16 +1378,16 @@ whether the messages made sense.
   older waterfall lines stay, drawn at their own frequencies.
 - [ ] Point at the zoom: a crosshair with frequency, offset from the VFO
   and level. On the main spectrum, a white bracket marks the zoom's span.
-- [ ] Under the Listen section's VFO field, "Receiver hears …" shows the
-  span the receiver is tuned to. Type a frequency inside it: listening
+- [ ] In the sidebar's Listen section, "Receiver hears …" shows the
+  span the receiver is tuned to. Type a frequency inside it in the toolbar: listening
   moves there. Type one outside it (for example 10 MHz above): the VFO
-  stays, an orange note says it is outside, and Move Receiver There retunes
+  stays, an orange bar above the spectrum says it is outside, and Move Receiver There retunes
   the receiver and listens on it; Cancel keeps things as they were. Type
   one the receiver can't tune to (5000 MHz on the RSPduo): no Move button.
 - [ ] Type a receiver frequency far from the VFO: Listen follows to the new
   center. Then type a receiver frequency 0.9 MHz from the VFO (at 2 MS/s),
-  so the VFO lands in the filtered strip at the edge: the Listen section and
-  the zoom's header say nothing is heard; Bring VFO Back returns it inside.
+  so the VFO lands in the filtered strip at the edge: the bar above the
+  spectrum and the zoom's header say nothing is heard; Bring VFO Back returns it inside.
 - [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
   2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
   held just inside the edge (not at the very edge). With the VFO near an
@@ -1386,8 +1404,8 @@ whether the messages made sense.
   (or a step button) acts at once. The Filter field shows its whole unit
   ("199.4 kHz") at wide filters.
 - [ ] Retune the receiver a few times (type, drag, Up/Down), then Back and
-  Forward under its frequency: each drag is one step. Recent lists them,
-  newest first. Same under the Listen VFO field, after clicking a few
+  Forward in the arrow menu beside its frequency: each drag is one step. Recent lists them,
+  newest first. Same in the Listen frequency's arrow menu, after clicking a few
   signals; Back to a frequency outside the receiver's span moves the
   receiver.
 - [ ] Last in the Gain box, "No ADC overload" in grey. Turn the gain up
