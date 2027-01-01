@@ -31,7 +31,7 @@ public final class RadarWorkspace {
     public let selectionID: Int?
     /// What was analyzed, in words ("Selection: 1.2 MHz around 1.030 GHz, 4.8 s").
     public internal(set) var sourceDescription = ""
-    /// Wall-clock time of the first analyzed sample (seconds since 2001-01-01).
+    /// When the first analyzed sample was received (seconds since 2001-01-01).
     public internal(set) var startTime: Double?
     /// What the running or last refused request asked for, in words.
     public internal(set) var requestDescription = ""
@@ -371,9 +371,10 @@ public extension StationController {
             var global: [String: JSONValue] = [:]
             SigMFMetadata.declareExtension(in: &global, name: SigMFMetadata.projectNamespace, version: SigMFMetadata.projectNamespaceVersion)
             let emitters = labels.emitters.map(\.name).joined(separator: ", ")
+            let startDate = Date(timeIntervalSinceReferenceDate: radar.startTime ?? timeOfSample(slice.startIndex))
             let writer = try SigMFWriter(
-                baseURL: try newRecordingURL(prefix: "radar-labels"), sampleRate: slice.sampleRate, centerFrequency: slice.centerFrequency,
-                startDate: Date(timeIntervalSinceReferenceDate: timeOfSample(slice.startIndex)),
+                baseURL: try newRecordingURL(prefix: "radar-labels", centerFrequency: slice.centerFrequency, date: startDate), sampleRate: slice.sampleRate, centerFrequency: slice.centerFrequency,
+                startDate: startDate,
                 description: "Radar labels: \(emitters.isEmpty ? "none" : emitters) (\(radar.sourceDescription))",
                 extraGlobal: global)
             try writer.append(slice.samples)

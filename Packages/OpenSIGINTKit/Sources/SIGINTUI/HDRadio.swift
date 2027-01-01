@@ -156,7 +156,10 @@ public final class HDRadio {
         var startedProgram = program
         var next: State
         var nextInfo = HDRadioInfo()
-        if decoder != nil, let reason = station.flatMap({ Self.pauseReason($0.audio) }) {
+        if station?.selfTest.isRunning == true {
+            await engine.stop()
+            next = .paused(SelfTestController.pausedText)
+        } else if decoder != nil, let reason = station.flatMap({ Self.pauseReason($0.audio) }) {
             await engine.stop()
             next = .paused(reason)
         } else if let decoder, let station, station.sourceName != nil {

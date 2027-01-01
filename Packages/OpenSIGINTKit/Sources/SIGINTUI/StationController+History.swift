@@ -739,8 +739,19 @@ extension StationController {
         traceTick = 0
     }
 
-    /// Wall-clock time of a source sample, from the newest line.
+    /// When a sample was received by the recording being played, by the
+    /// recording's own clock (seconds since 2001-01-01). Nil for a receiver,
+    /// and for a recording that doesn't say when it was made.
+    nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor?, length: Int?) -> Double? {
+        guard let anchor, anchor.source == .recording else { return nil }
+        return DecoderController.recordedTime(ofSample: index, anchor: anchor, length: length) - Date.timeIntervalBetween1970AndReferenceDate
+    }
+
+    /// When a source sample was received: by the recording's own clock, or
+    /// for a receiver from the newest line.
     func timeOfSample(_ index: Int) -> Double {
+        if let recorded = Self.recordedTime(ofSample: index, anchor: capture.timeAnchor(channel: displayedChannel, near: index),
+                                            length: fileSource?.recording.sampleCount) { return recorded }
         guard let newest = displayHistory.newest, newest.sampleRate > 0 else { return Date().timeIntervalSinceReferenceDate }
         return newest.time - Double(newest.sampleIndex - index) / newest.sampleRate
     }
@@ -783,7 +794,7 @@ extension StationController {
         checkSavedSignals()
         if let file = savedFile(of: extracted.region) { return file }
         do {
-            let url = try newRecordingURL(prefix: "region")
+            let url = try newRecordingURL(prefix: "region", centerFrequency: extracted.knownCenter, date: extracted.startDate)
             try extracted.save(baseURL: url, context: savingContext(extracted))
             lastRecording = url
             savedSignals.note(extracted, in: url)
@@ -855,6 +866,7 @@ extension StationController {
             let newestTime = reference?.time ?? Date().timeIntervalSinceReferenceDate
             let newestIndex = reference?.sampleIndex
             let capture = self.capture
+            let length = fileSource?.recording.sampleCount
             // The copy out of the buffer and the disk write happen off the
             // main thread; only the outcome comes back.
             Task { [weak self] in
@@ -864,7 +876,9 @@ extension StationController {
                         var context = context
                         context.settings.sampleRate = slice.sampleRate
                         if let center = slice.centerFrequency { context.settings.centerFrequencyHz = center }
-                        let start = newestTime - Double((newestIndex ?? slice.startIndex) - slice.startIndex) / slice.sampleRate
+                        let anchor = capture.timeAnchor(channel: pending.channel, near: slice.startIndex)
+                        let start = Self.recordedTime(ofSample: slice.startIndex, anchor: anchor, length: length)
+                            ?? newestTime - Double((newestIndex ?? slice.startIndex) - slice.startIndex) / slice.sampleRate
                         let recorder = try IQRecorder(baseURL: url, context: context, channel: pending.channel,
                                                       startDate: Date(timeIntervalSinceReferenceDate: start),
                                                       description: "Auto-saved around a \(pending.kind.name.lowercased())")

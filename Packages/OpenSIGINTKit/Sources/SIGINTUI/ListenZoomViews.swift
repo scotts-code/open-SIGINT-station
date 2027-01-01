@@ -668,7 +668,7 @@ struct ListenZoomDisplay: View {
         let picture = cache.update(rows: snapshot.rows, generation: snapshot.generation,
                                    firstNumber: snapshot.firstNumber, center: axis.center, span: axis.span,
                                    maximumRows: Int(waterfallHeight * pixelsPerPoint),
-                                   colorMap: controller.waterfall.colorMap)
+                                   colors: controller.waterfall.colors)
         return (picture.image, min(CGFloat(picture.rows) / pixelsPerPoint, waterfallHeight))
     }
 
@@ -861,7 +861,7 @@ final class ZoomPicture {
     private var generation = -1
     private var axis: Axis?
     private var maximumRows = 0
-    private var colorMap: ColorMap?
+    private var colors: WaterfallColors?
     private var table: [UInt8] = []
     private var result = Result(image: nil, rows: 0, columns: 0, spectrum: nil, scale: .default)
     /// The last picture made.
@@ -898,10 +898,10 @@ final class ZoomPicture {
     ///   - center, span: the axis now.
     ///   - maximumRows: lines that fit (one per screen pixel).
     func update(rows: [VFOZoomRow], generation: Int, firstNumber: Int, center: Double, span: Double,
-                maximumRows: Int, colorMap: ColorMap) -> Result {
-        if colorMap != self.colorMap {
-            self.colorMap = colorMap
-            table = colorMap.rgbaTable(size: 256)
+                maximumRows: Int, colors: WaterfallColors) -> Result {
+        if colors != self.colors {
+            self.colors = colors
+            table = colors.rgbaTable()
             imageRows = 0
             self.generation = -1
         }
@@ -1003,6 +1003,7 @@ final class ZoomPicture {
 
     /// Colours one line into `out` (4 bytes a column).
     private func colour(_ values: [Float], scale: DisplayScale, into out: UnsafeMutablePointer<UInt8>) {
+        let last = table.count / 4 - 1
         table.withUnsafeBufferPointer { table in
             values.withUnsafeBufferPointer { values in
                 for column in 0 ..< values.count {
@@ -1014,8 +1015,8 @@ final class ZoomPicture {
                         pixel[0] = 0; pixel[1] = 0; pixel[2] = 0
                         continue
                     }
-                    let level = Int(scale.level(value) * 255)
-                    let entry = 4 * min(max(level, 0), 255)
+                    let level = Int(scale.level(value) * Float(last))
+                    let entry = 4 * min(max(level, 0), last)
                     // Blue, green, red, unused: the screen's own pixel order,
                     // so drawing needs no conversion.
                     pixel[0] = table[entry + 2]

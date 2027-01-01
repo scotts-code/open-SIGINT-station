@@ -69,6 +69,28 @@ final class SavedBandShadeTests: XCTestCase {
         XCTAssertEqual(controller.region(fromLine: 1, toLine: 8, frequencies: 6.6e6, 7.3e6)?.frequency, 6.6e6 ... 7.3e6)
     }
 
+    /// The sides of a saved box reached 100 dB under the noise, and the whole
+    /// box was drawn in the brightest color.
+    func testAutoRangeLeavesTheShadedSidesOut() async throws {
+        let controller = makeController()
+        controller.savedBand = 6.8e6 ... 7.2e6
+        func line(_ number: Int) -> WaterfallRow {
+            var bins = [Float](repeating: -195, count: 1_000)
+            for i in 300 ..< 700 { bins[i] = -95 + Float(i % 7) }
+            bins[500] = -70
+            return WaterfallRow(powerDB: bins, centerFrequency: 7e6, sampleRate: 1e6, sampleIndex: number * 33_333)
+        }
+        for number in 0 ..< 60 { controller.receive(line(number)) }
+        XCTAssertEqual(controller.waterfall.scale.floorDB, -100, accuracy: 2)
+        XCTAssertEqual(controller.waterfall.scale.ceilingDB, -64, accuracy: 2)
+        // The same signal without a saved band keeps the whole line in.
+        controller.savedBand = nil
+        XCTAssertEqual(try XCTUnwrap(StationController.fittedScale(line(0).powerDB, span: 6.5e6 ... 7.5e6, savedBand: nil)).floorDB, -200, accuracy: 2)
+        // Zoomed into a side there is nothing else to fit.
+        XCTAssertEqual(try XCTUnwrap(StationController.fittedScale([Float](repeating: -190, count: 64), span: 6.5e6 ... 6.6e6,
+                                                                   savedBand: 6.8e6 ... 7.2e6)).floorDB, -196, accuracy: 0.1)
+    }
+
     func testTheWarningFitsNarrowSides() async throws {
         func label(_ width: CGFloat, _ height: CGFloat = 400) -> ArtifactLabel? {
             ArtifactLabel.fitting(CGSize(width: width, height: height), lineHeight: 14) { CGFloat($0.count) * 6 }

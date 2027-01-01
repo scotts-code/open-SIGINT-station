@@ -357,15 +357,25 @@ With the `oth` recording playing:
   low to high, with an arrow in the heading, and each heading should line up
   with its numbers. **Strongest First** should bring back the first order.
 - [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
-  out from the noise. Move **Brightest** down: **Auto range** should turn off
-  and the colors change at once. The main waterfall should not change.
+  out from the noise. Open **Colors…** and move **Brightest** down: **Auto
+  range** should turn off and the colors change at once. The main waterfall
+  should not change.
+- [ ] In **Colors…**, drag **Midtones** left: weak signals should get more of the
+  colors, and the bar at the top should show it. **Reset to Defaults** should put
+  everything in the popover back, but leave **Smoothing** alone. Do the same with
+  **Colors…** in the sidebar's Display section: the same controls should change
+  the main waterfall and Listen Zoom, and not the open inspector's midtones.
+- [ ] With **Auto range** on, open the sidebar's **Colors…** and wait 20 seconds
+  with a signal on: the popover should stay open and its numbers follow.
+- [ ] In **Colors…**, drag **Darkest**, turn **Auto range** on and click outside
+  the popover. The colors should not change as it closes. Open it again: **Auto
+  range** should still be on. Do the same in an inspector.
 - [ ] Box a signal that shows on the main waterfall as repeating stripes for
   20 s or more, and inspect it. It should stand out from the noise at least as
   well as on the main waterfall. ⇧-drag a second or two of it in the
   inspector: the single sweeps should show.
 - [ ] Inspect a tall, narrow box. The inspector's waterfall should have the
-  same shape as the box, only larger, with times at its left that match the
-  main waterfall's. Set **Shape** to Fill window: it should stretch to the
+  same shape as the box, only larger, with a time scale at its left. Set **Shape** to Fill window: it should stretch to the
   full width. Try a very narrow box: a note should say how much wider it is
   drawn.
 - [ ] In a box with a steady line and a short burst, turn **Level noise** on:
@@ -373,7 +383,7 @@ With the `oth` recording playing:
 - [ ] ⇧-drag a smaller box on the inspector's waterfall. The plots should show
   only that part, and a bar above them should say so. **Measure** should list
   only what is in it. **Back to All of Selection 1** should bring the rest
-  back, and **Make New Selection** should open a second inspector on the part.
+  back, and **Turn Part into New Selection** should open a second inspector on the part.
 - [ ] Box a faint repeating burst, such as radar sweeps on shortwave, with a
   second before and after it. Press **Find Repeats** under the waterfall. Each
   burst should be listed with the length of one repeat, how many there were and
@@ -381,6 +391,13 @@ With the `oth` recording playing:
   **One as received**. ⇧-drag to a smaller box: the list should empty.
 - [ ] Press **Find Repeats** on plain noise or a steady carrier: it should say
   that nothing repeats.
+- [ ] Press **Save I/Q** in an inspector, then ⇧-drag a smaller box in it. The
+  line under the window's title should name the file only for the whole box:
+  it should go when you narrow down, and be back with the whole box.
+- [ ] Play back a recording from another day, box a signal and inspect it. The
+  line under the title should show that day's date and time. Press **Save I/Q**:
+  the file's name should have that date and time (in UTC) and the signal's
+  frequency, not "unknown".
 - [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
@@ -779,8 +796,21 @@ carrier list.
 - [ ] By hand: mark a peak, retune by 100 kHz, mark it again. The marker list
   should compare the two.
 - [ ] Nothing you can click in the marker list moves while results come in.
-- [ ] Analysis > Interference > Interference Window lists it under "Lines labeled
-  automatically". Press Remove: the label goes.
+- [ ] Analysis > Interference > Interference Window lists it under Noise
+  Sources. Press Remove: the label goes.
+
+### A11f. Birdie hunt (needs the RSPduo)
+
+- [ ] Unplug the antenna. Open Analysis > Interference > Birdie Hunt…, choose
+  220 to 230 MHz and press Start Hunt. The bar should fill in about the time
+  shown, and the receiver should end where it was.
+- [ ] It should list the pattern "7 × tuning against the 24 MHz clock".
+- [ ] Press Save Birdies, connect the antenna and tune to 226.300 MHz. The line
+  near 226.400 MHz should be labeled "Made by the receiver" within 10 seconds.
+- [ ] Start another hunt and press Stop. The receiver goes back at once.
+- [ ] The window says Interference in its title bar. Under Noise Sources the
+  list starts at the top, with or without combs. Switch to Site Noise Survey
+  and back: expanded cards and the hunt's range should be as you left them.
 
 ### A12. Saved analyses (PR 54)
 
@@ -874,13 +904,20 @@ C3. See [the self-test](self-test.md).
 
 - [ ] Open the RSPduo with an antenna on it, turn on Listen so that Listen
   Zoom shows, and note your frequency, gain and notch switches.
-- [ ] Choose Receiver > Self-Test… and press Run Self-Test. Keep the main
-  window partly in view and leave the mouse still.
+- [ ] Choose Receiver > Self-Test…, set Checks to *By itself* and press Run
+  by Itself. Keep the main window partly in view and leave the mouse still.
 - [ ] No sound should come from the speakers while it runs.
 - [ ] When it finishes, the frequency, gain, notch switches and Listen should
   be as they were.
-- [ ] If Frequency accuracy says *Needs a look*, do step C7 and run the test
-  again: it should pass with the correction saved.
+- [ ] If Frequency accuracy says *Needs a look* and that a second station
+  agrees, run that check again at other times. Do step C7 only if it always
+  reads the same.
+- [ ] Make the window as narrow as it goes: the checkboxes, the three choices
+  and the buttons should all stay in view.
+- [ ] Press Run Again beside Display: only that check runs, and the other
+  results stay in the list, marked "earlier run".
+- [ ] Untick two checks: the button counts the rest, and the copied report
+  names the two that were left out. Tick All brings them back.
 - [ ] Run it again and retune by hand in the middle: the test should stop at
   once, and your settings from before it should be back.
 
@@ -893,7 +930,7 @@ About five minutes at the radio. It covers the unplug and sleep steps of B2.
 - [ ] Save anything you need first: this step pulls the receiver's cable
   while it runs.
 - [ ] In Receiver > Self-Test…, set Checks to *Guided, with you at the
-  radio* and press Run Self-Test.
+  radio* and press Run Guided Steps.
 - [ ] Follow the five steps: listen, watch the waterfall, unplug the antenna,
   unplug the USB cable, sleep and wake. The text and buttons should fit in
   the window, and each step should go on by itself once it is done.
