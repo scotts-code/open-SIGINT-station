@@ -83,8 +83,14 @@ jobs:
           swift --version
 
       - name: Test the Swift packages
+        id: tests
         working-directory: Packages/OpenSIGINTKit
         run: swift test
+
+      # A crashed test program leaves only a signal number in the log above.
+      - name: Show crash reports
+        if: failure() && steps.tests.outcome == 'failure'
+        run: python3 Tools/print_crash_reports.py
 
       - name: Build the macOS app
         run: |
@@ -149,5 +155,5 @@ jobs:
           swift test --sanitize=address
           -Xcc -fsanitize=undefined -Xcc -fno-sanitize-recover=undefined
           -Xswiftc -Xclang-linker -Xswiftc -fsanitize=undefined
-          --filter "SIGINTAnalysisTests|SIGINTAudioTests|SIGINTDetectTests|SIGINTDecodeTests|SIGINTHackRFTests|SIGINTSDRplayTests|SIGINTStationTests|SIGINTLoRaTests"
+          --filter "SIGINTAnalysisTests|SIGINTAudioTests|SIGINTDetectTests|SIGINTDecodeTests|SIGINTHackRFTests|SIGINTSDRplayTests|SIGINTStationTests|SIGINTLoRaTests|SIGINTFreeDVTests"
           --skip "GeneratorScoringTests|MicrowaveScoringTests"

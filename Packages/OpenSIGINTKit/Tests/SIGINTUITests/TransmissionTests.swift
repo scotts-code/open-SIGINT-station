@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTCore
 import SIGINTDetect
 import SIGINTMeasure
 import XCTest
@@ -85,7 +86,9 @@ final class TransmissionTests: XCTestCase {
             XCTAssertLessThan(try XCTUnwrap(line.bandwidth?.occupied99.value?.value), 400, "the drift is not width")
             // The signal's own power, 30 dB over the noise in 1 Hz.
             XCTAssertEqual(try XCTUnwrap(line.power.value?.value), -90, accuracy: 1.5)
-            XCTAssertTrue(result.rows.contains { $0.name == "Frequency drift" })
+            let row = try XCTUnwrap(result.rows.first { $0.name == "Frequency drift" })
+            XCTAssertEqual(row.value, FrequencyFormatting.string(hertz: drift.highest - drift.lowest))
+            XCTAssertTrue(row.note.hasPrefix("lowest to highest: " + FrequencyFormatting.string(hertz: drift.lowest)), row.note)
             let match = try SignalMatching.matches(for: [line], centerKnown: true)[line.id]
             XCTAssertEqual(match?.headline, "Narrow carrier")
         }

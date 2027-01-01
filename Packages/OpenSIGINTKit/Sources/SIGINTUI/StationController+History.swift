@@ -197,6 +197,18 @@ struct LineSettings: Equatable {
         return a == b
     }
 
+    /// Whether only the receiver's gain changed (IF gain, AGC or LNA state):
+    /// a slider drag sends a run of these.
+    func differsOnlyInGain(from new: LineSettings) -> Bool {
+        guard var a = receiver, var b = new.receiver, a != b, channel == new.channel else { return false }
+        a.gain = b.gain
+        a.driverOptions = b.driverOptions
+        var x = self, y = new
+        x.receiver = a
+        y.receiver = b
+        return x == y
+    }
+
     /// A short note on what changed, for the marker on the waterfall.
     func change(to new: LineSettings) -> String {
         var parts: [String] = []
@@ -283,13 +295,15 @@ extension StationController {
         let number = displayHistory.appendedCount
         let settings = LineSettings(bins: row.powerDB.count, window: waterfall.window, averaging: waterfall.averaging,
                                     sampleRate: row.sampleRate, centerFrequency: row.centerFrequency, channel: displayedChannel,
-                                    receiver: displayedSettings)
+                                    receiver: appliedDisplayedSettings)
         if let previous = lastLineSettings, previous != settings {
             // Levels step when these change: start a new segment, and let
             // the detector start over instead of marking the step an impulse.
             historySegment += 1
             let retune = previous.differsOnlyInTuning(from: settings)
-            if retune, let step = lastRetuneLine, let last = settingsChanges.last,
+            // A tuning drag or a gain slider drag: one mark for the run.
+            let run = retune || previous.differsOnlyInGain(from: settings)
+            if run, let step = lastRetuneLine, let last = settingsChanges.last,
                RetuneRun.joins(line: number, previousStep: step, linesPerSecond: waterfall.rowsPerSecond) {
                 // One step of a tuning drag or scroll: one mark for the
                 // whole move, where it began, naming where it ended.
@@ -298,7 +312,7 @@ extension StationController {
                 settingsChanges.append(number)
                 settingsChangeNotes[number] = previous.change(to: settings)
             }
-            lastRetuneLine = retune ? number : nil
+            lastRetuneLine = run ? number : nil
             // FFT size, window, rate or gain move every bin's level (noise
             // per bin drops 3 dB per FFT doubling): Auto range jumps to the
             // new levels rather than gliding there over seconds.
@@ -762,13 +776,17 @@ extension StationController {
         save(extracted)
     }
 
-    /// Writes an extracted region to the recordings folder.
+    /// Writes an extracted region to the recordings folder. Signal that was
+    /// saved before isn't written again: its file is returned.
     @discardableResult
     public func save(_ extracted: ExtractedRegion) -> URL? {
+        checkSavedSignals()
+        if let file = savedFile(of: extracted.region) { return file }
         do {
             let url = try newRecordingURL(prefix: "region")
             try extracted.save(baseURL: url, context: savingContext(extracted))
             lastRecording = url
+            savedSignals.note(extracted, in: url)
             noteSessionRecording(url)
             offerSaveFolder(for: url)
             return url
@@ -928,8 +946,8 @@ extension StationController {
 
     /// Opens an inspector on a region (from the buffer) and returns its id.
     @discardableResult
-    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal) -> Int {
-        let inspector = InspectorController(id: nextInspectorID, station: self, region: region)
+    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal, with extracted: ExtractedRegion? = nil, scale: Double? = nil) -> Int {
+        let inspector = InspectorController(id: nextInspectorID, station: self, region: region, scale: scale)
         inspector.tab = tab
         if let owner = selections.first(where: { $0.region == region }) {
             inspector.selectionID = owner.id
@@ -937,7 +955,7 @@ extension StationController {
         nextInspectorID += 1
         inspectors.append(inspector)
         Task {
-            await inspector.loadRegion()
+            if let extracted { await inspector.load(extracted) } else { await inspector.loadRegion() }
             if tab == .bits || tab == .traces { await inspector.analyzeFrames() }
         }
         return inspector.id

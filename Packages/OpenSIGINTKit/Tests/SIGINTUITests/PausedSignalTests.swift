@@ -87,6 +87,12 @@ final class PausedSignalTests: XCTestCase {
         await controller.decoders.decodeSelection(decoderID: "ft8")
         XCTAssertFalse(controller.decoders.lastResult?.contains("no longer in memory") ?? true)
 
+        // So does trying a decoder from the inspector, and with the signal
+        // around the box, which the box's own copy doesn't have.
+        let around = try XCTUnwrap(controller.rawSignalRing(of: measured))
+        XCTAssertEqual(around.slice(channel: measured.channel, range: measured.samples)?.samples.isEmpty, false)
+        XCTAssertGreaterThan(around.indexRange.count, measured.samples.count)
+
         // Going live frees it; the box keeps its own copy.
         controller.goLive()
         XCTAssertTrue(controller.pausedSignals.isEmpty)

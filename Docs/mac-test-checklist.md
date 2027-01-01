@@ -356,6 +356,32 @@ With the `oth` recording playing:
 - [ ] Click each column heading twice. The list should sort high to low, then
   low to high, with an arrow in the heading, and each heading should line up
   with its numbers. **Strongest First** should bring back the first order.
+- [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
+  out from the noise. Move **Brightest** down: **Auto range** should turn off
+  and the colors change at once. The main waterfall should not change.
+- [ ] Box a signal that shows on the main waterfall as repeating stripes for
+  20 s or more, and inspect it. It should stand out from the noise at least as
+  well as on the main waterfall. ⇧-drag a second or two of it in the
+  inspector: the single sweeps should show.
+- [ ] Inspect a tall, narrow box. The inspector's waterfall should have the
+  same shape as the box, only larger, with times at its left that match the
+  main waterfall's. Set **Shape** to Fill window: it should stretch to the
+  full width. Try a very narrow box: a note should say how much wider it is
+  drawn.
+- [ ] In a box with a steady line and a short burst, turn **Level noise** on:
+  the line should fade and the burst stay. Turn it off: the line should be back.
+- [ ] ⇧-drag a smaller box on the inspector's waterfall. The plots should show
+  only that part, and a bar above them should say so. **Measure** should list
+  only what is in it. **Back to All of Selection 1** should bring the rest
+  back, and **Make New Selection** should open a second inspector on the part.
+- [ ] Box a faint repeating burst, such as radar sweeps on shortwave, with a
+  second before and after it. Press **Find Repeats** under the waterfall. Each
+  burst should be listed with the length of one repeat, how many there were and
+  how strong it was, and **All added** should show the sweep far clearer than
+  **One as received**. ⇧-drag to a smaller box: the list should empty.
+- [ ] Press **Find Repeats** on plain noise or a steady carrier: it should say
+  that nothing repeats.
+- [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
 - [ ] In an inspector, open the **Background** tab and press **Compute**.
@@ -425,6 +451,15 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   Waterfall Buffer section, should show the space used. Press **Discard Selection** in
   one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
   should get a new number.
+- [ ] Press **Save I/Q** in the box's tool bar. The button should turn into a
+  grayed-out **Saved**, there and in the box's Inspector, with a folder button
+  that shows the file in Finder. ⇧-drag a smaller part in the Inspector: **Save
+  I/Q** should be back there, and **Saved** again after **Back to All of
+  Selection 1**. Delete the file in Finder and click the app: **Save I/Q**
+  should be back in both places.
+- [ ] Quit with one box saved and one not. Both should be listed, the saved one
+  with a checkmark. With only saved boxes, the boxes alone should not make the
+  window appear.
 - [ ] Quit with two or more boxes, one hidden. The window should list them all
   with time, frequency and size, none ticked. Tick one and press **Save and
   Quit**: a file starting with "selection-" should be in the recordings
@@ -933,6 +968,19 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   main waterfall shows that tuner, and the controls under the list are
   headed "Tuner 1 settings" or "Tuner 2 settings" and set it up.
 - [ ] Click the other row: the main waterfall switches to that tuner.
+- [ ] Each row shows its frequency next to its name ("Tuner 2  145.000 MHz").
+  With Tuner 2 shown, type a new frequency: only Tuner 2's row changes.
+- [ ] Turn Dual tuner off, then on again: Tuner 2 comes back on the frequency,
+  input and gain it had, not on Tuner 1's. (The very first time, it starts on
+  Tuner 1's.)
+- [ ] With Tuner 2 shown, turn Dual tuner off: Tuner 2 keeps running alone on
+  its own frequency, input and gain. Turn it on again: Tuner 2 stays shown as it
+  was, and Tuner 1 comes back on its own settings.
+- [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
+  (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
+  without retuning it: it shows its own band at once, not Tuner 1's stations
+  or interference. (Before, the SDRplay API started tuner 2 with tuner 1's
+  settings until its first retune.)
 - [ ] Press Record I/Q, stop, wait a few seconds, record again. The grey line
   under the buttons reads "Recording since …" while recording, then "Last
   saved: 11:43:47 PM · 7.15 MHz" in local time, and changes with each
@@ -1081,9 +1129,10 @@ whether the messages made sense.
   stays, an orange note says it is outside, and Move Receiver There retunes
   the receiver and listens on it; Cancel keeps things as they were. Type
   one the receiver can't tune to (5000 MHz on the RSPduo): no Move button.
-- [ ] Retune the receiver (Receiver section) away from the VFO: the Listen
-  section and the zoom's header say nothing is heard; Bring VFO Back
-  returns it to the middle of the span.
+- [ ] Type a receiver frequency far from the VFO: Listen follows to the new
+  center. Then type a receiver frequency 0.9 MHz from the VFO (at 2 MS/s),
+  so the VFO lands in the filtered strip at the edge: the Listen section and
+  the zoom's header say nothing is heard; Bring VFO Back returns it inside.
 - [ ] "Receiver hears" covers the clean 1.6 MHz at 2 MS/s, not the whole
   2 MHz. Drag the receiver away from the VFO: the VFO stays put, then is
   held just inside the edge (not at the very edge). With the VFO near an
@@ -1109,6 +1158,14 @@ whether the messages made sense.
   overload: turn down IF gain" (only "turn down", never "raise"), its
   tooltip names the next LNA state to try, and nothing in the sidebar moves. Nothing in the Receiver section
   is cut off at the right edge (MHz stepper, Turn Off, dB, Tuner 2).
+- [ ] Turn the gain up just until Overload flashes now and then: the red line
+  and the status bar's Overload stay on for about 3 seconds after each flash,
+  and the System Log shows "ADC overload reported N times".
+- [ ] Dual tuner on. Drag the IF gain hard back and forth for a few minutes,
+  on Tuner 1 and then on Tuner 2: the waterfall's noise follows the slider
+  while you drag (within a fraction of a second), and the receiver keeps
+  running. If a step is slow, the System Log says "Gain change slow: …"
+  with the time the driver and the confirmation took.
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
 - [ ] Leave it streaming for a minute with Signal History's trace on and
@@ -1123,6 +1180,32 @@ whether the messages made sense.
   Hi-Z: 0 to 4. Set 9 at 100 MHz, then tune to 7 MHz: it drops to 6.
 - [ ] IF gain (was Gain red.): sliding right gives more gain, and the number
   reads as "48 dB less".
+- [ ] With the Detections list showing carriers, pick an FM broadcast
+  station and Listen: the mode becomes WFM with a note under it saying why.
+  Listen on an AM or CW carrier likewise. Then pick another mode yourself:
+  the note goes and your mode stays.
+- [ ] Listen Zoom header, docked, at several main window widths: Tune,
+  Filter and Zoom always show their names. Filter is a pop-up button of
+  usual widths (2.7 kHz for USB) with narrower (→|←) and wider (←|→) arrow buttons either side; Tune, Filter and Zoom each sit in an outlined box; Zoom has bold − and + buttons either side of
+  the span. Narrow the window: the extras turn to icons, then go into the …
+  menu. ⌘-scroll and pinch over the zoom change the span.
+- [ ] Switch on Receiver follows Listen. Click or step Listen inside
+  "Receiver hears": the receiver stays put. Drag or step past its edge, or
+  type a frequency 10 MHz away: the receiver retunes, parked beside the
+  signal (receiver center mark off the passband), and Listen goes exactly
+  there with no orange note. Retune the receiver (Up/Down or type): Listen
+  moves by the same amount. With a recording open the switch is greyed out.
+- [ ] Listen in NFM to a local 2 m repeater (for example its output near
+  146.6 MHz): within a couple of seconds of someone talking, or in the tail
+  after, "Access tone (CTCSS)" shows a tone such as "107.2 Hz". With no
+  tone (a simplex call, or noise) it says "none heard". The line stays put.
+  NOT YET TRIED on the Mac (2026-12-30, PR 123): no repeater with a tone was
+  on the air during the test. Try it when one is.
+- [ ] Turn Receiver AGC on: the IF gain slider greys out and follows the
+  AGC, with "AGC: N dB less" under it changing as signals come and go (at
+  most twice a second). Turn AGC off: IF gain stays at the last AGC value
+  instead of jumping. The Overload flag clears after changing tuner, rate
+  or filter (it stuck on before).
 - [ ] Dual tuner: listen on Tuner 2, switch the main display to Tuner 1 and
   back. The VFO (and zoom) follow the tuner shown and return to where they
   were on each.
@@ -1274,7 +1357,12 @@ CPU figures. No chirps in an hour is a result too: say what you were tuned to.
   width and choose **Identify**. The box stops at the gray sides, and the list
   should show the same signal as a box on the signal alone.
 - [ ] For a carrier that wanders in frequency, expect a "Frequency drift" row
-  with where it started and ended.
+  with the lowest and highest frequency, and where it started and ended.
+- [ ] For a data or voice burst a few kHz wide, expect a −3 dB bandwidth of
+  that order too, not a small part of it, even when the burst is faint.
+- [ ] Press **Try** on a match after the box has left the raw signal buffer
+  (30 s by default). It should run on the box's own copy, not say that the
+  signal is no longer in memory.
 
 **Report:** the list and the notes for both boxes.
 
@@ -1335,6 +1423,23 @@ The Decode menu is right after the Listen menu.
   put the Listen frequency on it and turn on Live D-STAR. The callsigns should
   appear while it plays, with the recording's times, and be listed once
   however often it loops. Pause it: the window should say so.
+- [ ] **D-STAR as a Listen mode:** turn on Listen, set NFM with a 10 kHz filter,
+  then press D-STAR on the Digital row. The sound should stop, the filter show
+  12.5 kHz, and callsigns and messages appear in the Listen section. Press NFM:
+  the sound and the 10 kHz filter come back. ⌥⌘7 also picks D-STAR.
+- [ ] **D-STAR and carriers:** with D-STAR picked, right-click a narrow signal in
+  the 2 m band and choose Listen Here: D-STAR stays, and a note says "Kept
+  D-STAR". Do the same on an FM broadcast station: the mode changes to WFM.
+- [ ] **FreeDV voice:** set 14.236 MHz in the daytime, turn on Listen and
+  press FreeDV on the Digital row (or ⌥⌘8). While someone transmits, the
+  Listen section should say "Hearing a FreeDV V2 signal", give its middle
+  (about 14.2375 MHz) and play the voice; the call sign follows in 5 to 15
+  seconds and the Decoders window gets one line per transmission. Between
+  transmissions Listen is silent; "Play sideband between voices" brings back
+  the hiss. Record Audio should save the voice. Press USB: sideband sound
+  comes back at once.
+- [ ] **Third-party notices:** Help > Third-Party Notices opens a window with
+  the licenses of RADE, Opus, freedv-backend and ft8_lib.
 - [ ] **CW to text:** put the Listen frequency on a Morse signal (mode CW, for
   example near 7.030 or 14.030 MHz; W1AW sends practice code on 7.0475 and
   14.0475 MHz at the times on arrl.org) and turn on Decode > Live CW to Text. The Decoders window
@@ -1413,7 +1518,11 @@ The Decode menu is right after the Listen menu.
   "Not sent" and why.
 - [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
   window should open on the HD Radio tab and say nrsc5 is not installed.
-  Follow its steps, then press Look Again: the tab should show where nrsc5 is.
+  Press Install nrsc5…: a sheet shows the lines first. Press Install: a
+  Terminal window runs them and asks whether to trust the recipe. When it ends
+  the tab should show where nrsc5 is by itself. (With nrsc5 already installed,
+  `brew uninstall nrsc5` first.) Without Homebrew the button is dimmed and the
+  tab says why.
   Installing takes the version named in the recipe, `5c0de4d`.
 - [ ] **HD Radio, station:** tune the receiver near a strong FM station that
   has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
@@ -1423,6 +1532,18 @@ The Decode menu is right after the Listen menu.
   change to the digital sound with no click or gap, and the Listen section
   should say it is playing HD1. Pick HD2 in the tab: FM plays for about 5
   seconds, then HD2. Turn off "Play it in Listen": FM comes back.
+- [ ] **HD Radio in the Listen section:** on the same station in WFM, turn on HD
+  Radio there. The label should change from FM to HD1, with filter and squelch
+  dimmed and a short note. Pick HD2 beside it: FM, then HD2. Weaken the
+  signal (shorter antenna, less gain) until it drops out: the label should say
+  FM and the text that the HD signal dropped out.
+- [ ] **HD Radio, whether it is looking:** with HD Radio on, pick CW, then
+  NFM. The row should dim, keep its check mark, have no FM or HD label, and
+  say it is not looking because it needs WFM. Pick WFM: it says it is
+  looking, then plays HD1. Move to a station without HD: after about 5
+  seconds it should say no HD signal was found there. Move to 120 MHz: it
+  should say the frequency is outside the FM band. With HD Radio off, the
+  row is only there on an FM station in WFM.
 - [ ] **HD Radio, away and back:** move the Listen frequency to a station
   without HD Radio, then to 120 MHz: FM (or nothing) plays and the tab says
   why. Turn Live HD Radio off, and check in Activity Monitor that no nrsc5
