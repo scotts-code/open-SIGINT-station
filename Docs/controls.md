@@ -288,6 +288,13 @@ only for that: a box on the waterfall has limits of its own.
 - **Set it:** ⇧-drag on the spectrum, or use Analysis in the
   sidebar's Signals tab. To take over a box's limits, choose Use as Analysis Band in the
   box's tool bar.
+- **Type it:** the same section has the band's edges (From, to), its Center, and
+  its Width, a slider with a number field like the Listen filter's. Change any
+  one and the others follow. An edge leaves the other edge alone, unless you
+  type it past that edge: then the whole band moves and keeps its width. The
+  center keeps the width, and the width keeps the center. Edges and center are
+  in MHz; a width takes `25k` or `1.2M`, and a number alone is in Hz. Typing in
+  the empty fields turns Auto off.
 - **Move a line:** ⇧-drag it on the spectrum, where it has a grip at the top.
   On the waterfall a ⇧-drag always draws a box, also over a line.
 - **Remove it:** ✕ beside its name, Analysis > Remove Analysis Band, or the
