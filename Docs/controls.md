@@ -155,8 +155,9 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   Measure also lists a narrow FM signal's **Access tone (CTCSS)**, the steady
   low tone that opens a repeater, when it can read it for sure.
 - **A box can be without raw signal** when it lies below the raw IQ limit
-  line, or on lines from before you moved a recording back. Its label, its
-  name and the menus say "no raw signal". Track Sweep still works on it.
+  line, or on lines of a recording you have closed. Its label, its
+  name and the menus say "no raw signal". While a recording is open, boxes on
+  it read their signal from its file, so there is no limit line. Track Sweep still works on it.
 - **While the waterfall is paused**, the raw signal of what it shows is kept
   past the raw I/Q buffer, so a box drawn minutes later still works. The app
   copies what the buffer holds when you pause, and more when you scroll to
@@ -207,9 +208,9 @@ while you drag. It sharpens when the slider rests or you let go.
 
 New lines come in at the top. A dotted line on the waterfall marks where the
 part you moved to begins, and where the recording started over by itself: the
-times don't carry on across it. A part you moved to shows its picture, but it
-has no raw signal until it is played, so to analyze something there, move the
-slider to just before it and play. A recording that doesn't say when it was
+times don't carry on across it. You can draw a box on any part of the waterfall
+while the recording is open, also on a part you only moved to: its raw signal
+is read from the recording's file. A recording that doesn't say when it was
 made shows the time from its start instead.
 
 ## The Inspector's waterfall
