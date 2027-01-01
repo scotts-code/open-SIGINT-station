@@ -255,7 +255,6 @@ extension StationController {
     /// Starts a new run of sample indices (a source started or restarted).
     func beginHistorySession() {
         streamSession += 1
-        pendingAutoSaves.removeAll()
         pendingCarrierSaves.removeAll()
         endCarriers()
         switchCarrierMemory()
@@ -268,6 +267,9 @@ extension StationController {
         } else {
             analysisState { detector, _ in detector.reset() }
         }
+        // Last: the lines still being analyzed above can ask for a save too,
+        // of samples the new run knows by other numbers.
+        pendingAutoSaves.removeAll()
     }
 
     /// Stores a new waterfall line in the long history and looks for events.
@@ -282,6 +284,7 @@ extension StationController {
            row.sampleIndex < previous.sampleIndex {
             beginHistorySession()
         }
+        let jump = arrivedPlaybackJump(at: row)
         let time = Date().timeIntervalSinceReferenceDate
         var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
@@ -324,10 +327,12 @@ extension StationController {
             traceTick = 0
         }
         lastLineSettings = settings
+        if let jump { markPlaybackJump(jump, line: number) }
         line.segment = historySegment
         if let oldest = displayHistory.oldestNumber, let first = settingsChanges.first, first < oldest {
             settingsChanges.removeAll { $0 < oldest }
             settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
+            playbackJumpLines = playbackJumpLines.filter { $0 >= oldest }
         }
         displayHistory.append(line)
         linesSinceReset += 1

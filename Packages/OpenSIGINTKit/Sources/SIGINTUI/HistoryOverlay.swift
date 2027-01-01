@@ -558,7 +558,7 @@ struct HistoryOverlay: View {
         var parts: [String] = []
         if let time = controller.time(ofLine: number) { parts.append(HistoryFormat.clock(time)) }
         parts.append(controller.settingsChangeNotes[number] ?? "settings changed")
-        parts.append("Levels above and below this line do not compare.")
+        if !controller.playbackJumpLines.contains(number) { parts.append("Levels above and below this line do not compare.") }
         return parts.joined(separator: "\n")
     }
 

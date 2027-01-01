@@ -659,6 +659,11 @@ public final class StationController {
     public internal(set) var settingsChanges: [Int] = []
     /// What changed at each of those lines, such as "retuned to 9.927 MHz".
     public internal(set) var settingsChangeNotes: [Int: String] = [:]
+    /// Lines where the open recording was moved by hand (also in
+    /// `settingsChanges`, which draws their marks).
+    @ObservationIgnored var playbackJumpLines: Set<Int> = []
+    /// A move whose first waterfall line has not come yet.
+    @ObservationIgnored var pendingPlaybackJump: PlaybackJump?
     /// The latest display-data sweep track of a selected box.
     public internal(set) var sweepTrack: SweepTrackResult?
     /// An event just jumped to, drawn highlighted for a moment.
@@ -1445,8 +1450,12 @@ public final class StationController {
     /// How often the sound to the speakers broke since launch.
     var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
+    /// Moves the open recording to a fraction (0 to 1) of its length. The
+    /// waterfall marks where its lines carry on from there.
     public func seekFile(toFraction fraction: Double) {
-        fileSource?.seek(toFraction: fraction)
+        guard let fileSource else { return }
+        notePlaybackJump(fileSource.seek(toFraction: fraction), in: fileSource.recording)
+        fileProgress = min(max(fraction, 0), 1)
     }
 
     /// Stop pressed: closes the source, and the app will not reopen it at
@@ -1481,6 +1490,7 @@ public final class StationController {
         openDevice = nil
         fileSource?.stop()
         fileSource = nil
+        pendingPlaybackJump = nil
         recordingAnnotations = nil
         savedBand = nil
         annotationBoxCache = nil
