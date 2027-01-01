@@ -25,6 +25,8 @@ public struct DecoderMenuItems: View {
         let decoders = controller.decoders
         Toggle("Live FT8", isOn: live(\.ft8Live))
             .help("Decodes FT8 on every standard FT8 frequency inside the capture, each 15 s slot.")
+        Toggle("Live FT4", isOn: live(\.ft4Live))
+            .help("Decodes FT4 on every standard FT4 frequency inside the capture, each 7.5 s slot.")
         Toggle("Live WSPR", isOn: live(\.wsprLive))
             .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
         Toggle("Live Meshtastic", isOn: live(\.meshLive))
@@ -58,6 +60,10 @@ public struct DecoderMenuItems: View {
             .help("Reads the strongest PSK31 signal inside the Listen filter as text, live or in a recording being played. Narrow the filter to choose one signal.")
         Toggle("Live MFSK16 to Text", isOn: live(\.mfsk16Live))
             .help("Reads the strongest MFSK16 signal inside the Listen filter as text, live or in a recording being played. The text comes about 5 s behind.")
+        Toggle("Live APRS", isOn: live(\.aprsLive))
+            .help("Reads amateur packet radio: positions, weather and messages. Watches 144.390 and 145.825 MHz inside the capture, and the Listen frequency.")
+        Toggle("Live SSTV Pictures", isOn: live(\.sstvLive, tab: "pictures"))
+            .help("Shows slow-scan TV pictures as they arrive, from inside the Listen filter, on sideband or FM, and from the space station on 145.800 MHz.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -214,31 +220,69 @@ struct DecoderWindow: View {
                 ProgressView("Decoding recording…", value: decoders.recordingProgress)
                     .padding(8)
             }
+            #if os(macOS)
+            // A tab view would move all its tabs behind the toolbar's » button in a narrow window.
+            Picker("Show", selection: $decoders.tab) {
+                ForEach(DecoderTab.all) { Text($0.title).tag($0.id) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding([.horizontal, .top], 8)
+            DecoderTabContent(controller: controller, tab: decoders.tab)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(8)
+            #else
             TabView(selection: $decoders.tab) {
-                DecodeLogTab(controller: controller)
-                    .tabItem { Text("Messages") }
-                    .tag("log")
-                AircraftTab(controller: controller)
-                    .tabItem { Text("Aircraft") }
-                    .tag("aircraft")
-                MeshTab(controller: controller)
-                    .tabItem { Text("Meshtastic") }
-                    .tag("mesh")
-                WiFiTab(controller: controller)
-                    .tabItem { Text("Wi-Fi") }
-                    .tag("wifi")
-                #if os(macOS)
-                HDRadioTab(controller: controller, hd: decoders.hdRadio)
-                    .tabItem { Text("HD Radio") }
-                    .tag("hdradio")
-                #endif
-                OutsideDecoderTab(link: decoders.link)
-                    .tabItem { Text("Outside Decoder") }
-                    .tag("outside")
+                ForEach(DecoderTab.all) { tab in
+                    DecoderTabContent(controller: controller, tab: tab.id)
+                        .tabItem { Text(tab.title) }
+                        .tag(tab.id)
+                }
             }
             .padding(8)
+            #endif
         }
         .navigationTitle("Decoders")
+    }
+}
+
+/// A part of the Decoders window; `id` is `DecoderController.tab`.
+private struct DecoderTab: Identifiable {
+    let id: String
+    let title: String
+
+    static let all: [DecoderTab] = {
+        var tabs = [
+            DecoderTab(id: "log", title: "Messages"),
+            DecoderTab(id: "aircraft", title: "Aircraft"),
+            DecoderTab(id: "pictures", title: "Pictures"),
+            DecoderTab(id: "mesh", title: "Meshtastic"),
+            DecoderTab(id: "wifi", title: "Wi-Fi"),
+        ]
+        #if os(macOS)
+        tabs.append(DecoderTab(id: "hdradio", title: "HD Radio"))
+        #endif
+        tabs.append(DecoderTab(id: "outside", title: "Outside Decoder"))
+        return tabs
+    }()
+}
+
+private struct DecoderTabContent: View {
+    let controller: StationController
+    let tab: String
+
+    var body: some View {
+        switch tab {
+        case "aircraft": AircraftTab(controller: controller)
+        case "pictures": PicturesTab(controller: controller)
+        case "mesh": MeshTab(controller: controller)
+        case "wifi": WiFiTab(controller: controller)
+        #if os(macOS)
+        case "hdradio": HDRadioTab(controller: controller, hd: controller.decoders.hdRadio)
+        #endif
+        case "outside": OutsideDecoderTab(link: controller.decoders.link)
+        default: DecodeLogTab(controller: controller)
+        }
     }
 }
 
@@ -367,7 +411,7 @@ struct LiveStatusView: View {
         let jobs: [DecodeJobStatus] = decoders.jobs.filter { $0.label.hasPrefix(only ?? "") }
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16 or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")
@@ -376,8 +420,8 @@ struct LiveStatusView: View {
                 if !controller.isPlayingFile {
                     Text("The recording is paused. Press play to decode it.").foregroundStyle(.orange)
                 }
-                if only == nil, decoders.settings.ft8Live || decoders.settings.wsprLive {
-                    Text("FT8 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
+                if only == nil, decoders.settings.ft8Live || decoders.settings.ft4Live || decoders.settings.wsprLive {
+                    Text("FT8, FT4 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
                         .foregroundStyle(.secondary)
                 }
             }

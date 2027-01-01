@@ -119,7 +119,7 @@ An open line shows:
   disagrees, what was inconclusive and what was not measured. Fit is given
   as a count of confirmed values, because the score is not a probability;
 * the closest signals ruled out, and why;
-* an offer to turn on the live decoder when a candidate is FT8 or WSPR.
+* an offer to turn on the live decoder when a candidate is FT8, FT4 or WSPR.
   A signature can name a decoder the app does not have (HFDL); those are
   not offered.
 
@@ -173,7 +173,7 @@ first, as for decoders.
 
 ### Trying a decoder
 
-An FT8 or WSPR candidate has a **Try Decode** button. It cuts the signal out
+An FT8, FT4 or WSPR candidate has a **Try Decode** button. It cuts the signal out
 of the raw capture again, searches only the protocol's own bandwidth around
 the measured frequency, and reads up to one transmission either side of the
 box, so a box over part of a transmission still works. The listening filter
