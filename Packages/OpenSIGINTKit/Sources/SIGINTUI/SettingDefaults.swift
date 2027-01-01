@@ -157,6 +157,14 @@ extension StationController {
         list.add(.listen, "listen.blanker", "Noise blanker", audio.blankerDB, nil,
                  { (level: Double?) -> String in level.map { String(format: "%.0f dB", $0) } ?? "off" }) { $0.audio.blankerDB = nil }
         list.add(.listen, "listen.notch", "Automatic notch", audio.automaticNotch, false, Self.onOff) { $0.audio.automaticNotch = false }
+        let notches = audio.placedNotches, usual = PlacedNotchUse()
+        list.add(.listen, "listen.myNotches", "My Notches", notches.isOn, usual.isOn, Self.onOff) { $0.audio.placedNotches.isOn = usual.isOn }
+        list.add(.listen, "listen.receiverLines", "Notch receiver’s own lines", notches.receiverLines, usual.receiverLines,
+                 Self.onOff) { $0.audio.placedNotches.receiverLines = usual.receiverLines }
+        list.add(.listen, "listen.notchDecoders", "Notches for live decoders", notches.decoders, usual.decoders,
+                 Self.onOff) { $0.audio.placedNotches.decoders = usual.decoders }
+        list.add(.listen, "listen.notchHidden", "Hide notches on the display", notches.hidden, usual.hidden,
+                 Self.onOff) { $0.audio.placedNotches.hidden = usual.hidden }
         list.add(.listen, "listen.zoomSpan", "Listen Zoom span", listenZoom.span, nil,
                  { (span: Double?) -> String in span.map(Self.widthText) ?? "Auto" }) { $0.zoomSpan = nil }
         list.add(.listen, "listen.snapClicks", "Snap clicks", listenZoom.snapClicks, true, Self.onOff) { $0.snapClicks = true }

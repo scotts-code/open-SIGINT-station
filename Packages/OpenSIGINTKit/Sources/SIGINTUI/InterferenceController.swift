@@ -73,7 +73,9 @@ public final class InterferenceController {
     public private(set) var band: ClosedRange<Double>?
     public internal(set) var survey = SiteNoiseSurveyState()
     /// What each receiver was found to make itself.
-    public private(set) var ownLines: ReceiverOwnLines
+    public internal(set) var ownLines: ReceiverOwnLines {
+        didSet { if station?.audio.placedNotches.receiverLines == true { station?.updateSound() } }
+    }
 
     /// A comb whose lines average less than this above the floor has gone, dB.
     nonisolated static let goneBelowDB = 0.5

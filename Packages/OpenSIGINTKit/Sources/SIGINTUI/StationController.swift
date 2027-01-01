@@ -135,6 +135,13 @@ public struct AudioSettings: Equatable, Sendable, Codable {
         get { notch ?? false }
         set { notch = newValue ? true : nil }
     }
+    /// Optional for the same reason.
+    private var placed: PlacedNotchUse?
+    /// How the notches the user placed are used.
+    public var placedNotches: PlacedNotchUse {
+        get { placed ?? PlacedNotchUse() }
+        set { placed = newValue == PlacedNotchUse() ? nil : newValue }
+    }
     /// Both rest in a digital mode: its decoder has the signal to itself, as
     /// it was received, and their controls are not shown.
     var blankerInUse: Double? { digital == nil ? blankerDB : nil }
@@ -892,6 +899,8 @@ public final class StationController {
     @ObservationIgnored public let ionosphere = IonosphereController()
     /// The Self-Test window (Receiver > Self-Test…).
     @ObservationIgnored public let selfTest: SelfTestController
+    /// The notches the user placed on radio frequencies.
+    public let notches: NotchController
     /// Where a line is made, from how it moves when the receiver retunes
     /// (the marker list's Check Signal).
     @ObservationIgnored public let signalCheck = SignalCheckController()
@@ -951,6 +960,7 @@ public final class StationController {
         bandPlan = BandPlanStore(url: sessionURL?.deletingLastPathComponent().appendingPathComponent("band-plan-edits.json"))
         interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
+        notches = NotchController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
@@ -970,6 +980,7 @@ public final class StationController {
         decoders.attach(self)
         chirps.attach(self)
         interference.attach(self)
+        notches.station = self
         selfTest.attach(self)
         signalCheck.station = self
     }
@@ -2111,10 +2122,11 @@ public final class StationController {
     }
 
     /// Gives the sound thread what to listen to, or stops it.
-    private func updateSound() {
+    func updateSound() {
         soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
                                                        muted: audio.digital?.isSilent ?? false, policy: privacyPolicy,
-                                                       blankerDB: audio.blankerInUse, automaticNotch: audio.notchInUse) : nil)
+                                                       blankerDB: audio.blankerInUse, automaticNotch: audio.notchInUse,
+                                                       notches: notches.bands) : nil)
     }
 
     // MARK: Stall watchdog
@@ -2556,6 +2568,8 @@ public final class StationController {
             }
             applyPendingAnalysisView()
             resetDisplay()
+            // The receiver's own lines move with the tuning.
+            updateSound()
             // Another part of the spectrum: fit its levels soon, without a jump.
             lineRange.restart(jump: false)
             detailRange.restart(jump: false)

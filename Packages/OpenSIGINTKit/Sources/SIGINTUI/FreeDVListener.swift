@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import Observation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
 import SIGINTFreeDV
@@ -74,7 +75,8 @@ public final class FreeDVListener {
         let width = station.receiver == nil ? station.captureRate : station.usableWidth
         let (next, heard) = await engine.step(capture: station.capture, channel: station.displayedChannel,
                                               dialHz: station.audio.demod.vfoFrequency, usableHalfWidth: width / 2,
-                                              policy: station.privacyPolicy, recordingLength: station.fileSource?.recording.sampleCount)
+                                              policy: station.privacyPolicy, recordingLength: station.fileSource?.recording.sampleCount,
+                                              notches: station.notches.decoderBands)
         // Turned off, or off and on again, while this ran.
         guard self.engine === engine else { return }
         if station.selfTest.isRunning { return await pauseForSelfTest(engine) }
@@ -160,7 +162,7 @@ actor FreeDVEngine {
     }
 
     func step(capture: SourceEngine, channel: Int, dialHz: Double, usableHalfWidth: Double,
-              policy: PrivacyPolicy, recordingLength: Int? = nil) -> (FreeDVListener.State, [DecodeLogEntry]) {
+              policy: PrivacyPolicy, recordingLength: Int? = nil, notches: [NotchBand] = []) -> (FreeDVListener.State, [DecodeLogEntry]) {
         guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
               let fc = probe.centerFrequency, probe.sampleRate > 0 else {
@@ -189,6 +191,7 @@ actor FreeDVEngine {
         if cursor < range.lowerBound || cursor > range.upperBound || Double(range.upperBound - cursor) > 2 * rate {
             guard start(now, range: range) else { return wait("The FreeDV decoder could not be started.") }
         }
+        tap?.notches = notches.map { (band: NotchBand) -> NotchBand in NotchBand(frequency: band.frequency - fc, width: band.width) }
         guard let tap, let resampler, let decoder,
               let slice = capture.slice(channel: channel, range: cursor ..< range.upperBound), !slice.retuned,
               slice.startIndex == cursor, tap.append(slice.samples, startIndex: slice.startIndex) else {

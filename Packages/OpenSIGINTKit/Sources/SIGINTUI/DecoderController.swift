@@ -6,6 +6,7 @@
 #if canImport(Observation)
 import Foundation
 import Observation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
 import SIGINTDetect
@@ -407,7 +408,7 @@ public final class DecoderController {
                                        registry: registry, usableHalfWidth: (isRecording ? 0.9 * station.captureRate : station.usableWidth) / 2,
                                        listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil,
                                        listenFilter: filter.low ... filter.high, now: Date().timeIntervalSince1970,
-                                       isRecording: isRecording)
+                                       isRecording: isRecording, notches: station.notches.decoderBands)
         // The self-test took the receiver while this ran.
         if station.selfTest.isRunning { return await pauseForSelfTest() }
         if let plan = result.newPlan { applyPlan(plan, goingOn: result.goingOn) }
@@ -1135,7 +1136,8 @@ actor DecoderEngine {
     static let maximumBacklogSeconds = 30.0
 
     func step(capture: SourceEngine, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
-              usableHalfWidth: Double?, listenHz: Double? = nil, listenFilter: ClosedRange<Double> = -300 ... 300, now: Double, isRecording: Bool = false) -> StepResult {
+              usableHalfWidth: Double?, listenHz: Double? = nil, listenFilter: ClosedRange<Double> = -300 ... 300, now: Double, isRecording: Bool = false,
+              notches: [NotchBand] = []) -> StepResult {
         var result = StepResult()
         guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
@@ -1189,6 +1191,7 @@ actor DecoderEngine {
             reset()
             return result
         }
+        pipeline.setNotches(notches)
         let piece = DecoderPlan.pieceLength(sampleRate: rate, atMost: 1 << 21)
         while position < range.upperBound {
             let end = min(position + piece, range.upperBound)

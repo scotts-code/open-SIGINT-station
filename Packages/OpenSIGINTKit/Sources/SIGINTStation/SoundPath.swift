@@ -19,9 +19,11 @@ public struct SoundSettings: Equatable, Sendable {
     public var blankerDB: Double?
     /// Takes steady whistles out, in the modes where that makes sense.
     public var automaticNotch: Bool
+    /// Taken out of the channel before it is demodulated.
+    public var notches: [NotchBand]
 
     public init(tuner: Int, demod: DemodSettings, toSpeakers: Bool, muted: Bool = false, policy: PrivacyPolicy = .usDefault,
-                blankerDB: Double? = nil, automaticNotch: Bool = false) {
+                blankerDB: Double? = nil, automaticNotch: Bool = false, notches: [NotchBand] = []) {
         self.tuner = tuner
         self.demod = demod
         self.toSpeakers = toSpeakers
@@ -29,6 +31,7 @@ public struct SoundSettings: Equatable, Sendable {
         self.policy = policy
         self.blankerDB = blankerDB
         self.automaticNotch = automaticNotch
+        self.notches = notches
     }
 }
 
@@ -182,6 +185,7 @@ final class Listener {
     private var toneReader: CTCSSReader?
     private var toneFrequency: Double?
     private var blanker: NoiseBlanker?
+    private let placed = NotchFilter()
     private var notch: AutomaticNotch?
     /// What the notch was listening to: it starts again elsewhere.
     private var notchPlace: (frequency: Double, mode: DemodMode)?
@@ -199,7 +203,9 @@ final class Listener {
         let demod = demodulator ?? AudioDemodulator(settings: settings, policy: policy)
         demodulator = demod
         demod.update(settings)
-        var audio = demod.process(chunk.block)
+        var channel = chunk.block
+        channel.samples = placed.process(channel.samples, sampleRate: chunk.sampleRate, center: chunk.centerFrequency, bands: sound.notches)
+        var audio = demod.process(channel)
         // Outside the capture there is nothing to hear.
         if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
         audio = removeWhistles(audio, on: sound.automaticNotch, settings: settings)

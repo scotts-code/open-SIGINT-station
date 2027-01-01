@@ -1329,7 +1329,7 @@ struct ListenControls: View {
         #endif
         filterRow.disabled(playsHD)
         if playsHD {
-            Text("Mode, filter, squelch, noise blanker and notch act on the FM signal, not on HD sound.")
+            Text("Mode, filter, squelch, noise blanker and notches act on the FM signal, not on HD sound.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -1577,6 +1577,7 @@ private struct ListenCleanupRows: View {
             if let level = controller.audio.blankerDB { blankerLevel(level) }
             notchToggle
             if controller.audio.automaticNotch { notchNote }
+            MyNotchesRows(controller: controller)
         }
     }
 

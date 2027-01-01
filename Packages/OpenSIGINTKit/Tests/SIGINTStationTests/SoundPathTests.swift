@@ -289,6 +289,29 @@ final class SoundPathTests: XCTestCase {
         XCTAssertEqual(listener.notches, [])
     }
 
+    /// A line beside a station is gone from the sound; the station stays.
+    func testAPlacedNotchTakesALineOutBeforeTheDemodulator() {
+        let clean = Self.station(blocks: 200)
+        let whistling = clean.map { (block: IQBlock) -> IQBlock in
+            var out = block
+            for n in 0 ..< block.count {
+                let t = Double(block.startIndex + n) / Self.rate
+                out.samples[2 * n] += Float(0.1 * cos(2 * .pi * 302_300 * t))
+                out.samples[2 * n + 1] += Float(0.1 * sin(2 * .pi * 302_300 * t))
+            }
+            return out
+        }
+        func listen(_ blocks: [IQBlock], _ notches: [NotchBand]) -> [Float] {
+            let listener = Listener(policy: .usDefault)
+            let settings = SoundSettings(tuner: 0, demod: DemodSettings(mode: .am, vfoFrequency: 10.3e6), toSpeakers: false, notches: notches)
+            return blocks.flatMap { listener.process($0, settings: settings)?.audio ?? [] }
+        }
+        let wanted = listen(clean, []), off = listen(whistling, [])
+        let on = listen(whistling, [NotchBand(frequency: 10.3023e6, width: 120)])
+        XCTAssertGreaterThan(difference(off, wanted), 0.05)
+        XCTAssertLessThan(difference(on, wanted), 0.1 * difference(off, wanted))
+    }
+
     func testTurningItOffStopsTheSoundAndTheThreadLetsGo() {
         let blocks = Self.station(blocks: 20)
         let sink = AudioSink()

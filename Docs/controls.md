@@ -582,6 +582,29 @@ decoders use the signal as it was received ([how they work](weak-signals.md)).
 Both rest in the digital modes (D-STAR, FreeDV), whose decoders read the signal
 as it was received, and they don't act on HD Radio sound.
 
+## My Notches
+
+**My Notches**, under Automatic notch in Listen, takes out steady lines that you
+choose, in every mode ([how it works](weak-signals.md#my-notches)). A notch stays
+on its radio frequency when you retune, and is kept for that receiver.
+
+- **Add one:** right-click a spike in Listen Zoom or on the main display and
+  choose **Notch This Spike**. Away from a spike the menu says **Notch Here**.
+  **Notch Strongest in Filter** in the list does it for the strongest spike you
+  are hearing.
+- **Change one:** in Listen Zoom, drag an edge to change the width, or the middle
+  to move it. The list has the exact width, a switch for each notch and
+  **Remove**. Right-click a notch for **Turn Notch Off** and **Remove Notch**.
+- **Receiver's own lines** also takes out the lines saved as made by this
+  receiver, 200 Hz wide each.
+- **Use for live decoders too** (on to start with) gives live decoders the signal
+  without the notched parts. Decoding a box or a file always uses the full signal.
+- **Hide on the display** (off to start with) covers the notched parts with a gray
+  gap, and a label at the top right says how many are hidden.
+
+A notch also removes any real signal inside its width, so keep it narrow.
+Raw recordings and measurements always have the full signal.
+
 ## Sidebar
 
 Each sidebar section has a disclosure arrow. A folded section keeps one line
