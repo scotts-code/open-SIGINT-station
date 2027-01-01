@@ -507,7 +507,7 @@ final class DisplayProbe {
 
     private(set) var counts = Counts()
     let times = FrameTimes()
-    /// Blocks of samples from the receiver, and lines on the main thread.
+    /// Blocks of samples from the receiver, and lines as they are shown.
     let blocks = ArrivalTimes()
     let lines = ArrivalTimes()
     var frames: Int { counts.frames }

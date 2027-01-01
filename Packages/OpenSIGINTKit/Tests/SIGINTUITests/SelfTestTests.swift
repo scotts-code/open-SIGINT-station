@@ -494,7 +494,7 @@ final class SelfTestTests: XCTestCase {
         let drawing = SelfTestController.DrawingReading(lines: 30, ticks: 60, held: 0, noPicture: 0, times: FrameTimes.Window(),
                                                         blocks: blocks, lineGroups: lines, seconds: 1)
         XCTAssertTrue(drawing.details.contains("Samples came in 25 groups a second (longest gap 40 ms), "
-                + "lines in 50 groups a second (longest gap 20 ms)"), "\(drawing.details)")
+                + "lines were shown in 50 groups a second (longest gap 20 ms)"), "\(drawing.details)")
     }
 
     func testJumpsStayOutOfPrivateBands() async {

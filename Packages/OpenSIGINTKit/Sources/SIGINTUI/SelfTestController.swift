@@ -1257,7 +1257,7 @@ public final class SelfTestController {
             var text = [String(format: "Lines received: %.0f a second. The screen asked for a picture %.0f times a second", lines, ticks),
                         String(format: "Turns missed: %.0f a second waiting for earlier pictures, %.0f with nothing to draw into", held, noPicture)]
             if blocks.groups > 0 {
-                text.append(String(format: "Samples came in %.0f groups a second (longest gap %.0f ms), lines in %.0f groups a second (longest gap %.0f ms)",
+                text.append(String(format: "Samples came in %.0f groups a second (longest gap %.0f ms), lines were shown in %.0f groups a second (longest gap %.0f ms)",
                                    Double(blocks.groups) / seconds, blocks.longestGap * 1_000,
                                    Double(lineGroups.groups) / seconds, lineGroups.longestGap * 1_000))
             }
