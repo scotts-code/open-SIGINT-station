@@ -879,8 +879,9 @@ C3. See [the self-test](self-test.md).
 - [ ] No sound should come from the speakers while it runs.
 - [ ] When it finishes, the frequency, gain, notch switches and Listen should
   be as they were.
-- [ ] If Frequency accuracy says *Needs a look* and names Calibration, do step C7 and run the test
-  again: it should pass with the correction saved.
+- [ ] If Frequency accuracy says *Needs a look* and that a second station
+  agrees, run that check again at other times. Do step C7 only if it always
+  reads the same.
 - [ ] Make the window as narrow as it goes: the checkboxes, the three choices
   and the buttons should all stay in view.
 - [ ] Press Run Again beside Display: only that check runs, and the other

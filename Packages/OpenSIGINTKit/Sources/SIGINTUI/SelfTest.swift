@@ -439,9 +439,10 @@ enum SelfTestJudge {
         if abs(ppm(first)) > max(3, 2 * ratedPPM) {
             return (.failed, reading + ", and a second station agrees. That is far more than the receiver's rating.", details)
         }
-        let advice = correctionPPM == 0 ? "Calibration > Frequency Reference… can correct it."
-            : "Measure the correction again in Calibration > Frequency Reference…"
-        return (.attention, reading + ", and a second station agrees. \(advice)", details)
+        // One run can't tell a clock error from a signal close to the station,
+        // and a real one reads the same every time.
+        return (.attention, reading + ", and a second station agrees. Don't correct the frequency from one run: "
+            + "run this check again at other times, and correct it only if it always reads the same.", details)
     }
 }
 

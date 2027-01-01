@@ -61,9 +61,10 @@ station if it needs one:
   frequency correction can remove it.
 - When no two readings agree, the result is *Needs a look* and says nothing
   about the clock.
-- A small error that both stations show is *Needs a look*: the receiver
-  works, but its reference is a little off. **Calibration > Frequency
-  Reference…** measures and corrects it.
+- A small error that both stations show is *Needs a look*. Its clock may be a
+  little off, but one run can't prove it: a signal close to the station looks
+  the same. Run the check again at other times. If it always reads the same,
+  **Calibration > Frequency Reference…** measures and corrects it.
 - An error of more than 3 ppm (or twice the receiver's rating, if that is
   more) on both stations is *Failed*.
 - With only one station, or two that disagree, the result is *Needs a look*,

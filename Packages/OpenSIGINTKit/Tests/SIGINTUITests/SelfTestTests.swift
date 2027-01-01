@@ -514,11 +514,13 @@ final class SelfTestTests: XCTestCase {
         // A known offset is taken out first.
         XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 20)], correction: 2).outcome, .passed)
 
-        // A little over, seen on two stations: worth calibrating.
+        // A little over, seen on two stations: worth another look, but one
+        // run is not enough to correct the frequency.
         let small = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetsHz: [10.4, 10.1]), Carrier(hertz: 5e6, offsetHz: 3.3)])
         XCTAssertEqual(small.outcome, .attention)
         XCTAssertTrue(small.text.hasPrefix("Reads 0.68 ppm too high, and a second station agrees."), small.text)
-        XCTAssertTrue(small.text.contains("Calibration > Frequency Reference…"), small.text)
+        XCTAssertTrue(small.text.contains("Don't correct the frequency from one run"), small.text)
+        XCTAssertFalse(small.text.contains("Calibration >"), small.text)
         XCTAssertTrue(judge([Carrier(hertz: 10e6, offsetHz: -9)]).text.contains("too low"))
 
         // Far off, and confirmed.
