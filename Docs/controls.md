@@ -630,7 +630,8 @@ on its radio frequency when you retune, and is kept for that receiver.
 - **Receiver's own lines** also takes out the lines saved as made by this
   receiver, 200 Hz wide each.
 - **Use for live decoders too** (on to start with) gives live decoders the signal
-  without the notched parts. Decoding a box or a file always uses the full signal.
+  without the notched parts. Decoding a box or a file always uses the full signal,
+  and so does HD Radio.
 - **Hide on the display** (off to start with) covers the notched parts with a gray
   gap, and a label at the top right says how many are hidden.
 

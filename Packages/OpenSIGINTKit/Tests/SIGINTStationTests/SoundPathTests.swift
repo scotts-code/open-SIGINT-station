@@ -144,6 +144,56 @@ final class RingFollowerTests: XCTestCase {
         XCTAssertEqual(all.skipped, 0)
     }
 
+    func testStartsAtASampleHeldOrToCome() {
+        let engine = SourceEngine(rollingSeconds: 0.01)
+        XCTAssertNil(engine.tuning(channel: 0))
+        for i in 0 ..< 20 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(engine.tuning(channel: 0), SourceEngine.Tuning(range: 10_000 ..< 20_000, centerFrequency: 10e6, sampleRate: 1e6))
+        let held = RingFollower(engine: engine, tuner: 0, maximumLag: .infinity, from: 15_500)
+        XCTAssertEqual(held.nextIndex, 15_500)
+        XCTAssertEqual(drain(held), [15_500 ..< 20_000])
+        XCTAssertEqual(held.nextIndex, 20_000)
+        let later = RingFollower(engine: engine, tuner: 0, maximumLag: .infinity, from: 20_700)
+        XCTAssertNil(later.next())
+        engine.ingest(Self.block(20_000))
+        XCTAssertEqual(drain(later), [20_700 ..< 21_000])
+        let gone = RingFollower(engine: engine, tuner: 0, maximumLag: .infinity, from: 3_000)
+        XCTAssertEqual(drain(gone), [11_000 ..< 21_000])
+        XCTAssertEqual(gone.skipped, 8_000)
+    }
+
+    /// More than is copied under one lock comes joined, up to a retune.
+    func testReadsALongStretchAtOnce() {
+        let engine = SourceEngine(rollingSeconds: 0.2)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        for i in 0 ..< 100 { engine.ingest(Self.block(i * 1_000)) }
+        for i in 100 ..< 110 { engine.ingest(Self.block(i * 1_000, frequency: 11e6)) }
+        XCTAssertEqual(drain(follower, limit: 80_000), [0 ..< 80_000, 80_000 ..< 100_000, 100_000 ..< 110_000])
+    }
+
+    func testPiecesAreWholeAndMissNothing() {
+        let engine = SourceEngine(rollingSeconds: 0.2)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        func pieces() -> [Int] {
+            var starts: [Int] = []
+            while let piece = follower.piece(of: 2_500) {
+                XCTAssertEqual(piece.count, 2_500)
+                XCTAssertEqual(piece.samples[2 * 2_499], Self.value(piece.startIndex + 2_499))
+                starts.append(piece.startIndex)
+            }
+            return starts
+        }
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000))
+        XCTAssertEqual(pieces(), [], "its end has not arrived")
+        for i in 2 ..< 7 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(pieces(), [0, 2_500])
+        // A gap, then a retune: what was begun is dropped, on either side.
+        for i in 9 ..< 12 { engine.ingest(Self.block(i * 1_000)) }
+        for i in 12 ..< 15 { engine.ingest(Self.block(i * 1_000, frequency: 11e6)) }
+        XCTAssertEqual(pieces(), [9_000, 12_000])
+    }
+
     func testSaysWhenABlockCarriesOn() {
         let engine = SourceEngine(rollingSeconds: 0.1)
         let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 0.01, resumeLag: 0.002)

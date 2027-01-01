@@ -41,10 +41,13 @@ holes in the sound. Now the sound has its own way from the ring:
   counts it, when it is more than a set time behind. It can start a while
   back, and can read lost samples as silence, for work that counts on even
   time. `continues` says whether a block carries straight on from the last
-  one. The sound, the Chirp Finder and the link to outside decoders use it;
-  the live decoders, HD Radio, the interference tools and Check Signal
-  still have loops of their own. New code that follows
-  the live signal should use it, not write another loop.
+  one. It can also start at a given sample, held or to come, and `piece(of:)`
+  gives whole spectrum frames with nothing missing. Everything that follows
+  the live signal uses it: the sound, the live decoders, HD Radio, FreeDV,
+  the Chirp Finder, the link to outside decoders, the site noise survey and
+  Check Signal. New code should too, not write another loop. (The comb
+  finder picks frames from the last few seconds now and then, so it reads
+  the ring directly.) `SourceEngine.tuning` tells what a tuner is on now.
 - `SoundPath` (`SIGINTStation/SoundPath.swift`) is one listener: a thread
   that takes samples from its follower, cuts the channel, demodulates it,
   reads the access tone and hands the sound to the `AudioSink` (speakers and
