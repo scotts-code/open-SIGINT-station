@@ -108,7 +108,11 @@ public final class ChannelLink {
     func step() async {
         guard let engine else { return }
         var next: State
-        if let station, station.receiver != nil {
+        if station?.selfTest.isRunning == true {
+            await engine.idle()
+            guard self.engine === engine else { return }
+            next = .waiting(SelfTestController.pausedText)
+        } else if let station, station.receiver != nil {
             let result = await engine.step(capture: station.capture, channel: station.displayedChannel,
                                            listenHz: station.audio.demod.vfoFrequency, usableHalfWidth: station.usableWidth / 2,
                                            policy: station.privacyPolicy)
