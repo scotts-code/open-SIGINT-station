@@ -63,6 +63,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showChannels = true
     /// The user's own band plan entries, on a bar of their own.
     public var showMine = true
+    /// The Memory bar: saved memories where they lie.
+    public var showMemories = true
     /// The bars' and the Band Plan window's color scheme.
     public var bandPlanColors = BandPlanColors.clear
 
@@ -70,7 +72,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, midtones, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, bandPlanColors
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, showMemories, bandPlanColors
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -95,6 +97,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
         showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
         showMine = (try? c.decodeIfPresent(Bool.self, forKey: .showMine)) ?? d.showMine
+        showMemories = (try? c.decodeIfPresent(Bool.self, forKey: .showMemories)) ?? d.showMemories
         bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
 
@@ -184,13 +187,14 @@ public final class StationController {
     /// What the message bar under the status bar shows, newest concern first.
     public var messages: [String] {
         let recording = recordingProblem?.message
-        return [recording, errorMessage == recording ? nil : errorMessage].compactMap { $0 }
+        return [recording, errorMessage == recording ? nil : errorMessage, memories.problem].compactMap { $0 }
     }
 
     public func dismissMessages() {
         dismissedMessage = errorMessage
         errorMessage = nil
         recordingProblem = nil
+        memories.dismissProblem()
     }
     /// What macOS allowed at the last notification post (Monitoring window).
     public internal(set) var notificationPermission: NotificationPermission = .notAsked
@@ -735,6 +739,8 @@ public final class StationController {
     /// The zoom on the listening frequency: its span, where it is shown,
     /// and the lines for it from the processing task.
     @ObservationIgnored public let listenZoom = ListenZoomState()
+    /// Saved memories, banks and station lists.
+    @ObservationIgnored let memories: MemoryDesk
     /// The VFO last used on each tuner, so switching tuners and back returns
     /// to the same signal.
     @ObservationIgnored var vfoByTuner: [Int: Double] = [:]
@@ -918,6 +924,7 @@ public final class StationController {
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
         chirps = ChirpController(directory: sessionURL?.deletingLastPathComponent())
         bandPlan = BandPlanStore(url: sessionURL?.deletingLastPathComponent().appendingPathComponent("band-plan-edits.json"))
+        memories = MemoryDesk(directory: sessionURL?.deletingLastPathComponent())
         interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers

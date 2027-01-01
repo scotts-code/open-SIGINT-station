@@ -14,16 +14,19 @@ public struct BandBarGeometry: Equatable, Sendable {
     public var showsModes: Bool
     public var showsChannels: Bool
     public var showsMine: Bool
+    public var showsMemories: Bool
 
-    public init(split: Double, showsBands: Bool, showsModes: Bool, showsChannels: Bool, showsMine: Bool = false) {
+    public init(split: Double, showsBands: Bool, showsModes: Bool, showsChannels: Bool, showsMine: Bool = false,
+                showsMemories: Bool = false) {
         self.split = split
         self.showsBands = showsBands
         self.showsModes = showsModes
         self.showsChannels = showsChannels
         self.showsMine = showsMine
+        self.showsMemories = showsMemories
     }
 
-    public enum Bar: Equatable, Sendable, CaseIterable { case bands, modes, channels, mine }
+    public enum Bar: Equatable, Sendable, CaseIterable { case bands, modes, channels, mine, memories }
 
     /// The bars shown, top to bottom.
     public var bars: [Bar] {
@@ -33,6 +36,7 @@ public struct BandBarGeometry: Equatable, Sendable {
             case .modes: return showsModes
             case .channels: return showsChannels
             case .mine: return showsMine
+            case .memories: return showsMemories
             }
         }
     }
@@ -182,6 +186,8 @@ public struct BandBarLayout: Equatable, Sendable {
         case .modes: return block(modePieces)
         case .channels: return nearest(channels)
         case .mine: return nearest(mineChannels) ?? block(mineBlocks)
+        // Laid out on its own: see `MemoryBarLayout`.
+        case .memories: return nil
         }
     }
 

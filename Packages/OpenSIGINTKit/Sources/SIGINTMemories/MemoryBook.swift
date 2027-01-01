@@ -16,10 +16,12 @@ public struct MemoryBook: Codable, Equatable, Sendable {
     public private(set) var quick: [UUID?] = Array(repeating: nil, count: quickButtons)
     /// Whether memories in no bank show on the Memory bar.
     public var showsUnbankedOnBar = true
+    /// The bank the user is working in: what is listed and stepped through.
+    public private(set) var choice = BankChoice.all
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case memories, banks, lists, quick, showsUnbankedOnBar }
+    private enum CodingKeys: String, CodingKey { case memories, banks, lists, quick, showsUnbankedOnBar, choice }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -27,8 +29,14 @@ public struct MemoryBook: Codable, Equatable, Sendable {
         banks = try c.decodeIfPresent([MemoryBank].self, forKey: .banks) ?? []
         lists = try c.decodeIfPresent([StationList].self, forKey: .lists) ?? []
         showsUnbankedOnBar = try c.decodeIfPresent(Bool.self, forKey: .showsUnbankedOnBar) ?? true
+        choose((try? c.decodeIfPresent(BankChoice.self, forKey: .choice)) ?? .all)
         let saved = try c.decodeIfPresent([UUID?].self, forKey: .quick) ?? []
         for (index, id) in saved.prefix(Self.quickButtons).enumerated() where self[id] != nil { quick[index] = id }
+    }
+
+    /// Works in `new`; in all memories if that bank is gone.
+    public mutating func choose(_ new: BankChoice) {
+        if case .bank(let id) = new, bank(id) == nil { choice = .all } else { choice = new }
     }
 
     public var isEmpty: Bool { memories.isEmpty && banks.isEmpty && lists.isEmpty }
@@ -120,6 +128,7 @@ public struct MemoryBook: Codable, Equatable, Sendable {
     public mutating func removeBank(_ id: UUID) {
         banks.removeAll { $0.id == id }
         for index in memories.indices { memories[index].banks.removeAll { $0 == id } }
+        choose(choice)
     }
 
     public mutating func setBank(_ id: UUID, onBar: Bool) {

@@ -51,6 +51,7 @@ enum RTSystemsFile {
         let names = bankNames(layout, in: bytes)
         var stations: [ImportedStation] = []
         var unknownTones = 0
+        var leftToRadio = 0
         for channel in 0 ..< count {
             let start = recordsStart + channel * recordSize
             let receive = word(bytes, start + Field.receive)
@@ -66,7 +67,10 @@ enum RTSystemsFile {
             let hertz = Double(receive)
             let chirpMode = modeName(bytes[start + Field.mode])
             let settled = RadioMode.settle(named: chirpMode, known: RadioMode.id(chirp: chirpMode), at: hertz)
-            var fields = chirpMode.isEmpty ? [:] : ["Mode": chirpMode]
+            // No mode at all: the radio picks it. Said once, not for each.
+            let isLeftToRadio = chirpMode.isEmpty
+            if isLeftToRadio { leftToRadio += 1 }
+            var fields = isLeftToRadio ? [:] : ["Mode": chirpMode]
             switch bytes[start + Field.toneMode] {
             case 0: break
             case 1:
@@ -84,12 +88,15 @@ enum RTSystemsFile {
                                   comment: comment.trimmingCharacters(in: .whitespaces), fields: fields)
             stations.append(ImportedStation(id: stations.count, station: station,
                                             banks: bankNumbers(layout, bytes, start).map { names[$0] ?? fallbackName($0, layout) },
-                                            question: settled.question))
+                                            question: isLeftToRadio ? nil : settled.question))
         }
         var notes: [String] = []
         if !checkedRadios.contains(radio) { notes.append("The app hasn't been checked with files for this radio. Look the stations over.") }
         if stations.contains(where: { !$0.banks.isEmpty }), names.isEmpty {
             notes.append("The bank names could not be found in this file, so the banks have letters.")
+        }
+        if leftToRadio > 0 {
+            notes.append("The file leaves the mode of \(leftToRadio) of the stations to the radio. They get the usual mode for their frequency.")
         }
         if unknownTones > 0 { notes.append("The tone setting of \(unknownTones) of the stations could not be read.") }
         return StationFile(kind: "RT Systems file for \(radio)", stations: stations, notes: notes)

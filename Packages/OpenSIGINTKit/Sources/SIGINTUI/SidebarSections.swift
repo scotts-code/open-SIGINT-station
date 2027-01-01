@@ -7,13 +7,15 @@ import SIGINTCore
 /// The sidebar's sections. Each can fold down to one header line that
 /// still shows its key values (`StationController.summary(for:)`).
 public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
-    case source, receiver, audio, antenna, display, analysisBand, history, events, propagation, recording
+    case source, receiver, audio, memories, lists, antenna, display, analysisBand, history, events, propagation, recording
 
     public var title: String {
         switch self {
         case .source: return "Source"
         case .receiver: return "Receiver"
         case .audio: return "Listen"
+        case .memories: return "Memories"
+        case .lists: return "Lists"
         case .antenna: return "Antenna"
         case .display: return "Display"
         case .analysisBand: return "Analysis band"
@@ -43,6 +45,13 @@ extension StationController {
             let demod = audio.demod
             let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
             return audio.mode.name + " " + vfo + (audio.muted ? " · muted" : "")
+        case .memories:
+            if let memory = memories.current {
+                return (memory.number > 0 ? memory.label + " " : "") + memory.station.name
+            }
+            return memories.book.memories.isEmpty ? "None" : "\(memories.book.memories.count)"
+        case .lists:
+            return memories.book.lists.isEmpty ? "None" : "\(memories.book.lists.count)"
         case .antenna:
             return activeAntenna?.name ?? "None"
         case .display:

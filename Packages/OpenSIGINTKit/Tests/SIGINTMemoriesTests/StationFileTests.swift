@@ -129,10 +129,10 @@ final class StationFileTests: XCTestCase {
         XCTAssertEqual(file.stations[0].station.fields, ["Mode": "FM", "Tone": "Tone", "rToneFreq": "100.0", "cToneFreq": "88.5"])
         XCTAssertEqual(file.stations.map(\.banks), [["HOME"], ["TRAVEL", "Bank 4"]])
         XCTAssertEqual(file.banks, ["HOME", "TRAVEL", "Bank 4"])
-        // The radio picks the mode: AM in the aircraft band, and said so.
+        // The radio picks the mode: AM in the aircraft band, and said once.
         XCTAssertEqual(file.stations[1].station.mode, "am")
-        XCTAssertEqual(file.stations[1].question?.text, "The file leaves the mode to the radio, so it is set to AM.")
-        XCTAssertEqual(file.notes, [])
+        XCTAssertNil(file.stations[1].question)
+        XCTAssertEqual(file.notes, ["The file leaves the mode of 1 of the stations to the radio. They get the usual mode for their frequency."])
     }
 
     func testReadsAnRTSystemsFileWithOneBankPerMemory() throws {

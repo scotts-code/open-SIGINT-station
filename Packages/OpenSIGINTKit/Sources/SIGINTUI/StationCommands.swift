@@ -139,6 +139,7 @@ public struct StationCommands: Commands {
             Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
             Toggle("Channels", isOn: displayChoice(\.showChannels))
             Toggle("My Band Plan Entries", isOn: displayChoice(\.showMine))
+            Toggle("Memories", isOn: displayChoice(\.showMemories))
             BandPlanMenuItem()
             BandPlanColorsPicker(title: "Band Plan Colors", controller: controller)
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
@@ -197,6 +198,7 @@ public struct StationCommands: Commands {
     @CommandsBuilder
     private var listenAndDecodeMenus: some Commands {
         audioMenu
+        MemoryCommands(controller: controller)
         DecoderCommands(controller: controller)
     }
 

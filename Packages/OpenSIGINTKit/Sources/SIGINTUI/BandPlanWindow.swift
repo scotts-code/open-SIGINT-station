@@ -815,6 +815,7 @@ private struct BandPlanDetail: View {
             case .modes: painter.drawModes(layout, y: row.y, width: width)
             case .channels: painter.drawChannels(layout, y: row.y, width: width)
             case .mine: painter.drawMine(layout, y: row.y, width: width)
+            case .memories: break
             }
         }
     }

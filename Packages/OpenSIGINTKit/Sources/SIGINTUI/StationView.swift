@@ -52,6 +52,10 @@ public struct StationView: View {
                 }
                 StatusBar(controller: controller)
                 Divider()
+                if let notice = controller.memories.notice {
+                    MemoryNoticeBar(controller: controller, notice: notice)
+                    Divider()
+                }
                 if !controller.messages.isEmpty {
                     MessageBar(controller: controller)
                     Divider()
@@ -118,6 +122,7 @@ public struct StationView: View {
         .sheet(isPresented: $controller.showingOpenAnalysis) {
             OpenAnalysisPanel(controller: controller) { controller.showingOpenAnalysis = false }
         }
+        .memorySheets(controller)
         .sheet(isPresented: $controller.showingResetSettings) { ResetSettingsSheet(controller: controller) }
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
@@ -400,6 +405,8 @@ private struct StationControls: View {
             if controller.sourceName != nil {
                 Collapsible(controller: controller, section: .audio) { ListenSection(controller: controller) }
             }
+            Collapsible(controller: controller, section: .memories) { MemoriesSection(controller: controller) }
+            Collapsible(controller: controller, section: .lists) { ListsSection(controller: controller) }
             if controller.receiver != nil {
                 Collapsible(controller: controller, section: .antenna) { AntennaSection(controller: controller) }
             }
@@ -1676,6 +1683,8 @@ private struct DisplaySection: View {
                 .help("A narrow bar above the waterfall with calling frequencies and the channels of CB, FRS and GMRS, MURS, marine and weather radio. Zoom in for their numbers. It is there only when the receiver's span has channels.")
             Toggle("My band plan entries", isOn: $controller.waterfall.showMine)
                 .help("A narrow bar above the waterfall, called Mine, with what you added or imported in the Band Plan window. It is there only when the receiver's span has some.")
+            Toggle("Memories", isOn: $controller.waterfall.showMemories)
+                .help("A narrow bar above the waterfall with your saved memories where they lie. It is there only when the receiver's span has some. The Memories section picks the banks it shows.")
             BandPlanColorsPicker(title: "Band plan colors", controller: controller)
                 .help("The color scheme of the bars above the waterfall and of the Band Plan window.")
             HStack {

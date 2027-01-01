@@ -24,9 +24,10 @@ outline and a badge, and the status bar lists what the mouse does.
 
 ## Band plan bars
 
-Up to four narrow bars lie between the spectrum and the waterfall. Switch
-each with View > Band Names, View > Expected Modes, View > Channels and
-View > My Band Plan Entries, or in the sidebar's Display section.
+Up to five narrow bars lie between the spectrum and the waterfall. Switch
+each with View > Band Names, View > Expected Modes, View > Channels,
+View > My Band Plan Entries and View > Memories, or in the sidebar's Display
+section. The last one, the Memory bar, is described in [Memories](memories.md).
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
 - **Expected modes** says what is usual there: CW, data, SSB, FM. The color
@@ -53,7 +54,8 @@ View > My Band Plan Entries, or in the sidebar's Display section.
   keep that open; Zoom to This shows the stretch without retuning.
 - **Listen Here**, in the details, listens with the mode and filter usual
   there. The receiver moves only if it can't hear that frequency now. It is
-  off in private bands. Clicking the bar itself never retunes.
+  off in private bands. Clicking a bar never retunes; only a double-click on
+  the Memory bar does.
 - **QRP** means low power: by custom, 5 W or less for CW and 10 W peak or less
   for SSB.
 - Labels shorten, share one label ("FT8, JS8") or disappear when there is no room. "4 uses, zoom in" means
@@ -318,6 +320,9 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
 | ⌘L | Listening on/off | Listen |
+| ⌘D | Save Memory | Memories |
+| ⌃⌘↑ / ⌃⌘↓ | Previous / next [memory](memories.md) in the chosen bank | Memories |
+| ⌃⌘1 to ⌃⌘6 | Jump to the memory on a quick button | Memories |
 | ⌥⌘M | Mute | Listen |
 | ⌥⌘1 to ⌥⌘8 | AM, USB, LSB, CW, NFM, WFM, D-STAR, FreeDV | Listen |
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
