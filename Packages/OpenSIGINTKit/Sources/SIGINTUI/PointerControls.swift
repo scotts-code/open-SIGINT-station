@@ -80,14 +80,6 @@ public enum PointerSet: String, CaseIterable, Sendable {
     }
 }
 
-/// The markers and bars as they were before a clear.
-struct ClearedMarkers {
-    var markers: [MeasureMarker]
-    var bars: [MeasurementBar]
-    var referenceID: UUID?
-    var activeID: UUID?
-}
-
 /// The receiver's tuning when a marker was placed.
 public struct MarkerTuning: Equatable, Codable, Sendable {
     /// The receiver's center frequency, hertz.
@@ -149,14 +141,16 @@ extension StationController {
     /// before it (or with the reference marker, when one is chosen).
     @discardableResult
     public func placeMarker(_ marker: MeasureMarker) -> MeasureMarker {
-        var marker = marker
-        if marker.name.trimmingCharacters(in: .whitespaces).isEmpty { marker.name = nextMarkerName() }
-        markers.append(marker)
-        activeMarkerID = marker.id
-        if markers.count >= 2, let readout = markerReadout {
-            log("Markers: " + readout)
+        undoable("Add Marker") {
+            var marker = marker
+            if marker.name.trimmingCharacters(in: .whitespaces).isEmpty { marker.name = nextMarkerName() }
+            markers.append(marker)
+            activeMarkerID = marker.id
+            if markers.count >= 2, let readout = markerReadout {
+                log("Markers: " + readout)
+            }
+            return marker
         }
-        return marker
     }
 
     /// A marker on the waterfall at `frequency`, `fraction` of the way down
@@ -203,49 +197,59 @@ extension StationController {
     /// follows the pointer's line; on the spectrum the level does. A locked
     /// marker stays.
     public func moveMarker(id: UUID, to frequency: Double, waterfallFraction: Double? = nil) {
-        guard let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
-        var marker = markers[index]
-        marker.frequency = frequency
-        if let fraction = waterfallFraction {
-            marker.time = lineTime(atFraction: fraction)
-            marker.tuning = markerTuning(atFraction: fraction)
-            marker.levelDB = nil
-        } else if marker.levelDB != nil || marker.time == nil {
-            marker.levelDB = spectrumLevel(at: frequency)
-            marker.tuning = markerTuning()
+        undoable("Move Marker", key: "move \(id)") {
+            guard let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
+            var marker = markers[index]
+            marker.frequency = frequency
+            if let fraction = waterfallFraction {
+                marker.time = lineTime(atFraction: fraction)
+                marker.tuning = markerTuning(atFraction: fraction)
+                marker.levelDB = nil
+            } else if marker.levelDB != nil || marker.time == nil {
+                marker.levelDB = spectrumLevel(at: frequency)
+                marker.tuning = markerTuning()
+            }
+            markers[index] = marker
+            activeMarkerID = id
         }
-        markers[index] = marker
-        activeMarkerID = id
     }
 
     /// Gives a marker a new name; an empty name is ignored.
     public func renameMarker(id: UUID, to name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
-        markers[index].name = trimmed
+        undoable("Rename Marker") {
+            let trimmed = name.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
+            markers[index].name = trimmed
+        }
     }
 
     /// Sets a marker's frequency exactly (typed in the marker list).
     public func setMarkerFrequency(id: UUID, to frequency: Double) {
-        guard let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
-        markers[index].frequency = frequency
-        markers[index].levelDB = nil
-        markers[index].time = nil
-        markers[index].tuning = nil
+        undoable("Change Marker Frequency") {
+            guard let index = markers.firstIndex(where: { $0.id == id }), !markers[index].locked else { return }
+            markers[index].frequency = frequency
+            markers[index].levelDB = nil
+            markers[index].time = nil
+            markers[index].tuning = nil
+        }
     }
 
     /// Locks a marker, so it can't be moved, changed or cleared, or unlocks it.
     public func setMarkerLocked(id: UUID, _ locked: Bool) {
-        guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
-        markers[index].locked = locked
+        undoable(locked ? "Lock Marker" : "Unlock Marker") {
+            guard let index = markers.firstIndex(where: { $0.id == id }) else { return }
+            markers[index].locked = locked
+        }
     }
 
     public func removeMarker(id: UUID) {
-        guard marker(id: id)?.locked != true else { return }
-        markers.removeAll { $0.id == id }
-        if referenceMarkerID == id { referenceMarkerID = nil }
-        if activeMarkerID == id { activeMarkerID = nil }
-        pruneMeasurementBars()
+        undoable("Delete Marker") {
+            guard marker(id: id)?.locked != true else { return }
+            markers.removeAll { $0.id == id }
+            if referenceMarkerID == id { referenceMarkerID = nil }
+            if activeMarkerID == id { activeMarkerID = nil }
+            pruneMeasurementBars()
+        }
     }
 
     /// Clears every marker that is not locked, those being measured too.
@@ -271,29 +275,26 @@ extension StationController {
     }
 
     private func clearMarkers(keeping kept: Set<UUID>) {
-        guard markers.contains(where: { !kept.contains($0.id) }) else { return }
-        clearedMarkers.append(ClearedMarkers(markers: markers, bars: measurementBars,
-                                             referenceID: referenceMarkerID, activeID: activeMarkerID))
-        if clearedMarkers.count > 20 { clearedMarkers.removeFirst() }
-        markers.removeAll { !kept.contains($0.id) }
-        if let id = referenceMarkerID, marker(id: id) == nil { referenceMarkerID = nil }
-        if let id = activeMarkerID, marker(id: id) == nil { activeMarkerID = nil }
-        pruneMeasurementBars()
-        markerClearCount += 1
+        undoable("Clear Markers", isMarkerClear: true) {
+            guard markers.contains(where: { !kept.contains($0.id) }) else { return }
+            markers.removeAll { !kept.contains($0.id) }
+            if let id = referenceMarkerID, marker(id: id) == nil { referenceMarkerID = nil }
+            if let id = activeMarkerID, marker(id: id) == nil { activeMarkerID = nil }
+            pruneMeasurementBars()
+        }
     }
 
-    public var canRestoreMarkers: Bool { !clearedMarkers.isEmpty }
+    public var canRestoreMarkers: Bool { displayUndo.done.contains(where: \.isMarkerClear) }
 
-    /// Brings back what the last clear took away. Markers still there, and
-    /// ones added since, stay as they are now.
+    /// Brings back what the last clear took away, also when other things
+    /// were changed since. Markers still there, and ones added since, stay
+    /// as they are now.
     public func restoreClearedMarkers() {
-        guard let cleared = clearedMarkers.popLast() else { return }
-        let old = Set(cleared.markers.map(\.id))
-        markers = cleared.markers.map { marker(id: $0.id) ?? $0 } + markers.filter { !old.contains($0.id) }
-        let bars = Set(measurementBars.map(\.id))
-        measurementBars += cleared.bars.filter { !bars.contains($0.id) }
-        referenceMarkerID = cleared.referenceID
-        activeMarkerID = cleared.activeID
+        guard let clear = displayUndo.done.last(where: \.isMarkerClear) else { return }
+        undoDisplayEdit(clear)
+        // Not from the Edit menu, so that must not offer it again.
+        displayUndo.undone.removeAll { $0 === clear }
+        displayUndoHooks?.forget(clear)
     }
 
     /// Measures the readout from this marker (nil: the one placed before
@@ -389,7 +390,7 @@ extension StationController {
     /// Sets the analysis band to the readout's two markers.
     public func setAnalysisBandFromMarkers() {
         guard let range = markerRange else { return }
-        analysisBand.mode = .manual(lower: range.lowerBound, upper: range.upperBound)
+        undoable("Analysis Band") { analysisBand.mode = .manual(lower: range.lowerBound, upper: range.upperBound) }
     }
 
     /// Adds the band between the readout's two markers as a background zone.

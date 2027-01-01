@@ -81,7 +81,7 @@ struct SelectionBadge: View {
         .fixedSize()
         .opacity(exists ? 1 : 0.5)
         .disabled(!exists)
-        .help(exists ? "Shows this box on the waterfall." : "This box has been deleted.")
+        .help(exists ? "Shows this box on the waterfall." : "This box has been discarded.")
     }
 }
 
@@ -134,6 +134,7 @@ struct SelectionsMenu: View {
             Divider()
             // How much memory they take, so it is not easy to miss.
             Text(controller.heldSignalSummary)
+            if let kept = controller.discardedSignalSummary { Text(kept) }
             ForEach(controller.selections) { item in
                 Button(controller.discardTitle(of: item)) { controller.removeSelection(id: item.id) }
             }

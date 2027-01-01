@@ -510,8 +510,9 @@ public final class StationController {
     /// Measurement markers (⌥-click), in the order placed. Not kept between
     /// launches: saved analyses carry them.
     public internal(set) var markers: [MeasureMarker] = []
-    /// What the last clears took away, newest last, to bring back.
-    var clearedMarkers: [ClearedMarkers] = []
+    /// What Edit > Undo can take back on the display (DisplayUndo).
+    var displayUndo = DisplayUndo()
+    @ObservationIgnored var displayUndoHooks: DisplayUndoHooks?
     /// What the text about each measured pair shows (MarkerReading).
     var markerReadings: [Set<UUID>: MarkerReading] = [:]
     @ObservationIgnored var markerReadingsTime = 0.0
@@ -519,8 +520,6 @@ public final class StationController {
     @ObservationIgnored var recentDetail = RecentSpectrum()
     /// Seconds, for the readings' timing; tests set their own.
     @ObservationIgnored var markerClock: () -> Double = { ProcessInfo.processInfo.systemUptime }
-    /// Goes up with each clear, for the window's Undo.
-    public internal(set) var markerClearCount = 0
     /// The marker the readout measures from; nil: the one placed before
     /// the newest.
     public internal(set) var referenceMarkerID: UUID?
@@ -594,6 +593,10 @@ public final class StationController {
     public internal(set) var selections: [WaterfallSelection] = []
     /// The box the commands and the tool bar use.
     public internal(set) var activeSelectionID: Int?
+    /// Discarded boxes whose raw signal is still there for Undo, oldest first.
+    var discardedBoxes: [DiscardedBox] = []
+    /// How long that lasts (tests set their own).
+    @ObservationIgnored var discardedSignalTime = Duration.seconds(60 * StationController.discardedSignalMinutes)
     /// The label of the box being drawn.
     var boxLabel: BoxLabel?
     @ObservationIgnored var nextSelectionID = 1

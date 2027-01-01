@@ -441,7 +441,6 @@ private struct WaterfallOverlay: View {
     @State private var zoomStart: FrequencyViewport?
     @State private var tuneDrag: Double?
     @State private var lastTuneSent = Date.distantPast
-    @Environment(\.undoManager) private var undoManager
     @State private var dragAction: DragAction?
     /// When the passband or a filter edge was grabbed: the VFO, the filter
     /// width and the frequency under the pointer, and which side of the VFO
@@ -551,13 +550,9 @@ private struct WaterfallOverlay: View {
             }
             .gesture(zoomGesture(width: size.width))
             .coordinateSpace(name: Self.space)
-            // Clearing markers can be taken back with Edit > Undo (⌘Z).
-            .onChange(of: controller.markerClearCount) {
-                undoManager?.registerUndo(withTarget: controller) { station in
-                    MainActor.assumeIsolated { station.restoreClearedMarkers() }
-                }
-                undoManager?.setActionName("Clear Markers")
-            }
+            // Edit > Undo (⌘Z) and Redo for markers, boxes, the analysis band
+            // and background zones.
+            .modifier(DisplayUndoRegistration(controller: controller))
             #if os(macOS)
             .background(ScrollWheelCatcher(onScroll: { delta in
                 guard controller.receiver != nil || controller.isZoomed else { return false }
@@ -738,6 +733,7 @@ private struct WaterfallOverlay: View {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
             .onChanged { value in
                 if dragAction == nil {
+                    controller.beginDisplayDrag()
                     dragAction = startDrag(at: value.startLocation.x, width: width, inWaterfall: inWaterfall)
                 }
                 let here = frequency(atX: value.location.x, width: width)
@@ -795,6 +791,7 @@ private struct WaterfallOverlay: View {
                 panStart = nil
                 tuneDrag = nil
                 filterGrab = nil
+                controller.endDisplayDrag()
             }
     }
 
