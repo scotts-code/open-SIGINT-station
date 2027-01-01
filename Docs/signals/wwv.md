@@ -18,7 +18,7 @@ A strong, steady carrier on exactly 5, 10 or 15 MHz, with a tick every second, a
 ## How to spot it
 
 1. **On the waterfall:** look for a bright line exactly on one of the frequencies above, with a fainter line on each side that stops at 45 seconds past the minute.
-2. **Zoomed in:** dashes 100 Hz either side of the carrier are the time code. A faint streak across the picture every second is the tick.
+2. **Zoomed in, three things together make it easy to recognize:** dashes 100 Hz either side of the carrier, with a longer one every 10 seconds (the time code); the tone lines stopping at second 45; and a short, bright mark 1,000 Hz either side on the minute (1,200 Hz for WWVH).
 3. **By ear, in AM:** ticks, a tone, then a voice. In USB or LSB you may also hear a whistle that isn't part of the broadcast: it is the carrier, when you are tuned slightly off it.
 4. **Tell the two apart:** a man's voice about 7.5 seconds before the minute is WWV. A woman's voice about 15 seconds before the minute is WWVH. You may hear both.
 5. **To confirm it:** the voice says the time in UTC. Check it against a clock.
