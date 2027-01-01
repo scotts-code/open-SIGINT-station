@@ -20,15 +20,15 @@ struct SignalCheckSummary: View {
             HStack {
                 Text("Check Signal, marker \(marker.name)").font(.subheadline.bold())
                 Spacer()
-                if check.isRunning {
+                if check.isRunning, !check.isHunting {
                     Button("Stop") { check.cancel() }
                 } else {
                     Button("Check Again") { check.check(marker: marker.id) }
-                        .disabled(controller.receiver == nil)
+                        .disabled(controller.receiver == nil || check.isHunting)
                         .help(Self.help)
                 }
             }
-            if check.isRunning {
+            if check.isRunning, !check.isHunting {
                 ProgressView(value: check.progress)
             } else if let outcome = check.outcome {
                 switch outcome {
@@ -144,30 +144,135 @@ struct MadeLineMarks: View {
     }
 }
 
-/// The saved patterns of the receiver in use, in the Interference window.
-struct PatternList: View {
+/// The birdie hunt: with the antenna unplugged, step across a range and
+/// list what the receiver makes itself.
+struct BirdieHuntView: View {
+    let controller: StationController
+    @Binding var low: Double
+    @Binding var high: Double
+
+    var body: some View {
+        let check = controller.signalCheck
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Birdies are lines the receiver makes by itself. With no antenna connected, everything you see is a birdie, also those that keep their frequency like a real station.")
+                    .foregroundStyle(.secondary)
+                Text("1. Unplug the antenna cable at the receiver. If you have a 50 Ω terminator, put it on the input instead.")
+                Text("2. Choose a range. Use the gain you normally use.")
+                HStack {
+                    TextField("From", value: $low, format: .number.precision(.fractionLength(0 ... 3))).frame(width: 90)
+                    Text("to")
+                    TextField("To", value: $high, format: .number.precision(.fractionLength(0 ... 3))).frame(width: 90)
+                    Text("MHz")
+                    Text(duration).foregroundStyle(.secondary)
+                }
+                .disabled(check.isHunting)
+                HStack {
+                    if check.isHunting {
+                        Button("Stop") { check.cancel() }
+                    } else {
+                        Button("Start Hunt") { check.startHunt(min(low, high) * 1e6 ... max(low, high) * 1e6) }
+                            .disabled(check.isRunning || low == high)
+                            .help("Steps the receiver across the range, then goes back to where it was. Listening and decoding are interrupted meanwhile.")
+                    }
+                    if let hunt = check.hunt, hunt.isRunning {
+                        ProgressView(value: Double(hunt.done), total: Double(max(hunt.steps, 1))).frame(maxWidth: 260)
+                        Text("\(hunt.done) of \(hunt.steps)").monospacedDigit()
+                    }
+                }
+                if let hunt = check.hunt { BirdieResults(controller: controller, hunt: hunt) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onAppear {
+            guard low == high else { return }
+            let center = (controller.displayedSettings?.centerFrequencyHz ?? 225e6) / 1e6
+            low = max((center - 10).rounded(), 0)
+            high = (center + 10).rounded()
+        }
+    }
+
+    private var duration: String {
+        let steps = controller.signalCheck.huntCenters(min(low, high) * 1e6 ... max(low, high) * 1e6).count
+        guard steps > 0 else { return "" }
+        let seconds = Double(steps) * BirdieHunt.secondsPerStep
+        return seconds < 90 ? String(format: "about %.0f seconds", max(seconds, 2)) : String(format: "about %.0f minutes", (seconds / 60).rounded(.up))
+    }
+}
+
+private struct BirdieResults: View {
+    let controller: StationController
+    let hunt: BirdieHunt
+
+    var body: some View {
+        let result = hunt.result
+        VStack(alignment: .leading, spacing: 8) {
+            if let problem = hunt.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            if hunt.finished || !result.isEmpty {
+                Divider()
+                Text("Found").font(.headline)
+                ForEach(result.patterns) { pattern in
+                    Text("Pattern: \(InterferenceFormat.pattern(pattern))")
+                }
+                if !result.steady.isEmpty {
+                    Text("\(result.steady.count) lines that keep their frequency:")
+                    Text(result.steady.map { FrequencyFormatting.string(hertz: $0.frequency, decimals: 3) }.joined(separator: ", "))
+                        .font(.callout.monospacedDigit()).textSelection(.enabled)
+                }
+                if result.fixed > 0 { Text("\(result.fixed) that keep their place on the display, made after tuning") }
+                if result.other > 0 { Text("\(result.other) mirror images and other false copies") }
+                if hunt.finished, result.isEmpty { Text("Nothing to label. The receiver is clean here at this gain.") }
+            }
+            if !hunt.isRunning, !result.isEmpty {
+                Text("Were you hearing stations? Then the antenna was still connected, or a strong station got in without it. Don't save those.")
+                    .foregroundStyle(.secondary)
+                if hunt.saved {
+                    Label("Saved. These lines are now labeled \u{201C}Made by the receiver\u{201D}.", systemImage: "checkmark.circle.fill")
+                } else {
+                    Button("Save Birdies") { controller.signalCheck.saveHunt() }
+                        .help("Labels these lines wherever you tune. Nothing is hidden, and saved ones can be deleted.")
+                }
+            }
+        }
+    }
+}
+
+/// What the receiver in use makes itself, as cards of the noise source list.
+struct ReceiverSourceCards: View {
     let controller: StationController
 
     var body: some View {
-        let patterns = controller.interference.patterns
-        if !patterns.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Lines labeled automatically").font(.headline)
-                Text("Made by the receiver itself, as found with Check Signal. They are labeled, never hidden.")
-                    .font(.callout).foregroundStyle(.secondary)
-                ForEach(patterns) { pattern in
-                    HStack {
-                        Text(InterferenceFormat.pattern(pattern)).monospacedDigit()
-                        Spacer()
-                        Button("Remove") { controller.interference.delete(pattern) }
-                            .controlSize(.small)
-                            .help("Confirmed at \(FrequencyFormatting.string(hertz: pattern.confirmedFrequency, decimals: 3)). Remove stops the labels.")
-                    }
-                }
+        let interference = controller.interference
+        ForEach(interference.patterns) { pattern in
+            card("Made by the receiver: \(InterferenceFormat.pattern(pattern))",
+                 "Found with Check Signal or a birdie hunt at \(FrequencyFormatting.string(hertz: pattern.confirmedFrequency, decimals: 3)). Its lines are labeled automatically, never hidden.") {
+                Button("Remove") { interference.delete(pattern) }.help("Stops labeling these lines.")
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
         }
+        if interference.ownLineCount > 0 {
+            card("Made by the receiver: \(interference.ownLineCount) single lines",
+                 "Learned with the antenna unplugged, in a site noise survey or a birdie hunt.") {
+                Button("Forget") { interference.forgetOwnLines() }.help("Forgets all of these lines. Survey or hunt again to relearn them.")
+            }
+        }
+    }
+
+    private func card(_ title: String, _ detail: String, @ViewBuilder button: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            button().controlSize(.small)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
     }
 }
 #endif

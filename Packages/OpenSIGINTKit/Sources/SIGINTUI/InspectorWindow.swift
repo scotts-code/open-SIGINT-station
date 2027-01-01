@@ -96,7 +96,7 @@ public struct InspectorScene: Scene {
             SelfTestWindow(controller: controller)
                 .secondaryWindow()
                 #if os(macOS)
-                .frame(minWidth: 520, minHeight: 460)
+                .frame(minWidth: 560, minHeight: 460)
                 #endif
         }
         #if os(macOS)
