@@ -383,7 +383,7 @@ private struct DecodeLogTab: View {
                     TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
                         .width(min: 90, ideal: 140)
                     TableColumn("Frequency") { (entry: DecodeLogEntry) in
-                        Text(FrequencyLabel.mhz(entry.frequencyHz)).monospacedDigit()
+                        Text(FrequencyLabel.column(entry.frequencyHz)).monospacedDigit()
                     }
                     .width(min: 90, ideal: 120)
                     TableColumn("SNR") { (entry: DecodeLogEntry) in

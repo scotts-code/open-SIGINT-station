@@ -598,6 +598,9 @@ enum FrequencyLabel {
         return text + " MHz"
     }
 
+    /// For a column: four decimals in every row, so that they line up.
+    static func column(_ hz: Double) -> String { String(format: "%.4f MHz", hz / 1e6) }
+
     static func khz(_ hz: Double) -> String { String(format: "%g kHz", hz / 1e3) }
 }
 
