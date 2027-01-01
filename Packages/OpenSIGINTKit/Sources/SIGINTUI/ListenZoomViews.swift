@@ -66,7 +66,7 @@ struct ListenZoomHeader: View {
     private var demod: DemodSettings { controller.audio.demod }
 
     var body: some View {
-        // Three widths. The group names Tune, Filter and Zoom stay at
+        // Several widths. The group names Tune, Filter and Zoom stay at
         // every width; first the extras drop to icons, then they move into
         // a "More" menu. Never wraps: each piece keeps one line. The docked
         // strip and the Listen window keep the same order.
@@ -75,6 +75,7 @@ struct ListenZoomHeader: View {
             row(.icons)
             row(.menu)
             row(.tight)
+            row(.bare)
         }
         // Narrower still, the row is cut off at the right instead of making
         // the whole window wider than the screen (which pushed the sidebar
@@ -101,6 +102,8 @@ struct ListenZoomHeader: View {
         /// As `menu`, and the filter's arrows and reset leave the header
         /// (Narrower and Wider stay in the filter's pop-up button).
         case tight
+        /// As `tight`, without the S meter, which the sidebar shows too.
+        case bare
     }
 
     private func row(_ fit: Fit) -> some View {
@@ -140,12 +143,13 @@ struct ListenZoomHeader: View {
                     .oneLine()
                     .help(alert)
             }
+            if fit != .bare { SMeterStrip(controller: controller) }
             Spacer(minLength: 8)
             tuning(withCenter: fit == .full || fit == .icons).controlGroupBox()
-            filter(arrows: fit != .tight).controlGroupBox()
+            filter(arrows: fit != .tight && fit != .bare).controlGroupBox()
             zoom.controlGroupBox()
             divider
-            if fit == .menu || fit == .tight {
+            if fit == .menu || fit == .tight || fit == .bare {
                 moreMenu
             } else {
                 snapToggle(compact: fit == .icons)

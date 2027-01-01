@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
 
@@ -99,6 +100,11 @@ public final class SoundPath: @unchecked Sendable {
     public var accessTone: Double? { report.accessTone }
     public var skippedSamples: Int { report.skippedSamples }
 
+    /// What the S meter shows: the strongest level in the listening filter
+    /// since the last call, and the noise in it, judged from the spectrum
+    /// beside it (nil while it can't tell). dBFS; nil with nothing new.
+    public func takeMeterLevels() -> (level: Double, noise: Double?)? { lock.withLock { worker }?.takeMeterLevels() }
+
     private func follower(_ tuner: Int) -> RingFollower {
         RingFollower(engine: engine, tuner: tuner, maximumLag: Self.maximumLag)
     }
@@ -116,6 +122,7 @@ public final class SoundPath: @unchecked Sendable {
         private let lock = NSLock()
         private var wanted: SoundSettings?
         private var reported = SoundReport()
+        private var meter: (level: Double, noise: Double?)?
 
         /// Used by the thread alone once it runs.
         private var follower: RingFollower
@@ -132,6 +139,13 @@ public final class SoundPath: @unchecked Sendable {
         }
 
         var report: SoundReport { lock.withLock { reported } }
+
+        func takeMeterLevels() -> (level: Double, noise: Double?)? {
+            lock.withLock {
+                defer { meter = nil }
+                return meter
+            }
+        }
 
         func stop() { lock.withLock { wanted = nil } }
 
@@ -158,7 +172,10 @@ public final class SoundPath: @unchecked Sendable {
                     report.skippedSamples = skippedBefore + follower.skipped
                     report.blankedShare = listener.blankedShare
                     report.notches = listener.notches
-                    lock.withLock { reported = report }
+                    lock.withLock {
+                        reported = report
+                        meter = (max(meter?.level ?? -.infinity, sound.levelDB), sound.noiseDB)
+                    }
                     // Turned off while this block was worked on.
                     guard settings != nil else { return }
                     sink.receive(sound.audio, toSpeakers: now.toSpeakers, levelDB: sound.levelDB, squelchOpen: sound.squelchOpen)
@@ -179,11 +196,14 @@ final class Listener {
         var audio: [Float]
         var levelDB: Double
         var squelchOpen: Bool
+        /// The noise in the same filter, dBFS, when it can be told.
+        var noiseDB: Double?
     }
 
     let policy: PrivacyPolicy
     private var tap: ChannelTap?
     private var demodulator: AudioDemodulator?
+    private let noise = ChannelNoise()
     private var toneReader: CTCSSReader?
     private var toneFrequency: Double?
     private var blanker: NoiseBlanker?
@@ -212,7 +232,9 @@ final class Listener {
         // Outside the capture there is nothing to hear.
         if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
         audio = removeWhistles(audio, on: sound.automaticNotch, settings: settings)
-        return Sound(audio: audio, levelDB: demod.levelDB, squelchOpen: demod.squelchOpen)
+        let passband = settings.mode.passband(bandwidth: settings.bandwidth)
+        let noiseDB = noise.process(block, low: settings.vfoFrequency + passband.low, high: settings.vfoFrequency + passband.high)
+        return Sound(audio: audio, levelDB: demod.levelDB, squelchOpen: demod.squelchOpen, noiseDB: noiseDB)
     }
 
     /// Clicks go before the channel is cut: its filter would stretch them.

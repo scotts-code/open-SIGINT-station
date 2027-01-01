@@ -251,6 +251,12 @@ public protocol GainTimingReporting: AnyObject {
     var lastGainChangeTiming: GainChangeTiming? { get }
 }
 
+/// A receiver that reports its gain from the input to the samples.
+public protocol SystemGainReporting: AnyObject {
+    /// dB, per channel. Empty until the receiver reports it.
+    var systemGainDB: [Int: Double] { get }
+}
+
 /// A receiver whose own AGC reports the gain it sets.
 public protocol AGCGainReporting: AnyObject {
     /// The IF gain reduction (dB less than full IF gain) the receiver's AGC
