@@ -11,7 +11,7 @@ import SIGINTProfiles
 import SIGINTSources
 import SIGINTStation
 
-/// The Signal & Waterfall Buffer section's settings, saved with the session.
+/// The waterfall history, raw signal, trace and detection settings, saved with the session.
 public struct HistorySettings: Equatable, Sendable, Codable {
     /// How far back the waterfall can be scrolled.
     public var depth: HistoryDepth = .fifteenMinutes

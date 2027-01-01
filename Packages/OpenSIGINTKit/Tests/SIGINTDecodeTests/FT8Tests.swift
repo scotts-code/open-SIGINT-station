@@ -55,6 +55,56 @@ final class FT8CodecTests: XCTestCase {
         XCTAssertThrowsError(try FT8Message.pack("THIS TEXT IS FAR TOO LONG"))
     }
 
+    func testLongCallsRoundTrip() throws {
+        for (message, shown, i3) in [
+            ("CQ PJ4/K1ABC", "CQ PJ4/K1ABC", 4), ("CQ YW18FIFA", "CQ YW18FIFA", 4),
+            ("<W9XYZ> PJ4/K1ABC RRR", "<...> PJ4/K1ABC RRR", 4), ("PJ4/K1ABC <W9XYZ> RR73", "PJ4/K1ABC <...> RR73", 4),
+            ("<W9XYZ> YW18FIFA 73", "<...> YW18FIFA 73", 4), ("<W9XYZ> PJ4/K1ABC", "<...> PJ4/K1ABC", 4),
+            ("<PJ4/K1ABC> W9XYZ -03", "<...> W9XYZ -03", 1), ("W9XYZ <PJ4/K1ABC> R+05", "W9XYZ <...> R+05", 1),
+        ] {
+            let read = try XCTUnwrap(FT8Message.unpack(try FT8Message.pack(message)), message)
+            XCTAssertEqual(read.text, shown)
+            XCTAssertEqual(read.i3, i3, message)
+            XCTAssertNotEqual(read.fields["type"], "unsupported")
+        }
+        // A field that holds no call sign is reported by type, as before.
+        for bad in ["A B1", "/K1ABC", "K1ABC/", "ABCDEF", "123456"] { XCTAssertFalse(LongCall.isPlausible(bad), bad) }
+        let noCall = [UInt8](repeating: 1, count: 74) + [1, 0, 0]
+        XCTAssertEqual(FT8Message.unpack(noCall)?.text, "<i3=4 message>")
+    }
+
+    func testHashedCallsAreNamedWhenHeard() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), band = 14.0755e6
+        func read(_ message: String, _ calls: HashedCalls, at time: Date = now, hz: Double = band) throws -> FT8Message.Decoded {
+            var m = try XCTUnwrap(FT8Message.unpack(try FT8Message.pack(message)))
+            calls.name(text: &m.text, fields: &m.fields, frequencyHz: hz, time: time)
+            return m
+        }
+        func heard(_ messages: [String]) throws -> HashedCalls {
+            var calls = HashedCalls()
+            for m in messages { calls.learn(try XCTUnwrap(FT8Message.unpack(try FT8Message.pack(m))).fields, frequencyHz: band, time: now) }
+            return calls
+        }
+        let calls = try heard(["CQ W9XYZ EN37", "CQ PJ4/K1ABC"])
+        let named = try read("<W9XYZ> PJ4/K1ABC RRR", calls, at: now.addingTimeInterval(60), hz: band + 900)
+        XCTAssertEqual(named.text, "<W9XYZ> PJ4/K1ABC RRR")
+        XCTAssertEqual(named.fields["call1"], "<W9XYZ>")
+        XCTAssertEqual(try read("<PJ4/K1ABC> W9XYZ -03", calls).text, "<PJ4/K1ABC> W9XYZ -03")
+        XCTAssertEqual(try read("W9XYZ <PJ4/K1ABC> R+05", calls).text, "W9XYZ <PJ4/K1ABC> R+05")
+        // Both sent as hashes, and only the second one heard.
+        XCTAssertEqual(try read("<YW18FIFA> <PJ4/K1ABC> 73", calls).text, "<...> <PJ4/K1ABC> 73")
+        // Not heard, heard too long ago, or on another band.
+        XCTAssertEqual(try read("<K1ABC> PJ4/K1ABC RRR", calls).text, "<...> PJ4/K1ABC RRR")
+        XCTAssertEqual(try read("<W9XYZ> PJ4/K1ABC RRR", calls, at: now.addingTimeInterval(7200)).text, "<...> PJ4/K1ABC RRR")
+        XCTAssertEqual(try read("<W9XYZ> PJ4/K1ABC RRR", calls, hz: 7.0755e6).text, "<...> PJ4/K1ABC RRR")
+        // Two calls heard with the same 12-bit hash: no guess.
+        let wanted = try XCTUnwrap(LongCall.hash("W9XYZ", bits: 12))
+        let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        let twin = try XCTUnwrap(letters.lazy.flatMap { a in letters.lazy.flatMap { b in letters.lazy.map { c in "K1\(a)\(b)\(c)" } } }
+            .first { LongCall.hash($0, bits: 12) == wanted })
+        XCTAssertEqual(try read("<W9XYZ> PJ4/K1ABC RRR", try heard(["CQ W9XYZ EN37", "CQ \(twin) FN42"])).text, "<...> PJ4/K1ABC RRR")
+    }
+
     /// Belief propagation corrects noisy bits.
     func testLDPCCorrectsNoise() throws {
         let message = try FT8Message.pack("K1ABC W9XYZ -11")

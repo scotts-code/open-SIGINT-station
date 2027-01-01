@@ -408,7 +408,7 @@ five tabs:
   calibration with a signal source, the band-edge roll-off, entry tables for
   each tier, and the P.372 check.
 
-**Show Filter Stopbands** in the same menu outlines, over the spectrum,
+**Settings > Display > Shade frequencies a filter blocks** outlines, over the spectrum,
 every stretch where the chain or the receiver's filters cut the signal by
 10 dB or more, so a quiet stretch there isn't read as an empty band. The
 waterfall's colors are never changed.
