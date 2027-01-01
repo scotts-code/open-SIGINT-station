@@ -1547,6 +1547,21 @@ The Decode menu is right after the Listen menu.
   recording and play it with Live ADS-B on: the same aircraft should show. Then
   try Decode Selection > ADS-B on a box: the Messages tab should list one line
   per aircraft.
+- [ ] **Weather balloons:** US stations release them up to an hour before 00:00 and
+  12:00 UTC, and they can be heard for about two hours. Use an antenna for
+  400 MHz with a clear view of the sky. Choose Decode > Live Weather Balloons: the Decoders
+  window should open on the Balloons tab. Press Tune to 400-406 MHz and set 6 MS/s or more
+  to see the whole band (at 2 MS/s, try 401, 403 and 405 MHz in turn). The
+  status line should name the part of the band being watched. Within
+  a few seconds of a balloon's signal showing as a narrow line on the waterfall, a row should appear with
+  its serial number, position and height; the height should rise about 5 m
+  each second. An RS41's temperature and humidity say "waiting" for up to a minute.
+  Compare the position with a balloon tracking site.
+- [ ] **Weather balloon in a box:** draw a box of a few seconds around such a signal and choose Decode >
+  Decode Selection > Weather Balloon (Radiosonde): the Messages tab should get one line for the
+  balloon. On a box elsewhere it should say that none was found.
+- [ ] **Weather balloons, away from the band:** tune to 100 MHz with the decoder on: an orange
+  line should say where to tune.
 - [ ] **Outside decoder:** install DSD-neo from its GitHub page. Put the
   Listen frequency on an unencrypted digital voice signal (your own D-STAR
   radio, or a P25 or DMR channel) and choose Decode > Send Channel to Another

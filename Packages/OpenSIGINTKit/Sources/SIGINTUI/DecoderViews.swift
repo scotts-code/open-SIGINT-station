@@ -38,6 +38,8 @@ public struct DecoderMenuItems: View {
             .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
         Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive, tab: "aircraft"))
             .help("Lists the aircraft heard on 1090 MHz: flight, altitude, speed and position. Tune to 1090 MHz at 5 MS/s or more.")
+        Toggle("Live Weather Balloons", isOn: live(\.sondeLive, tab: "balloons"))
+            .help("Lists the weather balloons (radiosondes) heard on 400 to 406 MHz: position, height, temperature and humidity.")
         Toggle("Live RTTY to Text", isOn: live(\.rttyLive))
             .help("Reads radioteletype (RTTY) inside the Listen filter as text, live or in a recording being played.")
         Menu("RTTY Settings") {
@@ -255,6 +257,7 @@ private struct DecoderTab: Identifiable {
         var tabs = [
             DecoderTab(id: "log", title: "Messages"),
             DecoderTab(id: "aircraft", title: "Aircraft"),
+            DecoderTab(id: "balloons", title: "Balloons"),
             DecoderTab(id: "pictures", title: "Pictures"),
             DecoderTab(id: "mesh", title: "Meshtastic"),
             DecoderTab(id: "wifi", title: "Wi-Fi"),
@@ -274,6 +277,7 @@ private struct DecoderTabContent: View {
     var body: some View {
         switch tab {
         case "aircraft": AircraftTab(controller: controller)
+        case "balloons": BalloonsTab(controller: controller)
         case "pictures": PicturesTab(controller: controller)
         case "mesh": MeshTab(controller: controller)
         case "wifi": WiFiTab(controller: controller)
@@ -411,7 +415,7 @@ struct LiveStatusView: View {
         let jobs: [DecodeJobStatus] = decoders.jobs.filter { $0.label.hasPrefix(only ?? "") }
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B or weather balloons in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

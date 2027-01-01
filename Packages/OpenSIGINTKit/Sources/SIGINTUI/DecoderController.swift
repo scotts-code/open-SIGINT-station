@@ -27,6 +27,8 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
     public var hearsSignal = false
     /// ADS-B: aircraft on the list.
     public var aircraft = 0
+    /// Weather balloons on the list.
+    public var balloons = 0
 
     /// What the job is doing, in a few words. `clock` writes a time in UTC and in local time.
     func text(clock: (Date) -> String) -> String {
@@ -41,6 +43,11 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             if lastWindow == nil { return "listening" }
             if lastCount == 0 { return "listening, no aircraft heard now" + (total == 0 ? "" : ", " + list) }
             return "reading aircraft, " + list + ", \(total) messages so far"
+        }
+        if id.hasPrefix(RadiosondeDecoder.id) {
+            let list = balloons == 1 ? "1 balloon on the list" : "\(balloons) balloons on the list"
+            if lastWindow == nil { return "listening" }
+            return (lastCount > 0 ? "reading a balloon" : "listening, no balloon heard now") + (balloons == 0 ? "" : ", " + list)
         }
         if id.hasPrefix("rtty") {
             let read = total == 0 ? "" : ", \(total) \(total == 1 ? "line" : "lines") so far"
@@ -163,6 +170,8 @@ public final class DecoderController {
     public private(set) var meshNodes: [MeshNodeSummary] = []
     /// Aircraft heard in the last 5 minutes, in the order they were first heard.
     public private(set) var aircraft: [Aircraft] = []
+    /// Weather balloons heard in the last 4 hours, in the order they were first heard.
+    public private(set) var balloons: [Radiosonde] = []
     public private(set) var wifi: WiFiImport?
     /// Pictures received, oldest first (the newest `maximumPictures`), in memory only.
     public private(set) var pictures: [ReceivedPicture] = []
@@ -172,7 +181,7 @@ public final class DecoderController {
     public internal(set) var lastResult: String?
     public private(set) var isDecodingRecording = false
     public private(set) var recordingProgress: Double = 0
-    /// The Decoders window's open tab: "log", "aircraft", "pictures", "mesh", "wifi", "hdradio" or "outside".
+    /// The Decoders window's open tab: "log", "aircraft", "balloons", "pictures", "mesh", "wifi", "hdradio" or "outside".
     public var tab = "log"
     /// Sends the Listen channel to a decoder the user installed.
     public let link = ChannelLink()
@@ -200,6 +209,7 @@ public final class DecoderController {
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var tracker = AircraftTracker()
+    @ObservationIgnored private var sondes = SondeTracker()
     @ObservationIgnored var tick: Duration = .seconds(1)
 
     /// - Parameter directory: the session folder in Application Support;
@@ -240,7 +250,7 @@ public final class DecoderController {
                      ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
                      ("PSK31", old.psk31Live, settings.psk31Live), ("MFSK16", old.mfsk16Live, settings.mfsk16Live),
                      ("APRS", old.aprsLive, settings.aprsLive), ("SSTV", old.sstvLive, settings.sstvLive),
-                     ("ADS-B", old.adsbLive, settings.adsbLive)]
+                     ("ADS-B", old.adsbLive, settings.adsbLive), ("weather balloon", old.sondeLive, settings.sondeLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
         }
@@ -438,6 +448,13 @@ public final class DecoderController {
                     jobs[i].total += list.count
                     jobs[i].aircraft = aircraft.count
                 }
+            case let .decoded(jobID, list) where list.first?.decoderID == RadiosondeDecoder.id:
+                Self.track(list, in: &sondes)
+                balloons = sondes.sondes
+                if let i = jobs.firstIndex(where: { $0.id == jobID }) {
+                    jobs[i].total += list.count
+                    jobs[i].balloons = balloons.count
+                }
             case let .decoded(jobID, list) where list.first?.picture != nil:
                 let finished = addPictures(list, jobID: jobID)
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].total += finished }
@@ -449,12 +466,17 @@ public final class DecoderController {
                     tracker.forget(before: end)
                     aircraft = tracker.aircraft
                 }
+                if jobID.hasPrefix(RadiosondeDecoder.id) {
+                    sondes.forget(before: end)
+                    balloons = sondes.sondes
+                }
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) {
                     jobs[i].lastWindow = end
                     jobs[i].lastCount = count
                     jobs[i].hearsSignal = heard
                     jobs[i].problem = nil
                     if jobID.hasPrefix(ADSBDecoder.id) { jobs[i].aircraft = aircraft.count }
+                    if jobID.hasPrefix(RadiosondeDecoder.id) { jobs[i].balloons = balloons.count }
                 }
             case let .failed(jobID, text):
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].problem = text }
@@ -680,6 +702,12 @@ public final class DecoderController {
         for i in jobs.indices { jobs[i].aircraft = 0 }
     }
 
+    public func clearBalloons() {
+        sondes.clear()
+        balloons = []
+        for i in jobs.indices { jobs[i].balloons = 0 }
+    }
+
     private func recordNode(_ entry: DecodeLogEntry) {
         guard let sender = entry.fields["sender"] else { return }
         var node = meshNodes.first { $0.id == sender } ?? MeshNodeSummary(
@@ -727,7 +755,8 @@ public final class DecoderController {
                                         SelectionDecoder(id: APRSDecoder.id, name: "APRS (Packet Radio)"),
                                         SelectionDecoder(id: SSTVDecoder.id, name: "SSTV (Pictures)"),
                                         SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
-                                        SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B")]
+                                        SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B"),
+                                        SelectionDecoder(id: RadiosondeDecoder.id, name: "Weather Balloon (Radiosonde)")]
         for preset in settings.meshPresets {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
         }
@@ -794,7 +823,11 @@ public final class DecoderController {
             shownPicture = nil
             addPictures(found, jobID: nil)
         } else {
-            add(decoderID == ADSBDecoder.id ? Self.perAircraft(found) : found)
+            switch decoderID {
+            case ADSBDecoder.id: add(Self.perAircraft(found))
+            case RadiosondeDecoder.id: add(Self.perBalloon(found))
+            default: add(found)
+            }
         }
     }
 
@@ -838,6 +871,11 @@ public final class DecoderController {
             lo = ADSBDecoder.band.lowerBound
             hi = ADSBDecoder.band.upperBound
             decimation = max(1, Int(sampleRate / 2.9e6))
+        }
+        if decoderID == RadiosondeDecoder.id, hi - lo < DecoderFrequencies.sondeLeastHz {
+            // Room for all of the signal, and for a box drawn on one side of it.
+            let center = (lo + hi) / 2, half = DecoderFrequencies.sondeLeastHz / 2
+            (lo, hi) = (center - half, center + half)
         }
         if decoderID == RTTYDecoder.id, hi - lo < 3_000 {
             // Room for noise beside the tones, and for a box drawn on one side of them.
@@ -915,6 +953,8 @@ public final class DecoderController {
             case ALEDecoder.id: text += " The box must take in a whole burst, with the signal in the middle of its width."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
+            case RadiosondeDecoder.id:
+                text += " The box must take in at least 1 second of the signal. The Vaisala RS41 and GRAW DFM kinds can be read, which the US weather service uses."
             default: text += " The signal may be another kind, or too weak."
             }
             return text
@@ -948,7 +988,8 @@ public final class DecoderController {
     /// Decodes a whole SigMF recording with every decoder whose band it
     /// covers: FT8, FT4 and WSPR on their standard frequencies (in UTC slots
     /// from the recording's start time), Meshtastic on the chosen presets,
-    /// APRS on its channels, SSTV from the space station, ADS-B on 1090 MHz.
+    /// APRS on its channels, SSTV from the space station, ADS-B on 1090 MHz,
+    /// weather balloons on 400-406 MHz.
     /// Only the first capture segment is used if the recording was retuned.
     public func decodeRecording(url: URL) {
         guard !isDecodingRecording else { return }
@@ -964,6 +1005,7 @@ public final class DecoderController {
         all.adsbLive = true
         all.aprsLive = true
         all.sstvLive = true
+        all.sondeLive = true
         let registry = registry
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in self?.recordingProgress = fraction }
@@ -979,10 +1021,11 @@ public final class DecoderController {
                 apply(events)
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
-                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, APRS, Meshtastic or ADS-B frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, APRS, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
                 if plan.jobs.contains(where: { $0.decoderID == ADSBDecoder.id }) { text += " The Aircraft tab lists \(aircraft.count) aircraft." }
+                if plan.jobs.contains(where: { $0.decoderID == RadiosondeDecoder.id }) { text += " Balloons on the Balloons tab: \(balloons.count)." }
                 lastResult = text
                 station?.log("Decoded recording \(url.lastPathComponent): \(count) messages")
             case let .failure(error):

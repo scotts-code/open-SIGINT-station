@@ -20,7 +20,7 @@ time:
 * a decoder that names its own bands (`allowedBands`) runs only inside
   them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
   when that switch is on; APRS only in the US amateur bands; HD Radio only in the FM broadcast band; ADS-B only
-  at 1089-1091 MHz.
+  at 1089-1091 MHz; weather balloons only at 400-406 MHz.
 
 This is enforced in code, not by convention: `decode` takes a
 `DecodeClearance`, and only the registry can create one. A blocked signal
@@ -528,6 +528,75 @@ Not yet handled:
   aircraft: both need the station's location, which the app does not ask for;
 * a map.
 
+## Weather balloons (radiosondes)
+
+A weather balloon carries a radiosonde: a small transmitter that reports its
+position and the air around it, in the clear, between 400 and 406 MHz.
+`RadiosondeDecoder` reads the two kinds the US National Weather Service
+flies ([its list of stations](https://www.weather.gov/media/upperair/Documents/Upper%20Air%20Sites%20Ground%20Equipment%20and%20Radiosonde%20Types.pdf)),
+which are common in the rest of the world too:
+
+| | Vaisala RS41 | GRAW DFM-09 and DFM-17 |
+| --- | --- | --- |
+| Signal | two tones, 2.4 kHz either side, 4,800 bits/s | two tones, 1,250 bits/s, each bit sent as two halves |
+| Sent | one frame a second, 0.6 s long | without a pause, a frame every 0.224 s |
+| Errors | Reed-Solomon code and check sums | Hamming code only |
+| Shown | position, height, climb, speed, direction, temperature, humidity, battery, and pressure from an RS41-SGP | position, height, climb, speed, direction and temperature |
+
+US stations [release balloons twice a day](https://www.weather.gov/upperair/factsheet),
+up to an hour before 00:00 and 12:00 UTC, and more often in severe weather. A flight takes about two
+hours. Each station uses a frequency of its own, so the live decoder
+searches all of the band that the capture holds.
+
+It is our own code. The layout of the frames comes from
+[bazjo's description of the RS41](https://github.com/bazjo/RS41_Decoding) and
+from two openly licensed receivers,
+[sondedump](https://github.com/dbdexter-dev/sondedump) (MIT) and
+[ra-firmware](https://github.com/einergehtnochrein/ra-firmware) (BSD),
+which agree with each other except where noted below.
+
+The receiver (`SondeReceiver`, `dsp_fsk.cpp`):
+
+1. looks for signals about 9 kHz wide that stand out from the noise, and passes over steady tones;
+2. cuts 12 kHz around each, and searches it for the bits that start a frame of either
+   kind, with the tones either way around;
+3. measures the middle, the distance of the tones and the clock from those bits, then reads each bit
+   together with the two on either side, by the phase of the signal. If that gives no
+   valid frame, it goes by the frequency alone;
+4. repairs the frame, and drops every part that fails its check. A DFM has
+   no check sum, so a block is used only if each of its words is clear.
+
+On simulated signals it reads nearly every RS41 frame at a signal-to-noise
+ratio of 5 dB in 10 kHz and about 8 in 10 at 4 dB, and about 7 in 10 DFM frames at 1 dB.
+
+`SondeTracker` puts the frames together. Three things take time or are limited:
+
+* **RS41 temperature and humidity.** The sonde sends its calibration in 51 pieces, one a
+  second, over and over. Temperature needs 5 of them in a row, humidity 23,
+  so the values can take up to 51 seconds to appear, longer when frames are lost.
+  Humidity is brought from the heated sensor's temperature to the air's
+  with Hyland and Wexler's formula.
+* **DFM temperature and humidity.** GRAW does not publish its thermistor's
+  constant, and the two receivers use different ones (3450 and 3260). The
+  app uses 3450; with the other, -60 °C would read about 3.5 degrees colder. How
+  humidity is sent is not described in any source we can use, so it is not shown.
+* **Height** is by GPS. A DFM gives it above sea level, an RS41 above the
+  WGS 84 ellipsoid, which lies up to 100 m from sea level; the difference is not
+  corrected.
+
+The military RS41-SGM encrypts its data. It is listed with its serial number
+and the word "encrypted", and nothing more is tried.
+
+Checks: 41 of 41 frames of a published recording of an RS41-SGM came out
+exactly as published with it, and two published RS41 frames passed every check.
+The sensor formulas were worked out a second time in another language, with
+the same result. The DFM part has been tried only on made-up signals so
+far, and neither on a balloon received with this app.
+
+Not yet handled: other makes (Meteomodem, Lockheed Martin, Meisei and others), the
+measurements of extra instruments such as ozone sondes, and a map. Nothing is sent to,
+or looked up on, the internet.
+
 ## In the app
 
 Everything here is reachable from the **Decode** menu and the **Decoders**
@@ -538,10 +607,11 @@ to it.
 
 **Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
-Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
+Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft /
+Live Weather Balloons, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
-Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
+Live MFSK16 to Text, Live APRS, Live SSTV Pictures, Live ADS-B and Live Weather Balloons also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 and FT4 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -583,10 +653,16 @@ ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
 in the message log. The list is kept in memory only, until you export it.
 
+Weather balloons are looked for in all of 400 to 406 MHz that the capture holds, and go in the
+**Balloons** tab, one row per balloon, for 4 hours after the last
+message. Each second the decoder reads the balloons it knows and tries up to three other
+signals, in turn.
+
 **Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
 its raw signal: the box's band and time. For Meshtastic the box's center
 is taken as the channel. For ADS-B only the box's time counts, and the log
-gets one line per aircraft. The Decoders window opens and always says how it
+gets one line per aircraft; for weather balloons it gets one line per
+balloon. The Decoders window opens and always says how it
 went: what was read, that nothing was found, that a D-STAR signal is there
 but cannot be read, or that the raw signal has left memory.
 
