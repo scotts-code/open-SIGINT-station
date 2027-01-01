@@ -66,9 +66,10 @@ public final class SourceEngine: @unchecked Sendable {
     private var recorderSkipped = 0
     /// Recordings being started from the buffer or closed.
     private let unfinished = DispatchGroup()
-    /// Counts starts and stops (under `writeLock`), so a recording from the
-    /// buffer stopped before it caught up does not go live afterwards.
-    private var recordingGeneration = 0
+    /// The recording being started, until it is live or over (under `writeLock`).
+    private var starting: RecordingStart?
+    /// For tests: runs each time a piece of the buffer is in the file.
+    var bufferPieceWritten: (() -> Void)?
     private var expected: [Int: Int] = [:]
     private var dropped = 0
     private var lastBlock = ContinuousClock.now
@@ -293,28 +294,70 @@ public final class SourceEngine: @unchecked Sendable {
 
     // MARK: Recording
 
+    /// A recording asked for and not yet live. A stop meanwhile notes here
+    /// where the recording ends.
+    public final class RecordingStart: @unchecked Sendable {
+        fileprivate let channel: Int
+        // Guarded by the engine's write lock.
+        fileprivate var isOver = false
+        /// What the recording ends with: the buffer at the stop.
+        fileprivate var last: (ring: SampleRing, rate: Double, end: Int)?
+
+        fileprivate init(channel: Int) { self.channel = channel }
+    }
+
+    /// Notes that a recording begins now, for a `startRecording` that runs
+    /// on another thread a moment later: a stop before then counts for it
+    /// too. Each call must be followed by that `startRecording`.
+    public func announceRecording(channel: Int) -> RecordingStart {
+        unfinished.enter()
+        return writeLock.withLock {
+            endStarting()
+            let start = RecordingStart(channel: channel)
+            starting = start
+            return start
+        }
+    }
+
+    /// Ends the recording being started, if any, with the newest sample.
+    /// Under `writeLock`.
+    private func endStarting() {
+        guard let start = starting else { return }
+        starting = nil
+        start.isOver = true
+        if let ring = ring(channel: start.channel), let rate = ringRate(channel: start.channel) {
+            start.last = (ring, rate, ring.indexRange.upperBound)
+        }
+    }
+
     /// Starts recording a tuner. With `fromBufferSeconds`, the recording
     /// starts that far back in the buffer: what is buffered is written from
     /// a reader outside the lock, so the stream keeps flowing, and the
-    /// recorder goes live once it has caught up.
+    /// recorder goes live once it has caught up. Stopped before that, it
+    /// still writes everything up to the stop.
+    /// - Parameter announced: from `announceRecording`, for the same tuner.
     public func startRecording(baseURL: URL, context: RecordingContext, channel: Int, fromBufferSeconds bufferSeconds: Double?,
-                               now: Date = Date()) throws {
-        unfinished.enter()
-        defer { unfinished.leave() }
-        let (previous, generation) = writeLock.withLock { () -> (RecordingQueue?, Int) in
-            defer { recorder = nil; closing = nil }
-            recordingGeneration += 1
-            return (recorder, recordingGeneration)
+                               now: Date = Date(), announced: RecordingStart? = nil) throws {
+        let start = announced ?? announceRecording(channel: channel)
+        defer {
+            writeLock.withLock { if starting === start { starting = nil } }
+            unfinished.leave()
         }
-        lock.withLock { recorderProblem = nil; recordedSeconds = 0; recorderSkipped = 0 }
+        // One that is over already leaves alone what was started since.
+        let (isOver, last, previous) = writeLock.withLock { () -> (Bool, (ring: SampleRing, rate: Double, end: Int)?, RecordingQueue?) in
+            if start.isOver { return (true, start.last, nil) }
+            defer { recorder = nil; closing = nil }
+            return (false, nil, recorder)
+        }
+        if !isOver { lock.withLock { recorderProblem = nil; recordedSeconds = 0; recorderSkipped = 0 } }
         try previous?.finish()
-        guard let bufferSeconds, let ring = ring(channel: channel), let rate = ringRate(channel: channel),
-              !ring.indexRange.isEmpty else {
-            let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel)
-            try install(fresh, generation: generation)
+        guard let bufferSeconds, let ring = isOver ? last?.ring : ring(channel: channel),
+              let rate = isOver ? last?.rate : ringRate(channel: channel), !ring.indexRange.isEmpty else {
+            try install(IQRecorder(baseURL: baseURL, context: context, channel: channel), start: start)
             return
         }
-        let held = ring.indexRange
+        var held = ring.indexRange
+        if let last { held = min(held.lowerBound, last.end) ..< last.end }
         let back = Self.recordable(ring, held: held, back: min(held.count, Int((bufferSeconds * rate).rounded())), policy: context.policy)
         var position = held.upperBound - back
         var context = context
@@ -322,54 +365,71 @@ public final class SourceEngine: @unchecked Sendable {
         if let frequency = ring.segment(at: position)?.centerFrequency { context.settings.centerFrequencyHz = frequency }
         // The first sample's time from the stream's own time anchor when
         // there is one (it counts dropped samples too), else from the clock.
-        let startDate = timeAnchor(channel: channel, near: position).map { Date(timeIntervalSince1970: $0.time(ofSample: position)) }
-            ?? now.addingTimeInterval(-Double(back) / rate)
+        let startDate = (ring.timeAnchor(atOrBefore: position) ?? ring.timeAnchor(atOrBefore: ring.indexRange.upperBound))
+            .map { Date(timeIntervalSince1970: $0.time(ofSample: position)) } ?? now.addingTimeInterval(-Double(back) / rate)
         let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel, startDate: startDate)
         while true {
-            let (done, target, current) = try writeLock.withLock { () -> (Bool, Int, SampleRing?) in
+            let step = try writeLock.withLock { () -> CatchUp in
+                if start.isOver {
+                    // Stopped (or restarted) while the buffer was written.
+                    guard let last = start.last, last.rate == rate, last.end > position else { return .over }
+                    return .piece(last.ring, end: last.end, isLast: true)
+                }
                 // Asked for in here: a block goes into the newest ring under
                 // the same lock, so none is missed when the ring is replaced.
-                let current = self.ring(channel: channel)
                 // The ring may have been replaced (a new rate or length):
                 // carry on from whatever ring is current.
-                guard recordingGeneration == generation else {
-                    // Stopped (or restarted) while the buffer was written.
-                    _ = try fresh.finish()
-                    return (true, position, nil)
-                }
-                guard let current, ringRate(channel: channel) == rate else {
-                    recorder = queue(fresh)
-                    return (true, position, nil)
-                }
-                let end = current.indexRange.upperBound
-                if end - position < Self.catchUpLimit {
+                if let current = self.ring(channel: channel), ringRate(channel: channel) == rate {
+                    let end = current.indexRange.upperBound
+                    if end - position >= Self.catchUpLimit { return .piece(current, end: end, isLast: false) }
                     // Little left: finish under the lock so nothing is missed.
                     try Self.write(current, channel: channel, from: position, to: end, into: fresh)
-                    recorder = queue(fresh)
-                    return (true, end, nil)
                 }
-                return (false, end, current)
+                recorder = queue(fresh)
+                starting = nil
+                return .live
             }
-            if done { return }
-            guard let current else { return }
-            try Self.write(current, channel: channel, from: position, to: target, into: fresh)
-            position = target
+            switch step {
+            case .live:
+                return
+            case .over:
+                _ = try fresh.finish()
+                return
+            case let .piece(ring, end, isLast):
+                try Self.write(ring, channel: channel, from: position, to: end, into: fresh)
+                position = end
+                if isLast {
+                    _ = try fresh.finish()
+                    return
+                }
+            }
+            bufferPieceWritten?()
             let written = fresh.duration
             writeLock.withLock {
-                guard recordingGeneration == generation else { return }
+                guard !start.isOver else { return }
                 lock.withLock { recordedSeconds = written }
             }
         }
     }
 
+    private enum CatchUp {
+        /// The recorder takes the blocks from here on.
+        case live
+        /// Stopped, with nothing left to write.
+        case over
+        /// The buffer up to `end` is to be written, outside the lock.
+        case piece(SampleRing, end: Int, isLast: Bool)
+    }
+
     /// Puts a new recorder live, unless the recording was stopped meanwhile.
-    private func install(_ fresh: IQRecorder, generation: Int) throws {
+    private func install(_ fresh: IQRecorder, start: RecordingStart) throws {
         try writeLock.withLock {
-            guard recordingGeneration == generation else {
+            guard !start.isOver else {
                 _ = try fresh.finish()
                 return
             }
             recorder = queue(fresh)
+            starting = nil
         }
     }
 
@@ -400,7 +460,7 @@ public final class SourceEngine: @unchecked Sendable {
     public func endRecording() -> @Sendable () throws -> Void {
         let (ending, closing) = writeLock.withLock { () -> (RecordingQueue?, RecordingQueue?) in
             defer { recorder = nil; self.closing = nil }
-            recordingGeneration += 1
+            endStarting()
             return (recorder, self.closing)
         }
         lock.withLock { recordedSeconds = 0; recorderSkipped = 0 }
@@ -482,7 +542,7 @@ public final class SourceEngine: @unchecked Sendable {
             _ = try? recorder?.finish()
             recorder = nil
             closing = nil
-            recordingGeneration += 1
+            endStarting()
         }
         lock.withLock {
             recordedSeconds = 0
