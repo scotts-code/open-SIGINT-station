@@ -1416,6 +1416,10 @@ The Decode menu is right after the Listen menu.
   every 7.5 s while FT4 is on the air (busiest in contests and on weekends).
   With Live FT8 on too, both should go on. Then ⇧-drag a box over one FT4
   signal, at least 5 s tall, and use Decode > Decode Selection > FT4.
+- [ ] **Long call signs:** with Live FT8 on, look for a call with a slash or a
+  special event call, such as "CQ PJ4/K1ABC". Replies to it show the other
+  station in angle brackets, as `<W9XYZ>` if it was heard on that band in the
+  last hour and as `<...>` if not. "<i3=4 message>" should not appear.
 - [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
