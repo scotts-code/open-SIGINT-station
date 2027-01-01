@@ -318,6 +318,30 @@ final class DecoderControllerTests: XCTestCase {
         XCTAssertEqual(ft8.map(\.text), ["CQ K1ABC FN42", "K1ABC W9XYZ EN37"])
     }
 
+    /// FT8 looks back a slot. Right after a retune that lies on the old
+    /// tuning, and the decoders were planned again at every step until it
+    /// no longer did.
+    func testARetuneStartsTheDecodersOnce() async throws {
+        let rate = 48_000.0, dial = 7.074e6, center = dial + 5_000, slot = 1_800_000_000.0
+        let iq = try FT8Scene.samples(rate: rate, centerHz: center, duration: 17, signals: [(text: "CQ K1ABC FN42", rfHz: dial + 1_500, start: 1.5)])
+        let capture = SourceEngine(rollingSeconds: 60), engine = DecoderEngine(), controller = DecoderController(directory: nil)
+        var settings = DecoderSettings()
+        settings.ft8Live = true
+        let block = Int(rate), before = 20
+        var plans = 0
+        for i in 0 ..< before + 17 {
+            let old = i < before, from = 2 * block * (i - before)
+            capture.ingest(IQBlock(samples: old ? [Float](repeating: 0, count: 2 * block) : Array(iq[from ..< from + 2 * block]), sampleRate: rate,
+                                   centerFrequency: old ? center + 10_000 : center, startIndex: i * block))
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                           usableHalfWidth: rate / 2, now: slot - 1 + Double(i - before + 1))
+            if result.newPlan != nil { plans += 1 }
+            controller.apply(result.events)
+        }
+        XCTAssertEqual(plans, 2, "one for each tuning")
+        XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42"])
+    }
+
     /// WSPR looks back two minutes, further than the live loop may lag.
     func testALongBufferDoesNotStopTheLiveLoop() async throws {
         let rate = 48_000.0, dial = 7.074e6, center = dial - 17_000, slot = 1_800_000_000.0
