@@ -114,7 +114,7 @@ whole interface before any hardware is involved.
   on Screen (⇧⌘P) puts a marker on the strongest you can see; ⌃⌘← and ⌃⌘→ step it to the next
   peak left and right, skipping the ripples on one wide signal. ⌥-click a
   few points beside a carrier: the marker should land on its peak (turn
-  Snap Markers to Peaks off and it lands where clicked).
+  Settings > Display > Snap markers to peaks off and it lands where clicked).
 - [ ] With two markers, a dashed bar should join them near the top of the
   spectrum, labelled B−A Δf, Δpk and Δavg; the text holds still while the
   levels change, and a marker on plain noise reads "no signal". The bar,
@@ -266,6 +266,31 @@ Open the simulated receiver first, then View > Band Plan.
 - [ ] Add an entry, quit and reopen the app: it is still there. Export all,
   delete it, then Import the file: it says "1 new" and brings it back.
 - [ ] Select Cellular: there is no Edit button, and Listen Here is off.
+
+### A2d. Memories
+
+The [memories](memories.md) page says how they work. Use the simulated receiver
+or the RSPduo.
+
+- [ ] **Save:** turn on Listen, set a frequency, mode and filter, and press ⌘D. Name it
+  and save. It should be M01 in the sidebar's Radio tab, under Memories, and a
+  flag with its name should lie on the Memory bar at its frequency.
+- [ ] **Jump and Go Back:** save a second one in another mode, then tune away and click
+  the first. Frequency, mode, filter, squelch and AGC should be as saved, the
+  volume unchanged, and a bar above the spectrum should say what changed. Go
+  Back should undo all of it.
+- [ ] **Step and quick buttons:** the arrows above the sidebar's tabs, and ⌃⌘↑ and ⌃⌘↓,
+  should go through the chosen bank. Put a memory on quick button 1 and press ⌃⌘1.
+- [ ] **Banks:** add a bank, rename it, and put one memory in two banks. Delete the bank:
+  its memories should stay.
+- [ ] **Memory bar:** point at a flag, click it, then double-click it. Only the
+  double-click should tune. Zoom out until names turn into numbers and "2 here".
+- [ ] **Import:** choose a CHIRP or RT Systems file. The window should list its stations,
+  point out unusual modes row by row, and add nothing until you press Import. Import it once
+  to a bank and once as a list.
+- [ ] **Lists:** open the list, search it, jump to a station, and copy one to your memories.
+- [ ] **Export:** export a bank and open the file in CHIRP.
+- [ ] Quit and open the app again: memories, banks and lists should still be there.
 
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 
@@ -461,7 +486,7 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   paused for longer than the raw I/Q buffer. The sidebar should say how much
   raw signal the paused view keeps. Draw a box: it should have its raw signal,
   and Radar Analysis should work. Press Live: the line in the sidebar goes.
-- [ ] Set **Kept while paused** to 1 GB with a 2 min buffer, let the buffer
+- [ ] Press **Change…** beside Kept while paused (Settings > Files) and set it to 1 GB with a 2 min buffer, let the buffer
   fill, and pause: the sidebar should say in orange that the limit was reached. A
   box on lines that were not kept should say so in its tool bar.
 - [ ] Open a recording. Beside the playback slider at the bottom are the time
@@ -608,11 +633,11 @@ With `synthetic_ism.sigmf-meta` playing (433.92 MHz on-off and FSK packets):
   sliders and watch the jitter change.
 - [ ] Bits tab: set Chip timing to **Gardner loop** and press Decode. The
   frames should match the ones from Run lengths.
-- [ ] Export CSV… and Export for Wireshark… should be greyed out. Turn on
-  **Save decoded bits** at the bottom: a warning should appear first. Then
+- [ ] Export CSV… and Export for Wireshark… should be greyed out. Press
+  **Change…** and turn on Allow saving decoded bits: a warning should appear first. Then
   export both, and open the pcap in Wireshark with
   `Tools/wireshark/oss_bits.lua` (see Docs/wireshark-export.md).
-- [ ] Quit and relaunch: Save decoded bits should still be on. Turn it off.
+- [ ] Quit and relaunch: Allow saving decoded bits should still be on. Turn it off.
 
 **Report:** whether the decoded hex repeats across the copies of a packet;
 how far the cursor rate is from the automatic rate; whether Wireshark shows
@@ -884,7 +909,7 @@ carrier list.
 - [ ] Save an analysis from the quit panel and relaunch. Press **No Thanks**
   in the bar, quit with nothing open to save, and relaunch: the bar should
   stay away. File > Restore Last Analysis should still open that analysis.
-- [ ] File > Ask to Save Analysis When Quitting off, then quit: no panel.
+- [ ] Settings > General > Ask to save the analysis when quitting off, then quit: no panel.
 
 **Report:** anything missing after Continue or Open; whether the quit panel
 fits on screen.
@@ -897,14 +922,14 @@ fits on screen.
 - [ ] Record and stop again. This time press **Use "SIGINT Station" in Your
   Home Folder**. The sheet should say where the file is. Press Show in
   Finder: this recording's two files should be in `SIGINT Station/Recordings`. Earlier recordings should
-  still be in Library (File > Save Folder… > Show Older Files in Library).
+  still be in Library (Settings > Files > Change… > Show Older Files in Library).
 - [ ] Record once more: no question. The Raw Signal heading in the sidebar
   should say "3 this session" and a size, open or folded.
 - [ ] File > Save Analysis… (⌘S), then look in `SIGINT Station/Analyses`. Your
   older analyses should still be listed in File > Open Analysis….
 - [ ] In Finder, rename `SIGINT Station`, then record again. The app should
   follow the renamed folder.
-- [ ] File > Save Folder… > Choose Another Folder…, and pick a folder in iCloud
+- [ ] Settings > Files > Change… > Choose Another Folder…, and pick a folder in iCloud
   Drive (and in Documents, if iCloud syncs yours). A warning should say that
   the folder is copied to the internet. Press Choose a Different Folder.
 - [ ] If you have a USB disk: choose a folder on it, eject it, and record. The
@@ -916,7 +941,7 @@ fits on screen.
   Fold the Raw Signal section (Signals tab): it should stay. Then try Save Last, and Record
   Audio: the same beside Stop Audio Recording, and the status bar should say
   "Recording audio".
-- [ ] File > Save Folder… and press **Measure**. After about two seconds it
+- [ ] Settings > Files > Change… and press **Measure**. After about two seconds it
   should show the drive's speed, a rating for Recording, free space, how long
   there is room for in hours and minutes, and how much is left free. The Raw Signal section should show the same room.
 - [ ] If you have an external hard disk: choose a folder on it and compare the
@@ -1017,7 +1042,7 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] Tuner 1 50 ohm, about 98 MHz, with any antenna or a short wire. In
   the box under the Antenna input buttons in Sidebar > Receiver there should
   be two switches: "MW and FM broadcast notch" and "DAB notch".
-- [ ] Turn on Calibration > Show Filter Stopbands, then the MW and FM
+- [ ] Turn on Settings > Display > Shade frequencies a filter blocks, then the MW and FM
   broadcast notch. FM stations should drop 30 to 50 dB, a dashed outline
   should cover about 77 to 115 MHz, and the system log should say "MW and FM
   broadcast notch: on". The waterfall colors should not change.
@@ -1599,10 +1624,20 @@ The Decode menu is right after the Listen menu.
   pieces on lines of their own.
 - [ ] **Where a decoder looks:** turn on Live FT8 and Live RTTY on 80 m. The top of
   the Messages tab should name both in one line, closed. Open it with its triangle: each has a line with a Looks in pop-up button and its exact
-  frequencies. In Decode > Where Decoders Look, set FT8 to Listen filter and move Listen: its frequencies and violet
+  frequencies. In Settings > Decoders, set FT8 to Listen filter and move Listen: its frequencies and violet
   mark should follow. Set it to Analysis band with none set: the window should say so.
   Drag one on the spectrum: FT8 should read only between the yellow lines. Turn
   Listen off: RTTY's line should say that decoding goes on.
+- [ ] **Settings window:** press ⌘,. It should open with five tabs, and Settings…
+  should be in the app menu. On each tab, change one setting, close the window and
+  check that the app follows at once; quit and relaunch, and it should be kept.
+- [ ] **Shortcuts to a tab:** the gear in the Propagation section should open Online
+  Data; File > Save Folder Settings… and Change… under saved carrier data should open
+  Files; Decode > Decoder Settings… should open Decoders; the timer menu's Choose
+  Timers… should open General. Try each with the Settings window already open on
+  another tab.
+- [ ] **Settings sheets:** Change… under Save folder and Reset Settings… should each
+  open over the Settings window and close with Done.
 - [ ] **Hide the marks:** View > Decoder Marks should hide and show the Decode bar and
   the violet lines, and messages should keep coming.
 - [ ] **Where it is decoding:** with Live RTTY on, a Decode bar should appear above
@@ -1671,8 +1706,8 @@ The Decode menu is right after the Listen menu.
 - [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
   Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
-  D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
-  MARS and CAP Bands: it should now say it is listening there. Turn it off.
+  D-STAR is decoded only inside the amateur bands. Turn on Settings > Decoders >
+  Include MARS and CAP bands: it should now say it is listening there. Turn it off.
 - [ ] **ADS-B (passed at 6 MS/s with an RSPduo, 2026-12-31: the aircraft matched
   a flight tracking site):** connect an antenna that works near 1 GHz, near a window or
   outdoors. Set 6 MS/s, then choose Decode > Live ADS-B Aircraft. The Decoders
