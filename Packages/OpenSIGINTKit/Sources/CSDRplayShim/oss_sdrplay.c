@@ -628,12 +628,14 @@ static void handle_event(struct oss_sdrplay_session *session, sdrplay_api_EventT
         break;
     }
     case sdrplay_api_GainChange:
-        trace("Event gain change tuner %d gRdB %u lnaGRdB %u", (int)tuner, params->gainParams.gRdB, params->gainParams.lnaGRdB);
+        trace("Event gain change tuner %d gRdB %u lnaGRdB %u system %.1f", (int)tuner, params->gainParams.gRdB,
+              params->gainParams.lnaGRdB, params->gainParams.currGain);
         pthread_mutex_lock(&session->gain_mutex);
         session->gain_done[channel] = 1;
         pthread_cond_broadcast(&session->gain_cond);
         pthread_mutex_unlock(&session->gain_mutex);
         session->on_event(session->context, OSS_SDRPLAY_EVENT_GAIN_CHANGED, channel, (int)params->gainParams.gRdB);
+        session->on_event(session->context, OSS_SDRPLAY_EVENT_SYSTEM_GAIN, channel, (int)(params->gainParams.currGain * 100));
         break;
     case sdrplay_api_DeviceRemoved:
         trace("Event device removed");
@@ -840,6 +842,16 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
             stop_ack_worker(session);
             note_service(api.Uninit(session->device.dev));
             goto fail_release;
+        }
+    }
+    // The gain at the start, for a channel that hasn't reported a change.
+    for (int channel = 0; channel < (config->mode == OSS_SDRPLAY_DUAL_TUNER ? 2 : 1); channel++) {
+        sdrplay_api_RxChannelParamsT *rx = channel_params(session, channel);
+        pthread_mutex_lock(&session->gain_mutex);
+        int reported = session->gain_done[channel];
+        pthread_mutex_unlock(&session->gain_mutex);
+        if (rx && !reported && rx->tunerParams.gain.gainVals.curr > 0) {
+            on_event(context, OSS_SDRPLAY_EVENT_SYSTEM_GAIN, channel, (int)(rx->tunerParams.gain.gainVals.curr * 100));
         }
     }
     atomic_fetch_add(&active_sessions, 1);

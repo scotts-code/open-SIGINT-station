@@ -308,3 +308,33 @@ final class SoundPathTests: XCTestCase {
         XCTAssertLessThanOrEqual(sink.status().levelDB, -200)
     }
 }
+
+/// The S meter's two levels agree on plain noise, whatever the filter.
+final class MeterLevelTests: XCTestCase {
+    func testLevelAndNoiseAgreeOnNoiseAlone() throws {
+        var state: UInt64 = 1
+        func uniform() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return (Double(state >> 11) + 0.5) / Double(1 << 53)
+        }
+        var samples = [Float]()
+        for _ in 0 ..< 1_000_000 {
+            let r = 0.01 * (-2 * log(uniform())).squareRoot(), a = 2 * Double.pi * uniform()
+            samples.append(Float(r * cos(a)))
+            samples.append(Float(r * sin(a)))
+        }
+        for mode in DemodMode.allCases {
+            let listener = Listener(policy: .usDefault)
+            var levels: [Double] = [], noise: Double?
+            let settings = DemodSettings(mode: mode, vfoFrequency: 10.1e6)
+            for start in stride(from: 0, to: 1_000_000, by: 20_000) {
+                let block = IQBlock(samples: Array(samples[2 * start ..< 2 * (start + 20_000)]), sampleRate: 1e6, centerFrequency: 10e6, startIndex: start)
+                guard let sound = listener.process(block, settings: settings) else { continue }
+                levels.append(pow(10, sound.levelDB / 10))
+                noise = sound.noiseDB
+            }
+            let late = levels.suffix(25)
+            XCTAssertEqual(10 * log10(late.reduce(0, +) / Double(late.count)), try XCTUnwrap(noise), accuracy: 2, mode.name)
+        }
+    }
+}

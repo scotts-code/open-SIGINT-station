@@ -40,7 +40,10 @@ final class OverloadTests: XCTestCase {
         sink.gainChanged(channel: 1, reductionDB: 25)
         sink.gainChanged(channel: 0, reductionDB: 41)
         XCTAssertEqual(sink.agcGainReduction, [0: 41, 1: 25])
+        sink.systemGainChanged(channel: 1, dB: 61.25)
+        XCTAssertEqual(sink.systemGain, [1: 61.25])
         sink.sessionWillStart()
         XCTAssertEqual(sink.agcGainReduction, [:])
+        XCTAssertEqual(sink.systemGain, [:])
     }
 }

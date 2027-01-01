@@ -217,7 +217,7 @@ let package = Package(
                     swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSDRplayTests", dependencies: ["SIGINTSDRplay", "CSDRplayShim", "SIGINTSources", "SIGINTProfiles"],
                     swiftSettings: strictConcurrency),
-        .testTarget(name: "SIGINTAnalysisTests", dependencies: ["SIGINTAnalysis", "CDSPCore"]),
+        .testTarget(name: "SIGINTAnalysisTests", dependencies: ["SIGINTAnalysis", "CDSPCore", "SIGINTCore"]),
         .testTarget(name: "SIGINTProfilesTests", dependencies: ["SIGINTProfiles", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSynthesisTests", dependencies: ["SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTLoRaTests", dependencies: ["SIGINTLoRa", "SIGINTSynthesis", "SIGINTCore"], swiftSettings: strictConcurrency),
