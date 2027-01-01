@@ -141,6 +141,7 @@ extension StationController {
     /// what they already show.
     public func removeSelection(id: Int) {
         selections.removeAll { $0.id == id }
+        decoders.boxResults[id] = nil
         if radarWorkspaces[id]?.openWindows == 0 { radarWorkspaces[id] = nil }
         deactivateSelection(id: id)
     }

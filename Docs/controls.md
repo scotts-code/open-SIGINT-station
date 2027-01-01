@@ -61,6 +61,31 @@ sidebar's View tab, under Spectrum > Band plan bars.
   several narrow stretches share the space.
 - Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
 
+While a decoder is switched on, one more bar, **Decode**, shows the running
+decoders' names in violet: filled while reading a signal, outlined while
+waiting for one. Click a name to see what it has read in the Decode panel, or the tag
+at the left to open the panel. View > Decoder Marks, or the Spectrum section in the sidebar's View tab, hides the
+bar and the violet lines; decoding goes on. See [where it is decoding](decoders.md#in-the-app).
+
+## Decode panel
+
+The **Decode** panel is at the bottom of the main window, under the waterfall and the
+Listen Zoom. With no decoder running it is one line.
+
+- **Add Decoder** starts a live decoder. Those that can read something now come
+  first, each with its place: "FT8, at 7.074 MHz". The others can be started too;
+  their tab then says what they need.
+- Each running decoder has a tab. Its dot is filled while the decoder reads a signal,
+  and a triangle means it cannot read where the receiver is now.
+- Under the tabs are the exact band and what the decoder is doing, then its text, oldest at the
+  top. It stays at the newest line unless you scroll up. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
+  new heading after a minute's pause or a move of 100 Hz or more.
+- **Listen Here** tunes Listen to the decoder's frequency, **Copy Text** copies the text
+  with its times, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
+- Drag the panel's top edge to change its height; double-click the edge for the default
+  height. The disclosure triangle folds it to its tabs. View > Decode Panel hides it.
+  Decoding goes on in both cases.
+
 ## Band Plan window
 
 View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kHz to

@@ -22,8 +22,6 @@ import SwiftUI
 /// its header; the top edge drags to change its height.
 struct ListenZoomStrip: View {
     @Bindable var controller: StationController
-    @State private var heightAtDragStart: Double?
-    @State private var handleHover = false
 
     private var state: ListenZoomState { controller.listenZoom }
 
@@ -39,41 +37,12 @@ struct ListenZoomStrip: View {
         .background(Color.black)
     }
 
-    /// A grab bar across the strip's top edge, with a grip in the middle so
-    /// it reads as something to drag. Double-click puts the height back to
-    /// the default.
     private var resizeHandle: some View {
-        ZStack {
-            Rectangle().fill(Color(white: handleHover || heightAtDragStart != nil ? 0.28 : 0.18))
-            Capsule()
-                .fill(Color.white.opacity(handleHover || heightAtDragStart != nil ? 0.85 : 0.45))
-                .frame(width: 44, height: 4)
+        StripResizeHandle(height: state.dockedHeight, standard: ListenZoomState.defaultHeight,
+                          help: "Drag to make the Listen Zoom taller or shorter; double-click for the default height.") { height in
+            guard !state.folded else { return }
+            state.dockedHeight = min(max(height, ListenZoomState.minimumHeight), ListenZoomState.maximumHeight)
         }
-            .frame(height: 10)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                guard !state.folded else { return }
-                state.dockedHeight = ListenZoomState.defaultHeight
-            }
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { value in
-                        guard !state.folded else { return }
-                        if heightAtDragStart == nil { heightAtDragStart = state.dockedHeight }
-                        let base = heightAtDragStart ?? state.dockedHeight
-                        state.dockedHeight = min(max(base - Double(value.translation.height), ListenZoomState.minimumHeight),
-                                                 ListenZoomState.maximumHeight)
-                    }
-                    .onEnded { _ in heightAtDragStart = nil }
-            )
-            .onHover { inside in
-                handleHover = inside
-                #if os(macOS)
-                if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
-                #endif
-            }
-            .help("Drag to make the Listen Zoom taller or shorter; double-click for the default height.")
     }
 }
 
@@ -511,6 +480,11 @@ struct ListenZoomDisplay: View {
             .onTapGesture { location in
                 focused = true
                 let axis = currentAxis()
+                if Self.tagRow(split: split).contains(location.y),
+                   let mark = decoderTags(width: size.width, axis: axis).mark(at: Double(location.x)) {
+                    controller.decoders.show(mark)
+                    return
+                }
                 let hzPerPoint = axis.span / Double(max(size.width, 1))
                 let row = controller.listenZoom.feed.snapshot().rows.last
                 let range = row.map { ($0.centerFrequency - $0.span / 2) ... ($0.centerFrequency + $0.span / 2) }
@@ -700,6 +674,7 @@ struct ListenZoomDisplay: View {
         }
 
         drawAnalysisBand(context, size: size, axis: axis)
+        drawDecoders(context, size: size, split: split, axis: axis)
         drawPassband(context, size: size, axis: axis)
         drawCrosshair(context, size: size, split: split, axis: axis, picture: picture, pixelsPerPoint: pixelsPerPoint)
         if let dragged = newPassband {
@@ -783,6 +758,22 @@ struct ListenZoomDisplay: View {
         let mantissa = rough / decade
         let nice: Double = mantissa < 1.5 ? 1 : (mantissa < 3.5 ? 2 : (mantissa < 7.5 ? 5 : 10))
         return nice * decade
+    }
+
+    /// Where the decoders' name tags are: along the top of the waterfall,
+    /// clear of the filter's grips and the frequency labels.
+    private static func tagRow(split: CGFloat) -> ClosedRange<CGFloat> { (split + 3) ... (split + 18) }
+
+    private func decoderTags(width: CGFloat, axis: (center: Double, span: Double)) -> DecoderTagLayout {
+        DecoderTagLayout(marks: controller.shownDecoderMarks, lowHz: axis.center - axis.span / 2, highHz: axis.center + axis.span / 2,
+                         width: Double(width), showsOutside: false)
+    }
+
+    private func drawDecoders(_ context: GraphicsContext, size: CGSize, split: CGFloat, axis: (center: Double, span: Double)) {
+        let tags = decoderTags(width: size.width, axis: axis).tags
+        for tag in tags { DecoderMark.drawLines(context, tag, from: 0, to: size.height, width: size.width) }
+        let row = Self.tagRow(split: split)
+        for tag in tags { DecoderMark.drawTag(context, tag, y: row.lowerBound, height: row.upperBound - row.lowerBound) }
     }
 
     private func drawPassband(_ context: GraphicsContext, size: CGSize, axis: (center: Double, span: Double)) {

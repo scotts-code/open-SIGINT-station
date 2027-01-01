@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 /// controls.
 public struct StationView: View {
     @State private var controller: StationController
+    @Environment(\.openWindow) private var openWindow
 
     /// A station screen with its own controller.
     public init() {
@@ -57,6 +58,9 @@ public struct StationView: View {
                         ListenZoomStrip(controller: controller)
                     }
                 }
+                if controller.decoders.panel.isShown, controller.sourceName != nil || controller.decoders.anyOn {
+                    DecodePanel(controller: controller)
+                }
                 if controller.fileSource != nil {
                     Divider()
                     FileTransport(controller: controller)
@@ -64,6 +68,8 @@ public struct StationView: View {
             }
         }
         .environment(controller)
+        // From the Decode panel, a box's result or the mark of a signal sent to another program.
+        .onChange(of: controller.decoders.openRequests) { openWindow(id: DecoderWindow.windowID) }
         .onAppear {
             let controller = controller
             controller.scanReceiversInBackground { controller.reopenLastReceiver() }
@@ -1770,6 +1776,8 @@ private struct DisplaySection: View {
             SidebarGroupTitle("Changes only the picture")
             Toggle("Peak hold", isOn: $controller.waterfall.showPeakHold)
                 .help("Keep the highest level seen in each bin, in orange, to catch intermittent signals.")
+            Toggle("Decoder marks", isOn: $controller.waterfall.showDecoderMarks)
+                .help("Violet marks with each running decoder's name, where it reads on the spectrum and waterfall. Decoding goes on without them.")
             BandPlanBarsMenu(controller: controller)
         }
     }

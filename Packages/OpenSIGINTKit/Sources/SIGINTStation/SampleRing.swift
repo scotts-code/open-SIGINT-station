@@ -67,36 +67,6 @@ public final class SampleRing: @unchecked Sendable {
         public var sampleRate: Double
     }
 
-    /// Where a new reader starts.
-    public enum Start: Sendable, Equatable {
-        /// At the next sample written.
-        case newest
-        /// At the oldest sample still held.
-        case oldest
-        /// This many samples before the newest (clamped to what is held).
-        case samplesBack(Int)
-        /// At a given sample index (clamped to what is held).
-        case index(Int)
-    }
-
-    /// What a reader does when the writer has overwritten samples it hasn't
-    /// read yet, or when it falls too far behind.
-    public enum LagPolicy: Sendable, Equatable {
-        /// Every sample matters (the recorder): a read reports the loss as
-        /// `SampleRing.Overrun`, then carries on from the oldest sample held.
-        case lossless
-        /// Only recent samples matter (the display): a reader more than
-        /// `maxLag` samples behind skips ahead to `maxLag` before the newest
-        /// and the read says how many it skipped.
-        case skipAhead(maxLag: Int)
-    }
-
-    /// Samples a lossless reader lost before it could read them.
-    public struct Overrun: Error, Sendable, Equatable {
-        public var lost: Int
-        public var resumeIndex: Int
-    }
-
     /// Most samples copied under the lock in one step.
     public static let chunkLimit = 32_768
 
@@ -521,90 +491,6 @@ public final class SampleRing: @unchecked Sendable {
         public let second: UnsafeRawBufferPointer?
     }
 
-    /// A new reader with its own place in the ring.
-    public func makeReader(start where: Start = .newest, policy: LagPolicy) -> Reader {
-        let position = lock.withLock { () -> Int in
-            switch `where` {
-            case .newest: return end
-            case .oldest: return start
-            case .samplesBack(let n): return max(start, end - max(0, n))
-            case .index(let i): return min(max(i, start), max(end, start))
-            }
-        }
-        return Reader(ring: self, position: position, policy: policy)
-    }
-
-    /// Reads one tuner's samples in order from its own place in the ring.
-    /// A reader is used from one thread at a time.
-    public final class Reader: @unchecked Sendable {
-        /// What one read delivered.
-        public struct Result: Sendable, Equatable {
-            /// Indices of the samples delivered.
-            public var range: Range<Int>
-            /// Samples skipped before them (skip-ahead readers only).
-            public var skipped: Int
-            public var count: Int { range.count }
-        }
-
-        public let ring: SampleRing
-        public let policy: LagPolicy
-        /// The next sample this reader will deliver.
-        public private(set) var position: Int
-
-        init(ring: SampleRing, position: Int, policy: LagPolicy) {
-            self.ring = ring
-            self.position = position
-            self.policy = policy
-        }
-
-        /// Samples written but not yet read.
-        public var available: Int { max(0, ring.indexRange.upperBound - position) }
-
-        /// Reads up to `output.count / 2` samples as floats. Throws
-        /// `Overrun` (lossless readers) when samples were overwritten before
-        /// they were read; the next read carries on from the oldest held.
-        public func read(into output: UnsafeMutableBufferPointer<Float>) throws -> Result {
-            let held = ring.indexRange
-            var skipped = 0
-            if position < held.lowerBound {
-                let lost = held.lowerBound - position
-                position = held.lowerBound
-                if case .lossless = policy {
-                    throw Overrun(lost: lost, resumeIndex: position)
-                }
-                skipped += lost
-            }
-            if case .skipAhead(let maxLag) = policy, held.upperBound - position > maxLag {
-                let target = held.upperBound - maxLag
-                skipped += target - position
-                position = target
-            }
-            let got = ring.copyFloats(position ..< held.upperBound, into: output)
-            if got.lowerBound > position {
-                // Overwritten while copying.
-                let lost = got.lowerBound - position
-                if case .lossless = policy {
-                    position = got.lowerBound
-                    throw Overrun(lost: lost, resumeIndex: position)
-                }
-                skipped += lost
-            }
-            position = got.upperBound
-            return Result(range: got, skipped: skipped)
-        }
-
-        /// Moves the reader, for example to start over after a retune.
-        public func seek(to start: Start) {
-            let held = ring.indexRange
-            switch start {
-            case .newest: position = held.upperBound
-            case .oldest: position = held.lowerBound
-            case .samplesBack(let n): position = max(held.lowerBound, held.upperBound - max(0, n))
-            case .index(let i): position = min(max(i, held.lowerBound), max(held.upperBound, held.lowerBound))
-            }
-        }
-    }
-
     // MARK: Following (see RingFollower)
 
     private static let runLock = NSLock()
@@ -631,6 +517,9 @@ public final class SampleRing: @unchecked Sendable {
         var next: Place
         /// Samples passed over because the follower was too far behind.
         var skipped: Int
+        /// It carries straight on from the place asked for: the same tuning
+        /// and stream, and no sample missing between.
+        var continues: Bool
     }
 
     /// The place just past the newest sample; nil before the first block.
@@ -638,23 +527,29 @@ public final class SampleRing: @unchecked Sendable {
         lock.withLock { started ? Place(run: run, index: end) : nil }
     }
 
+    /// The place `samples` before the newest, or the oldest held.
+    func place(back samples: Int) -> Place? {
+        lock.withLock { started ? Place(run: run, index: max(start, end - max(0, samples))) : nil }
+    }
+
     /// The next samples from `place` on, at most `limit`, up to the next
     /// retune, gap or seam. Everything is decided and copied under one lock,
     /// so the samples always belong to the tuning they come with.
     ///
     /// - Samples the receiver dropped (zeros in the ring) are passed over:
-    ///   the block after them starts at a later index than expected.
+    ///   the block after them starts at a later index than expected. With
+    ///   `silentGaps` they come as the zeros they are, and nothing splits.
     /// - When the ring has started over since, it begins at the oldest sample
     ///   of the new run.
     /// - More than `maximumLag` samples behind, it skips to `resumeLag`
     ///   before the newest.
     ///
     /// Nil when there is nothing new; `place` is then still right to use.
-    func stretch(from place: Place, limit: Int, maximumLag: Int, resumeLag: Int, tuner: Int) -> Stretch? {
+    func stretch(from place: Place, limit: Int, maximumLag: Int, resumeLag: Int, silentGaps: Bool = false, tuner: Int) -> Stretch? {
         let waiting = lock.withLock { place.run == run ? end - place.index : end - start }
         let room = min(max(waiting, 0), limit, Self.chunkLimit)
         guard room > 0 else { return nil }
-        var found: (index: Int, count: Int, skipped: Int, segment: Segment, tags: [StreamTag], run: Int)?
+        var found: (index: Int, count: Int, skipped: Int, segment: Segment, tags: [StreamTag], run: Int, continues: Bool)?
         let samples = [Float](unsafeUninitializedCapacity: 2 * room) { out, written in
             guard let base = out.baseAddress else { return }
             lock.withLock {
@@ -664,11 +559,11 @@ public final class SampleRing: @unchecked Sendable {
                     skipped = start - index
                     index = start
                 }
-                index = Self.pastGap(index, tags: tagList)
+                if !silentGaps { index = Self.pastGap(index, tags: tagList) }
                 if end - index > maximumLag {
                     let target = max(index, end - resumeLag)
                     skipped += target - index
-                    index = Self.pastGap(target, tags: tagList)
+                    index = silentGaps ? target : Self.pastGap(target, tags: tagList)
                 }
                 guard index < end, let at = segmentList.lastIndex(where: { $0.startIndex <= index }) else { return }
                 var stop = min(end, index + room)
@@ -677,7 +572,7 @@ public final class SampleRing: @unchecked Sendable {
                 for tag in tagList.reversed() {
                     if tag.sampleIndex < index { break }
                     if tag.sampleIndex > index {
-                        if case .samplesDropped(let lost) = tag.kind { stop = min(stop, max(index + 1, tag.sampleIndex - lost)) }
+                        if !silentGaps, case .samplesDropped(let lost) = tag.kind { stop = min(stop, max(index + 1, tag.sampleIndex - lost)) }
                         if tag.kind == .streamStart { stop = min(stop, tag.sampleIndex) }
                     }
                     here.append(tag)
@@ -690,13 +585,16 @@ public final class SampleRing: @unchecked Sendable {
                     done += part
                 }
                 written = 2 * done
-                found = (index, done, skipped, segmentList[at], here.reversed().filter { $0.sampleIndex < stop }, run)
+                let seam = here.contains { $0.sampleIndex == index && $0.kind == .streamStart }
+                found = (index, done, skipped, segmentList[at], here.reversed().filter { $0.sampleIndex < stop }, run,
+                         place.run == run && place.index == index && segmentList[at].startIndex != index && !seam)
             }
         }
         guard let found else { return nil }
         return Stretch(block: IQBlock(samples: samples, sampleRate: found.segment.sampleRate, centerFrequency: found.segment.centerFrequency,
                                       startIndex: found.index, channel: tuner, tags: found.tags),
-                       next: Place(run: found.run, index: found.index + found.count), skipped: found.skipped)
+                       next: Place(run: found.run, index: found.index + found.count), skipped: found.skipped,
+                       continues: found.continues)
     }
 
     /// `index`, or the first sample after the gap it lies in.

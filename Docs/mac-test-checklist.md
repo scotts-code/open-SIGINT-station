@@ -843,8 +843,21 @@ carrier list.
 - [ ] By hand: mark a peak, retune by 100 kHz, mark it again. The marker list
   should compare the two.
 - [ ] Nothing you can click in the marker list moves while results come in.
-- [ ] Analysis > Interference > Interference Window lists it under "Lines labeled
-  automatically". Press Remove: the label goes.
+- [ ] Analysis > Interference > Interference Window lists it under Noise
+  Sources. Press Remove: the label goes.
+
+### A11f. Birdie hunt (needs the RSPduo)
+
+- [ ] Unplug the antenna. Open Analysis > Interference > Birdie Hunt…, choose
+  220 to 230 MHz and press Start Hunt. The bar should fill in about the time
+  shown, and the receiver should end where it was.
+- [ ] It should list the pattern "7 × tuning against the 24 MHz clock".
+- [ ] Press Save Birdies, connect the antenna and tune to 226.300 MHz. The line
+  near 226.400 MHz should be labeled "Made by the receiver" within 10 seconds.
+- [ ] Start another hunt and press Stop. The receiver goes back at once.
+- [ ] The window says Interference in its title bar. Under Noise Sources the
+  list starts at the top, with or without combs. Switch to Site Noise Survey
+  and back: expanded cards and the hunt's range should be as you left them.
 
 ### A12. Saved analyses (PR 54)
 
@@ -1475,9 +1488,26 @@ Not tried on the air yet (2026-12-30).
 
 ### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
-Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
+Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
+three steps, which need only the main window.
 The Decode menu is right after the Listen menu.
 
+- [ ] **Decode panel:** with the Decoders window closed, tune to 7.1 MHz at 2 MS/s. A
+  line named Decode should be at the bottom of the main window. In Add Decoder, FT8 should be
+  under "Can run now" with "at 7.074 MHz", and ADS-B under "Nothing to read here
+  now". Choose FT8: a violet tab should open and messages should come every 15 s,
+  the newest at the bottom, and no window should open. Scroll up in the text: it should stay
+  where you put it when new messages come. Add RTTY, go back and forth between the tabs, press
+  Listen Here on FT8 (Listen should go to 7.074 MHz), then press Stop.
+- [ ] **Decode panel, size:** drag its top edge, double-click the edge, fold it with the
+  triangle, hide it with View > Decode Panel, then click a violet name above the waterfall:
+  the panel should come back open at that decoder. Quit and open the app: the height
+  should be as you left it. The edge of the Listen Zoom should still drag as before.
+- [ ] **A box's result:** ⇧-drag a box over some FT8 signals, at least 15 s tall, and
+  choose Decode > FT8 in the box's tool bar. The messages should show under the
+  buttons, beside the box. Try Copy Text, then CW on the same box, then Close Result. Repeat with
+  a box low on the waterfall and with a narrow window: the whole result
+  should stay in view and no button should be cut off.
 - [ ] **FT8:** Hi-Z, 14.074 MHz, 2 MS/s. Turn on Decode > Live FT8. The
   Messages tab should list "FT8 14.074 MHz" as a live band, and decodes
   should appear at the end of each 15 s slot with UTC times. Run WSJT-X on
@@ -1487,10 +1517,14 @@ The Decode menu is right after the Listen menu.
   every 7.5 s while FT4 is on the air (busiest in contests and on weekends).
   With Live FT8 on too, both should go on. Then ⇧-drag a box over one FT4
   signal, at least 5 s tall, and use Decode > Decode Selection > FT4.
+- [ ] **Long call signs:** with Live FT8 on, look for a call with a slash or a
+  special event call, such as "CQ PJ4/K1ABC". Replies to it show the other
+  station in angle brackets, as `<W9XYZ>` if it was heard on that band in the
+  last hour and as `<...>` if not. "<i3=4 message>" should not appear.
 - [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
-  Decode > Decode Selection > FT8. The Decoders window should open and say
+  Decode > Decode Selection > FT8. The result beside the box should say
   how many messages it read. Then choose D-STAR on the same box: it should say
   none was found.
   There should be one Decoders window, however it is opened. Make the window
@@ -1557,6 +1591,27 @@ The Decode menu is right after the Listen menu.
 - [ ] **RTTY while tuning:** with text coming in, move the VFO by 100 Hz a few
   times, both tones still inside the filter. The line should go on, without
   pieces on lines of their own.
+- [ ] **Where a decoder looks:** turn on Live FT8 and Live RTTY on 80 m. The top of
+  the Messages tab should name both in one line, closed. Open it with its triangle: each has a line with a Looks in pop-up button and its exact
+  frequencies. In Decode > Where Decoders Look, set FT8 to Listen filter and move Listen: its frequencies and violet
+  mark should follow. Set it to Analysis band with none set: the window should say so.
+  Drag one on the spectrum: FT8 should read only between the yellow lines. Turn
+  Listen off: RTTY's line should say that decoding goes on.
+- [ ] **Hide the marks:** View > Decoder Marks should hide and show the Decode bar and
+  the violet lines, and messages should keep coming.
+- [ ] **Where it is decoding:** with Live RTTY on, a Decode bar should appear above
+  the waterfall with the name RTTY in violet, and violet lines at the edges of the
+  band on the spectrum, waterfall and Listen Zoom. With text coming in the name is
+  filled and the lines solid; without a signal, outlined and dashed. Turn Listen
+  off: the marks on the main display should stay.
+- [ ] **Several decoders:** turn on Live CW as well: the two names should sit side by
+  side, not over each other. Point at one for its frequency and width. Click it: the
+  Decode panel should open at that decoder's text. Show in Window there should bring the
+  Decoders window to the front with the newest line selected. Click
+  the name in the Listen Zoom, also in its own window: the same. Zoom elsewhere:
+  the names should move to the edge with an arrow.
+- [ ] **Decode bar:** the violet should be easy to tell from the cyan filter, orange
+  VFO and pink markers. Turn all decoders off: the bar should go, with no gap.
 - [ ] **RTTY in a box:** draw a box over 5 s or more of both tones and use
   Decode > Decode Selection > RTTY. Hold the pointer over the RTTY Settings menu: Speed,
   Shift and Tones should each say Automatic.
@@ -1579,6 +1634,10 @@ The Decode menu is right after the Listen menu.
   Decoders window should list "APRS 144.390 MHz" as a live band. Packets should
   appear one line each, with the sender and what it says: a position, a message,
   weather. A busy area gives several a minute.
+- [ ] **APRS, standard frequencies only:** near 145 MHz with Live APRS on, put Listen on
+  145.050 MHz: the list should show it beside 144.390. In Decode > Where Decoders Look,
+  set APRS to Standard frequencies: 145.050 and its violet mark should go, and stay away
+  when Listen moves.
 - [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
   band with Live APRS on, for a few minutes. No packet should appear.
 - [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode
@@ -1587,7 +1646,7 @@ The Decode menu is right after the Listen menu.
   recording. It should draw, sound and decode at once. Open the receiver again:
   Tuner 2 should still be the one shown.
 - [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
-  Turn on Decode > Live SSTV Pictures. The Decoders window should open on the
+  Turn on Decode > Live SSTV Pictures. Open the Decoders window on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow
   line by line, with its mode under it. Afternoons and weekends are busiest.
 - [ ] **Decoders window, narrow:** make the window as narrow as it goes. All its

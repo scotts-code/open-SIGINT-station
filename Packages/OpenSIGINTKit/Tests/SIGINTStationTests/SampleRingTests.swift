@@ -158,62 +158,6 @@ final class SampleRingTests: XCTestCase {
         XCTAssertEqual(ring.timeAnchor(atOrBefore: 1_050), b)
     }
 
-    func testReadersKeepTheirOwnPlace() throws {
-        let ring = SampleRing(storage: .float32, capacity: 1_000)
-        ring.append(Self.block(start: 0, count: 200))
-        let fromOldest = ring.makeReader(start: .oldest, policy: .lossless)
-        let fromNewest = ring.makeReader(start: .newest, policy: .lossless)
-        let back = ring.makeReader(start: .samplesBack(50), policy: .lossless)
-        ring.append(Self.block(start: 200, count: 100))
-
-        var out = [Float](repeating: 0, count: 2 * 1_000)
-        let a = try out.withUnsafeMutableBufferPointer { try fromOldest.read(into: $0) }
-        XCTAssertEqual(a.range, 0 ..< 300)
-        XCTAssertEqual(Array(out[0 ..< 600]), Self.ramp(start: 0, count: 300))
-        let b = try out.withUnsafeMutableBufferPointer { try fromNewest.read(into: $0) }
-        XCTAssertEqual(b.range, 200 ..< 300)
-        let c = try out.withUnsafeMutableBufferPointer { try back.read(into: $0) }
-        XCTAssertEqual(c.range, 150 ..< 300)
-        XCTAssertEqual(fromOldest.available, 0)
-    }
-
-    func testReadIsLimitedByOutputRoom() throws {
-        let ring = SampleRing(storage: .int16, capacity: 1_000)
-        ring.append(Self.block(start: 0, count: 500))
-        let reader = ring.makeReader(start: .oldest, policy: .lossless)
-        var out = [Float](repeating: 0, count: 2 * 128)
-        var total = 0
-        while true {
-            let got = try out.withUnsafeMutableBufferPointer { try reader.read(into: $0) }
-            if got.count == 0 { break }
-            XCTAssertEqual(got.range.lowerBound, total)
-            total += got.count
-        }
-        XCTAssertEqual(total, 500)
-    }
-
-    func testLosslessReaderReportsOverrun() throws {
-        let ring = SampleRing(storage: .float32, capacity: 1_000)
-        let reader = ring.makeReader(start: .newest, policy: .lossless)
-        for k in 0 ..< 5 { ring.append(Self.block(start: k * 300, count: 300)) }
-        var out = [Float](repeating: 0, count: 2 * 2_000)
-        XCTAssertThrowsError(try out.withUnsafeMutableBufferPointer { try reader.read(into: $0) }) { error in
-            XCTAssertEqual(error as? SampleRing.Overrun, SampleRing.Overrun(lost: 500, resumeIndex: 500))
-        }
-        let next = try out.withUnsafeMutableBufferPointer { try reader.read(into: $0) }
-        XCTAssertEqual(next.range, 500 ..< 1_500)
-    }
-
-    func testSkipAheadReaderJumpsToRecentSamples() throws {
-        let ring = SampleRing(storage: .float32, capacity: 10_000)
-        let reader = ring.makeReader(start: .newest, policy: .skipAhead(maxLag: 400))
-        for k in 0 ..< 10 { ring.append(Self.block(start: k * 300, count: 300)) }
-        var out = [Float](repeating: 0, count: 2 * 2_000)
-        let got = try out.withUnsafeMutableBufferPointer { try reader.read(into: $0) }
-        XCTAssertEqual(got.skipped, 2_600)
-        XCTAssertEqual(got.range, 2_600 ..< 3_000)
-    }
-
     func testStoredSamplesAreLentInTwoPartsAcrossTheWrap() {
         let ring = SampleRing(storage: .int16, capacity: 1_000)
         for k in 0 ..< 4 { ring.append(Self.block(start: k * 300, count: 300)) }
@@ -228,12 +172,12 @@ final class SampleRingTests: XCTestCase {
         XCTAssertNil(ring.withStoredSamples(0 ..< 100) { _ in 1 })
     }
 
-    /// A driver thread writing while a lossless reader keeps up: every
+    /// A driver thread writing while a follower keeps up: every
     /// sample arrives once and in order.
-    func testConcurrentWriterAndReader() throws {
+    func testConcurrentWriterAndReader() {
         let capacity = 1 << 16
         let ring = SampleRing(storage: .int16, capacity: capacity)
-        let reader = ring.makeReader(start: .newest, policy: .lossless)
+        var place = SampleRing.Place(run: 0, index: 0)
         let blocks = 400
         let size = 1_000
         // The writer stays less than a ring behind the reader, so a slow
@@ -248,19 +192,23 @@ final class SampleRingTests: XCTestCase {
             }
         }
         writer.start()
-        var out = [Float](repeating: 0, count: 2 * 4_096)
         var next = 0
         let deadline = Date().addingTimeInterval(20)
         while next < blocks * size, Date() < deadline {
-            let got = try out.withUnsafeMutableBufferPointer { try reader.read(into: $0) }
-            if got.count == 0 { usleep(100); continue }
-            XCTAssertEqual(got.range.lowerBound, next)
-            let expected = Self.ramp(start: got.range.lowerBound, count: got.count)
-            for i in 0 ..< 2 * got.count where abs(out[i] - expected[i]) > 1e-4 {
-                XCTFail("sample \(got.range.lowerBound + i / 2) differs")
+            guard let got = ring.stretch(from: place, limit: 4_096, maximumLag: capacity, resumeLag: 0, tuner: 0) else {
+                usleep(100)
+                continue
+            }
+            let first = got.block.startIndex
+            XCTAssertEqual(first, next)
+            XCTAssertEqual(got.skipped, 0)
+            let expected = Self.ramp(start: first, count: got.block.count)
+            for i in 0 ..< 2 * got.block.count where abs(got.block.samples[i] - expected[i]) > 1e-4 {
+                XCTFail("sample \(first + i / 2) differs")
                 break
             }
-            next = got.range.upperBound
+            place = got.next
+            next = place.index
             progress.value = next
         }
         XCTAssertEqual(next, blocks * size)
@@ -279,24 +227,23 @@ final class SampleRingTests: XCTestCase {
     /// Throughput in this build: writing 16-bit storage and reading it back
     /// as floats. Printed for the record, not asserted (debug builds are
     /// much slower than the app's release build).
-    func testThroughputIsReported() throws {
+    func testThroughputIsReported() {
         let ring = SampleRing(storage: .int16, capacity: 1 << 20)
-        let reader = ring.makeReader(start: .newest, policy: .lossless)
+        var place = SampleRing.Place(run: 0, index: 0)
         let size = 16_384
         let input = Self.ramp(start: 0, count: size)
-        var out = [Float](repeating: 0, count: 2 * size)
         let rounds = 128
         let started = Date()
         for k in 0 ..< rounds {
             input.withUnsafeBufferPointer {
                 ring.append(interleaved: $0, startIndex: k * size, centerFrequency: 1e6, sampleRate: 1e6)
             }
-            _ = try out.withUnsafeMutableBufferPointer { try reader.read(into: $0) }
+            if let got = ring.stretch(from: place, limit: size, maximumLag: 1 << 20, resumeLag: 0, tuner: 0) { place = got.next }
         }
         let seconds = Date().timeIntervalSince(started)
         let nanosecondsPerSample = seconds * 1e9 / Double(rounds * size)
         print("SampleRing int16 write + read: \(String(format: "%.1f", nanosecondsPerSample)) ns per sample")
-        XCTAssertEqual(reader.position, rounds * size)
+        XCTAssertEqual(place.index, rounds * size)
     }
 
     // MARK: Copies of a range
