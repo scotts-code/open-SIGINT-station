@@ -74,6 +74,7 @@ final class SettingDefaultsTests: XCTestCase {
         controller.setDemodMode(.nfm)
         controller.setFilterWidth(25_000)
         controller.audio.demod.squelchDB = -80
+        controller.audio.demod.toneSquelchHz = 100
         controller.audio.demod.agc = .fast
         controller.audio.volume = 0.2
         controller.audio.muted = true
@@ -82,7 +83,7 @@ final class SettingDefaultsTests: XCTestCase {
         controller.listenZoom.snapClicks = false
 
         let changes = controller.changedSettings(in: .listen)
-        XCTAssertEqual(changes.map(\.id), ["listen.filter", "listen.filter.usb", "listen.squelch", "listen.agc",
+        XCTAssertEqual(changes.map(\.id), ["listen.filter", "listen.filter.usb", "listen.squelch", "listen.toneSquelch", "listen.agc",
                                            "listen.zoomSpan", "listen.snapClicks"])
         XCTAssertEqual(changes.first?.summary, "Filter (NFM): 25 kHz, default 12.5 kHz")
 

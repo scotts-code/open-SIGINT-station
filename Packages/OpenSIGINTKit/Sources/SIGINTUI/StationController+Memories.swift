@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDetect
 import SIGINTHackRF
 import SIGINTMemories
 import SIGINTProfiles
@@ -48,6 +49,7 @@ extension StationController {
         let demod = audio.demod
         var memory = Memory(station: Station(name: name, frequencyHz: demod.vfoFrequency, mode: audio.mode.id))
         memory.sound = .init(filterHz: demod.bandwidth, squelchDB: demod.squelchDB, agc: demod.agc.rawValue)
+        if audio.mode == .analog(.nfm) { memory.toneSquelchHz = demod.toneSquelchHz }
         if receiver != nil, let settings = displayedSettings {
             memory.inputName = settings.inputName ?? activeProfile?.inputs.first?.name
             memory.sampleRate = settings.sampleRate
@@ -97,6 +99,34 @@ extension StationController {
         }
     }
 
+    /// Why a detected signal can't be saved as a memory, or nil.
+    func saveMemoryRefusal(for signal: ClosedRange<Double>) -> String? {
+        listenRefusal(at: (signal.lowerBound + signal.upperBound) / 2)
+    }
+
+    /// Opens the Save Memory sheet for a detected signal, with the mode and
+    /// filter Listen would take for it. Nothing is tuned.
+    func newMemory(of signal: ClosedRange<Double>, estimate: ModulationEstimate? = nil) {
+        guard saveMemoryRefusal(for: signal) == nil else { return }
+        var sound = audio
+        if let suggestion = suggestListening(to: signal, estimate: estimate) {
+            sound.setMode(.analog(suggestion.mode))
+            if let bandwidth = suggestion.bandwidth {
+                let range = suggestion.mode.bandwidthRange
+                sound.demod.bandwidth = min(max(bandwidth, range.lowerBound), range.upperBound)
+            }
+        }
+        var memory = Memory(station: Station(name: "", frequencyHz: Self.listeningFrequency(for: signal, mode: sound.demod.mode).rounded(),
+                                             mode: sound.mode.id))
+        memory.sound = .init(filterHz: sound.demod.bandwidth, squelchDB: sound.demod.squelchDB, agc: sound.demod.agc.rawValue)
+        if case .bank(let id) = memories.book.choice { memory.banks = [id] }
+        var new = draft(of: memory, isEdit: false)
+        new.origin = .detection
+        // It was heard on this input.
+        new.keepsInput = new.memory.inputName != nil
+        memories.draft = new
+    }
+
     private func draft(of saved: Memory, isEdit: Bool) -> MemoryDraft {
         let now = memoryOfNow()
         var full = saved
@@ -104,7 +134,7 @@ extension StationController {
         full.sampleRate = saved.sampleRate ?? now.sampleRate
         full.gain = saved.gain ?? now.gain
         full.visibleWidthHz = saved.visibleWidthHz ?? now.visibleWidthHz
-        return MemoryDraft(memory: full, isEdit: isEdit, isCopy: !isEdit, name: saved.station.name, comment: saved.station.comment,
+        return MemoryDraft(memory: full, isEdit: isEdit, origin: .list, name: saved.station.name, comment: saved.station.comment,
                            banks: Set(saved.banks), quick: memories.book.quickNumber(of: saved.id), keepsInput: saved.inputName != nil,
                            keepsRate: saved.sampleRate != nil, keepsGain: saved.gain != nil, keepsZoom: saved.visibleWidthHz != nil,
                            decoder: saved.decoder.flatMap(MemoryDecoder.init(rawValue:)))
@@ -124,13 +154,16 @@ extension StationController {
         memories.draft = nil
         guard !draft.isEdit else { return }
         memories.before = nil
-        if draft.isCopy {
-            memories.notice = .init(title: saved.label + " " + saved.station.name, text: "Copied from the list, which didn't change.")
-        } else {
+        let text: String
+        switch draft.origin {
+        case .listen:
             // It holds where Listen is now.
             memories.arrive(.memory(saved.id))
-            memories.notice = .init(title: saved.label + " " + saved.station.name, text: "Saved.")
+            text = "Saved."
+        case .list: text = "Copied from the list, which didn't change."
+        case .detection: text = "Saved. Listen didn't move."
         }
+        memories.notice = .init(title: saved.label + " " + saved.station.name, text: text)
         log("Saved memory \(saved.label)")
     }
 
@@ -146,7 +179,14 @@ extension StationController {
         if station.shiftHz != 0 {
             text += " · transmit \(FrequencyFormatting.compact(hertz: abs(station.shiftHz))) " + (station.shiftHz < 0 ? "lower" : "higher")
         }
+        if let tone = station.toneText { text += " · " + tone }
         return text
+    }
+
+    /// What it is, its notes, and the file it came from.
+    nonisolated static func details(of memory: Memory) -> String {
+        let text = describe(memory.station) + (memory.station.comment.isEmpty ? "" : "\n" + memory.station.comment)
+        return memory.source.map { text + "\nFrom “\($0)”" } ?? text
     }
 
     /// "12.5 kHz filter, squelch off, AGC slow".
@@ -244,6 +284,8 @@ extension StationController {
             sound.demod.squelchDB = saved.squelchDB
             if let agc = AudioAGC(rawValue: saved.agc) { sound.demod.agc = agc }
         }
+        // Off unless the memory has it, or the next memory would stay silent.
+        sound.demod.toneSquelchHz = memory.toneSquelchHz
         audio = sound
         listenModeNote = nil
 
@@ -379,6 +421,9 @@ extension StationController {
         } else {
             parts.append("Listen moved")
         }
+        if audio.demod.toneSquelchHz != before.audio.demod.toneSquelchHz {
+            parts.append(audio.demod.toneSquelchHz.map { String(format: "Listen opens only on tone %.1f Hz", $0) } ?? "tone squelch is off")
+        }
         if let decoder = before.turnedOff { parts.append("the \(decoder.name) decoder stopped") }
         if let decoder = before.turnedOn { parts.append("the \(decoder.name) decoder started") }
         if receiverChanged, isRecording { parts.append("the recording goes on and notes the change") }
@@ -438,6 +483,7 @@ extension StationController {
             if audio.demod.squelchDB != sound.squelchDB { parts.append("squelch changed") }
             if audio.demod.agc.rawValue != sound.agc { parts.append("AGC changed") }
         }
+        if audio.mode == .analog(.nfm), audio.demod.toneSquelchHz != memory.toneSquelchHz { parts.append("tone squelch changed") }
         guard let first = parts.first else { return nil }
         return ([first.prefix(1).uppercased() + first.dropFirst()] + parts.dropFirst()).joined(separator: ", ")
     }
@@ -450,6 +496,7 @@ extension StationController {
         memory.station.frequencyHz = now.station.frequencyHz
         memory.station.mode = now.station.mode
         memory.sound = now.sound
+        memory.toneSquelchHz = now.toneSquelchHz
         if memory.inputName != nil, now.inputName != nil { memory.inputName = now.inputName }
         if memory.sampleRate != nil, now.sampleRate != nil { memory.sampleRate = now.sampleRate }
         if memory.gain != nil, now.gain != nil { memory.gain = now.gain }

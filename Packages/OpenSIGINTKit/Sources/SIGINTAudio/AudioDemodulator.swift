@@ -14,6 +14,9 @@ public struct DemodSettings: Equatable, Sendable, Codable {
     public var agc: AudioAGC
     /// Squelch threshold on the channel power, dBFS; nil keeps it open.
     public var squelchDB: Double?
+    /// Tone squelch: silence in narrowband FM until this access tone
+    /// (CTCSS), Hz, is there; nil is off.
+    public var toneSquelchHz: Double?
     /// CW tone for a carrier exactly on the VFO, Hz.
     public var cwPitch: Double
     /// WFM de-emphasis, microseconds: 75 in the Americas, 50 elsewhere.
@@ -22,12 +25,13 @@ public struct DemodSettings: Equatable, Sendable, Codable {
     public var manualGainDB: Double
 
     public init(mode: DemodMode = .am, vfoFrequency: Double = 0, bandwidth: Double? = nil, agc: AudioAGC = .slow,
-                squelchDB: Double? = nil, cwPitch: Double = 700, deemphasisMicroseconds: Double = 75, manualGainDB: Double = 60) {
+                squelchDB: Double? = nil, cwPitch: Double = 700, deemphasisMicroseconds: Double = 75, manualGainDB: Double = 60, toneSquelchHz: Double? = nil) {
         self.mode = mode
         self.vfoFrequency = vfoFrequency
         self.bandwidth = bandwidth ?? mode.defaultBandwidth
         self.agc = agc
         self.squelchDB = squelchDB
+        self.toneSquelchHz = toneSquelchHz
         self.cwPitch = cwPitch
         self.deemphasisMicroseconds = deemphasisMicroseconds
         self.manualGainDB = manualGainDB
