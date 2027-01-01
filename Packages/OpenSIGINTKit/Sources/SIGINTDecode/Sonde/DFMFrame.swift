@@ -7,7 +7,10 @@ import Foundation
 /// block about the sensors or the sonde, and two about its place.
 struct DFMFrame: Equatable {
     /// The bits that start every frame, each sent as two chips.
-    static let sync: [UInt8] = (0 ..< 32).map { UInt8(0x9A99_5A55 as UInt32 >> UInt32(31 - $0) & 1) }
+    static let sync: [UInt8] = (0 ..< 32).map { (n: Int) -> UInt8 in
+        let word: UInt32 = 0x9A99_5A55
+        return UInt8((word >> UInt32(31 - n)) & 1)
+    }
     static let chipRate = 2_500.0
     /// How far each tone is from the middle. The data sheet gives only the width, less than 12 kHz.
     static let deviation = 1_500.0 ... 5_000.0
@@ -61,15 +64,23 @@ struct DFMFrame: Equatable {
     /// The 16 words of the Hamming code, by the half byte each stands for.
     static let words: [UInt8] = (0 ..< 16).map { (n: Int) -> UInt8 in
         let rows: [UInt8] = [0b0001_1110, 0b0010_1101, 0b0100_1011, 0b1000_0111]
-        return (0 ..< 4).reduce(0) { (word: UInt8, bit: Int) -> UInt8 in n >> bit & 1 == 1 ? word ^ rows[bit] : word }
+        var word: UInt8 = 0
+        for bit in 0 ..< 4 where (n >> bit) & 1 == 1 { word ^= rows[bit] }
+        return word
     }
 
     /// Reads a frame from its chips, sync included, positive for a 1.
     static func read(chips soft: [Float]) -> DFMFrame? {
         guard soft.count >= chips else { return nil }
         // A bit is two chips, the second as the bit and the first its opposite.
-        let bits: [Float] = (16 ..< chips / 2).map { soft[2 * $0 + 1] - soft[2 * $0] }
-        let usual = bits.reduce(Float(0)) { $0 + abs($1) } / Float(bits.count)
+        var bits: [Float] = []
+        var total: Float = 0
+        for n in 16 ..< chips / 2 {
+            let bit: Float = soft[2 * n + 1] - soft[2 * n]
+            bits.append(bit)
+            total += abs(bit)
+        }
+        let usual: Float = total / Float(bits.count)
         guard usual > 0 else { return nil }
         var at = 0, blocks: [[UInt8]?] = []
         for size in sizes {
@@ -81,7 +92,8 @@ struct DFMFrame: Equatable {
                     var fit: Float = 0
                     for bit in 0 ..< 8 {
                         let x = bits[at + bit * size + word]
-                        fit += code >> UInt8(7 - bit) & 1 == 1 ? x : -x
+                        let isOne: Bool = (code >> UInt8(7 - bit)) & 1 == 1
+                        fit += isOne ? x : -x
                     }
                     if fit > best { (best, next, which) = (fit, best, UInt8(n)) } else if fit > next { next = fit }
                 }
@@ -91,9 +103,14 @@ struct DFMFrame: Equatable {
             blocks.append(digits)
             at += 8 * size
         }
-        func number(_ digits: ArraySlice<UInt8>) -> UInt64 { digits.reduce(0) { $0 << 4 | UInt64($1) } }
-        let config = blocks[0].map { Block(channel: Int($0[0]), value: number($0[1...])) }
-        let places = blocks[1...].compactMap { $0.map { Block(channel: Int($0[12]), value: number($0[..<12])) } }
+        func number(_ digits: ArraySlice<UInt8>) -> UInt64 {
+            var value: UInt64 = 0
+            for digit in digits { value = (value << 4) | UInt64(digit) }
+            return value
+        }
+        let config: Block? = blocks[0].map { (d: [UInt8]) -> Block in Block(channel: Int(d[0]), value: number(d[1...])) }
+        var places: [Block] = []
+        for case let d? in blocks[1...] { places.append(Block(channel: Int(d[12]), value: number(d[..<12]))) }
         // Two of the three must be sure, and something in them.
         guard (config == nil ? 0 : 1) + places.count >= 2,
               (config?.value ?? 0) != 0 || places.contains(where: { $0.value != 0 }) else { return nil }
@@ -106,11 +123,20 @@ struct DFMFrame: Equatable {
     var chips: [UInt8] {
         var bits: [UInt8] = []
         for (i, size) in Self.sizes.enumerated() {
-            let block = i == 0 ? config ?? Block(channel: 0, value: 0) : places[i - 1]
-            var digits: [UInt8] = (0 ..< size - 1).map { UInt8(block.value >> UInt64(4 * (size - 2 - $0)) & 15) }
+            let first: Block = config ?? Block(channel: 0, value: 0)
+            let block: Block = i == 0 ? first : places[i - 1]
+            var digits: [UInt8] = []
+            for n in 0 ..< size - 1 {
+                let shift = UInt64(4 * (size - 2 - n))
+                digits.append(UInt8((block.value >> shift) & 15))
+            }
             if i == 0 { digits.insert(UInt8(block.channel), at: 0) } else { digits.append(UInt8(block.channel)) }
-            for bit in 0 ..< 8 { bits += digits.map { Self.words[Int($0)] >> UInt8(7 - bit) & 1 } }
+            for bit in 0 ..< 8 {
+                for digit in digits { bits.append((Self.words[Int(digit)] >> UInt8(7 - bit)) & 1) }
+            }
         }
-        return Self.sync + bits.flatMap { [1 - $0, $0] }
+        var out: [UInt8] = Self.sync
+        for bit in bits { out += [1 - bit, bit] }
+        return out
     }
 }

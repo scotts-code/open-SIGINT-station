@@ -235,7 +235,7 @@ final class RadiosondeTests: XCTestCase {
         var sonde = SondeModulator.RS41()
         sonde.calibration = calibration()
         // 960 ohms is -10 °C; the humidity sensor is as warm; 42 pF is half of the way to 100 %.
-        sonde.measurements = counts([(960 - 750) / 350, 42.0 / 47, (960 - 750) / 350, 0.5], pressureTemperature: 200)
+        sonde.measurements = counts([(960.0 - 750.0) / 350.0, 42.0 / 47, (960.0 - 750.0) / 350.0, 0.5], pressureTemperature: 200)
         var tracker = SondeTracker()
         for n in 0 ..< 51 {
             let frame = try XCTUnwrap(RS41Frame.read(received: sonde.frame(number: n))).frame

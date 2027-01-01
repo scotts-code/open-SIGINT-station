@@ -41,7 +41,10 @@ struct SondeReceiver {
         while rate / Double(size) > 800, size < 16_384 { size *= 2 }
         guard block.count >= size, hi > lo, let fft = dsp_fft_create(Int32(size)) else { return [] }
         defer { dsp_fft_destroy(fft) }
-        let window: [Float] = (0 ..< size).map { (n: Int) -> Float in Float(0.5 - 0.5 * cos(2 * Double.pi * (Double(n) + 0.5) / Double(size))) }
+        let window: [Float] = (0 ..< size).map { (n: Int) -> Float in
+            let angle: Double = 2 * Double.pi * (Double(n) + 0.5) / Double(size)
+            return Float(0.5 - 0.5 * cos(angle))
+        }
         let windowPower = window.reduce(0.0) { (sum: Double, w: Float) -> Double in sum + Double(w * w) }
         var spectrum = [Double](repeating: 0, count: size)
         // Of a wide band, short looks spread over all of the time are enough.
