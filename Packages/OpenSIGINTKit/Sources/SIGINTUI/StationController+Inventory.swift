@@ -320,15 +320,19 @@ extension StationController {
 
     /// Listens to a carrier with a demodulator that suits its measured modulation.
     public func listen(to carrier: TrackedCarrier) {
-        let width = carrier.frequency.upperBound - carrier.frequency.lowerBound
-        applyListenSuggestion(Self.suggestListening(estimate: carrierInfo[carrier.id]?.estimate, width: width,
-                                                    at: carrier.centerFrequency,
-                                                    usual: usualListening(at: carrier.centerFrequency)),
-                              at: carrier.centerFrequency)
-        // USB data modes are heard best tuned just below the signal.
-        let mode = audio.demod.mode
-        let frequency = mode == .usb ? carrier.frequency.lowerBound - 200 : carrier.centerFrequency
-        listen(at: frequency)
+        applyListenSuggestion(suggestListening(to: carrier.frequency, estimate: carrierInfo[carrier.id]?.estimate), at: carrier.centerFrequency)
+        listen(at: Self.listeningFrequency(for: carrier.frequency, mode: audio.demod.mode))
+    }
+
+    /// The mode and filter for a detected signal, or nil where nothing says.
+    func suggestListening(to signal: ClosedRange<Double>, estimate: ModulationEstimate?) -> ListenSuggestion? {
+        let center = (signal.lowerBound + signal.upperBound) / 2
+        return Self.suggestListening(estimate: estimate, width: signal.upperBound - signal.lowerBound, at: center, usual: usualListening(at: center))
+    }
+
+    /// USB data modes are heard best tuned just below the signal.
+    nonisolated static func listeningFrequency(for signal: ClosedRange<Double>, mode: DemodMode) -> Double {
+        mode == .usb ? signal.lowerBound - 200 : (signal.lowerBound + signal.upperBound) / 2
     }
 
     /// Selects the last seconds of a carrier (up to 20) as a region, ready

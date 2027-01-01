@@ -55,10 +55,16 @@ enum CarrierFormat {
 struct CarrierActions: View {
     let controller: StationController
     let carrier: TrackedCarrier
+    /// The Save Memory sheet opens in the main window, out of sight from
+    /// another one.
+    var isInMainWindow = true
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button("Listen") { controller.listen(to: carrier) }
+        if isInMainWindow {
+            SaveSignalAsMemoryButton(controller: controller, signal: carrier.frequency, estimate: controller.carrierInfo[carrier.id]?.estimate)
+        }
         Button("Save I/Q and Waterfall Picture") { controller.saveCarrierData(carrier) }
             .disabled(controller.carrierInfo[carrier.id]?.saveRequested == true)
         Button("Analyze in Inspector") {
@@ -320,7 +326,7 @@ struct CarrierTable: View {
         }
         .contextMenu(forSelectionType: CarrierTableRow.ID.self) { ids in
             if let id = ids.first, let carrier = controller.carriers.first(where: { $0.id == id }) {
-                CarrierActions(controller: controller, carrier: carrier)
+                CarrierActions(controller: controller, carrier: carrier, isInMainWindow: false)
             }
         }
     }

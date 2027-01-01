@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTAudio
+import SIGINTDetect
 import SIGINTMemories
 import SIGINTSDRplay
 import SIGINTSources
@@ -344,6 +345,35 @@ final class MemoriesTests: XCTestCase {
             XCTAssertEqual(MemoryDecoder(rawValue: decoder.id)?.name, decoder.name)
             XCTAssertEqual(MemoryDecoder(rawValue: decoder.id)?.path, decoder.isLive)
         }
+    }
+
+    func testADetectedSignalIsSavedWithoutMovingListen() throws {
+        let controller = try listening()
+        defer { controller.close() }
+        let center = try XCTUnwrap(controller.displayedSettings).centerFrequencyHz
+        let (sound, settings) = (controller.audio, controller.channelSettings)
+
+        let signal = (center + 50_000) ... (center + 53_000)
+        controller.newMemory(of: signal, estimate: ModulationEstimate(modulation: .am, reason: "test"))
+        let draft = try XCTUnwrap(controller.memories.draft)
+        XCTAssertEqual(draft.memory.station.mode, "am")
+        XCTAssertEqual(draft.memory.station.frequencyHz, center + 51_500)
+        XCTAssertEqual(draft.memory.sound?.filterHz, DemodMode.am.defaultBandwidth)
+        controller.save(draft)
+        XCTAssertEqual(controller.memories.book.memories.count, 1)
+        XCTAssertNil(controller.memories.current, "Listen isn't there")
+        XCTAssertEqual(controller.audio, sound)
+        XCTAssertEqual(controller.channelSettings, settings)
+        // A private band can't be listened to, so nothing there is saved.
+        controller.newMemory(of: 882e6 ... 882.03e6)
+        XCTAssertNil(controller.memories.draft)
+    }
+
+    func testAMemoryFromAFileNamesIt() {
+        var memory = Memory(station: Station(name: "Made up", frequencyHz: 145e6, mode: "nfm"))
+        XCTAssertFalse(StationController.details(of: memory).contains("From"))
+        memory.source = "club.csv"
+        XCTAssertTrue(StationController.details(of: memory).hasSuffix("From “club.csv”"))
     }
 }
 #endif

@@ -4,6 +4,7 @@
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDetect
 import SIGINTMemories
 import SwiftUI
 import UniformTypeIdentifiers
@@ -299,7 +300,7 @@ private struct MemoryRow: View {
         }
         .buttonStyle(.plain)
         .disabled(refusal != nil)
-        .help(memory.station.comment.isEmpty ? StationController.describe(memory.station) : memory.station.comment)
+        .help(StationController.details(of: memory))
         .contextMenu {
             Button("Edit…") { controller.editMemory(memory.id) }
             Menu("Quick Button") {
@@ -426,6 +427,20 @@ struct MemoryNoticeBar: View {
 
 // MARK: Save and edit
 
+/// In a detected signal's menu.
+struct SaveSignalAsMemoryButton: View {
+    let controller: StationController
+    let signal: ClosedRange<Double>
+    var estimate: ModulationEstimate?
+
+    var body: some View {
+        let refusal = controller.saveMemoryRefusal(for: signal)
+        Button("Save as Memory…") { controller.newMemory(of: signal, estimate: estimate) }
+            .disabled(refusal != nil)
+            .help(refusal ?? "Keeps its frequency, with the mode and filter Listen would use for it. Listen stays where it is.")
+    }
+}
+
 struct MemorySheet: View {
     let controller: StationController
     @State var draft: MemoryDraft
@@ -443,6 +458,7 @@ struct MemorySheet: View {
                     ForEach(1 ... MemoryBook.quickButtons, id: \.self) { Text(quickTitle($0)).tag(Int?.some($0)) }
                 }
             }
+            if let source = draft.memory.source { Text("From “\(source)”").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
             banks
             VStack(alignment: .leading, spacing: 3) {
                 Text("Always saved").bold()
@@ -889,6 +905,7 @@ struct MemoryBarCard: View {
                         Text(station.title).bold()
                         Text(StationController.describe(station.memory.station)).monospacedDigit()
                         Text(place(station)).font(.caption).foregroundStyle(Color(white: 0.77))
+                        if let source = station.memory.source { Text("From “\(source)”").font(.caption).lineLimit(1).truncationMode(.middle) }
                         if !station.memory.station.comment.isEmpty { Text(station.memory.station.comment).font(.caption).lineLimit(3) }
                         if let refusal { Text("Not now: \(refusal).").font(.caption) }
                     }

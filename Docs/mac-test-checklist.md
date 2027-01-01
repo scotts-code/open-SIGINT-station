@@ -289,6 +289,11 @@ or the RSPduo.
   point out unusual modes row by row, and add nothing until you press Import. Import it once
   to a bank and once as a list.
 - [ ] **Lists:** open the list, search it, jump to a station, and copy one to your memories.
+- [ ] **Where it came from:** edit an imported memory, and click its flag on the Memory bar.
+  Both should name the file.
+- [ ] **Save a detected signal:** in the Signals tab, open ⋯ beside a carrier and choose Save
+  as Memory. The sheet should hold its frequency and a fitting mode, and Listen should not
+  move. Right-click an event: the same. An impulse should not offer it.
 - [ ] **Export:** export a bank and open the file in CHIRP.
 - [ ] Quit and open the app again: memories, banks and lists should still be there.
 

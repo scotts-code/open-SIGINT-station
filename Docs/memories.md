@@ -17,6 +17,14 @@ Listen to something, then choose Save Memory (⌘D).
 
 What a memory doesn't hold stays as it is when you jump there.
 
+To save a signal the app has found, go to Detections in the sidebar's Signals
+tab. In the Carriers list, open the signal's ⋯ menu and choose Save as Memory. In the
+Events list, right-click the signal. It is saved with the mode and filter Listen
+would use for it, and Listen stays where it is.
+
+A memory that came from a file says which one, in its details on the Memory bar
+and when you edit it.
+
 ## Jump
 
 Click a memory, press a quick button, or step with the arrows above the
