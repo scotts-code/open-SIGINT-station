@@ -794,6 +794,10 @@ public final class StationController {
     @ObservationIgnored private var processingTask: Task<Void, Never>?
     /// Lines on their way from the current stream's processing task.
     @ObservationIgnored private var rowMailbox = RowMailbox()
+    /// Lines waiting to be shown at an even pace: a receiver can deliver its
+    /// samples in groups.
+    @ObservationIgnored private var linePacer = LinePacer<WaterfallRow>()
+    @ObservationIgnored private var releaseTask: Task<Void, Never>?
     /// Most waterfall lines taken in one go by the main actor.
     static let drainLimit = 8
     /// Display lines skipped because the main thread fell behind (the raw
@@ -1148,7 +1152,8 @@ public final class StationController {
     /// 1.4 s whatever came before it (Scott's trace on baa8673: 119 of 119
     /// between 1.1 and 1.5 s), so a send early in a drag only delayed the
     /// final value by one more of those waits.
-    static let dualGainQuiet = Duration.milliseconds(150)
+    /// Longer in tests, so that a slow machine can't look like a rest.
+    @ObservationIgnored var dualGainQuiet = Duration.milliseconds(150)
 
     /// Sends the newest gain settings to the receiver on a thread of its
     /// own; steps that arrive meanwhile are folded into the next send.
@@ -1163,6 +1168,7 @@ public final class StationController {
         gainSendRunning = true
         let box = gainSettingsBox
         let stepTime = gainStepTimeBox
+        let quiet = dualGainQuiet
         Task.detached(priority: .userInitiated) { [weak self] in
             var failure: String?
             var sent: [ReceiverSettings]?
@@ -1181,7 +1187,7 @@ public final class StationController {
                 // Both tuners: wait for the slider to rest (or be let go).
                 if receiver.channelSettings.count > 1 {
                     while true {
-                        let ready = stepTime.value + Self.dualGainQuiet
+                        let ready = stepTime.value + quiet
                         if ContinuousClock.now >= ready { break }
                         try? await Task.sleep(until: ready, clock: .continuous)
                     }
@@ -2304,6 +2310,7 @@ public final class StationController {
         let audioBox = self.audioBox
         let zoomFeed = listenZoom.feed
         let zoomTiming = listenZoom.timing
+        let blockTimes = displayProbe.blocks
         settingsBox.value = waterfall
         audioBox.value = audio
         capture.markAlive()
@@ -2324,6 +2331,7 @@ public final class StationController {
                                                          bufferingPolicy: .bufferingNewest(Self.displayBacklog))
             let ingest = Task.detached(priority: .userInitiated) {
                 for await block in stream {
+                    blockTimes.arrived()
                     capture.ingest(block, stream: streamNumber)
                     feed.yield(block)
                 }
@@ -2423,6 +2431,9 @@ public final class StationController {
         processingTask?.cancel()
         processingTask = nil
         rowMailbox = RowMailbox()
+        linePacer.reset()
+        releaseTask?.cancel()
+        releaseTask = nil
         statusTask?.cancel()
         statusTask = nil
         receiver?.stop()
@@ -2443,6 +2454,44 @@ public final class StationController {
             skippedDisplayLines += rows.count - Self.drainLimit
             rows.removeFirst(rows.count - Self.drainLimit)
         }
+        for row in rows { pace(row) }
+        releaseLines()
+    }
+
+    private static func lineClock() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+
+    /// Puts a live line in line to be shown when its turn comes.
+    private func pace(_ row: WaterfallRow) {
+        // A recording comes evenly already, or faster than real time, and a
+        // scan should not wait on its way from step to step.
+        let evenly = fileSource == nil && !scanStatus.isRunning && row.sampleRate > 0
+        // After a retune the first line shows at once, after the old ones.
+        guard evenly, row.centerFrequency == captureCenter, row.sampleRate == captureRate else {
+            show(linePacer.takeAll())
+            if row.sampleRate != captureRate { linePacer.reset() }
+            show([row])
+            return
+        }
+        linePacer.add(row, time: Double(row.sampleIndex) / row.sampleRate, now: Self.lineClock())
+    }
+
+    /// Shows the lines whose time has come, and comes back for the next.
+    private func releaseLines() {
+        releaseTask?.cancel()
+        releaseTask = nil
+        show(linePacer.take(now: Self.lineClock()))
+        guard let due = linePacer.nextDue else { return }
+        let wait = max(due - Self.lineClock(), 0)
+        releaseTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait), tolerance: .milliseconds(1))
+            guard !Task.isCancelled else { return }
+            self?.releaseLines()
+        }
+    }
+
+    private func show(_ rows: [WaterfallRow]) {
+        guard !rows.isEmpty else { return }
+        displayProbe.lines.arrived()
         for row in rows { receive(row) }
     }
 
@@ -2541,6 +2590,7 @@ public final class StationController {
     }
 
     private func streamEnded() {
+        show(linePacer.takeAll())
         if let receiver, case .failed(let message) = receiver.state {
             log("Receiver failed: \(message)")
             errorMessage = message
