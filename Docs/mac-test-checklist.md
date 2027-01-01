@@ -739,8 +739,9 @@ access points the import listed; whether Wireshark opened the export.
   the third chirp should read exactly 80 kHz/s. Restore Defaults puts the
   list back.
 - [ ] Turn on Listen for Chirps with the simulated receiver running. The
-  window should say which frequencies it is listening to, and find nothing.
-  Turn it off again.
+  window should say which frequencies it is listening to, and add a "Heard
+  once" row about every 2 seconds: the simulated band has a sweep of its own
+  from 9.5 to 10.1 MHz (300 kHz/s). Turn it off again.
 
 **Report:** the three rows (a screenshot is best), and anything in the window
 that is cut off or hard to read.
