@@ -230,6 +230,7 @@ private struct InspectorContent: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 420)
+                if inspector.decoding.stage != .idle { DecodeSection(inspector: inspector) }
                 switch inspector.tab {
                 case .signal: signalContent
                 case .traces: TracesPanel(inspector: inspector)
@@ -348,6 +349,7 @@ private struct InspectorContent: View {
             PlaySavedButton(inspector: inspector)
             Button("Measure") { Task { await inspector.measure() } }
                 .help("Finds and measures the signals in this box and lists what each may be. Identify in the main window opens an inspector and does this for you.")
+            DecodeButton(inspector: inspector)
             if let id = inspector.selectionID {
                 if inspector.isRefined {
                     Button("Radar Analysis") {}
@@ -369,6 +371,13 @@ private struct InspectorContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(inspector.title).font(.headline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                if let warning = inspector.signalWarning {
+                    Text(warning)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help("What the waterfall shows in the missing part is not in this inspector. To keep more signal, raise the buffer under Raw Signal in the sidebar's Signals tab, or draw the box sooner.")
+                }
             }
             Spacer()
             if inspector.isWorking { ProgressView().controlSize(.small) }

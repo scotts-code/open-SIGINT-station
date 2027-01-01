@@ -173,6 +173,9 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   and frees its space; the ✕ beside it only hides the box and keeps its
   signal. You can also discard a box by right-clicking its name, or in
   Analysis > Selections. A discarded box's number is not used again.
+- **A box drawn late.** When the start of a box was already older than the raw
+  signal buffer, the tool bar and the Inspector both say in orange how much of it the
+  raw signal covers. The Inspector shows only that part.
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
   Analysis > Selections shows it again.
 - **Space.** The tool bar says how much the box takes, and all boxes together.
@@ -260,6 +263,14 @@ own settings. They change the picture only, not the measurements.
 
 Listen Zoom and the scan picture use the main waterfall's scheme and midtones,
 and fit their range by themselves.
+
+**Decode**, in the Inspector's toolbar, works out how the signal is modulated and
+then tries only the decoders that fit, until one is confirmed. The result opens
+at the top of the window: the modulation in standard terms with what shows it,
+the probable protocols, what was read, and why a decoder found nothing. It uses
+the part shown, or the signal you picked in the list. **Stop** ends it. When
+nothing is confirmed, **Try the Others** runs the remaining decoders allowed on
+that frequency ([how it works](signal-decode.md)).
 
 **Find Repeats**, under the waterfall, looks for a signal that sends the same
 thing again and again, such as the sweeps of an over-the-horizon radar, even

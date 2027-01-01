@@ -296,8 +296,12 @@ struct DecodeBoxItems: View {
 
     var body: some View {
         let decoders = controller.decoders
-        ForEach(decoders.selectionDecoders) { item in
-            Button(item.name) { Task { await decoders.decodeSelection(decoderID: item.id) } }
+        ForEach(decoders.selectionDecoderGroups) { group in
+            Section(group.name) {
+                ForEach(group.decoders) { item in
+                    Button(item.name) { Task { await decoders.decodeSelection(decoderID: item.id) } }
+                }
+            }
         }
         .disabled(controller.activeSelection == nil)
     }

@@ -409,6 +409,19 @@ With the `oth` recording playing:
 - [ ] Click each column heading twice. The list should sort high to low, then
   low to high, with an arrow in the heading, and each heading should line up
   with its numbers. **Strongest First** should bring back the first order.
+- [ ] Inspect a packet radio burst (144.390 or 145.050 MHz) and press **Decode**.
+  The top of the window should name the modulation as FSK with 2 tones at about
+  1,200 Bd on an FM carrier, then say "Confirmed" with the packet's text. The
+  Decoders window should not open.
+- [ ] Press **Decode** on an FM broadcast station or a voice. It should say that
+  no protocol was found, or that it is probably FM voice, and offer **Try the
+  Others**. Press that, then **Stop** while it runs: it should stop, and keep what
+  it found so far.
+- [ ] Press **Decode** on a PSK31, RTTY or Morse signal. The text should be shown
+  as read, but not proven.
+- [ ] ⇧-drag a smaller part after decoding: the result should clear.
+- [ ] Open Decode > Decode Selection: the decoders should be grouped under their
+  modulation, such as "Frequency shift keying (FSK)".
 - [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
   out from the noise. Open **Colors…** and move **Brightest** down: **Auto
   range** should turn off and the colors change at once. The main waterfall
@@ -488,6 +501,10 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   over the radar labels. When you let go, "Selection 1 · 1.8 s" should show in the
   box's corner, and the tool bar should say in green that the raw signal
   stays with the box, with its size "on disk".
+- [ ] Draw a box across the green raw IQ limit line and press **Inspect**. The
+  inspector should say in orange, under its title, how many seconds the raw
+  signal covers, in the same words as the tool bar. It should still say so after
+  **Measure**.
 - [ ] Press **Inspect**, wait until the box has left the buffer (below the
   green raw IQ limit line), then press ⌥⌘A. The radar analysis should run
   all the same. Both windows should show the Selection 1 badge.
