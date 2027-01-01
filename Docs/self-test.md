@@ -9,7 +9,17 @@ the app. Under **Checks** choose what to run:
   for them.
 
 The button beside **Copy Report** starts it and names your choice, such as
-**Run by Itself**. Leave the Mac alone while the checks run by themselves. Each check ends as *Passed*, *Failed*, *Needs a look* or *Not
+**Run by Itself**.
+
+To run less than that:
+
+- Untick a check to leave it out. The button then says how many will run, such
+  as **Run 3 Checks**, and **Tick All** brings them all back.
+- Press **Run** or **Run Again** beside a check to run only that one. The other
+  results stay in the list, marked *earlier run*.
+- The report covers the last run only. It says which checks were left out.
+
+Leave the Mac alone while the checks run by themselves. Each check ends as *Passed*, *Failed*, *Needs a look* or *Not
 tested*, with what was measured under **Measurements**. **Copy Report** puts the results on
 the clipboard as text.
 
@@ -38,7 +48,7 @@ Before you start:
 | Recording | Records two seconds and reads the file back | The file matches what was received |
 | Frequency accuracy | Measures the carrier of WWV or WWVH | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |
 | Display | Counts what the waterfall and Listen Zoom draw | Both keep moving, and the app never stands still for more than a quarter of a second |
-| 30-minute run | Streams with your own settings (tick **Also run for 30 minutes**) | No samples are lost |
+| 30-minute run | Streams with your own settings (not ticked at first, since it takes so long) | No samples are lost |
 
 When the frequency is outside that limit, the check measures the same station
 again with the receiver tuned to two other centers, then looks for a second
@@ -118,7 +128,8 @@ test at once and goes on with your own settings.
 ## Reports
 
 Each run is kept in `Session/Self-Tests` in the app's Application Support
-folder, and the next one is compared with it. A noise level that moved by
+folder. Each number in a new report is compared with the last run that
+measured it, so a run with checks left out does not get in the way. A noise level that moved by
 10 dB or a receiver that takes much longer to start is mentioned, but does
 not fail the test. Reports hold the receiver's model, never a serial number,
 the station that was used or where you are.

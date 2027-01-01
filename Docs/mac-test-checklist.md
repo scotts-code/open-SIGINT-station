@@ -881,6 +881,10 @@ C3. See [the self-test](self-test.md).
   be as they were.
 - [ ] If Frequency accuracy says *Needs a look* and names Calibration, do step C7 and run the test
   again: it should pass with the correction saved.
+- [ ] Press Run Again beside Display: only that check runs, and the other
+  results stay in the list, marked "earlier run".
+- [ ] Untick two checks: the button counts the rest, and the copied report
+  names the two that were left out. Tick All brings them back.
 - [ ] Run it again and retune by hand in the middle: the test should stop at
   once, and your settings from before it should be back.
 

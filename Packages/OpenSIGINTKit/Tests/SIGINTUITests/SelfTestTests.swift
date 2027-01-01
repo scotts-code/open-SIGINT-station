@@ -396,6 +396,49 @@ final class SelfTestTests: XCTestCase {
         }
     }
 
+    /// Checks can be unticked, and one can be run again on its own while the
+    /// others keep their results.
+    func testChecksCanBeLeftOutOrRunOneAtATime() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        try await wait { controller.captureCenter != nil }
+        let test = controller.selfTest
+        XCTAssertTrue(test.plansAll)
+        XCTAssertFalse(test.plan.contains(.endurance), "the 30-minute run is an extra")
+        XCTAssertEqual(test.rows.count, test.plan.count + 1, "but it is in the list, to be ticked")
+
+        for check in test.plan where check != .streaming && check != .recording { test.setTicked(check, false) }
+        XCTAssertEqual(test.plan, [.streaming, .recording])
+        XCTAssertFalse(test.plansAll)
+        test.start()
+        try await wait(120) { !test.isRunning }
+        var report = try XCTUnwrap(test.report)
+        XCTAssertEqual(report.results.map(\.check), [.streaming, .recording])
+        XCTAssertEqual(report.partialText, "Partial run: 2 of 10 checks")
+        XCTAssertEqual(report.leftOut?.contains(.endurance), false)
+
+        test.start(only: .recording)
+        XCTAssertEqual(test.rows.first { $0.result.check == .streaming }?.source, .earlierRun)
+        XCTAssertEqual(test.rows.first { $0.result.check == .recording }?.source, .lastRun)
+        try await wait(120) { !test.isRunning }
+        report = try XCTUnwrap(test.report)
+        XCTAssertEqual(report.results.map(\.check), [.recording])
+        XCTAssertEqual(report.partialText, "Partial run: 1 of 10 checks")
+        let kept = try XCTUnwrap(test.rows.first { $0.result.check == .streaming })
+        XCTAssertEqual(kept.source, .earlierRun)
+        XCTAssertEqual(kept.result.outcome, .passed)
+        XCTAssertEqual(test.rows.first { $0.result.check == .gain }?.source, SelfTestController.Row.Source.none)
+        XCTAssertEqual(test.plan, [.streaming, .recording], "the ticks are left alone")
+
+        test.tickAll()
+        XCTAssertTrue(test.plansAll)
+        test.setTicked(.endurance, true)
+        XCTAssertEqual(test.plan.last, .endurance)
+        for check in SelfTestCheck.allCases { test.setTicked(check, false) }
+        test.start()
+        XCTAssertFalse(test.isRunning, "nothing to run")
+    }
+
     // MARK: Rules
 
     func testRateRule() async {
@@ -590,10 +633,18 @@ final class SelfTestTests: XCTestCase {
                            results: [SelfTestResult(.streaming, .passed, "Fine."), SelfTestResult(.gain, .notTested, "No signal.")],
                            metrics: [SelfTestMetric("Noise on A", noise, unit: "dB", notable: 6)])
         }
-        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -90)),
-                       ["Noise on A is up 10.0 dB since the last run (-80.0, was -90.0)."])
-        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -83)), [])
-        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -99, receiver: "Other")), [])
+        XCTAssertEqual(report(noise: -80).changes(since: [report(noise: -90)]),
+                       ["Noise on A is up 10.0 dB since it was last checked (-80.0, was -90.0)."])
+        XCTAssertEqual(report(noise: -80).changes(since: [report(noise: -83)]), [])
+        XCTAssertEqual(report(noise: -80).changes(since: [report(noise: -99, receiver: "Other")]), [])
+        // Runs without this number in between are passed over.
+        var partial = report(noise: 0)
+        partial.metrics = []
+        partial.leftOut = [.inputs, .display]
+        XCTAssertEqual(report(noise: -80).changes(since: [partial, report(noise: -90), report(noise: -80)]),
+                       ["Noise on A is up 10.0 dB since it was last checked (-80.0, was -90.0)."])
+        XCTAssertTrue(partial.text().contains("Partial run: 2 of 4 checks. Left out: Antenna inputs, Display\n"), partial.text())
+        XCTAssertNil(report(noise: 0).partialText)
         XCTAssertTrue(report(noise: 0).text().contains("[Not tested] Gain control: No signal."))
         XCTAssertEqual(report(noise: 0).headline, "1 passed, 1 not tested")
         var small = report(noise: 0)

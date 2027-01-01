@@ -44,6 +44,9 @@ public enum SelfTestPart: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// The button's title when some checks are left out.
+    static func runTitle(count: Int) -> String { count == 1 ? "Run 1 Check" : "Run \(count) Checks" }
+
     public func includes(_ check: SelfTestCheck) -> Bool {
         self == .both || check.isGuided == (self == .guided)
     }

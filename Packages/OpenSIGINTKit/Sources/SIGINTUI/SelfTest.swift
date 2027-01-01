@@ -130,13 +130,16 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
     public var metrics: [SelfTestMetric]
     /// Why the run ended early, if it did.
     public var stopped: String?
+    /// Checks of the chosen kind that the user left out; nil for none.
+    public var leftOut: [SelfTestCheck]?
     /// Written before a step that could take the app down with it, and
     /// replaced when the run ends. One still marked after a launch tells of
     /// an app that quit in the middle.
     public var isUnfinished: Bool?
 
     public init(date: Date, build: String, system: String, receiver: String, seconds: Double, results: [SelfTestResult],
-                metrics: [SelfTestMetric], stopped: String? = nil) {
+                metrics: [SelfTestMetric], stopped: String? = nil,
+                leftOut: [SelfTestCheck]? = nil) {
         self.date = date
         self.build = build
         self.system = system
@@ -145,6 +148,13 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
         self.results = results
         self.metrics = metrics
         self.stopped = stopped
+        self.leftOut = leftOut
+    }
+
+    /// "Partial run: 1 of 10 checks", or nil when none was left out.
+    public var partialText: String? {
+        guard let leftOut, !leftOut.isEmpty else { return nil }
+        return "Partial run: \(results.count) of \(results.count + leftOut.count) checks"
     }
 
     public func count(_ outcome: SelfTestOutcome) -> Int {
@@ -160,16 +170,19 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
         return parts.joined(separator: ", ")
     }
 
-    /// What moved since `earlier`, a run with the same receiver.
-    public func changes(since earlier: SelfTestReport) -> [String] {
-        guard earlier.receiver == receiver else { return [] }
+    /// What moved since the earlier runs with the same receiver, newest
+    /// first. A run can leave checks out, so each number is compared with the
+    /// newest run that has it.
+    public func changes(since earlier: [SelfTestReport]) -> [String] {
+        let runs = earlier.filter { $0.receiver == receiver }
         var notes: [String] = []
         for metric in metrics {
-            guard let old = earlier.metrics.first(where: { $0.name == metric.name && $0.unit == metric.unit }) else { continue }
+            let values = runs.lazy.compactMap { run in run.metrics.first { $0.name == metric.name && $0.unit == metric.unit } }
+            guard let old = values.first else { continue }
             let change: Double = metric.value - old.value
             guard abs(change) >= metric.notable else { continue }
             let direction = change > 0 ? "up" : "down"
-            notes.append(String(format: "%@ is %@ %.1f %@ since the last run (%.1f, was %.1f).", metric.name, direction,
+            notes.append(String(format: "%@ is %@ %.1f %@ since it was last checked (%.1f, was %.1f).", metric.name, direction,
                                 abs(change), metric.unit, metric.value, old.value))
         }
         return notes
@@ -183,6 +196,9 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
             "\(formatter.string(from: date)), open-SIGINT-station \(build), \(system)",
             String(format: "Receiver: %@, took %.0f s", receiver, seconds),
         ]
+        if let partialText {
+            lines.append("\(partialText). Left out: " + (leftOut ?? []).map(\.title).joined(separator: ", "))
+        }
         if let stopped { lines.append("Stopped early: \(stopped)") }
         lines.append("")
         for result in results {

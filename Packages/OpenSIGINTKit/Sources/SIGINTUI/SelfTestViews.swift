@@ -18,8 +18,8 @@ struct SelfTestWindow: View {
         VStack(alignment: .leading, spacing: 0) {
             SelfTestHeader(test: test).padding(12)
             Divider()
-            List(test.results) { result in
-                SelfTestRow(result: result)
+            List(test.rows) { row in
+                SelfTestRow(test: test, row: row)
             }
             Divider()
             SelfTestFooter(test: test).padding(12)
@@ -51,6 +51,9 @@ private struct SelfTestHeader: View {
                 }
             } else if let report = test.report {
                 Text(report.headline).font(.headline)
+                if let partial = report.partialText {
+                    Text(partial + ".").font(.callout).foregroundStyle(.secondary)
+                }
                 if let stopped = report.stopped {
                     Text("Stopped early: \(stopped)").font(.callout).foregroundStyle(.orange)
                 }
@@ -69,8 +72,8 @@ private struct SelfTestHeader: View {
                 Text("Checks the receiver and the app by itself, in about three minutes.").font(.headline)
                 Text("""
                     Keep the main window in view with Listen Zoom open, and connect an antenna if you can: some checks need a \
-                    strong station. Nothing plays through the speakers, live decoders pause, the bias-T stays off, and your settings \
-                    come back at the end.
+                    strong station. The 30-minute run is extra: tick it to add it. Nothing plays through the speakers, live \
+                    decoders pause, the bias-T stays off, and your settings come back at the end.
                     """)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -107,16 +110,44 @@ private struct SelfTestPromptView: View {
 }
 
 private struct SelfTestRow: View {
-    let result: SelfTestResult
+    let test: SelfTestController
+    let row: SelfTestController.Row
+
+    private var result: SelfTestResult { row.result }
+
+    /// How it went, and whether that was in the last run.
+    private var status: String {
+        switch row.source {
+        case .lastRun: return result.outcome.title
+        case .earlierRun: return "\(result.outcome.title), earlier run"
+        case .none: return test.isRunning ? "Not in this run" : ""
+        }
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            icon.frame(width: 18)
+            Toggle("Include \(result.check.title)", isOn: Binding(get: { !test.unticked.contains(result.check) },
+                                                                  set: { test.setTicked(result.check, $0) }))
+                .labelsHidden()
+                #if os(macOS)
+                .toggleStyle(.checkbox)
+                #endif
+                .disabled(test.isRunning)
+                .help("Include this check when you press the Run button below.")
+                .accessibilityIdentifier("self-test.\(result.check.rawValue).include")
+            icon.frame(width: 18).opacity(row.source == .earlierRun ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(result.check.title).fontWeight(.medium)
                     Spacer()
-                    Text(result.outcome.title).font(.callout).foregroundStyle(.secondary)
+                    Text(status).font(.callout).foregroundStyle(.secondary)
+                    if !test.isRunning {
+                        Button(row.source == .none ? "Run" : "Run Again") { test.start(only: result.check) }
+                            .controlSize(.small)
+                            .disabled(test.unavailableReason != nil)
+                            .help("Runs only this check. The other results stay in the list.")
+                            .accessibilityIdentifier("self-test.\(result.check.rawValue).run")
+                    }
                 }
                 Text(result.summary.isEmpty ? result.check.purpose : result.summary)
                     .font(.callout).foregroundStyle(.secondary)
@@ -156,7 +187,7 @@ private struct SelfTestFooter: View {
     @Bindable var test: SelfTestController
 
     var body: some View {
-        let reason = test.isRunning ? nil : test.unavailableReason
+        let reason = test.isRunning ? nil : test.unavailableReason ?? (test.plan.isEmpty ? "Tick at least one check." : nil)
         VStack(alignment: .leading, spacing: 8) {
             // All choices in view: in a pop-up button the guided one was missed.
             Picker("Checks:", selection: $test.part) {
@@ -171,9 +202,6 @@ private struct SelfTestFooter: View {
             .disabled(test.isRunning)
             .help("By itself needs nobody at the controls. Guided asks you to listen, look, and unplug cables.")
             .accessibilityIdentifier("self-test.part")
-            Toggle("Also run for 30 minutes", isOn: $test.includeEndurance)
-                .disabled(test.isRunning || test.part == .guided)
-                .help("Adds a last check that streams with your own settings for 30 minutes and looks for lost samples.")
             HStack {
                 // Beside the button it holds back, or nobody finds it.
                 if let reason {
@@ -183,6 +211,10 @@ private struct SelfTestFooter: View {
                         .accessibilityIdentifier("self-test.reason")
                 }
                 Spacer()
+                if !test.plansAll, !test.isRunning {
+                    Button("Tick All") { test.tickAll() }
+                        .help("Ticks every check again. The 30-minute run stays as it is.")
+                }
                 #if os(macOS)
                 Button("Copy Report") {
                     guard let report = test.report else { return }
@@ -190,12 +222,12 @@ private struct SelfTestFooter: View {
                     NSPasteboard.general.setString(report.text(changes: test.changes), forType: .string)
                 }
                 .disabled(test.report == nil)
-                .help("Copies the results as text. It holds no serial number, station or location.")
+                .help("Copies the last run's results as text. It holds no serial number, station or location.")
                 #endif
                 if test.isRunning {
                     Button("Stop Test", role: .cancel) { test.stop() }
                 } else {
-                    Button(test.part.runTitle) { test.start() }
+                    Button(test.plansAll ? test.part.runTitle : SelfTestPart.runTitle(count: test.plan.count)) { test.start() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(reason != nil)
                 }
