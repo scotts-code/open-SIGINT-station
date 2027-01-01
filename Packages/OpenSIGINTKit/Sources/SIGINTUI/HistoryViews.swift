@@ -42,7 +42,7 @@ enum HistoryFormat {
 
     /// Several lines for a popup: what the event is, when, where, how strong,
     /// and whether its raw signal is still held.
-    static func describe(_ event: SpectrumEvent, iq: IQCoverage.State) -> String {
+    static func describe(_ event: SpectrumEvent, iq: IQCoverage.State, clock: String) -> String {
         var lines: [String] = []
         switch event.kind {
         case .impulse:
@@ -57,7 +57,7 @@ enum HistoryFormat {
                 lines.append("Bursty signal: one signal going on and off, " + bursts(event))
             }
         }
-        lines.append("At \(clock(event.startTime)), lasting \(seconds(event.duration))")
+        lines.append("At \(clock), lasting \(seconds(event.duration))")
         lines.append(FrequencyFormatting.string(hertz: event.frequency.lowerBound, decimals: 3) + " to "
                      + FrequencyFormatting.string(hertz: event.frequency.upperBound, decimals: 3))
         lines.append(String(format: "+%.1f dB over the background, peak %.1f dBFS", event.peakExcessDB, event.peakLevelDB))
@@ -123,9 +123,9 @@ struct HistorySection: View {
     }
 
     @ViewBuilder private var liveRow: some View {
-        if let anchor = controller.historyAnchor, let time = controller.time(ofLine: anchor) {
+        if let anchor = controller.historyAnchor, let clock = controller.clockText(ofLine: anchor) {
             HStack {
-                Text("Paused at \(HistoryFormat.clock(time))")
+                Text("Paused at \(clock)")
                     .font(.caption)
                     .foregroundStyle(.orange)
                 Spacer()
@@ -494,7 +494,7 @@ struct EventsSection: View {
                     Text("Nothing marked yet.").font(.caption).foregroundStyle(.secondary).padding(4)
                 }
                 ForEach(events) { event in
-                    EventRow(event: event, selected: event.id == controller.selectedEventID,
+                    EventRow(event: event, clock: controller.clockText(startOf: event), selected: event.id == controller.selectedEventID,
                              iq: controller.iqState(of: event)) {
                         controller.show(event)
                     }
@@ -545,6 +545,8 @@ struct ListRowPlaceholder: View {
 
 private struct EventRow: View {
     let event: SpectrumEvent
+    /// When it began.
+    let clock: String
     let selected: Bool
     let iq: IQCoverage.State
     let action: () -> Void
@@ -555,7 +557,7 @@ private struct EventRow: View {
                 Circle().fill(event.kind.color).frame(width: 8, height: 8).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack {
-                        Text(HistoryFormat.clock(event.startTime)).monospacedDigit()
+                        Text(clock).monospacedDigit()
                         Text(event.name)
                         if event.isOpen { Text("now").foregroundStyle(.orange) }
                     }

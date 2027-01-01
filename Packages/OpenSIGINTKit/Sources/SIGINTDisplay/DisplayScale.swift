@@ -20,6 +20,17 @@ public struct DisplayScale: Equatable, Sendable, Codable {
         min(max((db - floorDB) / (ceilingDB - floorDB), 0), 1)
     }
 
+    /// Sets one end by hand. The two stay at least 1 dB apart: one pushes
+    /// the other along.
+    public mutating func setLimit(_ key: WritableKeyPath<DisplayScale, Float>, to level: Float) {
+        self[keyPath: key] = level
+        if key == \DisplayScale.floorDB {
+            ceilingDB = max(ceilingDB, level + 1)
+        } else {
+            floorDB = min(floorDB, level - 1)
+        }
+    }
+
     /// A scale fitted to a spectrum: the floor a little below the noise and
     /// the ceiling above the strongest signal.
     ///

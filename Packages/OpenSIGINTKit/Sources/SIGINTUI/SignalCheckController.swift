@@ -54,6 +54,9 @@ public final class SignalCheckController {
     }
 
     public private(set) var isRunning = false
+    /// The birdie hunt running now, or done last.
+    public private(set) var hunt: BirdieHunt?
+    public var isHunting: Bool { isRunning && hunt?.isRunning == true }
     /// How far a check has got, 0 to 1.
     public private(set) var progress = 0.0
     /// The marker checked last, or now.
@@ -93,11 +96,11 @@ public final class SignalCheckController {
         guard !isRunning, let station, let marker = station.marker(id: id) else { return }
         markerID = id
         saved = nil
+        outcome = nil
         begin { [weak self] center in await self?.run(marker, center: center) }
     }
 
     private func begin(_ work: @escaping @MainActor (Double) async -> Void) {
-        outcome = nil
         progress = 0
         if let obstacle {
             outcome = .stopped(obstacle.text)
@@ -140,7 +143,13 @@ public final class SignalCheckController {
         task = nil
         home = nil
         isRunning = false
-        self.outcome = outcome
+        if hunt?.isRunning == true {
+            hunt?.isRunning = false
+            if case .stopped(let text) = outcome { hunt?.problem = text }
+            if case .unsure(let text) = outcome { hunt?.problem = text }
+        } else {
+            self.outcome = outcome
+        }
     }
 
     /// The receiver is about to be changed by hand, which ends a check. The
@@ -292,6 +301,193 @@ public final class SignalCheckController {
         guard let seen else { throw Stop(text: "No samples arrived. Check that the receiver is running.") }
         return seen
     }
+
+    // MARK: Birdie hunt
+
+    /// The frequencies the input in use covers.
+    public var huntLimits: ClosedRange<Double>? {
+        guard let station, station.receiver != nil, let settings = station.displayedSettings, let profile = station.activeProfile else { return nil }
+        guard let input = profile.inputs.first(where: { $0.name == settings.inputName }) else { return nil }
+        return input.range.lowerHz ... input.range.upperHz
+    }
+
+    /// Where a hunt tunes: across the range, and to the places where a line
+    /// made from the receiver's clock would show.
+    public func huntCenters(_ range: ClosedRange<Double>) -> [Double] {
+        guard let station else { return [] }
+        let steps = BirdieHunt.centers(range, limits: huntLimits, usableWidth: usableWidth)
+        guard let first = steps.first, let last = steps.last else { return [] }
+        let spots = BirdieHunt.clockSpots(first ... max(first, last), usableWidth: usableWidth) { station.checkReceiver(at: $0) }
+        return (steps + spots).sorted()
+    }
+
+    /// Steps the receiver across `range` with nothing on its input, and
+    /// sorts what it makes itself. Nothing is kept until `saveHunt`.
+    public func startHunt(_ range: ClosedRange<Double>) {
+        guard !isRunning else { return }
+        var state = BirdieHunt(range: range)
+        guard obstacle == nil else {
+            state.problem = obstacle?.text
+            hunt = state
+            return
+        }
+        let centers = huntCenters(range)
+        guard !centers.isEmpty else {
+            state.problem = "This input doesn't cover that range."
+            hunt = state
+            return
+        }
+        state.steps = centers.count
+        state.isRunning = true
+        state.result.sampleRate = station?.displayedSettings?.sampleRate ?? 0
+        hunt = state
+        begin { [weak self] _ in await self?.runHunt(centers) }
+        station?.log("Birdie hunt started, \(centers.count) steps")
+    }
+
+    public func saveHunt() {
+        guard let hunt, !hunt.isRunning, !hunt.saved, !hunt.result.isEmpty else { return }
+        station?.interference.save(hunt.result)
+        self.hunt?.saved = true
+    }
+
+    private func runHunt(_ centers: [Double]) async {
+        let usable = usableWidth
+        let scale = min(1, usable / 200_000)
+        do {
+            for center in centers {
+                let receiver = station?.checkReceiver(at: center)
+                let before = try await observe(at: center, usable: usable)
+                if before.lines.contains(where: { $0.heightDB >= TuningResponse.minimumHeightDB }) {
+                    let move = (Self.moves[0] * scale).rounded()
+                    let moved = try await observe(at: center + move, usable: usable)
+                    for response in TuningResponse.sort(before: before, moved: moved) {
+                        guard var pattern = receiver?.pattern(of: response) else {
+                            hunt?.result.add(response, movedTo: moved.center)
+                            continue
+                        }
+                        // Known already, or proved with a larger move first.
+                        if hunt?.result.patterns.contains(where: { $0.id == pattern.id }) != true {
+                            let step = response.confirmingMove(most: 0.1 * usable, halfWidth: 0.45 * usable, atLeast: 2 * abs(move))
+                            guard let step else { continue }
+                            let far = try await observe(at: center + step.rounded(), usable: usable)
+                            guard response.found(in: far, levelDB: response.levelDB) != nil else { continue }
+                            pattern.confirmedCenter = center
+                            hunt?.result.patterns.append(pattern)
+                        }
+                        hunt?.result.patternLines += 1
+                    }
+                }
+                try Task.checkCancellation()
+                hunt?.done += 1
+            }
+            end(.stopped(""))
+            hunt?.problem = nil
+            hunt?.finished = true
+        } catch let stop as Stop {
+            guard !Task.isCancelled else { return }
+            end(.unsure(stop.text))
+        } catch {}
+    }
+}
+
+/// A search for the lines a receiver makes with no antenna connected.
+public struct BirdieHunt: Sendable, Equatable {
+    public struct Tuned: Sendable, Equatable {
+        public var center: Double
+        public var lines: [SpectralLine]
+    }
+
+    public struct Result: Sendable, Equatable {
+        public var sampleRate = 0.0
+        /// Rules of the receiver's clock, each confirmed with a larger move.
+        public var patterns: [ClockPattern] = []
+        /// Lines the patterns account for.
+        public var patternLines = 0
+        /// Lines that keep their frequency, lowest first.
+        public var steady: [SpectralLine] = []
+        /// The same, with the two tunings each was seen from.
+        public var steadyByTuning: [Tuned] = []
+        /// Lines that keep their place on the display.
+        public var fixed = 0
+        /// Mirror images, and multiples the clock doesn't explain.
+        public var other = 0
+
+        public var isEmpty: Bool { patterns.isEmpty && steady.isEmpty }
+
+        mutating func add(_ response: TuningResponse, movedTo center: Double) {
+            switch response.kind {
+            case .fixed: fixed += 1
+            case .mirror, .oscillatorMultiple: other += 1
+            case .real:
+                // Neighboring steps overlap.
+                guard !steady.contains(where: { abs($0.frequency - response.frequency) < 100 }) else { return }
+                let line = SpectralLine(frequency: response.frequency, levelDB: response.levelDB, heightDB: 0)
+                steady.append(line)
+                steady.sort { $0.frequency < $1.frequency }
+                for tuned in [response.center, center] {
+                    if let i = steadyByTuning.firstIndex(where: { $0.center == tuned }) { steadyByTuning[i].lines.append(line) }
+                    else { steadyByTuning.append(Tuned(center: tuned, lines: [line])) }
+                }
+            }
+        }
+    }
+
+    public var range: ClosedRange<Double>
+    public var steps = 0
+    public var done = 0
+    public var isRunning = false
+    /// It got to the end of the range.
+    public var finished = false
+    public var saved = false
+    public var problem: String?
+    public var result = Result()
+
+    public init(range: ClosedRange<Double>) { self.range = range }
+
+    /// Seconds a step takes, about.
+    public static let secondsPerStep = 1.5
+
+    /// Places to look for patterns. A line that moves seven times as far as
+    /// the center is in view over only a seventh of the display's width, so
+    /// plain steps would pass most of them by. A pattern holds for a whole
+    /// stretch of the oscillator, so three places for each multiple do.
+    static func clockSpots(_ range: ClosedRange<Double>, usableWidth: Double, receiver: (Double) -> CheckedReceiver) -> [Double] {
+        var spots: [Double] = []
+        // Off the center, where the center spike would hide the line.
+        let offset = 0.15 * usableWidth
+        for stretch in CheckedReceiver.rspduoRanges {
+            let low = max(range.lowerBound, stretch.lowerBound), high = min(range.upperBound, stretch.upperBound - 1)
+            guard low < high else { continue }
+            let known = receiver(low)
+            guard known.oscillatorAtCenter, let clock = known.clockHz else { continue }
+            for multiple in 2 ... 13 {
+                let k = Double(multiple)
+                let first = ((k * low - offset) / clock).rounded(.up), last = ((k * high - offset) / clock).rounded(.down)
+                guard first <= last else { continue }
+                let picks = Set([first, ((first + last) / 2).rounded(), last]).sorted()
+                for n in picks {
+                    let spot = ((n * clock + offset) / k).rounded()
+                    if !spots.contains(where: { abs($0 - spot) < offset / 13 }) { spots.append(spot) }
+                }
+            }
+        }
+        return spots
+    }
+
+    /// Receiver centers that cover `range`, overlapping so that a line near
+    /// an edge is well inside the next step.
+    public static func centers(_ range: ClosedRange<Double>, limits: ClosedRange<Double>?, usableWidth: Double) -> [Double] {
+        guard let limits, usableWidth > 0 else { return [] }
+        // Room to move the center to each side.
+        let margin = 0.1 * usableWidth
+        let low = max(range.lowerBound, limits.lowerBound + margin), high = min(range.upperBound, limits.upperBound - margin)
+        guard low < high else { return [] }
+        let step = 0.8 * usableWidth
+        let count = max(Int(((high - low) / step).rounded(.up)), 1)
+        guard count > 1 else { return [((low + high) / 2).rounded()] }
+        return (0 ..< count).map { min((low + (Double($0) + 0.5) * step).rounded(), high) }
+    }
 }
 
 /// Averaging for Check Signal, off the main actor.
@@ -415,8 +611,9 @@ extension StationController {
         showingMarkerList = true
     }
 
-    var checkReceiver: CheckedReceiver {
-        let center = displayedSettings?.centerFrequencyHz ?? 0
+    var checkReceiver: CheckedReceiver { checkReceiver(at: displayedSettings?.centerFrequencyHz ?? 0) }
+
+    func checkReceiver(at center: Double) -> CheckedReceiver {
         guard let profile = activeProfile else { return CheckedReceiver(name: "receiver", oscillatorAtCenter: false, mirrorsAtCenter: false) }
         if profile.id == ReceiverProfile.rspduo.id {
             return .rspduo(center: center, dualTuner: displayedSettings?.modeName == SDRplayConfiguration.dualTunerMode)

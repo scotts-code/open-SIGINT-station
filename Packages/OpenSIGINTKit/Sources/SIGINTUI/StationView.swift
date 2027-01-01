@@ -367,8 +367,14 @@ extension StatusBar {
     }
 }
 
+/// Plays, pauses and moves the open recording. The recording moves once the
+/// slider rests: every move starts the spectrum over, so following the pointer
+/// would leave the waterfall without new lines for the whole drag.
 private struct FileTransport: View {
     let controller: StationController
+    /// Where the slider is held, 0 to 1, and where it was picked up.
+    @State private var held: Double?
+    @State private var pickedUp: Double = 0
 
     var body: some View {
         HStack(spacing: 12) {
@@ -378,9 +384,43 @@ private struct FileTransport: View {
                 Image(systemName: controller.isPlayingFile ? "pause.fill" : "play.fill").frame(width: 20)
             }
             .keyboardShortcut(.space, modifiers: [])
-            Slider(value: Binding(get: { controller.fileProgress }, set: { controller.seekFile(toFraction: $0) }), in: 0 ... 1)
+            .help(controller.isPlayingFile ? "Pause (Space)" : "Play (Space)")
+            .accessibilityLabel(controller.isPlayingFile ? "Pause" : "Play")
+            Slider(value: place, in: 0 ... 1) { Text("Place in the recording") } onEditingChanged: { editing in
+                if editing {
+                    pickedUp = controller.fileProgress
+                    held = pickedUp
+                } else if let held {
+                    self.held = nil
+                    if held != pickedUp { controller.seekFile(toFraction: held) }
+                }
+            }
+            .labelsHidden()
+            .help("Place in the recording\nDrag to play from another moment: left is earlier, right is later. A dotted line marks the jump on the waterfall.")
+            readout
         }
         .padding(10)
+    }
+
+    private var place: Binding<Double> {
+        Binding(get: { held ?? controller.fileProgress }, set: { value in
+            // Moved without a drag (the keyboard, VoiceOver): at once.
+            if held == nil { controller.seekFile(toFraction: value) } else { held = value }
+        })
+    }
+
+    @ViewBuilder private var readout: some View {
+        if let clock = controller.playbackClock {
+            let text: String = held.map { clock.moveText(from: controller.fileProgress, to: $0) } ?? clock.text(at: controller.fileProgress)
+            // As wide as its longest text, so the slider keeps its length.
+            Text(clock.widestText)
+                .hidden()
+                .overlay(alignment: .trailing) { Text(text).foregroundStyle(held == nil ? .secondary : .primary) }
+                .font(.caption.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+                .help(clock.help)
+        }
     }
 }
 
@@ -1752,10 +1792,7 @@ private struct DisplaySection: View {
             .help("FFT window. Blackman-Harris: low leakage, good for weak signals beside strong ones. Hann: a little sharper, more leakage. Flat top: accurate levels, broad peaks. Rectangular: sharpest, but strong signals smear across the display.")
             NumberSlider(title: "Average", value: averaging, range: 0 ... 0.98, step: 0.01, decimals: 2,
                          help: "Smooths the spectrum and waterfall over successive FFTs. Higher hides noise and shows weak steady carriers, but blurs short bursts. 0 is off.")
-            Picker("Colors", selection: $controller.waterfall.colorMap) {
-                ForEach(ColorMap.allCases) { Text($0.name).tag($0) }
-            }
-            .help("Color map for the waterfall.")
+            ColorSettingsButton(settings: .main(controller))
             NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
                          help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
             Toggle("History follows tuning", isOn: $controller.waterfall.historyFollowsTuning)
@@ -1772,14 +1809,6 @@ private struct DisplaySection: View {
                 .help("A narrow bar above the waterfall, called Mine, with what you added or imported in the Band Plan window. It is there only when the receiver's span has some.")
             BandPlanColorsPicker(title: "Band plan colors", controller: controller)
                 .help("The color scheme of the bars above the waterfall and of the Band Plan window.")
-            Toggle("Auto range", isOn: $controller.waterfall.autoScale)
-                .help("Fit the color range to the noise floor and the strongest signal, slowly. Each waterfall line keeps the colors it was drawn with. Off lets you set the range yourself.")
-            if !controller.waterfall.autoScale {
-                NumberSlider(title: "Floor", value: scaleBinding(\.floorDB), range: -200 ... 0, step: 1, unit: "dB",
-                             help: "Level shown as the darkest color. Set it just below the noise floor.")
-                NumberSlider(title: "Ceiling", value: scaleBinding(\.ceilingDB), range: -150 ... 20, step: 1, unit: "dB",
-                             help: "Level shown as the brightest color. Set it near the strongest signal of interest.")
-            }
             HStack {
                 Text("Zoom")
                 Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
@@ -1795,13 +1824,6 @@ private struct DisplaySection: View {
             }
             Text(resolution).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
-    }
-
-    private func scaleBinding(_ key: WritableKeyPath<DisplayScale, Float>) -> Binding<Double> {
-        Binding(
-            get: { Double(controller.waterfall.scale[keyPath: key]) },
-            set: { controller.waterfall.scale[keyPath: key] = Float($0) }
-        )
     }
 
     private var fftHelp: String {

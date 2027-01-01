@@ -134,6 +134,10 @@ public struct DecodedMessage: Sendable, Codable, Equatable {
     public var text: String
     /// Mode-specific fields ("i3": "1", "grid": "FN42").
     public var fields: [String: String]
+    /// The field with the app's own words for a code that was sent, exactly as
+    /// they stand in `text`. Lists show them in another style (`DecodedText`),
+    /// so that they are not taken for part of the message.
+    public static let explanationField = "explanation"
     /// The picture, for modes that send one.
     public var picture: DecodedPicture?
 

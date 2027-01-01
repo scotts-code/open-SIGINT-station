@@ -51,6 +51,8 @@ public enum WaterfallSmoothing: String, CaseIterable, Identifiable, Sendable {
 public struct WaterfallLook: Sendable, Equatable {
     /// Nil: the main display's.
     public var colorMap: ColorMap?
+    /// Where the middle color falls (`WaterfallColors.midtones`).
+    public var midtones = WaterfallColors.evenMidtones
     public var smoothing = WaterfallSmoothing.off
     /// Takes each frequency's usual level away (see `NoiseLeveling`).
     public var levelsNoise = false
@@ -63,6 +65,9 @@ public struct WaterfallLook: Sendable, Equatable {
         self.smoothing = smoothing
         self.shape = shape
     }
+
+    /// How levels become colors, `main` being the main display's color map.
+    func colors(main: ColorMap) -> WaterfallColors { WaterfallColors(colorMap ?? main, midtones: midtones) }
 }
 
 extension InspectorMath {
@@ -138,31 +143,22 @@ extension InspectorMath {
 #if canImport(SwiftUI) && canImport(CoreGraphics)
 import SwiftUI
 
-/// Colors and smoothing for the inspector's waterfall, right above it.
+/// Smoothing, shape and the Colors button for the inspector's waterfall, right
+/// above it.
 struct InspectorColorControls: View {
     let station: StationController
     @Bindable var inspector: InspectorController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Two rows in a narrow window.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) {
-                    colorPickers
-                    shapeAndRange
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 14) { colorPickers }
-                    HStack(spacing: 14) { shapeAndRange }
-                }
+        // Two rows in a narrow window.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                colorPickers
+                shapePicker
             }
-            if let range = inspector.colorRange {
-                HStack(spacing: 14) {
-                    NumberSlider(title: "Darkest", value: limit(\.floorDB), range: range, step: 0.5, unit: "dBFS", decimals: 1,
-                                 help: "Levels at or below this get the darkest color. Set it just under the noise.")
-                    NumberSlider(title: "Brightest", value: limit(\.ceilingDB), range: range, step: 0.5, unit: "dBFS", decimals: 1,
-                                 help: "Levels at or above this get the brightest color. Bring it down towards the noise to show faint signals.")
-                }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 14) { colorPickers }
+                HStack(spacing: 14) { shapePicker }
             }
         }
         .controlSize(.small)
@@ -176,16 +172,10 @@ struct InspectorColorControls: View {
         .help(smoothingHelp)
         Toggle("Level noise", isOn: $inspector.look.levelsNoise)
             .help("Makes the background equally bright at every frequency, so steady lines don't use up the colors. A signal that is on for more than about three quarters of the box's time fades too: draw the box with some time before and after a burst. It changes the picture only, not the measurements.")
-        Picker("Colors", selection: $inspector.look.colorMap) {
-            Text("As main display").tag(ColorMap?.none)
-            Divider()
-            ForEach(ColorMap.allCases) { Text($0.name).tag(Optional($0)) }
-        }
-        .frame(width: 210)
-        .help("Color map for this waterfall only.")
+        ColorSettingsButton(settings: .inspector(inspector, station: station))
     }
 
-    @ViewBuilder private var shapeAndRange: some View {
+    @ViewBuilder private var shapePicker: some View {
         if inspector.source == .region {
             Picker("Shape", selection: $inspector.look.shape) {
                 ForEach(PictureShape.allCases) { Text($0.name).tag($0) }
@@ -193,8 +183,6 @@ struct InspectorColorControls: View {
             .frame(width: 180)
             .help("As on waterfall: the box keeps the shape it had on the main waterfall when this inspector opened. Fill window: stretched to the window's width.")
         }
-        Toggle("Auto range", isOn: $inspector.autoScale)
-            .help("On: fits the colors to this box. Moving Darkest or Brightest turns it off.")
     }
 
     private var smoothingHelp: String {
@@ -202,10 +190,6 @@ struct InspectorColorControls: View {
         guard inspector.look.smoothing != .off, inspector.lineInterval > 0 else { return text }
         let size = inspector.look.smoothing.size(bandwidth: inspector.bandwidth, lineInterval: inspector.lineInterval, rows: inspector.lines.count)
         return text + " Patch now: \(FrequencyFormatting.string(hertz: size.hertz, decimals: 0)) by \(HistoryFormat.seconds(size.seconds))."
-    }
-
-    private func limit(_ key: WritableKeyPath<DisplayScale, Float>) -> Binding<Double> {
-        Binding(get: { Double(inspector.colorScale[keyPath: key]) }, set: { inspector.setColorLimit(key, to: Float($0)) })
     }
 }
 #endif

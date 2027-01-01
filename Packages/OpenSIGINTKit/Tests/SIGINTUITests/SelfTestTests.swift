@@ -45,6 +45,10 @@ final class SelfTestTests: XCTestCase {
         limits.rateTolerance = 0.95
         limits.settleSeconds = 0.06
         limits.startTimeout = 20
+        // The simulated receiver tags every change, so wait for the tag: a
+        // slow Mac can be more than the usual 2 s behind, and samples from
+        // before the change would be measured.
+        limits.tagSeconds = 15
         limits.levelSeconds = 0.05
         limits.bandJumps = 4
         limits.bandSteps = 2
@@ -302,17 +306,6 @@ final class SelfTestTests: XCTestCase {
         defer { controller.close() }
         try await wait { controller.captureCenter != nil }
         XCTAssertNil(controller.selfTest.unavailableReason)
-        #if os(macOS) || os(Linux)
-        // Programs fed from the Listen frequency would be dragged along.
-        controller.decoders.hdRadio.setOn(true)
-        XCTAssertTrue(controller.selfTest.unavailableReason?.contains("HD Radio") == true)
-        controller.decoders.hdRadio.setOn(false)
-        controller.decoders.link.port = 0
-        XCTAssertNil(controller.decoders.link.setOn(true))
-        XCTAssertTrue(controller.selfTest.unavailableReason?.contains("another program") == true)
-        controller.decoders.link.setOn(false)
-        XCTAssertNil(controller.selfTest.unavailableReason)
-        #endif
         controller.startRecording()
         XCTAssertNotNil(controller.selfTest.unavailableReason)
         controller.selfTest.start()
@@ -320,6 +313,130 @@ final class SelfTestTests: XCTestCase {
         XCTAssertTrue(controller.isRecording)
         controller.close()
         XCTAssertNotNil(controller.selfTest.unavailableReason)
+    }
+
+    /// Live decoders need not be turned off first: they pause, and go on.
+    func testLiveDecodersPauseAndGoOn() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        try await wait { controller.captureCenter != nil }
+        controller.decoders.tick = .milliseconds(20)
+        controller.chirps.tick = .milliseconds(20)
+        controller.audio.demod.vfoFrequency = try XCTUnwrap(controller.captureCenter) + 100_000
+        controller.decoders.settings.cwLive = true
+        controller.chirps.settings.live = true
+        controller.decoders.link.port = 0
+        XCTAssertNil(controller.decoders.link.setOn(true))
+        #if os(macOS) || os(Linux)
+        controller.decoders.hdRadio.setOn(true)
+        #endif
+        try await wait { !controller.decoders.jobs.isEmpty && controller.chirps.band != nil }
+        let settings = controller.decoders.settings
+
+        XCTAssertNil(controller.selfTest.unavailableReason)
+        controller.selfTest.chosenChecks = [.streaming]
+        controller.selfTest.start()
+        XCTAssertTrue(controller.selfTest.isRunning)
+        let paused = SelfTestController.pausedText
+        try await wait {
+            controller.decoders.jobs.isEmpty && controller.decoders.planNotes == [paused] && controller.chirps.problem == paused
+                && controller.decoders.link.state == .waiting(paused)
+        }
+        #if os(macOS) || os(Linux)
+        try await wait { controller.decoders.hdRadio.state == .paused(paused) }
+        #endif
+        XCTAssertTrue(controller.selfTest.isRunning, "they paused before it ended")
+        controller.selfTest.stop()
+
+        XCTAssertEqual(controller.decoders.settings, settings)
+        try await wait {
+            !controller.decoders.jobs.isEmpty && controller.decoders.planNotes != [paused] && controller.chirps.problem != paused
+                && controller.decoders.link.state != .waiting(paused)
+        }
+        #if os(macOS) || os(Linux)
+        XCTAssertTrue(controller.decoders.hdRadio.isOn)
+        try await wait { controller.decoders.hdRadio.state != .paused(paused) }
+        #endif
+    }
+
+    /// FreeDV and D-STAR are Listen modes: they pause too, and the mode is
+    /// back afterwards, also when the test listened in another one.
+    func testDigitalListenModesPauseAndComeBack() async throws {
+        let paused = SelfTestController.pausedText
+        for mode in [DigitalMode.freedv, .dstar] {
+            let controller = try makeController()
+            defer { controller.close() }
+            try await wait { controller.captureCenter != nil }
+            controller.decoders.tick = .milliseconds(20)
+            controller.setListenMode(.digital(mode))
+            controller.setAudioEnabled(true)
+            let freeDV = controller.decoders.freeDV
+            let isPaused = {
+                mode == .freedv ? freeDV.state == .waiting(paused)
+                    : controller.decoders.planNotes == [paused] && controller.decoders.dstarListenStatus == paused
+            }
+            XCTAssertFalse(isPaused())
+            controller.selfTest.chosenChecks = [.streaming]
+            controller.selfTest.start()
+            try await wait { isPaused() }
+            XCTAssertTrue(controller.selfTest.isRunning, "it paused before the test ended")
+            controller.selfTest.listenSilently(controller)
+            XCTAssertNil(controller.audio.digital)
+            XCTAssertEqual(freeDV.state, .off)
+            controller.selfTest.stop()
+
+            XCTAssertEqual(controller.audio.mode, .digital(mode))
+            XCTAssertTrue(controller.audio.enabled)
+            if mode == .freedv {
+                try await wait { freeDV.state != .off && freeDV.state != .waiting("Starting.") && !isPaused() }
+            } else {
+                XCTAssertTrue(controller.decoders.isDStarLive)
+                try await wait { !controller.decoders.planNotes.isEmpty && !isPaused() || !controller.decoders.jobs.isEmpty }
+            }
+        }
+    }
+
+    /// Checks can be unticked, and one can be run again on its own while the
+    /// others keep their results.
+    func testChecksCanBeLeftOutOrRunOneAtATime() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        try await wait { controller.captureCenter != nil }
+        let test = controller.selfTest
+        XCTAssertTrue(test.plansAll)
+        XCTAssertFalse(test.plan.contains(.endurance), "the 30-minute run is an extra")
+        XCTAssertEqual(test.rows.count, test.plan.count + 1, "but it is in the list, to be ticked")
+
+        for check in test.plan where check != .streaming && check != .recording { test.setTicked(check, false) }
+        XCTAssertEqual(test.plan, [.streaming, .recording])
+        XCTAssertFalse(test.plansAll)
+        test.start()
+        try await wait(120) { !test.isRunning }
+        var report = try XCTUnwrap(test.report)
+        XCTAssertEqual(report.results.map(\.check), [.streaming, .recording])
+        XCTAssertEqual(report.partialText, "Partial run: 2 of 10 checks")
+        XCTAssertEqual(report.leftOut?.contains(.endurance), false)
+
+        test.start(only: .recording)
+        XCTAssertEqual(test.rows.first { $0.result.check == .streaming }?.source, .earlierRun)
+        XCTAssertEqual(test.rows.first { $0.result.check == .recording }?.source, .lastRun)
+        try await wait(120) { !test.isRunning }
+        report = try XCTUnwrap(test.report)
+        XCTAssertEqual(report.results.map(\.check), [.recording])
+        XCTAssertEqual(report.partialText, "Partial run: 1 of 10 checks")
+        let kept = try XCTUnwrap(test.rows.first { $0.result.check == .streaming })
+        XCTAssertEqual(kept.source, .earlierRun)
+        XCTAssertEqual(kept.result.outcome, .passed)
+        XCTAssertEqual(test.rows.first { $0.result.check == .gain }?.source, SelfTestController.Row.Source.none)
+        XCTAssertEqual(test.plan, [.streaming, .recording], "the ticks are left alone")
+
+        test.tickAll()
+        XCTAssertTrue(test.plansAll)
+        test.setTicked(.endurance, true)
+        XCTAssertEqual(test.plan.last, .endurance)
+        for check in SelfTestCheck.allCases { test.setTicked(check, false) }
+        test.start()
+        XCTAssertFalse(test.isRunning, "nothing to run")
     }
 
     // MARK: Rules
@@ -397,11 +514,13 @@ final class SelfTestTests: XCTestCase {
         // A known offset is taken out first.
         XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 20)], correction: 2).outcome, .passed)
 
-        // A little over, seen on two stations: worth calibrating.
-        let small = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetHz: 10.4), Carrier(hertz: 5e6, offsetHz: 3.3)])
+        // A little over, seen on two stations: worth another look, but one
+        // run is not enough to correct the frequency.
+        let small = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetsHz: [10.4, 10.1]), Carrier(hertz: 5e6, offsetHz: 3.3)])
         XCTAssertEqual(small.outcome, .attention)
         XCTAssertTrue(small.text.hasPrefix("Reads 0.68 ppm too high, and a second station agrees."), small.text)
-        XCTAssertTrue(small.text.contains("Calibration > Frequency Reference…"), small.text)
+        XCTAssertTrue(small.text.contains("Don't correct the frequency from one run"), small.text)
+        XCTAssertFalse(small.text.contains("Calibration >"), small.text)
         XCTAssertTrue(judge([Carrier(hertz: 10e6, offsetHz: -9)]).text.contains("too low"))
 
         // Far off, and confirmed.
@@ -409,10 +528,27 @@ final class SelfTestTests: XCTestCase {
         // Far off, but nothing to confirm it, or a station that disagrees.
         XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80)]).outcome, .attention)
         XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 80), Carrier(hertz: 5e6, offsetHz: 0)]).outcome, .attention)
-        // It moves with the tuning, so it is not the reference.
-        let moving = judge([Carrier(hertz: 10e6, offsetHz: 80, retunedOffsetHz: 20), Carrier(hertz: 5e6, offsetHz: 40)])
-        XCTAssertEqual(moving.outcome, .attention)
-        XCTAssertTrue(moving.text.contains("tuned elsewhere"), moving.text)
+        // Off at one tuning, right at the two others: the clock is right.
+        let oneTuning = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetsHz: [0.5, 0.7])])
+        XCTAssertEqual(oneTuning.outcome, .passed)
+        XCTAssertTrue(oneTuning.text.hasPrefix("Reads 0.04 ppm too high at 15 MHz, within the limit."), oneTuning.text)
+        XCTAssertTrue(oneTuning.text.contains("up to 10 Hz off at some center frequencies"), oneTuning.text)
+        XCTAssertTrue(oneTuning.details.contains("15 MHz measured at 3 tunings: off by +10.2, +0.5, +0.7 Hz."), "\(oneTuning.details)")
+        // The same far off is worth a look.
+        XCTAssertEqual(judge([Carrier(hertz: 15e6, offsetHz: 60, retunedOffsetsHz: [0.5, 0.7])]).outcome, .attention)
+        // Different every time, or only two readings that differ: no verdict
+        // on the clock, whatever a second station says.
+        for retuned in [[0.5, 20], [0.5]] {
+            let moving = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetsHz: retuned), Carrier(hertz: 5e6, offsetHz: 3.3)])
+            XCTAssertEqual(moving.outcome, .attention)
+            XCTAssertTrue(moving.text.contains("clock could not be judged"), moving.text)
+            XCTAssertFalse(moving.text.contains("Calibration >"), moving.text)
+        }
+        // Off by the same at two of three, and a second station agrees.
+        let mostly = judge([Carrier(hertz: 15e6, offsetHz: 0.4, retunedOffsetsHz: []), Carrier(hertz: 5e6, offsetHz: 3.3)])
+        XCTAssertEqual(mostly.outcome, .passed)
+        let off = judge([Carrier(hertz: 15e6, offsetHz: 20, retunedOffsetsHz: [10.2, 10.4]), Carrier(hertz: 5e6, offsetHz: 3.3)])
+        XCTAssertTrue(off.text.hasPrefix("Reads 0.69 ppm too high, and a second station agrees."), off.text)
     }
 
     /// The whole check on a receiver that reads every station 1 ppm high.
@@ -426,6 +562,18 @@ final class SelfTestTests: XCTestCase {
         XCTAssertEqual(outcomes(report), [.frequency: .attention], report.text())
         let result = try XCTUnwrap(report.results.first)
         XCTAssertTrue(result.summary.contains("a second station agrees"), report.text())
+    }
+
+    /// A tuner that lands 10 Hz off at one center frequency has a good clock.
+    func testATunerThatMissesOneCenterIsNotAClockError() async throws {
+        let controller = try makeController(driver: BrokenDriver(kind: .missesOneTuning))
+        defer { controller.close() }
+        let report = try await run(controller, [.frequency])
+        XCTAssertEqual(outcomes(report), [.frequency: .passed], report.text())
+        let result = try XCTUnwrap(report.results.first)
+        XCTAssertTrue(result.summary.contains("up to 10 Hz off at some center frequencies"), report.text())
+        let error = try XCTUnwrap(report.metrics.first { $0.name == "The frequency error" })
+        XCTAssertEqual(error.value, 0, accuracy: 0.05)
     }
 
     func testCarrierOffsetIsFoundToATenthOfAHertz() async throws {
@@ -452,6 +600,45 @@ final class SelfTestTests: XCTestCase {
             change(&bad)
             XCTAssertEqual(bad.result(limits: limits).outcome, .failed)
         }
+    }
+
+    func testTheDisplayReportSaysWhereMissingPicturesWent() async {
+        let probe = DisplayProbe()
+        for i in 0 ..< 6 {
+            probe.tick(held: i % 3 == 2)
+            if i % 3 != 2 { probe.frame(showsNewLine: i % 3 == 0, drawableWait: 0.002) }
+        }
+        XCTAssertEqual(probe.counts, DisplayProbe.Counts(ticks: 6, held: 2, noPicture: 0, frames: 4, framesWithNewLine: 2))
+        probe.times.finished(after: 0.030, drawing: 0.001)
+        probe.times.finished(after: 0.050, drawing: 0.002)
+        let times = probe.times.take()
+        XCTAssertEqual(probe.times.take(), FrameTimes.Window())
+        let drawing = SelfTestController.DrawingReading(lines: 30, ticks: 60, held: 8, noPicture: 0, times: times)
+        let reading = SelfTestController.DisplayReading(linesWanted: 30, waterfall: 22, longestPause: 0.03, dropped: 0, drawing: drawing)
+        let details = reading.result(limits: SelfTestLimits()).details
+        XCTAssertTrue(details.contains("Lines received: 30 a second. The screen asked for a picture 60 times a second"), "\(details)")
+        XCTAssertTrue(details.contains("Turns missed: 8 a second waiting for earlier pictures, 0 with nothing to draw into"), "\(details)")
+        XCTAssertTrue(details.contains("A picture was finished after 40.0 ms (longest 50.0 ms), 1.5 ms of it drawing. "
+                + "Longest wait to start one: 2.0 ms"), "\(details)")
+    }
+
+    func testTheDisplayReportTellsGroupsFromAnEvenFlow() async {
+        let even = ArrivalTimes(), paired = ArrivalTimes()
+        for i in 0 ..< 50 {
+            even.arrived(now: 0.020 * Double(i))
+            // Two at a time, every 40 ms.
+            paired.arrived(now: 0.040 * Double(i / 2) + 0.001 * Double(i % 2))
+        }
+        let blocks = paired.take(), lines = even.take()
+        XCTAssertEqual(blocks.groups, 25)
+        XCTAssertEqual(blocks.longestGap, 0.040, accuracy: 1e-9)
+        XCTAssertEqual(lines.groups, 50)
+        XCTAssertEqual(lines.longestGap, 0.020, accuracy: 1e-9)
+        XCTAssertEqual(paired.take(), ArrivalTimes.Window())
+        let drawing = SelfTestController.DrawingReading(lines: 30, ticks: 60, held: 0, noPicture: 0, times: FrameTimes.Window(),
+                                                        blocks: blocks, lineGroups: lines, seconds: 1)
+        XCTAssertTrue(drawing.details.contains("Samples came in 25 groups a second (longest gap 40 ms), "
+                + "lines were shown in 50 groups a second (longest gap 20 ms)"), "\(drawing.details)")
     }
 
     func testJumpsStayOutOfPrivateBands() async {
@@ -487,10 +674,18 @@ final class SelfTestTests: XCTestCase {
                            results: [SelfTestResult(.streaming, .passed, "Fine."), SelfTestResult(.gain, .notTested, "No signal.")],
                            metrics: [SelfTestMetric("Noise on A", noise, unit: "dB", notable: 6)])
         }
-        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -90)),
-                       ["Noise on A is up 10.0 dB since the last run (-80.0, was -90.0)."])
-        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -83)), [])
-        XCTAssertEqual(report(noise: -80).changes(since: report(noise: -99, receiver: "Other")), [])
+        XCTAssertEqual(report(noise: -80).changes(since: [report(noise: -90)]),
+                       ["Noise on A is up 10.0 dB since it was last checked (-80.0, was -90.0)."])
+        XCTAssertEqual(report(noise: -80).changes(since: [report(noise: -83)]), [])
+        XCTAssertEqual(report(noise: -80).changes(since: [report(noise: -99, receiver: "Other")]), [])
+        // Runs without this number in between are passed over.
+        var partial = report(noise: 0)
+        partial.metrics = []
+        partial.leftOut = [.inputs, .display]
+        XCTAssertEqual(report(noise: -80).changes(since: [partial, report(noise: -90), report(noise: -80)]),
+                       ["Noise on A is up 10.0 dB since it was last checked (-80.0, was -90.0)."])
+        XCTAssertTrue(partial.text().contains("Partial run: 2 of 4 checks. Left out: Antenna inputs, Display\n"), partial.text())
+        XCTAssertNil(report(noise: 0).partialText)
         XCTAssertTrue(report(noise: 0).text().contains("[Not tested] Gain control: No signal."))
         XCTAssertEqual(report(noise: 0).headline, "1 passed, 1 not tested")
         var small = report(noise: 0)
@@ -501,7 +696,7 @@ final class SelfTestTests: XCTestCase {
 
 /// A simulated receiver with a fault.
 private struct BrokenDriver: ReceiverDriver {
-    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind, losesSamples }
+    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind, missesOneTuning, losesSamples }
 
     /// Every setting asked for, and how often it was opened.
     final class Log: @unchecked Sendable {
@@ -545,6 +740,9 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
     let log: BrokenDriver.Log
     private let lock = NSLock()
     private var shown: [ReceiverSettings]
+    /// Where the first frequency measurement tunes, and how far off it lands.
+    static let missedCenterHz: Double = 9.85e6
+    static let missHz: Double = 10.2
 
     init(inner: SimulatedReceiver, kind: BrokenDriver.Kind, log: BrokenDriver.Log) throws {
         self.inner = inner
@@ -569,6 +767,9 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
                 real[i].driverOptions = nil
             }
         }
+        if kind == .missesOneTuning {
+            for i in real.indices where real[i].centerFrequencyHz == Self.missedCenterHz { real[i].centerFrequencyHz -= Self.missHz }
+        }
         try inner.apply(real)
         lock.withLock { shown = settings }
     }
@@ -584,6 +785,19 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
                 for await block in blocks {
                     number += 1
                     if number % 20 >= 6 { put.yield(block) }
+                }
+                put.finish()
+            }
+            put.onTermination = { _ in task.cancel() }
+            return stream
+        }
+        if kind == .missesOneTuning {
+            let (stream, put) = AsyncStream<IQBlock>.makeStream()
+            let task = Task.detached {
+                for await var block in blocks {
+                    // The receiver does not know that it missed.
+                    if block.centerFrequency == Self.missedCenterHz - Self.missHz { block.centerFrequency = Self.missedCenterHz }
+                    put.yield(block)
                 }
                 put.finish()
             }

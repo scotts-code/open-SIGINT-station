@@ -333,6 +333,7 @@ public final class DecoderController {
     /// How D-STAR on the Listen frequency is doing, for the Listen section.
     var dstarListenStatus: String {
         guard let station, station.sourceName != nil else { return "Waiting for a receiver or a recording." }
+        if station.selfTest.isRunning { return SelfTestController.pausedText }
         if let job = jobs.first(where: { $0.id.hasPrefix("dstar") }) { return Self.sentence(job.text { _ in "" }) }
         return Self.sentence(planNotes.first { $0.contains("D-STAR") } ?? "starting")
     }
@@ -385,6 +386,7 @@ public final class DecoderController {
 
     /// One pass of the live loop: new samples into the bands, decode what is due.
     func step() async {
+        if station?.selfTest.isRunning == true { return await pauseForSelfTest() }
         // A recording plays at its own times, so the decoders that go by the
         // clock (FT8, FT4 and WSPR) wait for a receiver.
         guard liveSettings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
@@ -406,8 +408,18 @@ public final class DecoderController {
                                        listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil,
                                        listenFilter: filter.low ... filter.high, now: Date().timeIntervalSince1970,
                                        isRecording: isRecording)
+        // The self-test took the receiver while this ran.
+        if station.selfTest.isRunning { return await pauseForSelfTest() }
         if let plan = result.newPlan { applyPlan(plan, goingOn: result.goingOn) }
         apply(result.events)
+    }
+
+    /// The settings stay as they are, so the next step after the test makes
+    /// a new plan.
+    private func pauseForSelfTest() async {
+        if !jobs.isEmpty { jobs = [] }
+        if planNotes != [SelfTestController.pausedText] { planNotes = [SelfTestController.pausedText] }
+        await engine.reset()
     }
 
     /// - Parameter goingOn: jobs that go on with the text of an earlier one, by its ID.
@@ -758,10 +770,9 @@ public final class DecoderController {
         let part = Double(slice.count) / Double(max(region.samples.count, 1))
         let lo = region.frequency.lowerBound, hi = region.frequency.upperBound
         // A recording's own time, or the clock's for a receiver.
+        let start = signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
         let anchor = signal.anchor.flatMap { $0.source == .recording ? $0 : nil }
-        let length = station.fileSource?.recording.sampleCount
-        let start = anchor.map { Self.recordedTime(ofSample: slice.startIndex, anchor: $0, length: length) }
-            ?? signal.startTime + Date.timeIntervalBetween1970AndReferenceDate
+        let length = (signal.reception == nil ? station.fileSource?.recording : signal.reception?.recording)?.sampleCount
         var (outcome, text) = await Task.detached(priority: .userInitiated) {
             Self.decodeBox(registry: registry, decoderID: decoderID, samples: slice.samples, sampleRate: slice.sampleRate,
                            captureCenter: fc, lowerHz: lo, upperHz: hi, startTime: start)
@@ -802,7 +813,7 @@ public final class DecoderController {
     /// Each time round, the stream's samples count on past the recording's `length`.
     nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor, length: Int?) -> Double {
         var position = index - anchor.sampleIndex
-        if let length, length > 0, position >= length { position %= length }
+        if let length, length > 0 { position = (position % length + length) % length }
         return anchor.time(ofSample: anchor.sampleIndex + position)
     }
 

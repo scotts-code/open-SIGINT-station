@@ -9,17 +9,18 @@ import Foundation
 public enum WaterfallPicture {
     /// RGB pixels, newest line at the top. Levels are scaled between the
     /// floor and ceiling given, so pictures saved at different times compare.
-    public static func render(lines: [HistoryLine], frequency: ClosedRange<Double>, width: Int, colorMap: ColorMap,
+    public static func render(lines: [HistoryLine], frequency: ClosedRange<Double>, width: Int, colors: WaterfallColors,
                               floorDB: Float, ceilingDB: Float) -> (width: Int, height: Int, rgb: [UInt8])? {
         guard width > 0, !lines.isEmpty, frequency.upperBound > frequency.lowerBound, ceilingDB > floorDB else { return nil }
-        let table = colorMap.rgbaTable(size: 256)
+        let table = colors.rgbaTable()
+        let last = Float(table.count / 4 - 1)
         let ordered = lines.sorted { $0.time > $1.time }
         var rgb = [UInt8](repeating: 0, count: 3 * width * ordered.count)
         for (row, line) in ordered.enumerated() {
             let levels = DisplayHistory.resample(line, visible: frequency, columns: width)
             for x in 0 ..< width {
                 let t = (levels[x] - floorDB) / (ceilingDB - floorDB)
-                let index = Int(min(max(t, 0), 1) * 255)
+                let index = Int(min(max(t, 0), 1) * last)
                 let o = 3 * (row * width + x)
                 rgb[o] = table[4 * index]
                 rgb[o + 1] = table[4 * index + 1]

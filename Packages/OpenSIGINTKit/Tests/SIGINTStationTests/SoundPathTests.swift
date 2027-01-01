@@ -118,6 +118,63 @@ final class RingFollowerTests: XCTestCase {
         XCTAssertEqual(slow.next(limit: 100)?.startIndex, 82_000)
         XCTAssertEqual(slow.skipped, 50_000)
     }
+
+    func testLostSamplesCanBeReadAsSilence() {
+        let engine = SourceEngine(rollingSeconds: 0.1)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1, gaps: .silence)
+        engine.ingest(Self.block(0))
+        XCTAssertEqual(follower.next()?.count, 1_000)
+        XCTAssertFalse(follower.continues, "the first block follows nothing")
+        // 500 samples lost, then the next block.
+        engine.ingest(Self.block(1_500))
+        let block = follower.next()
+        XCTAssertEqual(block?.startIndex, 1_000)
+        XCTAssertEqual(block?.count, 1_500)
+        XCTAssertEqual(block?.samples[2 * 499], 0)
+        XCTAssertEqual(block?.samples[2 * 501], Self.value(1_501))
+        XCTAssertTrue(follower.continues)
+    }
+
+    func testStartsAWhileBackButNotBeforeWhatIsHeld() {
+        let engine = SourceEngine(rollingSeconds: 0.01)
+        for i in 0 ..< 20 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(drain(RingFollower(engine: engine, tuner: 0, maximumLag: 1, startLag: 0.002)), [18_000 ..< 20_000])
+        let all = RingFollower(engine: engine, tuner: 0, maximumLag: 1, startLag: 5)
+        XCTAssertEqual(all.next()?.startIndex, engine.ring(channel: 0)?.indexRange.lowerBound)
+        XCTAssertEqual(all.skipped, 0)
+    }
+
+    func testSaysWhenABlockCarriesOn() {
+        let engine = SourceEngine(rollingSeconds: 0.1)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 0.01, resumeLag: 0.002)
+        var seen: [Bool] = []
+        func read() { while follower.next(limit: 1_000) != nil { seen.append(follower.continues) } }
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000))
+        read()
+        XCTAssertEqual(seen, [false, true])
+        seen = []
+        engine.ingest(Self.block(2_000, frequency: 11e6))
+        engine.ingest(Self.block(3_000, frequency: 11e6))
+        read()
+        XCTAssertEqual(seen, [false, true], "a retune")
+        seen = []
+        engine.ingest(Self.block(4_500, frequency: 11e6))
+        read()
+        XCTAssertEqual(seen, [false], "a gap passed over")
+        seen = []
+        engine.ingest(Self.block(5_500, frequency: 11e6, tags: [StreamTag(sampleIndex: 5_500, .streamStart)]))
+        read()
+        XCTAssertEqual(seen, [false], "a recording that loops")
+        seen = []
+        for i in 0 ..< 20 { engine.ingest(Self.block(6_500 + i * 1_000, frequency: 11e6)) }
+        read()
+        XCTAssertEqual(seen, [false, true], "skipped ahead")
+        seen = []
+        engine.ingest(Self.block(0, frequency: 11e6))
+        read()
+        XCTAssertEqual(seen, [false], "started over")
+    }
 }
 
 final class SoundPathTests: XCTestCase {
