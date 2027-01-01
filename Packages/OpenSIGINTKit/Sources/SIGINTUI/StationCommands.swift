@@ -140,6 +140,7 @@ public struct StationCommands: Commands {
             Toggle("Channels", isOn: displayChoice(\.showChannels))
             Toggle("My Band Plan Entries", isOn: displayChoice(\.showMine))
             Toggle("Decoder Marks", isOn: displayChoice(\.showDecoderMarks))
+            Toggle("Decode Panel", isOn: Binding(get: { controller.decoders.panel.isShown }, set: { controller.decoders.panel.isShown = $0 }))
             BandPlanMenuItem()
             BandPlanColorsPicker(title: "Band Plan Colors", controller: controller)
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)

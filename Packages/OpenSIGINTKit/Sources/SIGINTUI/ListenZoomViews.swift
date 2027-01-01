@@ -22,8 +22,6 @@ import SwiftUI
 /// its header; the top edge drags to change its height.
 struct ListenZoomStrip: View {
     @Bindable var controller: StationController
-    @State private var heightAtDragStart: Double?
-    @State private var handleHover = false
 
     private var state: ListenZoomState { controller.listenZoom }
 
@@ -39,41 +37,12 @@ struct ListenZoomStrip: View {
         .background(Color.black)
     }
 
-    /// A grab bar across the strip's top edge, with a grip in the middle so
-    /// it reads as something to drag. Double-click puts the height back to
-    /// the default.
     private var resizeHandle: some View {
-        ZStack {
-            Rectangle().fill(Color(white: handleHover || heightAtDragStart != nil ? 0.28 : 0.18))
-            Capsule()
-                .fill(Color.white.opacity(handleHover || heightAtDragStart != nil ? 0.85 : 0.45))
-                .frame(width: 44, height: 4)
+        StripResizeHandle(height: state.dockedHeight, standard: ListenZoomState.defaultHeight,
+                          help: "Drag to make the Listen Zoom taller or shorter; double-click for the default height.") { height in
+            guard !state.folded else { return }
+            state.dockedHeight = min(max(height, ListenZoomState.minimumHeight), ListenZoomState.maximumHeight)
         }
-            .frame(height: 10)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                guard !state.folded else { return }
-                state.dockedHeight = ListenZoomState.defaultHeight
-            }
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { value in
-                        guard !state.folded else { return }
-                        if heightAtDragStart == nil { heightAtDragStart = state.dockedHeight }
-                        let base = heightAtDragStart ?? state.dockedHeight
-                        state.dockedHeight = min(max(base - Double(value.translation.height), ListenZoomState.minimumHeight),
-                                                 ListenZoomState.maximumHeight)
-                    }
-                    .onEnded { _ in heightAtDragStart = nil }
-            )
-            .onHover { inside in
-                handleHover = inside
-                #if os(macOS)
-                if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
-                #endif
-            }
-            .help("Drag to make the Listen Zoom taller or shorter; double-click for the default height.")
     }
 }
 

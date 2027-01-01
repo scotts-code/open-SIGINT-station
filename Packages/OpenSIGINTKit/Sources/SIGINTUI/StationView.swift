@@ -65,6 +65,9 @@ public struct StationView: View {
                         ListenZoomStrip(controller: controller)
                     }
                 }
+                if controller.decoders.panel.isShown, controller.sourceName != nil || controller.decoders.anyOn {
+                    DecodePanel(controller: controller)
+                }
                 if controller.fileSource != nil {
                     Divider()
                     FileTransport(controller: controller)
@@ -72,7 +75,7 @@ public struct StationView: View {
             }
         }
         .environment(controller)
-        // A decoder's mark was clicked, here or in the Listen window.
+        // From the Decode panel, a box's result or the mark of a signal sent to another program.
         .onChange(of: controller.decoders.openRequests) { openWindow(id: DecoderWindow.windowID) }
         .onAppear {
             let controller = controller

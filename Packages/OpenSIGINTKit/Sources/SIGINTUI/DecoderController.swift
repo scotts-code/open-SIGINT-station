@@ -198,6 +198,11 @@ public final class DecoderController {
     /// from a decoder's mark on the display.
     var shownEntryID: DecodeLogEntry.ID?
     var openRequests = 0
+    /// The Decode panel under the waterfall.
+    public let panel: DecodePanelState
+    /// What was found in each box, by the selection's number, shown beside it.
+    var boxResults: [Int: BoxDecode] = [:]
+    @ObservationIgnored var boxRuns = 0
     /// Sends the Listen channel to a decoder the user installed.
     public let link = ChannelLink()
     /// Sends the aircraft heard to map programs on this Mac.
@@ -229,8 +234,9 @@ public final class DecoderController {
 
     /// - Parameter directory: the session folder in Application Support;
     ///   nil keeps everything in memory (tests).
-    public init(directory: URL?, policy: PrivacyPolicy = .usDefault) {
+    public init(directory: URL?, policy: PrivacyPolicy = .usDefault, panel: DecodePanelState? = nil) {
         self.policy = policy
+        self.panel = panel ?? DecodePanelState()
         settingsURL = directory?.appendingPathComponent("decoders.json")
         channelsURL = directory?.appendingPathComponent("mesh-channels.json")
         settings = settingsURL.flatMap { url in
@@ -477,10 +483,10 @@ public final class DecoderController {
                     jobs[i].aircraft = aircraft.count
                 }
             case let .decoded(jobID, list) where list.first?.picture != nil:
-                let finished = addPictures(list, jobID: jobID)
+                let finished = addPictures(Self.live(list), jobID: jobID)
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].total += finished }
             case let .decoded(jobID, list):
-                let listed = add(list)
+                let listed = add(Self.live(list))
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].total += listed }
             case let .window(jobID, end, count, heard):
                 if jobID.hasPrefix(ADSBDecoder.id) {
@@ -500,6 +506,14 @@ public final class DecoderController {
             case let .failed(jobID, text):
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].problem = text }
             }
+        }
+    }
+
+    nonisolated private static func live(_ list: [DecodeLogEntry]) -> [DecodeLogEntry] {
+        list.map { entry in
+            var entry = entry
+            entry.isLive = true
+            return entry
         }
     }
 
@@ -617,7 +631,7 @@ public final class DecoderController {
         if DecoderPipeline.byCharacter.contains(new.decoderID) {
             return entries.contains {
                 $0.decoderID == new.decoderID && ($0.source == new.source || abs($0.frequencyHz - new.frequencyHz) < 30)
-                    && $0.time <= new.time && new.time < morseEnd($0)
+                    && $0.time <= new.time && new.time < $0.end
             }
         }
         // Only live bands, whose source is their label: a box decoded twice lists its messages twice.
@@ -646,12 +660,6 @@ public final class DecoderController {
         }
     }
 
-    /// When the last character of a line of live text ended.
-    private func morseEnd(_ entry: DecodeLogEntry) -> Date {
-        entry.fields["until"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
-            ?? entry.time.addingTimeInterval(entry.fields["end"].flatMap(Double.init) ?? 0)
-    }
-
     /// Live Morse comes a character at a time. Adds one to the line it
     /// continues; false when it starts a new one: after a pause of 3 s (15
     /// dots, if longer), or on another frequency.
@@ -660,11 +668,11 @@ public final class DecoderController {
         guard let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID }),
               abs(entries[i].frequencyHz - piece.frequencyHz) < 30, entries[i].text.count < 1_000 else { return false }
         let speed = piece.fields["wpm"].flatMap(Double.init) ?? 20
-        let gap = piece.time.timeIntervalSince(morseEnd(entries[i]))
+        let gap = piece.time.timeIntervalSince(entries[i].end)
         guard gap >= 0, gap < max(3, 15 * 1.2 / max(speed, 1)) else { return false }
         entries[i].text += (piece.fields["word"] == "true" ? " " : "") + piece.text
         entries[i].fields["wpm"] = piece.fields["wpm"]
-        entries[i].fields["until"] = String(morseEnd(piece).timeIntervalSince1970)
+        entries[i].fields["until"] = String(piece.end.timeIntervalSince1970)
         entries[i].snrDB = piece.snrDB
         return true
     }
@@ -677,11 +685,11 @@ public final class DecoderController {
         if piece.fields["line"] != "new",
            let i = entries.lastIndex(where: { $0.decoderID == piece.decoderID }),
            abs(entries[i].frequencyHz - piece.frequencyHz) < 40, entries[i].text.count < 1_000 {
-            let gap = piece.time.timeIntervalSince(morseEnd(entries[i]))
+            let gap = piece.time.timeIntervalSince(entries[i].end)
             // Characters may overlap a little where the sender runs fast.
             if gap > -0.05, gap < RTTYDecoder.pause {
                 if piece.text.first == Self.backspace { _ = entries[i].text.popLast() } else { entries[i].text += piece.text }
-                entries[i].fields["until"] = String(morseEnd(piece).timeIntervalSince1970)
+                entries[i].fields["until"] = String(piece.end.timeIntervalSince1970)
                 entries[i].snrDB = piece.snrDB
                 return true
             }
@@ -799,6 +807,8 @@ public final class DecoderController {
         let name = registry.decoders[decoderID]?.descriptor.name ?? decoderID
         tab = decoderID == SSTVDecoder.id ? "pictures" : "log"
         lastResult = "Looking for \(name) in the box…"
+        let box = station?.activeSelection?.id
+        let run = startBox(box, decoderID: decoderID, name: name)
         guard let station, let region = station.selection else {
             lastResult = "Draw a box on the waterfall first (⇧-drag over the signal)."
             return
@@ -808,6 +818,7 @@ public final class DecoderController {
             lastResult = "\(name): nothing was decoded, because the raw signal of \(source) is no longer in memory. Draw a box on newer signal, "
                 + "or raise Raw I/Q buffer (now \(Int(station.historySettings.iqSeconds)) s) in the Signal & Waterfall Buffer section."
                 + (station.pausedShortfallText.map { " " + $0 } ?? "")
+            finishBox(box, run: run, summary: lastResult ?? "")
             station.log("\(name) on \(source): the raw signal is no longer in memory")
             return
         }
@@ -846,11 +857,13 @@ public final class DecoderController {
         }
         lastResult = text + (part < 0.95 ? " Only \(Int(100 * part))% of the box was still in memory." : "")
         station.log("Decode Selection on \(source): " + text)
+        if decoderID == ADSBDecoder.id { found = Self.perAircraft(found) }
+        finishBox(box, run: run, summary: lastResult ?? text, found: found)
         if decoderID == SSTVDecoder.id {
             shownPicture = nil
             addPictures(found, jobID: nil)
         } else {
-            add(decoderID == ADSBDecoder.id ? Self.perAircraft(found) : found)
+            add(found)
         }
     }
 

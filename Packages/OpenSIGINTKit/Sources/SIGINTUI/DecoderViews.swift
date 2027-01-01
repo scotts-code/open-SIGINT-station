@@ -36,7 +36,7 @@ public struct DecoderMenuItems: View {
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
         Toggle("Live CW to Text", isOn: live(\.cwLive))
             .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
-        Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive, tab: "aircraft"))
+        Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive))
             .help("Lists the aircraft heard on 1090 MHz: flight, altitude, speed and position. Tune to 1090 MHz at 5 MS/s or more.")
         Toggle("Live RTTY to Text", isOn: live(\.rttyLive))
             .help("Reads radioteletype (RTTY) inside the Listen filter as text, live or in a recording being played.")
@@ -62,7 +62,7 @@ public struct DecoderMenuItems: View {
             .help("Reads the strongest MFSK16 signal inside the Listen filter as text, live or in a recording being played. The text comes about 5 s behind.")
         Toggle("Live APRS", isOn: live(\.aprsLive))
             .help("Reads amateur packet radio: positions, weather and messages. Watches 144.390 and 145.825 MHz inside the capture, and the Listen frequency.")
-        Toggle("Live SSTV Pictures", isOn: live(\.sstvLive, tab: "pictures"))
+        Toggle("Live SSTV Pictures", isOn: live(\.sstvLive))
             .help("Shows slow-scan TV pictures as they arrive, from inside the Listen filter, on sideband or FM, and from the space station on 145.800 MHz.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
@@ -86,15 +86,10 @@ public struct DecoderMenuItems: View {
                 SelectionPicker(controller: controller)
                 Divider()
             }
-            ForEach(decoders.selectionDecoders) { item in
-                Button(item.name) {
-                    openWindow(id: DecoderWindow.windowID)
-                    Task { await decoders.decodeSelection(decoderID: item.id) }
-                }
-            }
+            DecodeBoxItems(controller: controller)
         }
         .disabled(controller.selections.isEmpty)
-        .help("Runs a decoder on the active box, from its raw signal.")
+        .help("Runs a decoder on the active box, from its raw signal. The result shows beside the box.")
         Button("Send Channel to Another Program…") {
             decoders.tab = "outside"
             openWindow(id: DecoderWindow.windowID)
@@ -127,13 +122,12 @@ public struct DecoderMenuItems: View {
 
     /// A live decoder's switch: turned on, it also opens the window that
     /// shows what the decoder is doing.
-    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>, tab: String = "log") -> Binding<Bool> {
+    /// Turning one on shows its text in the Decode panel.
+    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { on in
-            decoders.settings[keyPath: path] = on
-            guard on else { return }
-            decoders.tab = tab
-            openWindow(id: DecoderWindow.windowID)
+            guard let id = PanelDecoder.all.first(where: { $0.isLive == path })?.id else { return }
+            decoders.setLive(id, on)
         })
     }
 }

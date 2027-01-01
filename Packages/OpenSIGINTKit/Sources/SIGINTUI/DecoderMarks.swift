@@ -27,12 +27,6 @@ public struct DecoderMark: Equatable, Sendable, Identifiable {
         FrequencyFormatting.string(hertz: (lowerHz + upperHz) / 2, decimals: 4) + ", "
             + FrequencyFormatting.compact(hertz: upperHz - lowerHz) + " wide"
     }
-
-    /// The Decoders window's tab that shows what this decoder reads.
-    var tab: String {
-        if id == "hdradio" || id == "outside" { return id }
-        return id.hasPrefix("adsb") ? "aircraft" : id.hasPrefix("sstv") ? "pictures" : "log"
-    }
 }
 
 /// The decoders' name tags laid out on one line. Positions are points from
@@ -128,18 +122,31 @@ extension DecoderController {
         return out
     }
 
-    /// Opens the Decoders window at what `mark` has read: its tab and its
-    /// newest line. Nil only opens the window.
+    /// Shows what `mark` has read: in the Decode panel, which goes to its
+    /// tab. Nil only opens the panel. A signal sent to another program has no
+    /// text here, so its mark opens the Decoders window.
     func show(_ mark: DecoderMark?) {
-        if let mark {
-            tab = mark.tab
-            filter = ""
-            let job = jobs.first { $0.id == mark.id }
-            // By label too: Meshtastic's lines do not name the preset's decoder.
-            let lines = entries.filter { $0.decoderID == job?.decoderID || $0.source == job?.label }
-            let here = lines.last { $0.frequencyHz >= mark.lowerHz && $0.frequencyHz <= mark.upperHz }
-            shownEntryID = (here ?? lines.last)?.id
+        if let mark, mark.id == "outside" {
+            tab = mark.id
+            openRequests += 1
+        } else {
+            panel.reveal(mark.map { DecodeJob.key($0.id) } ?? panel.tab)
         }
+    }
+
+    /// Opens the Decoders window at a panel tab's newest line.
+    func openWindow(at tab: DecodePanelTab) {
+        self.tab = tab.windowTab ?? "log"
+        filter = ""
+        shownEntryID = entries.last { $0.isLive && PanelDecoder.key(ofDecoder: $0.decoderID) == tab.id }?.id
+        openRequests += 1
+    }
+
+    /// Opens the Decoders window at what a box gave.
+    func openWindow(showing result: BoxDecode) {
+        tab = result.hasPictures ? "pictures" : "log"
+        filter = ""
+        shownEntryID = result.hasPictures || result.lines.isEmpty ? nil : entries.last { !$0.isLive && $0.decoderID == result.decoderID }?.id
         openRequests += 1
     }
 }

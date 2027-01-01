@@ -545,8 +545,10 @@ Not yet handled:
 
 ## In the app
 
-Everything here is reachable from the **Decode** menu and the **Decoders**
-window (⇧⌘K). Every decode goes through `DecoderRegistry`, so the privacy
+Live text shows in the **Decode** panel under the waterfall (see
+[the panel](controls.md#decode-panel)), and what was found in a box shows beside the box.
+Everything is also in the **Decode** menu and the **Decoders**
+window (⇧⌘K), which keeps the whole log. Every decode goes through `DecoderRegistry`, so the privacy
 policy is checked before any band is cut out or demodulated; a refused
 band is listed in the window and the system log, and nothing else happens
 to it.
@@ -554,7 +556,9 @@ to it.
 **Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
 Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
-one on opens the Decoders window, which says what each is doing. Live
+one on shows its tab in the Decode panel, which says what it is doing. What the panel
+lists and says is worked out in `DecodePanel.swift`, apart from its views; Add Decoder asks
+`DecoderPlan.make` where each decoder would read. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
 Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
@@ -622,17 +626,19 @@ Listen Zoom show the edges of the band it reads. Filled name and solid lines:
 it is reading a signal. Outlined name and dashed lines: it is waiting for one.
 A pause of up to 5 s still counts as reading. An arrow beside a name means the
 band lies outside the view. Point at a name on the bar for the frequency and width; click it
-to open the Decoders window at the newest line that decoder read. HD Radio and
-a channel sent to another program ("Outside") are marked the same way.
+to see its text in the Decode panel. HD Radio and
+a channel sent to another program ("Outside") are marked the same way; a click on
+"Outside" opens the Decoders window.
 
 ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
 in the message log. The list is kept in memory only, until you export it.
 
-**Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
+**Decode Selection**, and **Decode** in the box's tool bar, run one decoder on the box drawn with ⇧-drag, from
 its raw signal: the box's band and time. For Meshtastic the box's center
 is taken as the channel. For ADS-B only the box's time counts, and the log
-gets one line per aircraft. The Decoders window opens and always says how it
+gets one line per aircraft. The result shows under the box's tool bar, stays with
+that box until you close it, and always says how it
 went: what was read, that nothing was found, that a D-STAR signal is there
 but cannot be read, or that the raw signal has left memory.
 

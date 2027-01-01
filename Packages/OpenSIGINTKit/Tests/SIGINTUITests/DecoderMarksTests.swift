@@ -60,22 +60,31 @@ final class DecoderMarksTests: XCTestCase {
         XCTAssertEqual(controller.marks[0].status, "stopped")
     }
 
-    func testAClickLeadsToTheDecodersNewestLine() async {
-        let controller = DecoderController(directory: nil)
+    func testAClickLeadsToTheDecodersTextInThePanel() async {
+        let controller = DecoderController(directory: nil, panel: DecodePanelState(defaults: UserDefaults(suiteName: "decoder-marks-tests")!))
+        (controller.settings.ft8Live, controller.settings.rttyLive) = (true, true)
         controller.applyPlan(plan { ($0.ft8Live, $0.rttyLive) = (true, true) })
-        func entry(_ decoder: String, _ hz: Double, _ text: String, at t: Double) -> DecodeLogEntry {
-            DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: t), decoderID: decoder, source: decoder, frequencyHz: hz, text: text, fields: [:])
+        (controller.panel.isShown, controller.panel.folded) = (false, true)
+        controller.show(controller.marks[1])
+        XCTAssertEqual(controller.panelTab?.id, "rtty")
+        XCTAssertTrue(controller.panel.isShown && !controller.panel.folded)
+        XCTAssertEqual(controller.openRequests, 0, "no window")
+        controller.show(nil)
+        XCTAssertEqual(controller.panelTab?.id, "rtty")
+        // From the panel to the window: its newest line, whatever was searched for.
+        func entry(_ decoder: String, _ text: String, at t: Double) -> DecodeLogEntry {
+            DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: t), decoderID: decoder, source: decoder, frequencyHz: 7.075e6, text: text, fields: [:])
         }
-        controller.apply([.decoded(jobID: controller.jobs[0].id, [entry("ft8", 7.075e6, "A", at: 1), entry("ft8", 7.076e6, "B", at: 2)]),
-                          .decoded(jobID: controller.jobs[1].id, [entry(RTTYDecoder.liveID, 7.098e6, "C", at: 3)])])
+        controller.apply([.decoded(jobID: controller.jobs[0].id, [entry("ft8", "A", at: 1), entry("ft8", "B", at: 2)])])
         (controller.tab, controller.filter) = ("mesh", "zzz")
-        controller.show(controller.marks[0])
+        controller.openWindow(at: controller.panelTabs[0])
         XCTAssertEqual(controller.entries.first { $0.id == controller.shownEntryID }?.text, "B")
         XCTAssertEqual(controller.tab, "log")
         XCTAssertEqual(controller.filter, "", "a search must not hide the line")
         XCTAssertEqual(controller.openRequests, 1)
-        controller.show(controller.marks[1])
-        XCTAssertEqual(controller.entries.first { $0.id == controller.shownEntryID }?.text, "C")
+        controller.show(DecoderMark(id: "outside", name: "Outside", lowerHz: 0, upperHz: 1, isReading: false, status: ""))
+        XCTAssertEqual(controller.tab, "outside")
+        XCTAssertEqual(controller.openRequests, 2)
     }
 
     func testTheBarShowsWhileADecoderIsOn() async {

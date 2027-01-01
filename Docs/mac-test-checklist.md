@@ -1421,9 +1421,26 @@ Not tried on the air yet (2026-12-30).
 
 ### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
-Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
+Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
+three steps, which need only the main window.
 The Decode menu is right after the Listen menu.
 
+- [ ] **Decode panel:** with the Decoders window closed, tune to 7.1 MHz at 2 MS/s. A
+  line named Decode should be at the bottom of the main window. In Add Decoder, FT8 should be
+  under "Can run now" with "at 7.074 MHz", and ADS-B under "Nothing to read here
+  now". Choose FT8: a violet tab should open and messages should come every 15 s,
+  the newest at the bottom, and no window should open. Scroll up in the text: it should stay
+  where you put it when new messages come. Add RTTY, go back and forth between the tabs, press
+  Listen Here on FT8 (Listen should go to 7.074 MHz), then press Stop.
+- [ ] **Decode panel, size:** drag its top edge, double-click the edge, fold it with the
+  triangle, hide it with View > Decode Panel, then click a violet name above the waterfall:
+  the panel should come back open at that decoder. Quit and open the app: the height
+  should be as you left it. The edge of the Listen Zoom should still drag as before.
+- [ ] **A box's result:** ⇧-drag a box over some FT8 signals, at least 15 s tall, and
+  choose Decode > FT8 in the box's tool bar. The messages should show under the
+  buttons, beside the box. Try Copy Text, then CW on the same box, then Close Result. Repeat with
+  a box low on the waterfall and with a narrow window: the whole result
+  should stay in view and no button should be cut off.
 - [ ] **FT8:** Hi-Z, 14.074 MHz, 2 MS/s. Turn on Decode > Live FT8. The
   Messages tab should list "FT8 14.074 MHz" as a live band, and decodes
   should appear at the end of each 15 s slot with UTC times. Run WSJT-X on
@@ -1440,7 +1457,7 @@ The Decode menu is right after the Listen menu.
 - [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
-  Decode > Decode Selection > FT8. The Decoders window should open and say
+  Decode > Decode Selection > FT8. The result beside the box should say
   how many messages it read. Then choose D-STAR on the same box: it should say
   none was found.
   There should be one Decoders window, however it is opened. Make the window
@@ -1522,7 +1539,8 @@ The Decode menu is right after the Listen menu.
   off: the marks on the main display should stay.
 - [ ] **Several decoders:** turn on Live CW as well: the two names should sit side by
   side, not over each other. Point at one for its frequency and width. Click it: the
-  Decoders window should come to the front with its newest line selected. Click
+  Decode panel should open at that decoder's text. Show in Window there should bring the
+  Decoders window to the front with the newest line selected. Click
   the name in the Listen Zoom, also in its own window: the same. Zoom elsewhere:
   the names should move to the edge with an arrow.
 - [ ] **Decode bar:** the violet should be easy to tell from the cyan filter, orange
@@ -1557,7 +1575,7 @@ The Decode menu is right after the Listen menu.
   recording. It should draw, sound and decode at once. Open the receiver again:
   Tuner 2 should still be the one shown.
 - [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
-  Turn on Decode > Live SSTV Pictures. The Decoders window should open on the
+  Turn on Decode > Live SSTV Pictures. Open the Decoders window on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow
   line by line, with its mode under it. Afternoons and weekends are busiest.
 - [ ] **Decoders window, narrow:** make the window as narrow as it goes. All its
