@@ -245,7 +245,7 @@ Open the simulated receiver first, then View > Band Plan.
   names don't overlap, and a click on each gives its details. The other rows
   look the same as before.
 - [ ] Zoom the main display to where Mine has nothing: the waterfall doesn't move.
-  Turn off My band plan entries in the sidebar's Display section: Mine goes away
+  Turn off My Entries in the sidebar's View tab, under Band plan bars: Mine goes away
   there and stays in the Band Plan window. Delete all: the row is gone.
 - [ ] The bars start in the Clear scheme. Pick each of the six under Colors in the
   Band Plan window's toolbar: the window, the bars above the waterfall and the
@@ -283,6 +283,34 @@ Open the simulated receiver first, then View > Band Plan.
   still bring back windows the build before it left open.)
 
 **Report:** anything that didn't come back after the relaunch.
+
+### A3b. Sidebar tabs
+
+- [ ] The sidebar should show Zoom and Listen at the top, then the tabs Radio,
+  View and Signals. Scroll a tab: the top part should stay put. All three tab
+  names and the Listen mode and frequency should fit.
+- [ ] Press ⌘1, ⌘2 and ⌘3: each opens its tab, from the top. View should have
+  the same three, with a check mark on the open one.
+- [ ] Open the View tab. Zoom with the buttons and switch Listen on and off
+  without leaving it. Mute with the speaker button; nothing should move.
+- [ ] Spectrum > Band plan bars: open the menu while the spectrum runs and
+  switch each bar off and on, and pick another color scheme. The menu should stay open until you click.
+- [ ] Scroll back in the waterfall with the Radio tab open and press End: the
+  waterfall should go live.
+- [ ] Radio: the antenna profile is in Receiver, after the antenna input. Keep
+  Mac awake is in the Receiver menu only.
+- [ ] Signals: Analysis has the band, Inspect Band Live and the background
+  zones. Raw Signal has one Raw I/Q buffer setting and the Selections menu.
+  Saving around events is behind the gear beside Detections.
+- [ ] Spectrum and Waterfall each have their own Reset, which leaves the other
+  alone.
+- [ ] Quit on the Signals tab with a section folded and relaunch: the same tab
+  and fold should come back.
+- [ ] Open a recording: Radio has no Receiver section, and Raw Signal has no
+  record buttons. Listen still works from the top.
+
+**Report:** any control you looked for in the wrong tab, and where you
+expected it.
 
 ### A4. Recordings, annotations and raw IQ files (Phase 0 gate, PR 36)
 
@@ -363,7 +391,7 @@ With the `oth` recording playing:
 - [ ] In **Colors…**, drag **Midtones** left: weak signals should get more of the
   colors, and the bar at the top should show it. **Reset to Defaults** should put
   everything in the popover back, but leave **Smoothing** alone. Do the same with
-  **Colors…** in the sidebar's Display section: the same controls should change
+  **Colors…** under Waterfall in the sidebar's View tab: the same controls should change
   the main waterfall and Listen Zoom, and not the open inspector's midtones.
 - [ ] With **Auto range** on, open the sidebar's **Colors…** and wait 20 seconds
   with a signal on: the popover should stay open and its numbers follow.
@@ -436,6 +464,19 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Set **Kept while paused** to 1 GB with a 2 min buffer, let the buffer
   fill, and pause: the sidebar should say in orange that the limit was reached. A
   box on lines that were not kept should say so in its tool bar.
+- [ ] Open a recording. Beside the playback slider at the bottom are the time
+  it was recorded and the time played, such as
+  "Dec 29, 2026, 01:36:35 · 0:03.2 of 0:09.8".
+  Drag the slider left without letting go: the text says "Back", how far, and
+  the time it will go to. Let go: a dotted white line on the waterfall says
+  the same, and new lines carry on above it. Drag right: it says "Ahead".
+  The slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] The times down the left of the waterfall, at the pointer and on a box are
+  when the signal was recorded, the same as in the inspector. Let the recording
+  run past its end: a dotted line says "recording starts over", and the times
+  begin again above it. Then open a receiver: new lines show the time now.
+- [ ] Pause the recording, move the slider twice, and press play: one dotted
+  line, for the whole move.
 - [ ] Move the recording's slider back, then draw a box on the older lines.
   The label, the box's name and the tool bar should say it has no raw signal.
   The quit window should list it grayed out.
@@ -447,8 +488,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   clear of the Live button.
 - [ ] Press ✕ (or Esc): the box should leave the waterfall. Choose it in
   Analysis > Selections: it should come back, with its signal.
-- [ ] The sidebar section is now "Signal & Waterfall Buffer". Fold it: the
-  title and "15 min · raw 30 s" should fit on one line.
+- [ ] In the sidebar's Signals tab, fold Raw Signal: the title and "raw 30 s"
+  should fit on one line.
 - [ ] Open the sidebar's Detections section. Its name and count should stay
   beside the arrow, uncut, with Events and Carriers On Now below. The same
   with Carriers On Now chosen.
@@ -464,8 +505,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   both boxes.
 - [ ] Close Selection 1's windows. The box should stay, and open again with
   Inspect. Close the recording: Inspect should still work.
-- [ ] Analysis > Selections, and the same menu in the sidebar's Signal &
-  Waterfall Buffer section, should show the space used. Press **Discard Selection** in
+- [ ] Analysis > Selections, and the same menu under Raw Signal in the
+  sidebar's Signals tab, should show the space used. Press **Discard Selection** in
   one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
   should get a new number.
 - [ ] Press **Save I/Q** in the box's tool bar. The button should turn into a
@@ -845,7 +886,7 @@ fits on screen.
   Home Folder**. The sheet should say where the file is. Press Show in
   Finder: this recording's two files should be in `SIGINT Station/Recordings`. Earlier recordings should
   still be in Library (File > Save Folder… > Show Older Files in Library).
-- [ ] Record once more: no question. The Recordings heading in the sidebar
+- [ ] Record once more: no question. The Raw Signal heading in the sidebar
   should say "3 this session" and a size, open or folded.
 - [ ] File > Save Analysis… (⌘S), then look in `SIGINT Station/Analyses`. Your
   older analyses should still be listed in File > Open Analysis….
@@ -860,12 +901,12 @@ fits on screen.
 - [ ] Start a recording with ⇧⌘R. The time and size should count up in red
   beside Stop I/Q Recording, without anything shifting. The status bar above
   the spectrum should show only a red dot and "Recording", with no numbers.
-  Fold the Recordings section: it should stay. Then try Save Last, and Record
+  Fold the Raw Signal section (Signals tab): it should stay. Then try Save Last, and Record
   Audio: the same beside Stop Audio Recording, and the status bar should say
   "Recording audio".
 - [ ] File > Save Folder… and press **Measure**. After about two seconds it
   should show the drive's speed, a rating for Recording, free space, how long
-  there is room for in hours and minutes, and how much is left free. The Recordings section should show the same room.
+  there is room for in hours and minutes, and how much is left free. The Raw Signal section should show the same room.
 - [ ] If you have an external hard disk: choose a folder on it and compare the
   rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
   note should appear beside Record, and recording should still work.
@@ -1111,7 +1152,7 @@ Any band on the list works; no signal is needed.
 - [ ] On tuner 2, tune to 881 MHz and press Record I/Q (⇧⌘R). It should refuse,
   name the band, and suggest a center frequency, both by the Record I/Q button
   and in an orange message bar under the status bar. No file should appear.
-- [ ] Fold the Recordings section, press ⇧⌘R, and check the message bar still
+- [ ] Fold the Raw Signal section (Signals tab), press ⇧⌘R, and check the message bar still
   shows it. The × should close it, and so should retuning.
 - [ ] Turn on Listen there. It should stay silent, with "Private band: no
   audio" in the status bar and the reason in the Listen section. The
@@ -1119,7 +1160,7 @@ Any band on the list works; no signal is needed.
 - [ ] Leave Listen on and type 868 MHz in the Receiver's MHz field. The VFO
   should move there with the receiver, and you should hear noise at once,
   without switching Listen off and on.
-- [ ] The Recordings section should give the whole span it saves. The
+- [ ] The Raw Signal section should give the whole span it saves. The
   Listen section should say Record Audio (WAV) saves only what you hear.
 - [ ] Start an I/Q recording at 860 MHz and 2 MS/s, then tune to 881 MHz. The
   recording should stop with the reason, and the file should open.
@@ -1276,9 +1317,9 @@ zoom's frame rate and CPU use (Activity Monitor) while listening.
   ⌥⌘0 the same way, and in WFM (180 kHz).
 - [ ] Narrow the USB filter, switch to AM and back: USB keeps the narrow
   width. Reset it, switch away and back: it stays at 2.7 kHz.
-- [ ] Change the FFT size and colors: Reset shows on the Display heading, and
-  its tooltip lists both. Click it: both go back and Reset disappears. Check
-  the Listen heading, the gain controls and the two gear popovers under
+- [ ] Change the FFT size and colors: Reset shows on the Spectrum heading and
+  on the Waterfall heading, and each tooltip lists its own change. Click each:
+  the setting goes back and that Reset disappears. Check the Listen heading, the gain controls and the two gear popovers under
   Detections too.
 - [ ] Change a few settings in different sections, then app menu > Reset
   Settings to Defaults…: each is listed with its value now and its default.

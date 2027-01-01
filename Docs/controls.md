@@ -26,7 +26,8 @@ outline and a badge, and the status bar lists what the mouse does.
 
 Up to four narrow bars lie between the spectrum and the waterfall. Switch
 each with View > Band Names, View > Expected Modes, View > Channels and
-View > My Band Plan Entries, or in the sidebar's Display section.
+View > My Band Plan Entries, or in the
+sidebar's View tab, under Spectrum > Band plan bars.
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
 - **Expected modes** says what is usual there: CW, data, SSB, FM. The color
@@ -42,7 +43,7 @@ View > My Band Plan Entries, or in the sidebar's Display section.
   line under it.
 - **FRS and GMRS** share channels 1 to 22. A box around a number marks the
   eight channels only GMRS has: 15R to 22R, the repeater inputs.
-- **Colors:** View > Band Plan Colors, the Display section, or Colors in the
+- **Colors:** View > Band Plan Colors, Spectrum > Band plan bars, or Colors in the
   Band Plan window's toolbar. The schemes are Clear, Light Bands, Vivid, Cool and
   Warm, Color-Blind Safe and Muted. One choice serves the bars and the window.
 - **Color key:** View > Band Plan Color Key, or click a tag at the left of the
@@ -63,7 +64,7 @@ View > My Band Plan Entries, or in the sidebar's Display section.
 While a decoder is switched on, one more bar, **Decode**, shows the running
 decoders' names in violet: filled while reading a signal, outlined while
 waiting for one. Click a name to see what it has read in the Decode panel, or the tag
-at the left to open the panel. View > Decoder Marks, or the Display section, hides the
+at the left to open the panel. View > Decoder Marks, or the Spectrum section in the sidebar's View tab, hides the
 bar and the violet lines; decoding goes on. See [where it is decoding](decoders.md#in-the-app).
 
 ## Decode panel
@@ -159,8 +160,8 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **While the waterfall is paused**, the raw signal of what it shows is kept
   past the raw I/Q buffer, so a box drawn minutes later still works. The app
   copies what the buffer holds when you pause, and more when you scroll to
-  newer lines. **Kept while paused**, in the sidebar's Signal & Waterfall
-  Buffer section, sets the most it may take: 4 GB unless you change it, up to
+  newer lines. **Kept while paused**, under Raw Signal in the
+  sidebar's Signals tab, sets the most it may take: 4 GB unless you change it, up to
   32 GB, or Off. It always leaves 10 GB of the drive free, whatever the limit
   is, and the section says when not everything could be kept. **Live** frees
   it; boxes drawn meanwhile keep their own copy. Signal that arrives and
@@ -173,8 +174,8 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
   Analysis > Selections shows it again.
 - **Space.** The tool bar says how much the box takes, and all boxes together.
-  Analysis > Selections, also in the sidebar's Signal & Waterfall Buffer
-  section, discards one or all of them. The copies are temporary files on the
+  Analysis > Selections, also under Raw Signal in the sidebar's Signals tab,
+  discards one or all of them. The copies are temporary files on the
   internal drive that vanish when the box is discarded or the app quits. In a
   band where recording is not allowed they are kept in memory only.
 - **When you quit**, the app lists the selections so you can tick the ones to
@@ -188,9 +189,20 @@ or when the file is gone. Saving an analysis is separate and always possible.
 
 The file's name gives when the signal was received, in UTC, and its center
 frequency. For a box on a recording that you play back, that is the recording's
-own time, if the recording says when it was made. The Inspector and Radar
-Analysis use the same time. The main waterfall shows when each line was drawn,
-so its times are those of the playback.
+own time, if the recording says when it was made. The Inspector, Radar Analysis
+and the main waterfall use the same time.
+
+## Playing a recording
+
+The bar at the bottom plays and pauses (Space) and has a slider for the place
+in the recording. Beside it are when that part was recorded and the time
+played. While you drag the slider, it says how far back or ahead you are going
+and to what time; the recording moves when you let go.
+
+On the waterfall, new lines still come in at the top. A dotted line marks where
+you moved the recording, and where it started over by itself: the times don't
+carry on across it. A recording that doesn't say when it was made shows the
+time from its start instead.
 
 ## The Inspector's waterfall
 
@@ -215,8 +227,8 @@ today, and names the file only while it holds exactly the part shown. Above it:
   the Inspector opened, or stretches it to fill the window. A very narrow or
   very short box is widened enough to use, and a note says by how much.
 
-**Waterfall colors.** **Colors…** is in the sidebar's Display section for the main
-waterfall, and above the waterfall in an Inspector. Both open the same controls,
+**Waterfall colors.** **Colors…** is under Waterfall in the sidebar's View tab for the
+main waterfall, and above the waterfall in an Inspector. Both open the same controls,
 and each waterfall keeps its own settings. They change the picture only, not the
 measurements.
 
@@ -256,8 +268,8 @@ Two yellow lines, with the name "Analysis band" on the spectrum, limit what the
 side plot, Inspect Band Live and live radar analysis look at. You need them
 only for that: a box on the waterfall has limits of its own.
 
-- **Set it:** ⇧-drag on the spectrum, or use the sidebar's Analysis band
-  section. To take over a box's limits, choose Use as Analysis Band in the
+- **Set it:** ⇧-drag on the spectrum, or use Analysis in the
+  sidebar's Signals tab. To take over a box's limits, choose Use as Analysis Band in the
   box's tool bar.
 - **Move a line:** ⇧-drag it on the spectrum, where it has a grip at the top.
   On the waterfall a ⇧-drag always draws a box, also over a line.
@@ -342,6 +354,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘R | Look for receivers | Receiver |
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
+| ⌘1, ⌘2, ⌘3 | Sidebar tab: Radio, View, Signals | View |
 | ⌘L | Listening on/off | Listen |
 | ⌥⌘M | Mute | Listen |
 | ⌥⌘1 to ⌥⌘8 | AM, USB, LSB, CW, NFM, WFM, D-STAR, FreeDV | Listen |
@@ -410,7 +423,7 @@ Screen (⌥⌘[) and Less Time on Screen (⌥⌘]) in the View menu.
 Zooming in on the main display sharpens it by itself: once the part on
 screen holds fewer than about 800 FFT bins, that part gets its own finer
 analysis, as a larger FFT size would give, and zooming out goes back. The
-caption under the Zoom buttons shows the bin width and resolution bandwidth
+caption under Spectrum in the sidebar's View tab shows the bin width and resolution bandwidth
 (RBW) now on screen, with "(zoomed)" while the finer analysis is showing.
 
 - New lines arrive sharp from about 0.2 s after a zoom at the latest. Lines
@@ -423,7 +436,7 @@ caption under the Zoom buttons shows the bin width and resolution bandwidth
   out of peak searches and snapping, zoomed or not.
 - The FFT size setting, detections, the carrier list and scans stay as they
   are: they work on the whole capture.
-- To have zooming only enlarge, turn off Display, "Finer detail when zoomed".
+- To have zooming only enlarge, turn off Spectrum, "Finer detail when zoomed".
 
 ## Listen Zoom
 
@@ -575,6 +588,22 @@ Tuning steps: 10 Hz in CW, 100 Hz in USB and LSB, 1 kHz in AM, 2.5 kHz in
 NFM, 50 kHz in WFM. Steps land on the step grid.
 
 ## Sidebar
+
+Zoom and the Listen switch, with its mode, frequency and mute button, stay in
+view at the top. Below them, three tabs hold the rest:
+
+| Tab | Shortcut | Sections |
+|---|---|---|
+| Radio | ⌘1 | Source, Receiver (with the antenna profile), Listen, Propagation |
+| View | ⌘2 | Spectrum, Waterfall |
+| Signals | ⌘3 | Analysis (band and background zones), Detections, Raw Signal |
+
+The tab you used last is remembered between launches. In Spectrum, the first
+group of settings (FFT size, Finer detail, Window, Average) also changes what
+markers, peak search and detections read. The second group changes only the
+picture. Saving the raw signal around detected events is in the Detection
+settings (the gear beside Detections). "Keep Mac awake while streaming" is in
+the Receiver menu.
 
 Each sidebar section has a disclosure arrow. A folded section keeps one line
 with its key values (for example the analysis band limits or the listening

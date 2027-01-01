@@ -42,7 +42,7 @@ enum HistoryFormat {
 
     /// Several lines for a popup: what the event is, when, where, how strong,
     /// and whether its raw signal is still held.
-    static func describe(_ event: SpectrumEvent, iq: IQCoverage.State) -> String {
+    static func describe(_ event: SpectrumEvent, iq: IQCoverage.State, clock: String) -> String {
         var lines: [String] = []
         switch event.kind {
         case .impulse:
@@ -57,7 +57,7 @@ enum HistoryFormat {
                 lines.append("Bursty signal: one signal going on and off, " + bursts(event))
             }
         }
-        lines.append("At \(clock(event.startTime)), lasting \(seconds(event.duration))")
+        lines.append("At \(clock), lasting \(seconds(event.duration))")
         lines.append(FrequencyFormatting.string(hertz: event.frequency.lowerBound, decimals: 3) + " to "
                      + FrequencyFormatting.string(hertz: event.frequency.upperBound, decimals: 3))
         lines.append(String(format: "+%.1f dB over the background, peak %.1f dBFS", event.peakExcessDB, event.peakLevelDB))
@@ -99,38 +99,48 @@ extension SpectrumEventKind {
     }
 }
 
-// MARK: Sidebar: history
+// MARK: Sidebar: waterfall
 
-/// How far back the waterfall and the raw signal reach,
-/// auto-save, and the intensity trace.
-struct HistorySection: View {
+/// The waterfall's look, how far back it reaches, and the intensity trace.
+struct WaterfallSection: View {
     @Bindable var controller: StationController
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(SidebarSection.history.title).font(.headline)
-            Text("Shift-drag on the waterfall to select a time and frequency box.")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text(SidebarSection.waterfall.title).font(.headline)
+                Spacer()
+                AreaResetButton(controller: controller, area: .waterfall)
+            }
             liveRow
+            lookRows
             depthRows
-            iqRows
-            selectionRow
-            autoSaveRows
+            placeRows
             traceRows
-            zoneRows
         }
     }
 
+    @ViewBuilder private var lookRows: some View {
+        ColorSettingsButton(settings: .main(controller))
+        NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
+                     help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
+    }
+
+    @ViewBuilder private var placeRows: some View {
+        Toggle("History follows tuning", isOn: $controller.waterfall.historyFollowsTuning)
+            .help("On: after a retune, older waterfall lines slide sideways to stay under their own frequencies, so a signal stays in one column. Off: the classic screen-fixed waterfall of hardware radios, where older lines stay where they were drawn and only lines since the last retune match the frequency scale.")
+        Toggle("Tint bands and boxes on the waterfall", isOn: $controller.historySettings.tintOverlays)
+            .help("Off: the analysis band, boxes and zones are outlines, so the waterfall colors inside them are unchanged.")
+    }
+
     @ViewBuilder private var liveRow: some View {
-        if let anchor = controller.historyAnchor, let time = controller.time(ofLine: anchor) {
+        if let anchor = controller.historyAnchor, let clock = controller.clockText(ofLine: anchor) {
             HStack {
-                Text("Paused at \(HistoryFormat.clock(time))")
+                Text("Paused at \(clock)")
                     .font(.caption)
                     .foregroundStyle(.orange)
                 Spacer()
                 Button("Live") { controller.goLive() }
-                    .keyboardShortcut(.end, modifiers: [])
             }
         } else {
             Text("Live. Scroll up over the waterfall to go back.")
@@ -150,6 +160,47 @@ struct HistorySection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var traceRows: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Intensity trace", selection: $controller.historySettings.traceSide) {
+                ForEach(TraceSide.allCases) { side in Text(side.name).tag(side) }
+            }
+            .help("A strip beside the waterfall with the level of each line. Click its header to choose what it shows and how much it is smoothed.")
+            if controller.historySettings.traceSide != .off {
+                if controller.historySettings.traceMetric == .occupancy {
+                    Stepper(String(format: "Above baseline by %.1f dB", controller.historySettings.occupancyThresholdDB),
+                            value: $controller.historySettings.occupancyThresholdDB, in: 0.5 ... 20, step: 0.5)
+                }
+                // Two lines kept whatever it says, so the controls below
+                // don't move as the estimate comes and goes.
+                Text(periodicityText).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2, reservesSpace: true)
+            }
+        }
+    }
+
+    private var periodicityText: String {
+        guard let estimate = controller.periodicity, estimate.strength >= 0.15, estimate.cycles >= 3 else {
+            return "No clear repetition in the lines on screen."
+        }
+        return String(format: "Repeats about every %@ (strength %.2f, %.0f cycles on screen).",
+                      HistoryFormat.seconds(estimate.period), estimate.strength, estimate.cycles)
+    }
+}
+
+// MARK: Sidebar: raw signal
+
+/// How much raw I/Q is kept in memory, and the boxes that hold a copy.
+struct RawBufferRows: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        iqRows
+        Text("Shift-drag on the waterfall to select a time and frequency box.")
+            .font(.caption).foregroundStyle(.secondary)
+        selectionRow
     }
 
     /// Hidden boxes still take space, so it shows here too.
@@ -200,6 +251,16 @@ struct HistorySection: View {
             }
         }
     }
+}
+
+/// Saving the raw signal around each detected event, in the Detection
+/// settings.
+struct AutoSaveRows: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        autoSaveRows
+    }
 
     private var autoSaveRows: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -227,42 +288,30 @@ struct HistorySection: View {
         return text
     }
 
-    private var traceRows: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Picker("Intensity trace", selection: $controller.historySettings.traceSide) {
-                ForEach(TraceSide.allCases) { side in Text(side.name).tag(side) }
+    private func kindBinding(_ kind: SpectrumEventKind,
+                             in path: WritableKeyPath<HistorySettings, Set<SpectrumEventKind>>) -> Binding<Bool> {
+        Binding(
+            get: { controller.historySettings[keyPath: path].contains(kind) },
+            set: { on in
+                if on { controller.historySettings[keyPath: path].insert(kind) } else { controller.historySettings[keyPath: path].remove(kind) }
             }
-            if controller.historySettings.traceSide != .off {
-                Picker("Shows", selection: $controller.historySettings.traceMetric) {
-                    ForEach(IntensityMetric.allCases) { metric in Text(metric.name).tag(metric) }
-                }
-                if controller.historySettings.traceMetric == .occupancy {
-                    Stepper(String(format: "Above baseline by %.1f dB", controller.historySettings.occupancyThresholdDB),
-                            value: $controller.historySettings.occupancyThresholdDB, in: 0.5 ... 20, step: 0.5)
-                }
-                Picker("Smoothing", selection: $controller.historySettings.traceSmoothing) {
-                    Text("Off").tag(1)
-                    ForEach([3, 5, 9, 15], id: \.self) { n in Text("\(n) lines").tag(n) }
-                }
-                .help("Averages the drawn trace over a few lines. Periodicity and analysis use the raw values.")
-                // Two lines kept whatever it says, so the controls below
-                // don't move as the estimate comes and goes.
-                Text(periodicityText).font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(2, reservesSpace: true)
-                Button("Inspect Band Live") {
-                    openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
-                }
-                .help("Opens a window with a zoomed live view of the analysis band (without one, of the active box or what is on screen), its modulation spectrum and measurements.")
-            }
-        }
+        )
+    }
+}
+
+// MARK: Sidebar: analysis
+
+/// Background zones: signal-free segments the trace, impulse marks and
+/// modulation spectrum can watch instead of the whole band.
+struct BackgroundZoneRows: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        zoneRows
     }
 
-    /// Background zones: signal-free segments the trace, impulse marks and
-    /// modulation spectrum can watch instead of the whole band.
     private var zoneRows: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Tint bands and boxes on the waterfall", isOn: $controller.historySettings.tintOverlays)
-                .help("Off: the analysis band, boxes and zones are outlines, so the waterfall colors inside them are unchanged.")
             Toggle("Use background zones", isOn: $controller.historySettings.useBackgroundZones)
                 .help("When on, the trace, impulse marks and modulation spectrum look only at the zones, so strong signals cannot mask a small broadband rise.")
             ForEach(controller.historySettings.backgroundZones, id: \.self) { zone in
@@ -301,23 +350,18 @@ struct HistorySection: View {
             .fixedSize()
         }
     }
+}
 
-    private var periodicityText: String {
-        guard let estimate = controller.periodicity, estimate.strength >= 0.15, estimate.cycles >= 3 else {
-            return "No clear repetition in the lines on screen."
+/// Opens the live inspector on the analysis band.
+struct InspectBandButton: View {
+    let controller: StationController
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Inspect Band Live") {
+            openWindow(id: InspectorScene.windowID, value: controller.openLiveInspector())
         }
-        return String(format: "Repeats about every %@ (strength %.2f, %.0f cycles on screen).",
-                      HistoryFormat.seconds(estimate.period), estimate.strength, estimate.cycles)
-    }
-
-    private func kindBinding(_ kind: SpectrumEventKind,
-                             in path: WritableKeyPath<HistorySettings, Set<SpectrumEventKind>>) -> Binding<Bool> {
-        Binding(
-            get: { controller.historySettings[keyPath: path].contains(kind) },
-            set: { on in
-                if on { controller.historySettings[keyPath: path].insert(kind) } else { controller.historySettings[keyPath: path].remove(kind) }
-            }
-        )
+        .help("Opens a window with a zoomed live view of the analysis band (without one, of the active box or what is on screen), its modulation spectrum and measurements.")
     }
 }
 
@@ -329,7 +373,6 @@ struct EventsSection: View {
     @State private var showingDetection = false
     @Environment(\.openWindow) private var openWindow
     @State private var showingInventory = false
-    @State private var carrierSort: CarrierSort = .frequency
     /// Rows shown in the sidebar; the rest are in the Detections window.
     static let sidebarRows = 6
 
@@ -360,13 +403,13 @@ struct EventsSection: View {
     private var listCount: Int {
         if controller.historySettings.eventListMode == .events { return controller.shownEvents.count }
         let interference = controller.interference
-        return interference.ungrouped(controller.sortedCarriers(by: carrierSort)).count + interference.groupedCombs.count
+        return interference.ungrouped(controller.sortedCarriers(by: controller.carrierSort)).count + interference.groupedCombs.count
     }
 
     private var carriersList: some View {
         // A comb's lines are one item, not a carrier each.
         let combs = controller.interference.groupedCombs
-        let all = controller.interference.ungrouped(controller.sortedCarriers(by: carrierSort))
+        let all = controller.interference.ungrouped(controller.sortedCarriers(by: controller.carrierSort))
         // Combs take rows too, so the list keeps its height.
         let shown = Array(all.prefix(max(Self.sidebarRows - combs.count, 0)))
         return VStack(alignment: .leading, spacing: 6) {
@@ -394,7 +437,7 @@ struct EventsSection: View {
             // the gear above and the pop-up button's arrows.
             HStack {
                 Text("Sort")
-                Picker("Sort", selection: $carrierSort) {
+                Picker("Sort", selection: $controller.carrierSort) {
                     ForEach(CarrierSort.allCases) { sort in Text(sort.name).tag(sort) }
                 }
                 .labelsHidden()
@@ -494,7 +537,7 @@ struct EventsSection: View {
                     Text("Nothing marked yet.").font(.caption).foregroundStyle(.secondary).padding(4)
                 }
                 ForEach(events) { event in
-                    EventRow(event: event, selected: event.id == controller.selectedEventID,
+                    EventRow(event: event, clock: controller.clockText(startOf: event), selected: event.id == controller.selectedEventID,
                              iq: controller.iqState(of: event)) {
                         controller.show(event)
                     }
@@ -545,6 +588,8 @@ struct ListRowPlaceholder: View {
 
 private struct EventRow: View {
     let event: SpectrumEvent
+    /// When it began.
+    let clock: String
     let selected: Bool
     let iq: IQCoverage.State
     let action: () -> Void
@@ -555,7 +600,7 @@ private struct EventRow: View {
                 Circle().fill(event.kind.color).frame(width: 8, height: 8).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack {
-                        Text(HistoryFormat.clock(event.startTime)).monospacedDigit()
+                        Text(clock).monospacedDigit()
                         Text(event.name)
                         if event.isOpen { Text("now").foregroundStyle(.orange) }
                     }

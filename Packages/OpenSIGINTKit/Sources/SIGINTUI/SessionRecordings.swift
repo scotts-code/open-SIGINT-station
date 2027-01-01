@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// The IQ recordings made since the app opened, for the Recordings heading.
+/// The IQ recordings made since the app opened, for the Raw Signal heading.
 /// Kept by name, so moving one to the save folder doesn't count it twice.
 /// Automatic event and carrier saves are not in it.
 struct SessionRecordings: Equatable {

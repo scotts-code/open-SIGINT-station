@@ -828,7 +828,7 @@ public final class DecoderController {
         let source = station.activeSelection?.name ?? "Selection"
         guard let signal = await station.rawSignal(of: region), let fc = signal.slice.centerFrequency else {
             lastResult = "\(name): nothing was decoded, because the raw signal of \(source) is no longer in memory. Draw a box on newer signal, "
-                + "or raise Raw I/Q buffer (now \(Int(station.historySettings.iqSeconds)) s) in the Signal & Waterfall Buffer section."
+                + "or raise Raw I/Q buffer (now \(Int(station.historySettings.iqSeconds)) s) under Raw Signal in the sidebar's Signals tab."
                 + (station.pausedShortfallText.map { " " + $0 } ?? "")
             finishBox(box, run: run, summary: lastResult ?? "")
             station.log("\(name) on \(source): the raw signal is no longer in memory")

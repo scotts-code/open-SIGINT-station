@@ -300,13 +300,16 @@ struct BandBarPainter {
 }
 
 /// Picks the color scheme for the bars and the Band Plan window. One setting
-/// serves both, wherever this is shown.
+/// serves both, wherever this is shown. Reads `displayChoices`, not
+/// `waterfall`, which Auto range changes many times a second: an open menu
+/// could then not be clicked.
 struct BandPlanColorsPicker: View {
     let title: String
-    @Bindable var controller: StationController
+    let controller: StationController
 
     var body: some View {
-        Picker(title, selection: $controller.waterfall.bandPlanColors) {
+        Picker(title, selection: Binding(get: { controller.displayChoices.bandPlanColors },
+                                         set: { controller.waterfall.bandPlanColors = $0 })) {
             ForEach(BandPlanColors.allCases) { Text($0.name).tag($0) }
         }
     }
