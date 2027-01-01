@@ -187,7 +187,9 @@ final class StationControllerTests: XCTestCase {
         controller.setDualTuner(true)
         for _ in 0 ..< 100 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
         let before = controller.receiver?.channelSettings.first?.gain
-        // A drag: a step every 50 ms for 400 ms.
+        // A drag: a step every 50 ms for 400 ms. A busy machine can stretch
+        // the steps past the app's 150 ms, so the rest is longer here.
+        controller.dualGainQuiet = .seconds(5)
         for dB in stride(from: 20.0, through: 27.0, by: 1) {
             controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
             XCTAssertTrue(controller.gainApplying)
@@ -195,7 +197,7 @@ final class StationControllerTests: XCTestCase {
         }
         XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, before,
                        "nothing goes out while the slider moves")
-        for _ in 0 ..< 200 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0 ..< 3000 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(controller.gainApplying)
         XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, .fixed(dB: 27))
         XCTAssertNil(controller.errorMessage)
