@@ -326,7 +326,9 @@ private struct InspectorContent: View {
             }
             Spacer()
             Button("Listen") { inspector.listen() }
-                .help("Moves the listening frequency and filter to this band and turns audio on.")
+                .help("Listen\nListens live at this band: moves the listening frequency here, turns audio on, "
+                      + "and picks the mode and filter that suit the signal.")
+            PlaySavedButton(inspector: inspector)
             Button("Measure") { Task { await inspector.measure() } }
                 .help("Finds and measures the signals in this box and lists what each may be. Identify in the main window opens an inspector and does this for you.")
             if let id = inspector.selectionID {
@@ -708,6 +710,32 @@ private struct ModulationPlot: View {
             if k == 1 { path.move(to: p) } else { path.addLine(to: p) }
         }
         return path
+    }
+}
+
+/// Play: the box's saved signal through the speakers, or Stop while it plays.
+private struct PlaySavedButton: View {
+    let inspector: InspectorController
+
+    var body: some View {
+        Button(playing ? "Stop" : "Play") { Task { await inspector.play() } }
+            .disabled(inspector.isPreparingPlay)
+            .help(help)
+    }
+
+    private var playing: Bool {
+        #if canImport(AVFoundation)
+        return inspector.player.isPlaying
+        #else
+        return false
+        #endif
+    }
+
+    private var help: String {
+        var text = "Play\nPlays the saved I/Q of this box (not the live signal), demodulated with the mode Listen would pick, "
+            + "while the receiver keeps running. The privacy rules apply as they do live."
+        if let note = inspector.playNote { text += "\n\n" + note }
+        return text
     }
 }
 #endif
