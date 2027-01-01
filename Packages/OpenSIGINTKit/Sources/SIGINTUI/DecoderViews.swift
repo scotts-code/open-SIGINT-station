@@ -76,7 +76,7 @@ public struct DecoderMenuItems: View {
         Toggle("Include MARS and CAP Bands", isOn: binding(\.marsAndCAP))
             .help("D-STAR is decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
         Menu("Where Decoders Look") {
-            ForEach(PlacedDecoder.all) { decoder in DecoderPlacePicker(decoders: decoders, decoder: decoder) }
+            DecoderPlaceList(controller: controller)
         }
         .help("Lets each live decoder look only in the Listen filter or the analysis band, or on all its standard frequencies.")
         Divider()
@@ -413,6 +413,16 @@ private struct DecodeLogTab: View {
         controller.decoders.shownEntryID = nil
         selection = id
         proxy.scrollTo(id)
+    }
+}
+
+/// Where every live decoder looks, one picker each: submenus in a menu,
+/// pop-up buttons in a form.
+struct DecoderPlaceList: View {
+    let controller: StationController
+
+    var body: some View {
+        ForEach(PlacedDecoder.all) { decoder in DecoderPlacePicker(decoders: controller.decoders, decoder: decoder) }
     }
 }
 
