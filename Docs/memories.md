@@ -93,7 +93,11 @@ memories, and untick what you don't want.
   as it is unless you choose the other one.
 - CHIRP's FM is NFM in this app.
 - Tones, offsets, power and D-STAR call signs are kept and go back out with an
-  export, but the app doesn't use them. An ID-5100 file's bank names and the
+  export, but Listen doesn't use them. A station's details say which tone it sends
+  and which one it opens on.
+- From RT Systems files, only the setting that sends a tone is known. A station with
+  tone squelch or DCS keeps both tone frequencies, and its details say that the setting was
+  not read. An ID-5100 file's bank names and the
   D-STAR call signs in RT Systems files are not read.
 
 Export writes the chosen bank as a CHIRP file. CHIRP files have no banks, so

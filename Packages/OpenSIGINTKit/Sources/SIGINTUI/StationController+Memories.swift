@@ -178,12 +178,13 @@ extension StationController {
         if station.shiftHz != 0 {
             text += " · transmit \(FrequencyFormatting.compact(hertz: abs(station.shiftHz))) " + (station.shiftHz < 0 ? "lower" : "higher")
         }
+        if let tone = station.toneText { text += " · " + tone }
         return text
     }
 
-    /// Its notes, or what it is, and the file it came from.
+    /// What it is, its notes, and the file it came from.
     nonisolated static func details(of memory: Memory) -> String {
-        let text = memory.station.comment.isEmpty ? describe(memory.station) : memory.station.comment
+        let text = describe(memory.station) + (memory.station.comment.isEmpty ? "" : "\n" + memory.station.comment)
         return memory.source.map { text + "\nFrom “\($0)”" } ?? text
     }
 

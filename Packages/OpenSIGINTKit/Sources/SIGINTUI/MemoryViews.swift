@@ -640,7 +640,7 @@ struct StationImportSheet: View {
             destination
             List(work.file.stations) { item in row(item) }
                 .frame(minHeight: 300)
-            Text("CHIRP's FM is NFM in this app. Tones, offset, power and call signs are kept for export. The file has no antenna input or gain, so those stay as they are when you jump, unless the frequency needs another input.")
+            Text("CHIRP's FM is NFM in this app. Tones, offset, power and call signs are kept for export. Listen doesn't use the tones. The file has no antenna input or gain, so those stay as they are when you jump, unless the frequency needs another input.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
