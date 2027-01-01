@@ -242,7 +242,10 @@ final class MemoriesTests: XCTestCase {
         controller.stepMemory(1)
         XCTAssertEqual(controller.memories.current?.id, second.id, "the steps go on from the last memory")
 
+        controller.memories.openList = .init(id: list.id)
         controller.copyToMemories(station, from: list.id)
+        XCTAssertNil(controller.memories.draft, "one sheet at a time")
+        controller.memories.listClosed()
         controller.save(try XCTUnwrap(controller.memories.draft))
         XCTAssertEqual(controller.memories.book.memories.last?.station, station)
         XCTAssertEqual(controller.memories.current?.id, second.id, "a copy doesn't move Listen")

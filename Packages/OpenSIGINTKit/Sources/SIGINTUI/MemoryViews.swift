@@ -735,7 +735,7 @@ private struct MemorySheets: ViewModifier {
             }
             .sheet(item: $desk.draft) { MemorySheet(controller: controller, draft: $0) }
             .sheet(item: $desk.importing) { StationImportSheet(controller: controller, work: $0) }
-            .sheet(item: $desk.openList) { StationListSheet(controller: controller, listID: $0.id) }
+            .sheet(item: $desk.openList, onDismiss: { desk.listClosed() }) { StationListSheet(controller: controller, listID: $0.id) }
             .alert("This file can't be imported", isPresented: Binding(get: { desk.importProblem != nil }, set: { if !$0 { desk.importProblem = nil } })) {
                 Button("OK") {}
             } message: {

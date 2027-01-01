@@ -87,9 +87,14 @@ extension StationController {
     func copyToMemories(_ station: Station, from listID: UUID) {
         var memory = Memory(station: station, source: memories.book.list(listID)?.source)
         if case .bank(let id) = memories.book.choice { memory.banks = [id] }
-        memories.openList = nil
         memories.pick = nil
-        memories.draft = draft(of: memory, isEdit: false)
+        let copy = draft(of: memory, isEdit: false)
+        if memories.openList == nil {
+            memories.draft = copy
+        } else {
+            memories.draftAfterList = copy
+            memories.openList = nil
+        }
     }
 
     private func draft(of saved: Memory, isEdit: Bool) -> MemoryDraft {

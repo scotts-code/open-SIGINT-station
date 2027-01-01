@@ -44,6 +44,9 @@ final class MemoryDesk {
     var importing: StationImport?
     var openList: OpenList?
     var importProblem: String?
+    /// A copy waiting for the list's sheet to close: a window shows one
+    /// sheet at a time.
+    @ObservationIgnored var draftAfterList: MemoryDraft?
     var showingImporter = false
     /// The details open on the Memory bar.
     var pick: MemoryPick?
@@ -75,6 +78,12 @@ final class MemoryDesk {
         }
         if new != book { book = new }
         return result
+    }
+
+    func listClosed() {
+        guard let waiting = draftAfterList else { return }
+        draftAfterList = nil
+        draft = waiting
     }
 
     func dismissProblem() { problem = nil }
