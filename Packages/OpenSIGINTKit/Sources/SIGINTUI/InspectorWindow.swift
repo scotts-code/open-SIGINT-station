@@ -530,6 +530,7 @@ private struct InspectorWaterfall: View {
     @State private var boxCache = PictureCache()
     /// The view when a pinch began.
     @State private var pinchStart: PictureZoom?
+    @State private var pointer = InspectorPointer()
 
     var body: some View {
         // Read in body so SwiftUI redraws when the lines arrive (see InspectorSpectrum).
@@ -579,6 +580,13 @@ private struct InspectorWaterfall: View {
             }
             .clipped()
             .contentShape(Rectangle())
+            .overlay { if isRegion { InspectorPointerView(inspector: inspector, pointer: pointer, size: geometry.size) } }
+            .onContinuousHover { phase in
+                switch phase {
+                case let .active(place): pointer.location = place
+                case .ended: if pointer.line == nil { pointer.location = nil }
+                }
+            }
             .gesture(isRegion ? slicing(size: geometry.size, band: band, time: time) : nil)
             .simultaneousGesture(isRegion ? pinching : nil)
             #if os(macOS)
@@ -617,6 +625,7 @@ private struct InspectorWaterfall: View {
                 pinchStart = start
                 // A pinch is not the start of a slice line.
                 dragStart = nil
+                pointer.line = nil
                 let factor = Double(value.magnification)
                 inspector.zoomPicture(frequency: factor, time: factor, atX: value.startAnchor.x, y: value.startAnchor.y, from: start)
             }
@@ -633,6 +642,7 @@ private struct InspectorWaterfall: View {
                 if dragStart == nil, shiftIsDown() { drawnBox = CGRect(origin: value.startLocation, size: .zero) }
                 let start = dragStart ?? value.startLocation
                 dragStart = start
+                pointer.location = value.location
                 if drawnBox != nil {
                     let x = min(max(value.location.x, 0), size.width), y = min(max(value.location.y, 0), size.height)
                     drawnBox = CGRect(x: min(start.x, x), y: min(start.y, y), width: abs(x - start.x), height: abs(y - start.y))
@@ -652,11 +662,13 @@ private struct InspectorWaterfall: View {
                 var line = WaterfallSlice(x0: zoom.boxX(drawn.x0), y0: zoom.boxY(drawn.y0), x1: zoom.boxX(drawn.x1), y1: zoom.boxY(drawn.y1))
                 line.width = width
                 inspector.slice = line
+                pointer.line = line
             }
             .onEnded { value in
                 defer {
                     dragStart = nil
                     drawnBox = nil
+                    pointer.line = nil
                 }
                 guard size.width > 0, size.height > 0 else { return }
                 if let box = drawnBox {

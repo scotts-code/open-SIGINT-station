@@ -448,16 +448,11 @@ struct SlicePanel: View {
             }
             return text
         }
-        let f0 = band.lowerBound + slice.x0 * (band.upperBound - band.lowerBound)
-        let f1 = band.lowerBound + slice.x1 * (band.upperBound - band.lowerBound)
-        let span = time.upperBound - time.lowerBound
-        let t0 = time.upperBound - slice.y0 * span, t1 = time.upperBound - slice.y1 * span
+        let width = band.upperBound - band.lowerBound, span = time.upperBound - time.lowerBound
         let from = frequencyText(slice.x0, band: band), fromTime = timeText(slice.y0, time)
         let to = frequencyText(slice.x1, band: band), toTime = timeText(slice.y1, time)
         var text = "\(from) at \(fromTime) to \(to) at \(toTime)"
-        if abs(t1 - t0) > 1e-9, abs(f1 - f0) > 0 {
-            text += " · " + RegionMeasurement.format((f1 - f0) / (t1 - t0), .hertzPerSecond)
-        }
+        text += " · " + PointerText.change(frequency: (slice.x1 - slice.x0) * width, time: (slice.y0 - slice.y1) * span)
         let values = InspectorMath.along(lines, slice: slice, width: slice.width).filter { $0 > -299 }
         if let peak = values.max(), !values.isEmpty {
             var sum = 0.0

@@ -225,7 +225,16 @@ Every line uses all of the signal in its stretch of time, up to 1,200 lines, so
 a smaller box also shows finer detail in time. The scale at its left shows the
 time of day, or the time since the box starts when the marks are less than a
 second apart. The line under the window's title adds the date when that isn't
-today, and names the file only while it holds exactly the part shown. Above it:
+today, and names the file only while it holds exactly the part shown.
+
+A tag beside the pointer reads the time, frequency and level there, as on the
+main waterfall. While you drag a line, its first point keeps its own time and
+frequency, and the pointer's tag adds the change since then: Δf in frequency, Δt
+in time, and the slope, such as "slope +82.000 kHz/s". The slope is positive when
+the frequency rises with time, whichever end you start from. The Slice line
+under the waterfall keeps these numbers.
+
+Above the waterfall:
 
 - **Smoothing** averages neighboring frequencies and times. The noise settles,
   so a faint signal that is wide and lasts a while stands out. Narrow lines

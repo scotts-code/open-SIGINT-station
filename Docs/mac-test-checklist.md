@@ -480,6 +480,10 @@ With the `oth` recording playing:
   center**: the middle should read 0 and a line below should name the center.
 - [ ] Scroll the inspector with the pointer over the waterfall, not zoomed. The
   window should scroll as before.
+- [ ] Move the pointer over the inspector's waterfall. A tag should show time,
+  frequency and level, as on the main waterfall. Drag a line along a sweep: the
+  first point should keep its time and frequency, and the pointer's tag should
+  add Δf, Δt and the slope. The Slice line below should show the same slope.
 - [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
