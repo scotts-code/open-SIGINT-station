@@ -1,6 +1,34 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import Foundation
+
+/// What a number field holds while it is edited. Leaving a field, or closing
+/// the popover it is in, sets its number only if something else was typed:
+/// the number may have moved on by itself meanwhile, and setting it by hand
+/// turns off what moves it (Auto range).
+struct NumberEntry: Equatable {
+    var text = ""
+    private var shown = ""
+
+    mutating func show(_ text: String) {
+        self.text = text
+        shown = text
+    }
+
+    /// The number typed: plain, or with a k/M suffix ("2.7k"). Nil when
+    /// nothing was typed, or no number.
+    var typed: Double? {
+        guard text != shown else { return nil }
+        var digits = text.trimmingCharacters(in: .whitespaces).lowercased()
+            .replacingOccurrences(of: "hz", with: "").trimmingCharacters(in: .whitespaces)
+        var multiplier = 1.0
+        if digits.hasSuffix("k") { multiplier = 1e3; digits.removeLast() }
+        else if digits.hasSuffix("m") { multiplier = 1e6; digits.removeLast() }
+        return Double(digits.trimmingCharacters(in: .whitespaces)).map { $0 * multiplier }
+    }
+}
+
 #if canImport(SwiftUI)
 import SwiftUI
 
@@ -24,13 +52,21 @@ struct NumberSlider: View {
     /// figure where a lower number means more of the thing, so right is
     /// always "more". The field still shows the plain number.
     let reversed: Bool
+    /// Width of the text field: sized to the longest value it shows.
+    let fieldWidth: CGFloat
+    /// When set, the field and unit sit right-aligned in a column this
+    /// wide, so the sliders of several rows end at the same place.
+    let valueColumn: CGFloat?
+    /// The value is set automatically. Turning that on drops a number that
+    /// was typed but not entered, so leaving the field doesn't turn it off.
+    let isAutomatic: Bool
 
-    @State private var text = ""
+    @State private var entry = NumberEntry()
     @FocusState private var editing: Bool
 
     init(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double? = nil, logarithmic: Bool = false,
          unit: String = "", decimals: Int = 0, display: ((Double) -> String)? = nil, help: String = "",
-         reversed: Bool = false) {
+         reversed: Bool = false, fieldWidth: CGFloat = 64, valueColumn: CGFloat? = nil, isAutomatic: Bool = false) {
         self.title = title
         _value = value
         self.range = range
@@ -41,29 +77,49 @@ struct NumberSlider: View {
         self.display = display
         self.help = help
         self.reversed = reversed
+        self.fieldWidth = fieldWidth
+        self.valueColumn = valueColumn
+        self.isAutomatic = isAutomatic
     }
 
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
                 .frame(minWidth: 56, alignment: .leading)
+            // The slider gives up room first, so the field and its unit
+            // ("dB less") always fit in the sidebar.
             Slider(value: sliderValue, in: sliderRange)
-            TextField(title, text: $text)
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .frame(width: 64)
-                .focused($editing)
-                .onSubmit(commit)
-                .accessibilityLabel(title)
-            if !unit.isEmpty {
-                Text(unit).foregroundStyle(.secondary).frame(minWidth: 22, alignment: .leading)
+                .frame(minWidth: 40, maxWidth: .infinity)
+            if let valueColumn {
+                valueArea.frame(width: valueColumn, alignment: .trailing).layoutPriority(1)
+            } else {
+                valueArea.layoutPriority(1)
             }
         }
         .help(help)
         .onAppear(perform: sync)
         .onChange(of: value) { if !editing { sync() } }
+        .onChange(of: isAutomatic) { if isAutomatic { sync() } }
         .onChange(of: editing) { if !editing { commit() } }
+    }
+
+    private var valueArea: some View {
+        HStack(spacing: 4) {
+            TextField(title, text: $entry.text)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: fieldWidth)
+                .focused($editing)
+                .onSubmit(commit)
+                .accessibilityLabel(title)
+            if !unit.isEmpty {
+                // Never broken mid-word ("dB / les / s" in a narrow
+                // sidebar): the slider gives up the room instead.
+                Text(unit).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    .frame(minWidth: valueColumn == nil ? 22 : 0, alignment: .leading)
+            }
+        }
     }
 
     private var sliderRange: ClosedRange<Double> {
@@ -96,20 +152,11 @@ struct NumberSlider: View {
     }
 
     private func sync() {
-        text = display?(value) ?? String(format: "%.\(decimals)f", value)
+        entry.show(display?(value) ?? String(format: "%.\(decimals)f", value))
     }
 
-    /// Accepts a plain number, or one with a k/M suffix ("2.7k").
     private func commit() {
-        let cleaned = text.trimmingCharacters(in: .whitespaces).lowercased()
-            .replacingOccurrences(of: "hz", with: "").trimmingCharacters(in: .whitespaces)
-        var multiplier = 1.0
-        var digits = cleaned
-        if digits.hasSuffix("k") { multiplier = 1e3; digits.removeLast() }
-        else if digits.hasSuffix("m") { multiplier = 1e6; digits.removeLast() }
-        if let number = Double(digits.trimmingCharacters(in: .whitespaces)) {
-            value = min(max(number * multiplier, range.lowerBound), range.upperBound)
-        }
+        if let number = entry.typed { value = min(max(number, range.lowerBound), range.upperBound) }
         sync()
     }
 }

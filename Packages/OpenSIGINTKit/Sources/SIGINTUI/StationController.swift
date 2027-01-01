@@ -36,6 +36,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     /// Waterfall lines per second.
     public var rowsPerSecond = 30.0
     public var colorMap: ColorMap = .classic
+    /// Where the middle color falls (`WaterfallColors.midtones`).
+    public var midtones = WaterfallColors.evenMidtones
     /// Fit the dB range to the noise and the strongest signal continuously.
     public var autoScale = true
     public var scale = DisplayScale.default
@@ -67,7 +69,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
+        case fftSize, window, averaging, rowsPerSecond, colorMap, midtones, autoScale, scale, showPeakHold, historyFollowsTuning
         case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, bandPlanColors
     }
 
@@ -81,6 +83,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         averaging = (try? c.decodeIfPresent(Float.self, forKey: .averaging)) ?? d.averaging
         rowsPerSecond = (try? c.decodeIfPresent(Double.self, forKey: .rowsPerSecond)) ?? d.rowsPerSecond
         colorMap = (try? c.decodeIfPresent(ColorMap.self, forKey: .colorMap)) ?? d.colorMap
+        midtones = WaterfallColors.clamped((try? c.decodeIfPresent(Double.self, forKey: .midtones)) ?? d.midtones)
         autoScale = (try? c.decodeIfPresent(Bool.self, forKey: .autoScale)) ?? d.autoScale
         scale = (try? c.decodeIfPresent(DisplayScale.self, forKey: .scale)) ?? d.scale
         showPeakHold = (try? c.decodeIfPresent(Bool.self, forKey: .showPeakHold)) ?? d.showPeakHold
@@ -94,6 +97,9 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showMine = (try? c.decodeIfPresent(Bool.self, forKey: .showMine)) ?? d.showMine
         bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
+
+    /// How levels become colors.
+    public var colors: WaterfallColors { WaterfallColors(colorMap, midtones: midtones) }
 }
 
 /// Where demodulated audio goes.
@@ -111,6 +117,9 @@ public enum AudioOutput: String, CaseIterable, Identifiable, Sendable, Codable {
 public struct AudioSettings: Equatable, Sendable, Codable {
     public var enabled = false
     public var demod = DemodSettings(mode: .am)
+    /// A digital mode in place of `demod.mode`, or nil. Set it with
+    /// `StationController.setListenMode`.
+    public var digital: DigitalMode?
     /// The last filter width used in each mode.
     public var bandwidths: [DemodMode: Double] = [:]
     /// 0 to 1.
@@ -143,16 +152,20 @@ public final class StationController {
     public var pendingRawImport: RawImportDraft?
     /// The open recording's SigMF annotations, drawn as boxes on the waterfall.
     public private(set) var recordingAnnotations: RecordingAnnotations?
-    /// The band the playing recording really holds, hertz, when it is a saved
-    /// region. Nil for any other recording, and for a receiver.
-    public private(set) var savedBand: ClosedRange<Double>?
+    /// The band the open recording was cut to, when it is a saved box: beyond
+    /// it there is only what the cutting filter left.
+    public internal(set) var savedBand: ClosedRange<Double>? { didSet { noteSavedBand() } }
+    /// The waterfall lines from saved boxes, oldest first.
+    var savedBandRuns: [SavedBandRun] = []
     @ObservationIgnored var annotationBoxCache: (key: [Int], boxes: [RecordingAnnotations.Box])?
     /// `recordingAnnotations` with the crowded ones joined, for a line gap.
     @ObservationIgnored var joinedAnnotations: (gap: Int, annotations: RecordingAnnotations)?
     public private(set) var sourceName: String?
     /// Blocked bands and modes for decoders (the bits workspace included),
     /// recording and listening (N-12).
-    public var privacyPolicy: PrivacyPolicy = .usDefault
+    public var privacyPolicy: PrivacyPolicy = .usDefault {
+        didSet { updateSound() }
+    }
     public internal(set) var errorMessage: String?
     /// Why the last recording was refused or stopped by itself: shown by the
     /// Record button until a recording starts or it is dismissed.
@@ -197,6 +210,7 @@ public final class StationController {
                 refreshAntennas()
                 moveListeningToTuner(from: oldValue, to: displayedChannel)
             }
+            updateSound()
         }
     }
 
@@ -230,6 +244,10 @@ public final class StationController {
     public private(set) var history: WaterfallHistory
     /// The latest averaged spectrum in dBFS, lowest frequency first.
     public private(set) var spectrum: [Float] = []
+    /// Counts the lines taken, for the waterfall to see that there is a new
+    /// one: the histories are not observed, and a line can have the same
+    /// levels as the last (a silent recording).
+    private(set) var linesShown = 0
     public private(set) var peakHold = PeakHold()
     /// The zoomed-in part of the latest line at finer resolution, while the
     /// display is zoomed in far enough to need it.
@@ -321,6 +339,8 @@ public final class StationController {
     public private(set) var isRecording = false
     public private(set) var recordingSeconds: Double = 0
     public internal(set) var lastRecording: URL?
+    /// The boxes whose raw signal is in a file already.
+    var savedSignals = SavedSignals()
     /// The IQ recording just saved, for the note in the status bar (with
     /// Show in Finder) until it is dismissed or another recording starts.
     public var savedRecording: URL? {
@@ -420,7 +440,7 @@ public final class StationController {
         let vfo: String = FrequencyFormatting.string(hertz: d.vfoFrequency)
         let width: String = FrequencyFormatting.string(hertz: d.bandwidth, decimals: 1)
         let squelch: String = d.squelchDB.map { String(format: "squelch %.0f dB", $0) } ?? "squelch off"
-        return "\(d.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
+        return "\(audio.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
     }
 
     static func describe(_ band: AnalysisBand) -> String {
@@ -547,6 +567,11 @@ public final class StationController {
     public var historySettings = HistorySettings() {
         didSet { historySettingsChanged(from: oldValue) }
     }
+    /// How much time the waterfall's rows stand for (`setTimeScale`).
+    public internal(set) var timeScale = TimeScale()
+    /// `history.capacity`, for menus: reading `history` itself would rebuild
+    /// them at every line.
+    @ObservationIgnored let waterfallRows: Int
     /// Every waterfall line for as far back as the depth setting reaches, at
     /// screen resolution. Not observed: the renderer reads it every frame,
     /// and `history` changing already redraws the overlay.
@@ -591,6 +616,10 @@ public final class StationController {
     public internal(set) var periodicity: PeriodicityEstimate?
     /// Open inspector windows.
     public internal(set) var inspectors: [InspectorController] = []
+    /// How the next inspector starts out drawing its waterfall.
+    @ObservationIgnored var inspectorLook = WaterfallLook()
+    /// The main spectrum and waterfall together, points.
+    @ObservationIgnored var mainDisplaySize: (width: Double, height: Double) = (0, 0)
     public internal(set) var lastAutoSave: URL?
     public internal(set) var autoSaveCount = 0
     /// Event detection and the carrier inventory, on a queue of their own
@@ -691,6 +720,19 @@ public final class StationController {
     @ObservationIgnored var scanScheduler: ScanScheduler?
     @ObservationIgnored var scanSurvey: ScanSurvey?
     @ObservationIgnored var scannerIsTuning = false
+    /// Set while Receiver follows Listen is moving the receiver or the VFO,
+    /// so the moves it makes don't start another.
+    @ObservationIgnored var followingListen = false
+    /// The newest gain settings for the receiver, and whether a send is
+    /// under way (`sendGainChange`).
+    @ObservationIgnored let gainSettingsBox = LockedBox<[ReceiverSettings]>([])
+    @ObservationIgnored var gainSendRunning = false
+    /// When the last gain step came in (see sendGainChange).
+    @ObservationIgnored let gainStepTimeBox = LockedBox<ContinuousClock.Instant>(.now)
+    /// True while a gain change is on its way to the receiver with both
+    /// tuners running, where each takes the SDRplay driver about 1.4 s: the
+    /// IF gain slider says "Applying" until the receiver has it.
+    public private(set) var gainApplying = false
     @ObservationIgnored var scanRecordTag: CarrierScanContext?
     @ObservationIgnored var scanReturnFrequency: Double?
     @ObservationIgnored var scanLineTick = 0
@@ -708,10 +750,13 @@ public final class StationController {
         didSet {
             audioBox.value = audio
             updateSpeaker()
+            updateSound()
             if !restoring && audio != oldValue { noteChange("Audio: \(Self.describe(audio))") }
             if !restoring && audio.enabled && audio.demod.vfoFrequency != oldValue.demod.vfoFrequency {
                 noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
             }
+            if audio.readsDStar != oldValue.readsDStar { decoders.listenModeChanged() }
+            if audio.playsFreeDV != oldValue.playsFreeDV { decoders.freeDV.listenChanged() }
             scheduleSave()
         }
     }
@@ -728,7 +773,26 @@ public final class StationController {
     public private(set) var stallMessage: String?
     /// True once automatic restarts have given up; the UI offers Restart.
     public private(set) var needsManualRestart = false
+    @ObservationIgnored var overloadReportsLogged = 0
+    @ObservationIgnored var overloadReportsSeen = 0
+    /// When each channel last reported an overload.
+    @ObservationIgnored var overloadSeen: [Int: Date] = [:]
+    /// Channels overloaded now or within the last `overloadHold` seconds.
+    public private(set) var overloadChannels: Set<Int> = []
+    /// How long the overload warning stays on after the last overload.
+    public nonisolated static let overloadHold: TimeInterval = 3
+    @ObservationIgnored var overloadLoggedAt = Date.distantPast
     public private(set) var overloaded = false
+    /// The IF gain reduction Receiver AGC is using, per channel, while it is
+    /// on (refreshed twice a second, so the number stays readable).
+    public internal(set) var agcGainReductionDB: [Int: Double] = [:]
+    /// The access tone (CTCSS) heard on the narrowband FM signal being
+    /// listened to, Hz, when the reader is sure of it.
+    public private(set) var listenTone: Double?
+    /// Which Listen mode a Listen action picked and why, until the person
+    /// picks one.
+    public internal(set) var listenModeNote: String?
+    var agcGainRefreshed = Date.distantPast
     public private(set) var droppedSamples = 0
     public private(set) var isPlayingFile = false
     public private(set) var fileProgress: Double = 0
@@ -743,11 +807,18 @@ public final class StationController {
     @ObservationIgnored private var processingTask: Task<Void, Never>?
     /// Lines on their way from the current stream's processing task.
     @ObservationIgnored private var rowMailbox = RowMailbox()
+    /// Lines waiting to be shown at an even pace: a receiver can deliver its
+    /// samples in groups.
+    @ObservationIgnored private var linePacer = LinePacer<WaterfallRow>()
+    @ObservationIgnored private var releaseTask: Task<Void, Never>?
     /// Most waterfall lines taken in one go by the main actor.
     static let drainLimit = 8
     /// Display lines skipped because the main thread fell behind (the raw
     /// IQ and audio carry on regardless).
     @ObservationIgnored public private(set) var skippedDisplayLines = 0
+    /// For tests: runs before the screen work on each block of the stream
+    /// started next, to stand in for a slow display.
+    @ObservationIgnored var beforeDisplayBlock: (@Sendable () -> Void)?
     @ObservationIgnored private var retuneSettleTask: Task<Void, Never>?
     /// Receiver center frequencies visited this session, for Back and
     /// Forward in the Receiver section (StationController+TuningHistory).
@@ -761,6 +832,8 @@ public final class StationController {
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
     @ObservationIgnored private let audioSink = AudioSink()
+    /// Makes Listen's sound, on a thread of its own.
+    @ObservationIgnored private let soundPath: SoundPath
     /// HD Radio sound for Listen, from the decoder the user installed.
     @ObservationIgnored let hdRadioAudio = HDRadioAudio()
     #if canImport(AVFoundation)
@@ -783,7 +856,7 @@ public final class StationController {
     /// The box whose Radar Analysis window was used last (0: the window for
     /// the newest signal).
     public internal(set) var currentRadarID = 0
-    /// FT8, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
+    /// FT8, FT4, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
@@ -795,8 +868,13 @@ public final class StationController {
     @ObservationIgnored public let ionosphere = IonosphereController()
     /// The Self-Test window (Receiver > Self-Test…).
     @ObservationIgnored public let selfTest: SelfTestController
+    /// Where a line is made, from how it moves when the receiver retunes
+    /// (the marker list's Check Signal).
+    @ObservationIgnored public let signalCheck = SignalCheckController()
     /// Counts what the displays drew, for the self-test.
     @ObservationIgnored let displayProbe = DisplayProbe()
+    /// Redraws what lies over and beside the waterfall along with it.
+    @ObservationIgnored let waterfallRedraw = WaterfallRedraw()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// The receiver that was in use last time, to reopen at launch.
@@ -854,7 +932,9 @@ public final class StationController {
         saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
                                 fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("save-folder.json"))
         history = WaterfallHistory(capacity: historyRows)
+        waterfallRows = max(historyRows, 1)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
+        soundPath = SoundPath(engine: capture, sink: audioSink, sources: [hdRadioAudio, decoders.freeDV.audio])
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
@@ -867,6 +947,7 @@ public final class StationController {
         chirps.attach(self)
         interference.attach(self)
         selfTest.attach(self)
+        signalCheck.station = self
     }
 
     /// `~/Library/Application Support/open-SIGINT-station/<name>` (or the
@@ -1000,20 +1081,36 @@ public final class StationController {
         guard let receiver else { return }
         clampLNAStates()
         selfTest.receiverWillChange()
+        signalCheck.receiverWillChange()
         if scanStatus.isRunning && !scannerIsTuning {
             stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
+        }
+        // A gain step (a slider drag sends many) goes to the receiver off the
+        // main thread, newest first: the SDRplay API waits on its service for
+        // each, which held up the screen with both tuners running.
+        // While a send is running, a step back to the value the receiver
+        // already has also goes this way: it used to fall through to the
+        // full apply below, which waited on the main thread for the send's
+        // lock and then for its own Update (Scott's sample: 1,740 of 3,159 ms
+        // of a back-and-forth drag spent there).
+        if Self.differOnlyInGain(receiver.channelSettings, channelSettings)
+            || (gainSendRunning && Self.differOnlyInGain(receiver.channelSettings, channelSettings, orEqual: true)) {
+            sendGainChange(to: receiver)
+            return
         }
         do {
             let retuneOnly = Self.differOnlyInFrequency(receiver.channelSettings, channelSettings)
             let oldCenter = receiver.channelSettings.indices.contains(displayedChannel)
                 ? receiver.channelSettings[displayedChannel].centerFrequencyHz : nil
+            let oldVFO = audio.demod.vfoFrequency
+            gainSettingsBox.value = channelSettings
             try receiver.apply(channelSettings)
             if let oldCenter, oldCenter != displayedSettings?.centerFrequencyHz { noteTuningMoved(oldCenter: oldCenter) }
             errorMessage = nil
             // A refusal was about the old settings.
             if recordingProblem?.endedRecording == false { recordingProblem = nil }
             capture.settingsChanged(channelSettings, antenna: activeAntenna)
-            keepVFOInTunedSpan()
+            if !carryListenAlong(oldCenter: oldCenter, oldVFO: oldVFO) { keepVFOInTunedSpan() }
             // A reconfiguration can pause the stream briefly; that gap is not
             // a loss worth reporting.
             capture.resetDropCount()
@@ -1041,9 +1138,122 @@ public final class StationController {
     /// outside the captured span to its middle: nothing could be heard there.
     /// The scanner's own steps leave it alone, since the scan comes back.
     private func keepVFOInTunedSpan() {
-        guard audio.enabled, !scannerIsTuning, let settings = displayedSettings else { return }
+        guard audio.enabled, !scannerIsTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
         if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
             setVFO(settings.centerFrequencyHz)
+        }
+    }
+
+    /// Whether two sets of channel settings differ only in gain: IF gain,
+    /// AGC or the LNA state.
+    nonisolated static func differOnlyInGain(_ a: [ReceiverSettings]?, _ b: [ReceiverSettings], orEqual: Bool = false) -> Bool {
+        guard let a, a.count == b.count, orEqual || a != b else { return false }
+        for (x, y) in zip(a, b) {
+            var x = x
+            x.gain = y.gain
+            var options = x.driverOptions ?? [:]
+            options[SDRplayConfiguration.Option.lnaState] = y.driverOptions?[SDRplayConfiguration.Option.lnaState]
+            x.driverOptions = options.isEmpty && y.driverOptions == nil ? nil : options
+            if x != y { return false }
+        }
+        return true
+    }
+
+    static let gainSendSpacing = Duration.milliseconds(50)
+    /// With both tuners running, how long the slider must rest before its
+    /// value is sent. Each gain change then takes the SDRplay driver about
+    /// 1.4 s whatever came before it (Scott's trace on baa8673: 119 of 119
+    /// between 1.1 and 1.5 s), so a send early in a drag only delayed the
+    /// final value by one more of those waits.
+    /// Longer in tests, so that a slow machine can't look like a rest.
+    @ObservationIgnored var dualGainQuiet = Duration.milliseconds(150)
+
+    /// Sends the newest gain settings to the receiver on a thread of its
+    /// own; steps that arrive meanwhile are folded into the next send.
+    private func sendGainChange(to receiver: any ReceiverSource) {
+        gainSettingsBox.value = channelSettings
+        gainStepTimeBox.value = .now
+        capture.settingsChanged(channelSettings, antenna: activeAntenna)
+        lastChange = Date()
+        settleRetune()
+        if channelSettings.count > 1 { gainApplying = true }
+        guard !gainSendRunning else { return }
+        gainSendRunning = true
+        let box = gainSettingsBox
+        let stepTime = gainStepTimeBox
+        let quiet = dualGainQuiet
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var failure: String?
+            var sent: [ReceiverSettings]?
+            var lastSend: ContinuousClock.Instant?
+            // The slowest step of this send, for the event log.
+            var slowest: GainChangeTiming?
+            var slowestApplyMS: Int?
+            while failure == nil {
+                // At most one gain change every 50 ms, and always the newest
+                // value: a fast drag skips the steps in between. The SDRplay
+                // shim also waits for the receiver to confirm each change
+                // before the next goes out, which paces the sends; a longer
+                // spacing here only delayed the last value (up to 1.8 s
+                // behind the slider in Scott's test).
+                if let lastSend { try? await Task.sleep(until: lastSend + Self.gainSendSpacing, clock: .continuous) }
+                // Both tuners: wait for the slider to rest (or be let go).
+                if receiver.channelSettings.count > 1 {
+                    while true {
+                        let ready = stepTime.value + quiet
+                        if ContinuousClock.now >= ready { break }
+                        try? await Task.sleep(until: ready, clock: .continuous)
+                    }
+                }
+                let wanted = box.value
+                if wanted == sent { break }
+                // A restart, retune or tuner switch on the main thread since
+                // this step: sending these older settings would undo it, or
+                // restart the receiver from this thread with the wrong mode.
+                guard Self.differOnlyInGain(receiver.channelSettings, wanted, orEqual: true) else { break }
+                lastSend = .now
+                do {
+                    let started = ContinuousClock.now
+                    try receiver.apply(wanted)
+                    let took = started.duration(to: .now)
+                    let tookMS = Int(took.components.seconds * 1_000 + took.components.attoseconds / 1_000_000_000_000_000)
+                    sent = wanted
+                    if tookMS > (slowestApplyMS ?? -1) {
+                        slowestApplyMS = tookMS
+                        slowest = (receiver as? any GainTimingReporting)?.lastGainChangeTiming
+                    }
+                } catch {
+                    failure = error.localizedDescription
+                }
+            }
+            let slowestStep = slowest
+            let slowestMS = slowestApplyMS ?? 0
+            await MainActor.run {
+                guard let self else { return }
+                self.gainSendRunning = false
+                self.gainApplying = false
+                // The whole step, and of it the driver call and the wait for
+                // the receiver's confirmation; the rest waited for the
+                // receiver to be free (another Update, such as an overload
+                // acknowledgment, still going).
+                if slowestMS > 300 {
+                    var text = "Gain change slow: \(slowestMS) ms"
+                    if let timing = slowestStep {
+                        text += " (driver \(timing.updateMS) ms, confirmation "
+                            + (timing.timedOut ? "not received" : "\(timing.confirmMS) ms")
+                            + ", waiting for the receiver \(max(0, slowestMS - timing.totalMS)) ms)"
+                    }
+                    self.log(text)
+                }
+                if let failure {
+                    self.errorMessage = failure
+                    self.channelSettings = receiver.channelSettings
+                } else if self.receiver === receiver, receiver.channelSettings != self.channelSettings,
+                          Self.differOnlyInGain(receiver.channelSettings, self.channelSettings) {
+                    // A step came in as this one finished.
+                    self.sendGainChange(to: receiver)
+                }
+            }
         }
     }
 
@@ -1088,14 +1298,53 @@ public final class StationController {
         if dual, let dualMode, profile.inputs.count >= 2 {
             first.modeName = dualMode.name
             first.sampleRate = dualMode.sampleRates.maximum
-            if first.inputName == profile.inputs.last?.name { first.inputName = profile.inputs.first?.name }
+            // Running on tuner 2 alone: it stays as it is, as tuner 2, and
+            // tuner 1 goes back to how it was last time.
+            let onSecond = first.inputName == profile.inputs.last?.name
+            func shared(_ settings: ReceiverSettings) -> ReceiverSettings {
+                var settings = settings
+                settings.modeName = first.modeName
+                settings.sampleRate = first.sampleRate
+                settings.fftSize = first.fftSize
+                return settings
+            }
             var second = first
-            second.inputName = profile.inputs.last?.name
-            second.centerFrequencyHz = first.centerFrequencyHz
+            if onSecond {
+                first.inputName = profile.inputs.first?.name
+                if let back = savedSource?.firstTuner.map(shared), back.inputName != profile.inputs.last?.name,
+                   (try? profile.validate([back, second])) != nil {
+                    first = back
+                }
+            } else {
+                second.inputName = profile.inputs.last?.name
+                // Tuner 2 goes back to how it was last time (frequency, input,
+                // gain, LNA state, AGC, notches), where it can: its antenna may
+                // be nothing like tuner 1's. The capture's mode, rate and FFT
+                // size are shared.
+                if let back = savedSource?.secondTuner.map(shared), (try? profile.validate([first, back])) != nil {
+                    second = back
+                }
+            }
             channelSettings = [first, second]
+            displayedChannel = onSecond ? 1 : 0
         } else if let singleMode {
-            first.modeName = singleMode.name
-            channelSettings = [first]
+            // Keeps the tuner that is shown, with all its own settings.
+            var kept = first
+            if channelSettings.count > 1 {
+                savedSource?.firstTuner = channelSettings[0]
+                savedSource?.secondTuner = channelSettings[1]
+                if displayedChannel == 1 {
+                    kept = channelSettings[1]
+                    kept.sampleRate = first.sampleRate
+                    kept.fftSize = first.fftSize
+                }
+            }
+            kept.modeName = singleMode.name
+            if (try? profile.validate([kept])) == nil {
+                kept = first
+                kept.modeName = singleMode.name
+            }
+            channelSettings = [kept]
             displayedChannel = 0
         }
         restartReceiver()
@@ -1107,10 +1356,13 @@ public final class StationController {
         guard let receiver else { return }
         clampLNAStates()
         selfTest.receiverWillChange()
+        signalCheck.receiverWillChange()
         noteChange("Receiver restarted: \(Self.describe(channelSettings))")
         stopProcessing()
         capture.resetDropCount()
         droppedSamples = 0
+        // A gain send still running then has nothing older to send.
+        gainSettingsBox.value = channelSettings
         do {
             try receiver.apply(channelSettings)
             errorMessage = nil
@@ -1171,6 +1423,9 @@ public final class StationController {
     }
 
     private func play(_ source: FileSource) throws {
+        // A recording has one channel: with Tuner 2 still shown, nothing of it
+        // would reach the screen, the sound or the decoders.
+        if displayedChannel != 0 { displayedChannel = 0 }
         fileSource = source
         sourceName = source.recording.name
         // The buffer keeps the receiver's resolution when the recording
@@ -1196,6 +1451,8 @@ public final class StationController {
 
     /// Audio samples demodulated since launch, and how many were not silence.
     var audioTotals: (received: Int, audible: Int) { audioSink.totals() }
+    /// Capture samples Listen passed over because it fell too far behind.
+    var skippedSoundSamples: Int { soundPath.skippedSamples }
     /// How often the sound to the speakers broke since launch.
     var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
@@ -1207,6 +1464,7 @@ public final class StationController {
     /// the next launch.
     public func stop() {
         selfTest.stop(reason: "Stop was pressed.")
+        signalCheck.cancel()
         saveSession()
         close()
         savedSource?.autoOpen = false
@@ -1216,6 +1474,7 @@ public final class StationController {
     /// Stops the source and releases the receiver.
     public func close() {
         selfTest.receiverWillClose()
+        signalCheck.receiverWillClose()
         // A retune still waiting to be logged goes in before the stop.
         if retuneSettleTask != nil {
             retuneSettleTask?.cancel()
@@ -1242,6 +1501,8 @@ public final class StationController {
         captureCenter = nil
         captureRate = 0
         overloaded = false
+        overloadChannels = []
+        overloadSeen = [:]
         droppedSamples = 0
         streamStart = nil
         stallMessage = nil
@@ -1328,6 +1589,7 @@ public final class StationController {
     /// Starts recording the displayed channel now.
     public func startRecording() {
         selfTest.stop(reason: "a recording was started.")
+        signalCheck.cancel()
         guard let context = recordingContext() else { return }
         do {
             let url = try newRecordingURL()
@@ -1357,6 +1619,7 @@ public final class StationController {
     /// gigabytes); the recording counts as started straight away.
     public func recordFromBuffer(seconds: Double) {
         selfTest.stop(reason: "a recording was started.")
+        signalCheck.cancel()
         guard let context = recordingContext() else { return }
         let url: URL
         do {
@@ -1456,15 +1719,16 @@ public final class StationController {
     }
 
     /// `centerFrequency` names the signal when it isn't the displayed
-    /// receiver's, such as one from a recording.
-    func newRecordingURL(prefix: String = "rec", centerFrequency: Double? = nil) throws -> URL {
+    /// receiver's, such as one from a recording, and `date` is when it was
+    /// received when that isn't now.
+    func newRecordingURL(prefix: String = "rec", centerFrequency: Double? = nil, date: Date = Date()) throws -> URL {
         try FileManager.default.createDirectory(at: checkedRecordingsDirectory(), withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        let frequency = (centerFrequency ?? displayedSettings?.centerFrequencyHz).map { String(format: "%.0fkHz", $0 / 1e3) } ?? "unknown"
-        let base = "\(prefix)_\(formatter.string(from: Date()))_\(frequency)"
+        let frequency = (centerFrequency ?? displayedSettings?.centerFrequencyHz ?? captureCenter).map { String(format: "%.0fkHz", $0 / 1e3) } ?? "unknown"
+        let base = "\(prefix)_\(formatter.string(from: date))_\(frequency)"
         // Names go by the second: a second recording in the same second
         // gets its own name rather than writing over the first.
         var url = recordingsDirectory.appendingPathComponent(base)
@@ -1480,6 +1744,15 @@ public final class StationController {
 
     public var displayedSettings: ReceiverSettings? {
         channelSettings.indices.contains(displayedChannel) ? channelSettings[displayedChannel] : channelSettings.first
+    }
+
+    /// The shown tuner's settings as the receiver has them: a gain change
+    /// counts once the receiver has taken it, not when it was asked for, so
+    /// the waterfall's mark lands where the levels change.
+    var appliedDisplayedSettings: ReceiverSettings? {
+        guard let applied = receiver?.channelSettings, applied.count == channelSettings.count,
+              applied.indices.contains(displayedChannel) else { return displayedSettings }
+        return applied[displayedChannel]
     }
 
     /// The settings of `channel`, or nil when there is no such channel (as
@@ -1577,7 +1850,8 @@ public final class StationController {
         let vfo = audio.demod.vfoFrequency
         tune(to: target)
         // Only when the retune was accepted (a refused one leaves the VFO).
-        if audio.enabled && displayedSettings?.centerFrequencyHz == target {
+        // With Receiver follows Listen on, the retune already carried it.
+        if audio.enabled && displayedSettings?.centerFrequencyHz == target && !followsListenNow {
             let moved = vfoAfterSlide(vfo, shift: target - center)
             if moved != vfo { setVFO(moved) }
         }
@@ -1590,7 +1864,7 @@ public final class StationController {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         var band = BandPreset(trimmed.isEmpty ? FrequencyFormatting.string(hertz: center) : trimmed, group: "Mine",
                               lowerMHz: (center - width / 2) / 1e6, upperMHz: (center + width / 2) / 1e6)
-        band.mode = audio.enabled ? audio.demod.mode : nil
+        band.mode = audio.enabled && audio.digital == nil ? audio.demod.mode : nil
         userBands.removeAll { $0.name == band.name }
         userBands.append(band)
         scheduleSave()
@@ -1624,6 +1898,10 @@ public final class StationController {
         if receiver != nil {
             savedSource?.channelSettings = channelSettings
             savedSource?.displayedChannel = displayedChannel
+            if channelSettings.count > 1 {
+                savedSource?.firstTuner = channelSettings[0]
+                savedSource?.secondTuner = channelSettings[1]
+            }
         }
         // The analysis band, background zones and markers belong to analyses
         // (File > Save Analysis), not to every launch.
@@ -1690,17 +1968,24 @@ public final class StationController {
     /// Moves the VFO (what is heard), without retuning the receiver.
     public func setVFO(_ frequency: Double) {
         audio.demod.vfoFrequency = frequency
+        followListen()
     }
 
     /// Changes the mode and restores the filter width last used with it.
-    public func setDemodMode(_ mode: DemodMode) {
-        guard mode != audio.demod.mode else { return }
-        audio.bandwidths[audio.demod.mode] = audio.demod.bandwidth
-        audio.demod.mode = mode
-        audio.demod.bandwidth = audio.bandwidths[mode] ?? mode.defaultBandwidth
+    public func setDemodMode(_ mode: DemodMode) { setListenMode(.analog(mode)) }
+
+    /// Changes the mode, analog or digital. Picking either kind ends the other.
+    public func setListenMode(_ mode: ListenMode) {
+        guard mode != audio.mode else { return }
+        var settings = audio
+        settings.setMode(mode)
+        audio = settings
+        // A silent digital mode leaves nothing more to record.
+        if let digital = audio.digital, digital.isSilent, isRecordingAudio { stopAudioRecording() }
     }
 
     public func setFilterWidth(_ hertz: Double) {
+        guard audio.digital == nil else { return }
         let range = audio.demod.mode.bandwidthRange
         audio.demod.bandwidth = min(max(hertz, range.lowerBound), range.upperBound)
     }
@@ -1727,8 +2012,13 @@ public final class StationController {
     public func startAudioRecording() {
         // Before the check: it puts the user's own listening frequency back.
         selfTest.stop(reason: "an audio recording was started.")
+        signalCheck.cancel()
         if let block = listeningBlock {
             errorMessage = block.localizedDescription
+            return
+        }
+        if let digital = audio.digital, digital.isSilent {
+            errorMessage = "\(digital.name) makes no sound to record. Pick another mode first."
             return
         }
         do {
@@ -1739,7 +2029,7 @@ public final class StationController {
             formatter.timeZone = TimeZone(identifier: "UTC")
             formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
             let name = String(format: "audio_%@_%.3fkHz_%@.wav", formatter.string(from: Date()),
-                              audio.demod.vfoFrequency / 1e3, audio.demod.mode.name)
+                              audio.demod.vfoFrequency / 1e3, audio.mode.name)
             var url = directory.appendingPathComponent(name)
             var number = 2
             while FileManager.default.fileExists(atPath: url.path) {
@@ -1791,12 +2081,29 @@ public final class StationController {
         #endif
     }
 
+    /// Gives the sound thread what to listen to, or stops it.
+    private func updateSound() {
+        soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
+                                                       muted: audio.digital?.isSilent ?? false, policy: privacyPolicy) : nil)
+    }
+
     // MARK: Stall watchdog
 
     /// Called from the status timer: restarts a receiver whose samples have
     /// stopped coming, a few times, then asks for a manual restart.
     private func checkStall() {
-        guard receiver != nil, processingTask != nil, !isRecovering else { return }
+        guard let receiver, processingTask != nil, !isRecovering else { return }
+        // The receiver said what went wrong (the SDRplay service stopped
+        // answering, or it was unplugged): its message stands, and restarting
+        // only adds tries and log lines that can't succeed.
+        if case .failed = receiver.state {
+            if !needsManualRestart {
+                needsManualRestart = true
+                stallMessage = nil
+                log("Stall: the receiver failed; no automatic restart")
+            }
+            return
+        }
         let silent = capture.secondsSinceLastBlock()
         if silent < Self.stallTimeout {
             if stallMessage != nil && silent < 1 {
@@ -1893,9 +2200,16 @@ public final class StationController {
         let match = devices.first { $0 == device }
             ?? devices.first { $0.driverName == device.driverName && $0.name == device.name && $0.profileID == device.profileID }
         guard let match else {
-            log("Reopen: \(device.name) is not attached")
             close()
-            errorMessage = "\(device.name) is not responding or not attached. Plug it back in, then choose it from the Source menu."
+            if let problem {
+                // The driver said why (for SDRplay, a service that stopped
+                // answering, with how to restart it): that, not "unplugged".
+                log("Reopen: \(device.name) could not be reopened")
+                errorMessage = problem
+            } else {
+                log("Reopen: \(device.name) is not attached")
+                errorMessage = "\(device.name) is not responding or not attached. Plug it back in, then choose it from the Source menu."
+            }
             return
         }
         open(match, settings: settings)
@@ -1916,6 +2230,7 @@ public final class StationController {
     /// running. It is reopened on wake.
     public func systemWillSleep() {
         selfTest.macWillSleep()
+        signalCheck.cancel()
         guard let device = openDevice, receiver != nil else {
             log("System going to sleep")
             return
@@ -2009,11 +2324,9 @@ public final class StationController {
         let streamNumber = capture.beginStream()
         let channelBox = self.channelBox
         let audioBox = self.audioBox
-        let audioSink = self.audioSink
-        let hdRadioAudio = self.hdRadioAudio
         let zoomFeed = listenZoom.feed
-        let policy = privacyPolicy
         let zoomTiming = listenZoom.timing
+        let blockTimes = displayProbe.blocks
         settingsBox.value = waterfall
         audioBox.value = audio
         capture.markAlive()
@@ -2022,6 +2335,7 @@ public final class StationController {
         statusTask?.cancel()
         let mailbox = RowMailbox()
         rowMailbox = mailbox
+        let beforeDisplayBlock = self.beforeDisplayBlock
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
             // Every tuner's samples go into its ring as they arrive, on a
@@ -2033,6 +2347,7 @@ public final class StationController {
                                                          bufferingPolicy: .bufferingNewest(Self.displayBacklog))
             let ingest = Task.detached(priority: .userInitiated) {
                 for await block in stream {
+                    blockTimes.arrived()
                     capture.ingest(block, stream: streamNumber)
                     feed.yield(block)
                 }
@@ -2053,17 +2368,17 @@ public final class StationController {
             let lines = SpectrumLineMaker(config: lineConfig())
             let detail = ZoomDetailMaker()
             var lastChannel = channelBox.value
-            var demodulator: AudioDemodulator?
+            // Listen Zoom draws a channel of its own around the VFO. The
+            // sound doesn't pass through here (SoundPath), so it doesn't
+            // skip when this loop does.
             var zoomAnalyzer: VFOZoomAnalyzer?
-            // Listening and Listen Zoom share one channel around the VFO,
-            // cut once from the capture (step 4): the demodulator and the
-            // zoom's FFT then work at its low rate.
-            var listenChannel: ChannelTap?
+            var zoomChannel: ChannelTap?
             // Where the next block of the shown tuner should start, to count
             // blocks the screen work skipped (timing readout).
             var expectedStart: Int?
 
             for await block in display {
+                beforeDisplayBlock?()
                 let channel = channelBox.value
                 if channel != lastChannel {
                     lastChannel = channel
@@ -2075,52 +2390,30 @@ public final class StationController {
                 let listening = audioBox.value
                 let skipped = expectedStart.map { block.startIndex != $0 } ?? false
                 expectedStart = block.startIndex + block.count
-                if listening.enabled {
+                if listening.enabled, zoomFeed.wanted {
                     let workStart = DispatchTime.now().uptimeNanoseconds
                     var zoomLines = 0
-                    defer {
-                        let seconds = Double(DispatchTime.now().uptimeNanoseconds - workStart) / 1e9
-                        zoomTiming.block(dropped: skipped, work: seconds, lines: zoomLines)
-                    }
                     let vfo = listening.demod.vfoFrequency
-                    let span = zoomFeed.wanted ? zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate) : nil
-                    let shape = Self.listenChannelShape(mode: listening.demod.mode, zoomSpan: span, captureRate: block.sampleRate)
-                    if let tap = listenChannel, tap.tuner == block.channel, tap.bandwidth == shape.bandwidth,
-                       tap.minimumRate == shape.minimumRate {
-                        tap.move(to: vfo)
-                    } else {
-                        listenChannel = ChannelTap(tuner: block.channel, centerFrequency: vfo, bandwidth: shape.bandwidth,
-                                                   minimumRate: shape.minimumRate)
-                    }
-                    guard let chunk = listenChannel?.process(block) else { continue }
-                    let demod = demodulator ?? AudioDemodulator(settings: listening.demod, policy: policy)
-                    demodulator = demod
-                    demod.update(listening.demod)
-                    var audio = demod.process(chunk.block)
-                    // Outside the capture there is nothing to hear.
-                    if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
-                    audio = hdRadioAudio.replace(audio)
-                    audioSink.receive(audio, toSpeakers: listening.output == .speakers, levelDB: demod.levelDB,
-                                      squelchOpen: demod.squelchOpen)
-                    if let span {
+                    let span = zoomFeed.span(for: listening.demod, sampleRate: block.sampleRate)
+                    let shape = ListenChannelShape(mode: listening.demod.mode, zoomSpan: span, captureRate: block.sampleRate)
+                    if let chunk = ChannelTap.follow(&zoomChannel, block: block, frequency: vfo, shape: shape) {
                         let zoom = zoomAnalyzer ?? VFOZoomAnalyzer()
                         zoomAnalyzer = zoom
-                        // The zoom works on the listening channel, already
-                        // narrowed around the VFO: give it the real capture's
-                        // edges so what lies beyond them is blanked, not
-                        // shown wrapped around from the far edge.
+                        // The zoom works on a channel already narrowed around
+                        // the VFO: give it the real capture's edges so what
+                        // lies beyond them is blanked, not shown wrapped
+                        // around from the far edge.
                         let capture = block.centerFrequency.map { ($0 - block.sampleRate / 2) ... ($0 + block.sampleRate / 2) }
                         for row in zoom.process(chunk.block, vfo: vfo, span: span, capture: capture) {
                             zoomFeed.append(row)
                             zoomLines += 1
                         }
-                    } else {
-                        zoomAnalyzer = nil
                     }
-                } else if demodulator != nil {
-                    demodulator = nil
+                    let seconds = Double(DispatchTime.now().uptimeNanoseconds - workStart) / 1e9
+                    zoomTiming.block(dropped: skipped, work: seconds, lines: zoomLines)
+                } else if zoomAnalyzer != nil {
                     zoomAnalyzer = nil
-                    listenChannel = nil
+                    zoomChannel = nil
                 }
 
                 let config = lineConfig()
@@ -2148,22 +2441,15 @@ public final class StationController {
     /// (the ring has every block regardless).
     nonisolated static let displayBacklog = 16
 
-    /// The shared listening channel: wide enough for the demodulator's
-    /// working rate and, when Listen Zoom is open, its span; at least the
-    /// rates both need (the zoom draws 1.25 times its span).
-    nonisolated static func listenChannelShape(mode: DemodMode, zoomSpan: Double?, captureRate: Double)
-        -> (bandwidth: Double, minimumRate: Double) {
-        let bandwidth = min(max(0.9 * mode.ifRate, zoomSpan ?? 0), captureRate)
-        let rate = min(max(mode.ifRate, 1.25 * (zoomSpan ?? 0)), captureRate)
-        return (bandwidth, rate)
-    }
-
     private func stopProcessing() {
         streamGeneration += 1
         isRecovering = false
         processingTask?.cancel()
         processingTask = nil
         rowMailbox = RowMailbox()
+        linePacer.reset()
+        releaseTask?.cancel()
+        releaseTask = nil
         statusTask?.cancel()
         statusTask = nil
         receiver?.stop()
@@ -2184,6 +2470,44 @@ public final class StationController {
             skippedDisplayLines += rows.count - Self.drainLimit
             rows.removeFirst(rows.count - Self.drainLimit)
         }
+        for row in rows { pace(row) }
+        releaseLines()
+    }
+
+    private static func lineClock() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+
+    /// Puts a live line in line to be shown when its turn comes.
+    private func pace(_ row: WaterfallRow) {
+        // A recording comes evenly already, or faster than real time, and a
+        // scan should not wait on its way from step to step.
+        let evenly = fileSource == nil && !scanStatus.isRunning && row.sampleRate > 0
+        // After a retune the first line shows at once, after the old ones.
+        guard evenly, row.centerFrequency == captureCenter, row.sampleRate == captureRate else {
+            show(linePacer.takeAll())
+            if row.sampleRate != captureRate { linePacer.reset() }
+            show([row])
+            return
+        }
+        linePacer.add(row, time: Double(row.sampleIndex) / row.sampleRate, now: Self.lineClock())
+    }
+
+    /// Shows the lines whose time has come, and comes back for the next.
+    private func releaseLines() {
+        releaseTask?.cancel()
+        releaseTask = nil
+        show(linePacer.take(now: Self.lineClock()))
+        guard let due = linePacer.nextDue else { return }
+        let wait = max(due - Self.lineClock(), 0)
+        releaseTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait), tolerance: .milliseconds(1))
+            guard !Task.isCancelled else { return }
+            self?.releaseLines()
+        }
+    }
+
+    private func show(_ rows: [WaterfallRow]) {
+        guard !rows.isEmpty else { return }
+        displayProbe.lines.arrived()
         for row in rows { receive(row) }
     }
 
@@ -2206,6 +2530,7 @@ public final class StationController {
             lineRange.restart(jump: false)
             detailRange.restart(jump: false)
         }
+        linesShown &+= 1
         history.append(row)
         updateDetail(row)
         appendHistoryLine(row)
@@ -2214,12 +2539,12 @@ public final class StationController {
         spectrum = row.powerDB
         updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
-        if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
+        if waterfall.autoScale, let fitted = Self.fittedScale(row.powerDB, span: viewport.span, savedBand: savedBand) {
             // Straight there after a change that moves every level, closely
             // after a retune, else steady (AutoRange).
             if autoRangeSnap {
                 lineRange.restart(jump: true)
-                if let detail = row.detail, let fine = DisplayScale.fitted(to: detail.powerDB) {
+                if let detail = row.detail, let fine = Self.fittedScale(detail.powerDB, span: detail.span, savedBand: savedBand) {
                     detailRange.restart(jump: true)
                     _ = detailRange.follow(fine, seconds: secondsPerLine)
                 }
@@ -2256,7 +2581,7 @@ public final class StationController {
             if !sameBins { detailPeakHold.reset() }
             detailPeakHold.update(with: detail.powerDB)
         }
-        guard waterfall.autoScale, let fitted = DisplayScale.fitted(to: detail.powerDB) else {
+        guard waterfall.autoScale, let fitted = Self.fittedScale(detail.powerDB, span: detail.span, savedBand: savedBand) else {
             detailRange = AutoRange()
             return
         }
@@ -2281,6 +2606,7 @@ public final class StationController {
     }
 
     private func streamEnded() {
+        show(linePacer.takeAll())
         if let receiver, case .failed(let message) = receiver.state {
             log("Receiver failed: \(message)")
             errorMessage = message
@@ -2304,9 +2630,40 @@ public final class StationController {
             }
         }
         if let reporting = receiver as? any OverloadReporting {
-            let now = !reporting.overloadedChannels.isEmpty
+            // Each overload keeps the warning on for a few seconds, so a
+            // flash isn't missed: near the limit, turn the gain down.
+            let date = Date()
+            for channel in reporting.overloadedChannels { overloadSeen[channel] = date }
+            let newReports = reporting.overloadReports
+            if newReports > overloadReportsSeen, reporting.overloadedChannels.isEmpty {
+                // One that came and went between two reads: on the shown tuner.
+                overloadSeen[displayedChannel] = date
+            }
+            overloadReportsSeen = newReports
+            overloadSeen = overloadSeen.filter { date.timeIntervalSince($0.value) < Self.overloadHold }
+            let channels = Set(overloadSeen.keys)
+            if overloadChannels != channels { overloadChannels = channels }
+            let now = !channels.isEmpty
             if overloaded != now { overloaded = now }
+            // In the event log, at most once a second: whether the receiver
+            // was overloading when something went wrong (each report is also
+            // acknowledged to the SDRplay service).
+            let reports = reporting.overloadReports
+            if reports < overloadReportsLogged { overloadReportsLogged = 0 }
+            if reports > overloadReportsLogged, Date().timeIntervalSince(overloadLoggedAt) >= 1 {
+                log("ADC overload reported \(reports - overloadReportsLogged) time\(reports - overloadReportsLogged == 1 ? "" : "s")")
+                overloadReportsLogged = reports
+                overloadLoggedAt = Date()
+            }
         }
+        // The SDRplay driver's own trace (every Update, gain-changed flags,
+        // overload events), to find what stops the service.
+        if let tracing = receiver as? any DriverTracing {
+            for line in tracing.drainDriverTrace() { log("SDRplay " + line) }
+        }
+        refreshAGCGain()
+        let tone = audio.enabled ? soundPath.accessTone : nil
+        if listenTone != tone { listenTone = tone }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }
@@ -2348,6 +2705,12 @@ struct SessionState: Codable {
         var displayedChannel: Int?
         /// False after Stop: remember the settings but do not reopen at launch.
         var autoOpen: Bool?
+        /// Tuner 2's settings when dual-tuner mode was last used, so turning
+        /// it on again does not start Tuner 2 on Tuner 1's frequency and gain.
+        var secondTuner: ReceiverSettings?
+        /// Tuner 1's settings then, for turning dual-tuner mode on again
+        /// while running on tuner 2 alone.
+        var firstTuner: ReceiverSettings?
 
         func matches(_ device: ReceiverDeviceInfo) -> Bool {
             device.driverName == driverName && (device.name == deviceName || device.profileID == profileID)
@@ -2414,73 +2777,6 @@ struct SessionState: Codable {
 final class SourceBox: @unchecked Sendable {
     let receiver: any ReceiverSource
     init(_ receiver: any ReceiverSource) { self.receiver = receiver }
-}
-
-/// Demodulated audio on its way to the speakers and the WAV file, fed from
-/// the processing task and controlled from the main actor.
-final class AudioSink: @unchecked Sendable {
-    struct Status {
-        var levelDB: Double
-        var squelchOpen: Bool
-        var recordedSeconds: Double
-        var problem: String?
-    }
-
-    let speakerBuffer = AudioRingBuffer()
-    private let lock = NSLock()
-    private var writer: WAVWriter?
-    private var problem: String?
-    private var levelDB = -200.0
-    private var open = true
-    private var received = 0
-    private var audible = 0
-
-    func receive(_ samples: [Float], toSpeakers: Bool, levelDB: Double, squelchOpen: Bool) {
-        if toSpeakers { speakerBuffer.write(samples) }
-        let sounding = samples.reduce(into: 0) { count, sample in if sample != 0 { count += 1 } }
-        lock.withLock {
-            received += samples.count
-            audible += sounding
-            self.levelDB = levelDB
-            open = squelchOpen
-            guard let writer else { return }
-            do {
-                try writer.append(samples)
-            } catch {
-                self.writer = nil
-                problem = "Audio recording stopped: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    func startFile(url: URL, sampleRate: Int) throws {
-        let new = try WAVWriter(url: url, sampleRate: sampleRate)
-        try lock.withLock {
-            try writer?.finish()
-            writer = new
-            problem = nil
-        }
-    }
-
-    func stopFile() throws {
-        try lock.withLock {
-            defer { writer = nil }
-            try writer?.finish()
-        }
-    }
-
-    func clearSpeakers() {
-        speakerBuffer.removeAll()
-    }
-
-    /// Audio samples taken since launch, and how many of them were not silence.
-    func totals() -> (received: Int, audible: Int) {
-        lock.withLock { (received, audible) }
-    }
-
-    func status() -> Status {
-        lock.withLock { Status(levelDB: levelDB, squelchOpen: open, recordedSeconds: writer?.duration ?? 0, problem: problem) }
-    }
 }
 
 /// A raw IQ file the user is describing: what was guessed, as edited.

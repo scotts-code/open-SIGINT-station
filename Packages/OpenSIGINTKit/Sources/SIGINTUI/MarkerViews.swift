@@ -167,6 +167,15 @@ struct MarkerList: View {
                         .fixedSize()
                 }
             }
+            // Last, so that nothing above moves as results come and go.
+            if let pair = controller.markerPair, let movement = controller.movement(from: pair.reference, to: pair.other) {
+                Divider()
+                MovementSummary(reference: pair.reference.name, other: pair.other.name, movement: movement)
+            }
+            if let id = controller.signalCheck.markerID, let marker = controller.marker(id: id) {
+                Divider()
+                SignalCheckSummary(controller: controller, marker: marker)
+            }
         }
         .padding(12)
         .frame(width: 440)
@@ -272,9 +281,13 @@ private struct MarkerRow: View {
             .toggleStyle(.button)
             .help(marker.locked ? "Locked: it can't be moved, changed or cleared. Click to unlock." : "Lock this marker, so it can't be moved, changed or cleared.")
             Menu {
+                Button("Check Signal") { controller.signalCheck.check(marker: marker.id) }
+                    .disabled(controller.receiver == nil)
+                    .help(SignalCheckSummary.help)
+                Divider()
                 Button("Tune Here") { controller.tune(to: marker.frequency) }
                     .disabled(controller.receiver == nil)
-                Button("Listen Here") { controller.listen(at: marker.frequency) }
+                Button("Listen Here") { controller.listenSuggested(at: marker.frequency) }
                 Button("Zoom In Here") { controller.zoomIn(at: marker.frequency) }
                 Divider()
                 Button("Delete", role: .destructive) { controller.removeMarker(id: marker.id) }
@@ -435,7 +448,8 @@ public struct MarkerFrequencyMenu: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Use a marker's frequency.")
+            .accessibilityLabel("Set from a marker")
+            .help("Set this frequency from a marker: opens a list of your markers.")
         }
     }
 }

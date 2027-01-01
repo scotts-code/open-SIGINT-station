@@ -65,6 +65,10 @@ public final class InterferenceController {
     public private(set) var combOfCarrier: [Int: Int] = [:]
     /// Carriers now listed that the receiver makes itself.
     public private(set) var ownCarriers: Set<Int> = []
+    /// Lines on the spectrum now that a saved pattern accounts for.
+    public private(set) var madeLines: [MadeLine] = []
+    /// The receiver center `madeLines` were found at.
+    public private(set) var madeLinesCenter: Double?
     /// The part of the spectrum being searched, nil when idle.
     public private(set) var band: ClosedRange<Double>?
     public internal(set) var survey = SiteNoiseSurveyState()
@@ -132,10 +136,11 @@ public final class InterferenceController {
     // MARK: Following combs
 
     private func updateLoop() {
-        guard settings.findCombs else {
+        if !settings.findCombs { clearCombs() }
+        // Saved patterns are looked for with the comb finder off, too.
+        guard settings.findCombs || !ownLines.patterns.isEmpty else {
             loop?.cancel()
             loop = nil
-            clearCombs()
             return
         }
         guard loop == nil else { return }
@@ -152,6 +157,7 @@ public final class InterferenceController {
         if !combs.isEmpty { combs = [] }
         if !combOfCarrier.isEmpty { combOfCarrier = [:] }
         if !ownCarriers.isEmpty { ownCarriers = [] }
+        if !madeLines.isEmpty { madeLines = [] }
         if band != nil { band = nil }
         candidates = []
         tuning = nil
@@ -168,15 +174,24 @@ public final class InterferenceController {
     /// One pass: average the newest few seconds, find combs, follow the ones
     /// known, and sort the carriers.
     func step(now: Double = Date().timeIntervalSinceReferenceDate) async {
-        guard settings.findCombs, !stepping, !menuIsOpen() else { return }
+        guard !stepping, !menuIsOpen() else { return }
+        guard settings.findCombs || !patterns.isEmpty else {
+            if !madeLines.isEmpty { madeLines = [] }
+            return
+        }
+        // A signal check moves the receiver and back again: the combs keep.
+        if station?.signalCheck.isRunning == true { return }
         guard let station, station.sourceName != nil else {
             clearCombs()
             return
         }
         stepping = true
         defer { stepping = false }
-        let result = await engine.live(request(station), following: combs.map(\.comb), carriers: station.carriers)
-        guard settings.findCombs, !menuIsOpen() else { return }  // turned off or a menu opened meanwhile
+        let findCombs = settings.findCombs
+        var request = request(station)
+        request.findCombs = findCombs
+        let result = await engine.live(request, following: combs.map(\.comb), carriers: station.carriers)
+        guard settings.findCombs == findCombs, !menuIsOpen(), !station.signalCheck.isRunning else { return }  // changed or a menu opened meanwhile
         guard let result else {
             // No samples yet, or a retune cut them short: a stream that has
             // only paused keeps what was found.
@@ -198,7 +213,11 @@ public final class InterferenceController {
             clearCombs()
             tuning = result.tuning
         }
-        band = result.range
+        band = settings.findCombs ? result.range : nil
+        // A pattern deleted during the pass takes its lines along.
+        let made = result.madeLines.filter { line in patterns.contains { $0.id == line.pattern.id } }
+        if made != madeLines { madeLines = made }
+        if madeLinesCenter != result.tuning.center { madeLinesCenter = result.tuning.center }
         var next = combs
         for i in next.indices where i < result.heights.count {
             next[i].heights.append(.init(time: now, dB: Double(result.heights[i] ?? 0)))
@@ -400,6 +419,25 @@ public final class InterferenceController {
         Self.save(ownLines, to: ownLinesURL)
     }
 
+    /// The rules saved for the receiver in use.
+    public var patterns: [ClockPattern] { station?.receiver == nil ? [] : station?.activeProfile.flatMap { ownLines.patterns[$0.id] } ?? [] }
+
+    func save(_ pattern: ClockPattern) {
+        guard let receiver = station?.activeProfile?.id else { return }
+        ownLines.add(pattern, receiver: receiver)
+        Self.save(ownLines, to: ownLinesURL)
+        updateLoop()
+        station?.log("Saved a pattern of the receiver's own lines: \(InterferenceFormat.pattern(pattern))")
+    }
+
+    public func delete(_ pattern: ClockPattern) {
+        guard let receiver = station?.activeProfile?.id else { return }
+        ownLines.remove(pattern: pattern.id, receiver: receiver)
+        madeLines.removeAll { $0.pattern.id == pattern.id }
+        Self.save(ownLines, to: ownLinesURL)
+        updateLoop()
+    }
+
     /// Lines known for the receiver in use, at every tuning learned.
     public var ownLineCount: Int { station?.activeProfile.flatMap { ownLines.byReceiver[$0.id]?.count } ?? 0 }
 
@@ -409,6 +447,14 @@ public final class InterferenceController {
         ownCarriers = []
         Self.save(ownLines, to: ownLinesURL)
     }
+}
+
+/// A line on the spectrum that the receiver makes by a saved pattern.
+public struct MadeLine: Sendable, Equatable, Identifiable {
+    public var frequency: Double
+    public var clockMultiple: Int
+    public var pattern: ClockPattern
+    public var id: String { "\(pattern.id) \(clockMultiple)" }
 }
 
 /// Where a guided site noise survey has got to.
@@ -451,6 +497,7 @@ actor InterferenceEngine {
         var receiverPPM: Double
         /// The receiver's profile id and what is known of its own lines.
         var own: (receiver: String, lines: ReceiverOwnLines)?
+        var findCombs = true
     }
 
     struct LiveResult: Sendable {
@@ -465,6 +512,8 @@ actor InterferenceEngine {
         /// Carrier id to the anchor of the comb it is a line of.
         var members: [Int: Double] = [:]
         var ownCarriers: Set<Int> = []
+        /// Lines seen where a saved pattern puts one.
+        var madeLines: [MadeLine] = []
     }
 
     enum Failure: Error, Sendable, Equatable {
@@ -517,7 +566,17 @@ actor InterferenceEngine {
         guard let spectrum = averager.take(), spectrum.averages >= 8 else { return nil }
 
         let range = range(request, tuning)
-        let own = request.own.map { $0.lines.expected(receiver: $0.receiver, tunedTo: tuning.center, sampleRate: tuning.sampleRate) } ?? []
+        let made = madeLines(request, tuning, spectrum, range)
+        let learned = request.own.map { $0.lines.expected(receiver: $0.receiver, tunedTo: tuning.center, sampleRate: tuning.sampleRate) } ?? []
+        let own = learned + made.map(\.frequency)
+        guard request.findCombs else {
+            var result = LiveResult(tuning: tuning, range: range, binWidth: spectrum.binWidth, found: CombFinder.Result())
+            result.madeLines = made
+            for carrier in carriers where CarrierGrouping.isMade(of: own, carrier: carrier.frequency, spectrum: spectrum) {
+                result.ownCarriers.insert(carrier.id)
+            }
+            return result
+        }
         let ownZones = own.map { ($0 - 3 * spectrum.binWidth) ... ($0 + 3 * spectrum.binWidth) }
         let excluded = [centerZone(tuning)] + ownZones
         var finderSettings = CombFinderSettings()
@@ -525,6 +584,7 @@ actor InterferenceEngine {
         let finder = CombFinder(settings: finderSettings)
         let found = finder.find(in: spectrum, range: range, excluded: excluded)
         var result = LiveResult(tuning: tuning, range: range, binWidth: spectrum.binWidth, found: found)
+        result.madeLines = made
         result.heights = following.map { finder.height(of: $0, in: spectrum, range: range, excluded: excluded) }
         for comb in found.combs { result.newHeights[comb.anchor] = finder.height(of: comb, in: spectrum, range: range, excluded: excluded) }
         for carrier in carriers {
@@ -536,6 +596,26 @@ actor InterferenceEngine {
             }
         }
         return result
+    }
+
+    /// The lines really there, 10 dB or more above the floor, at the places
+    /// the saved patterns give.
+    private func madeLines(_ request: Request, _ tuning: Tuning, _ spectrum: AveragedSpectrum, _ range: ClosedRange<Double>) -> [MadeLine] {
+        guard let own = request.own, let patterns = own.lines.patterns[own.receiver], !patterns.isEmpty else { return [] }
+        let half = (range.upperBound - range.lowerBound) / 2
+        let places = patterns.flatMap { pattern in
+            pattern.lines(center: tuning.center, halfWidth: half).map { MadeLine(frequency: $0.frequency, clockMultiple: $0.clockMultiple, pattern: pattern) }
+        }
+        guard !places.isEmpty else { return [] }
+        let seen = TuningObservation(spectrum: spectrum, center: tuning.center, time: 0, range: range, hidden: [centerZone(tuning)])
+        let tolerance = max(200, 4 * spectrum.binWidth)
+        return places.compactMap { place in
+            let near = seen.lines.filter { $0.heightDB >= 10 && abs($0.frequency - place.frequency) <= tolerance }
+            guard let line = near.min(by: { abs($0.frequency - place.frequency) < abs($1.frequency - place.frequency) }) else { return nil }
+            var found = place
+            found.frequency = line.frequency
+            return found
+        }
     }
 
     func survey(_ request: Request, seconds: Double, conditions: String,
@@ -616,6 +696,15 @@ enum CarrierGrouping {
 
 /// Text for combs, shared by the views and the system log.
 public enum InterferenceFormat {
+    /// "7 × tuning against the 24 MHz clock, between 108 and 330 MHz"
+    public static func pattern(_ pattern: ClockPattern) -> String {
+        "\(abs(pattern.multiple)) × tuning against the " + String(format: "%.0f MHz", pattern.clockHz / 1e6) + " clock, between " + range(pattern)
+    }
+
+    public static func range(_ pattern: ClockPattern) -> String {
+        String(format: "%.0f and %.0f MHz", pattern.lowestCenter / 1e6, pattern.highestCenter / 1e6)
+    }
+
     /// "8.000 kHz comb" to as many digits as the measurement supports.
     public static func title(_ comb: SpectralComb) -> String { spacing(comb) + " comb" }
 

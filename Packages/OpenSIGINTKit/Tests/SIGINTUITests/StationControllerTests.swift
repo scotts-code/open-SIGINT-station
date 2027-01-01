@@ -85,7 +85,9 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.isRecording)
         try await Task.sleep(for: .milliseconds(200))
         controller.stopRecording()
-        let url = try XCTUnwrap(controller.lastRecording)
+        // On a slow disk the end of the file is written after the call.
+        try await wait { controller.savedRecording != nil }
+        let url = try XCTUnwrap(controller.savedRecording)
         let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
         XCTAssertGreaterThan(recording.sampleCount, 100_000)
         let stored = ProfileMetadata.read(from: recording.metadata)
@@ -129,6 +131,98 @@ final class StationControllerTests: XCTestCase {
         controller.close()
     }
 
+    func testTunerTwoStartsWhereItWasLastTime() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        // First time: Tuner 2 starts on Tuner 1's frequency.
+        controller.setDualTuner(true)
+        let first = try XCTUnwrap(controller.channelSettings.first?.centerFrequencyHz)
+        XCTAssertEqual(controller.channelSettings[1].centerFrequencyHz, first)
+        controller.updateSettings(forChannel: 1) {
+            $0.centerFrequencyHz = 145e6
+            $0.gain = .fixed(dB: 33)
+        }
+        let firstGain = controller.channelSettings[0].gain
+        controller.setDualTuner(false)
+        controller.setDualTuner(true)
+        XCTAssertEqual(controller.channelSettings[1].centerFrequencyHz, 145e6)
+        XCTAssertEqual(controller.channelSettings[1].gain, .fixed(dB: 33), "Tuner 2 keeps its own gain")
+        XCTAssertEqual(controller.channelSettings[0].gain, firstGain)
+        XCTAssertEqual(controller.channelSettings[1].inputName, "Tuner 2 50 ohm")
+        XCTAssertEqual(controller.channelSettings[0].centerFrequencyHz, first)
+        XCTAssertNil(controller.errorMessage)
+    }
+
+    func testTurningDualOffKeepsTheShownTuner() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        controller.setDualTuner(true)
+        let first = controller.channelSettings[0]
+        controller.updateSettings(forChannel: 1) {
+            $0.centerFrequencyHz = 145e6
+            $0.gain = .fixed(dB: 33)
+        }
+        controller.displayedChannel = 1
+        controller.setDualTuner(false)
+        XCTAssertEqual(controller.channelSettings.count, 1)
+        XCTAssertEqual(controller.channelSettings[0].centerFrequencyHz, 145e6)
+        XCTAssertEqual(controller.channelSettings[0].gain, .fixed(dB: 33))
+        XCTAssertEqual(controller.channelSettings[0].inputName, "Tuner 2 50 ohm")
+        // On again: tuner 2 stays as it is, tuner 1 comes back.
+        controller.setDualTuner(true)
+        XCTAssertEqual(controller.channelSettings[1].centerFrequencyHz, 145e6)
+        XCTAssertEqual(controller.channelSettings[1].inputName, "Tuner 2 50 ohm")
+        XCTAssertEqual(controller.channelSettings[0].centerFrequencyHz, first.centerFrequencyHz)
+        XCTAssertEqual(controller.channelSettings[0].gain, first.gain)
+        XCTAssertEqual(controller.displayedChannel, 1)
+        XCTAssertNil(controller.errorMessage)
+    }
+
+    func testWithBothTunersTheGainGoesOutOnceTheSliderRests() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        controller.setDualTuner(true)
+        for _ in 0 ..< 100 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        let before = controller.receiver?.channelSettings.first?.gain
+        // A drag: a step every 50 ms for 400 ms. A busy machine can stretch
+        // the steps past the app's 150 ms, so the rest is longer here.
+        controller.dualGainQuiet = .seconds(5)
+        for dB in stride(from: 20.0, through: 27.0, by: 1) {
+            controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
+            XCTAssertTrue(controller.gainApplying)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, before,
+                       "nothing goes out while the slider moves")
+        for _ in 0 ..< 3000 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(controller.gainApplying)
+        XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, .fixed(dB: 27))
+        XCTAssertNil(controller.errorMessage)
+    }
+
+    func testATunerSwitchDuringAGainSendIsNotUndone() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        controller.setDualTuner(true)
+        for dB in stride(from: 20.0, through: 30.0, by: 1) {
+            controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
+        }
+        XCTAssertTrue(controller.gainSendRunning)
+        // While the send waits between steps: back to one tuner.
+        controller.setDualTuner(false)
+        XCTAssertEqual(controller.channelSettings.count, 1)
+        for _ in 0 ..< 100 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(controller.gainSendRunning)
+        XCTAssertEqual(controller.receiver?.channelSettings, controller.channelSettings,
+                       "the send must not put the two-tuner settings back")
+        XCTAssertNil(controller.errorMessage)
+    }
+
     func testRecordingPlaysThroughTheSameWaterfall() async throws {
         // Record a little live signal, then replay it as the source.
         let controller = makeController()
@@ -137,7 +231,9 @@ final class StationControllerTests: XCTestCase {
         controller.startRecording()
         try await Task.sleep(for: .milliseconds(150))
         controller.stopRecording()
-        let url = try XCTUnwrap(controller.lastRecording).appendingPathExtension("sigmf-meta")
+        // On a slow disk the end of the file is written after the call.
+        try await wait { controller.savedRecording != nil }
+        let url = try XCTUnwrap(controller.savedRecording).appendingPathExtension("sigmf-meta")
         controller.close()
 
         controller.openRecording(url: url)
@@ -363,6 +459,51 @@ final class StationControllerTests: XCTestCase {
         controller.updateSettings(forChannel: 0) { $0.sampleRate = 2e6 }
         controller.tune(to: 10e6)
         XCTAssertEqual(controller.recordedSpan, "9.000 to 11.000 MHz")
+    }
+
+    /// The display stops altogether, and the sound goes on.
+    func testABusyDisplayDoesNotBreakTheSound() async throws {
+        let controller = makeController()
+        // The display takes one block and stays on it until the test ends.
+        let gate = DispatchSemaphore(value: 0), blocks = LockedBox(0)
+        controller.beforeDisplayBlock = {
+            blocks.value += 1
+            gate.wait()
+            gate.signal()
+        }
+        try openSimulated(controller)
+        defer {
+            gate.signal()
+            controller.close()
+        }
+        // The held display keeps one of Swift's few shared threads, so this
+        // waits without them. GitHub's Macs run a debug build slower than
+        // real time: nothing here depends on how fast the sound is made.
+        func wait(_ condition: () -> Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(60)
+            while !condition() {
+                guard Date() < deadline else { return false }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            return true
+        }
+        XCTAssertTrue(wait { blocks.value > 0 && controller.capture.sampleRange(channel: 0) != nil })
+        let rate = try XCTUnwrap(controller.displayedSettings?.sampleRate)
+        let heard = controller.audioTotals.received, sample = try XCTUnwrap(controller.capture.sampleRange(channel: 0)?.upperBound)
+        controller.audio.output = .fileOnly
+        controller.setAudioEnabled(true)
+        /// Seconds of the stream so far, and what became of them.
+        func seconds() -> (stream: Double, sound: Double, skipped: Double) {
+            let sound = Double(controller.audioTotals.received - heard) / 48_000
+            let skipped = Double(controller.skippedSoundSamples) / rate
+            return (Double((controller.capture.sampleRange(channel: 0)?.upperBound ?? sample) - sample) / rate, sound, skipped)
+        }
+        XCTAssertTrue(wait { seconds().sound >= 1.5 }, "\(seconds())")
+        // Every sample is played, counted as skipped, or among the 2 s the
+        // sound may trail. That nothing is skipped when the sound keeps up
+        // is tested in SoundPathTests, where no clock is involved.
+        XCTAssertTrue(wait { let now = seconds(); return now.stream - now.sound - now.skipped < 2.25 }, "\(seconds())")
+        XCTAssertEqual(blocks.value, 1, "the display was held all along")
     }
 
     func testListeningWritesAWAVFile() async throws {

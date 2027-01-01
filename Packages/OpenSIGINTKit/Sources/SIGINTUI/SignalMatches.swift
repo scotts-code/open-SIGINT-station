@@ -14,6 +14,15 @@ public struct SignalMatches: Sendable, Equatable {
     public var libraryCoversFrequency: Bool?
     /// Signatures compared.
     public var librarySize: Int
+    /// What came of checking the waveform for the types that fit but need it.
+    public var checks: [RecognitionCheck] = []
+
+    /// The type the waveform confirmed.
+    public var confirmed: RecognitionCheck? { checks.first(where: \.isConfirmed) }
+
+    /// The checks worth showing: once a type is confirmed, that the signal is
+    /// not another says nothing more.
+    public var shownChecks: [RecognitionCheck] { confirmed.map { [$0] } ?? checks }
 
     /// Candidates listed at first; the rest are counted.
     public static let shownCandidates = 3
@@ -21,6 +30,7 @@ public struct SignalMatches: Sendable, Equatable {
     /// The name to put beside the signal, worded as strongly as the
     /// evidence allows and no more.
     public var headline: String {
+        if let confirmed { return confirmed.fullName }
         let candidates = identification.candidates
         switch identification.status {
         case .identified:
@@ -52,6 +62,7 @@ public struct SignalMatches: Sendable, Equatable {
 
     /// One sentence saying why the headline is worded as it is.
     public var summary: String {
+        if let confirmed { return confirmed.headline }
         switch identification.status {
         case .identified:
             return "One known signal fits the measurements."
@@ -142,11 +153,12 @@ public enum SignalMatching {
 #if canImport(Observation)
 /// A live decoder that can read a matched signal further.
 public enum LiveDecoder: String, Sendable, CaseIterable {
-    case ft8, wspr
+    case ft8, ft4, wspr
 
     public var name: String {
         switch self {
         case .ft8: return "FT8"
+        case .ft4: return "FT4"
         case .wspr: return "WSPR"
         }
     }
@@ -154,6 +166,7 @@ public enum LiveDecoder: String, Sendable, CaseIterable {
     var setting: WritableKeyPath<DecoderSettings, Bool> {
         switch self {
         case .ft8: return \.ft8Live
+        case .ft4: return \.ft4Live
         case .wspr: return \.wsprLive
         }
     }

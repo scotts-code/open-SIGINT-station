@@ -82,7 +82,8 @@ public struct WaterfallSelection: Identifiable, Sendable {
 /// A box's raw signal, ready for a tool, with when it was received.
 struct BoxSignal: Sendable {
     var slice: RollingIQBuffer.Slice
-    /// Wall-clock time of the slice's first sample (seconds since 2001-01-01).
+    /// When the slice's first sample was received (seconds since 2001-01-01):
+    /// for a played-back recording that says when it was made, its own time.
     var startTime: Double
     var anchor: TimeAnchor?
     /// Set when the signal came from the box's own copy or was kept for the
@@ -168,9 +169,10 @@ extension StationController {
 
     // MARK: Saving them when quitting
 
-    /// The boxes with raw signal that would be lost at quit.
+    /// The boxes with raw signal that would be lost at quit: not those whose
+    /// signal is in a file already.
     public var selectionsWorthSaving: [WaterfallSelection] {
-        selections.filter { !hasNoRawSignal($0) }
+        selections.filter { !hasNoRawSignal($0) && savedFile(of: $0.region) == nil }
     }
 
     /// Why a box can't be saved: it has no raw signal, or its band is one
@@ -200,9 +202,10 @@ extension StationController {
         guard let extracted = await extract(selection.region) else { return "\(selection.name) has no raw signal left to save." }
         let context = savingContext(extracted)
         do {
-            let url = try newRecordingURL(prefix: "selection-\(selection.id)", centerFrequency: extracted.centerFrequency)
+            let url = try newRecordingURL(prefix: "selection-\(selection.id)", centerFrequency: extracted.knownCenter, date: extracted.startDate)
             _ = try await Task.detached(priority: .userInitiated) { try extracted.save(baseURL: url, context: context) }.value
             lastRecording = url
+            savedSignals.note(extracted, in: url)
             noteSessionRecording(url)
             return nil
         } catch {
@@ -260,11 +263,30 @@ extension StationController {
         return min(bytes, max(heldMemoryLimit - heldSignalBytes.memory, 0))
     }
 
-    /// For the label of a box being drawn: "6.7 s, 1.95 MHz wide, 107 MB".
+    /// For the label of a box being drawn: its edges, "99.350 to 101.300 MHz",
+    /// and under them "6.7 s, 1.95 MHz wide, 107 MB".
     func drawingSummary(of region: WaterfallRegion) -> String {
         let bytes = bytesToHold(region)
         let size = bytes > 0 ? Self.megabytes(bytes) : "no raw signal"
-        return "\(region.durationText), \(region.widthText) wide, \(size)"
+        return Self.edgesText(region.frequency, visibleWidth: viewport.visibleWidth)
+            + "\n\(region.durationText), \(region.widthText) wide, \(size)"
+    }
+
+    /// Two frequencies in one unit, as finely as the pointer can set them:
+    /// to about a thousandth of the width on screen, at least to 1 kHz.
+    nonisolated static func edgesText(_ range: ClosedRange<Double>, visibleWidth: Double) -> String {
+        let step = min(max(visibleWidth / 1_000, 1), 1_000)
+        let places = Int((-log10(step / 1e6)).rounded(.up))
+        let low = range.lowerBound, high = range.upperBound
+        if max(abs(low), abs(high)) >= 1e6 {
+            return String(format: "%.\(places)f to %.\(places)f MHz", low / 1e6, high / 1e6)
+        }
+        return String(format: "%.\(places - 3)f to %.\(places - 3)f kHz", low / 1e3, high / 1e3)
+    }
+
+    /// "Discard Selection 2 (107 MB)": the space it gives back.
+    func discardTitle(of selection: WaterfallSelection) -> String {
+        "Discard \(selection.name)" + (selection.heldBytes > 0 ? " (\(Self.megabytes(selection.heldBytes)))" : "")
     }
 
     /// "128 MB", "1.2 GB".
@@ -377,6 +399,16 @@ extension StationController {
         return copy.availableSeconds >= buffer.availableSeconds ? copy : buffer
     }
 
+    /// Where to read a region's raw signal, for tools that read it in pieces
+    /// or want some of the signal around it: the IQ buffer, or what is kept
+    /// for the paused view, while it has as much of the region as the box's
+    /// own copy, which may end at the box.
+    func rawSignalRing(of region: WaterfallRegion) -> SampleRing? {
+        let recent = recentSignal(of: region)
+        if let own = heldSignal(for: region), held(own, covers: region) > recent?.coverage.availableSeconds ?? 0 { return own.ring }
+        return recent?.ring
+    }
+
     /// Whether the source has started over since a region was received, which
     /// drops the raw signal from before (its lines stay on the waterfall).
     func sourceRestarted(since region: WaterfallRegion) -> Bool {
@@ -405,7 +437,7 @@ extension StationController {
                     : "This part is older than the raw IQ buffer." + (pausedShortfallText.map { " " + $0 } ?? ""))
             }
             return coverage.summary + (heldSignalBytes.memory >= heldMemoryLimit
-                ? " There is no room to keep it with the box, so tools work only until it leaves the raw IQ buffer. Delete a selection to make room."
+                ? " There is no room to keep it with the box, so tools work only until it leaves the raw IQ buffer. Discard a selection to make room."
                 : "")
         }
         let place = held.ring.isInFile ? "on disk" : "in memory"
@@ -431,13 +463,15 @@ extension StationController {
         let reception = useOwn ? own?.reception : recent?.reception
         // Of the recording the signal came from, which need not be the one open now.
         let savedBand = reception == nil ? savedBand : reception?.recording.flatMap { SavedBand.limits(of: $0.metadata) }
+        let length = (reception == nil ? fileSource?.recording : reception?.recording)?.sampleCount
         return await Task.detached(priority: .userInitiated) { () -> BoxSignal? in
             guard let slice = ring.slice(channel: region.channel, range: region.samples), slice.sampleRate > 0 else { return nil }
             // The box's last line gives the time, so it stays right after
             // the source starts over and its sample indices with it.
-            let start = region.time.upperBound - Double(region.samples.upperBound - slice.startIndex) / slice.sampleRate
-            return BoxSignal(slice: slice, startTime: start,
-                             anchor: ring.timeAnchor(atOrBefore: slice.startIndex) ?? ring.timeAnchor(atOrBefore: ring.indexRange.upperBound),
+            let shown = region.time.upperBound - Double(region.samples.upperBound - slice.startIndex) / slice.sampleRate
+            let anchor = ring.timeAnchor(atOrBefore: slice.startIndex) ?? ring.timeAnchor(atOrBefore: ring.indexRange.upperBound)
+            return BoxSignal(slice: slice, startTime: Self.recordedTime(ofSample: slice.startIndex, anchor: anchor, length: length) ?? shown,
+                             anchor: anchor,
                              reception: reception, savedBand: savedBand)
         }.value
     }

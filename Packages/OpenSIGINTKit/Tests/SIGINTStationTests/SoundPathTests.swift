@@ -1,0 +1,253 @@
+// open-SIGINT-station
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+import Foundation
+import SIGINTAudio
+import SIGINTCore
+@testable import SIGINTStation
+import XCTest
+
+final class RingFollowerTests: XCTestCase {
+    /// I tells the sample's index (mod 1000).
+    private static func block(_ start: Int, count: Int = 1_000, frequency: Double = 10e6, tuner: Int = 0, rate: Double = 1e6,
+                              tags: [StreamTag] = []) -> IQBlock {
+        var samples = [Float](repeating: 0, count: 2 * count)
+        for n in 0 ..< count { samples[2 * n] = value(start + n) }
+        return IQBlock(samples: samples, sampleRate: rate, centerFrequency: frequency, startIndex: start, channel: tuner, tags: tags)
+    }
+
+    private static func value(_ index: Int) -> Float { Float(index % 1_000) / 1_024 }
+
+    private func drain(_ follower: RingFollower, limit: Int = 32_768, file: StaticString = #filePath, line: UInt = #line) -> [Range<Int>] {
+        var ranges: [Range<Int>] = []
+        while let block = follower.next(limit: limit) {
+            for n in [0, block.count / 2, block.count - 1] {
+                XCTAssertEqual(block.samples[2 * n], Self.value(block.startIndex + n), "sample \(block.startIndex + n)", file: file, line: line)
+            }
+            ranges.append(block.startIndex ..< block.startIndex + block.count)
+        }
+        return ranges
+    }
+
+    func testStartsAtTheNewestAndReadsOnInOrder() {
+        let engine = SourceEngine(rollingSeconds: 0.01)
+        engine.ingest(Self.block(0))
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        XCTAssertNil(follower.next())
+        for i in 1 ..< 4 { engine.ingest(Self.block(i * 1_000)) }
+        engine.ingest(Self.block(0, tuner: 1))
+        XCTAssertEqual(drain(follower, limit: 2_000), [1_000 ..< 3_000, 3_000 ..< 4_000])
+        // The ring wraps round many times.
+        for i in 4 ..< 40 {
+            engine.ingest(Self.block(i * 1_000))
+            XCTAssertEqual(drain(follower), [i * 1_000 ..< (i + 1) * 1_000])
+        }
+        XCTAssertEqual(follower.skipped, 0)
+    }
+
+    func testAFollowerMadeBeforeTheStreamGetsItsFirstSamples() {
+        let engine = SourceEngine(rollingSeconds: 0.01)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        XCTAssertNil(follower.next())
+        engine.ingest(Self.block(5_000))
+        XCTAssertEqual(drain(follower), [5_000 ..< 6_000])
+    }
+
+    func testBlocksSplitAtRetunesGapsAndLoops() {
+        let engine = SourceEngine(rollingSeconds: 0.1)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000, frequency: 11e6))
+        // 3,000 samples lost by the receiver, tagged by the driver too.
+        engine.ingest(Self.block(5_000, frequency: 11e6, tags: [StreamTag(sampleIndex: 5_000, .samplesDropped(3_000))]))
+        engine.ingest(Self.block(6_000, frequency: 11e6, tags: [StreamTag(sampleIndex: 6_000, .streamStart)]))
+        var centers: [Double?] = [], starts: [Int] = [], seams: [Bool] = []
+        while let block = follower.next() {
+            centers.append(block.centerFrequency)
+            starts.append(block.startIndex)
+            seams.append(block.startsStream)
+            XCTAssertEqual(block.count, 1_000)
+        }
+        XCTAssertEqual(starts, [0, 1_000, 5_000, 6_000])
+        XCTAssertEqual(centers, [10e6, 11e6, 11e6, 11e6])
+        XCTAssertEqual(seams, [false, false, false, true])
+        XCTAssertEqual(follower.skipped, 0, "what the receiver lost is not the follower's doing")
+    }
+
+    func testANewBufferLengthLosesNothingAndANewRateStartsAgain() {
+        let engine = SourceEngine(rollingSeconds: 0.01)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000))
+        XCTAssertNotNil(follower.next(limit: 500))
+        engine.setRollingDuration(0.02)
+        engine.ingest(Self.block(2_000))
+        XCTAssertEqual(drain(follower), [500 ..< 3_000])
+        // Numbered past the old place, so only the run tells them apart.
+        engine.ingest(Self.block(9_000, rate: 2e6))
+        XCTAssertEqual(drain(follower), [9_000 ..< 10_000])
+        XCTAssertEqual(follower.skipped, 0)
+    }
+
+    func testARestartIsNoticedEvenPastTheOldPlace() {
+        let engine = SourceEngine(rollingSeconds: 0.1)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        engine.ingest(Self.block(0))
+        XCTAssertEqual(drain(follower), [0 ..< 1_000])
+        for i in 0 ..< 5 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(drain(follower), [0 ..< 5_000], "the new stream from its first sample")
+        engine.reset()
+        XCTAssertNil(follower.next())
+        engine.ingest(Self.block(7_000))
+        XCTAssertEqual(drain(follower), [7_000 ..< 8_000])
+        XCTAssertEqual(follower.skipped, 0)
+    }
+
+    func testFallingTooFarBehindSkipsOnceAndCounts() {
+        let engine = SourceEngine(rollingSeconds: 0.1)
+        engine.ingest(Self.block(0))
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 0.01, resumeLag: 0.002)
+        for i in 1 ... 10 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(drain(follower), [1_000 ..< 11_000], "10 ms behind is allowed")
+        for i in 11 ... 31 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(drain(follower), [30_000 ..< 32_000])
+        XCTAssertEqual(follower.skipped, 19_000)
+        // Overwritten before it was read.
+        let slow = RingFollower(engine: engine, tuner: 0, maximumLag: 10)
+        for i in 32 ..< 182 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(slow.next(limit: 100)?.startIndex, 82_000)
+        XCTAssertEqual(slow.skipped, 50_000)
+    }
+}
+
+final class SoundPathTests: XCTestCase {
+    /// Keeps the sound as it goes by.
+    private final class Tap: ListenSoundSource, @unchecked Sendable {
+        private let lock = NSLock()
+        private var held: [Float] = []
+        var audio: [Float] { lock.withLock { held } }
+        func replace(_ analog: [Float]) -> [Float] {
+            lock.withLock { held += analog }
+            return analog
+        }
+    }
+
+    private static let rate = 2e6
+
+    /// An AM station 300 kHz above the center, with a 1 kHz tone, in noise.
+    private static func station(blocks: Int, count: Int = 5_000) -> [IQBlock] {
+        var random = UInt64(7)
+        return (0 ..< blocks).map { b in
+            var samples = [Float](repeating: 0, count: 2 * count)
+            for n in 0 ..< count {
+                let t = Double(b * count + n) / rate
+                let level = 0.2 * (1 + 0.5 * cos(2 * .pi * 1_000 * t))
+                random = random &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                samples[2 * n] = Float(level * cos(2 * .pi * 300e3 * t)) + Float(random >> 40) / 16_777_216 * 0.01
+                samples[2 * n + 1] = Float(level * sin(2 * .pi * 300e3 * t))
+            }
+            return IQBlock(samples: samples, sampleRate: rate, centerFrequency: 10e6, startIndex: b * count)
+        }
+    }
+
+    private func waitUntil(_ seconds: Double = 20, _ done: () -> Bool) {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while !done(), Date() < end { Thread.sleep(forTimeInterval: 0.005) }
+    }
+
+    /// The sound is what the demodulator makes of every sample, whatever
+    /// pieces the samples arrive in and however unevenly.
+    func testTheSoundIsWholeWhenBlocksComeInBursts() {
+        let blocks = Self.station(blocks: 200)
+        let demod = DemodSettings(mode: .am, vfoFrequency: 10.3e6)
+        let direct = Listener(policy: .usDefault)
+        let expected = blocks.flatMap { direct.process($0, settings: demod)?.audio ?? [] }
+
+        let engine = SourceEngine(rollingSeconds: 1, storage: .float32), tap = Tap()
+        let path = SoundPath(engine: engine, sink: AudioSink(), sources: [tap])
+        path.update(SoundSettings(tuner: 0, demod: demod, toSpeakers: false))
+        for (i, block) in blocks.enumerated() {
+            engine.ingest(block)
+            if i % 40 == 39 { Thread.sleep(forTimeInterval: 0.05) }
+        }
+        waitUntil { tap.audio.count >= expected.count }
+        let heard = tap.audio
+        XCTAssertEqual(heard.count, expected.count)
+        XCTAssertEqual(Double(heard.count), 0.5 * 48_000, accuracy: 100)
+        let worst = zip(heard, expected).map { abs($0 - $1) }.max() ?? 1
+        XCTAssertLessThan(worst, 1e-4)
+        XCTAssertGreaterThan(heard.suffix(4_800).map(abs).max() ?? 0, 0.05, "the tone is there")
+        XCTAssertEqual(path.skippedSamples, 0)
+    }
+
+    func testTurningItOffStopsTheSoundAndTheThreadLetsGo() {
+        let blocks = Self.station(blocks: 20)
+        let sink = AudioSink()
+        weak var held: Tap?
+        do {
+            let engine = SourceEngine(rollingSeconds: 1), tap = Tap()
+            held = tap
+            let path = SoundPath(engine: engine, sink: sink, sources: [tap])
+            let settings = SoundSettings(tuner: 0, demod: DemodSettings(mode: .am, vfoFrequency: 10.3e6), toSpeakers: true)
+            path.update(settings)
+            for block in blocks { engine.ingest(block) }
+            waitUntil { sink.totals().received > 2_000 }
+            XCTAssertGreaterThan(sink.speakerBuffer.level, 0)
+            path.update(nil)
+            Thread.sleep(forTimeInterval: 0.05)
+            let before = sink.totals().received
+            for block in Self.station(blocks: 40).suffix(20) { engine.ingest(block) }
+            Thread.sleep(forTimeInterval: 0.05)
+            XCTAssertEqual(sink.totals().received, before)
+            // On again, without what was missed.
+            path.update(settings)
+            waitUntil { sink.speakerBuffer.level == 0 }
+            XCTAssertEqual(sink.speakerBuffer.level, 0)
+            // `path` goes with its thread still running.
+        }
+        waitUntil(5) { held == nil }
+        XCTAssertNil(held)
+    }
+
+    func testMutedKeepsTheLevelAndMakesSilence() {
+        let sink = AudioSink(), engine = SourceEngine(rollingSeconds: 1)
+        let path = SoundPath(engine: engine, sink: sink)
+        path.update(SoundSettings(tuner: 0, demod: DemodSettings(mode: .am, vfoFrequency: 10.3e6), toSpeakers: false, muted: true))
+        for block in Self.station(blocks: 20) { engine.ingest(block) }
+        waitUntil { sink.totals().received > 2_000 }
+        XCTAssertGreaterThan(sink.totals().received, 2_000)
+        XCTAssertEqual(sink.totals().audible, 0)
+        XCTAssertGreaterThan(sink.status().levelDB, -60)
+    }
+
+    func testItHearsItsOwnTunerAndKeepsPrivateBandsSilent() {
+        let sink = AudioSink(), engine = SourceEngine(rollingSeconds: 1)
+        let path = SoundPath(engine: engine, sink: sink)
+        let demod = DemodSettings(mode: .am, vfoFrequency: 10.3e6)
+        path.update(SoundSettings(tuner: 1, demod: demod, toSpeakers: false))
+        let blocks = Self.station(blocks: 60)
+        for block in blocks.prefix(20) { engine.ingest(block) }
+        Thread.sleep(forTimeInterval: 0.05)
+        XCTAssertEqual(sink.totals().received, 0, "tuner 0 is not its tuner")
+        for var block in blocks.prefix(20) {
+            block.channel = 1
+            engine.ingest(block)
+        }
+        waitUntil { sink.totals().audible > 2_000 }
+        XCTAssertGreaterThan(sink.totals().audible, 2_000)
+        // Blocked while it plays.
+        var policy = PrivacyPolicy.usDefault
+        policy.blockedBands.append(BlockedBand(name: "test band", lowerHz: 10.2e6, upperHz: 10.4e6, reason: "test"))
+        waitUntil { sink.totals().received >= 2_350 }
+        path.update(SoundSettings(tuner: 1, demod: demod, toSpeakers: false, policy: policy))
+        let audible = sink.totals().audible, received = sink.totals().received
+        for var block in blocks.suffix(40) {
+            block.channel = 1
+            engine.ingest(block)
+        }
+        waitUntil { sink.totals().received >= received + 4_000 }
+        XCTAssertGreaterThanOrEqual(sink.totals().received, received + 4_000)
+        XCTAssertLessThanOrEqual(sink.totals().audible - audible, 200)
+        XCTAssertLessThanOrEqual(sink.status().levelDB, -200)
+    }
+}

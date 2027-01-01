@@ -54,7 +54,7 @@ extension StationController {
             return channelSettings.map { FrequencyFormatting.string(hertz: $0.centerFrequencyHz, decimals: 3) }
                 .joined(separator: " + ")
         case .listen:
-            return audio.demod.mode.name + " " + FrequencyFormatting.string(hertz: audio.demod.vfoFrequency, decimals: 3)
+            return audio.mode.name + " " + FrequencyFormatting.string(hertz: audio.demod.vfoFrequency, decimals: 3)
         case .inspectors:
             return inspectors.count == 1 ? "1 window" : "\(inspectors.count) windows"
         case .scanPlan:
@@ -80,7 +80,7 @@ extension StationController {
             session.created = saved.created
         }
         session.notes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
-        session.markers = markers.map { AnalysisSession.Marker(name: $0.name, frequencyHz: $0.frequency, locked: $0.locked) }
+        session.markers = markers.map { AnalysisSession.Marker(name: $0.name, frequencyHz: $0.frequency, locked: $0.locked, tuning: $0.tuning) }
         let bars = measurementBars.compactMap { bar -> AnalysisSession.BarPair? in
             guard let from = marker(id: bar.fromID), let to = marker(id: bar.toID) else { return nil }
             return AnalysisSession.BarPair(from: from.name, to: to.name)
@@ -98,7 +98,7 @@ extension StationController {
                 displayedTuner: displayedChannel)
         }
         let demod = audio.demod
-        session.listen = AnalysisSession.Listen(mode: demod.mode.rawValue, vfoHz: demod.vfoFrequency, filterHz: demod.bandwidth,
+        session.listen = AnalysisSession.Listen(mode: audio.mode.id, vfoHz: demod.vfoFrequency, filterHz: demod.bandwidth,
                                                 squelchDB: demod.squelchDB, agc: demod.agc.rawValue)
         session.inspectors = inspectors.map {
             AnalysisSession.Inspector(span: AnalysisSession.Span($0.band), followsAnalysisBand: $0.followsAnalysisBand,
@@ -232,7 +232,7 @@ extension StationController {
         }
         if wanted.contains(.markers), let saved = session.markers {
             clearedMarkers = []
-            markers = saved.map { MeasureMarker(name: $0.name, frequency: $0.frequencyHz, locked: $0.locked) }
+            markers = saved.map { MeasureMarker(name: $0.name, frequency: $0.frequencyHz, locked: $0.locked, tuning: $0.tuning) }
             referenceMarkerID = nil
             activeMarkerID = markers.last?.id
             measurementBars = (session.measurementBars ?? []).compactMap { pair -> MeasurementBar? in
@@ -242,7 +242,7 @@ extension StationController {
             }
         }
         if wanted.contains(.listen), let listen = session.listen {
-            if let mode = DemodMode(rawValue: listen.mode) { setDemodMode(mode) }
+            if let mode = ListenMode(id: listen.mode) { setListenMode(mode) }
             setFilterWidth(listen.filterHz)
             audio.demod.vfoFrequency = listen.vfoHz
             audio.demod.squelchDB = listen.squelchDB

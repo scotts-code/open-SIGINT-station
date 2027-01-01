@@ -67,13 +67,18 @@ public struct DecoderInput: Sendable {
     /// Seconds at the start that an earlier call already decoded, sent again
     /// for decoders that add up repeats. What they hold need not be reported.
     public var alreadyRead: Double
+    /// Where a live decoder keeps what it needs from one window to the next
+    /// (a picture that takes minutes). nil for a one-off decode.
+    public var memory: DecoderMemory?
 
-    public init(block: IQBlock, lowerHz: Double, upperHz: Double, startTime: Double? = nil, alreadyRead: Double = 0) {
+    public init(block: IQBlock, lowerHz: Double, upperHz: Double, startTime: Double? = nil, alreadyRead: Double = 0,
+                memory: DecoderMemory? = nil) {
         self.block = block
         self.lowerHz = lowerHz
         self.upperHz = upperHz
         self.startTime = startTime
         self.alreadyRead = alreadyRead
+        self.memory = memory
     }
 
     /// The whole block's band, when its center frequency is known.
@@ -83,12 +88,44 @@ public struct DecoderInput: Sendable {
     }
 }
 
+/// Storage that belongs to one live job, for a decoder that builds something
+/// up over many windows. The job's windows run one after another, so it is
+/// never used from two places at once.
+public final class DecoderMemory: @unchecked Sendable {
+    public var state: AnyObject?
+    /// Nothing follows this window: what is under way ends with it.
+    public var isLast = false
+
+    public init() {}
+}
+
+/// A picture a decoder received, or the part of it received so far.
+public struct DecodedPicture: Sendable, Codable, Equatable {
+    public var width: Int
+    public var height: Int
+    /// Red, green and blue bytes, row by row from the top. Rows not received are black.
+    public var rgb: Data
+    /// Rows received so far, from the top.
+    public var rows: Int
+    /// No more of it will come: it ended, or the signal was lost.
+    public var isFinished: Bool
+
+    public init(width: Int, height: Int, rgb: Data, rows: Int, isFinished: Bool) {
+        self.width = width
+        self.height = height
+        self.rgb = rgb
+        self.rows = rows
+        self.isFinished = isFinished
+    }
+}
+
 /// One decoded message, in the schema every decoder shares.
 public struct DecodedMessage: Sendable, Codable, Equatable {
     public var decoderID: String
     /// Start of the transmission, seconds from the start of the input.
     public var timeOffset: Double
-    /// RF frequency of the transmission's lowest tone or carrier, hertz.
+    /// RF frequency of the transmission's lowest tone or carrier, hertz;
+    /// for radioteletype the mark tone, as amateurs give it.
     public var frequencyHz: Double
     /// Decoder's own SNR estimate, dB, in the bandwidth the mode uses for
     /// reports (2500 Hz for FT8 and WSPR).
@@ -97,14 +134,18 @@ public struct DecodedMessage: Sendable, Codable, Equatable {
     public var text: String
     /// Mode-specific fields ("i3": "1", "grid": "FN42").
     public var fields: [String: String]
+    /// The picture, for modes that send one.
+    public var picture: DecodedPicture?
 
-    public init(decoderID: String, timeOffset: Double, frequencyHz: Double, snrDB: Double?, text: String, fields: [String: String] = [:]) {
+    public init(decoderID: String, timeOffset: Double, frequencyHz: Double, snrDB: Double?, text: String, fields: [String: String] = [:],
+                picture: DecodedPicture? = nil) {
         self.decoderID = decoderID
         self.timeOffset = timeOffset
         self.frequencyHz = frequencyHz
         self.snrDB = snrDB
         self.text = text
         self.fields = fields
+        self.picture = picture
     }
 }
 
@@ -149,10 +190,18 @@ public enum DecodeOutcome: Sendable {
 public struct DecoderRegistry: Sendable {
     public var policy: PrivacyPolicy
     public private(set) var decoders: [String: any SignalDecoder] = [:]
+    /// Checks for a signal type that never read the message (see
+    /// `SignalRecognizer`).
+    public private(set) var recognizers: [String: any SignalRecognizer] = [:]
 
-    public init(policy: PrivacyPolicy = .usDefault, decoders: [any SignalDecoder] = []) {
+    public init(policy: PrivacyPolicy = .usDefault, decoders: [any SignalDecoder] = [], recognizers: [any SignalRecognizer] = []) {
         self.policy = policy
         for d in decoders { register(d) }
+        for r in recognizers { register(r) }
+    }
+
+    public mutating func register(_ recognizer: any SignalRecognizer) {
+        recognizers[recognizer.descriptor.id] = recognizer
     }
 
     public mutating func register(_ decoder: any SignalDecoder) {

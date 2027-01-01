@@ -3,6 +3,8 @@
 
 #if canImport(Observation)
 @testable import SIGINTUI
+import SIGINTAnalysis
+import SIGINTAudio
 import SIGINTSources
 import XCTest
 
@@ -135,6 +137,94 @@ final class ListenRangeTests: XCTestCase {
         XCTAssertEqual(controller.audio.demod.vfoFrequency, range.upperBound, accuracy: 1)
         controller.setVFOInsideCapture(range.lowerBound - 150_000)
         XCTAssertEqual(controller.audio.demod.vfoFrequency, range.lowerBound, accuracy: 1)
+    }
+
+    func testReceiverFollowsListen() async throws {
+        let controller = try listeningController()
+        defer {
+            controller.receiverFollowsListen = false
+            controller.close()
+        }
+        controller.receiverFollowsListen = true
+        let start = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
+        let range = try XCTUnwrap(controller.listenRange)
+        // A small move inside the clean span, clear of the center, leaves
+        // the receiver alone.
+        let near = start + 200_000
+        controller.setVFOInsideCapture(near)
+        XCTAssertEqual(controller.displayedSettings?.centerFrequencyHz, start)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, near, accuracy: 1)
+        // Past the clean edge: the receiver comes along and Listen goes
+        // exactly there, clear of the center spike.
+        let far = range.upperBound + 300_000
+        controller.setVFOInsideCapture(far)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, far, accuracy: 1)
+        XCTAssertNotEqual(controller.displayedSettings?.centerFrequencyHz, start)
+        XCTAssertTrue(controller.listeningClear)
+        // Retuning the receiver carries Listen along by the same shift.
+        let center = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
+        controller.tune(to: center + 5e6)
+        XCTAssertEqual(controller.audio.demod.vfoFrequency, far + 5e6, accuracy: 1)
+        XCTAssertTrue(controller.listeningClear)
+        // Listening onto the center spike moves the receiver off it.
+        let now = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
+        controller.setVFO(now)
+        if controller.receiverHasCenterSpike {
+            XCTAssertNotEqual(controller.displayedSettings?.centerFrequencyHz, now)
+            XCTAssertFalse(controller.listeningOnReceiverCenter)
+        }
+    }
+
+    /// A gain slider drag goes to the receiver off the main thread, newest
+    /// first, and ends with the receiver on the last value.
+    func testGainDragReachesTheReceiverWithTheLastValue() async throws {
+        let controller = try listeningController()
+        defer { controller.close() }
+        for dB in stride(from: 20.0, through: 50.0, by: 1) {
+            controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
+        }
+        XCTAssertEqual(controller.channelSettings.first?.gain, .fixed(dB: 50))
+        for _ in 0 ..< 100 where controller.receiver?.channelSettings.first?.gain != .fixed(dB: 50) || controller.gainSendRunning {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, .fixed(dB: 50))
+        XCTAssertFalse(controller.gainSendRunning)
+    }
+
+    func testGainDragBackAndForthEndsOnTheLastValue() async throws {
+        let controller = try listeningController()
+        defer { controller.close() }
+        controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: 30) }
+        for _ in 0 ..< 100 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        // Out and back to where the receiver already is, while sends run.
+        for dB in [31.0, 32, 33, 32, 31, 30, 31, 30] {
+            controller.updateSettings(forChannel: 0) { $0.gain = .fixed(dB: dB) }
+        }
+        XCTAssertNil(controller.errorMessage)
+        for _ in 0 ..< 200 where controller.gainSendRunning { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(controller.gainSendRunning)
+        XCTAssertEqual(controller.receiver?.channelSettings.first?.gain, .fixed(dB: 30))
+    }
+
+    func testZoomStepsThroughTheSpansAndUsualFilterWidthsFitTheMode() async throws {
+        let controller = try listeningController()
+        defer {
+            controller.listenZoom.span = nil
+            controller.close()
+        }
+        controller.listenZoom.span = 50_000
+        controller.stepZoomSpan(by: -1)
+        XCTAssertEqual(controller.listenZoom.span, 25_000)
+        controller.stepZoomSpan(by: 2)
+        XCTAssertEqual(controller.listenZoom.span, 100_000)
+        controller.stepZoomSpan(by: -20)
+        XCTAssertEqual(controller.listenZoom.span, VFOZoomAnalyzer.spans.first)
+        for mode in DemodMode.allCases {
+            let widths = StationController.usualFilterWidths(for: mode)
+            XCTAssertFalse(widths.isEmpty)
+            XCTAssertTrue(widths.allSatisfy { mode.bandwidthRange.contains($0) })
+        }
+        XCTAssertTrue(StationController.usualFilterWidths(for: .usb).contains(2_700))
     }
 }
 #endif

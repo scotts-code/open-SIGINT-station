@@ -72,12 +72,9 @@ extension StationController {
             guard audio.enabled else { return "Off" }
             let demod = audio.demod
             let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
-            return demod.mode.name + " " + vfo + (audio.muted ? " · muted" : "")
+            return audio.mode.name + " " + vfo + (audio.muted ? " · muted" : "")
         case .display:
-            let range: String = waterfall.autoScale
-                ? "auto range"
-                : String(format: "%.0f to %.0f dB", waterfall.scale.floorDB, waterfall.scale.ceilingDB)
-            return "FFT \(waterfall.fftSize) · " + range
+            return "FFT \(waterfall.fftSize) · " + waterfall.window.name
         case .waterfall:
             return historySettings.depth.name + String(format: " · %.0f lines/s", waterfall.rowsPerSecond)
         case .analysisBand:

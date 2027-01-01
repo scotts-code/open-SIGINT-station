@@ -125,6 +125,13 @@ public struct StationCommands: Commands {
                 .keyboardShortcut("0", modifiers: .command)
                 .disabled(!controller.isZoomed)
             Divider()
+            Button("More Time on Screen") { controller.changeTimeScale(by: 1) }
+                .keyboardShortcut("[", modifiers: [.command, .option])
+                .disabled(!controller.canShowMoreTime)
+            Button("Less Time on Screen") { controller.changeTimeScale(by: -1) }
+                .keyboardShortcut("]", modifiers: [.command, .option])
+                .disabled(!controller.canShowLessTime)
+            Divider()
             Toggle("Peak Hold", isOn: displayChoice(\.showPeakHold))
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Toggle("Auto Range", isOn: displayChoice(\.autoScale))
@@ -209,10 +216,10 @@ public struct StationCommands: Commands {
             Toggle("Mute", isOn: $controller.audio.muted)
                 .keyboardShortcut("m", modifiers: [.command, .option])
             Divider()
-            ForEach(Array(DemodMode.allCases.enumerated()), id: \.element) { index, mode in
+            ForEach(Array(ListenMode.allCases.enumerated()), id: \.element) { index, mode in
                 Toggle(mode.name, isOn: Binding(
-                    get: { controller.audio.demod.mode == mode },
-                    set: { on in if on { controller.setDemodMode(mode) } }
+                    get: { controller.audio.mode == mode },
+                    set: { on in if on { controller.pickListenMode(mode) } }
                 ))
                 .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
             }
@@ -261,9 +268,13 @@ public struct StationCommands: Commands {
                 get: { controller.analysisBand.mode == .auto },
                 set: { auto in if auto { controller.analysisBand.mode = .auto } }
             ))
-            Button("Zoom to Analysis Band") { zoomToBand() }
-                .keyboardShortcut("b", modifiers: [.command, .option])
-                .disabled(controller.analysisBand.mode == .auto)
+            Button(controller.manualBand == nil && controller.selection != nil ? "Zoom to Selection" : "Zoom to Analysis Band") {
+                controller.zoomToChosenBand()
+            }
+            .keyboardShortcut("b", modifiers: [.command, .option])
+            .disabled(controller.manualBand == nil && controller.selection == nil)
+            Button("Remove Analysis Band") { controller.removeAnalysisBand() }
+                .disabled(controller.manualBand == nil)
             Divider()
             SelectionCommand(controller: controller, title: "Inspect Selection",
                              shortcut: KeyboardShortcut("i", modifiers: .command)) { id in
@@ -321,12 +332,6 @@ public struct StationCommands: Commands {
         }
     }
 
-    private func zoomToBand() {
-        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
-        let margin = (upper - lower) * 0.1
-        controller.zoom(to: (lower - margin) ... (upper + margin))
-    }
-
     // MARK: Calibration
 
     /// Signal chain, component library, frequency reference and level
@@ -342,6 +347,7 @@ public struct StationCommands: Commands {
     private var helpMenu: some Commands {
         CommandGroup(replacing: .help) {
             Button("Mouse and Keyboard Controls") { openWindow(id: ControlsHelpWindow.windowID) }
+            Button("Third-Party Notices") { openWindow(id: ThirdPartyNoticesWindow.windowID) }
             Button("open-SIGINT-station on GitHub") {
                 if let url = URL(string: "https://github.com/scotts-code/open-SIGINT-station") { openURL(url) }
             }

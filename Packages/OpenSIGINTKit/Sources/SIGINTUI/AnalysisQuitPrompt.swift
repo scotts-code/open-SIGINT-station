@@ -26,6 +26,8 @@ public final class StationAppDelegate: NSObject, NSApplicationDelegate, NSWindow
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // An analysis saved now must hold the user's tuning, not the test's.
         controller?.selfTest.stop(reason: "the app was quitting.")
+        // A file may have been deleted, or its drive unplugged, since.
+        controller?.checkSavedSignals()
         guard let controller, !controller.selectionsWorthSaving.isEmpty
                 || (controller.askToSaveAnalysisOnQuit && controller.hasAnalysisWorthSaving) else { return .terminateNow }
         if panel != nil { return .terminateLater }

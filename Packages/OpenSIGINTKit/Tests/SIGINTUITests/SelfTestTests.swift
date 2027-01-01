@@ -45,6 +45,10 @@ final class SelfTestTests: XCTestCase {
         limits.rateTolerance = 0.95
         limits.settleSeconds = 0.06
         limits.startTimeout = 20
+        // The simulated receiver tags every change, so wait for the tag: a
+        // slow Mac can be more than the usual 2 s behind, and samples from
+        // before the change would be measured.
+        limits.tagSeconds = 15
         limits.levelSeconds = 0.05
         limits.bandJumps = 4
         limits.bandSteps = 2
@@ -153,6 +157,21 @@ final class SelfTestTests: XCTestCase {
         defer { controller.close() }
         let report = try await run(controller, [.notches])
         XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
+    }
+
+    /// Lost samples are zeros in the buffer. Measured, they looked like a
+    /// noise floor 200 dB too low, and a band without a station failed.
+    func testGapsAreNotMeasuredAsNoise() async throws {
+        let controller = try makeController(driver: BrokenDriver(kind: .losesSamples))
+        defer { controller.close() }
+        // Almost a third of the samples are missing here, far more than a receiver
+        // loses. On a busy computer the tries fall at any moment, not one after
+        // the other, and then five in a row do hit a gap now and then.
+        controller.selfTest.limits.collectTries = 40
+        let report = try await run(controller, [.notches])
+        XCTAssertEqual(outcomes(report), [.notches: .passed], report.text())
+        XCTAssertTrue(report.text().contains("Samples went missing during"), report.text())
+        XCTAssertFalse(report.text().contains("nothing could be measured"), report.text())
     }
 
     func testAReceiverThatDoesNotOpenAgainFailsAndEndsTheRun() async throws {
@@ -439,6 +458,45 @@ final class SelfTestTests: XCTestCase {
         }
     }
 
+    func testTheDisplayReportSaysWhereMissingPicturesWent() async {
+        let probe = DisplayProbe()
+        for i in 0 ..< 6 {
+            probe.tick(held: i % 3 == 2)
+            if i % 3 != 2 { probe.frame(showsNewLine: i % 3 == 0, drawableWait: 0.002) }
+        }
+        XCTAssertEqual(probe.counts, DisplayProbe.Counts(ticks: 6, held: 2, noPicture: 0, frames: 4, framesWithNewLine: 2))
+        probe.times.finished(after: 0.030, drawing: 0.001)
+        probe.times.finished(after: 0.050, drawing: 0.002)
+        let times = probe.times.take()
+        XCTAssertEqual(probe.times.take(), FrameTimes.Window())
+        let drawing = SelfTestController.DrawingReading(lines: 30, ticks: 60, held: 8, noPicture: 0, times: times)
+        let reading = SelfTestController.DisplayReading(linesWanted: 30, waterfall: 22, longestPause: 0.03, dropped: 0, drawing: drawing)
+        let details = reading.result(limits: SelfTestLimits()).details
+        XCTAssertTrue(details.contains("Lines received: 30 a second. The screen asked for a picture 60 times a second"), "\(details)")
+        XCTAssertTrue(details.contains("Turns missed: 8 a second waiting for earlier pictures, 0 with nothing to draw into"), "\(details)")
+        XCTAssertTrue(details.contains("A picture was finished after 40.0 ms (longest 50.0 ms), 1.5 ms of it drawing. "
+                + "Longest wait to start one: 2.0 ms"), "\(details)")
+    }
+
+    func testTheDisplayReportTellsGroupsFromAnEvenFlow() async {
+        let even = ArrivalTimes(), paired = ArrivalTimes()
+        for i in 0 ..< 50 {
+            even.arrived(now: 0.020 * Double(i))
+            // Two at a time, every 40 ms.
+            paired.arrived(now: 0.040 * Double(i / 2) + 0.001 * Double(i % 2))
+        }
+        let blocks = paired.take(), lines = even.take()
+        XCTAssertEqual(blocks.groups, 25)
+        XCTAssertEqual(blocks.longestGap, 0.040, accuracy: 1e-9)
+        XCTAssertEqual(lines.groups, 50)
+        XCTAssertEqual(lines.longestGap, 0.020, accuracy: 1e-9)
+        XCTAssertEqual(paired.take(), ArrivalTimes.Window())
+        let drawing = SelfTestController.DrawingReading(lines: 30, ticks: 60, held: 0, noPicture: 0, times: FrameTimes.Window(),
+                                                        blocks: blocks, lineGroups: lines, seconds: 1)
+        XCTAssertTrue(drawing.details.contains("Samples came in 25 groups a second (longest gap 40 ms), "
+                + "lines were shown in 50 groups a second (longest gap 20 ms)"), "\(drawing.details)")
+    }
+
     func testJumpsStayOutOfPrivateBands() async {
         let input = ReceiverProfile.rspduo.inputs.first
         let bands = SelfTestController.jumpBands(count: 100, input: input, rate: 2e6, policy: .usDefault)
@@ -486,7 +544,7 @@ final class SelfTestTests: XCTestCase {
 
 /// A simulated receiver with a fault.
 private struct BrokenDriver: ReceiverDriver {
-    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind }
+    enum Kind { case none, ignoresGainAndNotches, opensOnce, lagsBehind, losesSamples }
 
     /// Every setting asked for, and how often it was opened.
     final class Log: @unchecked Sendable {
@@ -518,7 +576,9 @@ private struct BrokenDriver: ReceiverDriver {
     func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
         if log.opened() > 1 && kind == .opensOnce { throw ReceiverError.deviceNotFound(device.name) }
         log.note(settings)
-        return try BrokenReceiver(inner: SimulatedReceiver(profile: Self.profile, settings: settings), kind: kind, log: log)
+        // The band without a station is wanted when samples go missing.
+        let used = kind == .losesSamples ? .rspduo : Self.profile
+        return try BrokenReceiver(inner: SimulatedReceiver(profile: used, settings: settings), kind: kind, log: log)
     }
 }
 
@@ -558,6 +618,21 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
 
     func makeBlockStream() -> AsyncStream<IQBlock> {
         let blocks = inner.makeBlockStream()
+        if kind == .losesSamples {
+            // Gaps of 0.12 s, longer than a measurement: some fall wholly
+            // inside one.
+            let (stream, put) = AsyncStream<IQBlock>.makeStream()
+            let task = Task.detached {
+                var number = 0
+                for await block in blocks {
+                    number += 1
+                    if number % 20 >= 6 { put.yield(block) }
+                }
+                put.finish()
+            }
+            put.onTermination = { _ in task.cancel() }
+            return stream
+        }
         guard kind == .lagsBehind else { return blocks }
         let (waiting, put) = AsyncStream<(IQBlock, ContinuousClock.Instant)>.makeStream()
         Task.detached {

@@ -197,6 +197,18 @@ struct LineSettings: Equatable {
         return a == b
     }
 
+    /// Whether only the receiver's gain changed (IF gain, AGC or LNA state):
+    /// a slider drag sends a run of these.
+    func differsOnlyInGain(from new: LineSettings) -> Bool {
+        guard var a = receiver, var b = new.receiver, a != b, channel == new.channel else { return false }
+        a.gain = b.gain
+        a.driverOptions = b.driverOptions
+        var x = self, y = new
+        x.receiver = a
+        y.receiver = b
+        return x == y
+    }
+
     /// A short note on what changed, for the marker on the waterfall.
     func change(to new: LineSettings) -> String {
         var parts: [String] = []
@@ -283,13 +295,15 @@ extension StationController {
         let number = displayHistory.appendedCount
         let settings = LineSettings(bins: row.powerDB.count, window: waterfall.window, averaging: waterfall.averaging,
                                     sampleRate: row.sampleRate, centerFrequency: row.centerFrequency, channel: displayedChannel,
-                                    receiver: displayedSettings)
+                                    receiver: appliedDisplayedSettings)
         if let previous = lastLineSettings, previous != settings {
             // Levels step when these change: start a new segment, and let
             // the detector start over instead of marking the step an impulse.
             historySegment += 1
             let retune = previous.differsOnlyInTuning(from: settings)
-            if retune, let step = lastRetuneLine, let last = settingsChanges.last,
+            // A tuning drag or a gain slider drag: one mark for the run.
+            let run = retune || previous.differsOnlyInGain(from: settings)
+            if run, let step = lastRetuneLine, let last = settingsChanges.last,
                RetuneRun.joins(line: number, previousStep: step, linesPerSecond: waterfall.rowsPerSecond) {
                 // One step of a tuning drag or scroll: one mark for the
                 // whole move, where it began, naming where it ended.
@@ -298,7 +312,7 @@ extension StationController {
                 settingsChanges.append(number)
                 settingsChangeNotes[number] = previous.change(to: settings)
             }
-            lastRetuneLine = retune ? number : nil
+            lastRetuneLine = run ? number : nil
             // FFT size, window, rate or gain move every bin's level (noise
             // per bin drops 3 dB per FFT doubling): Auto range jumps to the
             // new levels rather than gliding there over seconds.
@@ -330,9 +344,9 @@ extension StationController {
         // While a scan waits for the tuner to settle, the lines are not
         // worth detecting in.
         if scanIsSettling { return }
-        // What the self-test tunes across is not worth remembering, saving
+        // What the self-test and a signal check tune across is not worth remembering, saving
         // or raising an alert for.
-        if selfTest.isRunning { return }
+        if selfTest.isRunning || signalCheck.isRunning { return }
         let detect = historySettings.detectionEnabled
         let inventory = historySettings.inventoryEnabled
         guard detect || inventory else { return }
@@ -392,6 +406,7 @@ extension StationController {
             displayHistory.resize(capacity: DisplayHistory.capacity(seconds: historySettings.depth.seconds,
                                                                     linesPerSecond: waterfall.rowsPerSecond))
             if let anchor = historyAnchor, let oldest = displayHistory.oldestNumber, anchor < oldest { historyAnchor = oldest }
+            if let most = timeSteps.first, timeScale.step > most { setTimeScale(step: most) }
         }
         if old.traceMetric != historySettings.traceMetric || old.occupancyThresholdDB != historySettings.occupancyThresholdDB
             || old.traceSide != historySettings.traceSide || old.backgroundZones != historySettings.backgroundZones
@@ -470,21 +485,18 @@ extension StationController {
 
     // MARK: Scrolling
 
-    /// Lines the waterfall shows top to bottom.
-    public var linesOnScreen: Int { history.capacity }
-
     /// The line at the top of the waterfall.
     public var topLineNumber: Int? { historyAnchor ?? displayHistory.newestNumber }
 
     /// The line at a height on the waterfall: 0 is the top, 1 the bottom.
     public func lineNumber(atFraction fraction: Double) -> Int? {
-        guard let top = topLineNumber else { return nil }
-        return top - Int((min(max(fraction, 0), 0.9999) * Double(linesOnScreen)).rounded(.down))
+        guard let top = topEdgeLine, let newest = displayHistory.newestNumber else { return nil }
+        return min(top - Int((min(max(fraction, 0), 0.9999) * Double(linesOnScreen)).rounded(.down)), newest)
     }
 
     /// Height on the waterfall of a line (0 top, 1 bottom; outside when off screen).
     public func fraction(ofLine number: Int) -> Double? {
-        guard let top = topLineNumber else { return nil }
+        guard let top = topEdgeLine else { return nil }
         return Double(top - number) / Double(max(linesOnScreen, 1))
     }
 
@@ -496,17 +508,15 @@ extension StationController {
     /// Spaced at least `minimumSpacing` points apart.
     public func timeTicks(height: Double, minimumSpacing: Double = 70) -> [TimeTicks.Tick] {
         guard height > 0, let top = topLineNumber else { return [] }
-        var lines: [(number: Int, time: Double)] = []
-        lines.reserveCapacity(linesOnScreen + 1)
-        // One line past the bottom, so a tick on the bottom line counts.
-        for number in stride(from: top, through: top - linesOnScreen, by: -1) {
-            guard let line = displayHistory.line(number: number) else { break }
-            lines.append((number, line.time))
+        var lines = sampledLinesOnScreen().map { (number: $0.number, time: $0.line.time) }
+        // One row past the bottom, so a tick on the bottom line counts.
+        if let last = lines.last, let next = displayHistory.line(number: last.number - timeScale.linesPerRow) {
+            lines.append((last.number - timeScale.linesPerRow, next.time))
         }
         guard lines.count > 1, let first = lines.first, let last = lines.last else { return [] }
         // Lines per second as received (the setting is a ceiling).
         let elapsed = first.time - last.time
-        let rate = elapsed > 0 ? Double(lines.count - 1) / elapsed : waterfall.rowsPerSecond
+        let rate = elapsed > 0 ? Double(first.number - last.number) / elapsed : waterfall.rowsPerSecond
         let pointsPerLine = height / Double(max(linesOnScreen, 1))
         let interval = TimeTicks.interval(pointsPerSecond: rate * pointsPerLine, minimumSpacing: minimumSpacing)
         return TimeTicks.ticks(lines: lines, interval: interval).filter { $0.line <= top && $0.line > top - linesOnScreen }
@@ -524,17 +534,30 @@ extension StationController {
               let top = topLineNumber else { return [] }
         let key = [top, displayHistory.newestNumber ?? -1, linesOnScreen, streamSession]
         if let cache = annotationBoxCache, cache.key == key { return cache.boxes }
+        // By row, so hours of lines cost no more than seconds: a row stands
+        // for the samples from its oldest line to its newest.
+        let scale = timeScale
         var lines: [(number: Int, samples: Range<Int>)] = []
-        var number = top
-        for line in displayHistory.lines(from: top, count: linesOnScreen) {
-            defer { number -= 1 }
+        for (number, line) in sampledLinesOnScreen() {
             guard line.session == streamSession, line.samplesPerLine > 0 else { continue }
-            lines.append((number, annotations.fileRange(max(line.sampleIndex - line.samplesPerLine, 0) ..< line.sampleIndex)))
+            var start = line.sampleIndex - line.samplesPerLine
+            if scale.linesPerRow > 1, let oldest = displayHistory.line(number: scale.lines(inRow: scale.row(ofLine: number)).lowerBound),
+               oldest.session == line.session {
+                start = min(start, oldest.sampleIndex - oldest.samplesPerLine)
+            }
+            lines.append((scale.linesPerRow > 1 ? scale.row(ofLine: number) : number,
+                          annotations.fileRange(max(start, 0) ..< line.sampleIndex)))
         }
-        // Six lines: close enough that separate boxes would run together.
-        let gap = Int(6 * (displayHistory.newest?.sampleRate ?? 0) / max(waterfall.rowsPerSecond, 1))
+        // Six rows: close enough that separate boxes would run together.
+        let gap = Int(6 * Double(scale.linesPerRow) * (displayHistory.newest?.sampleRate ?? 0) / max(waterfall.rowsPerSecond, 1))
         if joinedAnnotations?.gap != gap { joinedAnnotations = (gap, annotations.joined(gap: gap)) }
-        let boxes = joinedAnnotations?.annotations.boxes(lines: lines) ?? []
+        var boxes = joinedAnnotations?.annotations.boxes(lines: lines) ?? []
+        if scale.linesPerRow > 1 {
+            for i in boxes.indices {
+                boxes[i].topLine = scale.lines(inRow: boxes[i].topLine).upperBound
+                boxes[i].bottomLine = scale.lines(inRow: boxes[i].bottomLine).lowerBound
+            }
+        }
         annotationBoxCache = (key, boxes)
         return boxes
     }
@@ -587,7 +610,7 @@ extension StationController {
             let first = line.sampleIndex - line.samplesPerLine
             // (The newest line can be a little ahead of the buffer's range.)
             if !available(line.session).contains(where: { $0.lowerBound <= first && first < $0.upperBound }) { return number }
-            number -= 1
+            number -= timeScale.linesPerRow
         }
         return nil
     }
@@ -656,7 +679,7 @@ extension StationController {
         showHistory(topLine: event.lastLine + linesOnScreen / 3)
         let margin = max(2, Int(waterfall.rowsPerSecond / 4))
         selectRegion(fromLine: event.firstLine - margin, toLine: event.lastLine + margin,
-                     frequencies: event.frequency.lowerBound, event.frequency.upperBound, setBand: false)
+                     frequencies: event.frequency.lowerBound, event.frequency.upperBound)
     }
 
     /// Steps to the next (older when `forward` is false) event of the kinds shown.
@@ -684,22 +707,25 @@ extension StationController {
 
     // MARK: Regions
 
-    /// Selects the box between two lines and two frequencies. Its frequency
-    /// edges also become the analysis band, unless `setBand` is false.
-    public func selectRegion(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double, setBand: Bool = true) {
+    /// Selects the box between two lines and two frequencies. The analysis
+    /// band stays as it is.
+    public func selectRegion(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double) {
         guard let region = region(fromLine: a, toLine: b, frequencies: f0, f1) else { return }
         holdViewForSelection()
         addSelection(region)
-        if setBand && f0 != f1 { analysisBand.mode = .manual(lower: min(f0, f1), upper: max(f0, f1)) }
     }
 
     /// The region a box between two lines and two frequencies covers, cut to
-    /// the lines still held. Also measures a box while it is being drawn.
+    /// the lines still held and, on a saved box played back, to the band it
+    /// was cut to. Nil if nothing is left. Also measures a box while it is
+    /// being drawn.
     public func region(fromLine a: Int, toLine b: Int, frequencies f0: Double, _ f1: Double) -> WaterfallRegion? {
         let low = min(a, b), high = max(a, b)
         let oldest = displayHistory.oldestNumber ?? low
         let newest = displayHistory.newestNumber ?? high
-        return WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: f0, f1,
+        // Off the ends of the capture is left to the extraction.
+        guard let kept = f0 == f1 ? f0 ... f1 : Self.clamp(f0, f1, to: savedBand(ofLine: min(high, newest))) else { return nil }
+        return WaterfallRegion.between(max(low, oldest), min(high, newest), frequencies: kept.lowerBound, kept.upperBound,
                                        in: displayHistory, linesPerSecond: waterfall.rowsPerSecond)
     }
 
@@ -713,8 +739,19 @@ extension StationController {
         traceTick = 0
     }
 
-    /// Wall-clock time of a source sample, from the newest line.
+    /// When a sample was received by the recording being played, by the
+    /// recording's own clock (seconds since 2001-01-01). Nil for a receiver,
+    /// and for a recording that doesn't say when it was made.
+    nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor?, length: Int?) -> Double? {
+        guard let anchor, anchor.source == .recording else { return nil }
+        return DecoderController.recordedTime(ofSample: index, anchor: anchor, length: length) - Date.timeIntervalBetween1970AndReferenceDate
+    }
+
+    /// When a source sample was received: by the recording's own clock, or
+    /// for a receiver from the newest line.
     func timeOfSample(_ index: Int) -> Double {
+        if let recorded = Self.recordedTime(ofSample: index, anchor: capture.timeAnchor(channel: displayedChannel, near: index),
+                                            length: fileSource?.recording.sampleCount) { return recorded }
         guard let newest = displayHistory.newest, newest.sampleRate > 0 else { return Date().timeIntervalSinceReferenceDate }
         return newest.time - Double(newest.sampleIndex - index) / newest.sampleRate
     }
@@ -750,13 +787,17 @@ extension StationController {
         save(extracted)
     }
 
-    /// Writes an extracted region to the recordings folder.
+    /// Writes an extracted region to the recordings folder. Signal that was
+    /// saved before isn't written again: its file is returned.
     @discardableResult
     public func save(_ extracted: ExtractedRegion) -> URL? {
+        checkSavedSignals()
+        if let file = savedFile(of: extracted.region) { return file }
         do {
-            let url = try newRecordingURL(prefix: "region")
+            let url = try newRecordingURL(prefix: "region", centerFrequency: extracted.knownCenter, date: extracted.startDate)
             try extracted.save(baseURL: url, context: savingContext(extracted))
             lastRecording = url
+            savedSignals.note(extracted, in: url)
             noteSessionRecording(url)
             offerSaveFolder(for: url)
             return url
@@ -825,6 +866,7 @@ extension StationController {
             let newestTime = reference?.time ?? Date().timeIntervalSinceReferenceDate
             let newestIndex = reference?.sampleIndex
             let capture = self.capture
+            let length = fileSource?.recording.sampleCount
             // The copy out of the buffer and the disk write happen off the
             // main thread; only the outcome comes back.
             Task { [weak self] in
@@ -834,7 +876,9 @@ extension StationController {
                         var context = context
                         context.settings.sampleRate = slice.sampleRate
                         if let center = slice.centerFrequency { context.settings.centerFrequencyHz = center }
-                        let start = newestTime - Double((newestIndex ?? slice.startIndex) - slice.startIndex) / slice.sampleRate
+                        let anchor = capture.timeAnchor(channel: pending.channel, near: slice.startIndex)
+                        let start = Self.recordedTime(ofSample: slice.startIndex, anchor: anchor, length: length)
+                            ?? newestTime - Double((newestIndex ?? slice.startIndex) - slice.startIndex) / slice.sampleRate
                         let recorder = try IQRecorder(baseURL: url, context: context, channel: pending.channel,
                                                       startDate: Date(timeIntervalSinceReferenceDate: start),
                                                       description: "Auto-saved around a \(pending.kind.name.lowercased())")
@@ -868,11 +912,8 @@ extension StationController {
     // MARK: Intensity trace
 
     /// The band the trace summarises: the analysis band when one is set,
-    /// otherwise what is on screen.
-    public var traceBand: ClosedRange<Double> {
-        if case .manual(let lower, let upper) = analysisBand.mode { return lower ... upper }
-        return viewport.visible
-    }
+    /// else the active box's, otherwise what is on screen.
+    public var traceBand: ClosedRange<Double> { chosenBand ?? viewport.visible }
 
     /// What the per-line trace is computed for now.
     var currentTraceKey: TraceRing.Key {
@@ -883,23 +924,18 @@ extension StationController {
     /// Recomputes the per-line trace for the lines on screen (after a change
     /// of metric, band or zones, or scrolling to lines it does not hold).
     func rebuildTraceRing() {
-        guard let top = topLineNumber else { return }
-        let count = min(linesOnScreen, displayHistory.count)
-        var lines: [(number: Int, line: HistoryLine)] = []
-        lines.reserveCapacity(count)
-        for number in stride(from: top - count + 1, through: top, by: 1) {
-            if let line = displayHistory.line(number: number) { lines.append((number, line)) }
-        }
+        guard topLineNumber != nil else { return }
+        let lines = Array(sampledLinesOnScreen().reversed())
         traceRing.rebuild(key: currentTraceKey, lines: lines, capacity: displayHistory.capacity)
     }
 
     func updateIntensityTrace() {
-        if historySettings.traceSide != .off, let top = topLineNumber,
+        if historySettings.traceSide != .off, let top = sampledLinesOnScreen().first?.number,
            traceRing.key != currentTraceKey || (traceRing.value(line: top) == nil && displayHistory.line(number: top) != nil) {
             rebuildTraceRing()
         }
-        guard historySettings.traceSide != .off, traceTask == nil, let top = topLineNumber else { return }
-        let lines = displayHistory.lines(from: top, count: linesOnScreen)
+        guard historySettings.traceSide != .off, traceTask == nil, topLineNumber != nil else { return }
+        let lines = sampledLinesOnScreen().map(\.line)
         let bands = traceBands
         let metric = historySettings.traceMetric
         let threshold = historySettings.occupancyThresholdDB
@@ -924,8 +960,8 @@ extension StationController {
 
     /// Opens an inspector on a region (from the buffer) and returns its id.
     @discardableResult
-    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal) -> Int {
-        let inspector = InspectorController(id: nextInspectorID, station: self, region: region)
+    public func openInspector(for region: WaterfallRegion, tab: InspectorTab = .signal, with extracted: ExtractedRegion? = nil, scale: Double? = nil) -> Int {
+        let inspector = InspectorController(id: nextInspectorID, station: self, region: region, scale: scale)
         inspector.tab = tab
         if let owner = selections.first(where: { $0.region == region }) {
             inspector.selectionID = owner.id
@@ -933,13 +969,13 @@ extension StationController {
         nextInspectorID += 1
         inspectors.append(inspector)
         Task {
-            await inspector.loadRegion()
+            if let extracted { await inspector.load(extracted) } else { await inspector.loadRegion() }
             if tab == .bits || tab == .traces { await inspector.analyzeFrames() }
         }
         return inspector.id
     }
 
-    /// Opens a live inspector on the analysis band (or the view) and returns its id.
+    /// Opens a live inspector on the trace's band and returns its id.
     @discardableResult
     public func openLiveInspector() -> Int {
         let inspector = InspectorController(id: nextInspectorID, station: self, band: traceBand)

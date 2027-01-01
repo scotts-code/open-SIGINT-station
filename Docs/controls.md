@@ -11,9 +11,9 @@ outline and a badge, and the status bar lists what the mouse does.
 |---|---|---|---|---|
 | Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
-| Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector; also sets the analysis band | | Pan the view |
+| Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector | | Pan the view |
 | Drag on spectrum | The same | Analysis band (no time limits) | | Pan the view |
-| Drag a band edge | | Move it | | |
+| Drag a yellow analysis band line, on the spectrum | | Move it | | |
 | Drag the cyan passband | Move the listening frequency with it | | | |
 | Drag the filter edge | Change the listening filter width (the grips at the top of the display show where; a narrow filter gets an 8-point grab zone each side whatever the zoom) | | | |
 | Drag a marker line | Move the marker | | Move the marker | |
@@ -100,8 +100,10 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 ⇧-drag draws a box on the waterfall: a selection. Boxes are named Selection
 1, Selection 2 and so on, each in its own color, and there can be several.
 
-- **Its size shows while you draw.** A label at the box counts how much time
-  and frequency it covers and the space its raw signal will take. The space
+- **Its edges and size show while you draw.** A label at the box gives its low
+  and high frequency, and under them how much time and frequency it covers
+  and the space its raw signal will take. Zoom in to set the edges more
+  finely: the label then shows more decimals. The space
   depends on the time only, because the whole captured span is kept however
   narrow the box is. The finished box shows its time beside its name.
 - **Its signal stays with it.** The box's raw signal is copied out of the raw
@@ -110,11 +112,23 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **The active box** has the tool bar and is the one ⌘I and ⌥⌘A use. Click a
   box's name to make it active. With several boxes, the menu commands list
   them so you can choose.
+- **Narrow it down in the Inspector.** ⇧-drag a smaller box on the
+  Inspector's waterfall. The plots, measurements, Listen and Save I/Q then use
+  only that part. **Back to All of Selection 1** returns to the whole box, and
+  **Turn Part into New Selection** turns the part into a selection of its own.
 - **Windows** show their box's name. Click the name in a window to go to the
   box. Each box has its own Radar Analysis window.
 - **From one tool to the next.** The tool bar and the Inspector have a Radar
   Analysis button, and the Radar Analysis window has an Inspect button. Each
   goes to the same box's window and opens it if needed.
+- **Listen and Play in the Inspector.** **Listen** listens live at the box's
+  band, with the mode and filter that suit the signal: the type Measure
+  matched it to (such as FM broadcast or NOAA Weather Radio), else what the
+  band plan says is usual there. **Play** plays the box's saved I/Q instead,
+  demodulated the same way, while the receiver keeps running; press it again
+  (**Stop**) to stop. Both follow the privacy rules, as listening live does.
+  Measure also lists a narrow FM signal's **Access tone (CTCSS)**, the steady
+  low tone that opens a repeater, when it can read it for sure.
 - **A box can be without raw signal** when it lies below the raw IQ limit
   line, or on lines from before you moved a recording back. Its label, its
   name and the menus say "no raw signal". Track Sweep still works on it.
@@ -127,19 +141,106 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   is, and the section says when not everything could be kept. **Live** frees
   it; boxes drawn meanwhile keep their own copy. Signal that arrives and
   leaves the buffer while you are paused on older lines is not kept.
-- **Boxes stay** until you delete them or quit, also when you draw another
-  or close their windows. A deleted box's number is not used again.
+- **Boxes stay** until you discard them or quit, also when you draw another
+  or close their windows. The tool bar's **Discard Selection** removes the box
+  and frees its space; the ✕ beside it only hides the box and keeps its
+  signal. You can also discard a box by right-clicking its name, or in
+  Analysis > Selections. A discarded box's number is not used again.
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
   Analysis > Selections shows it again.
 - **Space.** The tool bar says how much the box takes, and all boxes together.
-  Analysis > Selections, also under Raw Signal in the
-  sidebar's Signals tab, deletes one or all of them. The copies are temporary files on the
-  internal drive that vanish when the box is deleted or the app quits. In a
+  Analysis > Selections, also under Raw Signal in the sidebar's Signals tab,
+  discards one or all of them. The copies are temporary files on the
+  internal drive that vanish when the box is discarded or the app quits. In a
   band where recording is not allowed they are kept in memory only.
 - **When you quit**, the app lists the selections so you can tick the ones to
-  save as recordings. Return, or closing that window, deletes the others.
+  save as recordings; those already saved are marked. Return, or closing that window, discards the others.
 
-You can also press Save I/Q at any time to keep a selection for good.
+You can also press Save I/Q at any time to keep a selection for good. The
+button then reads **Saved**, grayed out, in the tool bar and in the box's
+Inspector, and the folder button beside it shows the file in Finder. It is
+**Save I/Q** again for another box, for a smaller part chosen in the Inspector,
+or when the file is gone. Saving an analysis is separate and always possible.
+
+The file's name gives when the signal was received, in UTC, and its center
+frequency. For a box on a recording that you play back, that is the recording's
+own time, if the recording says when it was made. The Inspector and Radar
+Analysis use the same time. The main waterfall shows when each line was drawn,
+so its times are those of the playback.
+
+## The Inspector's waterfall
+
+Click for straight cuts through a point, drag a line at any angle to see the
+level along it (hold ⌥ to keep it flat or upright), and ⇧-drag to narrow down.
+Every line uses all of the signal in its stretch of time, up to 1,200 lines, so
+a smaller box also shows finer detail in time. The scale at its left shows the
+time of day, or the time since the box starts when the marks are less than a
+second apart. The line under the window's title adds the date when that isn't
+today, and names the file only while it holds exactly the part shown. Above it:
+
+- **Smoothing** averages neighboring frequencies and times. The noise settles,
+  so a faint signal that is wide and lasts a while stands out. Narrow lines
+  and short clicks blur. It changes the picture only, not the measurements.
+- **Level noise** makes the background equally bright at every frequency, so
+  steady lines and slopes don't use up the colors. A signal that is on for more
+  than about three quarters of the box's time fades too, so draw the box with
+  some time before and after a burst. It changes the picture only.
+- **Colors…** opens the color settings, the same ones as for the main waterfall
+  (see Waterfall colors below). They are for this waterfall only.
+- **Shape** keeps the box's own shape, as it looked on the main waterfall when
+  the Inspector opened, or stretches it to fill the window. A very narrow or
+  very short box is widened enough to use, and a note says by how much.
+
+**Waterfall colors.** **Colors…** is under Waterfall in the sidebar's View tab for the
+main waterfall, and above the waterfall in an Inspector. Both open the same controls,
+and each waterfall keeps its own settings. They change the picture only, not the
+measurements.
+
+- **Color scheme** is the set of colors. An Inspector starts with the main
+  display's. The bar under it shows the colors from darkest to brightest.
+- **Auto range** fits Darkest and Brightest to the signal. Moving either turns
+  it off. The grayed-out sides of a saved box don't count.
+- **Darkest** and **Brightest** are the levels of the two ends. Bring Brightest
+  down towards the noise to show faint signals.
+- **Midtones** is the level that gets the middle color, as the middle handle of
+  Levels does in an image editor. Further left, weak signals get more of the
+  colors; further right, strong signals do. It keeps its place between the two
+  ends when they move.
+- **Reset to Defaults** puts back these settings and no others.
+
+Listen Zoom and the scan picture use the main waterfall's scheme and midtones,
+and fit their range by themselves.
+
+**Find Repeats**, under the waterfall, looks for a signal that sends the same
+thing again and again, such as the sweeps of an over-the-horizon radar, even
+when it is weaker than the noise. It gives the length and number of the repeats
+and shows one before and after adding them all together
+([weak signals](weak-signals.md)). It uses the raw signal of the box, up to
+100 kHz wide and the first 30 seconds, and changes nothing else.
+
+**Playing back a saved box.** The file holds the box's own band and, beyond
+it on both sides, only what the cutting filter left. Those sides are grayed
+out on the spectrum and the waterfall, with a line at each edge, and say
+"Processing artifacts: do not use". A new selection or analysis band stops at
+the edges. A little real signal can show just past them, but the filter has
+already weakened it. Where a side is too narrow for the words, point at it to
+read them.
+
+## Analysis band
+
+Two yellow lines, with the name "Analysis band" on the spectrum, limit what the
+side plot, Inspect Band Live and live radar analysis look at. You need them
+only for that: a box on the waterfall has limits of its own.
+
+- **Set it:** ⇧-drag on the spectrum, or use Analysis in the
+  sidebar's Signals tab. To take over a box's limits, choose Use as Analysis Band in the
+  box's tool bar.
+- **Move a line:** ⇧-drag it on the spectrum, where it has a grip at the top.
+  On the waterfall a ⇧-drag always draws a box, also over a line.
+- **Remove it:** ✕ beside its name, Analysis > Remove Analysis Band, or the
+  right-click menu.
+- **Without one,** the side plot and Inspect Band Live look at the active box,
+  or with no box at everything on screen. ⌥⌘B then zooms to the box.
 
 ## Markers
 
@@ -158,8 +259,11 @@ measurement bar or its text.
   second, the same reading in the chip, the bar and the list. "No signal"
   comes or goes only once the change has lasted 1.5 seconds. Inside a signal
   that fills most of the display, the level is compared with the quieter part
-  of the band. The diamonds on
-  the trace move with every line.
+  of the band. Two markers in one signal each read the part around them
+  (1/50 of the display), so you can compare its two ends. The diamonds on
+  the trace move with every line. A marker outside what the receiver covers
+  reads "not received": then Δf still holds, but there is no measurement bar
+  and no power for the band between.
 - **Marker list.** A click anywhere on the chip except its ⓧ, Analysis > Marker List…, or the
   right-click menu. Rename a marker, type an exact frequency, pick the
   reference, tune, listen or zoom there, delete it. The list stays open while
@@ -174,6 +278,14 @@ measurement bar or its text.
   line is solid instead of dashed. Peak Search leaves it and places a new
   marker, measured from it. Markers are not kept between launches on their
   own; a saved analysis carries them.
+- **Check Signal.** In a marker's ⋯ menu, or Check Signal Here in the
+  right-click menu. It moves the receiver a few kilohertz for about two
+  seconds and tells from how the line moves whether it is a false copy the
+  receiver makes. See [Is it a real signal?](interference.md#is-it-a-real-signal).
+- **Two marks of one line.** A marker remembers where the receiver was tuned.
+  Mark a peak, retune, and mark the same peak again: the marker list says how
+  far each moved and what that means. Marks from tunings too far apart to show
+  the same line are not compared.
 - **Use a marker anywhere.** Frequency fields and band edges have a
   marker button (map pin) that fills them from a marker: the tuning and
   VFO fields, the analysis band, antenna ranges, the Scan window's ranges
@@ -200,6 +312,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘= / ⌘- | Zoom in / out | View |
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
+| ⌥⌘[ / ⌥⌘] | More / less time on screen (the waterfall's time scale) | View |
 | ⌥⌘P | Peak hold | View |
 | ⇧⌘B | Open the [Band Plan window](#band-plan-window) | View |
 | ⌘R | Look for receivers | Receiver |
@@ -208,13 +321,13 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘1, ⌘2, ⌘3 | Sidebar tab: Radio, View, Signals | View |
 | ⌘L | Listening on/off | Listen |
 | ⌥⌘M | Mute | Listen |
-| ⌥⌘1 to ⌥⌘6 | AM, USB, LSB, CW, NFM, WFM | Listen |
+| ⌥⌘1 to ⌥⌘8 | AM, USB, LSB, CW, NFM, WFM, D-STAR, FreeDV | Listen |
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
 | ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
 | ⌥⌘J | Tune to Carrier Center: move the listening frequency onto the nearest signal, placed for the mode | Listen |
 | ⌥⌘Z | Zoom the display to the listening frequency, and back out | Listen |
-| ⌥⌘B | Zoom to the analysis band | Analysis |
+| ⌥⌘B | Zoom to the analysis band, or without one to the active box | Analysis |
 | ⌘I | Inspect the selection | Analysis |
 | (none) | Open the selection as bits ([bits workspace](bits-workspace.md)) | Analysis |
 | ⇧⌘I | Inspect the live signal | Analysis |
@@ -246,6 +359,29 @@ fades signals out; ⌘-drag still reaches that strip and never retunes. At full
 span there is nothing to move, so dragging and scrolling retune as before. A
 recording's view stops at its edge.
 
+## More or less time on the waterfall
+
+The pop-up button at the bottom right of the waterfall, "Time on screen",
+says how many lines each row of the waterfall stands for and, in parentheses,
+how much time that shows: "4 lines/row (2 min 17 s)". Each choice has twice as
+many lines as the one before; the time also depends on the window's height and
+the lines per second. Stretched the other way it reads "1 line over 2 rows".
+Choose more to see many minutes at a
+glance, or less to stretch the lines out. ⌥⌘-scroll over the waterfall does
+the same and keeps the moment under the pointer in place, as do More Time on
+Screen (⌥⌘[) and Less Time on Screen (⌥⌘]) in the View menu.
+
+- Lines already on screen change too, back as far as the history goes. How
+  much history there is depends on the depth setting. What is recorded or
+  kept does not change, so going back shows every line again.
+- With more time on screen, each row stands for several lines. A row averages
+  the power over about a second at a time and shows the strongest of those
+  seconds, so a faint signal lasting a second or two stands out and a short
+  click stays visible. A row is therefore a little brighter than a plain
+  average of its lines.
+- Selections, markers, detections, time labels and the pointer readout follow
+  the time scale. A live view stays live.
+
 ## Finer detail when zoomed
 
 Zooming in on the main display sharpens it by itself: once the part on
@@ -275,7 +411,9 @@ either side of the center), shown under the Listen section's VFO field as
 that span is not taken: the VFO stays put and the Listen section offers
 Move Receiver There, which retunes the receiver (just below the frequency on
 receivers with a center spike) and listens there. If a retune leaves the VFO
-outside, the section and the zoom's header say so, with Bring VFO Back.
+far outside the span, Listen follows to the new center. If it leaves the VFO
+in the filtered strip at an edge, the section and the zoom's header say
+nothing is heard there, with Bring VFO Back.
 "Receiver hears" is the clean part of the capture (the receiver's usable
 bandwidth, 1.6 MHz at 2 MS/s); the filtered edges are left out. Sliding the
 receiver keeps the VFO where it is while it stays in that part, then holds
@@ -298,12 +436,48 @@ converter is the last stage. HackRF One: RF amp, then Gain (IF plus
 baseband). The app adds no gain of its own before the display; Listen's AGC
 and volume stay in Listen.
 
+**Listen picks a mode.** Listen on a carrier in the Detections list, and
+Listen Here on the waterfall or a marker, set the Listen mode and filter to
+suit the signal: what the app measured first (AM, FM narrow or wide by its
+width, a carrier or keying as CW, data or voice as the band's sideband),
+then the band plan's usual mode there. Otherwise the mode stays. A short
+note under the mode says it was automatic and why ("Set to NFM, 12.5 kHz automatically: measured as FM"); picking a mode
+yourself clears it, and nothing changes your pick afterwards.
+With D-STAR picked, a signal that could be D-STAR (narrow FM or data, where
+D-STAR may be decoded) keeps it, and the note says so. With FreeDV
+picked, a signal that measures as USB or LSB keeps FreeDV.
+
+**FreeDV voice.** This is digital voice used on the ham bands, mostly on
+14.236 MHz. Pick FreeDV in Listen, then choose a frequency from the FreeDV
+Frequencies menu, set its dial frequency, or click the signal: the app finds
+the exact middle. It plays FreeDV's RADE voice, V1 and V2 (FreeDV 2.0 and
+later), and logs each transmission in the Decoders window. V2 call signs show
+5 to 15 seconds into a transmission; V1 call signs are not read. Between
+voices Listen is silent, unless "Play sideband between voices" is on.
+
+**Receiver follows Listen** (a switch under the VFO field): tune Listen
+anywhere the receiver can reach and the receiver comes along, parked to one
+side of the signal (below it by Move Receiver Away's offset; above it at the
+receiver's tuning limit) so its center spike stays off it. Moves that stay
+clear inside "Receiver hears" leave the receiver alone. Retuning the receiver
+carries Listen along by the same shift. Off for recordings.
+
+In NFM the Listen section shows "Access tone (CTCSS)": the steady low tone
+(67 to 254.1 Hz, often called PL) many repeaters send under the voice, read
+from the audio by itself and shown only when one standard tone is clearly
+there, such as "107.2 Hz"; otherwise "none heard".
+
+While Receiver AGC is on, the IF gain slider is greyed out and follows the
+gain the AGC is using, as the receiver reports it, with "AGC: 38 dB less"
+under it (updated twice a second). Turning AGC off keeps that gain.
+
 IF gain slides right for more gain. Its number is SDRplay's gain reduction
 (what SDRplay's own software calls it), shown as "48 dB less", so 48 means
 48 dB less than full IF gain. Saved settings and recordings keep the same
 number.
 
-The overload line reads "No ADC overload" in grey, or in red "ADC overload:
+The overload line (and the status bar's Overload) stays on for 3 seconds
+after each overload, so a brief one isn't missed. It reads "No ADC overload" in grey, or in red "ADC overload:
 turn down IF gain" (with Receiver AGC on: "turn down the LNA (state N)",
 naming the next state; HackRF: "turn down Gain"). Its tooltip gives the next
 step if it doesn't clear (turn down the LNA too, or switch on a notch). It
@@ -333,9 +507,14 @@ at the right spot for the mode: AM and CW on the carrier (CW only on a
 narrow tone), NFM and WFM in its middle, USB and LSB at the suppressed
 carrier 300 Hz outside the voice; over plain noise it does nothing. It
 centres on the signal rather than jumping to the highest point, unlike
-the main display's peak search); Filter (narrower, the filter
-width in cyan, wider); Span (a pop-up button). Then Snap clicks, Main: zoom here (zooms the main display in around the
-listening frequency; Main: zoom out undoes it) and Window. The span is only
+the main display's peak search); Filter (a pop-up button
+showing the width in cyan, with the usual widths for the mode, Narrower and
+Wider, with narrower (→|←) and wider (←|→) arrow buttons either side, then the reset arrow); Zoom (zoom out with a bold − button, the span
+as a pop-up button, zoom in with a bold + button). Then Snap clicks, Main:
+zoom here (zooms the main display in around the listening frequency; Main:
+zoom out undoes it) and Window. The names Tune, Filter and Zoom stay at every
+width: in a narrow strip Snap, Main zoom and Window drop to icons first, and
+then Center, Snap, Main zoom and Window move into a More (…) menu. The span is only
 how much the zoom shows; the filter is what you hear. Its buttons are
 outlined, so it is clear where each one is. Hold the pointer still over a
 control for about a second for its tooltip, which starts with the control's
@@ -364,6 +543,7 @@ back.
 | Drag inside the passband | Move it |
 | Drag an edge | Change the filter width |
 | Scroll | Tune one step a notch (⇧: ten steps) |
+| ⌘-scroll or pinch | Zoom the span in or out |
 | ⌥ Scroll | Filter width (⇧: ten steps) |
 | ← / → (click the zoom first) | Tune one step (⇧: ten) |
 | ↑ / ↓ (click the zoom first) | Wider / narrower filter |

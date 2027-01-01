@@ -5,6 +5,8 @@
 import Foundation
 import SIGINTCore
 import SIGINTDecode
+import SIGINTDetect
+import SIGINTMeasure
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -77,6 +79,13 @@ final class WaterfallSelectionTests: XCTestCase {
         let inspector = try XCTUnwrap(controller.inspector(id: controller.openInspector(for: region)))
         XCTAssertTrue(inspector.title.hasPrefix("Selection 1, Inspector"), inspector.title)
         try await wait { inspector.extract != nil }
+        let missing = Parameter.notMeasured(reason: "test")
+        let report = SignalReport(id: 1, family: .continuous, familyReason: "test", firstSeen: 0, lastSeen: 1,
+                                  centerFrequency: .measured(MeasuredValue(10e6, uncertainty: 1, unit: .hertz)), power: missing, snr: missing)
+        inspector.matches = try SignalMatching.matches(for: [report], centerKnown: true)
+        await inspector.tryDecoder(.ft8, signalID: 1)
+        let trial = try XCTUnwrap(inspector.trials.values.first)
+        guard case .tried = trial.outcome else { return XCTFail(trial.headline) }
         await controller.analyzeSelectionAsRadar()
         XCTAssertNotNil(controller.radarWorkspace(id: 1)?.analysis, controller.radar.problem ?? "")
         await controller.saveSelection()
@@ -178,11 +187,63 @@ final class WaterfallSelectionTests: XCTestCase {
         let edge = box.region.frequency.upperBound
         controller.privacyPolicy.blockedBands = [BlockedBand(name: "test", lowerHz: edge + 1e3, upperHz: edge + 2e3, reason: "test")]
         XCTAssertNotNil(controller.savingBlocked(box))
+        controller.savedSignals = SavedSignals()  // saved above: it wouldn't be written again
         let extracted = await controller.extract(box.region)
         XCTAssertNil(controller.save(try XCTUnwrap(extracted)), "the policy in force now counts, not the one when the box was drawn")
         // The switch that lifts the recording block lifts this too.
         controller.privacyPolicy.blocksRecording = false
         XCTAssertNil(controller.savingBlocked(box))
+    }
+
+    func testTheSameSignalIsSavedOnce() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        let region = try draw(controller)
+        await controller.holdTask?.value
+        let inspector = try XCTUnwrap(controller.inspector(id: controller.openInspector(for: region)))
+        try await wait { inspector.extract != nil && !inspector.isWorking }
+
+        // A part of the box, saved from the inspector: the box itself isn't.
+        XCTAssertTrue(inspector.refine(to: try XCTUnwrap(BoxPart(x0: 0.2, y0: 0, x1: 0.8, y1: 1))))
+        await inspector.save()
+        let part = try XCTUnwrap(controller.lastRecording)
+        XCTAssertEqual(controller.savedFile(of: try XCTUnwrap(inspector.extract?.region)), part)
+        XCTAssertNil(controller.savedFile(of: region))
+        XCTAssertEqual(controller.selectionsWorthSaving.map(\.id), [1], "still offered when quitting")
+
+        // The whole box, saved from the tool bar, counts in the inspector too.
+        await controller.saveSelection()
+        let file = try XCTUnwrap(controller.savedFile(of: region))
+        XCTAssertNotEqual(file, part)
+        XCTAssertTrue(controller.selectionsWorthSaving.isEmpty)
+        inspector.showWholeBox()
+        try await wait { !inspector.isWorking && !inspector.isRefined }
+        await inspector.save()
+        XCTAssertEqual(controller.lastRecording, file, "no second file")
+
+        // Another box is another signal.
+        let other = try draw(controller, around: 10.2e6)
+        XCTAssertNil(controller.savedFile(of: other))
+        controller.removeSelection(id: 2)
+
+        // A file that is gone, in whole or in part, no longer counts.
+        try FileManager.default.removeItem(at: StationController.recordingFiles(file)[1])
+        controller.checkSavedSignals()
+        XCTAssertNil(controller.savedFile(of: region))
+        XCTAssertEqual(controller.selectionsWorthSaving.map(\.id), [1])
+    }
+
+    func testAFileCutShortDoesNotCountOnceMoreIsAtHand() throws {
+        let region = WaterfallRegion(channel: 0, frequency: 1e6 ... 1.1e6, lines: 0 ... 9, time: 0 ... 2, samples: 0 ..< 200_000, sampleRate: 1e5)
+        let short = ExtractedRegion(region: region, samples: [Float](repeating: 0, count: 200_000), sampleRate: 1e5, centerFrequency: 1.05e6,
+                                    centerKnown: true, bandwidth: 1e5)
+        var saved = SavedSignals()
+        let file = URL(fileURLWithPath: "/tmp/a"), moved = URL(fileURLWithPath: "/tmp/b")
+        saved.note(short, in: file)
+        XCTAssertEqual(saved.file(for: region, atLeast: 1), file)
+        XCTAssertNil(saved.file(for: region, atLeast: 2))
+        saved.moved(file, to: moved)
+        XCTAssertEqual(saved.file(for: region, atLeast: 0), moved)
     }
 
     func testEachBoxHasItsOwnRadarResults() async throws {
@@ -236,7 +297,7 @@ final class WaterfallSelectionTests: XCTestCase {
         await controller.holdTask?.value
         let next = try XCTUnwrap(controller.activeSelection)
         XCTAssertNil(next.held)
-        XCTAssertTrue(controller.signalSummary(of: next).contains("Delete a selection"), controller.signalSummary(of: next))
+        XCTAssertTrue(controller.signalSummary(of: next).contains("Discard a selection"), controller.signalSummary(of: next))
     }
 
     func testASpanInABlockedBandStaysOffTheDisk() async throws {
@@ -255,6 +316,10 @@ final class WaterfallSelectionTests: XCTestCase {
     func testTheTimeShownWhileDrawingIsTheTimeTheBoxGets() async throws {
         let controller = try await makeController()
         defer { controller.close() }
+        // Drawing a box pauses the view, and half a second later the app keeps
+        // a paused view's signal. A slow Mac got that far before the box had
+        // aged out of the buffer; here only the buffer counts.
+        controller.historySettings.pausedLimitGB = 0
         let newest = try XCTUnwrap(controller.displayHistory.newestNumber)
         let short = try XCTUnwrap(controller.region(fromLine: newest - 5, toLine: newest, frequencies: 9.9e6, 10.1e6))
         let long = try XCTUnwrap(controller.region(fromLine: newest, toLine: newest - 20, frequencies: 9.9e6, 10.1e6))
@@ -263,7 +328,8 @@ final class WaterfallSelectionTests: XCTestCase {
         let bytes = controller.bytesToHold(short)
         XCTAssertGreaterThan(bytes, 0)
         XCTAssertEqual(controller.drawingSummary(of: short),
-                       "\(short.durationText), 200.0 kHz wide, \(StationController.megabytes(bytes))")
+                       StationController.edgesText(9.9e6 ... 10.1e6, visibleWidth: controller.viewport.visibleWidth)
+                           + "\n\(short.durationText), 200.0 kHz wide, \(StationController.megabytes(bytes))")
 
         controller.selectRegion(fromLine: newest - 20, toLine: newest, frequencies: 9.9e6, 10.1e6)
         XCTAssertEqual(controller.selection, long)
@@ -272,9 +338,38 @@ final class WaterfallSelectionTests: XCTestCase {
         await controller.holdTask?.value
         XCTAssertEqual(controller.activeSelection?.heldBytes, bytes, "the size shown is the size saved")
 
+        // Drawing the box paused the view, and half a second later a paused view
+        // keeps its raw signal. On a slow computer that came before the end.
+        controller.goLive()
         try await ageOut(short, controller)
         XCTAssertEqual(controller.bytesToHold(short), 0)
         XCTAssertTrue(controller.drawingSummary(of: short).hasSuffix("no raw signal"))
+    }
+
+    func testTheEdgesShowAsFinelyAsThePointerSetsThem() {
+        func text(_ low: Double, _ high: Double, _ width: Double) -> String { StationController.edgesText(low ... high, visibleWidth: width) }
+        XCTAssertEqual(text(99.35e6, 101.3e6, 2e6), "99.350 to 101.300 MHz")
+        XCTAssertEqual(text(14.0701e6, 14.07315e6, 50_000), "14.07010 to 14.07315 MHz")
+        XCTAssertEqual(text(1_089e6, 1_091e6, 8e6), "1089.000 to 1091.000 MHz")
+        XCTAssertEqual(text(472_000, 475_500, 10_000), "472.00 to 475.50 kHz")
+        // A recording that doesn't say its frequency counts from its middle.
+        XCTAssertEqual(text(-50_000, 20_000, 2e6), "-50 to 20 kHz")
+        XCTAssertEqual(text(14.07e6, 14.0701e6, 0), "14.070000 to 14.070100 MHz")
+    }
+
+    func testDiscardingABoxGivesItsSpaceBackAndHidingDoesNot() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        _ = try draw(controller)
+        await controller.holdTask?.value
+        let box = try XCTUnwrap(controller.activeSelection)
+        XCTAssertGreaterThan(box.heldBytes, 0)
+        XCTAssertEqual(controller.discardTitle(of: box), "Discard Selection 1 (\(StationController.megabytes(box.heldBytes)))")
+        controller.hideSelection(id: box.id)
+        XCTAssertEqual(controller.heldSignalBytes.disk + controller.heldSignalBytes.memory, box.heldBytes)
+        controller.removeSelection(id: box.id)
+        XCTAssertEqual(controller.heldSignalBytes.disk + controller.heldSignalBytes.memory, 0)
+        XCTAssertTrue(controller.selections.isEmpty)
     }
 
     func testRadarAndInspectButtonsGoToTheBoxsOwnWindows() async throws {

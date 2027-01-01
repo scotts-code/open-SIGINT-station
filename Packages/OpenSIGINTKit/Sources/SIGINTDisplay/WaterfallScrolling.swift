@@ -63,14 +63,20 @@ public struct WaterfallSlots: Sendable, Equatable {
         for i in stale.indices where held[i] != .min { stale[i] = true }
     }
 
-    /// Lines of the window with `top` at its top that need writing, at most
-    /// `limit`: first the missing ones, then the stale ones, newest first
+    /// Marks one line for redrawing (a row of several lines got another).
+    public mutating func markStale(_ number: Int) {
+        let r = row(ofLine: number)
+        if held[r] == number { stale[r] = true }
+    }
+
+    /// Lines of the window with `top` at its top (and `count` lines, all
+    /// rows if not given) that need writing, at most `limit`: first the missing ones, then the stale ones, newest first
     /// in each group.
-    public func work(top: Int, limit: Int = .max) -> [Int] {
+    public func work(top: Int, count: Int? = nil, limit: Int = .max) -> [Int] {
         var missing: [Int] = []
         var redraw: [Int] = []
         var number = top
-        while number > top - rows && missing.count < limit {
+        while number > top - min(count ?? rows, rows) && missing.count < limit {
             let r = row(ofLine: number)
             if held[r] != number {
                 missing.append(number)

@@ -75,7 +75,10 @@ turning in 4.8 seconds, a minute or more for a slow long-range radar. The
 one (an FMCW or over-the-horizon sweep). A pulsed emitter needs enough pulses
 that clicks at random times would not line up the same way: 5 with a constant
 PRI, 12 with a stagger, dwell-and-switch or sliding PRI, 20 with a jittered
-one, and a mean PRI of at most 50 ms. A sweep has to repeat, or last at least 5% of the time analyzed. The
+one, and a mean PRI of at most 50 ms. A jittered train also has to keep going:
+if fewer than 12 pulses typically come in a row, it is taken for spikes (a
+switching power supply gives short bunches of them at loosely similar
+spacing). With nothing left, the header says **No clear radar**. A sweep has to repeat, or last at least 5% of the time analyzed. The
 header counts the pulses that belong to emitters and all the pulses found. Columns: carrier, pulse width, PRI pattern and mean PRI, scan type
 and period, pulse count, and how many pulses were clipped. Other signals in
 the band (carriers, bursts, impulses) are counted below the list but not

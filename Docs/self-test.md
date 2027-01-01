@@ -46,12 +46,25 @@ again with the receiver tuned elsewhere, then looks for a second one:
 - With only one station, or two that disagree, the result is *Needs a look*,
   since what was measured may not be the station.
 
+The display check also says where missing waterfall updates went. *Lines
+received* is what the receiver side made. *Turns missed* counts the times the
+screen asked for a picture and got none, because earlier pictures were not
+finished or there was nothing to draw into. *Samples came in … groups* tells
+an even flow from one that comes in bunches. The waterfall then shows the
+lines one by one, up to 0.15 s later, so *lines were shown in … groups* should
+be close to the lines received. The last line says how long a
+picture took from being handed to the graphics chip until it was finished,
+and how much of that was drawing.
+
 *Not tested* is not a fault. It means the check could not say either way: no
 station was strong enough, the station faded, or the receiver does not have
 the part.
 
 Some limits to know about:
 
+- A measurement during which samples go missing is made again, up to five
+  times, and the check's measurements say how often. If samples go missing
+  every time, the check fails and says so.
 - A frequency standard running near the receiver leaks a carrier at 10 MHz
   that looks the same as WWV.
 - A notch can only be seen to be as deep as the station is strong. When the

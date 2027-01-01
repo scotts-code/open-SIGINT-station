@@ -115,7 +115,7 @@ extension StationController {
     }
 
     /// The filter is at the nominal width for the mode.
-    public var isFilterAtDefault: Bool { audio.demod.bandwidth == audio.demod.mode.defaultBandwidth }
+    public var isFilterAtDefault: Bool { audio.digital != nil || audio.demod.bandwidth == audio.demod.mode.defaultBandwidth }
 
     /// Puts the filter back to the nominal width for the mode (12.5 kHz for
     /// NFM, 180 kHz for WFM), without touching the frequency.
@@ -216,11 +216,6 @@ extension StationController {
         list.add(.display, "display.bandPlanColors", "Band plan colors", now.bandPlanColors, standard.bandPlanColors, { $0.name }) {
             $0.waterfall.bandPlanColors = standard.bandPlanColors
         }
-        // The floor and ceiling only matter while Auto range is off; turning
-        // it on fits them again.
-        let manual: String = String(format: "%.0f to %.0f dB", now.scale.floorDB, now.scale.ceilingDB)
-        list.add(.display, "display.range", "Range", now.autoScale, standard.autoScale,
-                 { (auto: Bool) -> String in auto ? "Auto" : manual }) { $0.waterfall.autoScale = standard.autoScale }
         list.add(.display, "display.snapMarkers", "Snap markers to peaks", now.snapMarkersToPeaks, standard.snapMarkersToPeaks, Self.onOff) {
             $0.waterfall.snapMarkersToPeaks = standard.snapMarkersToPeaks
         }
@@ -235,6 +230,14 @@ extension StationController {
         list.add(.waterfall, "display.colorMap", "Colors", now.colorMap, standard.colorMap, { $0.name }) {
             $0.waterfall.colorMap = standard.colorMap
         }
+        list.add(.waterfall, "display.midtones", "Midtones", now.midtones, standard.midtones, ColorSettings.describe) {
+            $0.waterfall.midtones = standard.midtones
+        }
+        // The floor and ceiling only matter while Auto range is off; turning
+        // it on fits them again.
+        let manual: String = String(format: "%.0f to %.0f dB", now.scale.floorDB, now.scale.ceilingDB)
+        list.add(.waterfall, "display.range", "Range", now.autoScale, standard.autoScale,
+                 { (auto: Bool) -> String in auto ? "Auto" : manual }) { $0.waterfall.autoScale = standard.autoScale }
         list.add(.waterfall, "display.rows", "Lines/s", now.rowsPerSecond, standard.rowsPerSecond, { String(format: "%.0f", $0) }) {
             $0.waterfall.rowsPerSecond = standard.rowsPerSecond
         }

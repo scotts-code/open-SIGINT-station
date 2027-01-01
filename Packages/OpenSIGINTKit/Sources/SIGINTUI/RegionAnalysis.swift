@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
@@ -159,6 +160,20 @@ public struct ExtractedRegion: Sendable {
 
     public var count: Int { samples.count / 2 }
     public var duration: Double { sampleRate > 0 ? Double(count) / sampleRate : 0 }
+    var startDate: Date { Date(timeIntervalSinceReferenceDate: startTime) }
+    /// The center frequency, or nil when the signal came without one.
+    var knownCenter: Double? { centerKnown ? centerFrequency : nil }
+
+    /// "16:52:30" today, "Dec 29, 2026, 16:52:30" on another day.
+    func startText(now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = calendar.isDate(startDate, inSameDayAs: now) ? "HH:mm:ss" : "MMM d, yyyy, HH:mm:ss"
+        return formatter.string(from: startDate)
+    }
 
     /// - Parameters:
     ///   - slice: the buffered samples for `region.samples`.
@@ -236,7 +251,7 @@ public struct ExtractedRegion: Sendable {
                                  FrequencyFormatting.string(hertz: bandwidth), FrequencyFormatting.string(hertz: centerFrequency, decimals: 3),
                                  FrequencyFormatting.sampleRate(region.sampleRate))
         let recorder = try IQRecorder(baseURL: baseURL, context: context, channel: region.channel,
-                                      startDate: Date(timeIntervalSinceReferenceDate: startTime), description: description,
+                                      startDate: startDate, description: description,
                                       extraGlobal: centerKnown ? SavedBand.fields((centerFrequency - bandwidth / 2) ... (centerFrequency + bandwidth / 2)) : [:])
         try recorder.append(IQBlock(samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency,
                                     startIndex: 0, channel: region.channel))
@@ -248,40 +263,65 @@ public struct ExtractedRegion: Sendable {
 
 /// What the inspector draws and measures, computed off the main thread.
 public enum InspectorMath {
+    /// Spectra that go into each of at most `maximumLines` lines: half
+    /// overlapped, enough of them to use every sample.
+    public static func framesPerLine(count: Int, fftSize: Int, maximumLines: Int) -> Int {
+        max(1, Int((Double(count) / Double(max(fftSize / 2, 1)) / Double(max(maximumLines, 1))).rounded()))
+    }
+
     /// Spectrum lines in dBFS (lowest frequency first), oldest first, at most
-    /// `maximumLines`: frames of `fftSize` samples spaced evenly through the
-    /// signal.
+    /// `maximumLines`. A signal too long for one spectrum a line gets the
+    /// mean power of all the spectra in each line's stretch of time: skipping
+    /// samples would throw away a weak signal, and show one that repeats at
+    /// the wrong rate, like a wheel that seems to turn backwards in a film.
     /// With `bandwidth`, each line keeps only the bins inside it: the
     /// cut-out is sampled faster than the box is wide, and the filter skirts
     /// beyond the box are not part of what was asked for.
     public static func spectrogram(samples: [Float], sampleRate: Double, fftSize: Int, maximumLines: Int,
                                    bandwidth: Double? = nil) -> [[Float]] {
         let count = samples.count / 2
-        guard count >= fftSize, maximumLines > 0 else { return [] }
-        let frames = max(1, min(maximumLines, count / max(fftSize / 2, 1)))
-        let hop = max((count - fftSize) / max(frames - 1, 1), 1)
-        guard let spectrogram = Spectrogram(samples: samples, sampleRate: sampleRate, fftSize: fftSize, hop: hop) else { return [] }
+        guard count >= fftSize, fftSize > 1, maximumLines > 0 else { return [] }
+        let rows = max(1, min(maximumLines, count / (fftSize / 2)))
+        let kept = bandwidth.map { keptBins(of: fftSize, sampleRate: sampleRate, bandwidth: $0) } ?? 0 ..< fftSize
         var lines: [[Float]] = []
-        lines.reserveCapacity(spectrogram.frames)
-        for f in 0 ..< spectrogram.frames {
-            var line = [Float](repeating: -300, count: fftSize)
-            for k in 0 ..< fftSize {
-                let p = spectrogram[f, k]
-                line[k] = p > 0 ? 10 * log10(p) : -300
+        lines.reserveCapacity(rows)
+        for row in 0 ..< rows {
+            // The line's own samples, and as many beyond as its last
+            // spectrum needs.
+            var first = Int(Double(row) / Double(rows) * Double(count)), last = Int(Double(row + 1) / Double(rows) * Double(count))
+            let frames = max(1, Int((Double(last - first) / Double(fftSize / 2)).rounded(.up)))
+            last = min(max(last, first + fftSize), count)
+            first = min(first, last - fftSize)
+            let hop = frames > 1 ? max((last - first - fftSize) / (frames - 1), 1) : fftSize
+            guard let spectra = Spectrogram(samples: Array(samples[(2 * first) ..< (2 * last)]), sampleRate: sampleRate, fftSize: fftSize, hop: hop)
+            else { return [] }
+            var sum = [Float](repeating: 0, count: kept.count)
+            spectra.power.withUnsafeBufferPointer { power in
+                for f in 0 ..< spectra.frames {
+                    let start = f * fftSize + kept.lowerBound
+                    for k in 0 ..< sum.count { sum[k] += power[start + k] }
+                }
             }
-            lines.append(line)
+            let scale = 1 / Float(spectra.frames)
+            lines.append(sum.map { $0 > 0 ? 10 * log10($0 * scale) : -300 })
         }
-        guard let bandwidth else { return lines }
-        return crop(lines, sampleRate: sampleRate, bandwidth: bandwidth)
+        return lines
+    }
+
+    /// The middle bins of `n` (DC in the middle) that fall inside `bandwidth`.
+    static func keptBins(of n: Int, sampleRate: Double, bandwidth: Double) -> Range<Int> {
+        guard n > 1, sampleRate > 0, bandwidth > 0, bandwidth < sampleRate else { return 0 ..< n }
+        let keep = min(n, max(2, Int((bandwidth / sampleRate * Double(n)).rounded(.up))))
+        let start = (n - keep) / 2
+        return start ..< (start + keep)
     }
 
     /// The middle bins of each line (DC in the middle) that fall inside
     /// `bandwidth`.
     public static func crop(_ lines: [[Float]], sampleRate: Double, bandwidth: Double) -> [[Float]] {
-        guard let n = lines.first?.count, n > 1, sampleRate > 0, bandwidth > 0, bandwidth < sampleRate else { return lines }
-        let keep = min(n, max(2, Int((bandwidth / sampleRate * Double(n)).rounded(.up))))
-        let start = (n - keep) / 2
-        return lines.map { $0.count == n ? Array($0[start ..< (start + keep)]) : $0 }
+        guard let n = lines.first?.count else { return lines }
+        let kept = keptBins(of: n, sampleRate: sampleRate, bandwidth: bandwidth)
+        return lines.map { $0.count == n ? Array($0[kept]) : $0 }
     }
 
     /// A colour range fitted to every line, not just their average: the
@@ -419,8 +459,10 @@ public enum RegionMeasurement {
             // capture center is unknown; the band is relative to the capture
             // center then, as the cut-out's center is.
             let shift = region.centerKnown ? 0 : region.centerFrequency
+            var toneChecks = 0
             for report in output.reports {
                 rows += self.rows(report, duration: region.duration)
+                if toneChecks < maxToneChecks, let toneRow = accessToneRow(report, in: region, checked: &toneChecks) { rows.append(toneRow) }
                 let pulses = (output.emitterPulses[report.id] ?? []).map { $0.timeOfArrival ... ($0.timeOfArrival + max($0.pulseWidth, 0)) }
                 if let extent = frequencyExtent(report) {
                     signals.append(MeasuredSignal(id: report.id, label: label(report, duration: region.duration),
@@ -433,6 +475,32 @@ public enum RegionMeasurement {
             if output.reports.isEmpty { notes.append("No emission stood out from the noise in this region.") }
             return (rows, notes, signals, output.reports)
         }
+    }
+
+    /// Signals in one region read for an access tone, at most.
+    static let maxToneChecks = 6
+    /// Seconds of a region read for an access tone, at most.
+    static let toneSeconds = 20.0
+
+    /// The CTCSS access tone of a narrow signal that lasts long enough to
+    /// read one, demodulated as narrow FM as Listen would: a row only when
+    /// the reader is sure. Nothing in a band where listening is blocked,
+    /// or when the region came without its frequency (the privacy rules
+    /// can't be checked then).
+    static func accessToneRow(_ report: SignalReport, in region: ExtractedRegion, checked: inout Int) -> MeasurementRow? {
+        guard region.centerKnown, let center = report.centerFrequency.value?.value,
+              let width = report.bandwidth?.occupied99.value?.value ?? report.bandwidth?.minus3dB.value?.value,
+              (3_000 ... 25_000).contains(width), abs(report.lastSeen - report.firstSeen) >= 1.5 else { return nil }
+        checked += 1
+        let count = min(region.count, Int(toneSeconds * region.sampleRate))
+        let range = DemodMode.nfm.bandwidthRange
+        let settings = DemodSettings(mode: .nfm, vfoFrequency: center, bandwidth: min(max(width * 1.2, range.lowerBound), range.upperBound))
+        let clip = CapturedAudio.demodulate(samples: Array(region.samples.prefix(2 * count)), sampleRate: region.sampleRate,
+                                            centerFrequency: region.centerFrequency, settings: settings)
+        guard !clip.blocked, let tone = clip.tone else { return nil }
+        return MeasurementRow(signal: label(report, duration: region.duration), name: "Access tone (CTCSS)",
+                              value: String(format: "%.1f Hz", tone), uncertainty: "",
+                              note: "The steady low tone under the audio that opens a repeater, read as narrow FM", signalID: report.id)
     }
 
     static func label(_ report: SignalReport, duration: Double) -> String { "Signal \(report.id) (\(typeName(report, duration: duration)))" }
@@ -476,7 +544,8 @@ public enum RegionMeasurement {
         add("Center frequency", report.centerFrequency, note: report.drift == nil ? "" : "mean over the time it was on")
         if let drift = report.drift {
             add("Frequency drift", .measured(MeasuredValue(drift.highest - drift.lowest, uncertainty: 2.0.squareRoot() * drift.standardUncertainty, unit: .hertz)),
-                note: "from \(FrequencyFormatting.string(hertz: drift.start)) at the start to \(FrequencyFormatting.string(hertz: drift.end)) at the end")
+                note: "lowest to highest: \(FrequencyFormatting.string(hertz: drift.lowest)) to \(FrequencyFormatting.string(hertz: drift.highest)). "
+                    + "It started at \(FrequencyFormatting.string(hertz: drift.start)) and ended at \(FrequencyFormatting.string(hertz: drift.end)).")
         }
         if report.family == .continuous, report.lastSeen - report.firstSeen < 0.98 * duration {
             rows.append(MeasurementRow(signal: signal, name: "On time", value: String(format: "%.1f s", report.lastSeen - report.firstSeen), uncertainty: "",

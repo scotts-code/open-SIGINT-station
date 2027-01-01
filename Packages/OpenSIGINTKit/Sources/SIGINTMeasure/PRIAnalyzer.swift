@@ -84,7 +84,8 @@ public struct PRIAnalysis: Sendable, Codable, Equatable {
 /// 6. Constant again, if three in four intervals agree within their timing
 ///    noise (the rest belong to pulses that landed on another radar's).
 /// 7. Sliding: a straight-line trend in the intervals.
-/// 8. Otherwise jitter, or irregular if the jitter exceeds `irregularLimit`.
+/// 8. Otherwise jitter, or irregular if the jitter exceeds `irregularLimit`
+///    or the pulses only come in short runs (`minimumJitterRun`).
 /// The tolerance is 4 standard deviations of an interval's timing noise
 /// plus `relativeFloor` of the median interval.
 public struct PRIAnalyzer: Sendable {
@@ -95,6 +96,12 @@ public struct PRIAnalyzer: Sendable {
     public var relativeFloor: Double = 0.002
     /// Gaps longer than this many PRIs are silences, not missed pulses.
     public var silenceLimit: Int = 10
+
+    /// Fewest pulses in a row, typically, for a jittered PRI. A few spikes in
+    /// a row at loosely similar spacing (a switching power supply, or chance
+    /// in dense noise) repeated at random times add up to any number of
+    /// pulses, but a jittered radar keeps going for as long as it is heard.
+    public var minimumJitterRun: Int = 12
 
     public init() {}
 
@@ -300,7 +307,12 @@ public struct PRIAnalyzer: Sendable {
         setPRI(&result, mean, meanU)
         let jitterU = jitter / (2 * Double(valid.count - 1)).squareRoot()
         result.jitterPercent = .measured(MeasuredValue(100 * jitter, uncertainty: 100 * jitterU, unit: .percent))
-        if jitter <= irregularLimit {
+        let run = Self.typicalRun(intervals: intervals, usual: validMedian)
+        if jitter <= irregularLimit, toas.count >= 20, run < minimumJitterRun {
+            result.pattern = .irregular
+            result.explanation = String(format: "Intervals spread +/-%.1f%% about the mean, but only about %d pulses come in a row: "
+                + "irregular (spikes or bursts, not a pulse train).", 100 * jitter, run)
+        } else if jitter <= irregularLimit {
             result.pattern = .jitter
             result.explanation = String(format: "No repeating structure; intervals spread +/-%.1f%% about the mean: jittered PRI.", 100 * jitter)
         } else {
@@ -498,6 +510,22 @@ public struct PRIAnalyzer: Sendable {
             if Self.distinctLevels(positions, tolerance: apart).count >= 2 { return k }
         }
         return nil
+    }
+
+    /// The length of the run (pulses in a row, up to two missing in between)
+    /// that the middle pulse belongs to, when the runs are put in order of
+    /// length: half the pulses are in runs at least this long.
+    static func typicalRun(intervals: [Double], usual: Double) -> Int {
+        var runs: [Int] = [1]
+        for d in intervals {
+            if d <= 3.5 * usual { runs[runs.count - 1] += 1 } else { runs.append(1) }
+        }
+        var left = (intervals.count + 1) / 2
+        for run in runs.sorted(by: >) {
+            left -= run
+            if left <= 0 { return run }
+        }
+        return runs.max() ?? 0
     }
 
     static func distinctLevels(_ values: [Double], tolerance: Double) -> [Double] {

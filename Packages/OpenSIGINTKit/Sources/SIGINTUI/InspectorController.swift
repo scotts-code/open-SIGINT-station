@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import Observation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDecode
@@ -28,19 +29,47 @@ public final class InspectorController: Identifiable {
     /// A live inspector follows the analysis band as it moves.
     public var followsAnalysisBand = true
     public var fftSize = 1_024 {
-        didSet { if fftSize != oldValue { fftChanged() } }
+        didSet { if fftSize != oldValue, !settingFFT { fftChanged() } }
     }
-    public var autoScale = true
-    public var scale = DisplayScale.default
+    /// The colors fit the picture by themselves.
+    public var autoScale = true {
+        didSet { if autoScale, !oldValue { fitColors() } }
+    }
+    /// The spectrum's vertical axis, always fitted.
+    public private(set) var scale = DisplayScale.default
+    /// The levels of the waterfall's darkest and brightest colors.
+    public private(set) var colorScale = DisplayScale.default
+    /// The levels its sliders run over, nil with nothing to show.
+    public private(set) var colorRange: ClosedRange<Double>?
+    public var look = WaterfallLook() {
+        didSet {
+            station?.inspectorLook = look
+            if look.smoothing != oldValue.smoothing || look.levelsNoise != oldValue.levelsNoise { smooth() }
+        }
+    }
+    /// Seconds to a point over hertz to a point on the main waterfall when
+    /// the inspector opened, nil when not known.
+    @ObservationIgnored let secondsPerHertz: Double?
+    /// The lines as drawn: `lines`, leveled and smoothed as `look` says.
+    public private(set) var shownLines: [[Float]] = []
+    @ObservationIgnored private(set) var smoothing: Task<Void, Never>?
     /// A frozen live inspector stops taking new lines.
     public var frozen = false
     /// Spectrum lines, newest first, dBFS, lowest frequency first.
     public private(set) var lines: [[Float]] = []
+    /// Counts the pictures shown, so a view can tell a new one.
+    @ObservationIgnored private(set) var pictureNumber = 0
+    /// How many spectra each line of a box is the mean of.
+    @ObservationIgnored private var framesPerLine = 1
     /// Seconds between lines.
     public private(set) var lineInterval: Double = 0
     /// The latest (live) or the average (region) spectrum.
     public private(set) var spectrum: [Float] = []
-    public private(set) var extract: ExtractedRegion?
+    public private(set) var extract: ExtractedRegion? {
+        didSet { repeats = RepeatSearch() }
+    }
+    /// What Find Repeats found in `extract` (see InspectorRepeats).
+    public internal(set) var repeats = RepeatSearch()
     /// Power over time for a region, dBFS.
     public private(set) var envelope: [Float] = []
     public private(set) var envelopeInterval: Double = 0
@@ -69,7 +98,10 @@ public final class InspectorController: Identifiable {
     public internal(set) var signals: [MeasuredSignal] = []
     /// Known signals each measured signal may be, by signal id.
     public internal(set) var matches: [Int: SignalMatches] = [:] {
-        didSet { trials = [:] }
+        didSet {
+            // A finished check changes no signal.
+            if oldValue.mapValues(\.identification) != matches.mapValues(\.identification) { trials = [:] }
+        }
     }
     /// Decoders tried on the measured signals, and those running now.
     var trials: [TrialKey: SignalTrial] = [:]
@@ -84,8 +116,15 @@ public final class InspectorController: Identifiable {
     public var traceWindow: ClosedRange<Double>?
     public private(set) var notes: [String] = []
     public internal(set) var isWorking = false
-    public private(set) var lastSaved: URL?
     public private(set) var channelRate: Double = 0
+    #if canImport(AVFoundation)
+    /// Plays the box's saved signal (Play), beside live listening.
+    public let player = CapturedSignalPlayer()
+    #endif
+    /// The box's signal is being demodulated for Play.
+    public private(set) var isPreparingPlay = false
+    /// What Play did, or why it didn't play.
+    public private(set) var playNote: String?
     // Modulation spectrum.
     public var modulationLevel: ModulationSpectrum.Level = .median
     public var modulationSeconds: Double = 20
@@ -122,27 +161,42 @@ public final class InspectorController: Identifiable {
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored var liveEnd: Int?
     @ObservationIgnored private var region: WaterfallRegion?
+    /// The whole box and its FFT size, while only a part of it is shown.
+    private var whole: (extract: ExtractedRegion, fftSize: Int)?
+    @ObservationIgnored private var settingFFT = false
+    @ObservationIgnored private(set) var refining: Task<Void, Never>?
     /// Measure as soon as the region is cut out (Identify Selection).
     @ObservationIgnored var measuresWhenLoaded = false
     /// The box on the waterfall it was opened on, by number.
     public internal(set) var selectionID: Int?
     /// Most lines kept.
     public nonisolated static let maximumLines = 400
+    /// Most lines of a box: about one for each row of pixels of the tallest
+    /// picture on a Retina display. A smaller box drawn inside gets as many
+    /// again, so it shows finer time.
+    public nonisolated static let maximumBoxLines = 1_200
 
     init(id: Int, station: StationController, band: ClosedRange<Double>) {
         self.id = id
         self.station = station
         source = .live
         self.band = band
+        secondsPerHertz = nil
+        look = station.inspectorLook
     }
 
-    init(id: Int, station: StationController, region: WaterfallRegion) {
+    /// `scale` is `secondsPerHertz`, for a box that isn't on the waterfall
+    /// as it is; nil works it out.
+    init(id: Int, station: StationController, region: WaterfallRegion, scale: Double? = nil) {
         self.id = id
+        let duration = region.time.upperBound - region.time.lowerBound, width = region.frequency.upperBound - region.frequency.lowerBound
+        secondsPerHertz = scale ?? (duration > 0 && width > 0 ? station.shapeOnWaterfall(region).map { $0 * duration / width } : nil)
         self.station = station
         source = .region
         band = region.frequency
         self.region = region
         followsAnalysisBand = false
+        look = station.inspectorLook
     }
 
     public var title: String {
@@ -245,7 +299,7 @@ public final class InspectorController: Identifiable {
     func setBand(_ newBand: ClosedRange<Double>) {
         guard newBand != band, newBand.upperBound > newBand.lowerBound else { return }
         band = newBand
-        lines.removeAll()
+        clearLines()
         liveEnd = nil
     }
 
@@ -283,6 +337,7 @@ public final class InspectorController: Identifiable {
             guard let (newLines, interval, rate) = result, !newLines.isEmpty, !self.frozen else { return }
             self.channelRate = rate
             self.lineInterval = interval
+            self.framesPerLine = 1
             self.lines.insert(contentsOf: newLines.reversed(), at: 0)
             if self.lines.count > Self.maximumLines { self.lines.removeLast(self.lines.count - Self.maximumLines) }
             self.spectrum = newLines[newLines.count - 1]
@@ -317,6 +372,81 @@ public final class InspectorController: Identifiable {
             notes = [station.coverage(of: region).summary]
             return
         }
+        whole = nil
+        adopt(extracted)
+        await computePictures()
+        if measuresWhenLoaded {
+            measuresWhenLoaded = false
+            await measure()
+        }
+    }
+
+    /// Shows the inspector's signal, already cut out (see `openInspector(for:with:)`).
+    func load(_ extracted: ExtractedRegion) async {
+        isWorking = true
+        defer { isWorking = false }
+        fitFFT(to: extracted, from: fftSize, at: extracted.sampleRate)
+        adopt(extracted)
+        await computePictures()
+        if measuresWhenLoaded {
+            measuresWhenLoaded = false
+            await measure()
+        }
+    }
+
+    // MARK: Part of the box
+
+    /// The inspector shows and uses only a part of its box.
+    public var isRefined: Bool { whole != nil }
+
+    /// Narrows everything the inspector shows and does to a smaller box
+    /// inside the one shown. Returns false when that would be too small.
+    @discardableResult
+    func refine(to part: BoxPart) -> Bool {
+        guard source == .region, let shown = extract else { return false }
+        guard var smaller = shown.part(part) else {
+            notes = ["That part is too small to use: it holds too few samples. Draw it wider or longer."]
+            return false
+        }
+        if let station { smaller.region = station.withItsLines(smaller.region, in: shown.region.lines) }
+        if whole == nil { whole = (shown, fftSize) }
+        fitFFT(to: smaller, from: fftSize, at: shown.sampleRate)
+        replace(with: smaller)
+        return true
+    }
+
+    /// Goes back to the whole box.
+    func showWholeBox() {
+        guard let (extracted, size) = whole else { return }
+        whole = nil
+        settingFFT = true
+        fftSize = size
+        settingFFT = false
+        replace(with: extracted)
+    }
+
+    private func replace(with extracted: ExtractedRegion) {
+        let again = hasMeasured || isMeasuring
+        adopt(extracted)
+        isMeasuring = again
+        refining?.cancel()
+        refining = Task { [weak self] in
+            await self?.computePictures()
+            if again, !Task.isCancelled { await self?.measure() }
+        }
+    }
+
+    private func fitFFT(to extracted: ExtractedRegion, from size: Int, at rate: Double) {
+        settingFFT = true
+        fftSize = extracted.fftSize(like: size, at: rate)
+        settingFFT = false
+    }
+
+    /// Takes a cut-out signal as the one to show, and forgets what was found
+    /// in the one before.
+    private func adopt(_ extracted: ExtractedRegion) {
+        region = extracted.region
+        band = extracted.region.frequency
         extract = extracted
         channelRate = extracted.sampleRate
         frameAnalysis = nil
@@ -338,11 +468,6 @@ public final class InspectorController: Identifiable {
         slice = nil
         traceWindow = nil
         modulation = nil
-        await computePictures()
-        if measuresWhenLoaded {
-            measuresWhenLoaded = false
-            await measure()
-        }
     }
 
     /// Uses an already extracted region (tests).
@@ -358,16 +483,22 @@ public final class InspectorController: Identifiable {
     private func computePictures() async {
         guard let extracted = extract else { return }
         let fftSize = self.fftSize
+        // Fewer with a very fine FFT, to stay within some 10 million cells.
+        let most = min(Self.maximumBoxLines, max(Self.maximumLines, 10_000_000 / InspectorMath.keptBins(
+            of: fftSize, sampleRate: extracted.sampleRate, bandwidth: extracted.bandwidth).count))
         let result = await Task.detached(priority: .userInitiated) { () -> ([[Float]], [Float], Double) in
             let lines = InspectorMath.spectrogram(samples: extracted.samples, sampleRate: extracted.sampleRate, fftSize: fftSize,
-                                                  maximumLines: InspectorController.maximumLines, bandwidth: extracted.bandwidth)
+                                                  maximumLines: most, bandwidth: extracted.bandwidth)
             let envelope = InspectorMath.envelope(samples: extracted.samples, sampleRate: extracted.sampleRate, points: 600)
             return (lines, envelope.values, envelope.interval)
         }.value
+        // Another part may have been picked meanwhile.
+        guard extract?.region == extracted.region, extract?.startIndex == extracted.startIndex, self.fftSize == fftSize else { return }
         lines = result.0.reversed()
         lineInterval = result.0.isEmpty ? 0 : extracted.duration / Double(result.0.count)
         envelope = result.1
         envelopeInterval = result.2
+        framesPerLine = InspectorMath.framesPerLine(count: extracted.count, fftSize: fftSize, maximumLines: most)
         spectrum = Self.average(result.0)
         fitScale()
     }
@@ -375,7 +506,7 @@ public final class InspectorController: Identifiable {
     private func fftChanged() {
         switch source {
         case .live:
-            lines.removeAll()
+            clearLines()
         case .region:
             Task { await computePictures() }
         }
@@ -436,6 +567,7 @@ public final class InspectorController: Identifiable {
             }
         }
         isWorking = false
+        await checkSignals { number == measurementNumber }
     }
 
     /// Computes the modulation spectrum of the band's level over the last
@@ -530,22 +662,133 @@ public final class InspectorController: Identifiable {
     public func save() async {
         if source == .live { await snapshot() }
         guard let extracted = extract, let station else { return }
-        lastSaved = station.save(extracted)
+        station.save(extracted)
     }
 
-    /// Moves the listening frequency and filter to the band and turns audio on.
+    /// Moves the listening frequency to the band and turns audio on, with
+    /// the mode and filter that suit the signal (see listenSuggestion); with
+    /// nothing known, the filter is the band's width.
     public func listen() {
         guard let station else { return }
+        let middle = (band.lowerBound + band.upperBound) / 2
+        let suggestion = listenSuggestion()
         station.setAudioEnabled(true)
-        station.setVFO((band.lowerBound + band.upperBound) / 2)
-        station.setFilterWidth(bandwidth)
+        station.setVFO(middle)
+        station.applyListenSuggestion(suggestion, at: middle)
+        if suggestion == nil { station.setFilterWidth(bandwidth) }
+    }
+
+    /// The Listen mode and filter for this band: the measured signal at its
+    /// middle (or the only one), if Measure matched it to a known type,
+    /// else the band plan's usual mode. Nil: nothing known.
+    func listenSuggestion() -> ListenSuggestion? {
+        guard let station else { return nil }
+        let middle = (band.lowerBound + band.upperBound) / 2
+        let signal = signals.first { $0.frequency.contains(middle) } ?? (signals.count == 1 ? signals.first : nil)
+        let width = signal.map { $0.frequency.upperBound - $0.frequency.lowerBound }
+        return StationController.suggestListening(estimate: nil, width: width, at: middle, usual: station.usualListening(at: middle),
+                                                  identified: signal.flatMap { matches[$0.id] })
+    }
+
+    /// Plays the box's saved signal (the last 5 seconds, for a live
+    /// inspector) through the speakers, demodulated with the mode Listen
+    /// would pick, while the live receiver keeps running. The privacy rules
+    /// apply as they do live.
+    public func play() async {
+        #if canImport(AVFoundation)
+        if player.isPlaying {
+            player.stop()
+            return
+        }
+        #endif
+        if source == .live { await snapshot() }
+        guard let extracted = extract, let station else { return }
+        guard extracted.centerKnown else {
+            playNote = "Not played: this signal came without its frequency, so the privacy rules can't be checked."
+            return
+        }
+        let middle = (band.lowerBound + band.upperBound) / 2
+        let suggestion = listenSuggestion()
+        let mode = suggestion?.mode ?? station.audio.demod.mode
+        let range = mode.bandwidthRange
+        let width = suggestion?.bandwidth ?? min(max(bandwidth, range.lowerBound), range.upperBound)
+        let settings = DemodSettings(mode: mode, vfoFrequency: middle, bandwidth: width)
+        isPreparingPlay = true
+        let clip = await Task.detached(priority: .userInitiated) {
+            CapturedAudio.demodulate(samples: extracted.samples, sampleRate: extracted.sampleRate,
+                                     centerFrequency: extracted.centerFrequency, settings: settings)
+        }.value
+        isPreparingPlay = false
+        playNote = Self.playNote(clip, mode: mode, width: width)
+        #if canImport(AVFoundation)
+        player.play(clip, volume: station.audio.volume)
+        #endif
+    }
+
+    static func playNote(_ clip: CapturedAudio, mode: DemodMode, width: Double) -> String {
+        if clip.blocked { return "Not played: listening is blocked in this band by the privacy rules." }
+        if clip.audio.isEmpty { return "Nothing to play: the saved signal is too short." }
+        var text = String(format: "Played %.1f s of the saved signal as %@, %@", clip.seconds, mode.name,
+                          FrequencyFormatting.compact(hertz: width))
+        if let tone = clip.tone { text += String(format: " · access tone %.1f Hz", tone) }
+        return text
     }
 
     // MARK: Helpers
 
+    private func clearLines() {
+        smoothing?.cancel()
+        lines.removeAll()
+        shownLines.removeAll()
+    }
+
     private func fitScale() {
-        guard autoScale, let fitted = InspectorMath.fittedScale(lines) else { return }
-        scale = fitted
+        if var fitted = InspectorMath.fittedScale(lines) {
+            // A narrow carrier is too few cells to count in the fit.
+            if let peak = spectrum.max() { fitted.ceilingDB = max(fitted.ceilingDB, peak + 3) }
+            scale = fitted
+        }
+        smooth()
+    }
+
+    /// Redraws the waterfall from `lines`. Leveling comes first, so a steady
+    /// line doesn't smear into its neighbors. A full picture takes a moment,
+    /// so it runs beside the main thread.
+    private func smooth() {
+        smoothing?.cancel()
+        let smoothingLevel = look.smoothing, levels = look.levelsNoise, lines = lines
+        guard smoothingLevel != .off || levels, !lines.isEmpty else {
+            smoothing = nil
+            show(lines)
+            return
+        }
+        smoothing = Task { [weak self] in
+            let smoothed = await Task.detached(priority: .userInitiated) {
+                InspectorMath.smoothed(levels ? NoiseLeveling.leveled(lines) : lines, smoothingLevel)
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.show(smoothed)
+        }
+    }
+
+    private func show(_ picture: [[Float]]) {
+        shownLines = picture
+        pictureNumber += 1
+        colorRange = InspectorMath.sliderRange(picture)
+        if autoScale { fitColors() }
+    }
+
+    private func fitColors() {
+        // The mean of several spectra is as steady as a smoothed picture.
+        let fitted = look.smoothing == .off && framesPerLine < 4 ? InspectorMath.fittedScale(shownLines) : InspectorMath.fittedScale(smoothed: shownLines)
+        if let fitted { colorScale = fitted }
+    }
+
+    /// Sets the darkest or brightest level by hand. The two stay at least
+    /// 1 dB apart: one pushes the other along.
+    func setColorLimit(_ key: WritableKeyPath<DisplayScale, Float>, to level: Float) {
+        autoScale = false
+        colorScale.setLimit(key, to: level)
     }
 
     static func average(_ lines: [[Float]]) -> [Float] {

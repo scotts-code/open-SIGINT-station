@@ -25,12 +25,45 @@ public struct DecoderMenuItems: View {
         let decoders = controller.decoders
         Toggle("Live FT8", isOn: live(\.ft8Live))
             .help("Decodes FT8 on every standard FT8 frequency inside the capture, each 15 s slot.")
+        Toggle("Live FT4", isOn: live(\.ft4Live))
+            .help("Decodes FT4 on every standard FT4 frequency inside the capture, each 7.5 s slot.")
         Toggle("Live WSPR", isOn: live(\.wsprLive))
             .help("Decodes WSPR beacons on every standard WSPR frequency inside the capture, each even minute.")
         Toggle("Live Meshtastic", isOn: live(\.meshLive))
             .help("Lists Meshtastic packets on the chosen presets' channels. Bodies are read only on channels you add.")
-        Toggle("Live D-STAR", isOn: live(\.dstarLive))
+        Toggle("Live D-STAR", isOn: Binding(get: { decoders.isDStarLive }, set: { live(\.dstarLive).wrappedValue = $0 }))
+            .disabled(controller.audio.readsDStar)
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
+        Toggle("Live CW to Text", isOn: live(\.cwLive))
+            .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
+        Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive, tab: "aircraft"))
+            .help("Lists the aircraft heard on 1090 MHz: flight, altitude, speed and position. Tune to 1090 MHz at 5 MS/s or more.")
+        Toggle("Live RTTY to Text", isOn: live(\.rttyLive))
+            .help("Reads radioteletype (RTTY) inside the Listen filter as text, live or in a recording being played.")
+        Menu("RTTY Settings") {
+            Picker("Speed", selection: binding(\.rtty.baud)) {
+                Text("Automatic").tag(Double?.none)
+                ForEach(RTTYChoice.bauds, id: \.self) { Text("\($0.formatted()) baud").tag(Double?.some($0)) }
+            }
+            Picker("Shift", selection: binding(\.rtty.shiftHz)) {
+                Text("Automatic").tag(Double?.none)
+                ForEach(RTTYChoice.shifts, id: \.self) { Text("\($0.formatted()) Hz").tag(Double?.some($0)) }
+            }
+            Picker("Tones", selection: binding(\.rtty.reversed)) {
+                Text("Automatic").tag(Bool?.none)
+                Text("Normal (mark is the higher tone)").tag(Bool?.some(false))
+                Text("Reversed (mark is the lower tone)").tag(Bool?.some(true))
+            }
+        }
+        .help("Leave these on Automatic unless the text is wrong. Radio amateurs use 45.45 baud, 170 Hz shift and normal tones.")
+        Toggle("Live PSK31 to Text", isOn: live(\.psk31Live))
+            .help("Reads the strongest PSK31 signal inside the Listen filter as text, live or in a recording being played. Narrow the filter to choose one signal.")
+        Toggle("Live MFSK16 to Text", isOn: live(\.mfsk16Live))
+            .help("Reads the strongest MFSK16 signal inside the Listen filter as text, live or in a recording being played. The text comes about 5 s behind.")
+        Toggle("Live APRS", isOn: live(\.aprsLive))
+            .help("Reads amateur packet radio: positions, weather and messages. Watches 144.390 and 145.825 MHz inside the capture, and the Listen frequency.")
+        Toggle("Live SSTV Pictures", isOn: live(\.sstvLive, tab: "pictures"))
+            .help("Shows slow-scan TV pictures as they arrive, from inside the Listen filter, on sideband or FM, and from the space station on 145.800 MHz.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -83,19 +116,19 @@ public struct DecoderMenuItems: View {
             .keyboardShortcut("k", modifiers: [.command, .shift])
     }
 
-    private func binding(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+    private func binding<Value>(_ path: WritableKeyPath<DecoderSettings, Value>) -> Binding<Value> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { decoders.settings[keyPath: path] = $0 })
     }
 
     /// A live decoder's switch: turned on, it also opens the window that
     /// shows what the decoder is doing.
-    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
+    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>, tab: String = "log") -> Binding<Bool> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { on in
             decoders.settings[keyPath: path] = on
             guard on else { return }
-            decoders.tab = "log"
+            decoders.tab = tab
             openWindow(id: DecoderWindow.windowID)
         })
     }
@@ -187,28 +220,69 @@ struct DecoderWindow: View {
                 ProgressView("Decoding recording…", value: decoders.recordingProgress)
                     .padding(8)
             }
+            #if os(macOS)
+            // A tab view would move all its tabs behind the toolbar's » button in a narrow window.
+            Picker("Show", selection: $decoders.tab) {
+                ForEach(DecoderTab.all) { Text($0.title).tag($0.id) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding([.horizontal, .top], 8)
+            DecoderTabContent(controller: controller, tab: decoders.tab)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(8)
+            #else
             TabView(selection: $decoders.tab) {
-                DecodeLogTab(controller: controller)
-                    .tabItem { Text("Messages") }
-                    .tag("log")
-                MeshTab(controller: controller)
-                    .tabItem { Text("Meshtastic") }
-                    .tag("mesh")
-                WiFiTab(controller: controller)
-                    .tabItem { Text("Wi-Fi") }
-                    .tag("wifi")
-                #if os(macOS)
-                HDRadioTab(controller: controller, hd: decoders.hdRadio)
-                    .tabItem { Text("HD Radio") }
-                    .tag("hdradio")
-                #endif
-                OutsideDecoderTab(link: decoders.link)
-                    .tabItem { Text("Outside Decoder") }
-                    .tag("outside")
+                ForEach(DecoderTab.all) { tab in
+                    DecoderTabContent(controller: controller, tab: tab.id)
+                        .tabItem { Text(tab.title) }
+                        .tag(tab.id)
+                }
             }
             .padding(8)
+            #endif
         }
         .navigationTitle("Decoders")
+    }
+}
+
+/// A part of the Decoders window; `id` is `DecoderController.tab`.
+private struct DecoderTab: Identifiable {
+    let id: String
+    let title: String
+
+    static let all: [DecoderTab] = {
+        var tabs = [
+            DecoderTab(id: "log", title: "Messages"),
+            DecoderTab(id: "aircraft", title: "Aircraft"),
+            DecoderTab(id: "pictures", title: "Pictures"),
+            DecoderTab(id: "mesh", title: "Meshtastic"),
+            DecoderTab(id: "wifi", title: "Wi-Fi"),
+        ]
+        #if os(macOS)
+        tabs.append(DecoderTab(id: "hdradio", title: "HD Radio"))
+        #endif
+        tabs.append(DecoderTab(id: "outside", title: "Outside Decoder"))
+        return tabs
+    }()
+}
+
+private struct DecoderTabContent: View {
+    let controller: StationController
+    let tab: String
+
+    var body: some View {
+        switch tab {
+        case "aircraft": AircraftTab(controller: controller)
+        case "pictures": PicturesTab(controller: controller)
+        case "mesh": MeshTab(controller: controller)
+        case "wifi": WiFiTab(controller: controller)
+        #if os(macOS)
+        case "hdradio": HDRadioTab(controller: controller, hd: controller.decoders.hdRadio)
+        #endif
+        case "outside": OutsideDecoderTab(link: controller.decoders.link)
+        default: DecodeLogTab(controller: controller)
+        }
     }
 }
 
@@ -295,9 +369,13 @@ private struct DecodeLogTab: View {
             }
             Table(decoders.filteredEntries, selection: $selection) {
                 TableColumn("UTC") { (entry: DecodeLogEntry) in
-                    Text(DecoderFormat.clock.string(from: entry.time)).monospacedDigit()
+                    Text(DecodeClock.shared.utcText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
                 }
-                .width(min: 70, ideal: 80)
+                .width(min: 70, ideal: 110)
+                TableColumn("Local time") { (entry: DecodeLogEntry) in
+                    Text(DecodeClock.shared.localText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
+                }
+                .width(min: 70, ideal: 110)
                 TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
                     .width(min: 90, ideal: 140)
                 TableColumn("Frequency") { (entry: DecodeLogEntry) in
@@ -323,14 +401,17 @@ private struct DecodeLogTab: View {
 }
 
 /// What the live decoders are doing.
-private struct LiveStatusView: View {
+struct LiveStatusView: View {
     let controller: StationController
+    /// Shows only this decoder's lines, by the start of its label ("ADS-B"); nil shows all.
+    var only: String?
 
     var body: some View {
         let decoders = controller.decoders
+        let jobs: [DecodeJobStatus] = decoders.jobs.filter { $0.label.hasPrefix(only ?? "") }
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, WSPR, Meshtastic or D-STAR in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")
@@ -339,19 +420,19 @@ private struct LiveStatusView: View {
                 if !controller.isPlayingFile {
                     Text("The recording is paused. Press play to decode it.").foregroundStyle(.orange)
                 }
-                if decoders.settings.ft8Live || decoders.settings.wsprLive {
-                    Text("FT8 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
+                if only == nil, decoders.settings.ft8Live || decoders.settings.ft4Live || decoders.settings.wsprLive {
+                    Text("FT8, FT4 and WSPR go by the clock: for a recording use Decode > Decode Recording.")
                         .foregroundStyle(.secondary)
                 }
             }
-            ForEach(decoders.jobs) { job in
+            ForEach(jobs) { job in
                 HStack {
                     Text(job.label).bold()
-                    Text(job.text { DecoderFormat.clock.string(from: $0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
+                    Text(job.text { DecodeClock.shared.both($0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
                 }
                 .font(.callout)
             }
-            ForEach(decoders.planNotes, id: \.self) { note in
+            ForEach(DecoderController.notes(decoders.planNotes, about: only), id: \.self) { note in
                 Text(note).font(.callout).foregroundStyle(.orange)
             }
         }
@@ -425,10 +506,14 @@ private struct MeshTab: View {
                     .width(min: 40, ideal: 45)
                 TableColumn("Direct level") { (node: MeshNodeSummary) in Text(level(node)).monospacedDigit() }
                     .width(min: 90, ideal: 120)
-                TableColumn("Last heard") { (node: MeshNodeSummary) in
-                    Text(DecoderFormat.clock.string(from: node.lastHeard)).monospacedDigit()
+                TableColumn("Last heard (UTC)") { (node: MeshNodeSummary) in
+                    Text(DecodeClock.shared.utcText(node.lastHeard)).monospacedDigit().help(DecodeClock.shared.full(node.lastHeard))
                 }
-                .width(min: 70, ideal: 80)
+                .width(min: 70, ideal: 110)
+                TableColumn("Last heard (local)") { (node: MeshNodeSummary) in
+                    Text(DecodeClock.shared.localText(node.lastHeard)).monospacedDigit().help(DecodeClock.shared.full(node.lastHeard))
+                }
+                .width(min: 70, ideal: 110)
             }
         }
     }
@@ -526,14 +611,5 @@ private struct WiFiTab: View {
 struct IdentifiedAccessPoint: Identifiable {
     let id: Int
     let value: WiFiAccessPoint
-}
-
-enum DecoderFormat {
-    static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter
-    }()
 }
 #endif

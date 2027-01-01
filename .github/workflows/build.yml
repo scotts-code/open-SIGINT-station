@@ -71,9 +71,9 @@ jobs:
     # Pull requests, main and manual runs only; plain branch pushes skip it.
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: macos-15
-    # Tests take 24 to 34 min and the two app builds about 10 more on the
-    # hosted runner, so 45 min left almost no room.
-    timeout-minutes: 60
+    # Tests take 40 to 50 min and the two app builds 12 or more on the hosted
+    # runner. A slow machine ran past 60 min with every test passed.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -83,8 +83,14 @@ jobs:
           swift --version
 
       - name: Test the Swift packages
+        id: tests
         working-directory: Packages/OpenSIGINTKit
         run: swift test
+
+      # A crashed test program leaves only a signal number in the log above.
+      - name: Show crash reports
+        if: failure() && steps.tests.outcome == 'failure'
+        run: python3 Tools/print_crash_reports.py
 
       - name: Build the macOS app
         run: |
@@ -149,5 +155,5 @@ jobs:
           swift test --sanitize=address
           -Xcc -fsanitize=undefined -Xcc -fno-sanitize-recover=undefined
           -Xswiftc -Xclang-linker -Xswiftc -fsanitize=undefined
-          --filter "SIGINTAnalysisTests|SIGINTAudioTests|SIGINTDetectTests|SIGINTDecodeTests|SIGINTHackRFTests|SIGINTSDRplayTests|SIGINTStationTests|SIGINTLoRaTests"
+          --filter "SIGINTAnalysisTests|SIGINTAudioTests|SIGINTDetectTests|SIGINTDecodeTests|SIGINTHackRFTests|SIGINTSDRplayTests|SIGINTStationTests|SIGINTLoRaTests|SIGINTFreeDVTests"
           --skip "GeneratorScoringTests|MicrowaveScoringTests"
