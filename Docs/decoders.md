@@ -683,7 +683,8 @@ Picking AM to WFM ends it. `ListenMode` holds both kinds of mode.
 **Live HD Radio** (macOS) shows and plays the HD Radio programs of the FM
 station at the Listen frequency. The app has no HD Radio decoder in it: it
 runs [nrsc5](https://github.com/theori-io/nrsc5), which you install, as a
-separate program. It is off at every launch.
+separate program. Until nrsc5 is found, the menus, the Listen section and
+Settings say that HD Radio needs an add-in. It is off at every launch.
 
 * The app looks for nrsc5 in `/opt/homebrew/bin`, `/usr/local/bin`,
   `/opt/local/bin` and the search path; Choose… in the HD Radio tab picks

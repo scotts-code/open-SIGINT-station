@@ -267,8 +267,8 @@ private struct HDRadioProgramRow: View {
             }
             Button("Choose…") { hd.pickDecoder() }
         } label: {
-            Text("HD Radio program (nrsc5)")
-            Text(hd.decoder?.path ?? "Not found. The Decoders window's HD Radio tab can install it.")
+            Text("HD Radio add-in (nrsc5)")
+            Text(hd.decoder?.path ?? "Not set up. HD Radio does not work without this separate free program. The HD Radio tab of the Decoders window shows how to add it.")
         }
         .onAppear { hd.findDecoder() }
     }

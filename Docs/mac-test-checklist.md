@@ -1730,8 +1730,10 @@ The Decode menu is right after the Listen menu.
   connected", and DSD-neo should list the call and play the voice. Then move
   the Listen frequency to 880 MHz or another blocked band: the tab should say
   "Not sent" and why.
-- [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
-  window should open on the HD Radio tab and say nrsc5 is not installed.
+- [ ] **HD Radio, install:** without nrsc5, the Decode menu, Add Decoder, the
+  Listen section and Settings > Decoders should each say HD Radio needs an add-in.
+  Choose Decode > Live HD Radio (Needs an Add-In). The Decoders window should open
+  on the HD Radio tab and say so at the top.
   Press Install nrsc5…: a sheet shows the lines first. Press Install: a
   Terminal window runs them and asks whether to trust the recipe. When it ends
   the tab should show where nrsc5 is by itself. (With nrsc5 already installed,

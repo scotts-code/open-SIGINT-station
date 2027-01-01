@@ -65,13 +65,13 @@ public struct DecoderMenuItems: View {
         Toggle("Live SSTV Pictures", isOn: live(\.sstvLive))
             .help("Shows slow-scan TV pictures as they arrive, from inside the Listen filter, on sideband or FM, and from the space station on 145.800 MHz.")
         #if os(macOS)
-        Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
+        Toggle(decoders.hdRadio.menuTitle, isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
             guard on else { return }
             decoders.tab = "hdradio"
             openWindow(id: DecoderWindow.windowID)
         }))
-        .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, which you install.")
+        .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, a separate free program that you add.")
         #endif
         #if os(macOS)
         OpenSettingsButton(controller: controller, title: "Decoder Settings…", tab: .decoders)

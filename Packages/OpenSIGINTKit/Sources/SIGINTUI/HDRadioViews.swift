@@ -14,6 +14,11 @@ struct HDRadioTab: View {
 
     var body: some View {
         Form {
+            if hd.decoder == nil {
+                Section {
+                    Label(HDRadio.needsAddIn + " See Decoder below.", systemImage: "puzzlepiece.extension")
+                }
+            }
             Section {
                 Toggle("Live HD Radio", isOn: Binding(get: { hd.isOn }, set: { hd.setOn($0) }))
                 Text(status).font(.callout).foregroundStyle(.secondary)
@@ -88,7 +93,7 @@ struct HDRadioTab: View {
             if let decoder = hd.decoder {
                 LabeledContent("nrsc5", value: decoder.path).textSelection(.enabled)
             } else {
-                Text("This app has no HD Radio decoder in it. It uses nrsc5, a free program you install yourself:")
+                Text("This app has no HD Radio decoder in it. It uses nrsc5, a separate free program that you add:")
                 installRow
                 Text("Or do it by hand. 1. Install Homebrew, if you do not have it, from its page.")
                 Link("Homebrew", destination: URL(string: "https://brew.sh")!)

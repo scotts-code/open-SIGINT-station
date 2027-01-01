@@ -123,11 +123,14 @@ struct HDRadioListenRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if hd.decoder == nil, !hd.isOn {
-                    Text("HD Radio")
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("HD Radio")
+                        Text("Needs an add-in").font(.caption).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Button("Set Up…") { openTab() }
                         .controlSize(.small)
-                        .help("HD Radio needs nrsc5, a free program you install. The HD Radio tab has an Install button.")
+                        .help("HD Radio needs nrsc5, a separate free program that is not in this app. The HD Radio tab shows how to add it.")
                 } else {
                     Toggle("HD Radio", isOn: Binding(get: { hd.isOn }, set: { on in
                         if on { hd.playsInListen = true }
