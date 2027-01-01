@@ -63,6 +63,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showChannels = true
     /// The user's own band plan entries, on a bar of their own.
     public var showMine = true
+    /// Violet marks where the running decoders read.
+    public var showDecoderMarks = true
     /// The bars' and the Band Plan window's color scheme.
     public var bandPlanColors = BandPlanColors.clear
 
@@ -70,7 +72,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, midtones, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, bandPlanColors
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, showDecoderMarks, bandPlanColors
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -95,6 +97,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showExpectedModes = (try? c.decodeIfPresent(Bool.self, forKey: .showExpectedModes)) ?? d.showExpectedModes
         showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
         showMine = (try? c.decodeIfPresent(Bool.self, forKey: .showMine)) ?? d.showMine
+        showDecoderMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showDecoderMarks)) ?? d.showDecoderMarks
         bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
 
@@ -379,7 +382,7 @@ public final class StationController {
     public static func recordingFiles(_ base: URL) -> [URL] {
         [URL(fileURLWithPath: base.path + ".sigmf-meta"), URL(fileURLWithPath: base.path + ".sigmf-data")]
     }
-    /// Seconds of raw IQ kept in memory (the Signal & Waterfall Buffer section's setting).
+    /// Seconds of raw IQ kept in memory (Raw I/Q buffer, in the Raw Signal section).
     public var rollingBufferSeconds: Double {
         get { historySettings.iqSeconds }
         set { historySettings.iqSeconds = newValue }
@@ -507,6 +510,13 @@ public final class StationController {
     public var collapsedSections: Set<SidebarSection> = [] {
         didSet { scheduleSave() }
     }
+    /// The sidebar tab showing, remembered between launches.
+    public var sidebarTab: SidebarTab = .radio {
+        didSet { if sidebarTab != oldValue { scheduleSave() } }
+    }
+    /// Order of the sidebar's carrier list. Here, not in the view, which is
+    /// gone while another tab shows.
+    public var carrierSort: CarrierSort = .frequency
     /// The Open Recording file panel (the sidebar button and File menu).
     public var showingImporter = false
     /// The Reset Settings to Defaults sheet is up.
@@ -1958,6 +1968,7 @@ public final class StationController {
         state.lastAnalysis = lastAnalysisFile
         state.declinedAnalysis = declinedAnalysis
         state.recentBands = recentBandIDs
+        state.sidebarTab = sidebarTab.rawValue
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -1998,6 +2009,7 @@ public final class StationController {
         if let saved = state.spectrumFraction { spectrumFraction = saved }
         if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
         if let saved = state.collapsedSections { collapsedSections = Set(saved.compactMap(SidebarSection.init(rawValue:))) }
+        if let saved = state.sidebarTab.flatMap(SidebarTab.init(rawValue:)) { sidebarTab = saved }
         if let saved = state.askToSaveAnalysisOnQuit { askToSaveAnalysisOnQuit = saved }
         lastAnalysisFile = state.lastAnalysis
         declinedAnalysis = state.declinedAnalysis
@@ -2783,6 +2795,7 @@ struct SessionState: Codable {
     var declinedAnalysis: DeclinedAnalysis?
     /// Band ids for the Band menu's Recent list, newest first.
     var recentBands: [String]?
+    var sidebarTab: String?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
          userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
@@ -2816,6 +2829,7 @@ struct SessionState: Codable {
         lastAnalysis = try? c.decodeIfPresent(String.self, forKey: .lastAnalysis)
         declinedAnalysis = try? c.decodeIfPresent(DeclinedAnalysis.self, forKey: .declinedAnalysis)
         recentBands = try? c.decodeIfPresent([String].self, forKey: .recentBands)
+        sidebarTab = try? c.decodeIfPresent(String.self, forKey: .sidebarTab)
     }
 }
 

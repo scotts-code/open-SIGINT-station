@@ -87,8 +87,19 @@ How it works:
 5. **LDPC and CRC.** The (174,91) code is decoded by belief propagation
    (sum-product, up to 30 iterations), and the 14-bit CRC must hold.
 6. **Unpack.** Standard messages (i3 = 1 and 2: calls, CQ forms, grid
-   squares, reports, RRR/RR73/73) and free text (i3 = 0, n3 = 0) are
-   decoded. Other types are reported by type, with their raw bits.
+   squares, reports, RRR/RR73/73), messages with a long or special call
+   (i3 = 4) and free text (i3 = 0, n3 = 0) are decoded. Other types are
+   reported by type, with their raw bits.
+
+**Long and special calls.** A call with a prefix or suffix, such as PJ4/K1ABC,
+or a special event call does not fit a standard message. Only one is sent in
+full; the other station, or the long call itself in a standard message, is sent
+as a hash of 12 or 22 bits (`HashedCalls.swift`). The log puts a call in its
+place, in angle brackets, if exactly one call heard on that band within an hour
+has that hash, and `<...>` if none or several do. The brackets mean it was
+worked out, not received: each call heard has a 1 in 4,096 chance of fitting the
+12-bit hash of a station that was not. The rules come from the public-domain programs published with
+the QEX paper, and WSJT-X 3.0.2 reads the test messages the same way.
 
 The reported SNR follows the FT8 convention (in 2500 Hz). The noise is the
 median spectrogram bin over the slice.
@@ -141,7 +152,7 @@ Checked with WSJT-X 3.0.2 both ways: it reads the test signals made here, and
 on three published recordings this decoder reads every message WSJT-X reads.
 Live on 20 m it read signals from -6 to -15 dB.
 
-Not handled: Field Day, RTTY contest and long-call messages, which are left out.
+Not handled: Field Day and RTTY contest messages, which are left out.
 
 ## WSPR
 
@@ -536,8 +547,10 @@ Not yet handled:
 
 ## In the app
 
-Everything here is reachable from the **Decode** menu and the **Decoders**
-window (⇧⌘K). Every decode goes through `DecoderRegistry`, so the privacy
+Live text shows in the **Decode** panel under the waterfall (see
+[the panel](controls.md#decode-panel)), and what was found in a box shows beside the box.
+Everything is also in the **Decode** menu and the **Decoders**
+window (⇧⌘K), which keeps the whole log. Every decode goes through `DecoderRegistry`, so the privacy
 policy is checked before any band is cut out or demodulated; a refused
 band is listed in the window and the system log, and nothing else happens
 to it.
@@ -545,7 +558,9 @@ to it.
 **Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
 Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
-one on opens the Decoders window, which says what each is doing. Live
+one on shows its tab in the Decode panel, which says what it is doing. What the panel
+lists and says is worked out in `DecodePanel.swift`, apart from its views; Add Decoder asks
+`DecoderPlan.make` where each decoder would read. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
 Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
@@ -574,7 +589,7 @@ Morse and RTTY then go on after the last character, on the same line.
 
 APRS is read on 144.390 MHz (North America) and 145.825 MHz (satellites and the
 space station) whenever the capture holds them, and on the Listen frequency above
-28 MHz. Each packet is a line; the same packet again within 30 s, passed on by
+28 MHz unless **Where it looks** below says otherwise. Each packet is a line; the same packet again within 30 s, passed on by
 a relay station, is not listed again.
 
 SSTV is looked for inside the Listen filter (an FM filter means FM, and at least
@@ -585,14 +600,47 @@ and grow line by line. A picture that has started goes on where it is, even when
 the Listen frequency moves. The newest 100 are kept in memory until you save
 them with Save Picture….
 
+**Where it looks:** set it in Decode > Where Decoders Look. The top
+of the Messages tab names the live decoders and where each looks, in one line. Click its
+disclosure triangle to open the list: a line for each, with a **Looks in** pop-up button,
+the exact frequencies it reads now and what it is doing. Each decoder has its own choice,
+kept when the app quits:
+
+| Looks in | What is searched |
+| --- | --- |
+| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 145.800 MHz |
+| Standard frequencies and Listen | APRS and SSTV: theirs, and the Listen frequency. Their usual choice |
+| Listen filter, or Listen frequency | Only there, whether Listen is on or off. The usual choice of the others |
+| Analysis band | Only between the two yellow lines |
+
+In a Listen filter or analysis band up to 6 kHz wide, FT8, FT4 and WSPR search all of
+it, so they also read signals off the standard frequencies; in a wider one they read
+the standard frequencies in it. The text decoders and SSTV on sideband search 3 kHz at
+most, D-STAR 25 kHz and a packet or FM channel 30 kHz: with a wider analysis
+band they wait, and the window says so. A filter or band too narrow for the
+signal is widened to what the decoder needs, around its middle. ADS-B and Meshtastic have frequencies of
+their own and no choice. The code is in `DecoderPlace.swift`.
+
+**Where it is decoding:** every running decoder is marked in violet
+(`DecoderMarks.swift`), whether Listen is on or not. Its name is on the Decode
+bar above the waterfall, and lines on the spectrum, the waterfall and the
+Listen Zoom show the edges of the band it reads. Filled name and solid lines:
+it is reading a signal. Outlined name and dashed lines: it is waiting for one.
+A pause of up to 5 s still counts as reading. An arrow beside a name means the
+band lies outside the view. Point at a name on the bar for the frequency and width; click it
+to see its text in the Decode panel. HD Radio and
+a channel sent to another program ("Outside") are marked the same way; a click on
+"Outside" opens the Decoders window.
+
 ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
 in the message log. The list is kept in memory only, until you export it.
 
-**Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
+**Decode Selection**, and **Decode** in the box's tool bar, run one decoder on the box drawn with ⇧-drag, from
 its raw signal: the box's band and time. For Meshtastic the box's center
 is taken as the channel. For ADS-B only the box's time counts, and the log
-gets one line per aircraft. The Decoders window opens and always says how it
+gets one line per aircraft. The result shows under the box's tool bar, stays with
+that box until you close it, and always says how it
 went: what was read, that nothing was found, that a D-STAR signal is there
 but cannot be read, or that the raw signal has left memory.
 

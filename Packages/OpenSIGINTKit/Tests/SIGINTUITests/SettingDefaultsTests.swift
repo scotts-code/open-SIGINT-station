@@ -113,10 +113,14 @@ final class SettingDefaultsTests: XCTestCase {
         controller.waterfall.showExpectedModes = false
         controller.waterfall.showChannels = false
         controller.waterfall.showMine = false
+        controller.waterfall.showDecoderMarks = false
         controller.waterfall.bandPlanColors = .muted
         controller.historySettings.impulseThresholdDB = 9
-        XCTAssertEqual(controller.changedSettings(in: .display).count, 16)
+        XCTAssertEqual(controller.changedSettings(in: .display).count, 12)
+        XCTAssertEqual(controller.changedSettings(in: .waterfall).map(\.id), ["display.colorMap", "display.midtones", "display.range", "display.rows", "display.follows"])
         controller.resetToDefaults(.display)
+        XCTAssertEqual(controller.waterfall.rowsPerSecond, 10, "the waterfall's group is left alone")
+        controller.resetToDefaults(.waterfall)
         XCTAssertEqual(controller.waterfall, WaterfallSettings())
         XCTAssertEqual(controller.changedSettings.map(\.id), ["detection.impulseThreshold"], "other groups are left alone")
     }
