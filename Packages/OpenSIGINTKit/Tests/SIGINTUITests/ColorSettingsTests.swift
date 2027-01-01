@@ -90,6 +90,46 @@ final class ColorSettingsTests: XCTestCase {
         }
     }
 
+    func testNeitherWaterfallChangesTheOthersSettings() async {
+        let station = makeStation(), inspector = InspectorController(id: 1, station: station, band: 1e6 ... 2e6)
+        let main: @MainActor () -> ColorSettings = { .main(station) }
+        let other: @MainActor () -> ColorSettings = { .inspector(inspector, station: station) }
+        func change(_ changed: @MainActor () -> ColorSettings, whileWatching watched: @MainActor () -> ColorSettings, line: UInt = #line) {
+            let before = watched()
+            func check() {
+                let now = watched()
+                XCTAssertEqual(now.autoRange, before.autoRange, line: line)
+                XCTAssertEqual(now.scale, before.scale, line: line)
+                XCTAssertEqual(now.midtones, before.midtones, line: line)
+                XCTAssertEqual(now.map, before.map, line: line)
+            }
+            changed().setLimit(\.floorDB, -101)
+            check()
+            changed().setLimit(\.ceilingDB, -33)
+            check()
+            changed().setMidtones(0.2)
+            check()
+            changed().setMap(.heat)
+            check()
+            changed().setAutoRange(true)
+            check()
+            changed().reset()
+            check()
+        }
+        change(main, whileWatching: other)
+        change(other, whileWatching: main)
+        // And with settings of their own.
+        main().setLimit(\.floorDB, -90)
+        other().setLimit(\.floorDB, -70)
+        main().setMidtones(0.4)
+        other().setMidtones(0.6)
+        other().setMap(.grayscale)
+        change(main, whileWatching: other)
+        main().setLimit(\.floorDB, -90)
+        main().setMidtones(0.4)
+        change(other, whileWatching: main)
+    }
+
     func testResetLeavesOtherSettingsAlone() async {
         let station = makeStation()
         station.waterfall.showPeakHold = true
