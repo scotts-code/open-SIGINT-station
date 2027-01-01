@@ -34,7 +34,7 @@ struct SignalMatchesView: View {
                     .foregroundStyle(.orange)
             }
             ForEach(shown, id: \.signatureID) { match in
-                CandidateRow(match: match, startsOpen: match.signatureID == result.candidates.first?.signatureID)
+                CandidateRow(match: match, catalog: station.signalCatalog, startsOpen: match.signatureID == result.candidates.first?.signatureID)
             }
             if result.candidates.count > SignalMatches.shownCandidates {
                 Button(showsAll ? "Show Fewer" : "Show \(result.candidates.count - SignalMatches.shownCandidates) More") { showsAll.toggle() }
@@ -74,10 +74,12 @@ struct SignalMatchesView: View {
 /// One candidate: its name and fit, opening to the evidence.
 private struct CandidateRow: View {
     let match: SignatureMatch
+    let catalog: SignalCatalog
     @State private var isOpen: Bool
 
-    init(match: SignatureMatch, startsOpen: Bool) {
+    init(match: SignatureMatch, catalog: SignalCatalog, startsOpen: Bool) {
         self.match = match
+        self.catalog = catalog
         _isOpen = State(initialValue: startsOpen)
     }
 
@@ -95,6 +97,7 @@ private struct CandidateRow: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                AboutSignalButton(catalog: catalog, type: match.signatureID).controlSize(.small)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } label: {

@@ -45,7 +45,7 @@ struct ControlsHelpWindow: View {
 /// One block of a help page. `picture` finds the image for a path.
 struct HelpBlockView: View {
     let block: HelpDocument.Block
-    var picture: (String) -> Image? = { _ in nil }
+    var picture: @MainActor (String) -> Image? = { _ in nil }
 
     var body: some View {
         switch block {
