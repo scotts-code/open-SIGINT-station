@@ -249,7 +249,7 @@ final class SoundPathTests: XCTestCase {
             path.update(settings)
             for block in blocks { engine.ingest(block) }
             waitUntil { sink.totals().received > 2_000 }
-            XCTAssertGreaterThan(sink.speakerBuffer.level, 0)
+            XCTAssertGreaterThan(sink.input.level, 0)
             path.update(nil)
             Thread.sleep(forTimeInterval: 0.05)
             let before = sink.totals().received
@@ -258,8 +258,8 @@ final class SoundPathTests: XCTestCase {
             XCTAssertEqual(sink.totals().received, before)
             // On again, without what was missed.
             path.update(settings)
-            waitUntil { sink.speakerBuffer.level == 0 }
-            XCTAssertEqual(sink.speakerBuffer.level, 0)
+            waitUntil { sink.input.level == 0 }
+            XCTAssertEqual(sink.input.level, 0)
             // `path` goes with its thread still running.
         }
         waitUntil(5) { held == nil }

@@ -3,10 +3,10 @@
 
 import Foundation
 
-/// A thread-safe audio FIFO between the demodulator and the sound card.
+/// A thread-safe audio FIFO for one clip on its way to the sound card (live
+/// sound goes through `SoundMixer`).
 ///
-/// The radio's sample clock and the sound card's never agree exactly, so the
-/// FIFO slowly fills or drains. It starts playing once `startLevel` samples
+/// It starts playing once `startLevel` samples
 /// are queued, plays silence after running dry until it refills, and skips
 /// ahead to `startLevel` when more than `maxLevel` are waiting, so the
 /// delay stays short.
