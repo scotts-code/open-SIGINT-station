@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTAnalysis
 import SIGINTAudio
 import SIGINTCore
 
@@ -72,6 +73,11 @@ public final class SoundPath: @unchecked Sendable {
     /// The access tone (CTCSS) heard on narrowband FM, Hz.
     public var accessTone: Double? { lock.withLock { worker }?.report.tone }
 
+    /// What the S meter shows: the strongest level in the listening filter
+    /// since the last call, and the noise in it, judged from the spectrum
+    /// beside it (nil while it can't tell). dBFS; nil with nothing new.
+    public func takeMeterLevels() -> (level: Double, noise: Double?)? { lock.withLock { worker }?.takeMeterLevels() }
+
     /// Samples the sound had to pass over because it fell behind, since
     /// listening was turned on.
     public var skippedSamples: Int { lock.withLock { worker }?.report.skipped ?? 0 }
@@ -93,6 +99,7 @@ public final class SoundPath: @unchecked Sendable {
         private let lock = NSLock()
         private var wanted: SoundSettings?
         private var reported: (tone: Double?, skipped: Int) = (nil, 0)
+        private var meter: (level: Double, noise: Double?)?
 
         /// Used by the thread alone once it runs.
         private var follower: RingFollower
@@ -109,6 +116,13 @@ public final class SoundPath: @unchecked Sendable {
         }
 
         var report: (tone: Double?, skipped: Int) { lock.withLock { reported } }
+
+        func takeMeterLevels() -> (level: Double, noise: Double?)? {
+            lock.withLock {
+                defer { meter = nil }
+                return meter
+            }
+        }
 
         func stop() { lock.withLock { wanted = nil } }
 
@@ -129,7 +143,10 @@ public final class SoundPath: @unchecked Sendable {
                     if now.muted { sound.audio = [Float](repeating: 0, count: sound.audio.count) }
                     let tone = listener.readTone(sound.audio, settings: now.demod)
                     let skipped = skippedBefore + follower.skipped
-                    lock.withLock { reported = (tone, skipped) }
+                    lock.withLock {
+                        reported = (tone, skipped)
+                        meter = (max(meter?.level ?? -.infinity, sound.levelDB), sound.noiseDB)
+                    }
                     // Turned off while this block was worked on.
                     guard settings != nil else { return }
                     sink.receive(sound.audio, toSpeakers: now.toSpeakers, levelDB: sound.levelDB, squelchOpen: sound.squelchOpen)
@@ -150,11 +167,14 @@ final class Listener {
         var audio: [Float]
         var levelDB: Double
         var squelchOpen: Bool
+        /// The noise in the same filter, dBFS, when it can be told.
+        var noiseDB: Double?
     }
 
     let policy: PrivacyPolicy
     private var tap: ChannelTap?
     private var demodulator: AudioDemodulator?
+    private let noise = ChannelNoise()
     private var toneReader: CTCSSReader?
     private var toneFrequency: Double?
 
@@ -169,7 +189,9 @@ final class Listener {
         var audio = demod.process(chunk.block)
         // Outside the capture there is nothing to hear.
         if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
-        return Sound(audio: audio, levelDB: demod.levelDB, squelchOpen: demod.squelchOpen)
+        let passband = settings.mode.passband(bandwidth: settings.bandwidth)
+        let noiseDB = noise.process(block, low: settings.vfoFrequency + passband.low, high: settings.vfoFrequency + passband.high)
+        return Sound(audio: audio, levelDB: demod.levelDB, squelchOpen: demod.squelchOpen, noiseDB: noiseDB)
     }
 
     /// Reads the access tone on narrowband FM from the sound; starts again

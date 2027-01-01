@@ -1413,7 +1413,7 @@ struct ListenControls: View {
         }
         if demod.mode == .nfm { accessToneRow }
         volumeRow
-        squelchRow.disabled(playsHD)
+        SMeterCard(controller: controller, squelchEnabled: !playsHD)
         if demod.mode != .nfm && demod.mode != .wfm {
             Picker("AGC", selection: $controller.audio.demod.agc) {
                 ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
@@ -1593,28 +1593,6 @@ struct ListenControls: View {
             .frame(width: Self.listenAccessoryWidth)
             .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
             .help("Mute the speakers.")
-        }
-    }
-
-    private var squelchRow: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Toggle("Squelch", isOn: Binding(
-                    get: { demod.squelchDB != nil },
-                    set: { on in controller.audio.demod.squelchDB = on ? (controller.audioLevelDB + 6).rounded() : nil }
-                ))
-                .help("Mute the audio while the channel is quieter than the threshold. Turning it on sets the threshold 6 dB above the current level.")
-                Spacer()
-            }
-            if let threshold = demod.squelchDB {
-                NumberSlider(title: "Level", value: Binding(get: { threshold }, set: { controller.audio.demod.squelchDB = $0.rounded() }),
-                             range: -140 ... 0, step: 1, unit: "dB",
-                             help: "Squelch threshold: channel power in dBFS at which audio opens (it closes 3 dB lower). The bar below shows the current level.",
-                             fieldWidth: 48, valueColumn: Self.listenValueColumn)
-                    .padding(.trailing, Self.listenAccessoryWidth + 4)
-            }
-            LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: demod.squelchDB, open: controller.squelchOpen)
-                .frame(height: 6)
         }
     }
 
