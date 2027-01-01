@@ -256,8 +256,8 @@ public struct DecodeJob: Equatable, Sendable, Identifiable {
     /// Continuous jobs: seconds of signal already decoded that each window
     /// takes in again, for what builds up over a transmission.
     public var lookback = 0.0
-    /// Continuous jobs: seconds of new signal to wait for before each look.
-    public var atLeast = 1.0
+    /// Continuous jobs: seconds of new signal before the next window is decoded.
+    public var every = 1.0
     /// Its band comes from the Listen frequency or filter.
     public var followsListen = false
 
@@ -507,7 +507,10 @@ public struct DecoderPlan: Equatable, Sendable {
                 plan.jobs.append(DecodeJob(id: "aprs@\(Int(f))", decoderID: APRSDecoder.id, label: label,
                                            lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
                                            decimation: autoDecimation(bw),
-                                           timing: .continuous(longest: APRSDecoder.longestSeconds, preamble: 0.6), keepSeconds: 10))
+                                           timing: .continuous(longest: APRSDecoder.longestSeconds, preamble: 0.6), keepSeconds: 10,
+                                           // Packets are listed as soon as they are read whole. What a busy
+                                           // channel has held back (`APRSDecoder.busySeconds`) is still there.
+                                           lookback: APRSDecoder.busySeconds, every: 0.5))
             }
             let chosen = settings.place("aprs")
             let isInBand = chosen == .analysis && analysisBand.map { $0.upperBound - $0.lowerBound <= 2 * bw } ?? true
@@ -592,7 +595,7 @@ public struct DecoderPlan: Equatable, Sendable {
                 plan.jobs.append(DecodeJob(id: id, decoderID: SELCALDecoder.id, label: label, lowerHz: lo, upperHz: hi,
                                            tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: decimation,
                                            timing: .continuous(longest: SELCALDecoder.longestSeconds, preamble: 1), keepSeconds: 12,
-                                           atLeast: isWide ? 2 : 1))
+                                           every: isWide ? 2 : 1))
             }
             /// "SELCAL 8.815-8.965 MHz"
             func bandLabel(_ lo: Double, _ hi: Double) -> String { String(format: "SELCAL %.3f-%.3f MHz", lo / 1e6, hi / 1e6) }

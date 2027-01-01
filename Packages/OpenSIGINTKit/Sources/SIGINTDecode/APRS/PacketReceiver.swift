@@ -51,11 +51,11 @@ struct PacketReceiver {
         return out
     }
 
-    /// - Parameter part: see `byPhase`.
-    func run(in part: Range<Int>? = nil) -> [ReceivedFrame] {
+    /// - Parameter chosen: see `byPhase`.
+    func run(only chosen: [Burst]? = nil) -> [ReceivedFrame] {
         guard count > 200 * Self.perBit else { return [] }
         let strong = fromFrequency()
-        return Self.unique(strong + byPhase(besides: strong, in: part))
+        return Self.unique(strong + byPhase(besides: strong, only: chosen))
     }
 
     /// The same frame read several ways is one frame.
@@ -157,14 +157,12 @@ struct PacketReceiver {
     /// Follows the carrier's phase through the tones, which works several dB
     /// below the level where the signal's frequency still tells anything.
     /// Stretches that hold a frame of `strong` are left out.
-    /// - Parameter part: only bursts that touch these samples, for a window
-    ///   that overlaps others; nil for a box, which may hold nothing but a packet.
-    func byPhase(besides strong: [ReceivedFrame], in part: Range<Int>? = nil) -> [ReceivedFrame] {
+    /// - Parameter chosen: the bursts to search, for a window that overlaps
+    ///   others; nil for a box, which may hold nothing but a packet.
+    func byPhase(besides strong: [ReceivedFrame], only chosen: [Burst]? = nil) -> [ReceivedFrame] {
         var out: [ReceivedFrame] = []
-        var bursts = bursts()
-        if let part {
-            bursts.removeAll { !$0.range.overlaps(part) }
-        } else if bursts.isEmpty, count < Int(20 * Self.rate) {
+        var bursts = chosen ?? bursts()
+        if chosen == nil, bursts.isEmpty, count < Int(20 * Self.rate) {
             bursts = [Burst(range: 0 ..< count, signalShare: 0)]
         }
         for (burst, share) in bursts.map({ ($0.range, $0.signalShare) }) {
