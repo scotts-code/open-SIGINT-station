@@ -486,7 +486,7 @@ final class MeterLevelTests: XCTestCase {
         for mode in DemodMode.allCases {
             let listener = Listener(policy: .usDefault)
             var levels: [Double] = [], noise: Double?
-            let settings = DemodSettings(mode: mode, vfoFrequency: 10.1e6)
+            let settings = SoundSettings(tuner: 0, demod: DemodSettings(mode: mode, vfoFrequency: 10.1e6), toSpeakers: false)
             for start in stride(from: 0, to: 1_000_000, by: 20_000) {
                 let block = IQBlock(samples: Array(samples[2 * start ..< 2 * (start + 20_000)]), sampleRate: 1e6, centerFrequency: 10e6, startIndex: start)
                 guard let sound = listener.process(block, settings: settings) else { continue }
