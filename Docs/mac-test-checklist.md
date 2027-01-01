@@ -1628,6 +1628,10 @@ The Decode menu is right after the Listen menu.
   Decoders window should list "APRS 144.390 MHz" as a live band. Packets should
   appear one line each, with the sender and what it says: a position, a message,
   weather. A busy area gives several a minute.
+- [ ] **APRS, standard frequencies only:** near 145 MHz with Live APRS on, put Listen on
+  145.050 MHz: the list should show it beside 144.390. In Decode > Where Decoders Look,
+  set APRS to Standard frequencies: 145.050 and its violet mark should go, and stay away
+  when Listen moves.
 - [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
   band with Live APRS on, for a few minutes. No packet should appear.
 - [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode

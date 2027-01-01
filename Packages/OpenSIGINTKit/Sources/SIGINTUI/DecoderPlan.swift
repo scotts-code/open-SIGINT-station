@@ -471,7 +471,7 @@ public struct DecoderPlan: Equatable, Sendable {
             let chosen = settings.place("aprs")
             let isInBand = chosen == .analysis && analysisBand.map { $0.upperBound - $0.lowerBound <= 2 * bw } ?? true
             let standard = chosen == .listen ? [] : DecoderFrequencies.aprs.filter { f in
-                inside(f - bw / 2, f + bw / 2) && (chosen == .usual || !isInBand && analysisBand?.contains(f) == true)
+                inside(f - bw / 2, f + bw / 2) && (chosen == .usual || chosen == .standard || !isInBand && analysisBand?.contains(f) == true)
             }
             standard.forEach(add)
             // Other packet channels: only where the Listen frequency may be one.
@@ -481,6 +481,11 @@ public struct DecoderPlan: Equatable, Sendable {
                     if inside(f - bw / 2, f + bw / 2) { add(f) } else { noteOutside("APRS " + FrequencyLabel.mhz(f), "aprs") }
                 } else if !isInBand, standard.isEmpty {
                     plan.notes.append("APRS: 144.390 and 145.825 MHz are not in the analysis band. Make it 30 kHz or narrower to read one channel in it.")
+                }
+            } else if chosen == .standard {
+                // Said only for a receiver, as for FT8.
+                if standard.isEmpty, usableHalfWidth != nil {
+                    plan.notes.append("APRS: 144.390 and 145.825 MHz are outside the capture. Tune to 144.390 MHz (North America).")
                 }
             } else if let f = listenHz, f >= DecoderFrequencies.aprsLowestHz, inside(f - bw / 2, f + bw / 2), !standard.contains(where: { abs($0 - f) < 5_000 }),
                standard.isEmpty || AmateurBands.unitedStates.contains(where: { $0.contains(f) }) {
@@ -500,11 +505,15 @@ public struct DecoderPlan: Equatable, Sendable {
             }
             let space = DecoderFrequencies.sstvSpaceStation, half = DecoderFrequencies.sstvChannelHz / 2
             let chosen = settings.place("sstv")
-            let hearsSpace = chosen == .usual && inside(space - half, space + half)
+            let hearsSpace = (chosen == .usual || chosen == .standard) && inside(space - half, space + half)
             if hearsSpace { add("sstv@space", "SSTV " + FrequencyLabel.mhz(space), space - half, space + half) }
             let middle = analysisBand.map { ($0.lowerBound + $0.upperBound) / 2 } ?? 0
-            // Sideband on HF; above, also a whole FM channel.
-            if let spot = place("sstv", "SSTV", mostHz: middle < 28e6 ? 3_000 : 30_000) {
+            if chosen == .standard {
+                if !hearsSpace, usableHalfWidth != nil {
+                    plan.notes.append("SSTV: 145.800 MHz, the space station's frequency, is outside the capture. Tune to it, or choose the Listen filter.")
+                }
+                // Sideband on HF; above, also a whole FM channel.
+            } else if let spot = place("sstv", "SSTV", mostHz: middle < 28e6 ? 3_000 : 30_000) {
                 let f = spot.hertz
                 let isChannel = chosen == .analysis && spot.width > 3_000
                 let band = isChannel ? -half ... half : DecoderFrequencies.sstvBand(filter: spot.filter, listenHz: f), label = "SSTV " + FrequencyLabel.mhz(f)

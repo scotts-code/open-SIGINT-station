@@ -145,7 +145,7 @@ private struct TrialView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if case let .tried(result) = trial.outcome {
                     ForEach(Array(result.messages.enumerated()), id: \.offset) { _, message in
-                        Text(message.text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        DecodedText(message).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     }
                 }
                 ForEach(trial.details, id: \.self) { line in

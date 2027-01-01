@@ -359,7 +359,9 @@ sentences, with symbol, course, speed and altitude. Impossible ones are refused.
 Bytes that name the radio's make are left out of the comment, and so are bytes
 that cannot be read and an altitude the sender garbled. "Repeated by" names the
 last repeater in the path by its call sign; a shared address such as WIDE2 names
-no station, and the message says so when nothing else is given.
+no station, and the message says so when nothing else is given. A fixed station's
+power, antenna height, gain and direction (a code such as PHG5132) are shown
+in words beside the code, in blue italics: the app's own words, not the sender's.
 
 On synthetic packets the weak-signal receiver read 59 of 60 at -2 dB SNR (in 12.5 kHz),
 52 at -3 dB and 60 at 3 dB. With 1300 and 2100 Hz tones and 5 kHz deviation it read 46 of 60 at -2 dB
@@ -587,7 +589,7 @@ Morse and RTTY then go on after the last character, on the same line.
 
 APRS is read on 144.390 MHz (North America) and 145.825 MHz (satellites and the
 space station) whenever the capture holds them, and on the Listen frequency above
-28 MHz. Each packet is a line; the same packet again within 30 s, passed on by
+28 MHz unless **Where it looks** below says otherwise. Each packet is a line; the same packet again within 30 s, passed on by
 a relay station, is not listed again.
 
 SSTV is looked for inside the Listen filter (an FM filter means FM, and at least
@@ -606,7 +608,7 @@ kept when the app quits:
 
 | Looks in | What is searched |
 | --- | --- |
-| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice |
+| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 145.800 MHz |
 | Standard frequencies and Listen | APRS and SSTV: theirs, and the Listen frequency. Their usual choice |
 | Listen filter, or Listen frequency | Only there, whether Listen is on or off. The usual choice of the others |
 | Analysis band | Only between the two yellow lines |
