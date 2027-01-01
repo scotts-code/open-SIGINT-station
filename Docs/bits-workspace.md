@@ -41,7 +41,7 @@ tab and analyses the region. Two tabs belong to the workspace:
   On a blocked band, or when the RF frequency is unknown, it says why and
   decodes nothing.
 
-The **Save decoded bits** switch is at the bottom of the Bits tab. It is
+The **Allow saving decoded bits** switch is in Settings > Files. It is
 off by default and remembered between launches; turning it on shows the
 warning below first. Export CSV and Export for Wireshark work only while it
 is on.
@@ -113,7 +113,7 @@ frames and a 16-bit CRC, it isn't.
   still show, so a blocked signal is still characterized.
 * **315 and 433.92 MHz are open** (decided 2026-12-13), so a weather station
   can be read.
-* **Saving bits is off by default.** The Save decoded bits switch
+* **Saving bits is off by default.** The Allow saving decoded bits switch
   (`HistorySettings.saveDecodedBits`, giving `BitsSaving`) is off; every
   export (`FrameExport.csv`, `FrameExport.pcap`) throws `savingOff` until
   it is turned on, and turning it on shows `BitsSaving.warning` first: saved

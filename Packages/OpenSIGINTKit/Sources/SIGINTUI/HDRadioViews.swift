@@ -107,7 +107,7 @@ struct HDRadioTab: View {
             }
             HStack {
                 Button("Look Again") { hd.findDecoder() }
-                Button("Choose…") { choose() }
+                Button("Choose…") { hd.pickDecoder() }
                     .help("Pick the nrsc5 program yourself, if it is not in Homebrew's folder.")
                 if controller.decoders.settings.nrsc5Path != nil {
                     Button("Use the Usual Folders") { hd.chooseDecoder(nil) }
@@ -171,13 +171,17 @@ struct HDRadioTab: View {
         .frame(width: 560)
     }
 
-    private func choose() {
+}
+
+extension HDRadio {
+    /// Asks for the nrsc5 program in a file panel.
+    func pickDecoder() {
         let panel = NSOpenPanel()
         panel.title = "Choose nrsc5"
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        hd.chooseDecoder(url)
+        chooseDecoder(url)
     }
 }
 #endif

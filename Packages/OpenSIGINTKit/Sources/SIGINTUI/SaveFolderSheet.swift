@@ -6,7 +6,7 @@ import AppKit
 import SIGINTCore
 import SwiftUI
 
-/// File > Save Folder…, and the question after the first save.
+/// Settings > Files > Change…, and the question after the first save.
 struct SaveFolderSheet: View {
     let controller: StationController
     @Environment(\.dismiss) private var dismiss
@@ -70,7 +70,7 @@ struct SaveFolderSheet: View {
             }
             Text(inLibrary
                  ? "Finder hides the Library folder. To open it later, choose File > Show Recordings in Finder."
-                 : "Later files go in the same folder. To open it, choose File > Show Recordings in Finder; to change it, File > Save Folder….")
+                 : "Later files go in the same folder. To open it, choose File > Show Recordings in Finder; to change it, Settings > Files.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             HStack {
