@@ -424,7 +424,7 @@ extension StationController {
                     }
                 } ?? []).filter { pending.time.contains($0.time) }
                 if let picture = WaterfallPicture.render(lines: lines, frequency: (center - margin) ... (center + margin), width: 400,
-                                                       colorMap: waterfall.colorMap, floorDB: coarseScale.floorDB,
+                                                       colors: waterfall.colors, floorDB: coarseScale.floorDB,
                                                        ceilingDB: coarseScale.ceilingDB) {
                     try WaterfallPicture.png(width: picture.width, height: picture.height, rgb: picture.rgb)
                         .write(to: base.appendingPathExtension("png"))
@@ -443,6 +443,7 @@ extension StationController {
         let reference = displayHistory.newest
         let newestTime = reference?.time ?? Date().timeIntervalSinceReferenceDate
         let newestIndex = reference?.sampleIndex
+        let length = fileSource?.recording.sampleCount
         Task {
             let error = await Task.detached(priority: .utility) { () -> Error? in
                 // Cut with the station's channelizer (half-band stages, then
@@ -459,7 +460,9 @@ extension StationController {
                     context.settings.centerFrequencyHz = center
                     // The first narrow sample stands for this capture sample
                     // (the filters' delay before it).
-                    let start = newestTime - Double((newestIndex ?? narrow.captureIndex) - narrow.captureIndex) / slice.sampleRate
+                    let anchor = capture.timeAnchor(channel: pending.channel, near: narrow.captureIndex)
+                    let start = Self.recordedTime(ofSample: narrow.captureIndex, anchor: anchor, length: length)
+                        ?? newestTime - Double((newestIndex ?? narrow.captureIndex) - narrow.captureIndex) / slice.sampleRate
                     let recorder = try IQRecorder(baseURL: base, context: context, channel: pending.channel,
                                                   startDate: Date(timeIntervalSinceReferenceDate: start),
                                                   description: "Carrier at \(FrequencyFormatting.string(hertz: center)) (\(pending.label))")
