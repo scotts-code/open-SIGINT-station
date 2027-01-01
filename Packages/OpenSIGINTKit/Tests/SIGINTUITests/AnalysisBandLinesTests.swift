@@ -100,6 +100,23 @@ final class AnalysisBandLinesTests: XCTestCase {
         assertBand(controller, 6.95e6, 7.1e6)
     }
 
+    /// In the scan plan a number counts while it is typed.
+    func testTypingBackToTheFirstNumberCounts() {
+        var entry = NumberEntry()
+        entry.show("10")
+        entry.text = "1"
+        XCTAssertEqual(entry.typed, 1)
+        entry.take()
+        XCTAssertNil(entry.typed, "already taken")
+        XCTAssertFalse(entry.isUntouched, "the field keeps what is being typed")
+        entry.text = "10"
+        XCTAssertEqual(entry.typed, 10)
+        entry.take()
+        XCTAssertFalse(entry.isUntouched)
+        entry.show("10")
+        XCTAssertTrue(entry.isUntouched)
+    }
+
     func testANumberFieldInMegahertz() async throws {
         var entry = NumberEntry()
         entry.show("7.100000")
