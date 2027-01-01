@@ -5,6 +5,7 @@
 import CoreGraphics
 import SIGINTCore
 import SIGINTDisplay
+import SIGINTOperations
 import SIGINTScan
 import SwiftUI
 
