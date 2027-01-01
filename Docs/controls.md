@@ -164,9 +164,20 @@ or when the file is gone. Saving an analysis is separate and always possible.
 
 The file's name gives when the signal was received, in UTC, and its center
 frequency. For a box on a recording that you play back, that is the recording's
-own time, if the recording says when it was made. The Inspector and Radar
-Analysis use the same time. The main waterfall shows when each line was drawn,
-so its times are those of the playback.
+own time, if the recording says when it was made. The Inspector, Radar Analysis
+and the main waterfall use the same time.
+
+## Playing a recording
+
+The bar at the bottom plays and pauses (Space) and has a slider for the place
+in the recording. Beside it are when that part was recorded and the time
+played. While you drag the slider, it says how far back or ahead you are going
+and to what time; the recording moves when you let go.
+
+On the waterfall, new lines still come in at the top. A dotted line marks where
+you moved the recording, and where it started over by itself: the times don't
+carry on across it. A recording that doesn't say when it was made shows the
+time from its start instead.
 
 ## The Inspector's waterfall
 

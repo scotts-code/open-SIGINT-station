@@ -172,7 +172,8 @@ public final class SampleRing: @unchecked Sendable {
 
     /// Adds a block. Its samples must follow on from the last block; a gap
     /// forward is filled with zeros and tagged as dropped samples, and a
-    /// jump backwards or a gap longer than the ring starts the ring over.
+    /// jump backwards, a gap longer than the ring or a jump forward tagged as
+    /// a stream start (a recording moved by hand) starts the ring over.
     public func append(_ block: IQBlock) {
         block.samples.withUnsafeBufferPointer { samples in
             append(interleaved: samples, startIndex: block.startIndex, centerFrequency: block.centerFrequency,
@@ -189,7 +190,8 @@ public final class SampleRing: @unchecked Sendable {
             return
         }
         lock.withLock {
-            prepare(startIndex: startIndex, count: count, centerFrequency: centerFrequency, sampleRate: sampleRate)
+            prepare(startIndex: startIndex, count: count, centerFrequency: centerFrequency, sampleRate: sampleRate,
+                    startsStream: tags.contains { $0.kind == .streamStart })
             insertTags(tags)
             // Only the newest `capacity` samples of a very long block fit.
             let skip = max(0, count - capacity)
@@ -225,11 +227,13 @@ public final class SampleRing: @unchecked Sendable {
     }
 
     // Call with the lock held: handles a gap or restart before a write.
-    private func prepare(startIndex: Int, count: Int, centerFrequency: Double?, sampleRate: Double) {
-        if !started || startIndex < end || startIndex - end >= capacity {
+    private func prepare(startIndex: Int, count: Int, centerFrequency: Double?, sampleRate: Double, startsStream: Bool) {
+        // A recording moved forward by hand: nothing was lost on the way.
+        let moved = startsStream && startIndex > end
+        if !started || startIndex < end || moved || startIndex - end >= capacity {
             // First block, a jump backwards (a seek, a restarted stream) or
             // a gap longer than the ring: start over at this block.
-            if started && startIndex > end {
+            if started && startIndex > end && !moved {
                 droppedTotal += startIndex - end
                 tagList.append(StreamTag(sampleIndex: startIndex, .samplesDropped(startIndex - end)))
             }

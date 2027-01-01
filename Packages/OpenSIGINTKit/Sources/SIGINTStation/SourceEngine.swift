@@ -142,7 +142,7 @@ public final class SourceEngine: @unchecked Sendable {
         let wanted = capacity(sampleRate: rate)
         let (existing, sameRate, storage) = lock.withLock { () -> (SampleRing?, Bool, SampleStorage) in
             lastBlock = ContinuousClock.now
-            if let next = expected[block.channel], block.startIndex > next { dropped += block.startIndex - next }
+            if let next = expected[block.channel], block.startIndex > next, !block.startsStream { dropped += block.startIndex - next }
             expected[block.channel] = block.startIndex + block.count
             let ring = rings[block.channel]
             return (ring, ringRates[block.channel] == rate && ring?.storage == storageNow, storageNow)

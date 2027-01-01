@@ -223,7 +223,7 @@ struct HistoryOverlay: View {
             let anchor: UnitPoint = yy < split + 8 ? .topLeading : (yy > size.height - 8 ? .bottomLeading : .leading)
             let covers = CGRect(x: 11, y: yy - 8 - (anchor.y - 0.5) * 16, width: 60, height: 16)
             if taken.contains(where: { $0.intersects(covers) }) { continue }
-            label(context, HistoryFormat.clock(tick.time), at: CGPoint(x: 14, y: yy), anchor: anchor)
+            label(context, controller.clockText(tick.time, onLine: tick.line), at: CGPoint(x: 14, y: yy), anchor: anchor)
         }
         // (How far back a paused view is: the Live button says it.)
         if limit.limited { drawIQLimit(context, size: size, split: split, iqBottom: iqBottom) }
@@ -299,6 +299,8 @@ struct HistoryOverlay: View {
 
     /// A dotted white line where the FFT size, window, averaging, rate,
     /// tuning or gain changed: levels above and below it do not compare.
+    /// Also where a recording was moved or started over: its times do not
+    /// carry on across it.
     private func drawSettingsChanges(_ context: GraphicsContext, size: CGSize, split: CGFloat, avoiding taken: [CGRect]) {
         // Newest first. Changes closer together than a label's height (a
         // tuning drag makes one per retune) share one label, the newest's,
@@ -311,7 +313,7 @@ struct HistoryOverlay: View {
             let text = hidden > 0 ? labelText + " (+\(hidden) more)" : labelText
             sideLabel(context, text, x: size.width - 8, trailing: true, line: at, size: size, split: split, avoiding: taken)
         }
-        for number in controller.settingsChanges.sorted(by: >) {
+        for number in (controller.settingsChanges + controller.recordingStartLines).sorted(by: >) {
             guard let yy = y(ofLine: number, size: size, split: split), yy > split, yy < size.height else { continue }
             var line = Path()
             line.move(to: CGPoint(x: 0, y: yy))
@@ -556,15 +558,15 @@ struct HistoryOverlay: View {
     /// When a settings-change line is and what changed.
     private func changeDescription(line number: Int) -> String {
         var parts: [String] = []
-        if let time = controller.time(ofLine: number) { parts.append(HistoryFormat.clock(time)) }
+        if let clock = controller.clockText(ofLine: number) { parts.append(clock) }
         parts.append(controller.settingsChangeNotes[number] ?? "settings changed")
-        parts.append("Levels above and below this line do not compare.")
+        if !controller.playbackJumpLines.contains(number) { parts.append("Levels above and below this line do not compare.") }
         return parts.joined(separator: "\n")
     }
 
     /// What an event is, beside the pointer.
     private func popup(_ context: GraphicsContext, for event: SpectrumEvent, at point: CGPoint, size: CGSize) {
-        let lines = HistoryFormat.describe(event, iq: controller.iqState(of: event))
+        let lines = HistoryFormat.describe(event, iq: controller.iqState(of: event), clock: controller.clockText(startOf: event))
         let text = context.resolve(Text(lines).font(.caption.monospacedDigit()).foregroundColor(.white))
         let measured = text.measure(in: CGSize(width: 320, height: 200))
         var x = point.x + 14, y = point.y + 14
@@ -611,7 +613,7 @@ struct HistoryOverlay: View {
             guard item.id == controller.activeSelectionID else { return mark }
             let string = String(format: "%@, %@ wide, %@",
                                 StationController.edgesText(region.frequency, visibleWidth: controller.viewport.visibleWidth),
-                                region.widthText, HistoryFormat.clock(region.time.lowerBound))
+                                region.widthText, controller.clockText(startOf: region))
             let text = context.resolve(Text(string).font(.caption2.monospacedDigit()).foregroundColor(item.color))
             let measured = text.measure(in: CGSize(width: 400, height: 40))
             let place = detailsPlace(box: box, name: name, text: measured, size: size, split: split)
@@ -664,7 +666,7 @@ struct HistoryOverlay: View {
             savedBand = nil
             let fraction = Double((point.y - split) / max(size.height - split, 1))
             if let number = controller.lineNumber(atFraction: fraction), let stored = controller.displayHistory.line(number: number) {
-                lines.insert(HistoryFormat.clock(stored.time), at: 0)
+                lines.insert(controller.clockText(of: stored), at: 0)
                 savedBand = controller.savedBand(ofLine: number)
                 if let level = controller.shownLevel(ofLine: number, at: frequency) { lines.append(controller.levelText(dBFS: Double(level), atHz: frequency)) }
             }

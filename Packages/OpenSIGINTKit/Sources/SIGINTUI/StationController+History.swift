@@ -255,7 +255,6 @@ extension StationController {
     /// Starts a new run of sample indices (a source started or restarted).
     func beginHistorySession() {
         streamSession += 1
-        pendingAutoSaves.removeAll()
         pendingCarrierSaves.removeAll()
         endCarriers()
         switchCarrierMemory()
@@ -268,6 +267,9 @@ extension StationController {
         } else {
             analysisState { detector, _ in detector.reset() }
         }
+        // Last: the lines still being analyzed above can ask for a save too,
+        // of samples the new run knows by other numbers.
+        pendingAutoSaves.removeAll()
     }
 
     /// Stores a new waterfall line in the long history and looks for events.
@@ -282,11 +284,13 @@ extension StationController {
            row.sampleIndex < previous.sampleIndex {
             beginHistorySession()
         }
+        let jump = arrivedPlaybackJump(at: row)
+        let startsOver = jump == nil && recordingStartsOver(at: row)
         let time = Date().timeIntervalSinceReferenceDate
         var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
                                levels: DisplayHistory.quantize(row.powerDB), floorDB: coarseScale.floorDB,
-                               ceilingDB: coarseScale.ceilingDB)
+                               ceilingDB: coarseScale.ceilingDB, recorded: recordedTime(ofLineAt: row.sampleIndex))
         if let detail = row.detail {
             let scale = detailScale ?? coarseScale
             line.detail = HistoryDetail(span: detail.span, levels: DisplayHistory.quantize(detail.powerDB),
@@ -324,10 +328,16 @@ extension StationController {
             traceTick = 0
         }
         lastLineSettings = settings
+        if let jump { markPlaybackJump(jump, line: number) }
+        if startsOver { markRecordingStart(line: number, clock: line.recorded) }
         line.segment = historySegment
         if let oldest = displayHistory.oldestNumber, let first = settingsChanges.first, first < oldest {
             settingsChanges.removeAll { $0 < oldest }
             settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
+            playbackJumpLines = playbackJumpLines.filter { $0 >= oldest }
+        }
+        if let oldest = displayHistory.oldestNumber, let first = recordingStartLines.first, first < oldest {
+            recordingStartLines.removeAll { $0 < oldest }
         }
         displayHistory.append(line)
         linesSinceReset += 1
@@ -506,20 +516,24 @@ extension StationController {
     /// line where the clock passes a round time, so labels scroll with the
     /// lines (live or scrolled back) instead of staying put and changing.
     /// Spaced at least `minimumSpacing` points apart.
+    /// A played-back recording's lines go by its own clock.
     public func timeTicks(height: Double, minimumSpacing: Double = 70) -> [TimeTicks.Tick] {
         guard height > 0, let top = topLineNumber else { return [] }
-        var lines = sampledLinesOnScreen().map { (number: $0.number, time: $0.line.time) }
+        var shown = sampledLinesOnScreen()
         // One row past the bottom, so a tick on the bottom line counts.
-        if let last = lines.last, let next = displayHistory.line(number: last.number - timeScale.linesPerRow) {
-            lines.append((last.number - timeScale.linesPerRow, next.time))
+        if let last = shown.last, let next = displayHistory.line(number: last.number - timeScale.linesPerRow) {
+            shown.append((last.number - timeScale.linesPerRow, next))
         }
-        guard lines.count > 1, let first = lines.first, let last = lines.last else { return [] }
+        let runs = Self.clockRuns(shown)
+        // One spacing for the whole view, from its longest run.
+        guard let longest = runs.max(by: { $0.count < $1.count }), longest.count > 1,
+              let first = longest.first, let last = longest.last else { return [] }
         // Lines per second as received (the setting is a ceiling).
         let elapsed = first.time - last.time
         let rate = elapsed > 0 ? Double(first.number - last.number) / elapsed : waterfall.rowsPerSecond
         let pointsPerLine = height / Double(max(linesOnScreen, 1))
         let interval = TimeTicks.interval(pointsPerSecond: rate * pointsPerLine, minimumSpacing: minimumSpacing)
-        return TimeTicks.ticks(lines: lines, interval: interval).filter { $0.line <= top && $0.line > top - linesOnScreen }
+        return runs.flatMap { TimeTicks.ticks(lines: $0, interval: interval) }.filter { $0.line <= top && $0.line > top - linesOnScreen }
     }
 
     // MARK: Recording annotations

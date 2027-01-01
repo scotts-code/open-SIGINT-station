@@ -119,6 +119,20 @@ final class SampleRingTests: XCTestCase {
         XCTAssertEqual(ring.tags(in: 0 ..< 100), [StreamTag(sampleIndex: 0, .streamStart)])
     }
 
+    /// A recording moved forward by hand: the part passed over was not lost.
+    func testATaggedJumpForwardStartsOverWithNothingDropped() {
+        let ring = SampleRing(storage: .float32, capacity: 1_000)
+        ring.append(Self.block(start: 0, count: 100))
+        let tag = StreamTag(sampleIndex: 300, .streamStart)
+        ring.append(Self.block(start: 300, count: 100, tags: [tag]))
+        XCTAssertEqual(ring.indexRange, 300 ..< 400)
+        XCTAssertEqual(ring.tags(in: 0 ..< 400), [tag])
+        XCTAssertEqual(ring.droppedSamples, 0)
+        // A loop carries straight on, so what was played stays.
+        ring.append(Self.block(start: 400, count: 100, tags: [StreamTag(sampleIndex: 400, .streamStart)]))
+        XCTAssertEqual(ring.indexRange, 300 ..< 500)
+    }
+
     func testSegmentsFollowRetunes() {
         let ring = SampleRing(storage: .float32, capacity: 1_000)
         ring.append(Self.block(start: 0, count: 100, center: 10e6))
