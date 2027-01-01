@@ -52,9 +52,10 @@ screen asked for a picture and got none, because earlier pictures were not
 finished or there was nothing to draw into. *Samples came in … groups* tells
 an even flow from one that comes in bunches. The waterfall then shows the
 lines one by one, up to 0.15 s later, so *lines were shown in … groups* should
-be close to the lines received. The last line says how long a
-picture took from being handed to the graphics chip until it was finished,
-and how much of that was drawing.
+be close to the lines received. Listen Zoom shows its lines the same way: its
+waterfall updates should be close to the lines a second given beside them. The
+report also says how long a picture took from being handed to the graphics chip
+until it was finished, and how much of that was drawing.
 
 *Not tested* is not a fault. It means the check could not say either way: no
 station was strong enough, the station faded, or the receiver does not have

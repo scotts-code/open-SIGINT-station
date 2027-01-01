@@ -450,6 +450,10 @@ final class SelfTestTests: XCTestCase {
         let limits = SelfTestLimits()
         let good = Reading(linesWanted: 30, waterfall: 29, zoomWaterfall: 30, zoomSpectrum: 30, longestPause: 0.05, dropped: 0)
         XCTAssertEqual(good.result(limits: limits).outcome, .passed)
+        var counted = good
+        counted.zoomLines = 31
+        XCTAssertTrue(counted.result(limits: limits).details.contains(
+            "Listen Zoom: waterfall 30 and spectrum 30 updates a second, from 31 lines a second"))
         for change in [{ $0.waterfall = 0 }, { $0.zoomSpectrum = 0 }, { $0.zoomWaterfall = 1 }, { $0.longestPause = 0.6 },
                        { $0.dropped = 10 }] as [(inout Reading) -> Void] {
             var bad = good

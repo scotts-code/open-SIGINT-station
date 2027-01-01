@@ -2396,7 +2396,14 @@ public final class StationController {
                         // around from the far edge.
                         let capture = block.centerFrequency.map { ($0 - block.sampleRate / 2) ... ($0 + block.sampleRate / 2) }
                         for row in zoom.process(chunk.block, vfo: vfo, span: span, capture: capture) {
-                            zoomFeed.append(row)
+                            // A recording comes evenly already, or faster
+                            // than real time.
+                            if file == nil {
+                                let end = Double(block.startIndex + block.count) / block.sampleRate
+                                zoomFeed.append(row, time: end - zoom.secondsSinceLine)
+                            } else {
+                                zoomFeed.append(row)
+                            }
                             zoomLines += 1
                         }
                     }
