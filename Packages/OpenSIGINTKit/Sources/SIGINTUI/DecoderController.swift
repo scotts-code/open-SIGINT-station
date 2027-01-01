@@ -222,6 +222,7 @@ public final class DecoderController {
     @ObservationIgnored private(set) var registry: DecoderRegistry
     @ObservationIgnored private let engine = DecoderEngine()
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var heardCalls = HashedCalls()
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var tracker = AircraftTracker()
     @ObservationIgnored var tick: Duration = .seconds(1)
@@ -559,6 +560,7 @@ public final class DecoderController {
         if !settings.showUndecodedLoRa { list.removeAll { $0.fields["status"] == "undecoded" } }
         // A recording that plays in a loop brings the same signals again.
         list.removeAll(where: isListed)
+        nameHashedCalls(&list)
         guard !list.isEmpty else { return 0 }
         for i in list.indices {
             if joinData(list[i]) { continue }
@@ -570,6 +572,18 @@ public final class DecoderController {
         if entries.count > Self.maximumEntries { entries.removeFirst(entries.count - Self.maximumEntries) }
         for entry in list where entry.decoderID == MeshtasticSignalDecoder.id { recordNode(entry) }
         return added
+    }
+
+    /// Puts names to the stations that FT8 and FT4 messages give only as a
+    /// hash, from the call signs heard so far and in this list.
+    private func nameHashedCalls(_ list: inout [DecodeLogEntry]) {
+        let ids = ["ft8", FT4Decoder.id]
+        for entry in list where ids.contains(entry.decoderID) { heardCalls.learn(entry.fields, frequencyHz: entry.frequencyHz, time: entry.time) }
+        for i in list.indices where ids.contains(list[i].decoderID) {
+            var entry = list[i]
+            heardCalls.name(text: &entry.text, fields: &entry.fields, frequencyHz: entry.frequencyHz, time: entry.time)
+            list[i] = entry
+        }
     }
 
     /// Adds a FreeDV transmission. Its call sign is told as soon as it is read,
@@ -610,7 +624,9 @@ public final class DecoderController {
         if ["ft8", FT4Decoder.id, "wspr"].contains(new.decoderID), new.source.hasPrefix(new.decoderID.uppercased() + " ") {
             // Read again after a decoder was turned on or off, or the receiver was retuned.
             return entries.contains {
-                $0.decoderID == new.decoderID && $0.source == new.source && $0.text == new.text
+                $0.decoderID == new.decoderID && $0.source == new.source
+                    // A name may have been put to a hash in its text since.
+                    && ($0.fields["bits"] ?? $0.text) == (new.fields["bits"] ?? new.text)
                     && abs($0.time.timeIntervalSince(new.time)) < 5 && abs($0.frequencyHz - new.frequencyHz) < 10
             }
         }

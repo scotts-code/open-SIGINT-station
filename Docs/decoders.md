@@ -87,8 +87,19 @@ How it works:
 5. **LDPC and CRC.** The (174,91) code is decoded by belief propagation
    (sum-product, up to 30 iterations), and the 14-bit CRC must hold.
 6. **Unpack.** Standard messages (i3 = 1 and 2: calls, CQ forms, grid
-   squares, reports, RRR/RR73/73) and free text (i3 = 0, n3 = 0) are
-   decoded. Other types are reported by type, with their raw bits.
+   squares, reports, RRR/RR73/73), messages with a long or special call
+   (i3 = 4) and free text (i3 = 0, n3 = 0) are decoded. Other types are
+   reported by type, with their raw bits.
+
+**Long and special calls.** A call with a prefix or suffix, such as PJ4/K1ABC,
+or a special event call does not fit a standard message. Only one is sent in
+full; the other station, or the long call itself in a standard message, is sent
+as a hash of 12 or 22 bits (`HashedCalls.swift`). The log puts a call in its
+place, in angle brackets, if exactly one call heard on that band within an hour
+has that hash, and `<...>` if none or several do. The brackets mean it was
+worked out, not received: each call heard has a 1 in 4,096 chance of fitting the
+12-bit hash of a station that was not. The rules come from the public-domain programs published with
+the QEX paper, and WSJT-X 3.0.2 reads the test messages the same way.
 
 The reported SNR follows the FT8 convention (in 2500 Hz). The noise is the
 median spectrogram bin over the slice.
@@ -141,7 +152,7 @@ Checked with WSJT-X 3.0.2 both ways: it reads the test signals made here, and
 on three published recordings this decoder reads every message WSJT-X reads.
 Live on 20 m it read signals from -6 to -15 dB.
 
-Not handled: Field Day, RTTY contest and long-call messages, which are left out.
+Not handled: Field Day and RTTY contest messages, which are left out.
 
 ## WSPR
 
