@@ -579,6 +579,37 @@ and grow line by line. A picture that has started goes on where it is, even when
 the Listen frequency moves. The newest 100 are kept in memory until you save
 them with Save Picture….
 
+**Where it looks:** set it in Decode > Where Decoders Look. The top
+of the Messages tab names the live decoders and where each looks, in one line. Click its
+disclosure triangle to open the list: a line for each, with a **Looks in** pop-up button,
+the exact frequencies it reads now and what it is doing. Each decoder has its own choice,
+kept when the app quits:
+
+| Looks in | What is searched |
+| --- | --- |
+| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice |
+| Standard frequencies and Listen | APRS and SSTV: theirs, and the Listen frequency. Their usual choice |
+| Listen filter, or Listen frequency | Only there, whether Listen is on or off. The usual choice of the others |
+| Analysis band | Only between the two yellow lines |
+
+In a Listen filter or analysis band up to 6 kHz wide, FT8, FT4 and WSPR search all of
+it, so they also read signals off the standard frequencies; in a wider one they read
+the standard frequencies in it. The text decoders and SSTV on sideband search 3 kHz at
+most, D-STAR 25 kHz and a packet or FM channel 30 kHz: with a wider analysis
+band they wait, and the window says so. A filter or band too narrow for the
+signal is widened to what the decoder needs, around its middle. ADS-B and Meshtastic have frequencies of
+their own and no choice. The code is in `DecoderPlace.swift`.
+
+**Where it is decoding:** every running decoder is marked in violet
+(`DecoderMarks.swift`), whether Listen is on or not. Its name is on the Decode
+bar above the waterfall, and lines on the spectrum, the waterfall and the
+Listen Zoom show the edges of the band it reads. Filled name and solid lines:
+it is reading a signal. Outlined name and dashed lines: it is waiting for one.
+A pause of up to 5 s still counts as reading. An arrow beside a name means the
+band lies outside the view. Point at a name on the bar for the frequency and width; click it
+to open the Decoders window at the newest line that decoder read. HD Radio and
+a channel sent to another program ("Outside") are marked the same way.
+
 ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
 in the message log. The list is kept in memory only, until you export it.

@@ -511,6 +511,11 @@ struct ListenZoomDisplay: View {
             .onTapGesture { location in
                 focused = true
                 let axis = currentAxis()
+                if Self.tagRow(split: split).contains(location.y),
+                   let mark = decoderTags(width: size.width, axis: axis).mark(at: Double(location.x)) {
+                    controller.decoders.show(mark)
+                    return
+                }
                 let hzPerPoint = axis.span / Double(max(size.width, 1))
                 let row = controller.listenZoom.feed.snapshot().rows.last
                 let range = row.map { ($0.centerFrequency - $0.span / 2) ... ($0.centerFrequency + $0.span / 2) }
@@ -700,6 +705,7 @@ struct ListenZoomDisplay: View {
         }
 
         drawAnalysisBand(context, size: size, axis: axis)
+        drawDecoders(context, size: size, split: split, axis: axis)
         drawPassband(context, size: size, axis: axis)
         drawCrosshair(context, size: size, split: split, axis: axis, picture: picture, pixelsPerPoint: pixelsPerPoint)
         if let dragged = newPassband {
@@ -783,6 +789,22 @@ struct ListenZoomDisplay: View {
         let mantissa = rough / decade
         let nice: Double = mantissa < 1.5 ? 1 : (mantissa < 3.5 ? 2 : (mantissa < 7.5 ? 5 : 10))
         return nice * decade
+    }
+
+    /// Where the decoders' name tags are: along the top of the waterfall,
+    /// clear of the filter's grips and the frequency labels.
+    private static func tagRow(split: CGFloat) -> ClosedRange<CGFloat> { (split + 3) ... (split + 18) }
+
+    private func decoderTags(width: CGFloat, axis: (center: Double, span: Double)) -> DecoderTagLayout {
+        DecoderTagLayout(marks: controller.shownDecoderMarks, lowHz: axis.center - axis.span / 2, highHz: axis.center + axis.span / 2,
+                         width: Double(width), showsOutside: false)
+    }
+
+    private func drawDecoders(_ context: GraphicsContext, size: CGSize, split: CGFloat, axis: (center: Double, span: Double)) {
+        let tags = decoderTags(width: size.width, axis: axis).tags
+        for tag in tags { DecoderMark.drawLines(context, tag, from: 0, to: size.height, width: size.width) }
+        let row = Self.tagRow(split: split)
+        for tag in tags { DecoderMark.drawTag(context, tag, y: row.lowerBound, height: row.upperBound - row.lowerBound) }
     }
 
     private func drawPassband(_ context: GraphicsContext, size: CGSize, axis: (center: Double, span: Double)) {

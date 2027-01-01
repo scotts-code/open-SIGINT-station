@@ -60,6 +60,12 @@ View > My Band Plan Entries, or in the sidebar's Display section.
   several narrow stretches share the space.
 - Dragging, ⇧-drag and ⌥-click on the bars work as on the spectrum.
 
+While a decoder is switched on, one more bar, **Decode**, shows the running
+decoders' names in violet: filled while reading a signal, outlined while
+waiting for one. Click a name to see what it has read, or the tag at the left to
+open the Decoders window. View > Decoder Marks, or the Display section, hides the
+bar and the violet lines; decoding goes on. See [where it is decoding](decoders.md#in-the-app).
+
 ## Band Plan window
 
 View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kHz to

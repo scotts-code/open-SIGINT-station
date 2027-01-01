@@ -139,6 +139,7 @@ public struct StationCommands: Commands {
             Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
             Toggle("Channels", isOn: displayChoice(\.showChannels))
             Toggle("My Band Plan Entries", isOn: displayChoice(\.showMine))
+            Toggle("Decoder Marks", isOn: displayChoice(\.showDecoderMarks))
             BandPlanMenuItem()
             BandPlanColorsPicker(title: "Band Plan Colors", controller: controller)
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)

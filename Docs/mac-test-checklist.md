@@ -1486,6 +1486,26 @@ The Decode menu is right after the Listen menu.
 - [ ] **RTTY while tuning:** with text coming in, move the VFO by 100 Hz a few
   times, both tones still inside the filter. The line should go on, without
   pieces on lines of their own.
+- [ ] **Where a decoder looks:** turn on Live FT8 and Live RTTY on 80 m. The top of
+  the Messages tab should name both in one line, closed. Open it with its triangle: each has a line with a Looks in pop-up button and its exact
+  frequencies. In Decode > Where Decoders Look, set FT8 to Listen filter and move Listen: its frequencies and violet
+  mark should follow. Set it to Analysis band with none set: the window should say so.
+  Drag one on the spectrum: FT8 should read only between the yellow lines. Turn
+  Listen off: RTTY's line should say that decoding goes on.
+- [ ] **Hide the marks:** View > Decoder Marks should hide and show the Decode bar and
+  the violet lines, and messages should keep coming.
+- [ ] **Where it is decoding:** with Live RTTY on, a Decode bar should appear above
+  the waterfall with the name RTTY in violet, and violet lines at the edges of the
+  band on the spectrum, waterfall and Listen Zoom. With text coming in the name is
+  filled and the lines solid; without a signal, outlined and dashed. Turn Listen
+  off: the marks on the main display should stay.
+- [ ] **Several decoders:** turn on Live CW as well: the two names should sit side by
+  side, not over each other. Point at one for its frequency and width. Click it: the
+  Decoders window should come to the front with its newest line selected. Click
+  the name in the Listen Zoom, also in its own window: the same. Zoom elsewhere:
+  the names should move to the edge with an arrow.
+- [ ] **Decode bar:** the violet should be easy to tell from the cyan filter, orange
+  VFO and pink markers. Turn all decoders off: the bar should go, with no gap.
 - [ ] **RTTY in a box:** draw a box over 5 s or more of both tones and use
   Decode > Decode Selection > RTTY. Hold the pointer over the RTTY Settings menu: Speed,
   Shift and Tones should each say Automatic.

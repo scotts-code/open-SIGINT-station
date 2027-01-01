@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 /// controls.
 public struct StationView: View {
     @State private var controller: StationController
+    @Environment(\.openWindow) private var openWindow
 
     /// A station screen with its own controller.
     public init() {
@@ -71,6 +72,8 @@ public struct StationView: View {
             }
         }
         .environment(controller)
+        // A decoder's mark was clicked, here or in the Listen window.
+        .onChange(of: controller.decoders.openRequests) { openWindow(id: DecoderWindow.windowID) }
         .onAppear {
             let controller = controller
             controller.scanReceiversInBackground { controller.reopenLastReceiver() }
@@ -1679,6 +1682,8 @@ private struct DisplaySection: View {
                 .help("A narrow bar above the waterfall with calling frequencies and the channels of CB, FRS and GMRS, MURS, marine and weather radio. Zoom in for their numbers. It is there only when the receiver's span has channels.")
             Toggle("My band plan entries", isOn: $controller.waterfall.showMine)
                 .help("A narrow bar above the waterfall, called Mine, with what you added or imported in the Band Plan window. It is there only when the receiver's span has some.")
+            Toggle("Decoder marks", isOn: $controller.waterfall.showDecoderMarks)
+                .help("Violet marks with each running decoder's name, where it reads on the spectrum and waterfall. Decoding goes on without them.")
             BandPlanColorsPicker(title: "Band plan colors", controller: controller)
                 .help("The color scheme of the bars above the waterfall and of the Band Plan window.")
             Toggle("Auto range", isOn: $controller.waterfall.autoScale)
