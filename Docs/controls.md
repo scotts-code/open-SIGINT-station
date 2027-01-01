@@ -541,6 +541,34 @@ With D-STAR picked, a signal that could be D-STAR (narrow FM or data, where
 D-STAR may be decoded) keeps it, and the note says so. With FreeDV
 picked, a signal that measures as USB or LSB keeps FreeDV.
 
+**S meter.** The Listen section shows the strength of the signal in the
+filter the way a radio's S meter does, with the exact dBm beside it. S9 is
+−73 dBm below 30 MHz and −93 dBm above 144 MHz, and each S unit is 6 dB
+(IARU Region 1 recommendation R.1, which says nothing for 30 to 144 MHz;
+the app uses −93 dBm there too). Above S9 it reads "S9 + 17 dB".
+
+- The dim part of the bar is noise and the bright part is the signal above
+  it. The thin mark holds the peak for a second, then falls. The numbers
+  follow that mark and change twice a second.
+- "13 dB SNR" is how far the signal is above the noise in the filter,
+  judged from the quiet parts of the spectrum on both sides. Dashes mean
+  only noise is there.
+- The reading stays put when you turn the receiver's gain up or down, by
+  hand or with Receiver AGC.
+- "about S7" means an estimate, because there is no level calibration at a
+  gain near this one. **Calibrate…** opens the Level Calibration tab. See
+  [signal chain and calibration](signal-chain-and-calibration.md).
+- Receivers that don't report their gain, and recordings without a
+  calibration, show dBFS in place of S units.
+- **Squelch** sits on the same scale: turn it on, then drag the pointer
+  under the bar to where the sound should open. It holds that strength when
+  the gain changes. The bar is gray while the squelch is closed.
+- "Overload: gain down" shows while the receiver is overloaded and for 3
+  seconds after.
+
+A small version follows the frequency in the Listen Zoom line: SNR, bar,
+S value. In a very narrow window it gives way to the buttons.
+
 **FreeDV voice.** This is digital voice used on the ham bands, mostly on
 14.236 MHz. Pick FreeDV in Listen, then choose a frequency from the FreeDV
 Frequencies menu, set its dial frequency, or click the signal: the app finds
@@ -683,7 +711,8 @@ on its radio frequency when you retune, and is kept for that receiver.
 - **Receiver's own lines** also takes out the lines saved as made by this
   receiver, 200 Hz wide each.
 - **Use for live decoders too** (on to start with) gives live decoders the signal
-  without the notched parts. Decoding a box or a file always uses the full signal.
+  without the notched parts. Decoding a box or a file always uses the full signal,
+  and so does HD Radio.
 - **Hide on the display** (off to start with) covers the notched parts with a gray
   gap, and a label at the top right says how many are hidden.
 

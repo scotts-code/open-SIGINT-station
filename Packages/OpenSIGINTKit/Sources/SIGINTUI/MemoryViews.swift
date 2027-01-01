@@ -4,6 +4,7 @@
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDetect
 import SIGINTMemories
 import SwiftUI
 import UniformTypeIdentifiers
@@ -299,7 +300,7 @@ private struct MemoryRow: View {
         }
         .buttonStyle(.plain)
         .disabled(refusal != nil)
-        .help(memory.station.comment.isEmpty ? StationController.describe(memory.station) : memory.station.comment)
+        .help(StationController.details(of: memory))
         .contextMenu {
             Button("Edit…") { controller.editMemory(memory.id) }
             Menu("Quick Button") {
@@ -426,6 +427,20 @@ struct MemoryNoticeBar: View {
 
 // MARK: Save and edit
 
+/// In a detected signal's menu.
+struct SaveSignalAsMemoryButton: View {
+    let controller: StationController
+    let signal: ClosedRange<Double>
+    var estimate: ModulationEstimate?
+
+    var body: some View {
+        let refusal = controller.saveMemoryRefusal(for: signal)
+        Button("Save as Memory…") { controller.newMemory(of: signal, estimate: estimate) }
+            .disabled(refusal != nil)
+            .help(refusal ?? "Keeps its frequency, with the mode and filter Listen would use for it. Listen stays where it is.")
+    }
+}
+
 struct MemorySheet: View {
     let controller: StationController
     @State var draft: MemoryDraft
@@ -443,6 +458,7 @@ struct MemorySheet: View {
                     ForEach(1 ... MemoryBook.quickButtons, id: \.self) { Text(quickTitle($0)).tag(Int?.some($0)) }
                 }
             }
+            if let source = draft.memory.source { Text("From “\(source)”").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
             banks
             VStack(alignment: .leading, spacing: 3) {
                 Text("Always saved").bold()
@@ -504,6 +520,9 @@ struct MemorySheet: View {
             option("Sample rate", draft.memory.sampleRate.map(FrequencyFormatting.sampleRate), $draft.keepsRate)
             option("Gain", draft.memory.gain.map(StationController.describe), $draft.keepsGain)
             option("Zoom", draft.memory.visibleWidthHz.map { FrequencyFormatting.compact(hertz: $0, digits: 3) + " on screen" }, $draft.keepsZoom)
+            if draft.memory.station.mode == ListenMode.analog(.nfm).id {
+                ToneSquelchPicker(title: "Tone squelch", tone: $draft.memory.toneSquelchHz)
+            }
             Picker("Decoder to start", selection: $draft.decoder) {
                 Text("None").tag(MemoryDecoder?.none)
                 ForEach(MemoryDecoder.allCases) { Text($0.name).tag(MemoryDecoder?.some($0)) }
@@ -624,7 +643,7 @@ struct StationImportSheet: View {
             destination
             List(work.file.stations) { item in row(item) }
                 .frame(minHeight: 300)
-            Text("CHIRP's FM is NFM in this app. Tones, offset, power and call signs are kept for export. The file has no antenna input or gain, so those stay as they are when you jump, unless the frequency needs another input.")
+            Text("CHIRP's FM is NFM in this app. Tones, offset, power and call signs are kept for export. Tone squelch is off until you choose it for a memory. The file has no antenna input or gain, so those stay as they are when you jump, unless the frequency needs another input.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -889,6 +908,7 @@ struct MemoryBarCard: View {
                         Text(station.title).bold()
                         Text(StationController.describe(station.memory.station)).monospacedDigit()
                         Text(place(station)).font(.caption).foregroundStyle(Color(white: 0.77))
+                        if let source = station.memory.source { Text("From “\(source)”").font(.caption).lineLimit(1).truncationMode(.middle) }
                         if !station.memory.station.comment.isEmpty { Text(station.memory.station.comment).font(.caption).lineLimit(3) }
                         if let refusal { Text("Not now: \(refusal).").font(.caption) }
                     }

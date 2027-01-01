@@ -64,6 +64,10 @@ public struct SpectrumEvent: Identifiable, Sendable, Equatable {
     /// What it is called in lists.
     public var name: String { bursts?.fillsSpan == true ? "Bursts across the span" : kind.name }
 
+    /// One signal with a place on the band: not an impulse, nor bursts
+    /// whose edges were never seen.
+    public var isOneSignal: Bool { kind != .impulse && bursts?.fillsSpan != true }
+
     /// Share of the time a bursty signal was on, 0 to 1.
     public var onShare: Double? {
         guard let bursts, duration > 0 else { return nil }

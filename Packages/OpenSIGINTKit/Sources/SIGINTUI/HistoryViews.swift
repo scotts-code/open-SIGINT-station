@@ -556,6 +556,9 @@ struct EventsSection: View {
                              iq: controller.iqState(of: event)) {
                         controller.show(event)
                     }
+                    .contextMenu {
+                        if event.isOneSignal { SaveSignalAsMemoryButton(controller: controller, signal: event.frequency) }
+                    }
                 }
                 ForEach(0 ..< max(Self.sidebarRows - events.count - (events.isEmpty ? 1 : 0), 0), id: \.self) { _ in
                     ListRowPlaceholder()

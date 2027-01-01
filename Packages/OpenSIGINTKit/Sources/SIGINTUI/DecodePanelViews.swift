@@ -133,7 +133,7 @@ private struct AddDecoderItems: View {
         }
         #if os(macOS)
         if !decoders.hdRadio.isOn {
-            Button("HD Radio…") {
+            Button(decoders.hdRadio.decoder == nil ? "HD Radio (Needs an Add-In)…" : "HD Radio…") {
                 decoders.setLive("hdradio", true)
                 decoders.tab = "hdradio"
                 openWindow(id: DecoderWindow.windowID)

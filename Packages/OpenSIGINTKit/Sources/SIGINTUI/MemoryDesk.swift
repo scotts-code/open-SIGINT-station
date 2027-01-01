@@ -272,7 +272,7 @@ struct MemoryDraft: Identifiable, Equatable {
     /// It is in the book already.
     var isEdit: Bool
     /// It came from a list, so it says nothing about the receiver.
-    var isCopy = false
+    var origin = Origin.listen
     var name: String
     var comment: String
     var banks: Set<UUID>
@@ -284,6 +284,9 @@ struct MemoryDraft: Identifiable, Equatable {
     var keepsGain: Bool
     var keepsZoom: Bool
     var decoder: MemoryDecoder?
+
+    /// What a new memory is made from.
+    enum Origin { case listen, list, detection }
 
     /// The memory with only what was ticked.
     var result: Memory {

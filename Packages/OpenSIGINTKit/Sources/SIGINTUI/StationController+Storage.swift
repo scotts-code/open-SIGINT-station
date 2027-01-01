@@ -107,7 +107,7 @@ extension StationController {
         saveFolder.drive = drive
         let needed = StorageCheck.streamRate(sampleRate: rate) * (seconds + 2 * Self.recordingSpaceCheckSeconds)
         guard drive.free - needed <= drive.reserve else { return true }
-        recordingFailed("Not enough room to record: \(SessionRecordings.size(Int64(drive.free))) left on the drive, and the app keeps \(SessionRecordings.size(Int64(drive.reserve))) free. Choose another in File > Save Folder….")
+        recordingFailed("Not enough room to record: \(SessionRecordings.size(Int64(drive.free))) left on the drive, and the app keeps \(SessionRecordings.size(Int64(drive.reserve))) free. Choose another folder in Settings > Files.")
         return false
     }
 

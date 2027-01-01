@@ -1361,6 +1361,26 @@ struct NotchWarning: View {
     }
 }
 
+/// A pop-up button with the standard access tones, or Off.
+struct ToneSquelchPicker: View {
+    let title: String
+    @Binding var tone: Double?
+
+    var body: some View {
+        Picker(title, selection: $tone) {
+            Text("Off").tag(Double?.none)
+            // A tone from a file that isn't a standard one.
+            if let tone, !CTCSSReader.standardTones.contains(tone) { Text(Self.text(tone)).tag(Double?.some(tone)) }
+            ForEach(CTCSSReader.standardTones, id: \.self) { Text(Self.text($0)).tag(Double?.some($0)) }
+        }
+        .fixedSize()
+        .help("Tone squelch\nListen stays silent in NFM until this access tone (CTCSS) is under the sound, which takes about half a second. "
+              + "Not every repeater sends one: if Access tone shows none while you hear it, leave this off.")
+    }
+
+    private static func text(_ tone: Double) -> String { String(format: "%.1f Hz", tone) }
+}
+
 struct ListenControls: View {
     /// The CTCSS access tone heard on narrowband FM, read by itself. The
     /// line is always there in NFM, so nothing moves when a tone is found.
@@ -1492,9 +1512,15 @@ struct ListenControls: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        if demod.mode == .nfm { accessToneRow }
+        if demod.mode == .nfm {
+            accessToneRow
+            ToneSquelchPicker(title: "Tone squelch", tone: $controller.audio.demod.toneSquelchHz)
+            if let tone = demod.toneSquelchHz, !controller.squelchOpen {
+                Text(String(format: "Silent until tone %.1f Hz is heard", tone)).font(.caption).foregroundStyle(.orange).oneLine()
+            }
+        }
         volumeRow
-        squelchRow.disabled(playsHD)
+        SMeterCard(controller: controller, squelchEnabled: !playsHD)
         ListenCleanupRows(controller: controller, valueColumn: Self.listenValueColumn, accessoryWidth: Self.listenAccessoryWidth)
             .disabled(playsHD)
         if demod.mode != .nfm && demod.mode != .wfm {
@@ -1676,28 +1702,6 @@ struct ListenControls: View {
             .frame(width: Self.listenAccessoryWidth)
             .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
             .help("Mute the speakers.")
-        }
-    }
-
-    private var squelchRow: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Toggle("Squelch", isOn: Binding(
-                    get: { demod.squelchDB != nil },
-                    set: { on in controller.audio.demod.squelchDB = on ? (controller.audioLevelDB + 6).rounded() : nil }
-                ))
-                .help("Mute the audio while the channel is quieter than the threshold. Turning it on sets the threshold 6 dB above the current level.")
-                Spacer()
-            }
-            if let threshold = demod.squelchDB {
-                NumberSlider(title: "Level", value: Binding(get: { threshold }, set: { controller.audio.demod.squelchDB = $0.rounded() }),
-                             range: -140 ... 0, step: 1, unit: "dB",
-                             help: "Squelch threshold: channel power in dBFS at which audio opens (it closes 3 dB lower). The bar below shows the current level.",
-                             fieldWidth: 48, valueColumn: Self.listenValueColumn)
-                    .padding(.trailing, Self.listenAccessoryWidth + 4)
-            }
-            LevelMeter(levelDB: controller.audioLevelDB, thresholdDB: demod.squelchDB, open: controller.squelchOpen)
-                .frame(height: 6)
         }
     }
 

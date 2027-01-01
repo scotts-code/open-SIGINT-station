@@ -885,7 +885,9 @@ public final class StationController {
     /// Everything that plays live. Listen is its one input so far.
     @ObservationIgnored private let soundMixer = SoundMixer()
     /// Makes Listen's sound, on a thread of its own.
-    @ObservationIgnored private let soundPath: SoundPath
+    @ObservationIgnored let soundPath: SoundPath
+    /// The S meter beside Listen's squelch and in Listen Zoom's header.
+    @ObservationIgnored let sMeter = SMeter()
     /// HD Radio sound for Listen, from the decoder the user installed.
     @ObservationIgnored let hdRadioAudio = HDRadioAudio()
     #if canImport(AVFoundation)
@@ -1121,11 +1123,13 @@ public final class StationController {
             sourceName = device.name
             errorMessage = nil
             dismissedMessage = nil
-            // The single-tuner rate is kept, for a receiver that was left
-            // with both tuners on.
-            let singleTunerRate = savedSource.flatMap { $0.matches(device) ? $0.singleTunerRate : nil }
+            // What the Dual tuner switch goes back to is kept: each tuner's
+            // last settings and the single-tuner rate.
+            let before = savedSource.flatMap { $0.matches(device) ? $0 : nil }
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
-            savedSource?.singleTunerRate = singleTunerRate
+            savedSource?.firstTuner = before?.firstTuner
+            savedSource?.secondTuner = before?.secondTuner
+            savedSource?.singleTunerRate = before?.singleTunerRate
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
@@ -1995,6 +1999,8 @@ public final class StationController {
                 savedSource?.secondTuner = channelSettings[1]
             }
         }
+        var audio = audio
+        audio.demod.squelchDB = effectiveSquelchDB
         // The analysis band, background zones and markers belong to analyses
         // (File > Save Analysis), not to every launch.
         var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: nil, audio: audio,
@@ -2176,7 +2182,10 @@ public final class StationController {
 
     /// Gives the sound thread what to listen to, or stops it.
     func updateSound() {
-        soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
+        var demod = demodForSound()
+        // A digital mode's carrier has no access tone.
+        if audio.digital != nil { demod.toneSquelchHz = nil }
+        soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: demod, toSpeakers: audio.output == .speakers,
                                                        muted: audio.digital?.isSilent ?? false, policy: privacyPolicy,
                                                        blankerDB: audio.blankerInUse, automaticNotch: audio.notchInUse,
                                                        notches: notches.bands) : nil)
@@ -2530,9 +2539,13 @@ public final class StationController {
         }
 
         statusTask = Task { [weak self] in
+            // The S meter every time, the rest every other time.
+            var full = true
             while !Task.isCancelled {
-                self?.refreshStatus()
-                try? await Task.sleep(for: .milliseconds(200))
+                if full { self?.refreshStatus() }
+                full.toggle()
+                self?.refreshSMeter()
+                try? await Task.sleep(for: .milliseconds(100))
             }
         }
     }
@@ -2545,6 +2558,7 @@ public final class StationController {
         streamGeneration += 1
         isRecovering = false
         processingTask?.cancel()
+        stopSMeter()
         processingTask = nil
         rowMailbox = RowMailbox()
         linePacer.reset()

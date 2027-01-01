@@ -199,4 +199,30 @@ final class StationFileTests: XCTestCase {
             XCTAssertEqual(back.stations.map(\.station.name), file.stations.map(\.station.name))
         }
     }
+
+    func testAccessTonesInWords() throws {
+        func words(_ tone: String, cross: String = "Tone->Tone", polarity: String = "NN") throws -> String? {
+            try chirp("1,Example,146.520000,,0,\(tone),100.0,123.0,031,\(polarity),054,\(cross),FM,5.00,,,,,,,").stations[0].station.toneText
+        }
+        XCTAssertNil(try words(""))
+        XCTAssertEqual(try words("Tone"), "sends tone 100.0 Hz")
+        XCTAssertEqual(try words("TSQL"), "sends and opens on tone 123.0 Hz")
+        XCTAssertEqual(try words("DTCS"), "sends and opens on DCS 031")
+        XCTAssertEqual(try words("DTCS", polarity: "RN"), "sends DCS 031 inverted, opens on DCS 031")
+        XCTAssertEqual(try words("Cross"), "sends tone 100.0 Hz, opens on tone 123.0 Hz")
+        XCTAssertEqual(try words("Cross", cross: "DTCS->DTCS"), "sends DCS 031, opens on DCS 054")
+        XCTAssertEqual(try words("Cross", cross: "->Tone"), "opens on tone 123.0 Hz")
+        XCTAssertEqual(try words("Something"), "tone setting Something")
+    }
+
+    func testAnUnknownRTSystemsToneSettingIsSaidOnTheStation() throws {
+        var radio = Radio("Yaesu VX-8", channels: 10, size: 4_000)
+        radio.station(1, "Example", 146_520_000, 146_520_000, tone: 12)
+        radio.bytes[0x5F + 44] = 9
+        let file = try StationFile.read(Data(radio.bytes))
+        XCTAssertEqual(file.stations[0].station.toneText, "tone setting not read (transmit 100.0 Hz, receive 88.5 Hz)")
+        XCTAssertEqual(file.notes.count, 1)
+        let written = String(decoding: ChirpFile.write(file.stations.map(\.station)), as: UTF8.self)
+        XCTAssertFalse(written.contains("UnreadTone"))
+    }
 }

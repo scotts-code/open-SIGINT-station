@@ -71,7 +71,7 @@ final class SignalCatalogTests: XCTestCase {
     func testTypesFindTheirPage() async {
         let catalog = catalog()
         for (type, page) in ["ft8": "ft8", "aprs": "aprs", "ax25-packet": "ax25-packet", "radiosonde-rs41": "weather-balloon",
-                             "radiosonde-dfm": "weather-balloon", "rothr": "rothr-oth", "rothr-oth": "rothr-oth", "wwv-wwvh": "wwv"] {
+                             "radiosonde-dfm": "weather-balloon", "rothr": "rothr-oth", "rothr-oth": "rothr-oth", "wwv-wwvh": "wwv", "chirp-sounder": "chirp-sounder"] {
             XCTAssertEqual(catalog.page(forType: type)?.id, page)
         }
         XCTAssertNil(catalog.page(forType: "ft"))

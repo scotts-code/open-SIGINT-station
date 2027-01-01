@@ -298,6 +298,14 @@ or the RSPduo.
   point out unusual modes row by row, and add nothing until you press Import. Import it once
   to a bank and once as a list.
 - [ ] **Lists:** open the list, search it, jump to a station, and copy one to your memories.
+- [ ] **Tone squelch:** on an NFM station that sends an access tone, edit its memory and
+  choose that tone. Jump to it: the sound should open about half a second after the
+  station starts sending. Choose another tone: it should stay silent and say what it waits for.
+- [ ] **Where it came from:** edit an imported memory, and click its flag on the Memory bar.
+  Both should name the file.
+- [ ] **Save a detected signal:** in the Signals tab, open ⋯ beside a carrier and choose Save
+  as Memory. The sheet should hold its frequency and a fitting mode, and Listen should not
+  move. Right-click an event: the same. An impulse should not offer it.
 - [ ] **Export:** export a bank and open the file in CHIRP.
 - [ ] Quit and open the app again: memories, banks and lists should still be there.
 
@@ -1141,6 +1149,9 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] With one tuner at 6 MS/s, turn Dual tuner on (2 MS/s each), then off: the
   Sample rate pop-up button is back at 6 MS/s. Do it again, but quit and reopen the
   app while Dual tuner is on: turning it off still goes back to 6 MS/s.
+- [ ] Give the two tuners different frequencies and gains, turn Dual tuner off,
+  quit and reopen the app, then turn Dual tuner on: both tuners are back on
+  their own frequency and gain.
 - [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
   (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
   without retuning it: it shows its own band at once, not Tuner 1's stations
@@ -1237,6 +1248,26 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   the line under it should say how many are saved for this tuning.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
+
+### C2s. S meter
+
+- [ ] Listen to a steady signal (WWV in AM). The Listen section shows its S
+  value, dBm and SNR, and the Listen Zoom line shows the same in short.
+  Nothing should jump sideways while the numbers change.
+- [ ] Turn the IF gain down by 10 dB, then back up. The reading should settle
+  within about 2 dB of where it was.
+- [ ] Change the LNA state by one step. Write down the reading before and
+  after: without a calibration it can move by several dB ("about").
+- [ ] Turn Receiver AGC on. The reading should stay near the same value.
+- [ ] Tune to an empty frequency: dashes in front of "dB SNR".
+- [ ] Turn Squelch on and drag the pointer under the bar above and below the
+  signal. The bar goes gray and the sound stops, then comes back. Change the
+  gain: the pointer stays and the squelch still opens at the same place.
+- [ ] Make the window narrow: the small meter leaves the Listen Zoom line
+  before any button does.
+- [ ] Look at it in light and dark appearance.
+
+**Report:** the readings at each gain, and anything cut off or moving.
 
 ### C2x. Listen, Play and access tone in the Inspector
 
@@ -1706,6 +1737,11 @@ The Decode menu is right after the Listen menu.
   Files; Decode > Decoder Settings… should open Decoders; the timer menu's Choose
   Timers… should open General. Try each with the Settings window already open on
   another tab.
+- [ ] **Save folder in Settings:** under the folder in Settings > Files should be its
+  drive's name and the space available, such as "Macintosh HD: 812 GB available", then
+  the room for recording. Choose a folder on another drive: the name should change.
+- [ ] **Labels beside number sliders:** in the Scan window and in Settings > Online Data,
+  each slider's label should be there once, with its value box beside it.
 - [ ] **Settings sheets:** Change… under Save folder and Reset Settings… should each
   open over the Settings window and close with Done.
 - [ ] **Hide the marks:** View > Decoder Marks should hide and show the Decode bar and
@@ -1812,14 +1848,18 @@ The Decode menu is right after the Listen menu.
   connected", and DSD-neo should list the call and play the voice. Then move
   the Listen frequency to 880 MHz or another blocked band: the tab should say
   "Not sent" and why.
-- [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
-  window should open on the HD Radio tab and say nrsc5 is not installed.
-  Press Install nrsc5…: a sheet shows the lines first. Press Install: a
-  Terminal window runs them and asks whether to trust the recipe. When it ends
-  the tab should show where nrsc5 is by itself. (With nrsc5 already installed,
-  `brew uninstall nrsc5` first.) Without Homebrew the button is dimmed and the
-  tab says why.
-  Installing takes the version named in the recipe, `5c0de4d`.
+- [ ] **Add-in decoders:** Settings > Decoders should list HD Radio and Digital voice,
+  each with whether its program is there. Without nrsc5, the Decode menu, Add Decoder
+  and the Listen section should also say HD Radio needs an add-in.
+- [ ] **HD Radio, install:** press Set Up… there, in the Listen section, or in the
+  Decoders window's HD Radio tab: the same dialog opens. Open "Show what it runs",
+  then press Install nrsc5: a Terminal window runs the lines and asks whether to
+  trust the recipe. When it ends the dialog should show where nrsc5 is by itself.
+  (With nrsc5 already installed, `brew uninstall nrsc5` first.) Without Homebrew the
+  button is dimmed and step 1 says why. It takes the version named in the recipe, `5c0de4d`.
+- [ ] **Digital voice, connect:** press How to Connect…, then Start Sending with a
+  receiver running. Copy the Command should turn on, and the line at the top should
+  change when DSD-neo connects. Closing the dialog should not stop the sending.
 - [ ] **HD Radio, station:** tune the receiver near a strong FM station that
   has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
   put the Listen frequency on it. Within about 5 seconds the tab should say
