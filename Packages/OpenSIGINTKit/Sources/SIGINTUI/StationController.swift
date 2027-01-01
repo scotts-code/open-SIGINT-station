@@ -2483,12 +2483,12 @@ public final class StationController {
         spectrum = row.powerDB
         updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
-        if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
+        if waterfall.autoScale, let fitted = Self.fittedScale(row.powerDB, span: viewport.span, savedBand: savedBand) {
             // Straight there after a change that moves every level, closely
             // after a retune, else steady (AutoRange).
             if autoRangeSnap {
                 lineRange.restart(jump: true)
-                if let detail = row.detail, let fine = DisplayScale.fitted(to: detail.powerDB) {
+                if let detail = row.detail, let fine = Self.fittedScale(detail.powerDB, span: detail.span, savedBand: savedBand) {
                     detailRange.restart(jump: true)
                     _ = detailRange.follow(fine, seconds: secondsPerLine)
                 }
@@ -2525,7 +2525,7 @@ public final class StationController {
             if !sameBins { detailPeakHold.reset() }
             detailPeakHold.update(with: detail.powerDB)
         }
-        guard waterfall.autoScale, let fitted = DisplayScale.fitted(to: detail.powerDB) else {
+        guard waterfall.autoScale, let fitted = Self.fittedScale(detail.powerDB, span: detail.span, savedBand: savedBand) else {
             detailRange = AutoRange()
             return
         }

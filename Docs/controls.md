@@ -190,7 +190,7 @@ measurements.
 - **Color scheme** is the set of colors. An Inspector starts with the main
   display's. The bar under it shows the colors from darkest to brightest.
 - **Auto range** fits Darkest and Brightest to the signal. Moving either turns
-  it off.
+  it off. The grayed-out sides of a saved box don't count.
 - **Darkest** and **Brightest** are the levels of the two ends. Bring Brightest
   down towards the noise to show faint signals.
 - **Midtones** is the level that gets the middle color, as the middle handle of
