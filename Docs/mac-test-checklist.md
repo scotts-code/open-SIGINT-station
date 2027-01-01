@@ -1084,6 +1084,19 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 
+### C2x. Listen, Play and access tone in the Inspector
+
+- [ ] Draw a box around an FM broadcast station, open its Inspector and
+  Measure, then **Listen**: Listen switches to WFM and the note under Mode
+  says "Set to WFM automatically: identified as FM broadcast".
+- [ ] **Play**: the box's few seconds play through the speakers while the
+  live waterfall keeps running; the button reads **Stop** while it plays.
+  Its tooltip then says how long it played and in which mode.
+- [ ] Box a repeater or simplex transmission that uses an access tone (a few
+  seconds long) and Measure: the list has "Access tone (CTCSS)" with the
+  tone, such as 107.2 Hz. A signal without one shows no such row.
+- [ ] In a private band, Play plays nothing and its tooltip says why.
+
 ### C2a. No recording or listening in private bands
 
 Any band on the list works; no signal is needed.

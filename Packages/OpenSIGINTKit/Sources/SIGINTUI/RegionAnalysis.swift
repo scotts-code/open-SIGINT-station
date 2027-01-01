@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
@@ -452,8 +453,10 @@ public enum RegionMeasurement {
             // capture center is unknown; the band is relative to the capture
             // center then, as the cut-out's center is.
             let shift = region.centerKnown ? 0 : region.centerFrequency
+            var toneChecks = 0
             for report in output.reports {
                 rows += self.rows(report, duration: region.duration)
+                if toneChecks < maxToneChecks, let toneRow = accessToneRow(report, in: region, checked: &toneChecks) { rows.append(toneRow) }
                 let pulses = (output.emitterPulses[report.id] ?? []).map { $0.timeOfArrival ... ($0.timeOfArrival + max($0.pulseWidth, 0)) }
                 if let extent = frequencyExtent(report) {
                     signals.append(MeasuredSignal(id: report.id, label: label(report, duration: region.duration),
@@ -466,6 +469,32 @@ public enum RegionMeasurement {
             if output.reports.isEmpty { notes.append("No emission stood out from the noise in this region.") }
             return (rows, notes, signals, output.reports)
         }
+    }
+
+    /// Signals in one region read for an access tone, at most.
+    static let maxToneChecks = 6
+    /// Seconds of a region read for an access tone, at most.
+    static let toneSeconds = 20.0
+
+    /// The CTCSS access tone of a narrow signal that lasts long enough to
+    /// read one, demodulated as narrow FM as Listen would: a row only when
+    /// the reader is sure. Nothing in a band where listening is blocked,
+    /// or when the region came without its frequency (the privacy rules
+    /// can't be checked then).
+    static func accessToneRow(_ report: SignalReport, in region: ExtractedRegion, checked: inout Int) -> MeasurementRow? {
+        guard region.centerKnown, let center = report.centerFrequency.value?.value,
+              let width = report.bandwidth?.occupied99.value?.value ?? report.bandwidth?.minus3dB.value?.value,
+              (3_000 ... 25_000).contains(width), abs(report.lastSeen - report.firstSeen) >= 1.5 else { return nil }
+        checked += 1
+        let count = min(region.count, Int(toneSeconds * region.sampleRate))
+        let range = DemodMode.nfm.bandwidthRange
+        let settings = DemodSettings(mode: .nfm, vfoFrequency: center, bandwidth: min(max(width * 1.2, range.lowerBound), range.upperBound))
+        let clip = CapturedAudio.demodulate(samples: Array(region.samples.prefix(2 * count)), sampleRate: region.sampleRate,
+                                            centerFrequency: region.centerFrequency, settings: settings)
+        guard !clip.blocked, let tone = clip.tone else { return nil }
+        return MeasurementRow(signal: label(report, duration: region.duration), name: "Access tone (CTCSS)",
+                              value: String(format: "%.1f Hz", tone), uncertainty: "",
+                              note: "The steady low tone under the audio that opens a repeater, read as narrow FM", signalID: report.id)
     }
 
     static func label(_ report: SignalReport, duration: Double) -> String { "Signal \(report.id) (\(typeName(report, duration: duration)))" }

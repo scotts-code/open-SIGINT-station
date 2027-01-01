@@ -6,6 +6,7 @@ import SIGINTAudio
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
+import SIGINTIdentify
 
 /// A Listen mode and filter for a signal, and where they came from.
 public struct ListenSuggestion: Equatable, Sendable {
@@ -37,7 +38,10 @@ extension StationController {
     /// The classifier can't tell USB from LSB or voice from data, so the
     /// sideband comes from the band plan; "fm" is told apart by its width.
     static func suggestListening(estimate: ModulationEstimate?, width: Double?, at frequency: Double,
-                                 usual: BandPlan.UsualListening?) -> ListenSuggestion? {
+                                 usual: BandPlan.UsualListening?, identified: SignalMatches? = nil) -> ListenSuggestion? {
+        // A signal matched to one known type (Measure in an inspector)
+        // says most: its usual mode and filter.
+        if let identified, let known = listening(for: identified) { return known }
         let fromPlan = usual.map {
             ListenSuggestion(mode: $0.mode, bandwidth: $0.filterWidth ?? $0.mode.defaultBandwidth, reason: "usual for \($0.entry)",
                              maybeDigital: $0.mode == .nfm)
@@ -61,6 +65,42 @@ extension StationController {
         case .unknown, nil:
             return fromPlan
         }
+    }
+
+    /// How the known signal types that can be listened to are usually heard,
+    /// by signature id. Types not here (radars, data links, satellites)
+    /// leave the choice to the measurement and the band plan.
+    static let knownListening: [String: (mode: DemodMode, bandwidth: Double?)] = [
+        "am-broadcast": (.am, 10_000),
+        "fm-broadcast": (.wfm, nil),
+        "aircraft-voice": (.am, 6_000),
+        "noaa-weather-radio": (.nfm, 12_500),
+        "wwv-wwvh": (.am, 8_000),
+        "aprs": (.nfm, 12_500),
+        "ft8": (.usb, 3_000),
+        "ft4": (.usb, 3_000),
+        "wspr": (.usb, 3_000),
+        "hfdl": (.usb, 3_000),
+        "ale-2g": (.usb, 3_000),
+        "mil-188-110a": (.usb, 3_000),
+    ]
+
+    /// The listening for a signal identified as one known type (or whose
+    /// waveform confirmed it); nil when it is only possible or ambiguous,
+    /// or the type is not one that is listened to.
+    static func listening(for matches: SignalMatches) -> ListenSuggestion? {
+        let match: (id: String, name: String)
+        if let confirmed = matches.confirmed {
+            // The bundled recognizers are named as their signatures are.
+            match = (confirmed.id, confirmed.fullName)
+        } else if matches.identification.status == .identified, let first = matches.identification.candidates.first {
+            match = (first.signatureID, first.name)
+        } else {
+            return nil
+        }
+        guard let known = knownListening[match.id] else { return nil }
+        return ListenSuggestion(mode: known.mode, bandwidth: known.bandwidth, reason: "identified as \(match.name)",
+                                maybeDigital: false)
     }
 
     /// Sets the Listen mode and filter for a signal and says why, or keeps

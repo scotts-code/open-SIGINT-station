@@ -120,6 +120,14 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **From one tool to the next.** The tool bar and the Inspector have a Radar
   Analysis button, and the Radar Analysis window has an Inspect button. Each
   goes to the same box's window and opens it if needed.
+- **Listen and Play in the Inspector.** **Listen** listens live at the box's
+  band, with the mode and filter that suit the signal: the type Measure
+  matched it to (such as FM broadcast or NOAA Weather Radio), else what the
+  band plan says is usual there. **Play** plays the box's saved I/Q instead,
+  demodulated the same way, while the receiver keeps running; press it again
+  (**Stop**) to stop. Both follow the privacy rules, as listening live does.
+  Measure also lists a narrow FM signal's **Access tone (CTCSS)**, the steady
+  low tone that opens a repeater, when it can read it for sure.
 - **A box can be without raw signal** when it lies below the raw IQ limit
   line, or on lines from before you moved a recording back. Its label, its
   name and the menus say "no raw signal". Track Sweep still works on it.

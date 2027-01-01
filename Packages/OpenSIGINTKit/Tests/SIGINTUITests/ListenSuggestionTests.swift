@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import SIGINTAudio
 import SIGINTDetect
+import SIGINTIdentify
 @testable import SIGINTUI
 import XCTest
 
@@ -11,6 +12,14 @@ import XCTest
 final class ListenSuggestionTests: XCTestCase {
     private func estimate(_ modulation: ModulationClass) -> ModulationEstimate {
         ModulationEstimate(modulation: modulation, reason: "test")
+    }
+
+    func testKnownListeningNamesSignalTypesInTheLibrary() async throws {
+        let ids = Set(try SignatureLibrary.bundled().signatures.map(\.id))
+        for (id, known) in StationController.knownListening {
+            XCTAssertTrue(ids.contains(id), id)
+            if let width = known.bandwidth { XCTAssertTrue(known.mode.bandwidthRange.contains(width), id) }
+        }
     }
 
     func testMeasuredModulationWins() async {
