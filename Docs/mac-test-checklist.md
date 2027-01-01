@@ -439,16 +439,20 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Open a recording. Beside the playback slider at the bottom are the time
   it was recorded and the time played, such as
   "Dec 29, 2026, 01:36:35 · 0:03.2 of 0:09.8".
-  Drag the slider left without letting go: the text says "Back", how far, and
-  the time it will go to. Let go: a dotted white line on the waterfall says
-  the same, and new lines carry on above it. Drag right: it says "Ahead".
-  The slider keeps its length throughout, and no "samples dropped" appears.
+  Drag the slider left without letting go: the waterfall and the spectrum
+  follow it, and the text says "Back", how far, and the time. Let go: it plays
+  on from there, with no jump in the picture. Drag right: it says "Ahead". The
+  slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] Pause the recording and drag the slider: the picture follows. Let go: it
+  stays paused on the new picture. Press play: new lines carry on above it.
+  Try it zoomed in, and with a long recording at 2 MS/s or more: the picture
+  may be rough while you drag, and sharpens when you stop.
 - [ ] The times down the left of the waterfall, at the pointer and on a box are
   when the signal was recorded, the same as in the inspector. Let the recording
   run past its end: a dotted line says "recording starts over", and the times
   begin again above it. Then open a receiver: new lines show the time now.
-- [ ] Pause the recording, move the slider twice, and press play: one dotted
-  line, for the whole move.
+- [ ] Scroll the waterfall back after moving the slider: a dotted line says
+  "recording moved back" or "ahead" and how far, where the new part begins.
 - [ ] Move the recording's slider back, then draw a box on the older lines.
   The label, the box's name and the tool bar should say it has no raw signal.
   The quit window should list it grayed out.

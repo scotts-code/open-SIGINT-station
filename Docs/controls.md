@@ -170,13 +170,21 @@ and the main waterfall use the same time.
 
 The bar at the bottom plays and pauses (Space) and has a slider for the place
 in the recording. Beside it are when that part was recorded and the time
-played. While you drag the slider, it says how far back or ahead you are going
-and to what time; the recording moves when you let go.
+played. It works like a video player's: while you drag the slider, the
+waterfall and the spectrum show the place it is at, and the text says how far
+back or ahead you are going and to what time. Let go, and the recording carries
+on from there: playing if it was playing, or paused on the new picture until
+you press play.
 
-On the waterfall, new lines still come in at the top. A dotted line marks where
-you moved the recording, and where it started over by itself: the times don't
-carry on across it. A recording that doesn't say when it was made shows the
-time from its start instead.
+In a very wide recording, or with a large FFT, the picture can look rougher
+while you drag. It sharpens when the slider rests or you let go.
+
+New lines come in at the top. A dotted line on the waterfall marks where the
+part you moved to begins, and where the recording started over by itself: the
+times don't carry on across it. A part you moved to shows its picture, but it
+has no raw signal until it is played, so to analyze something there, move the
+slider to just before it and play. A recording that doesn't say when it was
+made shows the time from its start instead.
 
 ## The Inspector's waterfall
 

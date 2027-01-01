@@ -79,6 +79,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
     private static let mostInFlight = 2
     /// A new line was written that no frame has shown yet.
     private var newLineWaiting = false
+    private var historyRevision = 0
     /// The last frame ran out of time before every row was redrawn.
     private var rowsWaiting = false
     /// Time allowed per frame for redrawing rows, so a zoom or a jump
@@ -257,6 +258,13 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             uploadedViewport = snapshot.viewport
             uploadedGeneration = snapshot.generation
             uploadedAutoScale = snapshot.autoScale
+        }
+        if historyRevision != snapshot.historyRevision {
+            // Other lines under the same numbers (a recording being moved).
+            historyRevision = snapshot.historyRevision
+            slots.markAllStale()
+            groups = LineGroups(linesPerSecond: snapshot.linesPerSecond)
+            newestWritten = .min
         }
         guard let newest = snapshot.displayHistory.newestNumber else {
             updateShown(top: nil)
@@ -516,6 +524,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
         var spectrumFraction: Double
         var barsHeight: Double
         var displayHistory: DisplayHistory
+        var historyRevision: Int
         var anchor: Int?
         var timeScale: TimeScale
         var linesPerSecond: Double
@@ -544,6 +553,7 @@ final class WaterfallRenderer: NSObject, MTKViewDelegate {
             spectrumFraction = controller.spectrumFraction
             barsHeight = controller.barGeometry(height: 0).barsHeight
             displayHistory = controller.displayHistory
+            historyRevision = controller.historyRevision
             anchor = controller.historyAnchor
             timeScale = controller.timeScale
             linesPerSecond = controller.waterfall.rowsPerSecond

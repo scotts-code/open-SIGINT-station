@@ -593,7 +593,9 @@ extension StationController {
               let range = bufferedSamples else { return nil }
         func hasIQ(_ number: Int) -> Bool {
             guard let line = displayHistory.line(number: number) else { return false }
-            return line.session == streamSession && line.sampleIndex - line.samplesPerLine >= range.lowerBound
+            // (A paused recording can have been moved past what is held.)
+            let first = line.sampleIndex - line.samplesPerLine
+            return line.session == streamSession && first >= range.lowerBound && first < range.upperBound
         }
         guard hasIQ(newest) else { return nil }
         var low = oldest, high = newest
@@ -958,7 +960,11 @@ extension StationController {
                 let trace = IntensityTrace(lines: lines, bands: bands, metric: metric, occupancyThresholdDB: threshold)
                 var interval = 0.0
                 if lines.count > 1, let first = lines.first, let last = lines.last {
-                    interval = (first.time - last.time) / Double(lines.count - 1)
+                    // By samples in a recording: lines drawn while it is
+                    // moved all come at once.
+                    let bySamples = first.recorded != nil && first.session == last.session && first.sampleRate > 0
+                    let seconds = bySamples ? Double(first.sampleIndex - last.sampleIndex) / first.sampleRate : first.time - last.time
+                    interval = seconds / Double(lines.count - 1)
                 }
                 let oldestFirst = Array(trace.firstSegment.reversed())
                 return (trace, PeriodicityEstimate(values: oldestFirst, interval: interval))
