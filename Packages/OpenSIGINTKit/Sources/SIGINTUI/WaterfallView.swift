@@ -550,8 +550,8 @@ private struct WaterfallOverlay: View {
             }
             .gesture(zoomGesture(width: size.width))
             .coordinateSpace(name: Self.space)
-            // Edit > Undo (⌘Z) and Redo for markers, boxes, the analysis band
-            // and background zones.
+            // Edit > Undo (⌘Z) and Redo for markers, boxes, the analysis band,
+            // background zones and cleared events.
             .modifier(DisplayUndoRegistration(controller: controller))
             #if os(macOS)
             .background(ScrollWheelCatcher(onScroll: { delta in

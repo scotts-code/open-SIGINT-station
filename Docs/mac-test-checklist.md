@@ -543,7 +543,9 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   Selections and ⌘Z should bring back all of them at once.
 - [ ] ⌘Z after moving a yellow analysis line, after removing the band, after
   Clear under Background zones, and after dragging a marker: each should go
-  back in one step, and the Edit menu should name the change. In a text field,
+  back in one step, and the Edit menu should name the change.
+- [ ] Signals tab, Detections, Events: press **Clear**. The list and its marks on
+  the waterfall should go, and ⌘Z should bring them back. In a text field,
   ⌘Z should still take back typing.
 - [ ] Press **Save I/Q** in the box's tool bar. The button should turn into a
   grayed-out **Saved**, there and in the box's Inspector, with a folder button

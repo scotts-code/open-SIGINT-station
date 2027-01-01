@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTCore
+@testable import SIGINTDisplay
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -135,6 +136,39 @@ final class DisplayUndoTests: XCTestCase {
         controller.forgetDisplayEdits()
         XCTAssertFalse(controller.canUndoDisplayEdit)
         XCTAssertEqual(forgotten, DisplayUndo.limit + 3)
+    }
+
+    // MARK: Events
+
+    func testClearedEventsStayAwayUntilUndo() {
+        let controller = makeController()
+        func event(_ id: Int, _ kind: SpectrumEventKind = .impulse, open: Bool = false, end: Double = 1) -> SpectrumEvent {
+            SpectrumEvent(id: id, kind: kind, channel: 0, startTime: 0, endTime: end, firstLine: 1, lastLine: 5, firstSample: 0, lastSample: 10, sampleRate: 2e6,
+                          frequency: 7e6 ... 7.1e6, peakExcessDB: 10, peakLevelDB: -50, isOpen: open)
+        }
+        controller.historySettings.shownKinds = [.impulse]
+        controller.spectrumEvents.apply([event(1), event(2, open: true), event(3, .newCarrier)])
+        controller.selectedEventID = 1
+        controller.clearEvents()
+        XCTAssertTrue(controller.shownEvents.isEmpty)
+        XCTAssertNil(controller.selectedEventID)
+        XCTAssertEqual(controller.spectrumEvents.events.map(\.id), [3], "a kind not shown stays")
+        controller.clearEvents()
+        XCTAssertEqual(names(controller), ["Clear Events"])
+
+        // One still going on is followed but stays off the list; a new one shows.
+        controller.spectrumEvents.apply([event(2, end: 9), event(4)])
+        XCTAssertEqual(controller.shownEvents.map(\.id), [4])
+        controller.forgetDisplayEdits()
+        controller.undoDisplayEdit()
+        XCTAssertEqual(controller.shownEvents.map(\.id), [1, 2, 4])
+        XCTAssertEqual(controller.shownEvents[1].endTime, 9)
+        controller.redoDisplayEdit()
+        XCTAssertEqual(controller.shownEvents.map(\.id), [4])
+        // Gone with the history.
+        controller.spectrumEvents.prune(before: 6)
+        controller.undoDisplayEdit()
+        XCTAssertTrue(controller.shownEvents.isEmpty)
     }
 
     // MARK: Boxes

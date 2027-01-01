@@ -5,8 +5,8 @@
 import Foundation
 import SIGINTMeasure
 
-/// What Edit > Undo can change back on the display, apart from the boxes:
-/// those carry raw signal, so a step notes only the ones it touched.
+/// What Edit > Undo can change back on the display, apart from boxes and
+/// detected events: a step notes only the ones it touched.
 struct DisplayState: Equatable {
     var markers: [MeasureMarker]
     var bars: [MeasurementBar]
@@ -69,16 +69,22 @@ final class DisplayEdit {
     let before: DisplayState
     var after: DisplayState
     var boxes: [BoxEdit]
+    /// The detected events it cleared from the list.
+    let events: Set<Int>
     var time: ContinuousClock.Instant
 
+    /// About markers, the band or zones only.
+    var isReplacedByAnalysis: Bool { boxes.isEmpty && events.isEmpty }
+
     init(name: String, key: String?, isMarkerClear: Bool, before: DisplayState, after: DisplayState, boxes: [BoxEdit],
-         time: ContinuousClock.Instant) {
+         events: Set<Int>, time: ContinuousClock.Instant) {
         self.name = name
         self.key = key
         self.isMarkerClear = isMarkerClear
         self.before = before
         self.after = after
         self.boxes = boxes
+        self.events = events
         self.time = time
     }
 }
@@ -95,6 +101,8 @@ struct DisplayUndo {
     var isBusy = false
     /// The boxes the change being recorded has touched.
     var openBoxes: [BoxEdit] = []
+    /// The detected events it has cleared.
+    var openEvents: Set<Int> = []
     var isDragging = false
     /// The next change starts a new step, also with the key of the last one.
     var startsNewStep = false
@@ -141,18 +149,20 @@ extension StationController {
         let before = displayState
         let result = change()
         let after = displayState
-        let boxes = displayUndo.openBoxes
+        let boxes = displayUndo.openBoxes, events = displayUndo.openEvents
         displayUndo.openBoxes = []
+        displayUndo.openEvents = []
         displayUndo.isBusy = false
-        guard before != after || !boxes.isEmpty else { return result }
+        guard before != after || !boxes.isEmpty || !events.isEmpty else { return result }
         let now = ContinuousClock.now
-        if boxes.isEmpty, let last = displayUndo.merges(key: key, time: now) {
+        if boxes.isEmpty, events.isEmpty, let last = displayUndo.merges(key: key, time: now) {
             last.after = after
             last.time = now
             return result
         }
         displayUndo.startsNewStep = false
-        let edit = DisplayEdit(name: name, key: key, isMarkerClear: isMarkerClear, before: before, after: after, boxes: boxes, time: now)
+        let edit = DisplayEdit(name: name, key: key, isMarkerClear: isMarkerClear, before: before, after: after, boxes: boxes,
+                               events: events, time: now)
         // What was undone can't be redone after a new change.
         for old in displayUndo.undone { drop(old) }
         displayUndo.undone = []
@@ -179,11 +189,11 @@ extension StationController {
     }
 
     /// Forgets the steps about markers, band and zones, after an opened
-    /// analysis has replaced them. Those about boxes stay.
+    /// analysis has replaced them. Those about boxes and events stay.
     func forgetDisplayEdits() {
-        for edit in displayUndo.done + displayUndo.undone where edit.boxes.isEmpty { drop(edit) }
-        displayUndo.done.removeAll { $0.boxes.isEmpty }
-        displayUndo.undone.removeAll { $0.boxes.isEmpty }
+        for edit in displayUndo.done + displayUndo.undone where edit.isReplacedByAnalysis { drop(edit) }
+        displayUndo.done.removeAll(where: \.isReplacedByAnalysis)
+        displayUndo.undone.removeAll(where: \.isReplacedByAnalysis)
     }
 
     // MARK: Undo and redo
@@ -234,6 +244,9 @@ extension StationController {
         }
         if from.zones != to.zones { historySettings.backgroundZones = to.zones }
         if from.usesZones != to.usesZones { historySettings.useBackgroundZones = to.usesZones }
+        if !edit.events.isEmpty {
+            if undo { spectrumEvents.restore(edit.events) } else { spectrumEvents.clear(edit.events) }
+        }
         for box in undo ? edit.boxes.reversed() : edit.boxes { apply(box, undo: undo) }
     }
 

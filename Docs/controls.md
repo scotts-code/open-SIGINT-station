@@ -366,6 +366,7 @@ The last 50 changes are kept until you quit. It works on:
 - **The analysis band:** setting, moving and removing it.
 - **Background zones:** adding, picking, removing and clearing them.
 - **Selections:** drawing, hiding and discarding a box, or all of them.
+- **Detected events:** clearing the list.
 
 A drag is one change, however far it went. A discarded box keeps its raw
 signal for 5 minutes, or less when a new box needs the room. Undo after that
@@ -649,6 +650,12 @@ markers, peak search and detections read. The second group changes only the
 picture. Saving the raw signal around detected events is in the Detection
 settings (the gear beside Detections). Keeping the Mac awake, and
 how the waterfall follows a retune, are in [Settings](settings.md) (⌘,).
+
+**Clear** in the Events list (Signals tab, Detections) empties the list and
+takes its marks off the waterfall, for the kinds of events ticked above it.
+Recordings and saved files are not deleted. An event still going on stays off
+the list; new ones are added as they come. [Undo](#undo) brings back what was
+cleared, as long as the waterfall's history reaches back that far.
 
 Each sidebar section has a disclosure arrow. A folded section keeps one line
 with its key values (for example the analysis band limits or the listening
