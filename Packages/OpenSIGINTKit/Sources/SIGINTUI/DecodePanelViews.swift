@@ -180,8 +180,8 @@ private struct DecodePanelBody: View {
                     .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                // Aircraft are in the order they were first heard, each on one line that changes.
-                let isLog = tab.id != "adsb"
+                // Aircraft and balloons are in the order they were first heard, each on one line that changes.
+                let isLog = tab.id != "adsb" && tab.id != "radiosonde"
                 DecodePanelText(lines: isLog ? DecodePanelLine.newestFirst(lines) : lines, holds: isLog)
                     .id(tab.id)
             }
