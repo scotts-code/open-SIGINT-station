@@ -787,6 +787,12 @@ use (light or dark), and anything cut off or hard to read.
   "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
   draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
   pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Type the analysis band: in the sidebar's Signals tab, type a center in the
+  empty Center field and press Return: two yellow lines appear around it. Type
+  `25k` for Width: the lines close in on the same center, and From and to change
+  with them. Drag the Width slider: the lines follow smoothly. Type a new From:
+  only the lower line moves. Type a From above the upper edge: the whole band
+  moves there, as wide as before. Turn Auto on: all four fields go empty.
 - [ ] Time on the waterfall: let it run for five minutes, then choose the
   longest time from **Time on screen** at the bottom right. All five minutes
   show at once, new lines still come in at the top, and the clock times, boxes

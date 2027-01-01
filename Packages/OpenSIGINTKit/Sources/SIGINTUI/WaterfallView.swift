@@ -1188,9 +1188,7 @@ private struct WaterfallOverlay: View {
     }
 
     private func setBand(_ a: Double, _ b: Double) {
-        // Stops at the edges of a saved box's band, as a box does.
-        guard let kept = StationController.clamp(a, b, to: controller.savedBand), kept.upperBound > kept.lowerBound else { return }
-        controller.analysisBand.mode = .manual(lower: kept.lowerBound, upper: kept.upperBound)
+        controller.setAnalysisBand(a, b)
     }
 
     private func zoomGesture(width: CGFloat) -> some Gesture {
