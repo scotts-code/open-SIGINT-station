@@ -1152,7 +1152,8 @@ public final class StationController {
     /// 1.4 s whatever came before it (Scott's trace on baa8673: 119 of 119
     /// between 1.1 and 1.5 s), so a send early in a drag only delayed the
     /// final value by one more of those waits.
-    static let dualGainQuiet = Duration.milliseconds(150)
+    /// Longer in tests, so that a slow machine can't look like a rest.
+    @ObservationIgnored var dualGainQuiet = Duration.milliseconds(150)
 
     /// Sends the newest gain settings to the receiver on a thread of its
     /// own; steps that arrive meanwhile are folded into the next send.
@@ -1167,6 +1168,7 @@ public final class StationController {
         gainSendRunning = true
         let box = gainSettingsBox
         let stepTime = gainStepTimeBox
+        let quiet = dualGainQuiet
         Task.detached(priority: .userInitiated) { [weak self] in
             var failure: String?
             var sent: [ReceiverSettings]?
@@ -1185,7 +1187,7 @@ public final class StationController {
                 // Both tuners: wait for the slider to rest (or be let go).
                 if receiver.channelSettings.count > 1 {
                     while true {
-                        let ready = stepTime.value + Self.dualGainQuiet
+                        let ready = stepTime.value + quiet
                         if ContinuousClock.now >= ready { break }
                         try? await Task.sleep(until: ready, clock: .continuous)
                     }
