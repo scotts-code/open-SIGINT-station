@@ -622,9 +622,10 @@ public final class DecoderController {
         }
         // Only live bands, whose source is their label: a box decoded twice lists its messages twice.
         if ["ft8", FT4Decoder.id, "wspr"].contains(new.decoderID), new.source.hasPrefix(new.decoderID.uppercased() + " ") {
-            // Read again after a decoder was turned on or off, or the receiver was retuned.
+            // Read again after a decoder was turned on or off or told to look
+            // elsewhere (its label changes then), or the receiver was retuned.
             return entries.contains {
-                $0.decoderID == new.decoderID && $0.source == new.source
+                $0.decoderID == new.decoderID && $0.source.hasPrefix(new.decoderID.uppercased() + " ")
                     // A name may have been put to a hash in its text since.
                     && ($0.fields["bits"] ?? $0.text) == (new.fields["bits"] ?? new.text)
                     && abs($0.time.timeIntervalSince(new.time)) < 5 && abs($0.frequencyHz - new.frequencyHz) < 10

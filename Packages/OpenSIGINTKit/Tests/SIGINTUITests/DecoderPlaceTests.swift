@@ -147,5 +147,26 @@ final class DecoderPlaceTests: XCTestCase {
         XCTAssertEqual(read(3.6050e6 ... 3.6056e6), ["CQ K1ABC FN42"])
         XCTAssertEqual(read(3.6000e6 ... 3.6040e6), [], "a signal beside the band is left alone")
     }
+
+    /// The slot under way is read again when the place changes, now under another label.
+    func testAMessageIsListedOnceWhenThePlaceChanges() async throws {
+        let rate = 48_000.0, center = 3.58e6
+        let iq = try FT8Scene.samples(rate: rate, centerHz: center, duration: 16, signals: [("CQ K1ABC FN42", 3.5742e6, 0.5)])
+        let controller = DecoderController(directory: nil)
+        var settings = DecoderSettings()
+        settings.ft8Live = true
+        var labels: [String] = []
+        for places in [[:], ["ft8": DecoderPlace.analysis]] {
+            settings.places = places
+            let p = DecoderPlan.make(settings: settings, centerHz: center, sampleRate: rate, analysisBand: 3.5738e6 ... 3.5748e6, registry: registry)
+            labels += p.jobs.map(\.label)
+            let pipeline = DecoderPipeline(plan: p, registry: registry, centerHz: center, sampleRate: rate,
+                                           timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: 0, sampleRate: rate))
+            controller.apply(pipeline.ingest(iq, startIndex: 0) ?? [])
+            controller.apply(pipeline.finish())
+        }
+        XCTAssertEqual(Set(labels).count, 2, "\(labels)")
+        XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42"])
+    }
 }
 #endif
