@@ -110,6 +110,24 @@ final class FT4LiveTests: XCTestCase {
         XCTAssertTrue(with.notes.contains { $0.contains("Left out: FT4") }, "\(with.notes)")
     }
 
+    /// A station sent as a hash is named in the log once its call was heard,
+    /// and reading the same slot again still adds nothing.
+    func testAHashedCallIsNamedInTheLog() async throws {
+        let controller = DecoderController(directory: nil)
+        func heard(_ text: String, _ seconds: Double) throws -> DecoderPipelineEvent {
+            let m = try XCTUnwrap(FT8Message.unpack(try FT8Message.pack(text)))
+            return .decoded(jobID: "ft8@14074000", [DecodeLogEntry(
+                id: 0, time: Date(timeIntervalSince1970: 1_800_000_000 + seconds), decoderID: "ft8", source: "FT8 14.074 MHz",
+                frequencyHz: 14.0755e6, snrDB: 0, text: m.text, fields: m.fields)])
+        }
+        let reply = try heard("<W9XYZ> PJ4/K1ABC RRR", 30)
+        controller.apply([reply])
+        XCTAssertEqual(controller.entries.map(\.text), ["<...> PJ4/K1ABC RRR"])
+        controller.apply([try heard("CQ W9XYZ EN37", 45), reply, try heard("<W9XYZ> PJ4/K1ABC 73", 60)])
+        controller.apply([try heard("<W9XYZ> PJ4/K1ABC 73", 60)])
+        XCTAssertEqual(controller.entries.map(\.text), ["<...> PJ4/K1ABC RRR", "CQ W9XYZ EN37", "<W9XYZ> PJ4/K1ABC 73"])
+    }
+
     func testABoxIsRead() async throws {
         XCTAssertTrue(DecoderController(directory: nil).selectionDecoders.contains { $0.id == "ft4" })
         let iq = try samples()

@@ -154,7 +154,8 @@ struct HistoryOverlay: View {
         let details = detailsPlace(box: box, name: name, text: CGSize(width: 334, height: 14), size: size, split: split)
         // The markers' readout is at the foot of the spectrum.
         let top = controller.markers.isEmpty ? 0 : split
-        return AnnotationLayout.barPlace(size: CGSize(width: SelectionBar.width(in: size.width), height: SelectionBar.height(in: size.width)),
+        return AnnotationLayout.barPlace(size: CGSize(width: SelectionBar.width(in: size.width),
+                                                      height: SelectionBar.height(in: size.width, result: controller.decoders.boxResults[active.id])),
                                          box: box, labels: [name, details], live: liveButtonRect(size: size, split: split), view: size, top: top)
     }
 
@@ -735,6 +736,8 @@ struct HistoryOverlay: View {
                 .shadow(color: .black.opacity(0.6), radius: 3)
         }
         .buttonStyle(.plain)
+        // On this button, not the sidebar's, which goes away with its tab.
+        .keyboardShortcut(.end, modifiers: [])
         .help("Back to the newest line (End). The dot is green while new lines are arriving; the time is how much has arrived since the line at the top.")
     }
 }
@@ -748,7 +751,13 @@ struct SelectionBar: View {
     let openInspector: (Int) -> Void
     /// The most it takes; it is only as tall as its content. On a narrow
     /// waterfall Discard Selection gets a row of its own.
-    static func height(in available: CGFloat) -> CGFloat { width(in: available) < 680 ? 134 : 104 }
+    static func height(in available: CGFloat, result: BoxDecode? = nil) -> CGFloat {
+        let width = width(in: available)
+        return (width < 680 ? 134 : 104) + (result.map { CGFloat($0.height(width: Double(textWidth(in: width)))) + 6 } ?? 0)
+    }
+
+    /// What a decoder's result has for a line.
+    private static func textWidth(in width: CGFloat) -> CGFloat { width - 28 }
 
     /// Narrower on a narrow waterfall.
     static func width(in available: CGFloat) -> CGFloat { min(680, max(available - 8, 460)) }
@@ -779,12 +788,18 @@ struct SelectionBar: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        toolButtons(region, hasIQ: hasIQ)
+                        mainButtons(region, hasIQ: hasIQ)
                         Spacer(minLength: 0)
                         hideButton
                     }
-                    discardButton
+                    HStack(spacing: 8) {
+                        Menu("More") { moreButtons(region) }.fixedSize()
+                        discardButton
+                    }
                 }
+            }
+            if let result = controller.decoders.boxResults[selection.id] {
+                BoxResultView(controller: controller, selection: selection.id, result: result, width: Self.textWidth(in: width))
             }
         }
         .padding(8)
@@ -823,6 +838,7 @@ struct SelectionBar: View {
         Button("Identify") { openInspector(controller.openIdentified(for: region)) }
             .disabled(!hasIQ)
             .help("Opens the same inspector as Inspect and presses Measure for you: finds the signals in the box and lists what each may be.")
+        DecodeBoxMenu(controller: controller).disabled(!hasIQ)
         RadarAnalysisButton(controller: controller, id: selection.id)
         SaveSignalButton(controller: controller, region: region,
                          help: "Saves the raw I/Q inside the box, its frequencies and times only, as a SigMF recording.") { await controller.saveSelection() }
