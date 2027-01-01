@@ -128,7 +128,10 @@ public struct APRSReport: Equatable, Sendable {
         s.count == 7 && s.prefix(6).allSatisfy { isDigit($0) } && [UInt8(ascii: "z"), UInt8(ascii: "/"), UInt8(ascii: "h")].contains(s[s.endIndex - 1])
     }
 
-    static func string(_ bytes: some Sequence<UInt8>) -> String { String(decoding: Array(bytes), as: UTF8.self) }
+    /// Text, without the bytes that stand for no character.
+    static func string(_ bytes: some Sequence<UInt8>) -> String {
+        String(String.UnicodeScalarView(String(decoding: Array(bytes), as: UTF8.self).unicodeScalars.filter { $0 != "\u{FFFD}" }))
+    }
 
     /// One line without control characters.
     static func clean(_ text: String) -> String {
@@ -356,14 +359,41 @@ public struct APRSReport: Equatable, Sendable {
         }
         var rest = Array(s.dropFirst(8))
         // A radio's make: one byte before the text, and one or two after it.
-        if let first = rest.first, [0x20, 0x3E, 0x5D, 0x60, 0x27].contains(first) { rest.removeFirst() }
-        if rest.count >= 4, rest[3] == UInt8(ascii: "}"), rest[0 ... 2].allSatisfy({ (0x21 ... 0x7B).contains($0) }) {
-            let meters = rest[0 ... 2].reduce(0) { $0 * 91 + Int($1) - 33 } - 10_000
-            report.altitudeFeet = Int((Double(meters) / 0.3048).rounded())
-            rest.removeFirst(4)
+        if let first = rest.first, [0x20, 0x3E, 0x5D, 0x60, 0x27].contains(first) {
+            rest.removeFirst()
+            rest.removeLast(makeLength(rest, after: first))
+        }
+        if rest.count >= 4, rest[3] == UInt8(ascii: "}") {
+            let digits = rest[0 ... 2]
+            if digits.allSatisfy({ (0x21 ... 0x7B).contains($0) }) {
+                let meters = digits.reduce(0) { $0 * 91 + Int($1) - 33 } - 10_000
+                report.altitudeFeet = Int((Double(meters) / 0.3048).rounded())
+                rest.removeFirst(4)
+            } else if digits.contains(where: { !(0x20 ... 0x7E).contains($0) }) {
+                // An altitude the sender garbled: no height can be read, and it is no text either.
+                rest.removeFirst(4)
+            }
         }
         report.text = withoutTelemetry(string(rest))
         return report
+    }
+
+    /// How many bytes at the end of a Mic-E text name the radio, by the byte
+    /// before the text. An ending that is not known stays in the text.
+    private static func makeLength(_ text: [UInt8], after type: UInt8) -> Int {
+        guard let last = text.last else { return 0 }
+        switch type {
+        case UInt8(ascii: ">"): return [UInt8(ascii: "="), UInt8(ascii: "^"), UInt8(ascii: "&")].contains(last) ? 1 : 0
+        case UInt8(ascii: "]"): return last == UInt8(ascii: "=") ? 1 : 0
+        case UInt8(ascii: "`"), UInt8(ascii: "'"):
+            guard text.count >= 2 else { return 0 }
+            let make = text[text.count - 2]
+            if make == UInt8(ascii: "_"), (0x20 ... 0x7E).contains(last) { return 2 }
+            // Bars also stand around telemetry; one left without its pair belongs there.
+            if make == UInt8(ascii: "|"), text.filter({ $0 == make }).count % 2 == 0 { return 0 }
+            return ["(5", "(8", "|3", "|4", ":4", ":8"].contains { Array($0.utf8) == [make, last] } ? 2 : 0
+        default: return 0
+        }
     }
 
     /// Raw GPS sentences that hold a position, with a checksum that fits.
