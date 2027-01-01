@@ -180,6 +180,40 @@ final class StationControllerTests: XCTestCase {
         XCTAssertNil(controller.errorMessage)
     }
 
+    func testTurningDualOffGoesBackToTheSingleTunerRate() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        // With either tuner shown when dual goes off.
+        for (rate, shown) in [(6e6, 0), (8e6, 1)] {
+            controller.updateSettings(forChannel: 0, restart: true) { $0.sampleRate = rate }
+            controller.setDualTuner(true)
+            XCTAssertEqual(controller.channelSettings.map(\.sampleRate), [2e6, 2e6])
+            controller.displayedChannel = shown
+            controller.setDualTuner(false)
+            XCTAssertEqual(controller.channelSettings.map(\.sampleRate), [rate])
+            XCTAssertEqual(controller.receiver?.channelSettings.first?.sampleRate, rate)
+            XCTAssertNil(controller.errorMessage)
+        }
+    }
+
+    func testTheSingleTunerRateSurvivesQuittingWithBothTunersOn() async throws {
+        let before = makeController()
+        try openSimulated(before)
+        before.updateSettings(forChannel: 0, restart: true) { $0.sampleRate = 6e6 }
+        before.setDualTuner(true)
+        before.saveSession()
+        before.close()
+
+        let after = makeController()
+        try openSimulated(after)
+        defer { after.close() }
+        XCTAssertEqual(after.channelSettings.map(\.sampleRate), [2e6, 2e6])
+        after.setDualTuner(false)
+        XCTAssertEqual(after.channelSettings.map(\.sampleRate), [6e6])
+        XCTAssertNil(after.errorMessage)
+    }
+
     func testWithBothTunersTheGainGoesOutOnceTheSliderRests() async throws {
         let controller = makeController()
         try openSimulated(controller)

@@ -26,6 +26,11 @@ public final class VFOZoomFeed: @unchecked Sendable {
     /// Number of the next line appended; lines are numbered in order, so a
     /// display can keep work done for a line until it ages out.
     private var nextNumber = 0
+    /// Live lines that came in a group wait here for their turn
+    /// (`append(_:time:now:)`).
+    private var pacer = LinePacer<VFOZoomRow>()
+    private var lastTime = 0.0
+    private var lastAxis: (center: Double, span: Double)?
 
     public init() {}
 
@@ -68,33 +73,71 @@ public final class VFOZoomFeed: @unchecked Sendable {
         }
     }
 
-    /// Adds a line. Lines of another span or bin count stay: the display
-    /// draws each line at its own frequencies, so changing the filter or the
-    /// span keeps the waterfall's history instead of blanking it.
+    /// Adds a line, shown at once. Lines of another span or bin count stay:
+    /// the display draws each line at its own frequencies, so changing the
+    /// filter or the span keeps the waterfall's history instead of blanking
+    /// it.
     public func append(_ row: VFOZoomRow) {
+        lock.withLock { show(pacer.takeAll() + [row]) }
+    }
+
+    /// Adds a live line whose samples ended at `time`, in seconds by the
+    /// count of samples. Lines that come in groups are shown at an even
+    /// pace, like the main waterfall's (`LinePacer`). The first line at
+    /// another VFO or span shows at once, so tuning feels direct.
+    public func append(_ row: VFOZoomRow, time: Double, now: Double = VFOZoomFeed.clock()) {
         lock.withLock {
-            rows.append(row)
-            if rows.count > Self.depth { rows.removeFirst(rows.count - Self.depth) }
-            counter += 1
-            nextNumber += 1
+            let moved = lastAxis.map { $0 != (row.centerFrequency, row.span) } ?? true
+            lastAxis = (row.centerFrequency, row.span)
+            if time < lastTime {
+                // The count of samples started over: another stream.
+                show(pacer.takeAll())
+                pacer.reset()
+            }
+            lastTime = time
+            if moved {
+                show(pacer.takeAll() + [row])
+            } else {
+                pacer.add(row, time: time, now: now)
+                show(pacer.take(now: now))
+            }
         }
     }
 
-    /// The newest line, without copying the rest.
+    /// Seconds on a clock that only goes forward.
+    public static func clock() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+
+    /// Puts lines among those shown. Call with the lock held.
+    private func show(_ new: [VFOZoomRow]) {
+        guard !new.isEmpty else { return }
+        rows += new
+        if rows.count > Self.depth { rows.removeFirst(rows.count - Self.depth) }
+        counter += new.count
+        nextNumber += new.count
+    }
+
+    /// The newest line shown, without copying the rest.
     public var latest: VFOZoomRow? { lock.withLock { rows.last } }
 
     public func clear() {
         lock.withLock {
+            pacer.reset()
+            lastAxis = nil
             rows.removeAll()
             counter += 1
         }
     }
 
-    /// The lines, oldest first; a count that changes with every append or
+    /// The lines shown by now, oldest first; a count that changes with every append or
     /// clear; and the number of the first line (numbers run on by one a
     /// line, never reused).
-    public func snapshot() -> (rows: [VFOZoomRow], generation: Int, firstNumber: Int) {
-        lock.withLock { (rows, counter, nextNumber - rows.count) }
+    /// The display asks at the screen's rate, so that is also when waiting
+    /// lines get their turn.
+    public func snapshot(now: Double = VFOZoomFeed.clock()) -> (rows: [VFOZoomRow], generation: Int, firstNumber: Int) {
+        lock.withLock {
+            show(pacer.take(now: now))
+            return (rows, counter, nextNumber - rows.count)
+        }
     }
 }
 
@@ -118,8 +161,10 @@ public final class ZoomTiming: @unchecked Sendable {
         var swiftUIFrames = 0
     }
 
-    /// Pictures and SwiftUI frames since launch, for the self-test.
+    /// Lines made, pictures and SwiftUI frames since launch, for the
+    /// self-test.
     public struct Totals: Sendable, Equatable {
+        public var lines = 0
         public var pictures = 0
         public var swiftUIFrames = 0
     }
@@ -141,6 +186,7 @@ public final class ZoomTiming: @unchecked Sendable {
             current.blocks += 1
             if dropped { current.droppedBlocks += 1 }
             current.lines += lines
+            sum.lines += lines
             current.workSeconds += work
             current.workMax = max(current.workMax, work)
             if lines > 0 { lastAppend = Date() }

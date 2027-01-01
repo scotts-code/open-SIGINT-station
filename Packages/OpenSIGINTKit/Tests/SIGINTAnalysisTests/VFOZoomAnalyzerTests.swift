@@ -76,6 +76,23 @@ final class VFOZoomAnalyzerTests: XCTestCase {
         XCTAssertEqual(wide.span, rate, accuracy: 1, "a span wider than the capture shows the capture")
     }
 
+    func testKnowsHowLongAgoTheLastLineEnded() {
+        let zoom = VFOZoomAnalyzer()
+        var ends: [Double] = []
+        for block in 0 ..< 50 {
+            let start = block * 4_000
+            let samples = [Float](repeating: 0.001, count: 8_000)
+            let rows = zoom.process(IQBlock(samples: samples, sampleRate: 200_000, centerFrequency: 7e6, startIndex: start),
+                                    vfo: 7e6, span: 10_000)
+            if !rows.isEmpty { ends.append(Double(start + 4_000) / 200_000 - zoom.secondsSinceLine) }
+        }
+        XCTAssertGreaterThan(ends.count, 10)
+        // 20 ms blocks, but the lines end as far apart as one FFT is long.
+        let gaps = zip(ends.dropFirst(), ends).map { $0 - $1 }
+        let line = Double((zoom.fftSize ?? 0) * zoom.currentDecimation) / 200_000
+        for gap in gaps { XCTAssertEqual(gap, line, accuracy: 0.001) }
+    }
+
     func testAutoSpan() {
         XCTAssertEqual(VFOZoomAnalyzer.autoSpan(bandwidth: 2_700, sampleRate: rate), 25_000)
         XCTAssertEqual(VFOZoomAnalyzer.autoSpan(bandwidth: 500, sampleRate: rate), 10_000)

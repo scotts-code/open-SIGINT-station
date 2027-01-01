@@ -72,4 +72,26 @@ final class LinePacerTests: XCTestCase {
         XCTAssertEqual(pacer.takeAll(), [3])
         XCTAssertTrue(pacer.isEmpty)
     }
+
+    /// Switching an RSPduo between its tuners starts the count of samples
+    /// over in the same stream. A line still waiting then had its turn
+    /// minutes away, and every later line waited behind it.
+    func testLinesKeepComingWhenTheCountOfSamplesStartsOver() {
+        var pacer = LinePacer<Int>()
+        // Eight minutes in, lines in groups: the newest waits its turn.
+        pacer.add(1, time: 490.00, now: 1_000)
+        pacer.add(2, time: 490.03, now: 1_000)
+        XCTAssertEqual(pacer.take(now: 1_000), [1])
+        // The other tuner: the count starts at zero.
+        pacer.add(3, time: 0.03, now: 1_000.5)
+        pacer.add(4, time: 0.06, now: 1_000.5)
+        XCTAssertEqual(pacer.take(now: 1_000.5), [2, 3], "the old line goes at once")
+        XCTAssertEqual(pacer.take(now: 1_000.53), [4])
+        // And back again.
+        pacer.add(5, time: 0.09, now: 1_000.56)
+        pacer.add(6, time: 0.12, now: 1_000.56)
+        pacer.add(7, time: 0.03, now: 1_001)
+        XCTAssertEqual(pacer.take(now: 1_001), [5, 6, 7])
+        XCTAssertNil(pacer.nextDue)
+    }
 }

@@ -194,13 +194,11 @@ actor ChannelLinkEngine {
     }
 
     func step(capture: SourceEngine, channel: Int, listenHz: Double, usableHalfWidth: Double, policy: PrivacyPolicy) -> StepResult {
-        guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
-              let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
-              let fc = probe.centerFrequency, probe.sampleRate > 0 else {
+        guard let tuning = capture.tuning(channel: channel) else {
             idle()
             return StepResult(state: .waiting("Waiting for a receiver."))
         }
-        let rate = probe.sampleRate
+        let range = tuning.range, fc = tuning.centerFrequency, rate = tuning.sampleRate
         let lo = listenHz - Self.bandwidthHz / 2, hi = listenHz + Self.bandwidthHz / 2
         // Checked on every step, so moving into a private band stops it.
         if case let .blocked(reasons) = policy.check(Self.descriptor, lowerHz: lo, upperHz: hi) {
