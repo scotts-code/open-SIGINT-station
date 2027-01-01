@@ -28,8 +28,6 @@ struct OpenSIGINTStationApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             StationCommands(controller: controller)
-            MonitorCommands(controller: controller)
-            IonosphereCommands(controller: controller)
         }
         #endif
 

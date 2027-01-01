@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 
 // MARK: Menu
 
-/// The Chirp Finder submenu of the Analysis menu.
+/// The items of Tools > Chirp Finder.
 public struct ChirpMenuItems: View {
     let controller: StationController
     @Environment(\.openWindow) private var openWindow

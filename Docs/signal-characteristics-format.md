@@ -194,7 +194,7 @@ at once. Times between pulses are far more exact, as `toa_u_s` shows.
 
 ## Where it is used
 
-**Radar > Save Pulse Table and Reports** writes three files to the recordings
+**Analysis > Radar > Save Pulse Table and Reports** writes three files to the recordings
 folder:
 
 | File | Holds |

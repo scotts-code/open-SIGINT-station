@@ -181,7 +181,7 @@ public final class HackRFReceiver: ReceiverSource, OverloadReporting, @unchecked
             return "The profile uses an external reference, but the HackRF found no clock on CLKIN, so it is running on its own crystal (about 25 ppm). Check the 10 MHz cable and level, then restart the stream."
         }
         if !expectsExternal && detected {
-            return "The HackRF is running from a clock on CLKIN, but the profile still uses its internal crystal. Set the reference in Calibration > Reference to get the better accuracy."
+            return "The HackRF is running from a clock on CLKIN, but the profile still uses its internal crystal. Set the reference in Receiver > Calibration > Reference to get the better accuracy."
         }
         return nil
     }

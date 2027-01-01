@@ -50,7 +50,7 @@ struct SignalCheckSummary: View {
     @ViewBuilder private func save(_ pattern: ClockPattern) -> some View {
         if controller.interference.patterns.contains(where: { $0.id == pattern.id }) {
             Label("Labeled automatically between \(InterferenceFormat.range(pattern))", systemImage: "checkmark.circle.fill")
-            Text("Lines with the same cause show \u{201C}Made by the receiver\u{201D}. To stop, use Remove in Analysis > Interference > Interference Window.")
+            Text("Lines with the same cause show \u{201C}Made by the receiver\u{201D}. To stop, use Remove in Tools > Interference > Interference Window.")
                 .font(.caption).foregroundStyle(.secondary)
         } else {
             Button("Label This Line Automatically") { controller.signalCheck.savePattern() }

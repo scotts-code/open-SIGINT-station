@@ -10,7 +10,7 @@ import SwiftUI
 
 // MARK: Menu
 
-/// The Radar menu's items (the menu itself is in `StationCommands`).
+/// The items of Analysis > Radar.
 public struct RadarMenuItems: View {
     let controller: StationController
     @Environment(\.openWindow) private var openWindow
@@ -50,7 +50,7 @@ public struct RadarMenuItems: View {
     }
 }
 
-/// "Analyze Selection as Radar" for the Analysis and Radar menus. Opens the
+/// "Analyze Selection as Radar" for the Analysis menu and its Radar submenu. Opens the
 /// box's own Radar Analysis window; with several boxes it lists them.
 public struct AnalyzeSelectionAsRadarButton: View {
     let controller: StationController
@@ -111,7 +111,7 @@ struct RadarWindow: View {
         .onAppear { workspace.windowOpened() }
         .onDisappear { controller.radarWindowClosed(id: id) }
         #if os(macOS)
-        // The Radar menu acts on the window used last.
+        // Analysis > Radar acts on the window used last.
         .onChange(of: activeState) { _, state in
             if state == .key { controller.currentRadarID = id }
         }
@@ -169,7 +169,7 @@ private struct RadarHeader: View {
                 .help("Shows this window's box in its Inspector.")
                 Button("Analyze Again") { Task { await controller.analyzeSelectionAsRadar(id: id) } }
                     .disabled(workspace.isWorking || controller.selection(id: id) == nil)
-                    .help("Analyze this window's box again. To analyze another box, choose it in the Radar menu.")
+                    .help("Analyze this window's box again. To analyze another box, choose it in Analysis > Radar.")
             } else {
                 Menu("Analyze Selection") {
                     ForEach(controller.selections) { item in

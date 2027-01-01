@@ -96,7 +96,7 @@ for the Hi-Z port. They map to the driver options `sdrplay.rfNotch`,
 In the app each one is a switch under the gain controls in the sidebar's
 Receiver section, shown only for the inputs it works on: the MW and FM
 broadcast notch and the DAB notch on the two 50-ohm ports, the MW notch on
-the Hi-Z port. The same switches are in Calibration > Chain > Receiver
+the Hi-Z port. The same switches are in Receiver > Calibration > Chain > Receiver
 filters. A switch changes the filter while streaming (no restart), logs the
 change in the system log, and from then on the chain analysis, the level
 correction, the dashed stopband outlines on the spectrum and the recording
@@ -105,7 +105,7 @@ datasheet rejection.
 
 ### Measured levels: at the antenna or at the receiver input
 
-Calibration > Measured Levels, the Measured levels section of the Signal
+Receiver > Calibration > Measured Levels, the Measured levels section of the Signal
 Chain tab, and a control above the background survey and scan results
 choose where calibrated levels are referred:
 
@@ -413,7 +413,7 @@ you choose to keep them.
 
 ## The Calibration menu
 
-The **Calibration** menu in the menu bar opens one Calibration window with
+**Receiver > Calibration** in the menu bar opens one Calibration window with
 five tabs:
 
 - **Signal Chain:** pick or create the chain on the displayed channel's

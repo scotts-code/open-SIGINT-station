@@ -13,7 +13,7 @@ import AppKit
 
 // MARK: Menu
 
-/// The Monitor menu's items: the switches, the window and the reports.
+/// The items of Tools > Monitoring: the switches, the window and the reports.
 public struct MonitorMenuItems: View {
     let controller: StationController
     @Environment(\.openWindow) private var openWindow
@@ -43,19 +43,6 @@ public struct MonitorMenuItems: View {
             get: { controller.monitorSettings[keyPath: path] },
             set: { controller.monitorSettings[keyPath: path] = $0 }
         )
-    }
-}
-
-/// Adds the Monitor menu to the menu bar.
-public struct MonitorCommands: Commands {
-    let controller: StationController
-
-    public init(controller: StationController) { self.controller = controller }
-
-    public var body: some Commands {
-        CommandMenu("Monitor") {
-            MonitorMenuItems(controller: controller)
-        }
     }
 }
 

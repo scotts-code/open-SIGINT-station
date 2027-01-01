@@ -25,10 +25,8 @@ outline and a badge, and the status bar lists what the mouse does.
 ## Band plan bars
 
 Up to five narrow bars lie between the spectrum and the waterfall. Switch
-each with View > Band Names, View > Expected Modes, View > Channels,
-View > My Band Plan Entries and View > Memories, or in the
-sidebar's View tab, under Spectrum > Band plan bars. The last one, the Memory bar,
-is described in [Memories](memories.md).
+each with View > Band Plan Bars, or in the sidebar's View tab, under
+Spectrum > Band plan bars. The last one, the Memory bar, is described in [Memories](memories.md).
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
 - **Expected modes** says what is usual there: CW, data, LSB or USB voice, AM, FM. The color
@@ -44,10 +42,10 @@ is described in [Memories](memories.md).
   line under it.
 - **FRS and GMRS** share channels 1 to 22. A box around a number marks the
   eight channels only GMRS has: 15R to 22R, the repeater inputs.
-- **Colors:** View > Band Plan Colors, Spectrum > Band plan bars, or Colors in the
+- **Colors:** View > Band Plan Bars > Band Plan Colors, Spectrum > Band plan bars, or Colors in the
   Band Plan window's toolbar. The schemes are Clear, Light Bands, Vivid, Cool and
   Warm, Color-Blind Safe and Muted. One choice serves the bars and the window.
-- **Color key:** View > Band Plan Color Key, or click a tag at the left of the
+- **Color key:** View > Band Plan Bars > Band Plan Color Key, or click a tag at the left of the
   bars.
 - **They are a guide, not a detection.** Nothing on them comes from the signals
   you receive. The entries are in the [band plan](band-plan.md).
@@ -415,6 +413,20 @@ Opening a saved analysis that replaces the markers, the band or the zones ends
 Undo for earlier changes to them. Tuning, gain and other receiver settings are
 not part of Undo. While you type in a field, ⌘Z takes back the typing.
 
+## Menus
+
+Between View and Window, the menu bar has five menus:
+
+| Menu | What is in it |
+|---|---|
+| Receiver | Choosing, starting and stopping a receiver, bands, Scan, Calibration |
+| Listen | Listening, its mode, tuning and filter, memories, Listen Zoom |
+| Analysis | Boxes, markers and measurements, Detection, Radar |
+| Decode | The live decoders, and decoding a box or a recording |
+| Tools | Monitoring, Propagation, Ionosphere & GPS, Chirp Finder, Interference, Self-Test, the system log |
+
+A command that can't be used at the moment is gray and keeps its place.
+
 ## Keyboard (menu bar)
 
 | Shortcut | Command | Menu |
@@ -437,11 +449,11 @@ not part of Undo. While you type in a field, ⌘Z takes back the typing.
 | ⌘1, ⌘2, ⌘3 | Sidebar tab: Radio, View, Signals | View |
 | ⌃⌘S | Hide or show the [sidebar](#sidebar) | View |
 | ⌘L | Listening on/off | Listen |
-| ⌘D | Save Memory | Memories |
-| ⌃⌘↑ / ⌃⌘↓ | Previous / next [memory](memories.md) in the chosen bank | Memories |
-| ⌃⌘1 to ⌃⌘6 | Jump to the memory on a quick button | Memories |
+| ⌘D | Save Memory | Listen |
+| ⌃⌘↑ / ⌃⌘↓ | Previous / next [memory](memories.md) in the chosen bank | Listen ▸ Memories |
+| ⌃⌘1 to ⌃⌘6 | Jump to the memory on a quick button | Listen ▸ Memories |
 | ⌥⌘M | Mute | Listen |
-| ⌥⌘1 to ⌥⌘8 | AM, USB, LSB, CW, NFM, WFM, D-STAR, FreeDV | Listen |
+| ⌥⌘1 to ⌥⌘8 | AM, USB, LSB, CW, NFM, WFM, D-STAR, FreeDV | Listen ▸ Mode |
 | ⌥⌘← / ⌥⌘→ | Tune the listening frequency down / up one step | Listen |
 | ⌥⌘↓ / ⌥⌘↑ | Narrower / wider listening filter | Listen |
 | ⌥⌘0 | Reset the listening filter to the usual width for the mode | Listen |
@@ -451,13 +463,13 @@ not part of Undo. While you type in a field, ⌘Z takes back the typing.
 | ⌘I | Inspect the selection | Analysis |
 | (none) | Open the selection as bits ([bits workspace](bits-workspace.md)) | Analysis |
 | ⇧⌘I | Inspect the live signal | Analysis |
-| ⌥⌘L | Show the system log (in its own window) | Analysis |
-| ⌥⌘S | Start or stop a scan | Analysis ▸ Scan |
-| ⇧⌥⌘S | Pause or resume the scan | Analysis ▸ Scan |
-| (none) | Listen for chirp sounders, and the Chirp Finder window ([chirp finder](chirp-finder.md)) | Analysis ▸ Chirp Finder |
-| (none) | Find combs of evenly spaced lines, and the site noise survey ([local interference](interference.md)) | Analysis ▸ Interference |
+| ⌥⌘L | Show the system log (in its own window) | Tools |
+| ⌥⌘S | Start or stop a scan | Receiver ▸ Scan |
+| ⇧⌥⌘S | Pause or resume the scan | Receiver ▸ Scan |
+| (none) | Listen for chirp sounders, and the Chirp Finder window ([chirp finder](chirp-finder.md)) | Tools ▸ Chirp Finder |
+| (none) | Find combs of evenly spaced lines, and the site noise survey ([local interference](interference.md)) | Tools ▸ Interference |
 | ⇧⌘K | Decoders window | Decode |
-| (none) | Open GNSS observation files, and the Ionosphere & GPS window ([electron content](ionosphere-tec.md)) | Ionosphere & GPS |
+| (none) | Open GNSS observation files, and the Ionosphere & GPS window ([electron content](ionosphere-tec.md)) | Tools ▸ Ionosphere & GPS |
 | Click | In the Ionosphere & GPS plot: bring that satellite to the front; click an empty part to show all | |
 | Space | Play / pause a recording | |
 

@@ -1,7 +1,7 @@
 # Memories
 
 A memory is a saved frequency with its settings, as on a ham radio. Memories
-are in the Memories section of the sidebar's Radio tab and in the Memories menu. They are kept
+are in the Memories section of the sidebar's Radio tab and in Listen > Memories. They are kept
 in `memories.json` in the app's folder in Application Support and never leave
 your Mac unless you export them.
 

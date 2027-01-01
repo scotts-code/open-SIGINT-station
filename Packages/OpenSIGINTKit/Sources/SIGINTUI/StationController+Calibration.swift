@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Signal chains, the component library, the frequency reference and level
-// calibrations, as the Calibration menu edits them. Everything is saved in
+// calibrations, as the Calibration window edits them. Everything is saved in
 // the profile folder (Application Support), never in the repository.
 #if canImport(Observation)
 import Foundation
@@ -58,7 +58,7 @@ extension StationController {
         settings.driverOptions?["sdrplay.bandwidthKHz"]
     }
 
-    /// The receiver profile with what the user set in the Calibration menu
+    /// The receiver profile with what the user set in the Calibration window
     /// applied: the saved frequency reference and, for a receiver whose
     /// built-in profile has switchable filters, those filters.
     func calibratedProfile(_ profile: ReceiverProfile) -> ReceiverProfile {

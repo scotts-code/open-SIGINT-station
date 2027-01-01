@@ -55,7 +55,7 @@ A lamp can meet the US limits for radio noise and still bother a nearby receiver
 
 ## Try it in the app
 
-1. In **Analysis > Interference**, turn on **Find Combs** and choose **Interference Window…**. The app lists each comb and its spacing.
+1. In **Tools > Interference**, turn on **Find Combs** and choose **Interference Window…**. The app lists each comb and its spacing.
 2. Press **Set Reference**, then switch things off one at a time. The list shows what changed.
 
 See [Finding local interference](../interference.md) for more.

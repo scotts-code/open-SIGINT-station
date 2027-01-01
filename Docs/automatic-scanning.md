@@ -6,7 +6,7 @@ occupancy. Like the rest of the station it measures and does not identify:
 it reports levels, centers, widths, how often things are there and how the
 noise compares with ITU-R P.372, never what a signal is.
 
-Open it from **Analysis ▸ Scan**: **Start Scan** (⌥⌘S), **Pause Scan**
+Open it from **Receiver ▸ Scan**: **Start Scan** (⌥⌘S), **Pause Scan**
 (⇧⌥⌘S), **Scan Plan and Results…**, quick **Scan Ranges** presets, and
 **Add Current Span to Scan Plan**. The plan is kept between launches.
 

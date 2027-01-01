@@ -1,6 +1,6 @@
 # The self-test
 
-**Receiver > Self-Test…** opens a window that checks the open receiver and
+**Tools > Self-Test…** opens a window that checks the open receiver and
 the app. Under **Checks** choose what to run:
 
 - *By itself*: the checks below, about three minutes, hands off.
@@ -64,7 +64,7 @@ station if it needs one:
 - A small error that both stations show is *Needs a look*. Its clock may be a
   little off, but one run can't prove it: a signal close to the station looks
   the same. Run the check again at other times. If it always reads the same,
-  **Calibration > Frequency Reference…** measures and corrects it.
+  **Receiver > Calibration > Frequency Reference…** measures and corrects it.
 - An error of more than 3 ppm (or twice the receiver's rating, if that is
   more) on both stations is *Failed*.
 - With only one station, or two that disagree, the result is *Needs a look*,
@@ -120,7 +120,7 @@ bounces when the app is not in front. **Skip This Step** leaves one out.
   the station is strong enough to get in without one.
 - If the app quits during the USB or sleep step, the Self-Test window shows
   the results up to there after the next launch, so Copy Report still works.
-- To see which lines the receiver makes itself, use Analysis > Interference >
+- To see which lines the receiver makes itself, use Tools > Interference >
   Site Noise Survey…
 
 ## What it leaves alone

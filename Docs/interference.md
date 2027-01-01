@@ -6,7 +6,7 @@ app finds combs, measures their spacing and suggests what makes them. A
 guided **site noise survey** then shows which noise your receiver makes and
 which arrives through the antenna.
 
-Both are in **Analysis ▸ Interference**.
+Both are in **Tools ▸ Interference**.
 
 ## Why a comb is one source
 
@@ -224,7 +224,7 @@ receiver**, with no check needed, and carriers there read "receiver's own".
 
 A birdie is a line the receiver makes by itself. With no antenna connected,
 every line is one, also those that keep their frequency like a real station,
-which Check Signal can't tell apart. **Analysis > Interference > Birdie Hunt…**
+which Check Signal can't tell apart. **Tools > Interference > Birdie Hunt…**
 looks for them:
 
 1. Unplug the antenna at the receiver, or put a 50 Ω terminator on the input.

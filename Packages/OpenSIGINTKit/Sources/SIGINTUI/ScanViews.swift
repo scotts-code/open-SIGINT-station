@@ -11,7 +11,7 @@ import SwiftUI
 
 // MARK: Menu
 
-/// The Scan menu's items (a submenu of the Analysis menu).
+/// The items of Receiver > Scan.
 public struct ScanMenuItems: View {
     let controller: StationController
     @Environment(\.openWindow) private var openWindow

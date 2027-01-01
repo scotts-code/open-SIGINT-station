@@ -9,7 +9,7 @@ import SwiftUI
 // MARK: Menu items
 
 /// The Detection menu's items: the master switch, each detector and the
-/// marks. The menu bar's Detection menu and the Events header's menu share
+/// marks. The menu bar's Analysis > Detection and the Events header's menu share
 /// them, so they always agree.
 public struct DetectionMenuItems: View {
     let controller: StationController
@@ -36,19 +36,6 @@ public struct DetectionMenuItems: View {
             get: { controller.historySettings[keyPath: path] },
             set: { controller.historySettings[keyPath: path] = $0 }
         )
-    }
-}
-
-/// Adds the Detection menu to the menu bar.
-public struct DetectionCommands: Commands {
-    let controller: StationController
-
-    public init(controller: StationController) { self.controller = controller }
-
-    public var body: some Commands {
-        CommandMenu("Detection") {
-            DetectionMenuItems(controller: controller)
-        }
     }
 }
 

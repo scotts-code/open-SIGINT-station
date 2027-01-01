@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 
 // MARK: Menu and window
 
-/// The Calibration menu's items (the menu itself is in `StationCommands`):
+/// The items of Receiver > Calibration:
 /// the signal chain, the component library, the frequency reference and
 /// level calibrations, each a tab of one Calibration window.
 public struct CalibrationMenuItems: View {

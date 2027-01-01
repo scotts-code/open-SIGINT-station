@@ -201,8 +201,8 @@ or a strong broadcast carrier.
 1. Measure its carrier with the inspector, and write it in the reporting
    format with your receiver's uncertainty.
 2. Is the published frequency inside your error bar? If not, your reference
-   is off by more than its profile claims. Run the WWV calibration from the
-   Calibration menu and measure again.
+   is off by more than its profile claims. Run the WWV calibration from
+   Receiver > Calibration and measure again.
 3. Measure the 99% bandwidth of an AM broadcast station and compare it with
    the US limit for AM broadcast emissions.
 

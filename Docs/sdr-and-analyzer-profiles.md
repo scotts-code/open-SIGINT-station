@@ -104,7 +104,7 @@ and level against the receiver's `externalClockInput`:
 - If OUT1 is switched to 1 PPS, only OUT2 is left as a clock. Neither
   receiver has a PPS input, so leave PPS off.
 
-In the app, choose **External reference** in Calibration > Reference, set the
+In the app, choose **External reference** in Receiver > Calibration > Reference, set the
 clock frequency to what the receiver takes (24 or 10 MHz), then pick **Fill In
 from a Known GPSDO**. That loads the LBE-1421's ratings. Set the GPS lock state
 from the unit's lock light.
@@ -145,7 +145,7 @@ it.
 - **CLKIN:** the driver reads `hackrf_get_clkin_status` when a stream starts.
   It warns if the receiver profile says an external reference is fitted but
   no clock was found, or if a clock was found but the profile still uses the
-  internal crystal. Set the reference in Calibration > Reference (Fill In from
+  internal crystal. Set the reference in Receiver > Calibration > Reference (Fill In from
   a Known GPSDO > LBE-1421, 10 MHz).
 - A stream that sends no samples for 2 s is reported as failed. That usually
   means the USB link dropped.

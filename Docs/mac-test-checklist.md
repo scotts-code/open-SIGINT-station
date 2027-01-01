@@ -19,7 +19,7 @@ Covers main up to PR 43 (commit `d55db1a`): PRs 10 to 43.
 - Pull main and build the `OpenSIGINTStation` scheme in Xcode (Product >
   Run). If the SDRplay API is already installed, do Product > Clean Build
   Folder first so the driver is built against it.
-- Keep the system log open in a corner (Analysis > Show System Log, ⌥⌘L).
+- Keep the system log open in a corner (Tools > Show System Log, ⌥⌘L).
   It opens in its own window, so move it aside and keep using the main
   window. Its first line names the build, and most of the steps below write to it.
   **Copy All** in that window is the easiest way to send a log back.
@@ -39,10 +39,16 @@ whole interface before any hardware is involved.
   Expect "build N · commit" with a short commit hash that matches
   `git rev-parse --short HEAD`.
 - [ ] Check the menu bar has File, Edit, View, Receiver, Listen, Analysis,
-  Radar, Calibration, Monitor, Decode, Ionosphere & GPS, Window and Help.
-  Analysis should contain the Detection, Propagation, Scan, Chirp Finder and
-  Interference submenus. File should have
+  Decode, Tools, Window and Help. Receiver should have the Scan and
+  Calibration submenus, Listen has Mode and Memories, Analysis has Detection
+  and Radar, and Tools has Monitoring, Propagation, Ionosphere & GPS, Chirp
+  Finder and Interference. File should have
   Export Wi-Fi Capture for Wireshark….
+- [ ] With no receiver running, Receiver says Start; with one running it says
+  Stop (⌘.). Restart Receiver is there but gray.
+- [ ] Try some shortcuts of commands that moved: ⌘D saves a memory, ⌃⌘↓ goes
+  to the next one, ⌥⌘S starts a scan, ⌥⌘R opens the Radar Analysis window,
+  ⇧⌘M the Monitoring window and ⌥⌘L the system log.
 - [ ] **Help > Mouse and Keyboard Controls** opens the controls page in its
   own window inside the app (no browser), and still works with Wi-Fi off.
 - [ ] **Help > Signal Catalog** opens a window with the guide. Click each
@@ -198,7 +204,7 @@ A simulated receiver is enough; tune it to 14.2 MHz, then 146 MHz.
 - [ ] Point at a bar: details appear below it and end with "Expected here, not
   detected". Click: they stay, and Zoom to This and Close work. A second click
   on the same place closes them.
-- [ ] View > Band Names, Expected Modes and Channels each remove one bar, and
+- [ ] View > Band Plan Bars > Band Names, Expected Modes and Channels each remove one bar, and
   the waterfall fills the space with no gap or black line. The choices survive
   a restart. At 99 MHz the channels bar goes away by itself.
 - [ ] With all bars on: ⇧-drag a box on the waterfall and it lands exactly
@@ -605,7 +611,7 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Click the Selection 1 name on the waterfall: its tool bar should show.
   Click the badge in a Selection 2 window: the waterfall should go to that
   box. Press Live: the names should scroll down with their boxes.
-- [ ] Analysis > Inspect Selection, Radar > Analyze Selection as Radar, and
+- [ ] Analysis > Inspect Selection, Analysis > Radar > Analyze Selection as Radar, and
   **Analyze Selection** in the recent-signal radar window should each list
   both boxes.
 - [ ] Close Selection 1's windows. The box should stay, and open again with
@@ -642,7 +648,7 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 
 Needs only the network.
 
-- [ ] Analysis > Propagation > Fetch Propagation Data. Within a minute the
+- [ ] Tools > Propagation > Fetch Propagation Data. Within a minute the
   sidebar's Propagation section should show Kp, the X-ray class and F10.7
   with plain-language notes.
 - [ ] In Propagation settings, pick an ionosonde (the nearest one). foF2 and
@@ -658,7 +664,7 @@ the notes read sensibly for today's conditions.
 
 ### A7. Notifications and the Monitoring window (PR 23)
 
-- [ ] Monitor > Monitoring Window… (⇧⌘M). Go to the Alerts tab and press
+- [ ] Tools > Monitoring > Monitoring Window… (⇧⌘M). Go to the Alerts tab and press
   **Send Test Notification**. macOS should ask for permission, then show
   the notification.
 - [ ] Press **Send Test Notification** again with the app in front: a
@@ -672,14 +678,14 @@ the notes read sensibly for today's conditions.
 
 ### A8. Calibration window and profiles (PRs 20, 21, 32)
 
-- [ ] Calibration > Signal Chain…. Make a new chain on the displayed input
+- [ ] Receiver > Calibration > Signal Chain…. Make a new chain on the displayed input
   and add the MW broadcast reject template from Add Component. Expect the
   gain, level correction, its uncertainty and the system noise figure at
   the tuned frequency.
-- [ ] Calibration > Component Library…: import any `.s2p` file (a NanoVNA
+- [ ] Receiver > Calibration > Component Library…: import any `.s2p` file (a NanoVNA
   sweep of one of your filters if you have one). The component should switch
   to "measured" inside the sweep's span.
-- [ ] Calibration > Frequency Reference…: choose External reference, set
+- [ ] Receiver > Calibration > Frequency Reference…: choose External reference, set
   24 MHz, then **Fill In from a Known GPSDO** > LBE-1421. The ratings should
   fill in.
 - [ ] Check the receiver library lists the RSPduo, HackRF One, the ham radio
@@ -722,8 +728,8 @@ the frames.
 
 ### A10. Radar workspace (PRs 39, 40, 42)
 
-- [ ] Open `synthetic_radar.sigmf-meta`. Radar > Radar Analysis Window
-  (⌥⌘R), then **Analyze Recent** in the window (or Radar > Analyze Recent
+- [ ] Open `synthetic_radar.sigmf-meta`. Analysis > Radar > Radar Analysis Window
+  (⌥⌘R), then **Analyze Recent** in the window (or Analysis > Radar > Analyze Recent
   Signal as Radar).
 - [ ] The emitter list should show the scene's radars. For each, the Summary
   tab gives measured rows, PRI and scan details, and derived parameters
@@ -732,10 +738,10 @@ the frames.
   unambiguous range, 2% duty cycle, 120 rpm and 14.4° beamwidth.
 - [ ] Plots tab: PW, frequency and amplitude over time, PRI sequence,
   delta-TOA, CDIF and SDIF. Pulses tab: the pulse table.
-- [ ] ⇧-drag a box over one radar and use Radar > Analyze Selection as Radar
+- [ ] ⇧-drag a box over one radar and use Analysis > Radar > Analyze Selection as Radar
   (⌥⌘A).
-- [ ] Radar > Save Pulse Table and Reports: a `.csv`, a `.json` and an
-  `.observations.json` should appear in the recordings folder. Radar > Clear Radar Results empties the
+- [ ] Analysis > Radar > Save Pulse Table and Reports: a `.csv`, a `.json` and an
+  `.observations.json` should appear in the recordings folder. Analysis > Radar > Clear Radar Results empties the
   window.
 - [ ] Repeat with `synthetic_sband.sigmf-meta` (airport radar on two
   carriers, NEXRAD, marine radar). NEXRAD should be reported as a volume
@@ -750,7 +756,7 @@ the frames.
   in Xcode's debug navigator, CPU and memory should fall back within a few
   seconds.
 - [ ] Play `synthetic_radar.sigmf-meta` and, before drawing any box, open the
-  Radar menu: Analyze Recent Signal as Radar should be available.
+  Analysis > Radar: Analyze Recent Signal as Radar should be available.
 - [ ] ⇧-drag a box from about 99.22 to 100.07 MHz, a second or so long, and
   choose Analyze Selection as Radar. Exactly two radars should be listed:
   99.4 MHz (20 µs, constant) and 99.8 MHz (10 µs, stagger).
@@ -773,7 +779,7 @@ empty or unreadable.
 
 - [ ] Open `synthetic_intrapulse.sigmf-meta` (nine radars, one per
   intrapulse modulation, 20 MS/s). ⇧-drag a box around one radar at a time
-  and choose Radar > Analyze Selection as Radar (⌥⌘A).
+  and choose Analysis > Radar > Analyze Selection as Radar (⌥⌘A).
 - [ ] The emitter list's Intrapulse column and the **Intrapulse** tab should
   name it: unmodulated, LFM, Barker-13, Frank 16, P1 25, P2 16, P3 32,
   P4 64 or Costas 10, going left to right across the band. Pick pulses in
@@ -785,7 +791,7 @@ empty or unreadable.
   `radar-labels_...sigmf-meta` should appear in the recordings folder.
 - [ ] Open that clip. The waterfall should show orange boxes for the
   emitter, and one for each run of pulses that are too close together to draw
-  one by one. ⇧-drag a box over the radar, Analyze Selection as Radar, then Radar > Score
+  one by one. ⇧-drag a box over the radar, Analyze Selection as Radar, then Analysis > Radar > Score
   Against Recording Labels: every confirmed pulse found, the rejected one
   counted as a known false pulse, the added one missed.
 
@@ -818,7 +824,7 @@ access points the import listed; whether Wireshark opened the export.
 
 ### A11b. Chirp finder on a recording
 
-- [ ] Analysis > Chirp Finder > Search Recording for Chirps… and pick
+- [ ] Tools > Chirp Finder > Search Recording for Chirps… and pick
   `synthetic_chirps.sigmf-meta`. The Chirp Finder window should open and list
   three chirps on its Chirps tab: 100 kHz/s and about 80 kHz/s ending in
   "≥ 10.2" MHz, and 50 kHz/s ending near 10.10 MHz with no ≥.
@@ -839,7 +845,7 @@ that is cut off or hard to read.
 
 - [ ] Download the storm file and the quiet file named in
   [electron content](ionosphere-tec.md) (days 131 and 129).
-- [ ] **Ionosphere & GPS > Open GNSS Observations…**, pick both. The
+- [ ] **Tools > Ionosphere & GPS > Open GNSS Observations…**, pick both. The
   Ionosphere & GPS window should open with both files at the left and a plot of many curves.
 - [ ] ROTI plot, storm file: median 0.039, 95% below 0.66, highest 24.7 (G18,
   22:17). Quiet file: 0.027, 0.07 or 0.08, 0.4.
@@ -923,13 +929,13 @@ use (light or dark), and anything cut off or hard to read.
   Try Zoom to Comb, then View > Zoom Back.
 - [ ] Sidebar > Detections > Carriers On Now: every comb on the spectrum should
   be there as one row. The FM stations must still be listed by themselves.
-- [ ] Analysis > Interference > Interference Window…: expand a comb, check the
+- [ ] Tools > Interference > Interference Window…: expand a comb, check the
   spacing, the causes and the level chart, then collapse it. Press Set Reference, then switch off or unplug
   one thing at a time (charger, monitor, hub, LED lights), waiting 10 seconds
   each. Note what makes the change drop below about -3 dB.
 - [ ] Repeat at 7.15 MHz. Each spacing should be listed once, such as one
   8.000 kHz and one 66.66 kHz comb, with the number of sets when expanded.
-- [ ] Turn AGC on and open Analysis > Interference > Site Noise Survey….
+- [ ] Turn AGC on and open Tools > Interference > Site Noise Survey….
   It should offer Turn AGC Off. Press it, then follow both steps at
   103.2 MHz. Expect "Your noise comes in through the antenna.", the comb
   under Local interference, and the stations under Arrives by the antenna.
@@ -958,12 +964,12 @@ carrier list.
 - [ ] By hand: mark a peak, retune by 100 kHz, mark it again. The marker list
   should compare the two.
 - [ ] Nothing you can click in the marker list moves while results come in.
-- [ ] Analysis > Interference > Interference Window lists it under Noise
+- [ ] Tools > Interference > Interference Window lists it under Noise
   Sources. Press Remove: the label goes.
 
 ### A11f. Birdie hunt (needs the RSPduo)
 
-- [ ] Unplug the antenna. Open Analysis > Interference > Birdie Hunt…, choose
+- [ ] Unplug the antenna. Open Tools > Interference > Birdie Hunt…, choose
   220 to 230 MHz and press Start Hunt. The bar should fill in about the time
   shown, and the receiver should end where it was.
 - [ ] It should list the pattern "7 × tuning against the 24 MHz clock".
@@ -981,7 +987,7 @@ carrier list.
   label should read, for example, "16.000 kHz comb: LED light?".
 - [ ] Switch the source off for more than a minute, then on again. It should be
   named again by itself, also after you move its cord or retune.
-- [ ] In Analysis > Interference, under Noise Sources, rename it, then quit and
+- [ ] In Tools > Interference, under Noise Sources, rename it, then quit and
   start the app: the new name is there. Remove it: the label goes back to the
   spacing alone.
 - [ ] Click a strong comb's label and press Check Signal. The receiver moves for
@@ -1081,7 +1087,7 @@ C3. See [the self-test](self-test.md).
 
 - [ ] Open the RSPduo with an antenna on it, turn on Listen so that Listen
   Zoom shows, and note your frequency, gain and notch switches.
-- [ ] Choose Receiver > Self-Test…, set Checks to *By itself* and press Run
+- [ ] Choose Tools > Self-Test…, set Checks to *By itself* and press Run
   by Itself. Keep the main window partly in view and leave the mouse still.
 - [ ] No sound should come from the speakers while it runs.
 - [ ] When it finishes, the frequency, gain, notch switches and Listen should
@@ -1106,7 +1112,7 @@ About five minutes at the radio. It covers the unplug and sleep steps of B2.
 
 - [ ] Save anything you need first: this step pulls the receiver's cable
   while it runs.
-- [ ] In Receiver > Self-Test…, set Checks to *Guided, with you at the
+- [ ] In Tools > Self-Test…, set Checks to *Guided, with you at the
   radio* and press Run Guided Steps.
 - [ ] Follow the five steps: listen, watch the waterfall, unplug the antenna,
   unplug the USB cable, sleep and wake. The text and buttons should fit in
@@ -1145,7 +1151,7 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
   broadcast notch. FM stations should drop 30 to 50 dB, a dashed outline
   should cover about 77 to 115 MHz, and the system log should say "MW and FM
   broadcast notch: on". The waterfall colors should not change.
-- [ ] The same switches should be in Calibration > Signal Chain… under
+- [ ] The same switches should be in Receiver > Calibration > Signal Chain… under
   Receiver filters, and follow the sidebar.
 - [ ] Tune below 30 MHz first (the Hi-Z input covers up to 30 MHz only),
   for example to 10 MHz, then click the Hi-Z button: only "MW notch
@@ -1570,7 +1576,7 @@ and 1.05 dB); whether the comparison picked up the change.
 
 ### C6. Automatic scanning (PR 22)
 
-- [ ] Analysis > Scan > Scan Ranges, pick an HF preset (or Add Current Span to
+- [ ] Receiver > Scan > Scan Ranges, pick an HF preset (or Add Current Span to
   Scan Plan), then Start Scan (⌥⌘S).
 - [ ] Open Scan Plan and Results…. Watch the step in progress move across the
   stitched spectrum. A step with carriers should stay longer (about 2.5 s)
@@ -1587,7 +1593,7 @@ the Carriers tab; anything odd in the P.372 verdicts.
 
 At midday, when WWV is strongest:
 
-- [ ] Tune 10 MHz. Calibration > Frequency Reference… > Correct Frequency
+- [ ] Tune 10 MHz. Receiver > Calibration > Frequency Reference… > Correct Frequency
   Against a Known Signal…. ⌥-click the WWV carrier to fill in the measured
   frequency, choose WWV 10 MHz and **Apply Correction**.
 - [ ] ⇧-drag a box on the carrier, Inspect, Measure. The center should be
@@ -1617,7 +1623,7 @@ with a screenshot. This is the Phase 2 gate, so these are tracked by hand.
 ### C8b. Chirp finder on the air
 
 - [ ] In daytime, tune 12 MHz at 6 MS/s with the HF antenna, turn on
-  Analysis > Chirp Finder > Listen for Chirps, and leave the tuning alone for
+  Tools > Chirp Finder > Listen for Chirps, and leave the tuning alone for
   an hour. After dark, repeat around 6 MHz.
 - [ ] Note the app's CPU use in Activity Monitor with the finder off, on, and
   on with "Also search for other rates" turned off in Sweep Rates….
@@ -2031,7 +2037,7 @@ Docs/sdr-and-analyzer-profiles.md.
   clock in use". Unplug it and restart: the app should warn.
 - [ ] Radar on the air: at 2.7 to 2.9 GHz, 20 MS/s, look for an airport
   surveillance radar or NEXRAD. Leave at least 15 s of signal in the raw IQ
-  buffer, then Radar > Analyze Recent Signal as Radar. If pulses are marked
+  buffer, then Analysis > Radar > Analyze Recent Signal as Radar. If pulses are marked
   clipped, lower the gain and try again.
 
 **Report:** sample rates at 10 and 20 MS/s and any gaps; whether Overload and

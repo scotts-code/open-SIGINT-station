@@ -117,7 +117,7 @@ extension StationController {
     }
 
     /// dBFS to dBm offset, when a level calibration applies and the gain is
-    /// fixed. With a level calibration from the Calibration menu the level
+    /// fixed. With a level calibration from Receiver > Calibration the level
     /// is referred to the antenna terminals (through the signal chain);
     /// otherwise the receiver profile's older amplitude calibration is used.
     public var levelCalibrationOffset: Double? {

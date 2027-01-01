@@ -17,7 +17,7 @@ days you pick, or once at a set date. A session can:
 | Watch | Keeps the receiver running, so the carrier log, alerts and summary cover the session. Stores no raw signal. |
 | Record | Records the raw signal of the displayed channel for the whole session (SigMF, in Recordings). Recordings grow fast: 16 MB/s at 2 MS/s (cf32), nearly 58 GB an hour. |
 | Survey | At the end, saves a background survey (floor, percentiles, occupancy) for comparing later. It covers the session or the waterfall's history depth, whichever is shorter. |
-| Scan | Runs the automatic scanner (Scan menu) over the session's range, or over the plan set up in the Scan window when no range is set. The plan's other settings (dwell, revisits, precision) apply, and its ranges are left as they were. The scan stops when the session ends and its results are saved like any scan. If it cannot start, the session watches and says why in its summary. |
+| Scan | Runs the automatic scanner (Receiver > Scan) over the session's range, or over the plan set up in the Scan window when no range is set. The plan's other settings (dwell, revisits, precision) apply, and its ranges are left as they were. The scan stops when the session ends and its results are saved like any scan. If it cannot start, the session watches and says why in its summary. |
 
 A session can also tune to a frequency first and tune back when it ends. If
 no receiver is open when a session starts, the station opens the last one
@@ -67,7 +67,7 @@ Reports are Markdown files in `Recordings/Reports`:
   that day.
 - **Per session**: when a session ends, with notes on what it did (opened the
   receiver, tuned, recording file, anything that failed).
-- **On demand**: Monitor → Write Summary of the Last 24 Hours.
+- **On demand**: Tools → Monitoring → Write Summary of the Last 24 Hours.
 
 A report has an overview (time receiving, transmissions, came on and went
 off, most on at once, sweeps, alerts, noise floor and occupancy), counts by

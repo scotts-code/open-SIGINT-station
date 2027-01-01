@@ -67,7 +67,7 @@ Operators of long-distance radio links and over-the-horizon radars use sounders 
 ## Try it in the app
 
 1. Tune anywhere from 3 to 30 MHz with a wide capture, such as 6 MS/s, and leave the tuning alone.
-2. Turn on **Analysis > Chirp Finder > Listen for Chirps**, then open **Chirp Finder Window…**.
+2. Turn on **Tools > Chirp Finder > Listen for Chirps**, then open **Chirp Finder Window…**.
 3. Wait for a second chirp. The **Repeats** column then shows the schedule.
 
 The finder looks for unbroken lines, so it may miss the second ROTHR line or show it in parts.

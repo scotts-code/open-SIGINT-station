@@ -1124,7 +1124,7 @@ private struct InputSelector: View {
             Text(controller.activeChain.map { "Signal chain: \($0.name)" } ?? "No signal chain for this input")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .help("The antennas, cables, filters and amplifiers on this input, set up in Calibration > Signal Chain.")
+                .help("The antennas, cables, filters and amplifiers on this input, set up in Receiver > Calibration > Signal Chain.")
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)

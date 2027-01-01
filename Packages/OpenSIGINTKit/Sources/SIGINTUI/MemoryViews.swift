@@ -205,7 +205,7 @@ struct MemoriesSection: View {
             }
             .asCheckbox()
         }
-        .help("The Memory bar lies between the spectrum and the waterfall, and shows when the receiver's span has a memory. View > Memories turns it off.")
+        .help("The Memory bar lies between the spectrum and the waterfall, and shows when the receiver's span has a memory. View > Band Plan Bars > Memories turns it off.")
     }
 
     private var moreMenu: some View {
@@ -772,44 +772,49 @@ private struct MemorySheets: ViewModifier {
 // MARK: Menu
 
 #if os(macOS)
-/// The Memories menu.
-struct MemoryCommands: Commands {
+/// Listen > Save Memory…
+struct SaveMemoryMenuItem: View {
     let controller: StationController
 
-    var body: some Commands {
-        CommandMenu("Memories") {
-            let desk = controller.memories
-            let hasMemories = !desk.book.memories.isEmpty && controller.sourceName != nil
-            Button("Save Memory…") { controller.newMemory() }
-                .keyboardShortcut("d", modifiers: .command)
-                .disabled(controller.saveMemoryRefusal != nil)
-            Divider()
-            Button("Previous Memory") { controller.stepMemory(-1) }
-                .keyboardShortcut(.upArrow, modifiers: [.command, .control])
-                .disabled(!hasMemories)
-            Button("Next Memory") { controller.stepMemory(1) }
-                .keyboardShortcut(.downArrow, modifiers: [.command, .control])
-                .disabled(!hasMemories)
-            Button("Go Back to Before the Jump") { controller.goBackFromMemory() }
-                .disabled(!desk.canGoBack)
-            Divider()
-            ForEach(1 ... MemoryBook.quickButtons, id: \.self) { number in
-                let memory = desk.book[desk.book.quick[number - 1]]
-                let title: String = "\(number): " + (memory?.station.name ?? "Empty")
-                Button(title) { controller.jumpToQuick(number) }
-                    .keyboardShortcut(KeyEquivalent(Character(String(number))), modifiers: [.command, .control])
-                    .disabled(!controller.canJumpToQuick(number))
-            }
-            Divider()
-            Picker("Bank", selection: Binding(get: { desk.book.choice }, set: { new in desk.change { $0.choose(new) } })) {
-                Text("All Banks").tag(BankChoice.all)
-                ForEach(desk.book.banks) { Text($0.name).tag(BankChoice.bank($0.id)) }
-                Text("In No Bank").tag(BankChoice.none)
-            }
-            Divider()
-            Button("Import Stations…") { desk.showingImporter = true }
-            ExportMemoriesButton(controller: controller)
+    var body: some View {
+        Button("Save Memory…") { controller.newMemory() }
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(controller.saveMemoryRefusal != nil)
+    }
+}
+
+/// The items of Listen > Memories.
+struct MemoryMenuItems: View {
+    let controller: StationController
+
+    var body: some View {
+        let desk = controller.memories
+        let hasMemories = !desk.book.memories.isEmpty && controller.sourceName != nil
+        Button("Previous Memory") { controller.stepMemory(-1) }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .control])
+            .disabled(!hasMemories)
+        Button("Next Memory") { controller.stepMemory(1) }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .control])
+            .disabled(!hasMemories)
+        Button("Go Back to Before the Jump") { controller.goBackFromMemory() }
+            .disabled(!desk.canGoBack)
+        Divider()
+        ForEach(1 ... MemoryBook.quickButtons, id: \.self) { number in
+            let memory = desk.book[desk.book.quick[number - 1]]
+            let title: String = "\(number): " + (memory?.station.name ?? "Empty")
+            Button(title) { controller.jumpToQuick(number) }
+                .keyboardShortcut(KeyEquivalent(Character(String(number))), modifiers: [.command, .control])
+                .disabled(!controller.canJumpToQuick(number))
         }
+        Divider()
+        Picker("Bank", selection: Binding(get: { desk.book.choice }, set: { new in desk.change { $0.choose(new) } })) {
+            Text("All Banks").tag(BankChoice.all)
+            ForEach(desk.book.banks) { Text($0.name).tag(BankChoice.bank($0.id)) }
+            Text("In No Bank").tag(BankChoice.none)
+        }
+        Divider()
+        Button("Import Stations…") { desk.showingImporter = true }
+        ExportMemoriesButton(controller: controller)
     }
 }
 #endif

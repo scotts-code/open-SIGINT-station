@@ -18,7 +18,7 @@ public enum NetworkDataImport {
         public var errorDescription: String? {
             switch self {
             case .notTwoPort(1):
-                return "This is a one-port (.s1p) file: it describes a match, not a part in the chain. Import it under Calibration > Antenna as the antenna's match or the chain's input match."
+                return "This is a one-port (.s1p) file: it describes a match, not a part in the chain. Import it under Receiver > Calibration > Antenna as the antenna's match or the chain's input match."
             case .notTwoPort(let ports): return "The file describes \(ports) ports; a chain component needs two-port (.s2p) data, or two ports chosen from a larger file."
             case .notOnePort(let ports):
                 return "The file describes \(ports) ports; a match needs one-port (.s1p) data. A two-port (.s2p) sweep of a cable or filter goes on its component instead."

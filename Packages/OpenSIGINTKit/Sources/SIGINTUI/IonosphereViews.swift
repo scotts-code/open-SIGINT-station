@@ -10,20 +10,8 @@ import UniformTypeIdentifiers
 // MARK: Menu
 
 #if os(macOS)
-/// The Ionosphere & GPS menu.
-public struct IonosphereCommands: Commands {
-    let controller: StationController
-
-    public init(controller: StationController) { self.controller = controller }
-
-    public var body: some Commands {
-        CommandMenu("Ionosphere & GPS") {
-            IonosphereMenuItems(ionosphere: controller.ionosphere)
-        }
-    }
-}
-
-private struct IonosphereMenuItems: View {
+/// The items of Tools > Ionosphere & GPS.
+struct IonosphereMenuItems: View {
     let ionosphere: IonosphereController
     @Environment(\.openWindow) private var openWindow
 

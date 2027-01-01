@@ -141,19 +141,6 @@ public struct DecoderMenuItems: View {
     }
 }
 
-/// The Decode menu.
-public struct DecoderCommands: Commands {
-    let controller: StationController
-
-    public init(controller: StationController) { self.controller = controller }
-
-    public var body: some Commands {
-        CommandMenu("Decode") {
-            DecoderMenuItems(controller: controller)
-        }
-    }
-}
-
 /// The Decoders window as a scene, for the app to add.
 public struct DecoderScene: Scene {
     let controller: StationController

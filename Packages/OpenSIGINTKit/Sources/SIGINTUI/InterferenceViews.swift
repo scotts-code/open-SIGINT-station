@@ -10,7 +10,7 @@ import SwiftUI
 
 // MARK: Menu
 
-/// The Interference submenu of the Analysis menu.
+/// The items of Tools > Interference.
 public struct InterferenceMenuItems: View {
     let controller: StationController
     @Environment(\.openWindow) private var openWindow
@@ -460,7 +460,7 @@ struct CombDetail: View {
                         interference.settings.showMarks = false
                         close()
                     }
-                    .help("Analysis > Interference > Mark Combs on Spectrum brings them back.")
+                    .help("Tools > Interference > Mark Combs on Spectrum brings them back.")
                 }
             } else {
                 Text("This comb is no longer found.").foregroundStyle(.secondary)

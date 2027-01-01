@@ -278,11 +278,12 @@ final class InterferenceControllerTests: XCTestCase {
     private func menuReads(_ s: StationController) -> [(String, @MainActor () -> Void)] {
         [
             ("File", { _ = (s.analysisToContinue?.name, s.askToSaveAnalysisOnQuit, s.isRecording, s.receiver == nil, s.isRecordingAudio) }),
-            ("View", { _ = (s.canZoomBack, s.isZoomed, s.displayChoices.autoScale, s.displayChoices.showPeakHold) }),
-            ("Receiver", { _ = (s.catalog.count, s.sourceName, s.needsManualRestart, s.keepAwakeWhileStreaming, s.rollingBufferSeconds) }),
+            ("View", { _ = (s.canZoomBack, s.isZoomed, s.displayChoices.autoScale, s.displayChoices.showPeakHold, s.layout.showsSidebar, s.sidebarTab) }),
+            ("Receiver", { _ = (s.catalog.count, s.sourceName, s.needsManualRestart, s.startableReceiver?.name, s.keepAwakeWhileStreaming, s.rollingBufferSeconds) }),
             ("Band", { for group in BandPlan.groups { for band in BandPlan.presets(in: group) { _ = s.canTune(band) } } }),
             ("Listen", { _ = (s.audio.enabled, s.audio.muted, s.audio.demod.mode, s.isZoomedOnVFO, s.defaultFilterText, s.isFilterAtDefault) }),
             ("Listen Zoom", { _ = (s.listenZoom.snapClicks, s.listenZoom.folded, s.listenZoom.poppedOut) }),
+            ("Memories", { _ = (s.memories.book, s.memories.canGoBack, s.saveMemoryRefusal, s.canJumpToQuick(1)) }),
             ("Analysis", { _ = (s.analysisBand.mode, s.selection == nil, s.markers.count, s.markerRange, s.canAnalyzeSelectionAsRadar) }),
             ("Peak Search", { _ = s.displayChoices.snapMarkersToPeaks }),
             ("Measurement Bar", { _ = (s.markerPair, s.displayChoices.showMarkerBar, s.measurementBars.isEmpty) }),
@@ -293,7 +294,7 @@ final class InterferenceControllerTests: XCTestCase {
             ("Interference", { _ = s.interference.settings }),
             ("Radar", { _ = (s.canAnalyzeRecentAsRadar, s.radar.isWorking, s.radar.analysis == nil, s.radar.canSaveClip) }),
             ("Calibration", { _ = (s.shadeStopbands, s.levelPlane) }),
-            ("Monitor", { _ = (s.monitorSettings, s.monitorSessions.isEmpty, s.lastSummaryURL) }),
+            ("Monitoring", { _ = (s.monitorSettings, s.monitorSessions.isEmpty, s.lastSummaryURL) }),
             ("Decode", { _ = (s.decoders.settings, s.decoders.selectionDecoders.count, s.decoders.isDecodingRecording) }),
         ]
     }

@@ -7,9 +7,9 @@ import SIGINTSources
 import SwiftUI
 
 /// The menu bar. It follows the Mac's layout (File, Edit, View, Window,
-/// Help) and adds the menus SDR programs such as SDR++, SDRuno and Gqrx
-/// share: Receiver, Audio and Analysis. Every command is also somewhere in
-/// the window; the menus make them findable and give them shortcuts.
+/// Help) and adds five menus: Receiver, Listen, Analysis, Decode and Tools.
+/// A command that can't be used now is gray, not gone, so each keeps its
+/// place.
 public struct StationCommands: Commands {
     @Bindable var controller: StationController
     @Environment(\.openWindow) private var openWindow
@@ -24,10 +24,10 @@ public struct StationCommands: Commands {
         fileMenu
         viewMenu
         receiverMenu
-        listenAndDecodeMenus
+        listenMenu
         analysisMenu
-        radarMenu
-        calibrationMenu
+        decodeMenu
+        toolsMenu
         helpMenu
     }
 
@@ -127,16 +127,19 @@ public struct StationCommands: Commands {
             Toggle("Peak Hold", isOn: displayChoice(\.showPeakHold))
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Toggle("Auto Range", isOn: displayChoice(\.autoScale))
-            Toggle("Band Names", isOn: displayChoice(\.showBandNames))
-            Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
-            Toggle("Channels", isOn: displayChoice(\.showChannels))
-            Toggle("My Band Plan Entries", isOn: displayChoice(\.showMine))
-            Toggle("Memories", isOn: displayChoice(\.showMemories))
             Toggle("Decoder Marks", isOn: displayChoice(\.showDecoderMarks))
             Toggle("Decode Panel", isOn: Binding(get: { controller.decoders.panel.isShown }, set: { controller.decoders.panel.isShown = $0 }))
+            Menu("Band Plan Bars") {
+                Toggle("Band Names", isOn: displayChoice(\.showBandNames))
+                Toggle("Expected Modes", isOn: displayChoice(\.showExpectedModes))
+                Toggle("Channels", isOn: displayChoice(\.showChannels))
+                Toggle("My Band Plan Entries", isOn: displayChoice(\.showMine))
+                Toggle("Memories", isOn: displayChoice(\.showMemories))
+                Divider()
+                BandPlanColorsPicker(title: "Band Plan Colors", controller: controller)
+                Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
+            }
             BandPlanMenuItem()
-            BandPlanColorsPicker(title: "Band Plan Colors", controller: controller)
-            Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
             Divider()
             ForEach(Array(SidebarTab.allCases.enumerated()), id: \.element) { index, tab in
                 Toggle("Sidebar: " + tab.title, isOn: Binding(get: { controller.layout.showsSidebar && controller.sidebarTab == tab },
@@ -167,12 +170,15 @@ public struct StationCommands: Commands {
             }
             Button("Look for Receivers") { controller.scanReceiversInBackground() }
                 .keyboardShortcut("r", modifiers: .command)
-            Button("Stop") { controller.stop() }
-                .keyboardShortcut(".", modifiers: .command)
-                .disabled(controller.sourceName == nil)
-            if controller.needsManualRestart {
-                Button("Restart Receiver") { controller.restartAfterStall() }
+            if controller.sourceName != nil {
+                Button("Stop") { controller.stop() }
+                    .keyboardShortcut(".", modifiers: .command)
+            } else {
+                Button("Start") { controller.startLastReceiver() }
+                    .disabled(controller.startableReceiver == nil)
             }
+            Button("Restart Receiver") { controller.restartAfterStall() }
+                .disabled(!controller.needsManualRestart)
             Divider()
             Menu("Band") {
                 BandMenuItems(controller: controller) { controller.tune(toBand: $0) }
@@ -185,25 +191,19 @@ public struct StationCommands: Commands {
                 .keyboardShortcut(.rightArrow, modifiers: .command)
                 .disabled(controller.receiver == nil)
             Divider()
-            Button("Self-Test…") { openWindow(id: SelfTestWindow.windowID) }
+            Menu("Scan") { ScanMenuItems(controller: controller) }
+            // Signal chain, component library, frequency reference and level
+            // calibration, each a tab of the Calibration window.
+            Menu("Calibration") { CalibrationMenuItems(controller: controller) }
         }
     }
 
     // MARK: Listen
 
-    /// Side by side: to a radio operator, a digital mode is one more way to
-    /// listen.
-    @CommandsBuilder
-    private var listenAndDecodeMenus: some Commands {
-        audioMenu
-        MemoryCommands(controller: controller)
-        DecoderCommands(controller: controller)
-    }
-
     /// The Listen menu: demodulating the signal under the VFO to audio
     /// (the sidebar's Listen section and Listen Here), not the Mac's sound
     /// settings.
-    private var audioMenu: some Commands {
+    private var listenMenu: some Commands {
         CommandMenu("Listen") {
             Toggle("Listening", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
                 .keyboardShortcut("l", modifiers: .command)
@@ -211,12 +211,14 @@ public struct StationCommands: Commands {
             Toggle("Mute", isOn: $controller.audio.muted)
                 .keyboardShortcut("m", modifiers: [.command, .option])
             Divider()
-            ForEach(Array(ListenMode.allCases.enumerated()), id: \.element) { index, mode in
-                Toggle(mode.name, isOn: Binding(
-                    get: { controller.audio.mode == mode },
-                    set: { on in if on { controller.pickListenMode(mode) } }
-                ))
-                .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
+            Menu("Mode") {
+                ForEach(Array(ListenMode.allCases.enumerated()), id: \.element) { index, mode in
+                    Toggle(mode.name, isOn: Binding(
+                        get: { controller.audio.mode == mode },
+                        set: { on in if on { controller.pickListenMode(mode) } }
+                    ))
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
+                }
             }
             Divider()
             Group {
@@ -235,6 +237,9 @@ public struct StationCommands: Commands {
                     .keyboardShortcut("j", modifiers: [.command, .option])
             }
             .disabled(!controller.audio.enabled)
+            Divider()
+            SaveMemoryMenuItem(controller: controller)
+            Menu("Memories") { MemoryMenuItems(controller: controller) }
             Divider()
             Button(controller.isZoomedOnVFO ? "Zoom Back Out from Listening Frequency" : "Zoom to Listening Frequency") {
                 controller.toggleZoomToVFO()
@@ -303,33 +308,38 @@ public struct StationCommands: Commands {
                 .disabled(controller.markerRange == nil)
             Menu("Clear Markers") { ClearMarkerItems(controller: controller) }
                 .disabled(controller.markers.isEmpty && !controller.canRestoreMarkers)
+            Divider()
             Menu("Detection") { DetectionMenuItems(controller: controller) }
+            // The Radar Analysis window and what to analyze in it.
+            Menu("Radar") { RadarMenuItems(controller: controller) }
+        }
+    }
+
+    // MARK: Decode
+
+    private var decodeMenu: some Commands {
+        CommandMenu("Decode") {
+            DecoderMenuItems(controller: controller)
+        }
+    }
+
+    // MARK: Tools
+
+    /// What runs beside watching and listening, most of it in a window of
+    /// its own.
+    private var toolsMenu: some Commands {
+        CommandMenu("Tools") {
+            Menu("Monitoring") { MonitorMenuItems(controller: controller) }
+            Divider()
             Menu("Propagation") { PropagationMenuItems(controller: controller) }
-            Menu("Scan") { ScanMenuItems(controller: controller) }
+            Menu("Ionosphere & GPS") { IonosphereMenuItems(ionosphere: controller.ionosphere) }
             Menu("Chirp Finder") { ChirpMenuItems(controller: controller) }
+            Divider()
             Menu("Interference") { InterferenceMenuItems(controller: controller) }
             Divider()
+            Button("Self-Test…") { openWindow(id: SelfTestWindow.windowID) }
             Button("Show System Log") { openWindow(id: EventLogWindow.windowID) }
                 .keyboardShortcut("l", modifiers: [.command, .option])
-        }
-    }
-
-    // MARK: Radar
-
-    /// The Radar menu: the Radar Analysis window and what to analyze in it.
-    private var radarMenu: some Commands {
-        CommandMenu("Radar") {
-            RadarMenuItems(controller: controller)
-        }
-    }
-
-    // MARK: Calibration
-
-    /// Signal chain, component library, frequency reference and level
-    /// calibration, each a tab of the Calibration window.
-    private var calibrationMenu: some Commands {
-        CommandMenu("Calibration") {
-            CalibrationMenuItems(controller: controller)
         }
     }
 

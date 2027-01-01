@@ -48,7 +48,7 @@ enum PropagationStyle {
 
 // MARK: Menu
 
-/// The Propagation menu's items, shared by the menu bar and the sidebar.
+/// The items of Tools > Propagation, also in the sidebar.
 public struct PropagationMenuItems: View {
     let controller: StationController
     @Environment(\.openWindow) private var openWindow

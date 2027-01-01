@@ -23,10 +23,10 @@ It needs no list of sounders, no exact clock and no extra hardware.
 1. Tune anywhere from 3 to 30 MHz with a wide capture. 6 MS/s follows a chirp
    for nearly a minute; 2 MS/s works too. At least 150 kHz of usable spectrum
    is needed.
-2. Turn on **Analysis > Chirp Finder > Listen for Chirps**.
+2. Turn on **Tools > Chirp Finder > Listen for Chirps**.
 3. Leave the tuning alone. A retune ends the search, reports what was heard
    up to then, and starts a new one.
-4. Open **Analysis > Chirp Finder > Chirp Finder Window…** for the results.
+4. Open **Tools > Chirp Finder > Chirp Finder Window…** for the results.
 
 A chirp appears when it has had time to cross the whole capture, so at
 6 MS/s and 100 kHz/s it can be listed up to a minute after it started. A

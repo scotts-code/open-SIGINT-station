@@ -66,7 +66,7 @@ periodicity readout uses only the newest segment.
 ## Choosing what is detected
 
 Automatic event detection can be switched off, or narrowed to the detectors
-you want, from the **Detection** menu in the menu bar (⇧⌘D toggles detection,
+you want, from **Analysis > Detection** in the menu bar (⇧⌘D toggles detection,
 ⇧⌘E toggles the marks on the waterfall) or from the gear on the Events header.
 The gear also sets each detector's sensitivity:
 

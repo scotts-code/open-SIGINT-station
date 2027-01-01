@@ -91,7 +91,7 @@ public struct InspectorScene: Scene {
         .defaultSize(width: 980, height: 760)
         #endif
 
-        // Receiver > Self-Test…, here for the same reason.
+        // Tools > Self-Test…, here for the same reason.
         WindowGroup("Self-Test", id: SelfTestWindow.windowID) {
             SelfTestWindow(controller: controller)
                 .secondaryWindow()

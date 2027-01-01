@@ -568,7 +568,7 @@ extension StationController {
         return radarWorkspaces[id]
     }
 
-    /// The radar results the Radar menu acts on: those of the window used last.
+    /// The radar results Analysis > Radar acts on: those of the window used last.
     public var radar: RadarWorkspace { radarWorkspaces[currentRadarID] ?? recentRadar }
 
     /// Readies a box's own radar results; returns the id of their window.

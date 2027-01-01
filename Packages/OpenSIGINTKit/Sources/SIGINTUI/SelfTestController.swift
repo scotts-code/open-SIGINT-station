@@ -18,7 +18,7 @@ import AppKit
 #endif
 
 /// Runs the self-test: a set of checks of the open receiver and the app
-/// (Receiver > Self-Test…). Most need nobody at the controls; the guided
+/// (Tools > Self-Test…). Most need nobody at the controls; the guided
 /// steps, in SelfTestGuided.swift, ask for a hand. It works the
 /// receiver through the same calls the window's controls use, measures what
 /// comes back, and puts every setting back afterwards.

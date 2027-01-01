@@ -19,7 +19,7 @@ every day, so a known storm is a good place to start.
      10 May 2024 (day 131):
      `https://noaa-cors-pds.s3.amazonaws.com/rinex/2024/131/p041/p0411310.24d.gz`.
      Change both 131s to 129 for a quiet day.
-2. Choose **Ionosphere & GPS > Open GNSS Observations…**, or drop files on the
+2. Choose **Tools > Ionosphere & GPS > Open GNSS Observations…**, or drop files on the
    window. Several can be open at once.
 3. Pick a plot. Point at a line to read it, and click it (or its satellite in
    the list) to bring it to the front.

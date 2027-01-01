@@ -918,15 +918,15 @@ public final class StationController {
     public internal(set) var currentRadarID = 0
     /// FT8, FT4, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
     @ObservationIgnored public let decoders: DecoderController
-    /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
+    /// Chirp sounders heard, live or in a recording (Tools > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
     /// The band plan with the user's edits (View > Band Plan…).
     @ObservationIgnored public let bandPlan: BandPlanStore
-    /// Combs of evenly spaced lines and the site noise survey (Analysis > Interference).
+    /// Combs of evenly spaced lines and the site noise survey (Tools > Interference).
     @ObservationIgnored public let interference: InterferenceController
     /// Electron content from GNSS observation files (the Ionosphere window).
     @ObservationIgnored public let ionosphere = IonosphereController()
-    /// The Self-Test window (Receiver > Self-Test…).
+    /// The Self-Test window (Tools > Self-Test…).
     @ObservationIgnored public let selfTest: SelfTestController
     /// The notches the user placed on radio frequencies.
     public let notches: NotchController
