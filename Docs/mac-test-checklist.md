@@ -1057,7 +1057,8 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   whistle that fades and comes back should stay out. WWV on 5 or 10 MHz, in USB
   tuned 1 kHz below it, is a good test.
 - [ ] On a frequency with sharp clicks, turn on **Noise blanker**. The clicks
-  should get quieter and the line under it should show a small percentage. The
+  should get quieter, more so as you move **Silencing** to the right, and the
+  last line under it should show a small percentage. The
   waterfall should look the same with it on and off.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.

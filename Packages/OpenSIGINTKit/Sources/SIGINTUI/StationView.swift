@@ -1553,27 +1553,48 @@ private struct ListenCleanupRows: View {
 
     private static let notchHelp: String = """
         Automatic notch
-        Takes up to five steady whistles out of the sound, about half a second after they start. For AM, USB, LSB and NFM voice; \
+        Takes up to five steady whistles out of the sound, about half a second after they start, and keeps them out when they fade and return. For AM, USB, LSB and NFM voice; \
         not for CW, where the tone is the signal, or music, whose held notes it would remove. It changes only what you hear and Record Audio.
         """
 
     private func blankerLevel(_ level: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            NumberSlider(title: "Above", value: Binding(get: { level }, set: { (new: Double) in controller.audio.blankerDB = new.rounded() }),
+            blankerNote("For short clicks and crackles, not steady hiss.")
+            NumberSlider(title: "Silencing", value: Binding(get: { level }, set: { (new: Double) in controller.audio.blankerDB = new.rounded() }),
                          range: NoiseBlanker.thresholdRange, step: 1, unit: "dB",
-                         help: "How far above the average a click must rise to be silenced. A lower number silences more clicks, and more of the signal.",
-                         fieldWidth: 48, valueColumn: valueColumn)
+                         help: "How far above the average signal a click must rise to be silenced. Further right silences weaker clicks too, and at some point the signal itself.",
+                         reversed: true, fieldWidth: 48, valueColumn: valueColumn)
                 .padding(.trailing, accessoryWidth + 4)
-            Text(blankedText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .help("The share of the time that is silenced. Above about 5% the blanker costs signal too: raise the level.")
+            sliderEnds
+            blankerNote(String(format: "Clicks %.0f dB or more above the average signal go silent.", level))
+            blankerNote(blankedText)
+                .help("The share of the time that is silenced. Above about 5% the blanker takes signal too: move the slider left.")
         }
     }
 
+    /// What each end of the blanker's slider does, under the slider itself.
+    private var sliderEnds: some View {
+        HStack(spacing: 0) {
+            Text("Less")
+            Spacer(minLength: 4)
+            Text("More")
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 62)
+        .padding(.trailing, valueColumn + accessoryWidth + 10)
+    }
+
+    private func blankerNote(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var blankedText: String {
-        controller.blankedPercent.map { (share: Double) -> String in String(format: "Silencing %.1f%% of the time", share) } ?? "Silencing nothing yet"
+        controller.blankedPercent.map { (share: Double) -> String in String(format: "Now silent %.1f%% of the time", share) } ?? "No clicks silenced yet"
     }
 
     private var notchToggle: some View {

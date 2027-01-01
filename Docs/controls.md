@@ -530,9 +530,12 @@ and what Record Audio saves. Raw recordings, the display, measurements and the
 decoders use the signal as it was received ([how they work](weak-signals.md)).
 
 - **Noise blanker** silences short, strong clicks, such as ignition, electric
-  fences and switching noise. **Above** sets how far over the average a click
-  must rise, 12 dB to start with. The line under it says how much of the time
-  is silenced: above about 5% it costs signal too, so raise the level.
+  fences and switching noise. It does nothing for steady hiss. The
+  **Silencing** slider runs from Less to More. The number beside it is how far
+  above the average signal a click must rise to be silenced, 12 dB to start
+  with; further right the number is lower, so weaker clicks go too. The last
+  line says how much of the time is silent now: above about 5% it takes signal
+  too, so move the slider left.
 - **Automatic notch** takes up to five steady whistles out of voice, about half
   a second after they start, and lists their pitch. It is for AM, USB, LSB and
   NFM; it stays out of CW and WFM. A notch stays for 10 s after its whistle
