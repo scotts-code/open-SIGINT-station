@@ -36,6 +36,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     /// Waterfall lines per second.
     public var rowsPerSecond = 30.0
     public var colorMap: ColorMap = .classic
+    /// Where the middle color falls (`WaterfallColors.midtones`).
+    public var midtones = WaterfallColors.evenMidtones
     /// Fit the dB range to the noise and the strongest signal continuously.
     public var autoScale = true
     public var scale = DisplayScale.default
@@ -69,7 +71,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
+        case fftSize, window, averaging, rowsPerSecond, colorMap, midtones, autoScale, scale, showPeakHold, historyFollowsTuning
         case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, showDecoderMarks, bandPlanColors
     }
 
@@ -83,6 +85,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         averaging = (try? c.decodeIfPresent(Float.self, forKey: .averaging)) ?? d.averaging
         rowsPerSecond = (try? c.decodeIfPresent(Double.self, forKey: .rowsPerSecond)) ?? d.rowsPerSecond
         colorMap = (try? c.decodeIfPresent(ColorMap.self, forKey: .colorMap)) ?? d.colorMap
+        midtones = WaterfallColors.clamped((try? c.decodeIfPresent(Double.self, forKey: .midtones)) ?? d.midtones)
         autoScale = (try? c.decodeIfPresent(Bool.self, forKey: .autoScale)) ?? d.autoScale
         scale = (try? c.decodeIfPresent(DisplayScale.self, forKey: .scale)) ?? d.scale
         showPeakHold = (try? c.decodeIfPresent(Bool.self, forKey: .showPeakHold)) ?? d.showPeakHold
@@ -97,6 +100,9 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showDecoderMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showDecoderMarks)) ?? d.showDecoderMarks
         bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
+
+    /// How levels become colors.
+    public var colors: WaterfallColors { WaterfallColors(colorMap, midtones: midtones) }
 }
 
 /// Where demodulated audio goes.
@@ -356,7 +362,7 @@ public final class StationController {
     public static func recordingFiles(_ base: URL) -> [URL] {
         [URL(fileURLWithPath: base.path + ".sigmf-meta"), URL(fileURLWithPath: base.path + ".sigmf-data")]
     }
-    /// Seconds of raw IQ kept in memory (the Signal & Waterfall Buffer section's setting).
+    /// Seconds of raw IQ kept in memory (Raw I/Q buffer, in the Raw Signal section).
     public var rollingBufferSeconds: Double {
         get { historySettings.iqSeconds }
         set { historySettings.iqSeconds = newValue }
@@ -482,6 +488,13 @@ public final class StationController {
     public var collapsedSections: Set<SidebarSection> = [] {
         didSet { scheduleSave() }
     }
+    /// The sidebar tab showing, remembered between launches.
+    public var sidebarTab: SidebarTab = .radio {
+        didSet { if sidebarTab != oldValue { scheduleSave() } }
+    }
+    /// Order of the sidebar's carrier list. Here, not in the view, which is
+    /// gone while another tab shows.
+    public var carrierSort: CarrierSort = .frequency
     /// The Open Recording file panel (the sidebar button and File menu).
     public var showingImporter = false
     /// The tab the Settings window shows.
@@ -656,6 +669,17 @@ public final class StationController {
     public internal(set) var settingsChanges: [Int] = []
     /// What changed at each of those lines, such as "retuned to 9.927 MHz".
     public internal(set) var settingsChangeNotes: [Int: String] = [:]
+    /// Lines where the open recording was moved by hand (also in
+    /// `settingsChanges`, which draws their marks).
+    @ObservationIgnored var playbackJumpLines: Set<Int> = []
+    /// Lines where the open recording started over by itself, oldest first.
+    /// (Not in `settingsChanges`: a short recording would fill the history
+    /// bar with them.)
+    public internal(set) var recordingStartLines: [Int] = []
+    /// When the open recording began, if it says (read once: every line asks).
+    @ObservationIgnored var recordingAnchor: TimeAnchor?
+    /// A move whose first waterfall line has not come yet.
+    @ObservationIgnored var pendingPlaybackJump: PlaybackJump?
     /// The latest display-data sweep track of a selected box.
     public internal(set) var sweepTrack: SweepTrackResult?
     /// An event just jumped to, drawn highlighted for a moment.
@@ -1417,6 +1441,7 @@ public final class StationController {
         // would reach the screen, the sound or the decoders.
         if displayedChannel != 0 { displayedChannel = 0 }
         fileSource = source
+        recordingAnchor = FileSource.recordingAnchor(startDate: source.recording.metadata.startDate, sampleRate: source.recording.sampleRate)
         sourceName = source.recording.name
         // The buffer keeps the receiver's resolution when the recording
         // names it (our cf32 recordings of 14-bit receivers fit int16),
@@ -1446,8 +1471,12 @@ public final class StationController {
     /// How often the sound to the speakers broke since launch.
     var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
+    /// Moves the open recording to a fraction (0 to 1) of its length. The
+    /// waterfall marks where its lines carry on from there.
     public func seekFile(toFraction fraction: Double) {
-        fileSource?.seek(toFraction: fraction)
+        guard let fileSource else { return }
+        notePlaybackJump(fileSource.seek(toFraction: fraction), in: fileSource.recording)
+        fileProgress = min(max(fraction, 0), 1)
     }
 
     /// Stop pressed: closes the source, and the app will not reopen it at
@@ -1482,6 +1511,8 @@ public final class StationController {
         openDevice = nil
         fileSource?.stop()
         fileSource = nil
+        pendingPlaybackJump = nil
+        recordingAnchor = nil
         recordingAnnotations = nil
         savedBand = nil
         annotationBoxCache = nil
@@ -1709,15 +1740,16 @@ public final class StationController {
     }
 
     /// `centerFrequency` names the signal when it isn't the displayed
-    /// receiver's, such as one from a recording.
-    func newRecordingURL(prefix: String = "rec", centerFrequency: Double? = nil) throws -> URL {
+    /// receiver's, such as one from a recording, and `date` is when it was
+    /// received when that isn't now.
+    func newRecordingURL(prefix: String = "rec", centerFrequency: Double? = nil, date: Date = Date()) throws -> URL {
         try FileManager.default.createDirectory(at: checkedRecordingsDirectory(), withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        let frequency = (centerFrequency ?? displayedSettings?.centerFrequencyHz).map { String(format: "%.0fkHz", $0 / 1e3) } ?? "unknown"
-        let base = "\(prefix)_\(formatter.string(from: Date()))_\(frequency)"
+        let frequency = (centerFrequency ?? displayedSettings?.centerFrequencyHz ?? captureCenter).map { String(format: "%.0fkHz", $0 / 1e3) } ?? "unknown"
+        let base = "\(prefix)_\(formatter.string(from: date))_\(frequency)"
         // Names go by the second: a second recording in the same second
         // gets its own name rather than writing over the first.
         var url = recordingsDirectory.appendingPathComponent(base)
@@ -1905,6 +1937,7 @@ public final class StationController {
         state.lastAnalysis = lastAnalysisFile
         state.declinedAnalysis = declinedAnalysis
         state.recentBands = recentBandIDs
+        state.sidebarTab = sidebarTab.rawValue
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -1945,6 +1978,7 @@ public final class StationController {
         if let saved = state.spectrumFraction { spectrumFraction = saved }
         if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
         if let saved = state.collapsedSections { collapsedSections = Set(saved.compactMap(SidebarSection.init(rawValue:))) }
+        if let saved = state.sidebarTab.flatMap(SidebarTab.init(rawValue:)) { sidebarTab = saved }
         if let saved = state.askToSaveAnalysisOnQuit { askToSaveAnalysisOnQuit = saved }
         lastAnalysisFile = state.lastAnalysis
         declinedAnalysis = state.declinedAnalysis
@@ -2526,12 +2560,12 @@ public final class StationController {
         spectrum = row.powerDB
         updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
-        if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
+        if waterfall.autoScale, let fitted = Self.fittedScale(row.powerDB, span: viewport.span, savedBand: savedBand) {
             // Straight there after a change that moves every level, closely
             // after a retune, else steady (AutoRange).
             if autoRangeSnap {
                 lineRange.restart(jump: true)
-                if let detail = row.detail, let fine = DisplayScale.fitted(to: detail.powerDB) {
+                if let detail = row.detail, let fine = Self.fittedScale(detail.powerDB, span: detail.span, savedBand: savedBand) {
                     detailRange.restart(jump: true)
                     _ = detailRange.follow(fine, seconds: secondsPerLine)
                 }
@@ -2568,7 +2602,7 @@ public final class StationController {
             if !sameBins { detailPeakHold.reset() }
             detailPeakHold.update(with: detail.powerDB)
         }
-        guard waterfall.autoScale, let fitted = DisplayScale.fitted(to: detail.powerDB) else {
+        guard waterfall.autoScale, let fitted = Self.fittedScale(detail.powerDB, span: detail.span, savedBand: savedBand) else {
             detailRange = AutoRange()
             return
         }
@@ -2722,6 +2756,7 @@ struct SessionState: Codable {
     var declinedAnalysis: DeclinedAnalysis?
     /// Band ids for the Band menu's Recent list, newest first.
     var recentBands: [String]?
+    var sidebarTab: String?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
          userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
@@ -2755,6 +2790,7 @@ struct SessionState: Codable {
         lastAnalysis = try? c.decodeIfPresent(String.self, forKey: .lastAnalysis)
         declinedAnalysis = try? c.decodeIfPresent(DeclinedAnalysis.self, forKey: .declinedAnalysis)
         recentBands = try? c.decodeIfPresent([String].self, forKey: .recentBands)
+        sidebarTab = try? c.decodeIfPresent(String.self, forKey: .sidebarTab)
     }
 }
 

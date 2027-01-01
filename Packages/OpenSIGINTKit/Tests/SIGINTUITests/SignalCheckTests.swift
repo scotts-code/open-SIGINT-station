@@ -202,6 +202,54 @@ final class SignalCheckTests: XCTestCase {
         XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 222.8e6)
     }
 
+    /// Nothing on the input: only what the receiver makes.
+    func testBirdieHunt() async throws {
+        let station = makeStation(SimulatedEmitter.clockScene.filter { $0.falseMultiple != nil } + [
+            SimulatedEmitter(name: "steady", frequencyHz: 224e6, levelDBFS: -40),
+            SimulatedEmitter(name: "fixed", frequencyHz: -300_000, levelDBFS: -40, falseMultiple: 0),
+        ])
+        defer { station.close() }
+        try await open(station, at: 222.8e6)
+        station.signalCheck.startHunt(222e6 ... 227e6)
+        XCTAssertTrue(station.signalCheck.isHunting)
+        await station.signalCheck.finish()
+        let hunt = try XCTUnwrap(station.signalCheck.hunt)
+        XCTAssertTrue(hunt.finished, hunt.problem ?? "")
+        XCTAssertNil(hunt.problem)
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 222.8e6)
+        XCTAssertEqual(hunt.result.patterns.map(\.multiple), [7])
+        XCTAssertEqual(hunt.result.steady.count, 1)
+        XCTAssertEqual(hunt.result.steady.first?.frequency ?? 0, 224e6, accuracy: 50)
+        XCTAssertGreaterThan(hunt.result.fixed, 0)
+        XCTAssertTrue(station.interference.patterns.isEmpty, "nothing is kept without asking")
+
+        station.signalCheck.saveHunt()
+        XCTAssertEqual(station.interference.patterns.count, 1)
+        try await tune(station, 224.3e6)
+        for _ in 0 ..< 100 where station.interference.madeLines.isEmpty || station.interference.madeLinesCenter != 224.3e6 {
+            await station.interference.step()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let steady = station.interference.madeLines.filter { $0.pattern == nil }
+        XCTAssertEqual(steady.count, 1)
+        XCTAssertEqual(steady.first?.frequency ?? 0, 224e6, accuracy: 100)
+
+        // Stopped half way: back where it was, and nothing saved by itself.
+        station.signalCheck.startHunt(150e6 ... 200e6)
+        try await wait { station.displayedSettings?.centerFrequencyHz != 224.3e6 }
+        station.signalCheck.cancel()
+        XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 224.3e6)
+        XCTAssertEqual(station.signalCheck.hunt?.finished, false)
+    }
+
+    func testHuntSteps() async throws {
+        let centers = BirdieHunt.centers(100e6 ... 110e6, limits: 1e3 ... 2e9, usableWidth: 1.5e6)
+        XCTAssertEqual(centers.first, 100.6e6)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(centers.last) + 0.75e6, 110e6)
+        for (a, b) in zip(centers, centers.dropFirst()) { XCTAssertLessThanOrEqual(b - a, 1.2e6 + 1) }
+        XCTAssertTrue(BirdieHunt.centers(100e6 ... 110e6, limits: 1e3 ... 30e6, usableWidth: 1.5e6).isEmpty)
+    }
+
     func testReceiverFollowsListenSitsOutACheck() async throws {
         let station = makeStation()
         defer {

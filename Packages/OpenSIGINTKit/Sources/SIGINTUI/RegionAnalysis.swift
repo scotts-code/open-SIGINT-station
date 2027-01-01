@@ -160,6 +160,14 @@ public struct ExtractedRegion: Sendable {
 
     public var count: Int { samples.count / 2 }
     public var duration: Double { sampleRate > 0 ? Double(count) / sampleRate : 0 }
+    var startDate: Date { Date(timeIntervalSinceReferenceDate: startTime) }
+    /// The center frequency, or nil when the signal came without one.
+    var knownCenter: Double? { centerKnown ? centerFrequency : nil }
+
+    /// "16:52:30" today, "Dec 29, 2026, 16:52:30" on another day.
+    func startText(now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        PlaybackClock.dated(startDate, now: now, timeZone: timeZone)
+    }
 
     /// - Parameters:
     ///   - slice: the buffered samples for `region.samples`.
@@ -237,7 +245,7 @@ public struct ExtractedRegion: Sendable {
                                  FrequencyFormatting.string(hertz: bandwidth), FrequencyFormatting.string(hertz: centerFrequency, decimals: 3),
                                  FrequencyFormatting.sampleRate(region.sampleRate))
         let recorder = try IQRecorder(baseURL: baseURL, context: context, channel: region.channel,
-                                      startDate: Date(timeIntervalSinceReferenceDate: startTime), description: description,
+                                      startDate: startDate, description: description,
                                       extraGlobal: centerKnown ? SavedBand.fields((centerFrequency - bandwidth / 2) ... (centerFrequency + bandwidth / 2)) : [:])
         try recorder.append(IQBlock(samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency,
                                     startIndex: 0, channel: region.channel))

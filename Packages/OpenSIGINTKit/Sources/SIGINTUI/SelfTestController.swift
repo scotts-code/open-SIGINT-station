@@ -41,8 +41,10 @@ public final class SelfTestController {
     public private(set) var changes: [String] = []
     /// Which checks the next run makes.
     public var part = SelfTestPart.unattended { didSet { showPlan() } }
-    /// Add the 30-minute run at the end.
-    public var includeEndurance = false
+    /// The checks the user unticked. The 30-minute run starts out as one.
+    public private(set) var unticked: Set<SelfTestCheck> = [.endurance]
+    /// Results of this session's runs before the last one, by check.
+    private var earlier: [SelfTestCheck: SelfTestResult] = [:]
     /// What the test is asking for now, if anything.
     public internal(set) var prompt: SelfTestPrompt?
     @ObservationIgnored var givenAnswer: String?
@@ -56,6 +58,8 @@ public final class SelfTestController {
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored private let directory: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// What the run under way leaves out, for its report.
+    @ObservationIgnored private var leftOut: [SelfTestCheck] = []
     @ObservationIgnored var saved: Saved?
     @ObservationIgnored var metrics: [SelfTestMetric] = []
     /// The settings the test itself asked for last: any others mean the
@@ -110,8 +114,57 @@ public final class SelfTestController {
     }
 
     /// The checks the next run makes.
-    private var plan: [SelfTestCheck] {
-        SelfTestCheck.allCases.filter { part.includes($0) && ($0 != .endurance || includeEndurance) }
+    public var plan: [SelfTestCheck] { SelfTestCheck.allCases.filter { part.includes($0) && !unticked.contains($0) } }
+
+    /// The next run makes every check of the chosen kind. The 30-minute run
+    /// is an extra, so it does not count.
+    public var plansAll: Bool { missing(from: plan).isEmpty }
+
+    /// The checks of the chosen kind that `checks` lacks.
+    private func missing(from checks: [SelfTestCheck]) -> [SelfTestCheck] {
+        SelfTestCheck.allCases.filter { part.includes($0) && $0 != .endurance && !checks.contains($0) }
+    }
+
+    public func setTicked(_ check: SelfTestCheck, _ on: Bool) {
+        if on { unticked.remove(check) } else { unticked.insert(check) }
+    }
+
+    /// Ticks everything again but the 30-minute run, which stays as it is.
+    public func tickAll() { unticked.formIntersection([.endurance]) }
+
+    /// One line of the window's list.
+    struct Row: Identifiable, Equatable {
+        enum Source { case lastRun, earlierRun, none }
+
+        var result: SelfTestResult
+        var source: Source
+        var id: String { result.id }
+    }
+
+    /// Every check of the chosen kind with its newest result, so running one
+    /// again leaves the others' results in view.
+    var rows: [Row] {
+        let current = isRunning || report != nil ? results : []
+        return SelfTestCheck.allCases.filter(part.includes).map { check in
+            if let result = current.first(where: { $0.check == check }) { return Row(result: result, source: .lastRun) }
+            if let result = earlier[check] { return Row(result: result, source: .earlierRun) }
+            return Row(result: SelfTestResult(check, .waiting), source: .none)
+        }
+    }
+
+    /// Moves the last run's results aside for the next one.
+    private func keepEarlierResults(receiver: String?) {
+        guard let report else { return }
+        // Another receiver's results say nothing about this one.
+        if report.receiver != receiver {
+            earlier = [:]
+            return
+        }
+        for result in report.results {
+            // A check that a stopped run did not get to keeps its older result.
+            if report.stopped != nil, result.outcome == .notTested, earlier[result.check] != nil { continue }
+            earlier[result.check] = result
+        }
     }
 
     /// Lists the checks to come, unless a run's results are on show.
@@ -131,17 +184,26 @@ public final class SelfTestController {
         if station.scanStatus.isRunning { return "Stop the scan first." }
         if let run = station.guidedRun, !run.finished { return "Finish or cancel the guided calibration first." }
         if !station.monitorSessions.isEmpty { return "A scheduled session is running." }
-        if !station.decoders.jobs.isEmpty { return "Turn off live decoding first (the Decode menu)." }
-        #if os(macOS) || os(Linux)
-        if station.decoders.hdRadio.isOn { return "Turn off Live HD Radio first (the Decode menu)." }
-        if station.decoders.link.isOn { return "Stop sending the channel to another program first (the Decoders window)." }
-        #endif
-        if station.chirps.settings.live { return "Turn off Listen for Chirps first (the Analysis menu)." }
         return nil
     }
 
+    /// What the live decoders, the chirp finder, HD Radio and the link to
+    /// another program show while the test has the receiver. They stay on
+    /// and go on by themselves when it ends, so nothing has to be turned off.
+    static let pausedText = "Paused while the self-test runs."
+
+    /// Runs the ticked checks.
     public func start() {
-        guard !isRunning, unavailableReason == nil, let station, let device = station.openDevice else { return }
+        if let chosenChecks { start(chosenChecks, leftOut: []) } else { start(plan, leftOut: missing(from: plan)) }
+    }
+
+    /// Runs one check, whatever is ticked.
+    public func start(only check: SelfTestCheck) { start([check], leftOut: missing(from: [check])) }
+
+    private func start(_ checks: [SelfTestCheck], leftOut: [SelfTestCheck]) {
+        guard !isRunning, !checks.isEmpty, unavailableReason == nil, let station, let device = station.openDevice else { return }
+        keepEarlierResults(receiver: station.receiver?.profile.name)
+        self.leftOut = leftOut
         let view = station.viewport
         saved = Saved(device: device, settings: station.channelSettings, channel: station.displayedChannel, audio: station.audio,
                       vfoByTuner: station.vfoByTuner, recentBandIDs: station.recentBandIDs,
@@ -155,7 +217,6 @@ public final class SelfTestController {
         foundSignals = [:]
         report = nil
         changes = []
-        let checks = chosenChecks ?? plan
         results = checks.map { SelfTestResult($0, .waiting) }
         startedAt = Date()
         isRunning = true
@@ -216,7 +277,7 @@ public final class SelfTestController {
         station.scheduleSave()
         let made = makeReport(stopped: stopped)
         saved = nil
-        if let earlier = lastReport(receiver: made.receiver) { changes = made.changes(since: earlier) }
+        changes = made.changes(since: earlierReports(like: made))
         report = made
         save(made)
         station.log("Self-test finished: \(made.headline)" + (stopped.map { " (stopped: \($0))" } ?? ""))
@@ -255,7 +316,8 @@ public final class SelfTestController {
         SelfTestReport(date: startedAt ?? Date(), build: AppVersion.current.text,
                        system: ProcessInfo.processInfo.operatingSystemVersionString,
                        receiver: station?.receiver?.profile.name ?? saved?.device.name ?? "none",
-                       seconds: Date().timeIntervalSince(startedAt ?? Date()), results: results, metrics: metrics, stopped: stopped)
+                       seconds: Date().timeIntervalSince(startedAt ?? Date()), results: results, metrics: metrics, stopped: stopped,
+                       leftOut: leftOut.isEmpty ? nil : leftOut)
     }
 
     /// Keeps the results so far, before a step that could crash the app: a
@@ -288,6 +350,9 @@ public final class SelfTestController {
         save(old)
         report = old
         results = old.results
+        // The list shows one kind of check: the kind that ran.
+        let guided = old.results.filter(\.check.isGuided).count
+        part = guided == 0 ? .unattended : guided == old.results.count ? .guided : .both
     }
 
     private func save(_ report: SelfTestReport) {
@@ -303,19 +368,25 @@ public final class SelfTestController {
         }
     }
 
-    /// The newest saved report of a whole run with this receiver model that
-    /// has something to compare (one of guided steps alone does not).
-    private func lastReport(receiver: String) -> SelfTestReport? {
+    /// The newest saved reports of runs with this receiver model that were
+    /// not stopped, back to where every number of `report` has one to be
+    /// compared with.
+    private func earlierReports(like report: SelfTestReport) -> [SelfTestReport] {
         guard let directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        else { return nil }
+        else { return [] }
         let newest = files.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
-        for url in newest.prefix(20) {
-            guard let data = try? Data(contentsOf: url), let old = try? JSONDecoder().decode(SelfTestReport.self, from: data) else {
-                continue
-            }
-            if old.receiver == receiver && old.stopped == nil && !old.metrics.isEmpty { return old }
+        var wanted = Set(report.metrics.map(\.name))
+        var found: [SelfTestReport] = []
+        // Runs of one check are short, so there can be many of them.
+        for url in newest.prefix(100) where !wanted.isEmpty {
+            guard let data = try? Data(contentsOf: url), let old = try? JSONDecoder().decode(SelfTestReport.self, from: data),
+                  old.receiver == report.receiver, old.stopped == nil else { continue }
+            let names = Set(old.metrics.map(\.name))
+            guard !wanted.isDisjoint(with: names) else { continue }
+            wanted.subtract(names)
+            found.append(old)
         }
-        return nil
+        return found
     }
 
     // MARK: The run
@@ -1127,19 +1198,26 @@ public final class SelfTestController {
                 guard let offset = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search) else { continue }
                 heard.append(SelfTestJudge.Carrier(hertz: carrier, offsetHz: offset))
                 if heard.count > 1 { break stations }
-                metrics.append(SelfTestMetric("The frequency error", offset / carrier * 1e6, unit: "ppm", notable: 0.2))
                 if verdict().outcome == .passed { break stations }
-                // Outside the limit. An error of the reference stays the same
+                // Outside the limit. An error of the clock stays the same
                 // wherever the receiver is tuned, and every station has it:
-                // measure this one from another center, then find a second.
-                activity = String(format: "Measuring %g MHz again", carrier / 1e6)
-                try apply([Self.settings(profile: profile, input: input, center: carrier + 170e3)])
-                try await settle()
-                heard[0].retunedOffsetHz = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search)
+                // measure this one from two other centers, then find a second.
+                for (index, shift) in [170e3, -230e3].enumerated() {
+                    activity = String(format: "Measuring %g MHz again, %d of 2", carrier / 1e6, index + 1)
+                    try apply([Self.settings(profile: profile, input: input, center: carrier + shift)])
+                    try await settle()
+                    if let again = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search) {
+                        heard[0].retunedOffsetsHz.append(again)
+                    }
+                }
+                if verdict().outcome == .passed { break stations }
             }
         }
-        guard !heard.isEmpty else {
+        guard let first = heard.first else {
             throw NotTested(reason: "No standard-frequency station was strong enough now. Try another time of day.")
+        }
+        if let agreed = first.agreedOffsetHz {
+            metrics.append(SelfTestMetric("The frequency error", agreed / first.hertz * 1e6, unit: "ppm", notable: 0.2))
         }
         let final = verdict()
         return SelfTestResult(.frequency, final.outcome, final.text, details: final.details + [caution])

@@ -21,6 +21,8 @@ public struct DecodeLogEntry: Identifiable, Equatable, Sendable {
     public var fields: [String: String]
     /// The picture, on its way to `DecoderController.pictures`; the log keeps none.
     public var picture: DecodedPicture?
+    /// Read by a live decoder, not from a box or a recording decoded once.
+    var isLive = false
 
     /// The source as the log shows it. D-STAR's is its own frequency, which
     /// has a column already; FT8's, FT4's and WSPR's is the band's dial frequency.

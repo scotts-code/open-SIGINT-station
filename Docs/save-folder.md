@@ -4,7 +4,7 @@ The first time you save something, the app asks where your files should go. It
 saves first and asks afterwards, so the question never delays a recording. Pick
 a folder and the file you just saved moves there; everything you save later
 follows. The app then says where the file is, with a Show in Finder button.
-The Recordings section in the sidebar has one for the last recording too. Change it at any time in Settings > Files (⌘,).
+The Raw Signal section, in the sidebar's Signals tab, has one for the last recording too. Change it at any time in Settings > Files (⌘,).
 
 ## What goes where
 
@@ -75,7 +75,7 @@ so and stops the recording there. A scheduled session goes on in a new file.
 
 ## When the drive fills up
 
-The Recordings section shows how long the drive has room for at the current
+The Raw Signal section, in the Signals tab, shows how long the drive has room for at the current
 sample rate. Recording stops by itself, with the file complete, while there is
 still space left: 5 GB on the drive your home folder is on, and on others 2 GB
 or a tenth of the drive, whichever is less. A recording doesn't start when

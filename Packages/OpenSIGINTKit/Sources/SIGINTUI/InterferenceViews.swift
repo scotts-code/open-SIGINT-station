@@ -26,6 +26,7 @@ public struct InterferenceMenuItems: View {
             .disabled(!controller.interference.settings.findCombs)
         Divider()
         Button("Site Noise Survey…") { open(.survey) }
+        Button("Birdie Hunt…") { open(.birdies) }
         Button("Interference Window…") { open(.combs) }
     }
 
@@ -41,7 +42,7 @@ public struct InterferenceMenuItems: View {
 }
 
 enum InterferenceTab: String {
-    case combs, survey
+    case combs, survey, birdies
     static let key = "interferenceTab"
 }
 
@@ -71,21 +72,42 @@ struct InterferenceWindow: View {
     static let windowID = "interference"
     let controller: StationController
     @AppStorage(InterferenceTab.key) private var tab = InterferenceTab.combs.rawValue
+    // Kept here, so that they survive a change of view.
+    @State private var expanded: Set<TrackedComb.ID> = []
+    @State private var huntLow = 0.0
+    @State private var huntHigh = 0.0
 
     var body: some View {
-        TabView(selection: $tab) {
-            CombList(controller: controller).tabItem { Text("Combs") }.tag(InterferenceTab.combs.rawValue)
-            SiteNoiseSurveyView(controller: controller).tabItem { Text("Site Noise Survey") }.tag(InterferenceTab.survey.rawValue)
+        // Not a TabView: at the top of a window macOS moves its tabs into the
+        // title bar, where they take the title's place.
+        VStack(spacing: 10) {
+            Picker("View", selection: $tab) {
+                Text("Noise Sources").tag(InterferenceTab.combs.rawValue)
+                Text("Site Noise Survey").tag(InterferenceTab.survey.rawValue)
+                Text("Birdie Hunt").tag(InterferenceTab.birdies.rawValue)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            Group {
+                switch InterferenceTab(rawValue: tab) ?? .combs {
+                case .combs: NoiseSourceList(controller: controller, expanded: $expanded)
+                case .survey: SiteNoiseSurveyView(controller: controller)
+                case .birdies: BirdieHuntView(controller: controller, low: $huntLow, high: $huntHigh)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(10)
         .navigationTitle("Interference")
     }
 }
 
-/// Every comb in the capture, with its likely cause and level over time.
-private struct CombList: View {
+/// Every noise source known here, one card each: the combs in the capture,
+/// and what the receiver makes itself. Further kinds join as cards.
+private struct NoiseSourceList: View {
     let controller: StationController
-    @State private var expanded: Set<TrackedComb.ID> = []
+    @Binding var expanded: Set<TrackedComb.ID>
 
     var body: some View {
         let interference = controller.interference
@@ -104,28 +126,34 @@ private struct CombList: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             OverloadNote(controller: controller)
-            PatternList(controller: controller)
-            if interference.combs.isEmpty {
-                ContentUnavailableView("No Combs", systemImage: "waveform.path.ecg", description: Text(emptyText))
+            if interference.combs.isEmpty, interference.patterns.isEmpty, interference.ownLineCount == 0 {
+                ContentUnavailableView("No Noise Sources", systemImage: "waveform.path.ecg", description: Text(emptyText))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack {
-                    Button("Expand All") { expanded = Set(interference.combs.map(\.id)) }
+                    Button("Expand All") { expanded = Set(interference.combs.map(\.id)) }.disabled(interference.combs.isEmpty)
                     Button("Collapse All") { expanded = [] }.disabled(expanded.isEmpty)
                 }
                 .controlSize(.small)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
+                        if interference.combs.isEmpty {
+                            Text(emptyText).font(.callout).foregroundStyle(.secondary)
+                        }
                         ForEach(interference.combs) { item in
                             CombCard(controller: controller, item: item, isExpanded: Binding(
                                 get: { expanded.contains(item.id) },
                                 set: { if $0 { expanded.insert(item.id) } else { expanded.remove(item.id) } }
                             ))
                         }
+                        ReceiverSourceCards(controller: controller)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
         .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var status: String {
@@ -137,7 +165,7 @@ private struct CombList: View {
     }
 
     private var emptyText: String {
-        controller.interference.settings.findCombs ? "No evenly spaced lines in this capture." : "Turn on Find combs to look for evenly spaced lines."
+        controller.interference.settings.findCombs ? "No combs in this capture." : "Turn on Find combs to look for them."
     }
 }
 

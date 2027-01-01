@@ -82,7 +82,8 @@ public struct WaterfallSelection: Identifiable, Sendable {
 /// A box's raw signal, ready for a tool, with when it was received.
 struct BoxSignal: Sendable {
     var slice: RollingIQBuffer.Slice
-    /// Wall-clock time of the slice's first sample (seconds since 2001-01-01).
+    /// When the slice's first sample was received (seconds since 2001-01-01):
+    /// for a played-back recording that says when it was made, its own time.
     var startTime: Double
     var anchor: TimeAnchor?
     /// Set when the signal came from the box's own copy or was kept for the
@@ -140,6 +141,7 @@ extension StationController {
     /// what they already show.
     public func removeSelection(id: Int) {
         selections.removeAll { $0.id == id }
+        decoders.boxResults[id] = nil
         if radarWorkspaces[id]?.openWindows == 0 { radarWorkspaces[id] = nil }
         deactivateSelection(id: id)
     }
@@ -201,7 +203,7 @@ extension StationController {
         guard let extracted = await extract(selection.region) else { return "\(selection.name) has no raw signal left to save." }
         let context = savingContext(extracted)
         do {
-            let url = try newRecordingURL(prefix: "selection-\(selection.id)", centerFrequency: extracted.centerFrequency)
+            let url = try newRecordingURL(prefix: "selection-\(selection.id)", centerFrequency: extracted.knownCenter, date: extracted.startDate)
             _ = try await Task.detached(priority: .userInitiated) { try extracted.save(baseURL: url, context: context) }.value
             lastRecording = url
             savedSignals.note(extracted, in: url)
@@ -462,13 +464,15 @@ extension StationController {
         let reception = useOwn ? own?.reception : recent?.reception
         // Of the recording the signal came from, which need not be the one open now.
         let savedBand = reception == nil ? savedBand : reception?.recording.flatMap { SavedBand.limits(of: $0.metadata) }
+        let length = (reception == nil ? fileSource?.recording : reception?.recording)?.sampleCount
         return await Task.detached(priority: .userInitiated) { () -> BoxSignal? in
             guard let slice = ring.slice(channel: region.channel, range: region.samples), slice.sampleRate > 0 else { return nil }
             // The box's last line gives the time, so it stays right after
             // the source starts over and its sample indices with it.
-            let start = region.time.upperBound - Double(region.samples.upperBound - slice.startIndex) / slice.sampleRate
-            return BoxSignal(slice: slice, startTime: start,
-                             anchor: ring.timeAnchor(atOrBefore: slice.startIndex) ?? ring.timeAnchor(atOrBefore: ring.indexRange.upperBound),
+            let shown = region.time.upperBound - Double(region.samples.upperBound - slice.startIndex) / slice.sampleRate
+            let anchor = ring.timeAnchor(atOrBefore: slice.startIndex) ?? ring.timeAnchor(atOrBefore: ring.indexRange.upperBound)
+            return BoxSignal(slice: slice, startTime: Self.recordedTime(ofSample: slice.startIndex, anchor: anchor, length: length) ?? shown,
+                             anchor: anchor,
                              reception: reception, savedBand: savedBand)
         }.value
     }

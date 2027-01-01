@@ -130,13 +130,16 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
     public var metrics: [SelfTestMetric]
     /// Why the run ended early, if it did.
     public var stopped: String?
+    /// Checks of the chosen kind that the user left out; nil for none.
+    public var leftOut: [SelfTestCheck]?
     /// Written before a step that could take the app down with it, and
     /// replaced when the run ends. One still marked after a launch tells of
     /// an app that quit in the middle.
     public var isUnfinished: Bool?
 
     public init(date: Date, build: String, system: String, receiver: String, seconds: Double, results: [SelfTestResult],
-                metrics: [SelfTestMetric], stopped: String? = nil) {
+                metrics: [SelfTestMetric], stopped: String? = nil,
+                leftOut: [SelfTestCheck]? = nil) {
         self.date = date
         self.build = build
         self.system = system
@@ -145,6 +148,13 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
         self.results = results
         self.metrics = metrics
         self.stopped = stopped
+        self.leftOut = leftOut
+    }
+
+    /// "Partial run: 1 of 10 checks", or nil when none was left out.
+    public var partialText: String? {
+        guard let leftOut, !leftOut.isEmpty else { return nil }
+        return "Partial run: \(results.count) of \(results.count + leftOut.count) checks"
     }
 
     public func count(_ outcome: SelfTestOutcome) -> Int {
@@ -160,16 +170,19 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
         return parts.joined(separator: ", ")
     }
 
-    /// What moved since `earlier`, a run with the same receiver.
-    public func changes(since earlier: SelfTestReport) -> [String] {
-        guard earlier.receiver == receiver else { return [] }
+    /// What moved since the earlier runs with the same receiver, newest
+    /// first. A run can leave checks out, so each number is compared with the
+    /// newest run that has it.
+    public func changes(since earlier: [SelfTestReport]) -> [String] {
+        let runs = earlier.filter { $0.receiver == receiver }
         var notes: [String] = []
         for metric in metrics {
-            guard let old = earlier.metrics.first(where: { $0.name == metric.name && $0.unit == metric.unit }) else { continue }
+            let values = runs.lazy.compactMap { run in run.metrics.first { $0.name == metric.name && $0.unit == metric.unit } }
+            guard let old = values.first else { continue }
             let change: Double = metric.value - old.value
             guard abs(change) >= metric.notable else { continue }
             let direction = change > 0 ? "up" : "down"
-            notes.append(String(format: "%@ is %@ %.1f %@ since the last run (%.1f, was %.1f).", metric.name, direction,
+            notes.append(String(format: "%@ is %@ %.1f %@ since it was last checked (%.1f, was %.1f).", metric.name, direction,
                                 abs(change), metric.unit, metric.value, old.value))
         }
         return notes
@@ -183,6 +196,9 @@ public struct SelfTestReport: Codable, Sendable, Equatable {
             "\(formatter.string(from: date)), open-SIGINT-station \(build), \(system)",
             String(format: "Receiver: %@, took %.0f s", receiver, seconds),
         ]
+        if let partialText {
+            lines.append("\(partialText). Left out: " + (leftOut ?? []).map(\.title).joined(separator: ", "))
+        }
         if let stopped { lines.append("Stopped early: \(stopped)") }
         lines.append("")
         for result in results {
@@ -351,9 +367,29 @@ enum SelfTestJudge {
         var hertz: Double
         /// How far from its place it appeared; positive: too high.
         var offsetHz: Double
-        /// The same with the receiver tuned elsewhere, if that was tried.
-        var retunedOffsetHz: Double?
+        /// The same with the receiver tuned elsewhere, where that was tried.
+        var retunedOffsetsHz: [Double] = []
+
+        var readings: [Double] { [offsetHz] + retunedOffsetsHz }
+        /// How far the readings lie apart.
+        var spreadHz: Double { (readings.max() ?? 0) - (readings.min() ?? 0) }
+        /// An error of the receiver's clock is the same at every tuning. A
+        /// tuner can also land a few hertz off at some center frequencies;
+        /// then the readings differ.
+        var movesWithTuning: Bool { spreadHz > SelfTestJudge.sameReadingHz }
+        /// The offset most tunings agree on; nil when no two do.
+        var agreedOffsetHz: Double? {
+            guard movesWithTuning else { return offsetHz }
+            let sorted = readings.sorted()
+            let pairs = zip(sorted, sorted.dropFirst()).filter { $1 - $0 <= SelfTestJudge.sameReadingHz }
+            return pairs.min { $0.1 - $0.0 < $1.1 - $1.0 }.map { ($0.0 + $0.1) / 2 }
+        }
     }
+
+    /// Readings of one station closer than this count as the same, in hertz.
+    static let sameReadingHz: Double = 3
+    /// A tuner that lands further off than this is worth a look, in hertz.
+    static let tuningErrorHz: Double = 20
 
     /// The frequency verdict from one station within the limit, or from up
     /// to two when the first was outside it. `correctionPPM` is the
@@ -361,7 +397,8 @@ enum SelfTestJudge {
     static func frequency(_ carriers: [Carrier], correctionPPM: Double, ratedPPM: Double)
         -> (outcome: SelfTestOutcome, text: String, details: [String]) {
         guard let first = carriers.first else { return (.notTested, "No standard-frequency station was strong enough.", []) }
-        func error(_ carrier: Carrier) -> Double { carrier.offsetHz - correctionPPM * 1e-6 * carrier.hertz }
+        let known: Double = correctionPPM * 1e-6
+        func error(_ carrier: Carrier) -> Double { (carrier.agreedOffsetHz ?? carrier.offsetHz) - known * carrier.hertz }
         func ppm(_ carrier: Carrier) -> Double { error(carrier) / carrier.hertz * 1e6 }
         // A hertz for the ionosphere, which shifts a sky-wave carrier a little.
         func limit(_ carrier: Carrier) -> Double { ratedPPM * 1e-6 * carrier.hertz + 1 }
@@ -374,12 +411,20 @@ enum SelfTestJudge {
         details.append(correctionPPM == 0 ? "No frequency correction is saved for this receiver."
             : String(format: "The saved correction of %.2f ppm is already taken into account.", correctionPPM))
         let reading = String(format: "Reads %.2f ppm too %@", abs(ppm(first)), ppm(first) < 0 ? "low" : "high")
+        if first.movesWithTuning {
+            let list = first.readings.map { String(format: "%+.1f", $0 - known * first.hertz) }.joined(separator: ", ")
+            details.append(String(format: "%g MHz measured at %d tunings: off by %@ Hz.", first.hertz / 1e6, first.readings.count, list))
+            let moved = String(format: "The receiver's tuning lands up to %.0f Hz off at some center frequencies", first.spreadHz)
+            guard first.agreedOffsetHz != nil else {
+                return (.attention, moved + ", so its clock could not be judged. Don't correct the frequency from this result.", details)
+            }
+            if isWithin(first) {
+                return (first.spreadHz <= tuningErrorHz ? .passed : .attention,
+                        reading + String(format: " at %g MHz, within the limit. ", first.hertz / 1e6) + moved + ".", details)
+            }
+        }
         if isWithin(first) {
             return (.passed, reading + String(format: " at %g MHz, within the limit.", first.hertz / 1e6), details)
-        }
-        if let retuned = first.retunedOffsetHz, abs(retuned - first.offsetHz) > 3 {
-            details.append(String(format: "Tuned elsewhere, the same station moved by %.1f Hz.", abs(retuned - first.offsetHz)))
-            return (.attention, "The same station reads differently when the receiver is tuned elsewhere. Run the test again.", details)
         }
         guard carriers.count > 1 else {
             return (.attention, reading + String(format: ". Only the signal at %g MHz was found, and it may not be the station. "
@@ -394,9 +439,10 @@ enum SelfTestJudge {
         if abs(ppm(first)) > max(3, 2 * ratedPPM) {
             return (.failed, reading + ", and a second station agrees. That is far more than the receiver's rating.", details)
         }
-        let advice = correctionPPM == 0 ? "Calibration > Frequency Reference… can correct it."
-            : "Measure the correction again in Calibration > Frequency Reference…"
-        return (.attention, reading + ", and a second station agrees. \(advice)", details)
+        // One run can't tell a clock error from a signal close to the station,
+        // and a real one reads the same every time.
+        return (.attention, reading + ", and a second station agrees. Don't correct the frequency from one run: "
+            + "run this check again at other times, and correct it only if it always reads the same.", details)
     }
 }
 
