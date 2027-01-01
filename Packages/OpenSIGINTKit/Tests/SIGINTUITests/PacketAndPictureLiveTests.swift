@@ -94,11 +94,11 @@ final class PacketAndPictureLiveTests: XCTestCase {
     }
 
     func testPictureGrowsAndSurvivesTuning() async throws {
-        let rate = 24_000.0, center = 14.235e6, dial = 14.230e6
+        let rate = 24_000.0, center = 14.245e6, dial = 14.240e6
         var settings = DecoderSettings()
         settings.sstvLive = true
         let first = plan(settings, center: center, rate: rate, listen: dial, filter: 200 ... 2_900)
-        XCTAssertEqual(first.jobs.map(\.label), ["SSTV 14.230 MHz"])
+        XCTAssertEqual(first.jobs.map(\.label), ["SSTV 14.240 MHz"])
         var iq = noise(43, rate: rate)
         SSTVModulator.add(gray(180), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
         let half = Int(20 * rate), controller = DecoderController(directory: nil)
@@ -135,7 +135,7 @@ final class PacketAndPictureLiveTests: XCTestCase {
     /// The live loop: Listen moves by 200 Hz in the middle of a picture, and
     /// later the band follows it.
     func testEngineKeepsThePicturesBand() async throws {
-        let rate = 24_000.0, center = 14.235e6, dial = 14.230e6
+        let rate = 24_000.0, center = 14.245e6, dial = 14.240e6
         var iq = noise(48, rate: rate)
         SSTVModulator.add(gray(150), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
         let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine(), controller = DecoderController(directory: nil)
@@ -152,10 +152,54 @@ final class PacketAndPictureLiveTests: XCTestCase {
                                            usableHalfWidth: rate / 2, listenHz: i < 15 ? dial : dial + 200, listenFilter: 200 ... 2_900, now: 1e9 + Double(i + 1))
             if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
             controller.apply(result.events)
-            if i == 30 { XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14230200", "sstv@14230000"]) }
+            if i == 30 { XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14240200", "sstv@14240000"]) }
         }
         XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
-        XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14230200", "sstv@14230200"])
+        XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14240200", "sstv@14240200"])
+    }
+
+    /// A picture on 14.230 MHz is found with Listen beside it, as a real one
+    /// was missed once, and is not cut off when Listen moves.
+    func testStandardFrequencyIsReadWhereverListenIs() async throws {
+        let rate = 24_000.0, center = 14.235e6
+        var iq = noise(43, rate: rate)
+        SSTVModulator.add(gray(150), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: 14.2303e6 - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine(), controller = DecoderController(directory: nil)
+        var settings = DecoderSettings()
+        settings.sstvLive = true
+        let block = Int(rate)
+        for i in 0 ..< iq.count / 2 / block {
+            capture.ingest(IQBlock(samples: Array(iq[(2 * i * block) ..< (2 * (i + 1) * block)]), sampleRate: rate, centerFrequency: center, startIndex: i * block))
+            let listen = i < 10 ? 14.231e6 : i < 20 ? 14.2385e6 : 14.2302e6
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                           usableHalfWidth: rate / 2, listenHz: listen, listenFilter: 200 ... 2_900, now: 1e9 + Double(i + 1))
+            if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
+            controller.apply(result.events)
+        }
+        XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
+        XCTAssertEqual(try XCTUnwrap(controller.pictures.first).frequencyHz, 14.2303e6, accuracy: 10)
+    }
+
+    /// A sender 1.2 kHz above 14.230 MHz, with Listen on it: two searches read it, one picture is shown.
+    func testPictureInTwoBandsIsShownOnce() async throws {
+        let rate = 24_000.0, center = 14.235e6, dial = 14.2312e6
+        var settings = DecoderSettings()
+        settings.sstvLive = true
+        let plan = plan(settings, center: center, rate: rate, listen: dial, filter: 200 ... 2_900)
+        XCTAssertEqual(plan.jobs.map(\.id), ["sstv@dial14230000", "sstv@14231200"])
+        var iq = noise(43, rate: rate)
+        SSTVModulator.add(gray(180), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
+        let pipeline = pipeline(plan, center: center, rate: rate), controller = DecoderController(directory: nil)
+        controller.applyPlan(plan)
+        let events = feed(iq, to: pipeline, rate: rate) + pipeline.finish()
+        let readers = events.compactMap { event -> String? in
+            if case let .decoded(id, list) = event, list.first?.picture != nil { return id }
+            return nil
+        }
+        XCTAssertEqual(Set(readers), Set(plan.jobs.map(\.id)))
+        controller.apply(events)
+        XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
+        XCTAssertEqual(controller.entries.count, 1)
     }
 
     func testPictureEndsWhenItsJobStops() async throws {
@@ -188,7 +232,7 @@ final class PacketAndPictureLiveTests: XCTestCase {
             plan(settings, center: center, rate: 2e6, listen: listen, filter: filter).jobs
         }
         // On sideband the filter, on FM the whole channel.
-        XCTAssertEqual(jobs(14.2e6, 14.23e6, 200 ... 2_900).map { $0.upperHz - $0.lowerHz }, [2_700])
+        XCTAssertEqual(jobs(14.1e6, 14.1e6, 200 ... 2_900).map { $0.upperHz - $0.lowerHz }, [4_300, 2_700])
         XCTAssertEqual(jobs(144.6e6, 144.5e6, -6_000 ... 6_000).map { $0.upperHz - $0.lowerHz }, [22_000])
         XCTAssertEqual(jobs(146e6, 146.5e6, -6_000 ... 6_000).map(\.label), ["SSTV 145.800 MHz", "SSTV 146.500 MHz"])
         XCTAssertEqual(jobs(146e6, 145.801e6, -6_000 ... 6_000).map(\.label), ["SSTV 145.800 MHz"])

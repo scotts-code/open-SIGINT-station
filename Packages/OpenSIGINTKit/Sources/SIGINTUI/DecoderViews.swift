@@ -63,7 +63,7 @@ public struct DecoderMenuItems: View {
         Toggle("Live APRS", isOn: live(\.aprsLive))
             .help("Reads amateur packet radio: positions, weather and messages. Watches 144.390 and 145.825 MHz inside the capture, and the Listen frequency.")
         Toggle("Live SSTV Pictures", isOn: live(\.sstvLive))
-            .help("Shows slow-scan TV pictures as they arrive, from inside the Listen filter, on sideband or FM, and from the space station on 145.800 MHz.")
+            .help("Shows slow-scan TV pictures as they arrive, on sideband or FM: on 14.230 MHz and the other usual SSTV frequencies inside the capture, and inside the Listen filter.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
