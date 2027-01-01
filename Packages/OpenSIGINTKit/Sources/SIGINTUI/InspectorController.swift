@@ -61,6 +61,21 @@ public final class InspectorController: Identifiable {
     @ObservationIgnored private(set) var pictureNumber = 0
     /// How many spectra each line of a box is the mean of.
     @ObservationIgnored private var framesPerLine = 1
+    /// The part of the box on the picture. Zooming changes the view only.
+    public private(set) var zoom = PictureZoom.whole
+    /// The part `lines` were worked out for: a closer view takes a moment.
+    public private(set) var linesZoom = PictureZoom.whole
+    /// The whole box's picture, kept while a part of it is shown closer.
+    @ObservationIgnored private var boxPicture: (lines: [[Float]], framesPerLine: Int)?
+    /// The whole box as drawn, which shows until a closer view is ready.
+    public private(set) var shownBoxLines: [[Float]] = []
+    @ObservationIgnored private(set) var boxPictureNumber = 0
+    @ObservationIgnored private(set) var zooming: Task<Void, Never>?
+    /// The FFT size of the closer view: chosen to suit it, unless picked.
+    public private(set) var zoomFFTSize = 1_024
+    @ObservationIgnored private var pickedZoomFFT = false
+    /// The picture's width over its height on screen, for that choice.
+    @ObservationIgnored var pictureRatio = 2.0
     /// Seconds between lines.
     public private(set) var lineInterval: Double = 0
     /// The latest (live) or the average (region) spectrum.
@@ -447,6 +462,8 @@ public final class InspectorController: Identifiable {
     private func adopt(_ extracted: ExtractedRegion) {
         region = extracted.region
         band = extracted.region.frequency
+        zooming?.cancel()
+        (zoom, linesZoom, boxPicture, pickedZoomFFT) = (.whole, .whole, nil, false)
         extract = extracted
         channelRate = extracted.sampleRate
         frameAnalysis = nil
@@ -494,13 +511,145 @@ public final class InspectorController: Identifiable {
         }.value
         // Another part may have been picked meanwhile.
         guard extract?.region == extracted.region, extract?.startIndex == extracted.startIndex, self.fftSize == fftSize else { return }
-        lines = result.0.reversed()
-        lineInterval = result.0.isEmpty ? 0 : extracted.duration / Double(result.0.count)
+        boxPicture = (result.0.reversed(), InspectorMath.framesPerLine(count: extracted.count, fftSize: fftSize, maximumLines: most))
         envelope = result.1
         envelopeInterval = result.2
-        framesPerLine = InspectorMath.framesPerLine(count: extracted.count, fftSize: fftSize, maximumLines: most)
-        spectrum = Self.average(result.0)
+        // A closer view, if there is one by now, stays.
+        if zoom.isWhole { showBoxPicture() } else { smooth() }
+    }
+
+    private func showBoxPicture() {
+        guard let boxPicture, let extract else { return }
+        linesZoom = .whole
+        lines = boxPicture.lines
+        lineInterval = lines.isEmpty ? 0 : extract.duration / Double(lines.count)
+        framesPerLine = boxPicture.framesPerLine
+        spectrum = Self.average(lines)
         fitScale()
+    }
+
+    // MARK: Zoom
+
+    /// The frequencies on the picture.
+    public var pictureBand: ClosedRange<Double> {
+        let band = shownBand, width = band.upperBound - band.lowerBound
+        return (band.lowerBound + zoom.frequency.lowerBound * width) ... (band.lowerBound + zoom.frequency.upperBound * width)
+    }
+
+    /// The frequencies `lines` and `spectrum` span.
+    public var linesBand: ClosedRange<Double> {
+        let band = shownBand, width = band.upperBound - band.lowerBound
+        return (band.lowerBound + linesZoom.frequency.lowerBound * width) ... (band.lowerBound + linesZoom.frequency.upperBound * width)
+    }
+
+    /// "1.25 kHz by 0.35 s" while a part of the box shows.
+    public var zoomText: String? {
+        guard !zoom.isWhole else { return nil }
+        let band = pictureBand, time = pictureTime, seconds = time.upperBound - time.lowerBound
+        let length = seconds >= 1 ? String(format: "%.1f s", seconds) : String(format: seconds >= 0.01 ? "%.0f ms" : "%.2f ms", seconds * 1_000)
+        return "Showing " + FrequencyFormatting.compact(hertz: band.upperBound - band.lowerBound, digits: 3) + " by " + length
+    }
+
+    /// The times on the picture, seconds from the box's start.
+    public var pictureTime: ClosedRange<Double> {
+        let duration = extract?.duration ?? 0
+        return (zoom.time.lowerBound * duration) ... (zoom.time.upperBound * duration)
+    }
+
+    /// The FFT size behind the picture shown.
+    public var shownFFTSize: Int {
+        get { zoom.isWhole ? fftSize : zoomFFTSize }
+        set {
+            guard !zoom.isWhole else { return fftSize = newValue }
+            pickedZoomFFT = true
+            zoomFFTSize = newValue
+            computeCloserView()
+        }
+    }
+
+    /// Where the offsets on the frequency scale count from, nil for actual
+    /// frequencies: the picked signal's center, else the box's.
+    var scaleCenter: (frequency: Double, signal: Int?)? {
+        guard look.scales == .fromOrigin else { return nil }
+        if let picked = signals.first(where: { $0.id == selectedSignalID }) {
+            return ((picked.frequency.lowerBound + picked.frequency.upperBound) / 2, picked.id)
+        }
+        return ((shownBand.lowerBound + shownBand.upperBound) / 2, nil)
+    }
+
+    /// Zooms the view in time and frequency about the middle of what shows.
+    public func zoomPicture(by factor: Double) { zoomPicture(frequency: factor, time: factor, atX: 0.5, y: 0.5) }
+
+    /// Zooms about a place on the picture, from its left and its top.
+    func zoomPicture(frequency: Double, time: Double, atX x: Double, y: Double, from start: PictureZoom? = nil) {
+        guard let extract else { return }
+        let old = start ?? zoom
+        setZoom(old.zoomed(frequency: frequency, time: time, around: old.boxX(x), 1 - old.boxY(y),
+                           patches: extract.bandwidth * extract.duration))
+    }
+
+    /// Moves a zoomed view with its content, by parts of the picture to the
+    /// right and down. Returns whether it could move.
+    @discardableResult
+    func movePicture(right: Double, down: Double) -> Bool {
+        let moved = zoom.moved(frequency: -right, time: down)
+        guard moved != zoom else { return false }
+        setZoom(moved)
+        return true
+    }
+
+    public func setZoom(_ new: PictureZoom) {
+        guard source == .region, let extract, new != zoom else { return }
+        zoom = new
+        if new.isWhole {
+            zooming?.cancel()
+            pickedZoomFFT = false
+            showBoxPicture()
+            return
+        }
+        if !pickedZoomFFT {
+            zoomFFTSize = InspectorMath.detailFFT(hertz: pictureBand.upperBound - pictureBand.lowerBound,
+                                                  seconds: pictureTime.upperBound - pictureTime.lowerBound, ratio: pictureRatio,
+                                                  rate: extract.sampleRate, count: extract.count)
+        }
+        computeCloserView()
+    }
+
+    /// Works the shown part out from the raw signal, once the zoom has
+    /// rested for a moment.
+    private func computeCloserView() {
+        zooming?.cancel()
+        guard let extracted = extract else { return }
+        let zoom = zoom, size = zoomFFTSize
+        zooming = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            let found = await Task.detached(priority: .userInitiated) {
+                InspectorMath.detail(samples: extracted.samples, sampleRate: extracted.sampleRate, bandwidth: extracted.bandwidth,
+                                     zoom: zoom, fftSize: size, maximumLines: Self.maximumBoxLines)
+            }.value
+            guard !Task.isCancelled, let self, !found.isEmpty else { return }
+            self.linesZoom = zoom
+            self.lines = found.reversed()
+            let seconds = (zoom.time.upperBound - zoom.time.lowerBound) * extracted.duration
+            self.lineInterval = seconds / Double(found.count)
+            self.framesPerLine = max(Int(self.lineInterval * extracted.sampleRate / Double(max(size / 2, 1))), 1)
+            self.spectrum = Self.average(found)
+            self.fitScale()
+        }
+    }
+
+    /// The levels a slice runs through: those of the closer view if it lies
+    /// inside it, else the whole box's. The slice comes back as places on
+    /// that picture, `time` in seconds from the box's start.
+    func picture(for slice: WaterfallSlice) -> (lines: [[Float]], band: ClosedRange<Double>, time: ClosedRange<Double>, slice: WaterfallSlice) {
+        let duration = extract?.duration ?? 0, band = shownBand, width = band.upperBound - band.lowerBound
+        guard !linesZoom.isWhole, linesZoom.holds(slice) else {
+            return (linesZoom.isWhole ? lines : boxPicture?.lines ?? [], band, 0 ... duration, slice)
+        }
+        let part = linesZoom
+        return (lines, (band.lowerBound + part.frequency.lowerBound * width) ... (band.lowerBound + part.frequency.upperBound * width),
+                (part.time.lowerBound * duration) ... (part.time.upperBound * duration), part.onPicture(slice))
     }
 
     private func fftChanged() {
@@ -740,6 +889,7 @@ public final class InspectorController: Identifiable {
         smoothing?.cancel()
         lines.removeAll()
         shownLines.removeAll()
+        shownBoxLines.removeAll()
     }
 
     private func fitScale() {
@@ -757,23 +907,35 @@ public final class InspectorController: Identifiable {
     private func smooth() {
         smoothing?.cancel()
         let smoothingLevel = look.smoothing, levels = look.levelsNoise, lines = lines
+        // While zoomed, the whole box is drawn the same way beneath.
+        let part = linesZoom, box = part.isWhole ? nil : boxPicture?.lines
         guard smoothingLevel != .off || levels, !lines.isEmpty else {
             smoothing = nil
-            show(lines)
+            show(lines, box: box ?? lines)
             return
         }
         smoothing = Task { [weak self] in
-            let smoothed = await Task.detached(priority: .userInitiated) {
-                InspectorMath.smoothed(levels ? NoiseLeveling.leveled(lines) : lines, smoothingLevel)
+            let (picture, whole) = await Task.detached(priority: .userInitiated) { () -> ([[Float]], [[Float]]) in
+                func smoothed(_ lines: [[Float]]) -> [[Float]] { InspectorMath.smoothed(lines, smoothingLevel) }
+                guard let box else {
+                    let picture = smoothed(levels ? NoiseLeveling.leveled(lines) : lines)
+                    return (picture, picture)
+                }
+                return (smoothed(levels ? NoiseLeveling.leveled(lines, by: box, part: part.frequency) : lines),
+                        smoothed(levels ? NoiseLeveling.leveled(box) : box))
             }.value
             guard !Task.isCancelled else { return }
-            self?.show(smoothed)
+            self?.show(picture, box: whole)
         }
     }
 
-    private func show(_ picture: [[Float]]) {
+    private func show(_ picture: [[Float]], box: [[Float]]) {
         shownLines = picture
         pictureNumber += 1
+        if source == .region {
+            shownBoxLines = box
+            boxPictureNumber += 1
+        }
         colorRange = InspectorMath.sliderRange(picture)
         if autoScale { fitColors() }
     }

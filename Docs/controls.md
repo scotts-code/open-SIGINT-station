@@ -190,22 +190,26 @@ today, and names the file only while it holds exactly the part shown. Above it:
   the Inspector opened, or stretches it to fill the window. A very narrow or
   very short box is widened enough to use, and a note says by how much.
 
-**Waterfall colors.** **Colors…** is in the sidebar's Display section for the main
-waterfall, and above the waterfall in an Inspector. Both open the same controls,
-and each waterfall keeps its own settings. They change the picture only, not the
-measurements.
+**Waterfall colors.** **Auto range** and, next to it, **Colors…** are in the
+sidebar's Display section for the main waterfall, and above the waterfall in an
+Inspector. They are the same controls in both places, and each waterfall keeps its
+own settings. They change the picture only, not the measurements.
+
+- **Auto range** fits Darkest and Brightest to the signal. Moving either turns
+  it off. The grayed-out sides of a saved box don't count.
+
+**Colors…** opens the rest:
 
 - **Color scheme** is the set of colors. An Inspector starts with the main
   display's. The bar under it shows the colors from darkest to brightest.
-- **Auto range** fits Darkest and Brightest to the signal. Moving either turns
-  it off. The grayed-out sides of a saved box don't count.
 - **Darkest** and **Brightest** are the levels of the two ends. Bring Brightest
   down towards the noise to show faint signals.
 - **Midtones** is the level that gets the middle color, as the middle handle of
   Levels does in an image editor. Further left, weak signals get more of the
   colors; further right, strong signals do. It keeps its place between the two
   ends when they move.
-- **Reset to Defaults** puts back these settings and no others.
+- **Reset to Defaults** puts back these settings, turns Auto range on and changes
+  no others.
 
 Listen Zoom and the scan picture use the main waterfall's scheme and midtones,
 and fit their range by themselves.
@@ -224,6 +228,33 @@ out on the spectrum and the waterfall, with a line at each edge, and say
 the edges. A little real signal can show just past them, but the filter has
 already weakened it. Where a side is too narrow for the words, point at it to
 read them.
+
+### Zoom, grid and scales
+
+Zoom shows a part of the box closer, worked out again from the raw signal, so
+it shows detail that the whole box blurs. It changes only the view: Measure,
+Listen and Save I/Q keep to the box. To use only a part, ⇧-drag a smaller box,
+which works in a zoomed view too.
+
+- **Pinch** zooms in time and frequency at the pointer. So do **−** and **+**, about
+  the middle.
+- **⌘-scroll** zooms in frequency only, **⌥⌘-scroll** in time only, as on the
+  main waterfall.
+- **Scroll** moves a zoomed view.
+- **Whole Box** or **Esc** goes back.
+
+The FFT size follows the zoom, so that time and frequency are equally sharp;
+you can pick another. With a fixed color range, a closer view can come out
+darker or brighter, because the noise in each frequency step changes with the
+FFT size. Auto range fits it again. No view can separate two things closer in
+both time and frequency than about one cycle, so the zoom stops where there is
+nothing more to see.
+
+- **Grid** lays lines at round times and frequencies over the waterfall. The
+  steps follow the zoom.
+- **Scales** set to Actual shows time of day and frequency. Set to From start
+  and center, it shows the time since the box starts and the distance from the
+  center of the signal picked in the list, or of the box if none is picked.
 
 ## Analysis band
 

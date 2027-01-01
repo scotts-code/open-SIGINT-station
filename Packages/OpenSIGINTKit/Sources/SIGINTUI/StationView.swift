@@ -1661,7 +1661,7 @@ private struct DisplaySection: View {
             .help("FFT window. Blackman-Harris: low leakage, good for weak signals beside strong ones. Hann: a little sharper, more leakage. Flat top: accurate levels, broad peaks. Rectangular: sharpest, but strong signals smear across the display.")
             NumberSlider(title: "Average", value: averaging, range: 0 ... 0.98, step: 0.01, decimals: 2,
                          help: "Smooths the spectrum and waterfall over successive FFTs. Higher hides noise and shows weak steady carriers, but blurs short bursts. 0 is off.")
-            ColorSettingsButton(settings: .main(controller))
+            ColorSettingsRow(settings: .main(controller))
             NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
                          help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
             Toggle("History follows tuning", isOn: $controller.waterfall.historyFollowsTuning)
