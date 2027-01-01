@@ -94,3 +94,64 @@ public enum ColorMap: String, CaseIterable, Identifiable, Sendable, Codable {
         return table
     }
 }
+
+/// A color map and how it is spread between the darkest and the brightest
+/// level. It changes what is drawn, never the levels.
+public struct WaterfallColors: Equatable, Sendable {
+    public var map: ColorMap
+    /// Where between the darkest (0) and the brightest level (1) the middle
+    /// color falls, like the middle handle of Levels in an image editor.
+    /// 0.5 spreads the colors evenly; less gives weak signals more of them.
+    public var midtones: Double {
+        didSet { midtones = Self.clamped(midtones) }
+    }
+
+    public static let evenMidtones = 0.5
+    public static let midtonesRange = 0.05 ... 0.95
+
+    public init(_ map: ColorMap, midtones: Double = evenMidtones) {
+        self.map = map
+        self.midtones = Self.clamped(midtones)
+    }
+
+    public static func clamped(_ midtones: Double) -> Double {
+        guard midtones.isFinite else { return evenMidtones }
+        return min(max(midtones, midtonesRange.lowerBound), midtonesRange.upperBound)
+    }
+
+    /// Where in the color map a level goes, both 0 to 1. The curve is the
+    /// midtones transfer function used for astronomical images: unlike a
+    /// power curve it is not infinitely steep at the dark end, where a tiny
+    /// step in level would jump over many colors.
+    public func position(of level: Double) -> Double {
+        let t = min(max(level, 0), 1)
+        return t * (1 - midtones) / (t * (1 - 2 * midtones) + midtones)
+    }
+
+    /// `ColorMap.rgbaTable` with the colors spread this way. A steep curve
+    /// needs more entries than an even one to stay smooth.
+    public func rgbaTable(size: Int = 1_024) -> [UInt8] {
+        var table: [UInt8] = []
+        table.reserveCapacity(4 * size)
+        for i in 0 ..< size {
+            let color = map.color(at: position(of: size > 1 ? Double(i) / Double(size - 1) : 0))
+            table.append(UInt8((color.red * 255).rounded()))
+            table.append(UInt8((color.green * 255).rounded()))
+            table.append(UInt8((color.blue * 255).rounded()))
+            table.append(255)
+        }
+        return table
+    }
+
+    /// The level the middle color stands for.
+    public static func level(ofMidtones midtones: Double, in scale: DisplayScale) -> Double {
+        Double(scale.floorDB) + clamped(midtones) * Double(scale.ceilingDB - scale.floorDB)
+    }
+
+    /// The midtones that put the middle color at a level. Close to the
+    /// middle it is the middle, so even spacing is easy to find again.
+    public static func midtones(at level: Double, in scale: DisplayScale) -> Double {
+        let share = clamped((level - Double(scale.floorDB)) / Double(scale.ceilingDB - scale.floorDB))
+        return abs(share - evenMidtones) < 0.015 ? evenMidtones : share
+    }
+}

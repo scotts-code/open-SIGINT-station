@@ -54,6 +54,14 @@ final class InspectorRefineTests: XCTestCase {
         XCTAssertEqual(small.region.frequency.lowerBound, center + 5_000, accuracy: 0.01)
         XCTAssertEqual(small.startTime, 501, accuracy: 1e-6)
         XCTAssertEqual(small.duration, 1, accuracy: 0.01)
+        // Played back, a box has two times: when it was received, and when
+        // its lines were drawn. The part keeps both.
+        var played = box
+        played.startTime = 100
+        let smallPlayed = try XCTUnwrap(played.part(part))
+        XCTAssertEqual(smallPlayed.startTime, 101, accuracy: 1e-6)
+        XCTAssertEqual(smallPlayed.region.time.lowerBound, 501, accuracy: 1e-6)
+        XCTAssertEqual(smallPlayed.region.time.upperBound, 502, accuracy: 1e-6)
         XCTAssertEqual(small.region.samples, 4_000_000 ..< 6_000_000)
         XCTAssertEqual(small.region.lines, 1_030 ... 1_059)
         XCTAssertEqual(small.noise, box.noise)

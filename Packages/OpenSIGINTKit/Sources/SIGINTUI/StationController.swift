@@ -36,6 +36,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     /// Waterfall lines per second.
     public var rowsPerSecond = 30.0
     public var colorMap: ColorMap = .classic
+    /// Where the middle color falls (`WaterfallColors.midtones`).
+    public var midtones = WaterfallColors.evenMidtones
     /// Fit the dB range to the noise and the strongest signal continuously.
     public var autoScale = true
     public var scale = DisplayScale.default
@@ -69,7 +71,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case fftSize, window, averaging, rowsPerSecond, colorMap, autoScale, scale, showPeakHold, historyFollowsTuning
+        case fftSize, window, averaging, rowsPerSecond, colorMap, midtones, autoScale, scale, showPeakHold, historyFollowsTuning
         case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, showDecoderMarks, bandPlanColors
     }
 
@@ -83,6 +85,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         averaging = (try? c.decodeIfPresent(Float.self, forKey: .averaging)) ?? d.averaging
         rowsPerSecond = (try? c.decodeIfPresent(Double.self, forKey: .rowsPerSecond)) ?? d.rowsPerSecond
         colorMap = (try? c.decodeIfPresent(ColorMap.self, forKey: .colorMap)) ?? d.colorMap
+        midtones = WaterfallColors.clamped((try? c.decodeIfPresent(Double.self, forKey: .midtones)) ?? d.midtones)
         autoScale = (try? c.decodeIfPresent(Bool.self, forKey: .autoScale)) ?? d.autoScale
         scale = (try? c.decodeIfPresent(DisplayScale.self, forKey: .scale)) ?? d.scale
         showPeakHold = (try? c.decodeIfPresent(Bool.self, forKey: .showPeakHold)) ?? d.showPeakHold
@@ -97,6 +100,9 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showDecoderMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showDecoderMarks)) ?? d.showDecoderMarks
         bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
+
+    /// How levels become colors.
+    public var colors: WaterfallColors { WaterfallColors(colorMap, midtones: midtones) }
 }
 
 /// Where demodulated audio goes.
@@ -1709,15 +1715,16 @@ public final class StationController {
     }
 
     /// `centerFrequency` names the signal when it isn't the displayed
-    /// receiver's, such as one from a recording.
-    func newRecordingURL(prefix: String = "rec", centerFrequency: Double? = nil) throws -> URL {
+    /// receiver's, such as one from a recording, and `date` is when it was
+    /// received when that isn't now.
+    func newRecordingURL(prefix: String = "rec", centerFrequency: Double? = nil, date: Date = Date()) throws -> URL {
         try FileManager.default.createDirectory(at: checkedRecordingsDirectory(), withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        let frequency = (centerFrequency ?? displayedSettings?.centerFrequencyHz).map { String(format: "%.0fkHz", $0 / 1e3) } ?? "unknown"
-        let base = "\(prefix)_\(formatter.string(from: Date()))_\(frequency)"
+        let frequency = (centerFrequency ?? displayedSettings?.centerFrequencyHz ?? captureCenter).map { String(format: "%.0fkHz", $0 / 1e3) } ?? "unknown"
+        let base = "\(prefix)_\(formatter.string(from: date))_\(frequency)"
         // Names go by the second: a second recording in the same second
         // gets its own name rather than writing over the first.
         var url = recordingsDirectory.appendingPathComponent(base)
@@ -2526,12 +2533,12 @@ public final class StationController {
         spectrum = row.powerDB
         updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
-        if waterfall.autoScale, let fitted = DisplayScale.fitted(to: row.powerDB) {
+        if waterfall.autoScale, let fitted = Self.fittedScale(row.powerDB, span: viewport.span, savedBand: savedBand) {
             // Straight there after a change that moves every level, closely
             // after a retune, else steady (AutoRange).
             if autoRangeSnap {
                 lineRange.restart(jump: true)
-                if let detail = row.detail, let fine = DisplayScale.fitted(to: detail.powerDB) {
+                if let detail = row.detail, let fine = Self.fittedScale(detail.powerDB, span: detail.span, savedBand: savedBand) {
                     detailRange.restart(jump: true)
                     _ = detailRange.follow(fine, seconds: secondsPerLine)
                 }
@@ -2568,7 +2575,7 @@ public final class StationController {
             if !sameBins { detailPeakHold.reset() }
             detailPeakHold.update(with: detail.powerDB)
         }
-        guard waterfall.autoScale, let fitted = DisplayScale.fitted(to: detail.powerDB) else {
+        guard waterfall.autoScale, let fitted = Self.fittedScale(detail.powerDB, span: detail.span, savedBand: savedBand) else {
             detailRange = AutoRange()
             return
         }

@@ -48,6 +48,19 @@ extension StationController {
         return run.band.lowerBound + center - old ... run.band.upperBound + center - old
     }
 
+    /// The levels Auto range fits a spectrum to. The shaded sides of a saved
+    /// box are left out: they lie 100 dB and more under the signal, and with
+    /// them in, the whole box turns the brightest color.
+    nonisolated static func fittedScale(_ levels: [Float], span: ClosedRange<Double>, savedBand: ClosedRange<Double>?) -> DisplayScale? {
+        let width = span.upperBound - span.lowerBound
+        guard let savedBand, width > 0, !levels.isEmpty else { return DisplayScale.fitted(to: levels) }
+        func bin(_ hertz: Double) -> Double { min(max((hertz - span.lowerBound) / width, 0), 1) * Double(levels.count) }
+        let first = Int(bin(savedBand.lowerBound).rounded(.up)), end = Int(bin(savedBand.upperBound).rounded(.down))
+        // Nothing but sides on screen: show them as they are.
+        guard end - first >= 8 else { return DisplayScale.fitted(to: levels) }
+        return end - first == levels.count ? DisplayScale.fitted(to: levels) : DisplayScale.fitted(to: Array(levels[first ..< end]))
+    }
+
     /// Two frequencies kept inside a band, or nil when nothing is left.
     static func clamp(_ f0: Double, _ f1: Double, to band: ClosedRange<Double>?) -> ClosedRange<Double>? {
         guard let band else { return min(f0, f1) ... max(f0, f1) }
