@@ -57,6 +57,9 @@ final class DecoderPlaceTests: XCTestCase {
         let away = plan({ $0.ft8Live = true }, center: 12.0e6)
         XCTAssertTrue(away.jobs.isEmpty)
         XCTAssertEqual(away.notes, ["FT8: no standard frequency is inside the capture. The nearest is 10.136 MHz."])
+        let kept = plan({ ($0.aprsLive, $0.sstvLive, $0.places) = (true, true, ["aprs": .standard, "sstv": .standard]) }, center: 50.5e6, listen: 50.62e6)
+        XCTAssertTrue(kept.jobs.isEmpty, "\(kept.jobs)")
+        XCTAssertEqual(kept.notes.map { String($0.prefix(4)) }, ["APRS", "SSTV"])
     }
 
     func testTextDecodersLeaveListenForTheAnalysisBand() async {
@@ -76,10 +79,12 @@ final class DecoderPlaceTests: XCTestCase {
                  filter: -6_250 ... 6_250, band: band).jobs.map { $0.id + ($0.followsListen ? " L" : "") }
         }
         XCTAssertEqual(ids("aprs", .usual), ["aprs@144390000", "aprs@145825000", "aprs@145050000 L"])
+        XCTAssertEqual(ids("aprs", .standard), ["aprs@144390000", "aprs@145825000"], "Listen on a packet channel is left alone")
         XCTAssertEqual(ids("aprs", .listen), ["aprs@145050000 L"])
         XCTAssertEqual(ids("aprs", .analysis, band: 145.0e6 ... 145.02e6), ["aprs@145010000"])
         XCTAssertEqual(ids("aprs", .analysis, band: 144.3e6 ... 144.6e6), ["aprs@144390000"])
         XCTAssertEqual(ids("sstv", .usual), ["sstv@space", "sstv@145050000 L"])
+        XCTAssertEqual(ids("sstv", .standard), ["sstv@space"])
         XCTAssertEqual(ids("sstv", .listen), ["sstv@145050000 L"])
         XCTAssertEqual(ids("sstv", .analysis, band: 145.49e6 ... 145.51e6), ["sstv@145500000"])
     }
