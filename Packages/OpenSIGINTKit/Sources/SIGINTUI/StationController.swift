@@ -662,6 +662,12 @@ public final class StationController {
     /// Lines where the open recording was moved by hand (also in
     /// `settingsChanges`, which draws their marks).
     @ObservationIgnored var playbackJumpLines: Set<Int> = []
+    /// Lines where the open recording started over by itself, oldest first.
+    /// (Not in `settingsChanges`: a short recording would fill the history
+    /// bar with them.)
+    public internal(set) var recordingStartLines: [Int] = []
+    /// When the open recording began, if it says (read once: every line asks).
+    @ObservationIgnored var recordingAnchor: TimeAnchor?
     /// A move whose first waterfall line has not come yet.
     @ObservationIgnored var pendingPlaybackJump: PlaybackJump?
     /// The latest display-data sweep track of a selected box.
@@ -1421,6 +1427,7 @@ public final class StationController {
         // would reach the screen, the sound or the decoders.
         if displayedChannel != 0 { displayedChannel = 0 }
         fileSource = source
+        recordingAnchor = FileSource.recordingAnchor(startDate: source.recording.metadata.startDate, sampleRate: source.recording.sampleRate)
         sourceName = source.recording.name
         // The buffer keeps the receiver's resolution when the recording
         // names it (our cf32 recordings of 14-bit receivers fit int16),
@@ -1491,6 +1498,7 @@ public final class StationController {
         fileSource?.stop()
         fileSource = nil
         pendingPlaybackJump = nil
+        recordingAnchor = nil
         recordingAnnotations = nil
         savedBand = nil
         annotationBoxCache = nil

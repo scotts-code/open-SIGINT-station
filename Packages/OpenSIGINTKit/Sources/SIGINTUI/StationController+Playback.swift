@@ -19,11 +19,22 @@ public struct PlaybackClock: Equatable, Sendable {
         self.duration = duration
     }
 
-    /// "01:36:35 · 0:03.2 of 0:09.8".
-    public func text(at fraction: Double) -> String {
+    /// "01:36:35" today, "Dec 29, 2026, 01:36:35" on another day.
+    static func dated(_ date: Date, now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = calendar.isDate(date, inSameDayAs: now) ? "HH:mm:ss" : "MMM d, yyyy, HH:mm:ss"
+        return formatter.string(from: date)
+    }
+
+    /// "Dec 29, 2026, 01:36:35 · 0:03.2 of 0:09.8".
+    public func text(at fraction: Double, now: Date = Date()) -> String {
         let elapsed = elapsedText(fraction * duration) + " of " + elapsedText(duration)
-        guard let clock = clockText(fraction * duration) else { return elapsed }
-        return clock + " · " + elapsed
+        guard let start else { return elapsed }
+        return Self.dated(start.addingTimeInterval(fraction * duration), now: now) + " · " + elapsed
     }
 
     /// "Back 4.2 s to 01:36:35", while the slider is dragged.
@@ -44,16 +55,19 @@ public struct PlaybackClock: Equatable, Sendable {
     }
 
     public var help: String {
-        guard let start else { return "Time played, of the recording's length. The recording does not say when it was made." }
-        let day = start.formatted(date: .long, time: .omitted)
-        return "When this part was recorded (your local time, recording of \(day)), and the time played, of the recording's length."
+        start == nil ? "Time played, of the recording's length. The recording does not say when it was made."
+            : "When this part was recorded, in your local time, and the time played, of the recording's length."
     }
 
     private func clockText(_ seconds: Double) -> String? {
-        start.map { Self.clockFormatter.string(from: $0.addingTimeInterval(seconds)) }
+        start.map { Self.clock($0.timeIntervalSinceReferenceDate + seconds) }
     }
 
-    /// The waterfall's own clock format.
+    /// Local time of day of seconds since 2001-01-01, as on the waterfall.
+    static func clock(_ seconds: Double) -> String {
+        clockFormatter.string(from: Date(timeIntervalSinceReferenceDate: seconds))
+    }
+
     private static let clockFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
@@ -126,6 +140,100 @@ extension StationController {
         settingsChangeNotes[line] = note.prefix(1).lowercased() + note.dropFirst()
         playbackJumpLines.insert(line)
         lastRetuneLine = nil
+    }
+
+    // MARK: The recording's own times
+
+    /// When the last sample of a line was received, for a recording.
+    func recordedTime(ofLineAt sampleIndex: Int) -> RecordedTime? {
+        guard let recording = fileSource?.recording, recording.sampleRate > 0, recording.sampleCount > 0 else { return nil }
+        let last = max(sampleIndex - 1, 0)
+        if let time = Self.recordedTime(ofSample: last, anchor: recordingAnchor, length: recording.sampleCount) {
+            return RecordedTime(seconds: time, isClock: true)
+        }
+        return RecordedTime(seconds: Double(last % recording.sampleCount) / recording.sampleRate, isClock: false)
+    }
+
+    /// Whether this line is the first of another time round.
+    func recordingStartsOver(at row: WaterfallRow) -> Bool {
+        guard let recording = fileSource?.recording, recording.duration >= Self.shortestMarkedRound, let previous = displayHistory.newest,
+              previous.session == streamSession, previous.recorded != nil else { return false }
+        return max(row.sampleIndex - 1, 0) / recording.sampleCount > max(previous.sampleIndex - 1, 0) / recording.sampleCount
+    }
+
+    /// Recordings shorter than this, in seconds, start over without a mark:
+    /// the marks would hide the signal.
+    static let shortestMarkedRound = 1.0
+
+    func markRecordingStart(line: Int, clock: RecordedTime?) {
+        recordingStartLines.append(line)
+        // A change of settings on the same line says more.
+        if settingsChanges.last != line {
+            settingsChangeNotes[line] = "recording starts over" + (clock.map { ", at " + Self.clockText($0.seconds, isClock: $0.isClock) } ?? "")
+        }
+    }
+
+    nonisolated static func clockText(_ seconds: Double, isClock: Bool) -> String {
+        if isClock { return PlaybackClock.clock(seconds) }
+        let whole = Int(max(seconds, 0))
+        if whole < 3_600 { return String(format: "%d:%02d", whole / 60, whole % 60) }
+        return String(format: "%d:%02d:%02d", whole / 3_600, whole / 60 % 60, whole % 60)
+    }
+
+    /// The time shown for a line: when its signal was received.
+    func clockText(of line: HistoryLine) -> String {
+        Self.clockText(line.recorded?.seconds ?? line.time, isClock: line.recorded?.isClock ?? true)
+    }
+
+    func clockText(ofLine number: Int) -> String? { displayHistory.line(number: number).map(clockText(of:)) }
+
+    /// A time beside a line, in the line's own clock.
+    func clockText(_ seconds: Double, onLine number: Int) -> String {
+        Self.clockText(seconds, isClock: displayHistory.line(number: number)?.recorded?.isClock ?? true)
+    }
+
+    /// When a box's signal begins. Worked out from its newest line, as
+    /// `WaterfallRegion.between` does.
+    func clockText(startOf region: WaterfallRegion) -> String {
+        guard let newest = displayHistory.line(number: region.lines.upperBound), let end = newest.recorded, region.sampleRate > 0 else {
+            return PlaybackClock.clock(region.time.lowerBound)
+        }
+        // A box over the place where the recording starts over begins near
+        // the recording's end: its oldest line tells.
+        if !region.restarted, let oldest = displayHistory.line(number: region.lines.lowerBound), let start = oldest.recorded {
+            return Self.clockText(start.seconds - Double(oldest.sampleIndex - region.samples.lowerBound) / region.sampleRate, isClock: start.isClock)
+        }
+        return Self.clockText(end.seconds - Double(region.samples.count) / region.sampleRate, isClock: end.isClock)
+    }
+
+    /// When an event began.
+    func clockText(startOf event: SpectrumEvent) -> String {
+        guard let line = displayHistory.line(number: event.firstLine) ?? displayHistory.line(number: event.lastLine),
+              let recorded = line.recorded else { return PlaybackClock.clock(event.startTime) }
+        // Between two lines, the clock and the recording run alike.
+        return Self.clockText(recorded.seconds - max(line.time - event.startTime, 0), isClock: recorded.isClock)
+    }
+
+    /// Lines (newest first) split where the shown time stops carrying on:
+    /// between a receiver and a recording, and where a recording was moved
+    /// or started over.
+    nonisolated static func clockRuns(_ lines: [(number: Int, line: HistoryLine)]) -> [[(number: Int, time: Double)]] {
+        var runs: [[(number: Int, time: Double)]] = []
+        var newer: HistoryLine?
+        for (number, line) in lines {
+            let time = line.recorded?.seconds ?? line.time
+            var joins = false
+            if let newer {
+                switch (newer.recorded, line.recorded) {
+                case (nil, nil): joins = true
+                case let (after?, before?): joins = newer.session == line.session && after.isClock == before.isClock && after.seconds >= before.seconds
+                default: break
+                }
+            }
+            if joins { runs[runs.count - 1].append((number, time)) } else { runs.append([(number, time)]) }
+            newer = line
+        }
+        return runs
     }
 }
 #endif

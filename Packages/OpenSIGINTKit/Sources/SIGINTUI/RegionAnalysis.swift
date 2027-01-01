@@ -165,13 +165,7 @@ public struct ExtractedRegion: Sendable {
 
     /// "16:52:30" today, "Dec 29, 2026, 16:52:30" on another day.
     func startText(now: Date = Date(), timeZone: TimeZone = .current) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = calendar.isDate(startDate, inSameDayAs: now) ? "HH:mm:ss" : "MMM d, yyyy, HH:mm:ss"
-        return formatter.string(from: startDate)
+        PlaybackClock.dated(startDate, now: now, timeZone: timeZone)
     }
 
     /// - Parameters:
