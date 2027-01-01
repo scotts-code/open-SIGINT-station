@@ -581,7 +581,7 @@ struct BitsPanel: View {
             if let analysis = inspector.frameAnalysis {
                 outcome(analysis)
             } else {
-                Text("Bits are decoded only where the privacy blocklist allows, and only when the RF frequency is known. They are shown here and forgotten when the window closes unless Save decoded bits is on.")
+                Text("Bits are decoded only where the privacy blocklist allows, and only when the RF frequency is known. They are shown here and forgotten when the window closes unless saving decoded bits is allowed in Settings > Files.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -666,6 +666,12 @@ struct BitsPanel: View {
 
     private var saving: some View {
         HStack(spacing: 10) {
+            #if os(macOS)
+            if !station.historySettings.saveDecodedBits {
+                Text("Saving decoded bits is off.").foregroundStyle(.secondary)
+                OpenSettingsButton(controller: station, title: "Change…", tab: .files)
+            }
+            #else
             Toggle("Save decoded bits", isOn: Binding(
                 get: { station.historySettings.saveDecodedBits },
                 set: { on in
@@ -673,6 +679,7 @@ struct BitsPanel: View {
                 }
             ))
             .help("Off by default. Turning it on shows a warning first.")
+            #endif
             Spacer()
             Button("Export CSV…") { export(csv: true) }
                 .disabled(!canExport)
