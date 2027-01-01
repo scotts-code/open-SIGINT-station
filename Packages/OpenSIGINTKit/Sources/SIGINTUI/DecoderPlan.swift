@@ -36,6 +36,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var aprsLive = false
     /// SSTV pictures on their standard frequencies, and in the Listen filter.
     public var sstvLive = false
+    /// SELCAL calls to aircraft, in the HF aeronautical route bands inside the capture.
+    public var selcalLive = false
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
     /// The nrsc5 program the user chose for HD Radio; nil looks in the usual folders.
@@ -93,6 +95,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         mfsk16Live = try c.decodeIfPresent(Bool.self, forKey: .mfsk16Live) ?? d.mfsk16Live
         aprsLive = try c.decodeIfPresent(Bool.self, forKey: .aprsLive) ?? d.aprsLive
         sstvLive = try c.decodeIfPresent(Bool.self, forKey: .sstvLive) ?? d.sstvLive
+        selcalLive = try c.decodeIfPresent(Bool.self, forKey: .selcalLive) ?? d.selcalLive
         rtty = try c.decodeIfPresent(RTTYChoice.self, forKey: .rtty) ?? d.rtty
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
         nrsc5Path = try c.decodeIfPresent(String.self, forKey: .nrsc5Path)
@@ -181,8 +184,27 @@ public enum DecoderFrequencies {
         if listenHz >= 28e6 { return -sstvChannelHz / 2 ... sstvChannelHz / 2 }
         return listenHz >= 10e6 ? 100 ... 3_000 : -3_000 ... -100
     }
+    /// The HF bands of airliners on their routes, where SELCAL is used: ITU
+    /// Radio Regulations, Appendix 27, for the Americas.
+    public static let airRoutes: [ClosedRange<Double>] = [
+        2_850e3 ... 3_025e3, 3_400e3 ... 3_500e3, 4_650e3 ... 4_700e3, 5_450e3 ... 5_680e3, 6_525e3 ... 6_685e3, 8_815e3 ... 8_965e3,
+        10_005e3 ... 10_100e3, 11_275e3 ... 11_400e3, 13_260e3 ... 13_360e3, 17_900e3 ... 17_970e3, 21_924e3 ... 22_000e3,
+    ]
+    /// What is searched for SELCAL around a dial frequency: the carrier is
+    /// there, and the tones are up to 1.5 kHz above it.
+    static let selcalReach = -500.0 ... 2_200.0
+    /// The widest band searched for SELCAL at once.
+    static let selcalMostHz = 250_000.0
     /// Filter width for ADS-B, whose pulses last 0.5 microseconds.
     public static let adsbFilterHz = 2.4e6
+
+    /// The band searched for SELCAL in a box or an analysis band. A narrow one
+    /// may show the tones and leave out the carrier, or the other way round.
+    static func selcalBand(_ band: ClosedRange<Double>) -> ClosedRange<Double> {
+        guard band.upperBound - band.lowerBound < 3_600 else { return band }
+        let center = (band.lowerBound + band.upperBound) / 2
+        return center - 1_800 ... center + 1_800
+    }
 
     /// The band searched for radioteletype, from the Listen frequency: the
     /// Listen filter, made wide enough for both tones and the noise beside
@@ -234,6 +256,8 @@ public struct DecodeJob: Equatable, Sendable, Identifiable {
     /// Continuous jobs: seconds of signal already decoded that each window
     /// takes in again, for what builds up over a transmission.
     public var lookback = 0.0
+    /// Continuous jobs: seconds of new signal to wait for before each look.
+    public var atLeast = 1.0
     /// Its band comes from the Listen frequency or filter.
     public var followsListen = false
 
@@ -558,6 +582,54 @@ public struct DecoderPlan: Equatable, Sendable {
                 }
             }
         }
+        if settings.selcalLive {
+            func add(_ id: String, _ label: String, _ lo: Double, _ hi: Double) {
+                guard allowed(SELCALDecoder.id, label, lo, hi) else { return }
+                // A whole route band is much to go over: at a lower rate, and less often.
+                let isWide = hi - lo > 20_000
+                var decimation = autoDecimation(hi - lo)
+                while isWide, sampleRate / Double(2 * decimation) >= 1.6 * (hi - lo) { decimation *= 2 }
+                plan.jobs.append(DecodeJob(id: id, decoderID: SELCALDecoder.id, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: decimation,
+                                           timing: .continuous(longest: SELCALDecoder.longestSeconds, preamble: 1), keepSeconds: 12,
+                                           atLeast: isWide ? 2 : 1))
+            }
+            /// "SELCAL 8.815-8.965 MHz"
+            func bandLabel(_ lo: Double, _ hi: Double) -> String { String(format: "SELCAL %.3f-%.3f MHz", lo / 1e6, hi / 1e6) }
+            switch settings.place("selcal") {
+            case .listen:
+                if let f = listenHz {
+                    let lo = f + DecoderFrequencies.selcalReach.lowerBound, hi = f + DecoderFrequencies.selcalReach.upperBound
+                    let label = "SELCAL " + FrequencyLabel.mhz(f)
+                    if inside(lo, hi) { add("selcal@\(Int(f))", label, lo, hi) } else { noteOutside(label, "selcal") }
+                }
+            case .analysis:
+                if let spot = place("selcal", "SELCAL", mostHz: DecoderFrequencies.selcalMostHz) {
+                    let band = DecoderFrequencies.selcalBand(spot.band)
+                    let lo = band.lowerBound, hi = band.upperBound
+                    if inside(lo, hi) {
+                        add("selcal@\(Int(lo))-\(Int(hi))", bandLabel(lo, hi), lo, hi)
+                    } else {
+                        noteOutside("SELCAL " + FrequencyLabel.mhz(spot.hertz), "selcal")
+                    }
+                }
+            case .usual, .standard:
+                // As much of each band as the capture holds.
+                let held = DecoderFrequencies.airRoutes.compactMap { band -> ClosedRange<Double>? in
+                    let lo = max(band.lowerBound, centerHz - half), hi = min(band.upperBound, centerHz + half)
+                    return hi - lo >= 2_700 ? lo ... hi : nil
+                }
+                for band in held {
+                    add("selcal@\(Int(band.lowerBound))-\(Int(band.upperBound))", bandLabel(band.lowerBound, band.upperBound), band.lowerBound, band.upperBound)
+                }
+                // Said only for a receiver, as for FT8.
+                if held.isEmpty, usableHalfWidth != nil,
+                   let nearest = DecoderFrequencies.airRoutes.min(by: { abs($0.lowerBound - centerHz) < abs($1.lowerBound - centerHz) }) {
+                    plan.notes.append(String(format: "SELCAL: no aircraft route band is inside the capture. The nearest is %.3f to %.3f MHz.",
+                                             nearest.lowerBound / 1e6, nearest.upperBound / 1e6))
+                }
+            }
+        }
         if settings.meshLive {
             let region = settings.region
             for preset in settings.meshPresets {
@@ -654,7 +726,7 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, ADS-B and Meshtastic (every preset, with the
+    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B and Meshtastic (every preset, with the
     /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
@@ -663,7 +735,7 @@ extension DecoderRegistry {
                                                                            RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty),
                                                                            PSK31Decoder(), PSK31Decoder(byCharacter: true),
                                                                            MFSK16Decoder(), MFSK16Decoder(byCharacter: true),
-                                                                           APRSDecoder(), SSTVDecoder(), SSTVDecoder(live: true)],
+                                                                           APRSDecoder(), SSTVDecoder(), SSTVDecoder(live: true), SELCALDecoder()],
                                        recognizers: [ALERecognizer(), SerialToneRecognizer()])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))

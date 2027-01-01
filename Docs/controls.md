@@ -31,11 +31,11 @@ sidebar's View tab, under Spectrum > Band plan bars. The last one, the Memory ba
 is described in [Memories](memories.md).
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
-- **Expected modes** says what is usual there: CW, data, SSB, FM. The color
+- **Expected modes** says what is usual there: CW, data, LSB or USB voice, AM, FM. The color
   shows the kind of signal. A solid white line is where the FCC's amateur
   rules change, and a dotted edge is a voluntary band plan.
 - **Channels** marks single frequencies such as FT8 or a calling frequency,
-  and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
+  and the oceanic air route frequencies, and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
 - **Mine** holds everything you added or imported in the Band Plan window, so

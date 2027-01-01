@@ -398,6 +398,28 @@ after a picture are not read. The MIT-licensed
 program [pySSTV](https://github.com/dnet/pySSTV) made test pictures to check it
 against; it is not part of the app.
 
+## SELCAL
+
+`SELCALDecoder` reads selective calls: two pairs of steady tones that a ground
+station sends to ring one aircraft, so that its crew need not listen all the time. It shows
+the four-letter code that was called, such as AB-CD, with its time and frequency. The
+code names an aircraft only in a registry that the app does not have.
+
+It is written for this project from the published tone table (ICAO Annex 10, Volume III),
+with the 16 tones that were added in 2022.
+
+1. **Find carriers.** A call is sent with its carrier, even on upper sideband. Every
+   line in the band with two tones above it is looked at closely, so a whole route
+   band is searched at once, and the receiver need not be tuned exactly.
+2. **Read the tones** above that carrier. Two must stand out with nothing else near
+   them, which rules out voice and music.
+3. **Check the timing.** Each pair must last about 1 s, with a gap of about 0.2 s, and
+   all four tones must differ.
+
+On synthetic calls it reads nearly all down to -16 dB SNR (2500 Hz, for each tone). It found no
+call in 6 hours of noise, nor in synthetic voice, music and steady lines. Known limits:
+a call without a carrier is not read, and two calls at once on one channel are not told apart.
+
 ## D-STAR
 
 `DStarDecoder` is written from the published standard ("Technical
@@ -557,12 +579,12 @@ to it.
 
 **Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
-Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
+Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live SELCAL Aircraft Calls / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
 one on shows its tab in the Decode panel, which says what it is doing. What the panel
 lists and says is worked out in `DecodePanel.swift`, apart from its views; Add Decoder asks
 `DecoderPlan.make` where each decoder would read. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
-Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
+Live MFSK16 to Text, Live APRS, Live SSTV Pictures, Live SELCAL Aircraft Calls and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 and FT4 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -602,6 +624,12 @@ and grow line by line. A picture that has started goes on where it is, even when
 the Listen frequency moves. The newest 100 are kept in memory until you save
 them with Save Picture….
 
+SELCAL is looked for on every channel of the HF air route bands that the capture holds,
+wherever Listen is: 2.85 to 3.025, 3.4 to 3.5, 4.65 to 4.7, 5.45 to 5.68, 6.525 to 6.685, 8.815 to
+8.965, 10.005 to 10.1, 11.275 to 11.4, 13.26 to 13.36, 17.9 to 17.97 and 21.924 to 22 MHz.
+For one channel, such as a VHF one, let it look at the Listen frequency: that is the carrier,
+in USB and in AM. A call is listed 2 to 4 s after it ends.
+
 **Where it looks:** set it in Settings > Decoders. The top
 of the Messages tab names the live decoders and where each looks, in one line. Click its
 disclosure triangle to open the list: a line for each, with a **Looks in** pop-up button,
@@ -610,7 +638,7 @@ kept when the app quits:
 
 | Looks in | What is searched |
 | --- | --- |
-| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 3.845, 7.171, 14.230, 21.340, 28.680 and 145.800 MHz |
+| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 3.845, 7.171, 14.230, 21.340, 28.680 and 145.800 MHz. For SELCAL these are the HF air route bands, its usual choice |
 | Standard frequencies and Listen | APRS and SSTV: theirs, and the Listen frequency. Their usual choice |
 | Listen filter, or Listen frequency | Only there, whether Listen is on or off. The usual choice of the others |
 | Analysis band | Only between the two yellow lines |
@@ -618,7 +646,7 @@ kept when the app quits:
 In a Listen filter or analysis band up to 6 kHz wide, FT8, FT4 and WSPR search all of
 it, so they also read signals off the standard frequencies; in a wider one they read
 the standard frequencies in it. The text decoders and SSTV on sideband search 3 kHz at
-most, D-STAR 25 kHz and a packet or FM channel 30 kHz: with a wider analysis
+most, D-STAR 25 kHz, a packet or FM channel 30 kHz and SELCAL 250 kHz: with a wider analysis
 band they wait, and the window says so. A filter or band too narrow for the
 signal is widened to what the decoder needs, around its middle. ADS-B and Meshtastic have frequencies of
 their own and no choice. The code is in `DecoderPlace.swift`.
