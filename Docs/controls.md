@@ -79,11 +79,11 @@ Listen Zoom. With no decoder running it is one line.
   their tab then says what they need.
 - Each running decoder has a tab. Its dot is filled while the decoder reads a signal,
   and a triangle means it cannot read where the receiver is now.
-- Under the tabs are the exact band and what the decoder is doing, then its text, oldest at the
-  top. It stays at the newest line unless you scroll up. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
-  new heading after a minute's pause or a move of 100 Hz or more.
+- Under the tabs are the exact band and what the decoder is doing, then its text, newest at the
+  top. Scroll down to read older lines and the text stands still; **Show 3 New** goes back to the top. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
+  new heading after a minute's pause or a move of 100 Hz or more. Their newest line is at the top too.
 - **Listen Here** tunes Listen to the decoder's frequency, **Copy Text** copies the text
-  with its times, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
+  with its times, oldest first, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
 - Drag the panel's top edge to change its height; double-click the edge for the default
   height. The disclosure triangle folds it to its tabs. View > Decode Panel hides it.
   Decoding goes on in both cases.
