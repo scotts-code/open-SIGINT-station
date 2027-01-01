@@ -157,6 +157,9 @@ extension StationController {
             $0.audio.demod.squelchDB = standard.squelchDB
         }
         list.add(.listen, "listen.agc", "AGC", demod.agc, standard.agc, { $0.name }) { $0.audio.demod.agc = standard.agc }
+        list.add(.listen, "listen.blanker", "Noise blanker", audio.blankerDB, nil,
+                 { (level: Double?) -> String in level.map { String(format: "%.0f dB", $0) } ?? "off" }) { $0.audio.blankerDB = nil }
+        list.add(.listen, "listen.notch", "Automatic notch", audio.automaticNotch, false, Self.onOff) { $0.audio.automaticNotch = false }
         list.add(.listen, "listen.zoomSpan", "Listen Zoom span", listenZoom.span, nil,
                  { (span: Double?) -> String in span.map(Self.widthText) ?? "Auto" }) { $0.zoomSpan = nil }
         list.add(.listen, "listen.snapClicks", "Snap clicks", listenZoom.snapClicks, true, Self.onOff) { $0.snapClicks = true }
