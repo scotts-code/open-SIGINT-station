@@ -864,6 +864,8 @@ public final class StationController {
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
     @ObservationIgnored private let audioSink = AudioSink()
+    /// Everything that plays live. Listen is its one input so far.
+    @ObservationIgnored private let soundMixer = SoundMixer()
     /// Makes Listen's sound, on a thread of its own.
     @ObservationIgnored private let soundPath: SoundPath
     /// HD Radio sound for Listen, from the decoder the user installed.
@@ -967,6 +969,7 @@ public final class StationController {
         history = WaterfallHistory(capacity: historyRows)
         waterfallRows = max(historyRows, 1)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
+        soundMixer.add(audioSink.input)
         soundPath = SoundPath(engine: capture, sink: audioSink, sources: [hdRadioAudio, decoders.freeDV.audio])
         settingsBox.value = waterfall
         refreshAntennas()
@@ -1506,7 +1509,7 @@ public final class StationController {
     /// Capture samples Listen passed over because it fell too far behind.
     var skippedSoundSamples: Int { soundPath.skippedSamples }
     /// How often the sound to the speakers broke since launch.
-    var audioBreaks: Int { audioSink.speakerBuffer.breaks }
+    var audioBreaks: Int { audioSink.input.breaks }
 
     /// Moves the open recording to a fraction (0 to 1) of its length. The
     /// waterfall marks where its lines carry on from there.
@@ -2125,8 +2128,9 @@ public final class StationController {
         #if canImport(AVFoundation)
         let wanted = audio.enabled && audio.output == .speakers && sourceName != nil
         if wanted {
+            audioSink.input.gain = StereoGain(left: audio.speakerGain, right: audio.speakerGain)
             if speaker == nil {
-                let output = SpeakerOutput(buffer: audioSink.speakerBuffer)
+                let output = SpeakerOutput(mixer: soundMixer)
                 do {
                     try output.start()
                     speaker = output
@@ -2134,9 +2138,9 @@ public final class StationController {
                     errorMessage = "Audio output: \(error.localizedDescription)"
                 }
             }
-            speaker?.gain = audio.speakerGain
         } else if let speaker {
             speaker.stop()
+            audioSink.clearSpeakers()
             self.speaker = nil
         }
         #endif
