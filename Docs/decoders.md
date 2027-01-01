@@ -594,8 +594,10 @@ a relay station, is not listed again.
 
 SSTV is looked for inside the Listen filter (an FM filter means FM, and at least
 2.6 kHz is searched on sideband; below 28 MHz a wide filter means the usual sideband,
-upper from 10 MHz up) and always on 145.800 MHz, the space station's
-picture frequency, when the capture holds it. Pictures go in the **Pictures** tab
+upper from 10 MHz up). It is also always looked for on the usual frequencies the capture
+holds, wherever Listen is: 3.845 and 7.171 MHz (lower sideband), 14.230, 21.340 and
+28.680 MHz (upper sideband) and 145.800 MHz (FM, the space station). On sideband a sender
+may be about 1 kHz off. With Listen on one of these, the picture goes on when Listen moves. Pictures go in the **Pictures** tab
 and grow line by line. A picture that has started goes on where it is, even when
 the Listen frequency moves. The newest 100 are kept in memory until you save
 them with Save Picture….
@@ -608,7 +610,7 @@ kept when the app quits:
 
 | Looks in | What is searched |
 | --- | --- |
-| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 145.800 MHz |
+| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 3.845, 7.171, 14.230, 21.340, 28.680 and 145.800 MHz |
 | Standard frequencies and Listen | APRS and SSTV: theirs, and the Listen frequency. Their usual choice |
 | Listen filter, or Listen frequency | Only there, whether Listen is on or off. The usual choice of the others |
 | Analysis band | Only between the two yellow lines |

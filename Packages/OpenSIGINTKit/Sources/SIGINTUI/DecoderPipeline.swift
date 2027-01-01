@@ -213,7 +213,7 @@ final class DecoderPipeline {
 
     /// The job that is receiving a picture on the Listen frequency, if one is.
     var receivingPicture: DecodeJob? {
-        plan.jobs.first { $0.decoderID == SSTVDecoder.liveID && $0.id != "sstv@space" && isReceivingPicture($0.id) }
+        plan.jobs.first { $0.decoderID == SSTVDecoder.liveID && !DecoderFrequencies.isStandardSSTV($0.id) && isReceivingPicture($0.id) }
     }
 
     func isReceivingPicture(_ jobID: String) -> Bool { memories[jobID].map(SSTVDecoder.isReceiving) ?? false }

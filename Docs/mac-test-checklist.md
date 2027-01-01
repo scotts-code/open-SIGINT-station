@@ -1523,8 +1523,9 @@ The Decode menu is right after the Listen menu.
   line named Decode should be at the bottom of the main window. In Add Decoder, FT8 should be
   under "Can run now" with "at 7.074 MHz", and ADS-B under "Nothing to read here
   now". Choose FT8: a violet tab should open and messages should come every 15 s,
-  the newest at the bottom, and no window should open. Scroll up in the text: it should stay
-  where you put it when new messages come. Add RTTY, go back and forth between the tabs, press
+  the newest at the top, and no window should open. Scroll down in the text: it should stand
+  still when new messages come, and "Show 3 New" should appear and go back to the top. Same in
+  the Decoders window's Messages list. Add RTTY, go back and forth between the tabs, press
   Listen Here on FT8 (Listen should go to 7.074 MHz), then press Stop.
 - [ ] **Decode panel, size:** drag its top edge, double-click the edge, fold it with the
   triangle, hide it with View > Decode Panel, then click a violet name above the waterfall:
@@ -1682,7 +1683,7 @@ The Decode menu is right after the Listen menu.
 - [ ] **A recording after Tuner 2:** in dual tuner mode show Tuner 2, then open a
   recording. It should draw, sound and decode at once. Open the receiver again:
   Tuner 2 should still be the one shown.
-- [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
+- [ ] **SSTV (part of a picture read on the air 2027-01-01, a whole one not yet):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
   Turn on Decode > Live SSTV Pictures. Open the Decoders window on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow
   line by line, with its mode under it. Afternoons and weekends are busiest.
@@ -1690,7 +1691,10 @@ The Decode menu is right after the Listen menu.
   tabs, from Messages to Outside Decoder, should stay in view. The Pictures tab's
   status lines should be about SSTV only.
 - [ ] **SSTV while tuning:** during a picture, move the Listen frequency a few
-  kilohertz away and back. The picture should go on to its end.
+  kilohertz away and back, also with a picture that is not on a standard frequency. The picture should go on to its end.
+- [ ] **SSTV, standard frequencies:** tune near 14.230 MHz, turn on Live SSTV Pictures
+  and put Listen 5 kHz or more away. A picture sent on 14.230 MHz should still appear,
+  and go on when Listen moves. The Pictures tab's status line says SSTV 14.230 MHz.
 - [ ] **SSTV, keep it:** press Save Picture… and open the PNG file. Press Copy and
   paste it in Notes. Remove takes only that picture away.
 - [ ] **SSTV in a box:** box a whole picture and use Decode > Decode Selection > SSTV

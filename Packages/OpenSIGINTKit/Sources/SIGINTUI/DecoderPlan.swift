@@ -34,7 +34,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var mfsk16Live = false
     /// APRS packets on 144.390 and 145.825 MHz inside the capture and on the Listen frequency.
     public var aprsLive = false
-    /// SSTV pictures in the Listen filter, and from the space station on 145.800 MHz.
+    /// SSTV pictures on their standard frequencies, and in the Listen filter.
     public var sstvLive = false
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
@@ -153,6 +153,23 @@ public enum DecoderFrequencies {
     public static let aprsLowestHz = 28e6
     /// The space station's SSTV pictures, sent on FM.
     public static let sstvSpaceStation = 145.800e6
+    /// Where amateurs send SSTV on HF (sideband dial frequencies, North America).
+    public static let sstvDials: [Double] = [3.845, 7.171, 14.230, 21.340, 28.680].map { $0 * 1e6 }
+    /// What is searched at each, from the dial frequency towards its
+    /// sideband: wide enough for senders who are off by a kilohertz.
+    static let sstvDialReach = -500.0 ... 3_800.0
+    /// With Listen this near a dial frequency, that one's search covers the Listen filter too.
+    static let sstvDialNear = -600.0 ... 1_000.0
+
+    /// The band searched at a standard dial frequency: upper sideband from 10 MHz up, lower below.
+    static func sstvBand(dial: Double) -> ClosedRange<Double> {
+        dial >= 10e6 ? (dial + sstvDialReach.lowerBound) ... (dial + sstvDialReach.upperBound)
+            : (dial - sstvDialReach.upperBound) ... (dial - sstvDialReach.lowerBound)
+    }
+
+    /// Whether an SSTV job is on a standard frequency, and so does not move with Listen.
+    static func isStandardSSTV(_ jobID: String) -> Bool { jobID == "sstv@space" || jobID.hasPrefix("sstv@dial") }
+
     /// Width searched for SSTV on an FM channel, with room for Doppler, and on sideband.
     public static let sstvChannelHz = 22_000.0, sstvLeastHz = 2_600.0
 
@@ -505,23 +522,38 @@ public struct DecoderPlan: Equatable, Sendable {
             }
             let space = DecoderFrequencies.sstvSpaceStation, half = DecoderFrequencies.sstvChannelHz / 2
             let chosen = settings.place("sstv")
-            let hearsSpace = (chosen == .usual || chosen == .standard) && inside(space - half, space + half)
+            let usesStandard = chosen == .usual || chosen == .standard
+            let hearsSpace = usesStandard && inside(space - half, space + half)
             if hearsSpace { add("sstv@space", "SSTV " + FrequencyLabel.mhz(space), space - half, space + half) }
+            let dials = DecoderFrequencies.sstvDials.filter { dial in
+                let band = DecoderFrequencies.sstvBand(dial: dial)
+                return usesStandard && inside(band.lowerBound, band.upperBound)
+            }
+            for dial in dials {
+                let band = DecoderFrequencies.sstvBand(dial: dial)
+                add("sstv@dial\(Int(dial))", "SSTV " + FrequencyLabel.mhz(dial), band.lowerBound, band.upperBound)
+            }
+            let hearsStandard = hearsSpace || !dials.isEmpty
             let middle = analysisBand.map { ($0.lowerBound + $0.upperBound) / 2 } ?? 0
             if chosen == .standard {
-                if !hearsSpace, usableHalfWidth != nil {
-                    plan.notes.append("SSTV: 145.800 MHz, the space station's frequency, is outside the capture. Tune to it, or choose the Listen filter.")
+                let all = DecoderFrequencies.sstvDials + [space]
+                if !hearsStandard, usableHalfWidth != nil, let nearest = all.min(by: { abs($0 - centerHz) < abs($1 - centerHz) }) {
+                    plan.notes.append("SSTV: no standard frequency is inside the capture. The nearest is \(FrequencyLabel.mhz(nearest)).")
                 }
                 // Sideband on HF; above, also a whole FM channel.
             } else if let spot = place("sstv", "SSTV", mostHz: middle < 28e6 ? 3_000 : 30_000) {
                 let f = spot.hertz
                 let isChannel = chosen == .analysis && spot.width > 3_000
                 let band = isChannel ? -half ... half : DecoderFrequencies.sstvBand(filter: spot.filter, listenHz: f), label = "SSTV " + FrequencyLabel.mhz(f)
-                if !inside(f + band.lowerBound, f + band.upperBound) {
-                    noteOutside(label, "sstv")
-                } else if !(hearsSpace && abs(f - space) < 10_000),
-                          // Listening elsewhere is no mistake while the space station's channel is watched.
-                          !hearsSpace || AmateurBands.unitedStates.contains(where: { $0.contains(f) }) {
+                // Near a standard frequency its own search is enough, and goes on when Listen moves.
+                let isCovered = hearsSpace && abs(f - space) < 10_000
+                    || dials.contains { DecoderFrequencies.sstvDialNear.contains($0 >= 10e6 ? f - $0 : $0 - f) }
+                if isCovered {
+                    // Nothing to add.
+                } else if !inside(f + band.lowerBound, f + band.upperBound) {
+                    if !hearsStandard { noteOutside(label, "sstv") }
+                } else if // Listening elsewhere is no mistake while a standard frequency is watched.
+                          !hearsStandard || AmateurBands.unitedStates.contains(where: { $0.contains(f) }) {
                     add("sstv@\(Int(f))", label, f + band.lowerBound, f + band.upperBound)
                 }
             }
@@ -551,7 +583,7 @@ public struct DecoderPlan: Equatable, Sendable {
             }
         }
         // By place, and for APRS and SSTV by whether the band is a standard one.
-        let fixed = Set(DecoderFrequencies.aprs.map { "aprs@\(Int($0))" } + ["sstv@space"])
+        let fixed = Set(DecoderFrequencies.aprs.map { "aprs@\(Int($0))" } + plan.jobs.map(\.id).filter(DecoderFrequencies.isStandardSSTV))
         for i in plan.jobs.indices {
             guard let decoder = PlacedDecoder.all.first(where: { $0.id == DecodeJob.key(plan.jobs[i].id) }) else { continue }
             let chosen = settings.place(of: decoder)
@@ -597,6 +629,9 @@ enum FrequencyLabel {
         if text.hasSuffix("0") { text.removeLast() }
         return text + " MHz"
     }
+
+    /// For a column: four decimals in every row, so that they line up.
+    static func column(_ hz: Double) -> String { String(format: "%.4f MHz", hz / 1e6) }
 
     static func khz(_ hz: Double) -> String { String(format: "%g kHz", hz / 1e3) }
 }

@@ -151,7 +151,7 @@ private struct AddDecoderItems: View {
     }
 }
 
-/// What one decoder is doing, and what it has read: oldest at the top.
+/// What one decoder is doing, and what it has read: newest at the top.
 private struct DecodePanelBody: View {
     let controller: StationController
     let tab: DecodePanelTab
@@ -180,16 +180,10 @@ private struct DecodePanelBody: View {
                     .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(lines) { DecodeLineView(line: $0) }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                // Stays at the newest line, unless the user scrolled up.
-                .defaultScrollAnchor(.bottom)
-                .id(tab.id)
+                // Aircraft are in the order they were first heard, each on one line that changes.
+                let isLog = tab.id != "adsb"
+                DecodePanelText(lines: isLog ? DecodePanelLine.newestFirst(lines) : lines, holds: isLog)
+                    .id(tab.id)
             }
         }
     }
@@ -203,13 +197,52 @@ private struct DecodePanelBody: View {
         }
         Button("Copy Text") { CopyText.copy(DecodePanelLine.text(lines)) }
             .disabled(lines.isEmpty)
-            .help("Copies the text below, with its times.")
+            .help("Copies the text below with its times, oldest first.")
         Button("Show in Window") { controller.decoders.openWindow(at: tab) }
             .help("Opens the Decoders window, with the whole log, search, aircraft and pictures.")
         Button("Stop") { controller.decoders.setLive(tab.id, false) }
             .disabled(!tab.canStop)
             .help(tab.canStop ? "Stops \(tab.name) and closes this tab. Its text stays in the Decoders window."
                 : "\(tab.name) is the Listen mode. Choose another mode to stop it.")
+    }
+}
+
+/// The lines, newest at the top. Further down, they stand still.
+private struct DecodePanelText: View {
+    let lines: [DecodePanelLine]
+    let holds: Bool
+    @State private var list = HeldList<DecodePanelLine>()
+
+    private static let space = "decode-panel-text", top = "top"
+
+    var body: some View {
+        let waiting = list.waiting(lines)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    Color.clear.frame(height: 0).id(Self.top)
+                    ForEach(list.shown(lines)) { DecodeLineView(line: $0) }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(GeometryReader { geometry in
+                    let isAtTop = geometry.frame(in: .named(Self.space)).minY > -4
+                    Color.clear.onChange(of: isAtTop) { if holds { list.moved(toTop: isAtTop, shown: lines) } }
+                })
+            }
+            .coordinateSpace(name: Self.space)
+            .overlay(alignment: .top) {
+                if waiting > 0 {
+                    ShowNewestButton(waiting: waiting) {
+                        list.release()
+                        proxy.scrollTo(Self.top, anchor: .top)
+                    }
+                    .controlSize(.small)
+                    .padding(4)
+                }
+            }
+        }
     }
 }
 
@@ -293,7 +326,7 @@ struct BoxResultView: View {
                 if !result.lines.isEmpty {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 3) {
-                            ForEach(result.lines) { DecodeLineView(line: $0) }
+                            ForEach(DecodePanelLine.newestFirst(result.lines)) { DecodeLineView(line: $0) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

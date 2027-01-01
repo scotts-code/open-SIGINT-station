@@ -546,6 +546,13 @@ public final class DecoderController {
             }) {
                 if picture.rows > pictures[i].picture.rows { (pictures[i].picture, pictures[i].text) = (picture, entry.text) }
                 continue
+            } else if jobID != nil, pictures.contains(where: { shown in
+                // The bands of a standard frequency and of Listen can overlap, and both then hold the same sender.
+                shown.jobID != jobID && jobs.contains { $0.id == shown.jobID } && shown.mode == mode
+                    && abs(shown.frequencyHz - entry.frequencyHz) < 100
+                    && abs(shown.time.timeIntervalSince(entry.time)) < SSTVModulator.duration(of: mode) ?? 0
+            }) {
+                continue
             } else {
                 pictures.append(ReceivedPicture(id: nextID, jobID: jobID, key: key, time: entry.time, source: entry.source,
                                                 frequencyHz: entry.frequencyHz, snrDB: entry.snrDB, mode: mode, text: entry.text, picture: picture))
@@ -1029,7 +1036,7 @@ public final class DecoderController {
     /// Decodes a whole SigMF recording with every decoder whose band it
     /// covers: FT8, FT4 and WSPR on their standard frequencies (in UTC slots
     /// from the recording's start time), Meshtastic on the chosen presets,
-    /// APRS on its channels, SSTV from the space station, ADS-B on 1090 MHz.
+    /// APRS on its channels, SSTV on its usual frequencies, ADS-B on 1090 MHz.
     /// Only the first capture segment is used if the recording was retuned.
     public func decodeRecording(url: URL) {
         guard !isDecodingRecording else { return }
@@ -1232,7 +1239,7 @@ actor DecoderEngine {
             heldJob = nil
             // Tuning a little must not cut off a picture either: its band stays until it ends.
             if let job = old?.receivingPicture,
-               let i = plan.jobs.firstIndex(where: { $0.decoderID == SSTVDecoder.liveID && $0.id != "sstv@space" }),
+               let i = plan.jobs.firstIndex(where: { $0.decoderID == SSTVDecoder.liveID && !DecoderFrequencies.isStandardSSTV($0.id) }),
                plan.jobs[i] != job, plan.jobs[i].lowerHz < job.upperHz, job.lowerHz < plan.jobs[i].upperHz {
                 plan.jobs[i] = job
                 heldJob = job.id
