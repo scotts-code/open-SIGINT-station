@@ -200,7 +200,7 @@ public final class ChirpController {
     func apply(_ result: ChirpEngine.StepResult) {
         if band != result.band { band = result.band }
         if problem != result.problem { problem = result.problem }
-        if let stretch = result.listened { log.listened(stretch) }
+        for stretch in result.listened { log.listened(stretch) }
         guard !result.sightings.isEmpty else {
             if Date().timeIntervalSince(lastSave) > 300 { saveLog() }
             return
@@ -342,19 +342,19 @@ enum ChirpRecordingSearch {
 }
 
 /// The live search, off the main actor: the finder for the current capture
-/// and how far into the raw IQ buffer it has read.
+/// and its place in the raw IQ buffer.
 actor ChirpEngine {
     struct StepResult: Sendable {
         var sightings: [ChirpSighting] = []
-        var listened: ChirpListening?
+        /// One for each tuning searched.
+        var listened: [ChirpListening] = []
         var band: ClosedRange<Double>?
         var problem: String?
     }
 
     private var finder: ChirpFinder?
     private var settings: ChirpFinderSettings?
-    private var channel = 0
-    private var cursor = 0
+    private var follower: RingFollower?
     /// Clock readings less stream time, one per step: seconds since 1970 of
     /// sample 0. Samples reach us late by a varying amount, never early, so
     /// the smallest recent one is nearest.
@@ -362,6 +362,7 @@ actor ChirpEngine {
 
     func reset() {
         finder = nil
+        follower = nil
         origins = []
     }
 
@@ -369,48 +370,71 @@ actor ChirpEngine {
 
     func step(capture: SourceEngine, channel: Int, settings: ChirpFinderSettings, usableHalfWidth: Double?, now: Double) -> StepResult {
         var result = StepResult()
-        guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
-              let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
-              let center = probe.centerFrequency, probe.sampleRate > 0 else { return result }
-        let rate = probe.sampleRate
-        let changed = finder.map { $0.centerHz != center || $0.sampleRate != rate } ?? true || self.settings != settings || self.channel != channel
-        let lost = cursor < range.lowerBound || cursor > range.upperBound || Double(range.upperBound - cursor) > Self.maximumBacklogSeconds * rate
-        if changed || lost {
-            // What a sweep left behind before a retune still counts.
+        guard let newest = Self.newest(capture, channel: channel) else { return result }
+        if follower == nil || follower?.engine !== capture || follower?.tuner != channel || self.settings != settings {
             result.sightings += finish()
-            finder = ChirpFinder(sampleRate: rate, centerHz: center, usableHalfWidth: usableHalfWidth, startIndex: range.upperBound,
-                                 settings: settings)
+            // Lost samples are silence to the finder: it counts on every
+            // sample having its place in time.
+            follower = RingFollower(engine: capture, tuner: channel, maximumLag: Self.maximumBacklogSeconds, gaps: .silence)
             self.settings = settings
-            self.channel = channel
-            cursor = range.upperBound
+            finder = ChirpFinder(sampleRate: newest.rate, centerHz: newest.center, usableHalfWidth: usableHalfWidth, startIndex: newest.end,
+                                 settings: settings)
             origins = []
         }
-        guard let finder else {
+        guard let follower else { return result }
+        var timed = false
+        var heard: Range<Int>?
+        var detections: [ChirpDetection] = []
+        // What the finder made of the samples since the last retune.
+        func report() {
+            result.sightings += sightings(detections)
+            detections = []
+            if let heard, let finder {
+                result.listened.append(ChirpListening(start: time(Double(heard.lowerBound)), end: time(Double(heard.upperBound)),
+                                                      lowHz: finder.band.lowerBound, highHz: finder.band.upperBound))
+            }
+            heard = nil
+        }
+        while let block = follower.next() {
+            guard let center = block.centerFrequency else { continue }
+            let changed = finder.map { $0.centerHz != center || $0.sampleRate != block.sampleRate } ?? true
+            if changed || !follower.continues {
+                // What a sweep left behind before a retune still counts.
+                report()
+                result.sightings += finish()
+                finder = ChirpFinder(sampleRate: block.sampleRate, centerHz: center, usableHalfWidth: usableHalfWidth,
+                                     startIndex: block.startIndex, settings: settings)
+                origins = []
+                timed = false
+            }
+            guard let finder else { continue }
+            if !timed, let newest = Self.newest(capture, channel: channel), newest.rate == block.sampleRate {
+                origins.append(now - Double(newest.end) / newest.rate)
+                if origins.count > 60 { origins.removeFirst() }
+                timed = true
+            }
+            detections += finder.process(block.samples)
+            let end = block.startIndex + block.count
+            heard = (heard?.lowerBound ?? block.startIndex) ..< end
+            // Samples that came in meanwhile are for the next step.
+            if end >= newest.end, center == newest.center { break }
+        }
+        report()
+        if let finder {
+            result.band = finder.band
+        } else {
             result.problem = "The capture is too narrow: the chirp finder needs at least "
                 + "\(Int(ChirpFinder.minimumBandwidth / 1_000)) kHz of usable spectrum."
-            return result
-        }
-        result.band = finder.band
-        origins.append(now - Double(range.upperBound) / rate)
-        if origins.count > 60 { origins.removeFirst() }
-        let first = cursor
-        var detections: [ChirpDetection] = []
-        while cursor < range.upperBound {
-            let end = min(cursor + (1 << 20), range.upperBound)
-            guard let slice = capture.slice(channel: channel, range: cursor ..< end), slice.startIndex == cursor, slice.count > 0,
-                  !slice.retuned, slice.centerFrequency == center else {
-                result.sightings += sightings(detections) + finish()
-                return result
-            }
-            detections += finder.process(slice.samples)
-            cursor += slice.count
-        }
-        result.sightings += sightings(detections)
-        if cursor > first {
-            result.listened = ChirpListening(start: time(Double(first)), end: time(Double(cursor)), lowHz: finder.band.lowerBound,
-                                             highHz: finder.band.upperBound)
         }
         return result
+    }
+
+    /// The tuning now, and the index after the newest sample.
+    private static func newest(_ capture: SourceEngine, channel: Int) -> (end: Int, center: Double, rate: Double)? {
+        guard let ring = capture.ring(channel: channel) else { return nil }
+        let end = ring.indexRange.upperBound
+        guard let segment = ring.segment(at: end - 1), let center = segment.centerFrequency, segment.sampleRate > 0 else { return nil }
+        return (end, center, segment.sampleRate)
     }
 
     private func time(_ sample: Double) -> Double { (origins.min() ?? 0) + sample / (finder?.sampleRate ?? 1) }

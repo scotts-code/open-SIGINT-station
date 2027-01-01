@@ -160,7 +160,7 @@ actor ChannelLinkEngine {
     private let server: LocalSampleServer
     private var tap: NarrowbandTap?
     private var plan: (channel: Int, centerHz: Double, rate: Double, listenHz: Double)?
-    private var cursor = 0
+    private var follower: RingFollower?
     private var sent = 0
 
     init(server: LocalSampleServer) { self.server = server }
@@ -177,6 +177,7 @@ actor ChannelLinkEngine {
     /// Nothing to send; still answers programs that connect.
     func idle() {
         tap = nil
+        follower = nil
         server.acceptWaiting()
         server.send(Data())
     }
@@ -205,27 +206,39 @@ actor ChannelLinkEngine {
         }
         server.acceptWaiting()
         let outputRate = rate / Double(d)
-        if tap == nil || plan.map({ $0 == (channel, fc, rate, listenHz) }) != true || cursor < range.lowerBound || cursor > range.upperBound
-            || Double(range.upperBound - cursor) > 2 * rate {
-            tap = NarrowbandTap(inputRate: rate, offsetHz: listenHz - fc, bandwidthHz: Self.bandwidthHz, decimation: d, keepSeconds: 3)
+        if follower == nil || follower?.engine !== capture || plan.map({ $0 == (channel, fc, rate, listenHz) }) != true {
+            // Lost samples are sent as silence: programs count on the rate.
+            follower = RingFollower(engine: capture, tuner: channel, maximumLag: 2, startLag: 0.1, gaps: .silence)
+            tap = nil
             plan = (channel, fc, rate, listenHz)
-            cursor = max(range.lowerBound, range.upperBound - Int(rate / 10))
-            sent = 0
         }
-        guard let tap else { return StepResult(state: .waiting("Starting."), sampleRate: outputRate) }
-        guard let slice = capture.slice(channel: channel, range: cursor ..< range.upperBound), !slice.retuned,
-              slice.startIndex == cursor, tap.append(slice.samples, startIndex: slice.startIndex) else {
-            self.tap = nil
-            return StepResult(state: .waiting("Starting."), sampleRate: outputRate)
+        var out = Data()
+        while let block = follower?.next() {
+            guard block.centerFrequency == fc, block.sampleRate == rate else {
+                // From before the last retune, or from after one that came
+                // meanwhile: the next step checks that tuning first.
+                tap = nil
+                if block.startIndex + block.count > range.upperBound { break }
+                continue
+            }
+            if tap == nil || follower?.continues != true {
+                tap = NarrowbandTap(inputRate: rate, offsetHz: listenHz - fc, bandwidthHz: Self.bandwidthHz, decimation: d, keepSeconds: 3)
+                sent = 0
+            }
+            guard let tap, tap.append(block.samples, startIndex: block.startIndex) else {
+                self.tap = nil
+                continue
+            }
+            if let (samples, start) = tap.samples(sent ..< tap.outputEnd) {
+                sent = start + samples.count / 2
+                // Mac and PC processors are little-endian, as programs expect.
+                samples.withUnsafeBytes { out.append(contentsOf: $0) }
+            }
+            // Samples that came in meanwhile are for the next step.
+            if block.startIndex + block.count >= range.upperBound { break }
         }
-        cursor = slice.startIndex + slice.count
-        if let (samples, start) = tap.samples(sent ..< tap.outputEnd) {
-            sent = start + samples.count / 2
-            // Mac and PC processors are little-endian, as programs expect.
-            server.send(samples.withUnsafeBytes { Data($0) })
-        } else {
-            server.send(Data())
-        }
+        server.send(out)
+        guard tap != nil else { return StepResult(state: .waiting("Starting."), sampleRate: outputRate) }
         return StepResult(state: .sending(frequencyHz: listenHz, programs: server.clientCount), sampleRate: outputRate)
     }
 }
