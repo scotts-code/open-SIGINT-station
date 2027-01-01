@@ -19,7 +19,7 @@ time:
   checked;
 * a decoder that names its own bands (`allowedBands`) runs only inside
   them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
-  when that switch is on; HD Radio only in the FM broadcast band; ADS-B only
+  when that switch is on; APRS only in the US amateur bands; HD Radio only in the FM broadcast band; ADS-B only
   at 1089-1091 MHz.
 
 This is enforced in code, not by convention: `decode` takes a
@@ -105,6 +105,43 @@ which could be added later.
 encoding agree with each other and with the published description. A
 real recording decoded side by side with WSJT-X is the next check, on the
 Mac with the RSPduo.
+
+## FT4
+
+FT4 carries the same messages as FT8, faster: transmissions of 5 s in slots of
+7.5 s, with four tones 20.8 Hz apart. `FT4Decoder` is written for this project
+from the same QEX paper. It uses a receiver of its own (`SlotReceiver`, with
+`dsp_slots.cpp` in the C++ core), which looks harder for weak and fading
+signals than FT8's:
+
+1. **Search.** The four 4-symbol sync blocks are compared with the signal at
+   steps of a quarter symbol and a quarter tone, each block with its phase.
+   The first or the last block may be missing. The best 120 places are tried.
+2. **Settle.** Time and frequency are refined for each place, and at least 43%
+   of the sync symbols must have the right tone as the strongest.
+3. **Soft bits.** Four symbols at a time are read as one, then two, then one:
+   long runs help with weak steady signals, short ones with fast fading. The
+   strength is followed over about 10 symbols.
+4. **Correction.** The tones and the error-correcting code are read in turns,
+   up to 4 times. If that does not settle, the likeliest codeword is searched
+   among those that change up to 2 of the most reliable bits.
+5. **Refusal.** The CRC must hold. The tones that were sent must also stand
+   out over the others (2.5 times their power, 2.95 after a search), and after
+   a search at most 27% of the bits may have been wrong.
+6. **Again.** Each transmission read is taken out of the signal, and the band
+   is searched again, up to three times, for weaker ones under it.
+
+Measured when written, of 100 signals each, SNR in 2500 Hz: in steady noise all
+were read at -15 dB, about 90 at -16.5 and 70 at -17; with two paths fading at
+1 Hz, about 90 at -13 dB. Nothing was read from 1,430 stretches of 8 s of loud voice-like
+sound, and 130 each of noise, FT8, RTTY, PSK31, MFSK16, Morse, drifting
+carriers and clicks, all made by computer.
+
+Checked with WSJT-X 3.0.2 both ways: it reads the test signals made here, and
+on three published recordings this decoder reads every message WSJT-X reads.
+It has not been tried on a live antenna yet.
+
+Not handled: Field Day, RTTY contest and long-call messages, which are left out.
 
 ## WSPR
 
@@ -278,6 +315,72 @@ Both show the lowest frequency they use: PSK31's carrier and MFSK16's lowest
 tone. A backspace takes the last character away. Long signals are read in
 pieces of 20 s, so slow drift does no harm.
 
+## APRS
+
+`APRSDecoder` reads APRS packets: positions, messages, weather, objects and
+telemetry that stations send on FM, 1200 bits a second as two tones, in AX.25 frames.
+The tones are usually 1200 and 2200 Hz (Bell 202). Some modems send 1300 and
+2100 Hz (V.23) instead, and those are read too. It is written for this project from the
+AX.25 2.2 and APRS 1.0 protocol documents. It only receives: nothing is sent to
+APRS-IS or anywhere else.
+
+Two receivers work on each burst, and a packet both find is listed once:
+
+1. **The usual way.** FM is turned into sound and the strengths of the two tones
+   are compared, with five different balances between them, because some radios
+   weaken the higher tone and some do not. It keeps up with a sender whose bit
+   clock is off.
+2. **For weak signals.** FM turned into sound falls apart below about 10 dB. This
+   receiver follows the phase of the radio signal itself and finds the row of
+   bits that fits it best, while it narrows down the tuning, the deviation and
+   the tones. Real transmitters hum and swing by tens of hertz while they send, so
+   it measures the swings, takes them out and reads the packet again. It runs
+   only where something looks like a packet.
+3. **Repair a few bits.** When the check fails, up to three of the least certain
+   bits are tried the other way. With so many tries the check alone could pass
+   by chance, so a repaired packet counts only when two different readings of
+   it give the very same one.
+4. **Refuse what is not a packet.** The 16-bit check at the end of the frame must
+   be right, and the addresses must be real AX.25 addresses.
+
+Positions are read in plain, compressed and Mic-E form and from raw GPS
+sentences, with symbol, course, speed and altitude. Impossible ones are refused.
+
+On synthetic packets the weak-signal receiver read 59 of 60 at -2 dB SNR (in 12.5 kHz),
+52 at -3 dB and 60 at 3 dB. With 1300 and 2100 Hz tones and 5 kHz deviation it read 46 of 60 at -2 dB
+and 58 at 0 dB. With fading five times a second at 25 dB it read 40 of 40. Of eight
+real packets between -2.4 and -0.1 dB, all sent on by one station with these tones, that deviation and an
+unsteady carrier, it read four. It found no packet in 25 minutes of noise, 5 minutes
+of random tones and 5 minutes of synthetic voice. Known limits: the weak-signal
+receiver needs the sender's bit clock within about 0.5%, and 9600 baud and
+300 baud (HF) packet are not read.
+
+## SSTV
+
+`SSTVDecoder` reads slow-scan TV: still pictures sent as sound, where the pitch
+(1500 to 2300 Hz) is the brightness. It is written for this project from
+published descriptions of the modes: Martin M1 and M2, Scottie S1, S2 and DX,
+Robot 36 and 72, PD50 to PD290, Wraase SC2-180 and Pasokon P3, P5 and P7, on
+either sideband and on FM.
+
+1. **Find the start.** A header of tones names the mode. When it was missed, the
+   steady beat of the line pulses names it, and the picture starts partway down.
+2. **Follow the pitch** through each line, over a longer stretch when the signal
+   is weak.
+3. **Straighten the picture.** The line pulses show how far the sender's clock is
+   from ours; the lines are read again with that corrected, so the picture does
+   not lean.
+4. **Stop** when the line pulses have gone.
+
+On synthetic signals it finds the header down to -7 dB SNR (2500 Hz, Robot 36)
+and a picture without a header down to about 0 dB. It found no picture in 3 hours
+of noise and 3.9 hours of other signals and voice. Known limits: one picture at a time
+in each band; a picture joined late is drawn from the top; Martin M3 and M4,
+Scottie S3 and S4, black and white modes, AVT and the call sign some programs send
+after a picture are not read. The MIT-licensed
+program [pySSTV](https://github.com/dnet/pySSTV) made test pictures to check it
+against; it is not part of the app.
+
 ## D-STAR
 
 `DStarDecoder` is written from the published standard ("Technical
@@ -433,20 +536,20 @@ policy is checked before any band is cut out or demodulated; a refused
 band is listed in the window and the system log, and nothing else happens
 to it.
 
-**Live decoding** (Decode > Live FT8 / Live WSPR / Live Meshtastic /
+**Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
-Live PSK31 to Text / Live MFSK16 to Text / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
+Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
 one on opens the Decoders window, which says what each is doing. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
-Live MFSK16 to Text and Live ADS-B also work on a recording being played, with the
+Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
-inside the clean part of the capture (FT8 dial + 100 to 3100 Hz, WSPR dial
+inside the clean part of the capture (FT8 and FT4 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
 a narrow band out of the raw IQ buffer once a second (`NarrowbandTap`:
 filtered and decimated by the C++ core in overlapping chunks, with the
 mixer phase carried over, so it is the same as filtering the whole stream).
-FT8 is decoded at the end of each 15 s UTC slot, WSPR at the end of each
-even-minute slot, both from a window starting 1 s before the slot.
+FT8 is decoded at the end of each 15 s UTC slot, FT4 about 1 s before the end
+of each 7.5 s slot, and WSPR at the end of each even-minute slot, all from a window starting 1 s before the slot.
 Meshtastic is decoded continuously in windows that overlap by the longest
 packet, and each packet is kept once. D-STAR is decoded the same way on the
 Listen frequency, in a 12.5 kHz channel; a header or message repeated
@@ -457,10 +560,24 @@ Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the li
 are those that were sent. PSK31 and MFSK16 are read the same way (at least 200 and
 500 Hz of the filter), about 2 s and 5 s behind. With several PSK31 signals in the filter
 the strongest is read; narrow the filter to choose one. Times come from the wall clock at
-the newest sample. At most 8 bands run at once. Changing frequency or
+the newest sample. At most 8 bands run at once; FT4's are left out
+first, and the window names those left out. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
 log. Moving the Listen frequency or filter a little does the same, but live
 Morse and RTTY then go on after the last character, on the same line.
+
+APRS is read on 144.390 MHz (North America) and 145.825 MHz (satellites and the
+space station) whenever the capture holds them, and on the Listen frequency above
+28 MHz. Each packet is a line; the same packet again within 30 s, passed on by
+a relay station, is not listed again.
+
+SSTV is looked for inside the Listen filter (an FM filter means FM, and at least
+2.6 kHz is searched on sideband; below 28 MHz a wide filter means the usual sideband,
+upper from 10 MHz up) and always on 145.800 MHz, the space station's
+picture frequency, when the capture holds it. Pictures go in the **Pictures** tab
+and grow line by line. A picture that has started goes on where it is, even when
+the Listen frequency moves. The newest 100 are kept in memory until you save
+them with Save Picture….
 
 ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
@@ -476,7 +593,8 @@ but cannot be read, or that the raw signal has left memory.
 **Decode Recording** decodes a whole SigMF recording with every decoder
 whose standard frequency it covers, in UTC slots from the recording's
 `core:datetime` (from the start of the file without one). Only the first
-capture segment of a retuned recording is used.
+capture segment of a retuned recording is used. There is no limit of 8 bands
+here.
 
 **Send Channel to Another Program** opens the Outside Decoder tab. Its
 switch sends the 30 kHz around the Listen frequency, as raw I/Q, to a

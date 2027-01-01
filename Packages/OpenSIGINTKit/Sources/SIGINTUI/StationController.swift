@@ -839,7 +839,7 @@ public final class StationController {
     /// The box whose Radar Analysis window was used last (0: the window for
     /// the newest signal).
     public internal(set) var currentRadarID = 0
-    /// FT8, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
+    /// FT8, FT4, WSPR and Meshtastic decoding and Flipper imports (the Decode menu).
     @ObservationIgnored public let decoders: DecoderController
     /// Chirp sounders heard, live or in a recording (Analysis > Chirp Finder).
     @ObservationIgnored public let chirps: ChirpController
@@ -1404,6 +1404,9 @@ public final class StationController {
     }
 
     private func play(_ source: FileSource) throws {
+        // A recording has one channel: with Tuner 2 still shown, nothing of it
+        // would reach the screen, the sound or the decoders.
+        if displayedChannel != 0 { displayedChannel = 0 }
         fileSource = source
         sourceName = source.recording.name
         // The buffer keeps the receiver's resolution when the recording
