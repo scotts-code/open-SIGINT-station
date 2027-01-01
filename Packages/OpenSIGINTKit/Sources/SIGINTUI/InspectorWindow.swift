@@ -688,7 +688,7 @@ private struct InspectorWaterfall: View {
 
 /// Keeps the last picture drawn.
 @MainActor
-private final class PictureCache {
+final class PictureCache {
     private var key: (number: Int, scale: DisplayScale, colors: WaterfallColors)?
     private var picture: CGImage?
 

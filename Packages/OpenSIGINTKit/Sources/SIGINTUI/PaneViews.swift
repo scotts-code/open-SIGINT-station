@@ -74,4 +74,16 @@ struct SidebarButton: View {
             .help(title + " (⌃⌘S). ⌘1, ⌘2 and ⌘3 show it at one of its tabs.")
     }
 }
+
+/// Hides and shows the details pane, at the right end of the toolbar.
+struct DetailsButton: View {
+    let layout: WindowLayout
+
+    var body: some View {
+        let title: String = layout.showsDetails ? "Hide Details" : "Show Details"
+        Button { layout.showsDetails.toggle() } label: { Image(systemName: "sidebar.right") }
+            .accessibilityLabel(title)
+            .help(title + " (⌥⌘I). The pane at the right shows what is in the selected box.")
+    }
+}
 #endif

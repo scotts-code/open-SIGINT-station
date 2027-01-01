@@ -395,6 +395,29 @@ expected it.
 
 **Report:** any sidebar control that is cut off or looks stretched.
 
+### A3e. Details pane
+
+- [ ] ⇧-drag a box over a signal: the pane at the right should show the box
+  close up, then its numbers, the signals found and the likely matches. No
+  tool bar should cover the waterfall.
+- [ ] Draw a second box, then click the first one's name on the waterfall: the
+  pane should follow each time.
+- [ ] In a box with several signals, click one in the picture and another in
+  the list: the matches below should change with it.
+- [ ] Try each button: Listen, Measure Again, Decode, Save I/Q, Radar Analysis,
+  More. The result of Decode should show in the pane.
+- [ ] Open in New Window should open the Inspector on the same box.
+- [ ] Press the last button in the toolbar, then ⌥⌘I: the pane goes and comes
+  back. While it is closed, the box's tool bar should show on the waterfall.
+- [ ] Drag the bar at the pane's left edge at the narrowest and widest: nothing
+  should be cut off. At the smallest window size, with the sidebar open too, the spectrum
+  should still be usable.
+- [ ] Press Esc with a box active: the box hides and the pane says Nothing
+  selected.
+
+**Report:** anything you missed in the pane that the tool bar had, and whether
+the spectrum stutters when a box is drawn.
+
 ### A4. Recordings, annotations and raw IQ files (Phase 0 gate, PR 36)
 
 - [ ] In Terminal, make the synthetic scenes used in Part A:

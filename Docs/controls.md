@@ -134,7 +134,11 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **Its signal stays with it.** The box's raw signal is copied out of the raw
   IQ buffer when you draw it, so every tool can use it for as long as the box
   is there, even after you close the receiver or recording.
-- **The active box** has the tool bar and is the one ⌘I and ⌥⌘A use. Click a
+- **Its details are at the right.** The [details pane](#details-pane) shows the
+  active box close up, its measurements and its buttons. With the pane closed
+  the same buttons are in a tool bar beside the box. Where this page says the
+  box's tool bar, either is meant.
+- **The active box** has the details and is the one ⌘I and ⌥⌘A use. Click a
   box's name to make it active. With several boxes, the menu commands list
   them so you can choose.
 - **Narrow it down in the Inspector.** ⇧-drag a smaller box on the
@@ -448,6 +452,7 @@ A command that can't be used at the moment is gray and keeps its place.
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
 | ⌘1, ⌘2, ⌘3 | Sidebar tab: Radio, View, Signals | View |
 | ⌃⌘S | Hide or show the [sidebar](#sidebar) | View |
+| ⌥⌘I | Hide or show the [details pane](#details-pane) | View |
 | ⌘L | Listening on/off | Listen |
 | ⌘D | Save Memory | Listen |
 | ⌃⌘↑ / ⌃⌘↓ | Previous / next [memory](memories.md) in the chosen bank | Listen ▸ Memories |
@@ -776,6 +781,26 @@ The line under it, above the spectrum, has the Zoom buttons. While something
 records it says for how long.
 
 While the Listen window is open, its controls and the toolbar's do the same.
+
+## Details pane
+
+The pane at the right of the window tells about the active box on the
+waterfall. The last button in the toolbar hides it and brings it back (⌥⌘I);
+it never opens or closes by itself. Drag the bar at its left edge to change its
+width, and double-click the bar for the usual width.
+
+- **Close-up.** The box's own picture, newest at the top, with each signal
+  found marked. Click a signal there or in the list to see what it may be.
+- **Numbers.** Center, width, time, signal-to-noise ratio (SNR) and level.
+- **Likely matches** and **Decoded from this box**, as in the Inspector.
+- **Buttons.** Listen, Measure, Decode, Save I/Q, Radar Analysis, More and
+  Discard Selection. ✕ or Esc hides the box and keeps its signal.
+- **Open in New Window** (⌘I) opens the full Inspector, with its plots, traces
+  and bits.
+
+A box is cut out and measured as soon as it is the active one. A large one
+(more than some 20 seconds at 2 MS/s) waits for **Show Close-Up**, since it
+needs much memory for a moment, and a box that is wide and long waits for **Measure**.
 
 ## Sidebar
 

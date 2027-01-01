@@ -105,6 +105,8 @@ public struct StationCommands: Commands {
         CommandGroup(before: .toolbar) {
             Button(controller.layout.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { controller.layout.showsSidebar.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
+            Button(controller.layout.showsDetails ? "Hide Details" : "Show Details") { controller.layout.showsDetails.toggle() }
+                .keyboardShortcut("i", modifiers: [.command, .option])
             Divider()
             Button("Zoom In") { controller.zoom(by: 2) }
                 .keyboardShortcut("=", modifiers: .command)

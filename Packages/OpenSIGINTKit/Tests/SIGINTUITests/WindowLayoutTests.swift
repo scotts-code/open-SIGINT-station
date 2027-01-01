@@ -44,13 +44,30 @@ final class WindowLayoutTests: XCTestCase {
     func testANarrowWindowKeepsRoomForTheSpectrum() async {
         let layout = WindowLayout(defaults: store)
         layout.setSidebarWidth(480)
-        XCTAssertEqual(layout.sidebarWidth(inWindow: 1_600), 480)
-        XCTAssertEqual(layout.sidebarWidth(inWindow: 900), 420)
-        XCTAssertEqual(layout.sidebarWidth(inWindow: 400), WindowLayout.sidebarWidths.lowerBound)
+        layout.showsDetails = false
+        XCTAssertEqual(layout.widths(inWindow: 1_600).sidebar, 480)
+        XCTAssertEqual(layout.widths(inWindow: 900).sidebar, 420)
+        XCTAssertEqual(layout.widths(inWindow: 400).sidebar, WindowLayout.sidebarWidths.lowerBound)
         // Only for that window: a wide one shows it as it was set.
         XCTAssertEqual(layout.sidebarWidth, 480)
         layout.showsSidebar = false
-        XCTAssertEqual(layout.sidebarWidth(inWindow: 1_600), 0)
+        XCTAssertEqual(layout.widths(inWindow: 1_600).sidebar, 0)
+    }
+
+    @MainActor
+    func testTheDetailsPaneGivesWayFirst() async {
+        let layout = WindowLayout(defaults: store)
+        XCTAssertTrue(layout.showsDetails)
+        layout.setSidebarWidth(340)
+        layout.setDetailsWidth(460)
+        XCTAssertTrue(layout.widths(inWindow: 1_600) == (340, 460))
+        XCTAssertTrue(layout.widths(inWindow: 1_200) == (340, 380))
+        XCTAssertTrue(layout.widths(inWindow: 1_090) == (330, 280))
+        layout.showsDetails = false
+        XCTAssertTrue(layout.widths(inWindow: 1_090) == (340, 0))
+        let again = WindowLayout(defaults: store)
+        XCTAssertFalse(again.showsDetails)
+        XCTAssertEqual(again.detailsWidth, 460)
     }
 
     @MainActor

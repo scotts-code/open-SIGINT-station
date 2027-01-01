@@ -22,6 +22,7 @@ struct StationToolbar: ToolbarContent {
         ToolbarItem(placement: .navigation) { ReceiverToolbarGroup(controller: controller) }
         ToolbarItem(placement: .navigation) { ListenToolbarGroup(controller: controller) }
         ToolbarItem(placement: .navigation) { RecordToolbarButton(controller: controller) }
+        ToolbarItem(placement: .primaryAction) { DetailsButton(layout: controller.layout) }
     }
 }
 #else
@@ -37,6 +38,7 @@ struct StationToolbarRow: View {
                 ReceiverToolbarGroup(controller: controller)
                 ListenToolbarGroup(controller: controller)
                 RecordToolbarButton(controller: controller)
+                DetailsButton(layout: controller.layout)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

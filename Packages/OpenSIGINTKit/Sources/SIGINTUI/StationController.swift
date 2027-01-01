@@ -655,6 +655,10 @@ public final class StationController {
     public internal(set) var periodicity: PeriodicityEstimate?
     /// Open inspector windows.
     public internal(set) var inspectors: [InspectorController] = []
+    /// The details pane's look at the active box (StationController+Details).
+    public internal(set) var detailsInspector: InspectorController?
+    @ObservationIgnored var detailsRegion: WaterfallRegion?
+    @ObservationIgnored var detailsTask: Task<Void, Never>?
     /// How the next inspector starts out drawing its waterfall.
     @ObservationIgnored var inspectorLook = WaterfallLook()
     /// The main spectrum and waterfall together, points.

@@ -147,7 +147,8 @@ struct HistoryOverlay: View {
 
     /// Where the active box's tool bar goes, if the box is on screen.
     private func activeBarPlace(size: CGSize, split: CGFloat) -> (frame: CGRect, atTop: Bool)? {
-        guard let active = controller.activeSelection, !active.isHidden,
+        // The details pane has its buttons while it is open.
+        guard !controller.layout.showsDetails, let active = controller.activeSelection, !active.isHidden,
               let box = visibleRect(of: active.region, size: size, split: split) else { return nil }
         let corner = nameOffset(box: box, size: size, split: split)
         let name = CGRect(x: corner.width, y: corner.height, width: 234, height: 18)
@@ -793,7 +794,7 @@ struct SelectionBar: View {
                         hideButton
                     }
                     HStack(spacing: 8) {
-                        Menu("More") { moreButtons(region) }.fixedSize()
+                        Menu("More") { SelectionMoreItems(controller: controller, region: region) }.fixedSize()
                         discardButton
                     }
                 }
@@ -811,7 +812,7 @@ struct SelectionBar: View {
     @ViewBuilder
     private func toolButtons(_ region: WaterfallRegion, hasIQ: Bool) -> some View {
         mainButtons(region, hasIQ: hasIQ)
-        Menu("More") { moreButtons(region) }.fixedSize()
+        Menu("More") { SelectionMoreItems(controller: controller, region: region) }.fixedSize()
     }
 
     private var discardButton: some View {
@@ -844,9 +845,14 @@ struct SelectionBar: View {
                          help: "Saves the raw I/Q inside the box, its frequencies and times only, as a SigMF recording.") { await controller.saveSelection() }
             .disabled(!hasIQ && controller.savedFile(of: region) == nil)
     }
+}
 
-    @ViewBuilder
-    private func moreButtons(_ region: WaterfallRegion) -> some View {
+/// The More menu of the active box, in its tool bar and the details pane.
+struct SelectionMoreItems: View {
+    let controller: StationController
+    let region: WaterfallRegion
+
+    var body: some View {
         Button("Track Sweep") { Task { await controller.trackSweep(region) } }
             .help("Measures a sweep's rate, start and stop from the display data, even after the raw signal has left the IQ buffer.")
         Button("Use as Analysis Band") { controller.useSelectionAsAnalysisBand() }

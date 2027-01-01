@@ -663,6 +663,18 @@ public final class InspectorController: Identifiable {
 
     // MARK: Tools
 
+    /// Nobody looks at it any more: ends what it is working on.
+    func stop() {
+        measuresWhenLoaded = false
+        remeasuring?.cancel()
+        cancelMeasuring?()
+        measurementNumber += 1
+        isMeasuring = false
+        #if canImport(AVFoundation)
+        player.stop()
+        #endif
+    }
+
     /// Runs the measurement pipeline on the region (a live inspector takes
     /// a snapshot first).
     public func measure() async {

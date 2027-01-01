@@ -116,7 +116,7 @@ public struct StationView: View {
     private var panes: some View {
         GeometryReader { geometry in
             let layout = controller.layout
-            let sidebar: Double = layout.sidebarWidth(inWindow: Double(geometry.size.width))
+            let (sidebar, details) = layout.widths(inWindow: Double(geometry.size.width))
             HStack(spacing: 0) {
                 if layout.showsSidebar {
                     Sidebar(controller: controller, width: CGFloat(sidebar))
@@ -128,8 +128,17 @@ public struct StationView: View {
                     }
                 }
                 center
+                if layout.showsDetails {
+                    PaneResizeHandle(side: .right, name: "details pane", width: details, standard: WindowLayout.defaultDetailsWidth) {
+                        layout.setDetailsWidth($0)
+                    }
+                    DetailsPane(controller: controller, width: CGFloat(details))
+                        .frame(width: CGFloat(details))
+                        .clipped()
+                }
             }
         }
+        .onChange(of: controller.detailsTarget, initial: true) { controller.updateDetails() }
     }
 
     /// The spectrum and waterfall, with what belongs to them above and below.
