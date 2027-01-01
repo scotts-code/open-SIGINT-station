@@ -367,8 +367,14 @@ extension StatusBar {
     }
 }
 
+/// Plays, pauses and moves the open recording. The recording moves once the
+/// slider rests: every move starts the spectrum over, so following the pointer
+/// would leave the waterfall without new lines for the whole drag.
 private struct FileTransport: View {
     let controller: StationController
+    /// Where the slider is held, 0 to 1, and where it was picked up.
+    @State private var held: Double?
+    @State private var pickedUp: Double = 0
 
     var body: some View {
         HStack(spacing: 12) {
@@ -378,9 +384,43 @@ private struct FileTransport: View {
                 Image(systemName: controller.isPlayingFile ? "pause.fill" : "play.fill").frame(width: 20)
             }
             .keyboardShortcut(.space, modifiers: [])
-            Slider(value: Binding(get: { controller.fileProgress }, set: { controller.seekFile(toFraction: $0) }), in: 0 ... 1)
+            .help(controller.isPlayingFile ? "Pause (Space)" : "Play (Space)")
+            .accessibilityLabel(controller.isPlayingFile ? "Pause" : "Play")
+            Slider(value: place, in: 0 ... 1) { Text("Place in the recording") } onEditingChanged: { editing in
+                if editing {
+                    pickedUp = controller.fileProgress
+                    held = pickedUp
+                } else if let held {
+                    self.held = nil
+                    if held != pickedUp { controller.seekFile(toFraction: held) }
+                }
+            }
+            .labelsHidden()
+            .help("Place in the recording\nDrag to play from another moment: left is earlier, right is later. A dotted line marks the jump on the waterfall.")
+            readout
         }
         .padding(10)
+    }
+
+    private var place: Binding<Double> {
+        Binding(get: { held ?? controller.fileProgress }, set: { value in
+            // Moved without a drag (the keyboard, VoiceOver): at once.
+            if held == nil { controller.seekFile(toFraction: value) } else { held = value }
+        })
+    }
+
+    @ViewBuilder private var readout: some View {
+        if let clock = controller.playbackClock {
+            let text: String = held.map { clock.moveText(from: controller.fileProgress, to: $0) } ?? clock.text(at: controller.fileProgress)
+            // As wide as its longest text, so the slider keeps its length.
+            Text(clock.widestText)
+                .hidden()
+                .overlay(alignment: .trailing) { Text(text).foregroundStyle(held == nil ? .secondary : .primary) }
+                .font(.caption.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+                .help(clock.help)
+        }
     }
 }
 

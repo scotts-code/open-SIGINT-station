@@ -436,6 +436,19 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Set **Kept while paused** to 1 GB with a 2 min buffer, let the buffer
   fill, and pause: the sidebar should say in orange that the limit was reached. A
   box on lines that were not kept should say so in its tool bar.
+- [ ] Open a recording. Beside the playback slider at the bottom are the time
+  it was recorded and the time played, such as
+  "Dec 29, 2026, 01:36:35 · 0:03.2 of 0:09.8".
+  Drag the slider left without letting go: the text says "Back", how far, and
+  the time it will go to. Let go: a dotted white line on the waterfall says
+  the same, and new lines carry on above it. Drag right: it says "Ahead".
+  The slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] The times down the left of the waterfall, at the pointer and on a box are
+  when the signal was recorded, the same as in the inspector. Let the recording
+  run past its end: a dotted line says "recording starts over", and the times
+  begin again above it. Then open a receiver: new lines show the time now.
+- [ ] Pause the recording, move the slider twice, and press play: one dotted
+  line, for the whole move.
 - [ ] Move the recording's slider back, then draw a box on the older lines.
   The label, the box's name and the tool bar should say it has no raw signal.
   The quit window should list it grayed out.
