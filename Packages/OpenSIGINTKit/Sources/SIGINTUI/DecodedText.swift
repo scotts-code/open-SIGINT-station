@@ -38,6 +38,11 @@ struct DecodedText: View {
         fields = entry.fields
     }
 
+    init(_ line: DecodePanelLine) {
+        text = line.text
+        fields = line.fields
+    }
+
     init(_ message: DecodedMessage) {
         text = message.text
         fields = message.fields

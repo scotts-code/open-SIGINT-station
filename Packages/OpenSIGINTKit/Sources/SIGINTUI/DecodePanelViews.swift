@@ -227,7 +227,7 @@ private struct DecodeLineView: View {
                 if let time = line.time {
                     Text(line.prefix).foregroundStyle(.secondary).fixedSize().help(DecodeClock.shared.full(time))
                 }
-                Text(line.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                DecodedText(line).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             .font(.system(size: 12, design: .monospaced))
         }
