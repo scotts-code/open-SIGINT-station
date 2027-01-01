@@ -75,6 +75,53 @@ final class LoopingRecordingTests: XCTestCase {
         XCTAssertEqual(region.samples, 0 ..< 16_666)
     }
 
+    /// A recording opened while Tuner 2 was shown stayed blank.
+    func testRecordingOpenedWhileTuner2WasShownPlays() async throws {
+        // A 0.2 s recording loops about five times a second.
+        var metadata = SigMFMetadata()
+        metadata.version = SigMFMetadata.specVersion
+        metadata.datatypeString = "cf32_le"
+        metadata.sampleRate = 48_000
+        metadata.captures = [["core:sample_start": .int(0), "core:frequency": .double(10e6)]]
+        let base = directory.appendingPathComponent("loop")
+        try metadata.encoded().write(to: base.appendingPathExtension("sigmf-meta"))
+        var samples = [Float](repeating: 0, count: 2 * 9_600)
+        for i in 0 ..< 9_600 {
+            let phase = 2 * Float.pi * 3_000 * Float(i) / 48_000
+            samples[2 * i] = 0.5 * cos(phase)
+            samples[2 * i + 1] = 0.5 * sin(phase)
+        }
+        try samples.withUnsafeBytes { try Data($0).write(to: base.appendingPathExtension("sigmf-data")) }
+
+        let controller = StationController(drivers: [SimulatedReceiverDriver()],
+                                           profileDirectory: directory.appendingPathComponent("Profiles"),
+                                           recordingsDirectory: directory.appendingPathComponent("Recordings"),
+                                           historyRows: 64,
+                                           sessionURL: directory.appendingPathComponent("session.json"))
+        defer { controller.close() }
+        controller.scanReceivers()
+        let device = try XCTUnwrap(controller.catalog.first?.devices.first)
+        controller.open(device)
+        controller.setDualTuner(true)
+        controller.showInMain(1)
+        XCTAssertEqual(controller.displayedChannel, 1)
+        controller.saveSession()
+
+        controller.openRecording(url: base.appendingPathExtension("sigmf-meta"))
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertEqual(controller.displayedChannel, 0)
+        controller.fileSource?.loops = true
+        let deadline = Date().addingTimeInterval(10)
+        while controller.displayHistory.newest?.sampleRate != 48_000 {
+            guard Date() < deadline else { return XCTFail("nothing of the recording was drawn") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        // The receiver still opens on the tuner that was shown.
+        controller.open(device)
+        XCTAssertEqual(controller.displayedChannel, 1)
+    }
+
     func testLoopingRecordingCarriesOnAndBoxesAcrossItKeepTheirSignal() async throws {
         // A 0.2 s recording loops about five times a second.
         var metadata = SigMFMetadata()

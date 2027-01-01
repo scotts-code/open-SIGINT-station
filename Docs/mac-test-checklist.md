@@ -1183,6 +1183,11 @@ whether the messages made sense.
   while you drag (within a fraction of a second), and the receiver keeps
   running. If a step is slow, the System Log says "Gain change slow: …"
   with the time the driver and the confirmation took.
+- [ ] Dual tuner on. Drag the IF gain and stop: "Applying gain…" shows under
+  the slider while you drag, nothing changes at the receiver until the slider
+  rests, and the waterfall changes once, about 1.5 s after you stop; the note
+  then goes away. With one tuner the waterfall still follows the slider
+  while you drag, with no note.
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
 - [ ] Leave it streaming for a minute with Signal History's trace on and
@@ -1401,7 +1406,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, ADS-B and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
 The Decode menu is right after the Listen menu.
@@ -1410,6 +1415,11 @@ The Decode menu is right after the Listen menu.
   Messages tab should list "FT8 14.074 MHz" as a live band, and decodes
   should appear at the end of each 15 s slot with UTC times. Run WSJT-X on
   another radio at the same time if you can and compare a few minutes.
+- [ ] **FT4:** Hi-Z, 14.080 MHz, 2 MS/s. Turn on Decode > Live FT4. The
+  Messages tab should list "FT4 14.080 MHz" as a live band, with messages
+  every 7.5 s while FT4 is on the air (busiest in contests and on weekends).
+  With Live FT8 on too, both should go on. Then ⇧-drag a box over one FT4
+  signal, at least 5 s tall, and use Decode > Decode Selection > FT4.
 - [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
@@ -1497,6 +1507,35 @@ The Decode menu is right after the Listen menu.
   Selection. A box over several PSK31 signals should give a line or more for each.
 - [ ] **No false text:** with Live RTTY, PSK31 and MFSK16 to Text on, listen to
   SSB voice for a few minutes, then to Morse. None of the three should print text.
+- [ ] **APRS (four real packets read from recordings, live not yet, 2026-12-31):** tune near 144.390 MHz (the North American
+  channel) at 2 MS/s with a VHF antenna and turn on Decode > Live APRS. The
+  Decoders window should list "APRS 144.390 MHz" as a live band. Packets should
+  appear one line each, with the sender and what it says: a position, a message,
+  weather. A busy area gives several a minute.
+- [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
+  band with Live APRS on, for a few minutes. No packet should appear.
+- [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode
+  Selection > APRS (Packet Radio).
+- [ ] **A recording after Tuner 2:** in dual tuner mode show Tuner 2, then open a
+  recording. It should draw, sound and decode at once. Open the receiver again:
+  Tuner 2 should still be the one shown.
+- [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
+  Turn on Decode > Live SSTV Pictures. The Decoders window should open on the
+  Pictures tab. When you hear the fast ticking warble of a picture, it should grow
+  line by line, with its mode under it. Afternoons and weekends are busiest.
+- [ ] **Decoders window, narrow:** make the window as narrow as it goes. All its
+  tabs, from Messages to Outside Decoder, should stay in view. The Pictures tab's
+  status lines should be about SSTV only.
+- [ ] **SSTV while tuning:** during a picture, move the Listen frequency a few
+  kilohertz away and back. The picture should go on to its end.
+- [ ] **SSTV, keep it:** press Save Picture… and open the PNG file. Press Copy and
+  paste it in Notes. Remove takes only that picture away.
+- [ ] **SSTV in a box:** box a whole picture and use Decode > Decode Selection > SSTV
+  (Pictures).
+- [ ] **SSTV, voice:** listen to SSB voice and then Morse for a few minutes. No
+  picture should appear.
+- [ ] **SSTV from the space station:** when ARISS announces pictures, tune near 145.800 MHz at
+  2 MS/s during a pass, with Live SSTV Pictures on.
 - [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
   Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say

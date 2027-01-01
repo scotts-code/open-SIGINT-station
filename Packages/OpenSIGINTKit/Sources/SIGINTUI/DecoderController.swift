@@ -53,6 +53,16 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             if lastWindow == nil { return "listening" }
             return (lastCount > 0 ? "\(name) signal, reading it" : "listening, no \(name) text found now") + read
         }
+        if id.hasPrefix("aprs") {
+            let read = total == 0 ? "" : ", \(total) \(total == 1 ? "packet" : "packets") so far"
+            if lastWindow == nil { return "listening" }
+            return (lastCount > 0 ? "reading packets" : "listening, no packet heard now") + read
+        }
+        if id.hasPrefix("sstv") {
+            let read = total == 0 ? "" : ", \(total) \(total == 1 ? "picture" : "pictures") so far"
+            if lastWindow == nil { return "listening" }
+            return (lastCount > 0 ? "receiving a picture" : "listening, no SSTV picture found now") + read
+        }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
             return "\(lastCount) in the window to \(clock(lastWindow)), \(total) in all"
@@ -62,6 +72,34 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
         if lastCount > 0 { return "D-STAR signal, reading it" + read }
         if hearsSignal { return "D-STAR signal, " + (total == 0 ? "nothing readable in it yet" : "nothing new in it") + read }
         return "listening, no D-STAR signal now" + read
+    }
+}
+
+/// A picture in the Decoders window, whole or as far as it has come.
+public struct ReceivedPicture: Identifiable, Equatable, Sendable {
+    public var id: Int
+    /// The live job it comes from; nil for a box.
+    var jobID: String?
+    /// The decoder's own name for it, to find it again when more has come.
+    var key: String?
+    /// When its first line began.
+    public var time: Date
+    public var source: String
+    public var frequencyHz: Double
+    public var snrDB: Double?
+    /// "Martin M1".
+    public var mode: String
+    /// The picture in words, as the log has it.
+    public var text: String
+    public var picture: DecodedPicture
+
+    /// A file name with the mode and the time (UTC).
+    public var fileName: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        return "sstv_\(formatter.string(from: time))_\(mode.replacingOccurrences(of: " ", with: "-")).png"
     }
 }
 
@@ -126,11 +164,15 @@ public final class DecoderController {
     /// Aircraft heard in the last 5 minutes, in the order they were first heard.
     public private(set) var aircraft: [Aircraft] = []
     public private(set) var wifi: WiFiImport?
+    /// Pictures received, oldest first (the newest `maximumPictures`), in memory only.
+    public private(set) var pictures: [ReceivedPicture] = []
+    /// The picture the Pictures tab shows; nil follows the newest.
+    public var shownPicture: ReceivedPicture.ID?
     /// The result of the last one-off action (selection or recording decode, import).
     public internal(set) var lastResult: String?
     public private(set) var isDecodingRecording = false
     public private(set) var recordingProgress: Double = 0
-    /// The Decoders window's open tab: "log", "aircraft", "mesh", "wifi", "hdradio" or "outside".
+    /// The Decoders window's open tab: "log", "aircraft", "pictures", "mesh", "wifi", "hdradio" or "outside".
     public var tab = "log"
     /// Sends the Listen channel to a decoder the user installed.
     public let link = ChannelLink()
@@ -146,6 +188,7 @@ public final class DecoderController {
     public var filter = ""
 
     public static let maximumEntries = 5_000
+    public static let maximumPictures = 100
     /// The station's privacy policy (`StationController.privacyPolicy`), taken when attached.
     public private(set) var policy: PrivacyPolicy
 
@@ -192,10 +235,11 @@ public final class DecoderController {
 
     private func settingsChanged(from old: DecoderSettings) {
         save(settings, to: settingsURL, privateFile: false)
-        let names = [("FT8", old.ft8Live, settings.ft8Live), ("WSPR", old.wsprLive, settings.wsprLive),
+        let names = [("FT8", old.ft8Live, settings.ft8Live), ("FT4", old.ft4Live, settings.ft4Live), ("WSPR", old.wsprLive, settings.wsprLive),
                      ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
                      ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
                      ("PSK31", old.psk31Live, settings.psk31Live), ("MFSK16", old.mfsk16Live, settings.mfsk16Live),
+                     ("APRS", old.aprsLive, settings.aprsLive), ("SSTV", old.sstvLive, settings.sstvLive),
                      ("ADS-B", old.adsbLive, settings.adsbLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
@@ -310,9 +354,14 @@ public final class DecoderController {
 
     private func restartLive() {
         let engine = engine
-        Task { await engine.reset() }
-        jobs = []
-        planNotes = []
+        if liveSettings.anyLive {
+            // What the change does not touch goes on: a picture takes minutes.
+            Task { await engine.planAgain() }
+        } else {
+            Task { await engine.reset() }
+            jobs = []
+            planNotes = []
+        }
         updateLoop()
     }
 
@@ -321,6 +370,7 @@ public final class DecoderController {
             loop?.cancel()
             loop = nil
             jobs = []
+            endPictures()
             return
         }
         guard loop == nil else { return }
@@ -336,9 +386,10 @@ public final class DecoderController {
     /// One pass of the live loop: new samples into the bands, decode what is due.
     func step() async {
         // A recording plays at its own times, so the decoders that go by the
-        // clock (FT8 and WSPR) wait for a receiver.
+        // clock (FT8, FT4 and WSPR) wait for a receiver.
         guard liveSettings.anyLive, let station, station.receiver != nil || station.sourceName != nil else {
             if !jobs.isEmpty { jobs = [] }
+            endPictures()
             await engine.reset()
             return
         }
@@ -346,6 +397,7 @@ public final class DecoderController {
         var settings = liveSettings
         if isRecording {
             settings.ft8Live = false
+            settings.ft4Live = false
             settings.wsprLive = false
         }
         let filter = station.audio.demod.mode.passband(bandwidth: station.audio.demod.bandwidth)
@@ -366,6 +418,7 @@ public final class DecoderController {
             (status.id, status.label, status.problem) = (job.id, job.label, nil)
             return status
         }
+        endPictures(except: Set(goingOn.filter { $0.key == $0.value }.keys))
         planNotes = plan.blocked.map { "\($0.label): not decoded, " + $0.reasons.joined(separator: "; ") } + plan.notes
         let names = plan.jobs.map(\.label).joined(separator: ", ")
         station?.log(names.isEmpty ? "Live decoding: nothing to decode in this capture" : "Live decoding: " + names)
@@ -385,6 +438,9 @@ public final class DecoderController {
                     jobs[i].total += list.count
                     jobs[i].aircraft = aircraft.count
                 }
+            case let .decoded(jobID, list) where list.first?.picture != nil:
+                let finished = addPictures(list, jobID: jobID)
+                if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].total += finished }
             case let .decoded(jobID, list):
                 let listed = add(list)
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].total += listed }
@@ -404,6 +460,56 @@ public final class DecoderController {
                 if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].problem = text }
             }
         }
+    }
+
+    /// Adds pictures, or what has come of them since. Returns how many are
+    /// finished now; those get a line in the log.
+    @discardableResult
+    func addPictures(_ list: [DecodeLogEntry], jobID: String?) -> Int {
+        var finished = 0
+        for var entry in list {
+            guard let picture = entry.picture else { continue }
+            entry.picture = nil
+            let key = entry.fields["picture"], mode = entry.fields["mode"] ?? ""
+            if let i = pictures.lastIndex(where: { jobID != nil && $0.jobID == jobID && $0.key == key && !$0.picture.isFinished }) {
+                (pictures[i].picture, pictures[i].text, pictures[i].snrDB) = (picture, entry.text, entry.snrDB)
+            } else if let i = pictures.lastIndex(where: {
+                // A recording that plays in a loop, or a box read twice.
+                $0.source == entry.source && $0.mode == mode && $0.picture.isFinished && abs($0.time.timeIntervalSince(entry.time)) < 1
+            }) {
+                if picture.rows > pictures[i].picture.rows { (pictures[i].picture, pictures[i].text) = (picture, entry.text) }
+                continue
+            } else {
+                pictures.append(ReceivedPicture(id: nextID, jobID: jobID, key: key, time: entry.time, source: entry.source,
+                                                frequencyHz: entry.frequencyHz, snrDB: entry.snrDB, mode: mode, text: entry.text, picture: picture))
+                nextID += 1
+                if pictures.count > Self.maximumPictures { pictures.removeFirst(pictures.count - Self.maximumPictures) }
+            }
+            if picture.isFinished {
+                finished += 1
+                add([entry])
+            }
+        }
+        return finished
+    }
+
+    /// Ends pictures whose job has stopped, as far as they have come.
+    private func endPictures(except going: Set<String> = []) {
+        for i in pictures.indices where !pictures[i].picture.isFinished && !going.contains(pictures[i].jobID ?? "") {
+            pictures[i].picture.isFinished = true
+            pictures[i].text = pictures[i].text.replacingOccurrences(of: "SSTV picture", with: "Part of an SSTV picture")
+                .replacingOccurrences(of: " rows so far", with: " rows")
+        }
+    }
+
+    public func removePicture(_ id: ReceivedPicture.ID) {
+        pictures.removeAll { $0.id == id }
+        if shownPicture == id { shownPicture = nil }
+    }
+
+    public func clearPictures() {
+        pictures = []
+        shownPicture = nil
     }
 
     /// Returns how many lines it added: repeats and pieces of a line do not count.
@@ -452,7 +558,7 @@ public final class DecoderController {
         }.suffix(3))
     }
 
-    /// Whether an FT8 or WSPR message, a D-STAR line or a character of live text is in the log already, at the same time.
+    /// Whether an FT8, FT4 or WSPR message, a D-STAR line or a character of live text is in the log already, at the same time.
     private func isListed(_ new: DecodeLogEntry) -> Bool {
         if DecoderPipeline.byCharacter.contains(new.decoderID) {
             return entries.contains {
@@ -461,11 +567,16 @@ public final class DecoderController {
             }
         }
         // Only live bands, whose source is their label: a box decoded twice lists its messages twice.
-        if ["ft8", "wspr"].contains(new.decoderID), new.source.hasPrefix(new.decoderID.uppercased() + " ") {
+        if ["ft8", FT4Decoder.id, "wspr"].contains(new.decoderID), new.source.hasPrefix(new.decoderID.uppercased() + " ") {
             // Read again after a decoder was turned on or off, or the receiver was retuned.
             return entries.contains {
                 $0.decoderID == new.decoderID && $0.source == new.source && $0.text == new.text
                     && abs($0.time.timeIntervalSince(new.time)) < 5 && abs($0.frequencyHz - new.frequencyHz) < 10
+            }
+        }
+        if new.decoderID == APRSDecoder.id {
+            return entries.contains {
+                $0.decoderID == new.decoderID && $0.source == new.source && $0.fields["raw"] == new.fields["raw"] && abs($0.time.timeIntervalSince(new.time)) < 0.1
             }
         }
         guard new.decoderID == DStarDecoder.id, let kind = new.fields["kind"] else { return false }
@@ -607,11 +718,14 @@ public final class DecoderController {
 
     /// Decoders offered for a waterfall selection.
     public var selectionDecoders: [SelectionDecoder] {
-        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: "wspr", name: "WSPR"),
+        var list: [SelectionDecoder] = [SelectionDecoder(id: "ft8", name: "FT8"), SelectionDecoder(id: FT4Decoder.id, name: "FT4"),
+                                        SelectionDecoder(id: "wspr", name: "WSPR"),
                                         SelectionDecoder(id: ALEDecoder.id, name: "ALE"),
                                         SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"),
                                         SelectionDecoder(id: RTTYDecoder.id, name: "RTTY"),
                                         SelectionDecoder(id: PSK31Decoder.id, name: "PSK31"), SelectionDecoder(id: MFSK16Decoder.id, name: "MFSK16"),
+                                        SelectionDecoder(id: APRSDecoder.id, name: "APRS (Packet Radio)"),
+                                        SelectionDecoder(id: SSTVDecoder.id, name: "SSTV (Pictures)"),
                                         SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
                                         SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B")]
         for preset in settings.meshPresets {
@@ -626,7 +740,7 @@ public final class DecoderController {
     public func decodeSelection(decoderID: String) async {
         let registry = registry
         let name = registry.decoders[decoderID]?.descriptor.name ?? decoderID
-        tab = "log"
+        tab = decoderID == SSTVDecoder.id ? "pictures" : "log"
         lastResult = "Looking for \(name) in the box…"
         guard let station, let region = station.selection else {
             lastResult = "Draw a box on the waterfall first (⇧-drag over the signal)."
@@ -659,7 +773,7 @@ public final class DecoderController {
                     Self.recordedTime(ofSample: slice.startIndex + Int(m.timeOffset * slice.sampleRate), anchor: $0, length: length)
                 } ?? start + m.timeOffset
                 let entry = DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: time), decoderID: m.decoderID, source: source,
-                                           frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
+                                           frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields, picture: m.picture)
                 // A box over the point where a recording starts again holds the same signal twice.
                 // Aircraft may say the same again within milliseconds, so for them it must be the same moment.
                 let content = m.fields["raw"] ?? m.text, margin = decoderID == ADSBDecoder.id ? 5e-6 : 0.05
@@ -675,7 +789,12 @@ public final class DecoderController {
         }
         lastResult = text + (part < 0.95 ? " Only \(Int(100 * part))% of the box was still in memory." : "")
         station.log("Decode Selection on \(source): " + text)
-        add(decoderID == ADSBDecoder.id ? Self.perAircraft(found) : found)
+        if decoderID == SSTVDecoder.id {
+            shownPicture = nil
+            addPictures(found, jobID: nil)
+        } else {
+            add(decoderID == ADSBDecoder.id ? Self.perAircraft(found) : found)
+        }
     }
 
     /// When a sample of a played recording was recorded, seconds since 1970.
@@ -727,6 +846,25 @@ public final class DecoderController {
             // Room for noise beside the signal, and for a box drawn a little off it.
             (lo, hi) = (lo - 100, hi + 100)
         }
+        if decoderID == APRSDecoder.id, hi - lo < DecoderFrequencies.aprsChannelHz {
+            // The whole channel, whatever the box shows of it.
+            let center = (lo + hi) / 2, half = DecoderFrequencies.aprsChannelHz / 2
+            (lo, hi) = (center - half, center + half)
+        }
+        if decoderID == SSTVDecoder.id {
+            if hi - lo < 3_600 {
+                // Sideband, with the sync pulses that show only faintly.
+                (lo, hi) = (lo - 600, hi + 600)
+            } else if hi - lo < 11_500 {
+                // Wide enough for FM; both ways are tried.
+                let center = (lo + hi) / 2
+                (lo, hi) = (center - 5_750, center + 5_750)
+            }
+        }
+        if decoderID == FT4Decoder.id, hi - lo < 3_000 {
+            // Room for noise beside the tones, and for a box drawn a little off them.
+            (lo, hi) = (lo - 50, hi + 50)
+        }
         if sampleRate < descriptor.minimumSampleRate {
             return failed("\(name) could not look: it needs a sample rate of at least \(FrequencyLabel.khz(descriptor.minimumSampleRate)), "
                 + "and this signal has \(FrequencyLabel.khz(sampleRate)).")
@@ -755,6 +893,8 @@ public final class DecoderController {
     /// wherever it was asked for.
     nonisolated static func resultText(_ outcome: DecodeOutcome, decoderID: String, name: String, hearsSignal: Bool = false) -> String {
         switch outcome {
+        case let .decoded(messages) where !messages.isEmpty && decoderID == SSTVDecoder.id:
+            return "SSTV: found \(messages.count) \(messages.count == 1 ? "picture" : "pictures") in this box."
         case let .decoded(messages) where !messages.isEmpty:
             return "\(name): read \(messages.count) \(messages.count == 1 ? "message" : "messages") in this box."
         case .decoded where hearsSignal:
@@ -763,11 +903,14 @@ public final class DecoderController {
             var text = "No \(name) found in this box."
             switch decoderID {
             case "ft8": text += " The box must take in a whole 15-second transmission."
+            case FT4Decoder.id: text += " The box must take in a whole transmission, about 5 seconds long."
             case CWDecoder.id: text += " The box must take in at least 3 characters, with evenly sent dots and dashes."
             case RTTYDecoder.id:
                 text += " The box must take in both tones and at least 5 characters. If RTTY Settings are not on Automatic, they must match the signal."
             case PSK31Decoder.id: text += " The box must take in at least 5 characters, about 2 seconds of typing."
             case MFSK16Decoder.id: text += " The box must take in all 16 tones (about 250 Hz) and at least 5 seconds."
+            case APRSDecoder.id: text += " The box must take in a whole packet, about 1 second, and be centered on the channel."
+            case SSTVDecoder.id: text += " The box must take in the start of a picture, or at least 10 seconds of one."
             case ALEDecoder.id: text += " The box must take in a whole burst, with the signal in the middle of its width."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
@@ -802,9 +945,9 @@ public final class DecoderController {
     }
 
     /// Decodes a whole SigMF recording with every decoder whose band it
-    /// covers: FT8 and WSPR on their standard frequencies (in UTC slots
+    /// covers: FT8, FT4 and WSPR on their standard frequencies (in UTC slots
     /// from the recording's start time), Meshtastic on the chosen presets,
-    /// ADS-B on 1090 MHz.
+    /// APRS on its channels, SSTV from the space station, ADS-B on 1090 MHz.
     /// Only the first capture segment is used if the recording was retuned.
     public func decodeRecording(url: URL) {
         guard !isDecodingRecording else { return }
@@ -814,9 +957,12 @@ public final class DecoderController {
         tab = "log"
         var all = settings
         all.ft8Live = true
+        all.ft4Live = true
         all.wsprLive = true
         all.meshLive = true
         all.adsbLive = true
+        all.aprsLive = true
+        all.sstvLive = true
         let registry = registry
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in self?.recordingProgress = fraction }
@@ -832,7 +978,7 @@ public final class DecoderController {
                 apply(events)
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
-                text += plan.jobs.isEmpty ? ". No FT8, WSPR, Meshtastic or ADS-B frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, APRS, Meshtastic or ADS-B frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
                 if plan.jobs.contains(where: { $0.decoderID == ADSBDecoder.id }) { text += " The Aircraft tab lists \(aircraft.count) aircraft." }
@@ -853,7 +999,8 @@ public final class DecoderController {
                 return .failure(SigMFError.missingField("core:frequency"))
             }
             let reader = try SigMFSampleReader(recording: recording)
-            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: recording.sampleRate, registry: registry)
+            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: recording.sampleRate,
+                                        mostJobs: .max, registry: registry)
             let t0 = recording.metadata.startDate?.timeIntervalSince1970 ?? 0
             let pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: recording.sampleRate,
                                            timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: t0, sampleRate: recording.sampleRate),
@@ -862,7 +1009,7 @@ public final class DecoderController {
             let end = recording.metadata.captureStarts.dropFirst().first { $0 > 0 } ?? recording.sampleCount
             var events: [DecoderPipelineEvent] = []
             var index = 0
-            let chunk = 1 << 20
+            let chunk = DecoderPlan.pieceLength(sampleRate: recording.sampleRate, atMost: 1 << 20)
             while index < end {
                 let count = min(chunk, end - index)
                 let data = try reader.readRaw(at: index, count: count)
@@ -956,8 +1103,17 @@ actor DecoderEngine {
     /// The Listen filter it was made for.
     private var planFilter: ClosedRange<Double>?
 
+    /// The settings changed: make a new plan at the next step.
+    private var isStale = false
+    /// A picture is received on the band of an earlier Listen frequency,
+    /// which is kept until the picture ends.
+    private var heldJob: String?
+
+    func planAgain() { isStale = true }
+
     func reset() {
         pipeline = nil
+        heldJob = nil
         planListenHz = nil
         cursor = nil
     }
@@ -973,9 +1129,10 @@ actor DecoderEngine {
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
               let fc = probe.centerFrequency, probe.sampleRate > 0 else { return result }
         let rate = probe.sampleRate
-        if pipeline == nil || pipeline?.centerHz != fc || pipeline?.sampleRate != rate || planListenHz != listenHz
+        let heldEnded = heldJob.map { pipeline?.isReceivingPicture($0) != true } ?? false
+        if pipeline == nil || isStale || heldEnded || pipeline?.centerHz != fc || pipeline?.sampleRate != rate || planListenHz != listenHz
             || (settings.inListenFilter && planFilter != listenFilter) {
-            let plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth,
+            var plan = DecoderPlan.make(settings: settings, centerHz: fc, sampleRate: rate, usableHalfWidth: usableHalfWidth,
                                         listenHz: listenHz, listenFilter: listenFilter, registry: registry)
             planListenHz = listenHz
             planFilter = listenFilter
@@ -983,6 +1140,15 @@ actor DecoderEngine {
             // was. Tuning a little should not break up a text either: then the
             // new pipeline goes on after its last character. Both keep the old clock.
             let old = pipeline.flatMap { $0.centerHz == fc && $0.sampleRate == rate ? $0 : nil }
+            isStale = false
+            heldJob = nil
+            // Tuning a little must not cut off a picture either: its band stays until it ends.
+            if let job = old?.receivingPicture,
+               let i = plan.jobs.firstIndex(where: { $0.decoderID == SSTVDecoder.liveID && $0.id != "sstv@space" }),
+               plan.jobs[i] != job, plan.jobs[i].lowerHz < job.upperHz, job.lowerHz < plan.jobs[i].upperHz {
+                plan.jobs[i] = job
+                heldJob = job.id
+            }
             let new = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: rate,
                                       timeBase: old?.timeBase ?? DecoderTimeBase(referenceIndex: range.upperBound, referenceTime: now, sampleRate: rate))
             result.goingOn = old.map(new.goOn) ?? [:]
@@ -1011,7 +1177,7 @@ actor DecoderEngine {
             reset()
             return result
         }
-        let piece = 1 << 21
+        let piece = DecoderPlan.pieceLength(sampleRate: rate, atMost: 1 << 21)
         while position < range.upperBound {
             let end = min(position + piece, range.upperBound)
             guard let slice = capture.slice(channel: channel, range: position ..< end), slice.startIndex == position, !slice.retuned,
