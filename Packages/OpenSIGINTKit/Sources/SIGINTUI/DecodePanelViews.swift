@@ -123,7 +123,7 @@ private struct AddDecoderItems: View {
 
     var body: some View {
         let decoders = controller.decoders
-        let offers: [DecoderOffer] = decoders.offers
+        let offers: [PanelOffer] = decoders.offers
         let ready = offers.filter { $0.place != nil }, rest = offers.filter { $0.place == nil }
         if !ready.isEmpty {
             Section("Can run now") { items(ready) }
@@ -144,7 +144,7 @@ private struct AddDecoderItems: View {
         Button("Decoders Window…") { openWindow(id: DecoderWindow.windowID) }
     }
 
-    private func items(_ offers: [DecoderOffer]) -> some View {
+    private func items(_ offers: [PanelOffer]) -> some View {
         ForEach(offers) { offer in
             Button(offer.title) { controller.decoders.setLive(offer.id, true) }
         }
