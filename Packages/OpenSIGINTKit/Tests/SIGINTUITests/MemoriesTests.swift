@@ -337,5 +337,13 @@ final class MemoriesTests: XCTestCase {
         controller.waterfall.showMemories = false
         XCTAssertFalse(isShown())
     }
+
+    func testAMemoryCanStartEveryLiveDecoderByItsNameInThePanel() {
+        XCTAssertEqual(Set(MemoryDecoder.allCases.map(\.rawValue)), Set(PanelDecoder.all.map(\.id)))
+        for decoder in PanelDecoder.all {
+            XCTAssertEqual(MemoryDecoder(rawValue: decoder.id)?.name, decoder.name)
+            XCTAssertEqual(MemoryDecoder(rawValue: decoder.id)?.path, decoder.isLive)
+        }
+    }
 }
 #endif

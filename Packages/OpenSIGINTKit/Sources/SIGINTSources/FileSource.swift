@@ -92,17 +92,29 @@ public final class FileSource: SignalSource, @unchecked Sendable {
         lock.withLock { playing = false }
     }
 
+    /// A move by `seek`, in the stream's sample indices.
+    public struct Jump: Sendable, Equatable {
+        /// The sample that would have come next.
+        public var from: Int
+        /// The sample that comes next instead.
+        public var to: Int
+    }
+
     /// Moves playback to a sample index.
-    public func seek(toSample index: Int) {
+    @discardableResult
+    public func seek(toSample index: Int) -> Jump {
         lock.withLock {
+            let from = loopOffset + position
             position = max(0, min(index, recording.sampleCount))
             reachedEnd = false
             seekGeneration += 1
+            return Jump(from: from, to: loopOffset + position)
         }
     }
 
     /// Moves playback to a fraction (0 to 1) of the recording.
-    public func seek(toFraction fraction: Double) {
+    @discardableResult
+    public func seek(toFraction fraction: Double) -> Jump {
         seek(toSample: Int(Double(recording.sampleCount) * min(max(fraction, 0), 1)))
     }
 

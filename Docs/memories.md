@@ -1,7 +1,7 @@
 # Memories
 
 A memory is a saved frequency with its settings, as on a ham radio. Memories
-are in the sidebar's Memories section and in the Memories menu. They are kept
+are in the Memories section of the sidebar's Radio tab and in the Memories menu. They are kept
 in `memories.json` in the app's folder in Application Support and never leave
 your Mac unless you export them.
 
@@ -19,7 +19,8 @@ What a memory doesn't hold stays as it is when you jump there.
 
 ## Jump
 
-Click a memory, press a quick button, or step.
+Click a memory, press a quick button, or step with the arrows above the
+sidebar's tabs.
 
 | What | Shortcut |
 | --- | --- |

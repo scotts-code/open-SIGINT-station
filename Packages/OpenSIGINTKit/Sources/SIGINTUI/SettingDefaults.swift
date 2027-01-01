@@ -13,7 +13,7 @@ import SIGINTSDRplay
 /// The groups of settings that go back to their defaults together, as the
 /// sidebar and the settings popovers show them.
 public enum SettingArea: String, CaseIterable, Identifiable, Sendable {
-    case listen, receiver, display, detection, carriers
+    case listen, receiver, display, waterfall, detection, carriers
 
     public var id: String { rawValue }
 
@@ -21,7 +21,8 @@ public enum SettingArea: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .listen: return "Listen"
         case .receiver: return "Receiver"
-        case .display: return "Display"
+        case .display: return "Spectrum"
+        case .waterfall: return "Waterfall"
         case .detection: return "Event detection"
         case .carriers: return "Carrier tracking"
         }
@@ -69,7 +70,8 @@ extension StationController {
         var list = ChangedSettingList()
         addListenChanges(to: &list)
         addReceiverChanges(to: &list)
-        addDisplayChanges(to: &list)
+        addSpectrumChanges(to: &list)
+        addWaterfallChanges(to: &list)
         addDetectionChanges(to: &list)
         addCarrierChanges(to: &list)
         return list.items
@@ -80,7 +82,8 @@ extension StationController {
         switch area {
         case .listen: addListenChanges(to: &list)
         case .receiver: addReceiverChanges(to: &list)
-        case .display: addDisplayChanges(to: &list)
+        case .display: addSpectrumChanges(to: &list)
+        case .waterfall: addWaterfallChanges(to: &list)
         case .detection: addDetectionChanges(to: &list)
         case .carriers: addCarrierChanges(to: &list)
         }
@@ -182,7 +185,7 @@ extension StationController {
         for filter in switchableFilters(forChannel: channel) { addOption(filter.driverOption, filter.name, onOff) }
     }
 
-    private func addDisplayChanges(to list: inout ChangedSettingList) {
+    private func addSpectrumChanges(to list: inout ChangedSettingList) {
         let now = waterfall
         let standard = WaterfallSettings()
         list.add(.display, "display.fftSize", "FFT size", now.fftSize, standard.fftSize, { String($0) }) {
@@ -192,17 +195,8 @@ extension StationController {
         // Shown the way the slider does: 0 is off, higher is smoother.
         list.add(.display, "display.averaging", "Average", now.averaging, standard.averaging,
                  { (factor: Float) -> String in String(format: "%.2f", 1 - factor) }) { $0.waterfall.averaging = standard.averaging }
-        list.add(.display, "display.colorMap", "Colors", now.colorMap, standard.colorMap, { $0.name }) {
-            $0.waterfall.colorMap = standard.colorMap
-        }
-        list.add(.display, "display.rows", "Lines/s", now.rowsPerSecond, standard.rowsPerSecond, { String(format: "%.0f", $0) }) {
-            $0.waterfall.rowsPerSecond = standard.rowsPerSecond
-        }
         list.add(.display, "display.zoomDetail", "Finer detail when zoomed", now.zoomDetail, standard.zoomDetail, Self.onOff) {
             $0.waterfall.zoomDetail = standard.zoomDetail
-        }
-        list.add(.display, "display.follows", "History follows tuning", now.historyFollowsTuning, standard.historyFollowsTuning, Self.onOff) {
-            $0.waterfall.historyFollowsTuning = standard.historyFollowsTuning
         }
         list.add(.display, "display.peakHold", "Peak hold", now.showPeakHold, standard.showPeakHold, Self.onOff) {
             $0.waterfall.showPeakHold = standard.showPeakHold
@@ -222,22 +216,39 @@ extension StationController {
         list.add(.display, "display.memories", "Memory bar", now.showMemories, standard.showMemories, Self.onOff) {
             $0.waterfall.showMemories = standard.showMemories
         }
+        list.add(.display, "display.decoderMarks", "Decoder marks", now.showDecoderMarks, standard.showDecoderMarks, Self.onOff) {
+            $0.waterfall.showDecoderMarks = standard.showDecoderMarks
+        }
         list.add(.display, "display.bandPlanColors", "Band plan colors", now.bandPlanColors, standard.bandPlanColors, { $0.name }) {
             $0.waterfall.bandPlanColors = standard.bandPlanColors
         }
-        list.add(.display, "display.midtones", "Midtones", now.midtones, standard.midtones, ColorSettings.describe) {
-            $0.waterfall.midtones = standard.midtones
-        }
-        // The floor and ceiling only matter while Auto range is off; turning
-        // it on fits them again.
-        let manual: String = String(format: "%.0f to %.0f dB", now.scale.floorDB, now.scale.ceilingDB)
-        list.add(.display, "display.range", "Range", now.autoScale, standard.autoScale,
-                 { (auto: Bool) -> String in auto ? "Auto" : manual }) { $0.waterfall.autoScale = standard.autoScale }
         list.add(.display, "display.snapMarkers", "Snap markers to peaks", now.snapMarkersToPeaks, standard.snapMarkersToPeaks, Self.onOff) {
             $0.waterfall.snapMarkersToPeaks = standard.snapMarkersToPeaks
         }
         list.add(.display, "display.markerBar", "Measurement bar", now.showMarkerBar, standard.showMarkerBar, Self.onOff) {
             $0.waterfall.showMarkerBar = standard.showMarkerBar
+        }
+    }
+
+    private func addWaterfallChanges(to list: inout ChangedSettingList) {
+        let now = waterfall
+        let standard = WaterfallSettings()
+        list.add(.waterfall, "display.colorMap", "Colors", now.colorMap, standard.colorMap, { $0.name }) {
+            $0.waterfall.colorMap = standard.colorMap
+        }
+        list.add(.waterfall, "display.midtones", "Midtones", now.midtones, standard.midtones, ColorSettings.describe) {
+            $0.waterfall.midtones = standard.midtones
+        }
+        // The floor and ceiling only matter while Auto range is off; turning
+        // it on fits them again.
+        let manual: String = String(format: "%.0f to %.0f dB", now.scale.floorDB, now.scale.ceilingDB)
+        list.add(.waterfall, "display.range", "Range", now.autoScale, standard.autoScale,
+                 { (auto: Bool) -> String in auto ? "Auto" : manual }) { $0.waterfall.autoScale = standard.autoScale }
+        list.add(.waterfall, "display.rows", "Lines/s", now.rowsPerSecond, standard.rowsPerSecond, { String(format: "%.0f", $0) }) {
+            $0.waterfall.rowsPerSecond = standard.rowsPerSecond
+        }
+        list.add(.waterfall, "display.follows", "History follows tuning", now.historyFollowsTuning, standard.historyFollowsTuning, Self.onOff) {
+            $0.waterfall.historyFollowsTuning = standard.historyFollowsTuning
         }
     }
 

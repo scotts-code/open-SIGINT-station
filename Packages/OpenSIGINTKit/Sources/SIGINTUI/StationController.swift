@@ -65,6 +65,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
     public var showMine = true
     /// The Memory bar: saved memories where they lie.
     public var showMemories = true
+    /// Violet marks where the running decoders read.
+    public var showDecoderMarks = true
     /// The bars' and the Band Plan window's color scheme.
     public var bandPlanColors = BandPlanColors.clear
 
@@ -72,7 +74,8 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case fftSize, window, averaging, rowsPerSecond, colorMap, midtones, autoScale, scale, showPeakHold, historyFollowsTuning
-        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, showMemories, bandPlanColors
+        case snapMarkersToPeaks, showMarkerBar, zoomDetail, showBandNames, showExpectedModes, showChannels, showMine, showMemories, showDecoderMarks
+        case bandPlanColors
     }
 
     // Every field is optional in the file, so settings saved by an older
@@ -98,6 +101,7 @@ public struct WaterfallSettings: Equatable, Sendable, Codable {
         showChannels = (try? c.decodeIfPresent(Bool.self, forKey: .showChannels)) ?? d.showChannels
         showMine = (try? c.decodeIfPresent(Bool.self, forKey: .showMine)) ?? d.showMine
         showMemories = (try? c.decodeIfPresent(Bool.self, forKey: .showMemories)) ?? d.showMemories
+        showDecoderMarks = (try? c.decodeIfPresent(Bool.self, forKey: .showDecoderMarks)) ?? d.showDecoderMarks
         bandPlanColors = (try? c.decodeIfPresent(BandPlanColors.self, forKey: .bandPlanColors)) ?? d.bandPlanColors
     }
 
@@ -363,7 +367,7 @@ public final class StationController {
     public static func recordingFiles(_ base: URL) -> [URL] {
         [URL(fileURLWithPath: base.path + ".sigmf-meta"), URL(fileURLWithPath: base.path + ".sigmf-data")]
     }
-    /// Seconds of raw IQ kept in memory (the Signal & Waterfall Buffer section's setting).
+    /// Seconds of raw IQ kept in memory (Raw I/Q buffer, in the Raw Signal section).
     public var rollingBufferSeconds: Double {
         get { historySettings.iqSeconds }
         set { historySettings.iqSeconds = newValue }
@@ -489,6 +493,13 @@ public final class StationController {
     public var collapsedSections: Set<SidebarSection> = [] {
         didSet { scheduleSave() }
     }
+    /// The sidebar tab showing, remembered between launches.
+    public var sidebarTab: SidebarTab = .radio {
+        didSet { if sidebarTab != oldValue { scheduleSave() } }
+    }
+    /// Order of the sidebar's carrier list. Here, not in the view, which is
+    /// gone while another tab shows.
+    public var carrierSort: CarrierSort = .frequency
     /// The Open Recording file panel (the sidebar button and File menu).
     public var showingImporter = false
     /// The Reset Settings to Defaults sheet is up.
@@ -663,6 +674,17 @@ public final class StationController {
     public internal(set) var settingsChanges: [Int] = []
     /// What changed at each of those lines, such as "retuned to 9.927 MHz".
     public internal(set) var settingsChangeNotes: [Int: String] = [:]
+    /// Lines where the open recording was moved by hand (also in
+    /// `settingsChanges`, which draws their marks).
+    @ObservationIgnored var playbackJumpLines: Set<Int> = []
+    /// Lines where the open recording started over by itself, oldest first.
+    /// (Not in `settingsChanges`: a short recording would fill the history
+    /// bar with them.)
+    public internal(set) var recordingStartLines: [Int] = []
+    /// When the open recording began, if it says (read once: every line asks).
+    @ObservationIgnored var recordingAnchor: TimeAnchor?
+    /// A move whose first waterfall line has not come yet.
+    @ObservationIgnored var pendingPlaybackJump: PlaybackJump?
     /// The latest display-data sweep track of a selected box.
     public internal(set) var sweepTrack: SweepTrackResult?
     /// An event just jumped to, drawn highlighted for a moment.
@@ -1427,6 +1449,7 @@ public final class StationController {
         // would reach the screen, the sound or the decoders.
         if displayedChannel != 0 { displayedChannel = 0 }
         fileSource = source
+        recordingAnchor = FileSource.recordingAnchor(startDate: source.recording.metadata.startDate, sampleRate: source.recording.sampleRate)
         sourceName = source.recording.name
         // The buffer keeps the receiver's resolution when the recording
         // names it (our cf32 recordings of 14-bit receivers fit int16),
@@ -1456,8 +1479,12 @@ public final class StationController {
     /// How often the sound to the speakers broke since launch.
     var audioBreaks: Int { audioSink.speakerBuffer.breaks }
 
+    /// Moves the open recording to a fraction (0 to 1) of its length. The
+    /// waterfall marks where its lines carry on from there.
     public func seekFile(toFraction fraction: Double) {
-        fileSource?.seek(toFraction: fraction)
+        guard let fileSource else { return }
+        notePlaybackJump(fileSource.seek(toFraction: fraction), in: fileSource.recording)
+        fileProgress = min(max(fraction, 0), 1)
     }
 
     /// Stop pressed: closes the source, and the app will not reopen it at
@@ -1492,6 +1519,8 @@ public final class StationController {
         openDevice = nil
         fileSource?.stop()
         fileSource = nil
+        pendingPlaybackJump = nil
+        recordingAnchor = nil
         recordingAnnotations = nil
         savedBand = nil
         annotationBoxCache = nil
@@ -1916,6 +1945,7 @@ public final class StationController {
         state.lastAnalysis = lastAnalysisFile
         state.declinedAnalysis = declinedAnalysis
         state.recentBands = recentBandIDs
+        state.sidebarTab = sidebarTab.rawValue
         do {
             try FileManager.default.createDirectory(at: sessionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -1956,6 +1986,7 @@ public final class StationController {
         if let saved = state.spectrumFraction { spectrumFraction = saved }
         if let saved = state.keepAwake { keepAwakeWhileStreaming = saved }
         if let saved = state.collapsedSections { collapsedSections = Set(saved.compactMap(SidebarSection.init(rawValue:))) }
+        if let saved = state.sidebarTab.flatMap(SidebarTab.init(rawValue:)) { sidebarTab = saved }
         if let saved = state.askToSaveAnalysisOnQuit { askToSaveAnalysisOnQuit = saved }
         lastAnalysisFile = state.lastAnalysis
         declinedAnalysis = state.declinedAnalysis
@@ -2733,6 +2764,7 @@ struct SessionState: Codable {
     var declinedAnalysis: DeclinedAnalysis?
     /// Band ids for the Band menu's Recent list, newest first.
     var recentBands: [String]?
+    var sidebarTab: String?
 
     init(source: Source?, waterfall: WaterfallSettings?, analysisBand: AnalysisBand?, audio: AudioSettings?,
          userBands: [BandPreset]?, visibleTimers: [StationTimer]?, spectrumFraction: Double?,
@@ -2766,6 +2798,7 @@ struct SessionState: Codable {
         lastAnalysis = try? c.decodeIfPresent(String.self, forKey: .lastAnalysis)
         declinedAnalysis = try? c.decodeIfPresent(DeclinedAnalysis.self, forKey: .declinedAnalysis)
         recentBands = try? c.decodeIfPresent([String].self, forKey: .recentBands)
+        sidebarTab = try? c.decodeIfPresent(String.self, forKey: .sidebarTab)
     }
 }
 

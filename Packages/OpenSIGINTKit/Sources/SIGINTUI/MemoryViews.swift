@@ -35,7 +35,32 @@ extension View {
 
 // MARK: Sidebar
 
-/// The sidebar's Memories section: pick a bank, press a quick button, step,
+/// Previous and Next memory, and the one in use. Above the sidebar's tabs, so
+/// it is there whichever tab is open.
+struct MemoryStepRow: View {
+    let controller: StationController
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Memory")
+            Button { controller.stepMemory(-1) } label: { Image(systemName: "chevron.up") }
+                .accessibilityLabel("Previous memory")
+                .help("Previous memory in this bank (⌃⌘↑). Skips those this receiver can't hear.")
+            Button { controller.stepMemory(1) } label: { Image(systemName: "chevron.down") }
+                .accessibilityLabel("Next memory")
+                .help("Next memory in this bank (⌃⌘↓). Skips those this receiver can't hear.")
+            if let current = controller.memories.current {
+                Text((current.number > 0 ? current.label + " " : "") + current.station.name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                Text("No memory in use").foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The sidebar's Memories section: pick a bank, press a quick button
 /// or click a memory to jump to it.
 struct MemoriesSection: View {
     let controller: StationController
@@ -59,7 +84,6 @@ struct MemoriesSection: View {
                 bankPicker
             }
             quickButtons
-            if !book.memories.isEmpty { stepRow }
             if let moved = controller.movedFromMemory { movedRow(moved) }
             list
             if !book.memories.isEmpty { barSwitches }
@@ -123,24 +147,6 @@ struct MemoriesSection: View {
         HStack(spacing: 4) {
             ForEach(1 ... MemoryBook.quickButtons, id: \.self) { number in
                 QuickButton(controller: controller, number: number)
-            }
-        }
-    }
-
-    private var stepRow: some View {
-        HStack(spacing: 6) {
-            Button { controller.stepMemory(-1) } label: { Image(systemName: "chevron.up") }
-                .accessibilityLabel("Previous memory")
-                .help("Previous memory in this bank (⌃⌘↑). Skips those this receiver can't hear.")
-            Button { controller.stepMemory(1) } label: { Image(systemName: "chevron.down") }
-                .accessibilityLabel("Next memory")
-                .help("Next memory in this bank (⌃⌘↓). Skips those this receiver can't hear.")
-            if let current = desk.current {
-                Text((current.number > 0 ? current.label + " " : "") + current.station.name)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            } else {
-                Text("No memory in use").foregroundStyle(.secondary)
             }
         }
     }

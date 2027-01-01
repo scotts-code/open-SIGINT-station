@@ -17,7 +17,20 @@ extension StationController {
                         // panning never move the waterfall.
                         showsChannels: displayChoices.showChannels && bandPlan.bars.hasChannels(in: viewport.span),
                         showsMine: displayChoices.showMine && bandPlan.bars.hasMine(in: viewport.span),
-                        showsMemories: displayChoices.showMemories && !memories.onBar(in: viewport.span).isEmpty)
+                        showsMemories: displayChoices.showMemories && !memories.onBar(in: viewport.span).isEmpty,
+                        // While one is switched on, not only while it runs, so
+                        // tuning does not move the waterfall either.
+                        showsDecoders: displayChoices.showDecoderMarks && decoders.anyOn)
+    }
+
+    /// The marks to draw: none while they are switched off.
+    var shownDecoderMarks: [DecoderMark] { displayChoices.showDecoderMarks ? decoders.marks : [] }
+
+    /// The running decoders' name tags on their bar, for a display `width` points wide.
+    func decoderTags(width: Double) -> DecoderTagLayout {
+        let visible = viewport.visible
+        return DecoderTagLayout(marks: shownDecoderMarks, lowHz: visible.lowerBound, highHz: visible.upperBound, width: width,
+                                leftEdge: BandBarLayout.tagWidth + 2, showsOutside: true)
     }
 
     /// The mode and filter to use at a place on the band plan bars, or nil
@@ -77,7 +90,7 @@ extension BandBarSwatch {
 }
 
 /// The band plan bars between the spectrum and the waterfall: band names,
-/// the modes to expect, channels, the user's own entries, then saved memories. Only drawn here; the overlay above takes the
+/// the modes to expect, channels, the user's own entries, saved memories, then the running decoders. Only drawn here; the overlay above takes the
 /// pointer.
 struct BandPlanBars: View {
     let controller: StationController
@@ -102,6 +115,9 @@ struct BandPlanBars: View {
                     if let y = bars.top(of: .memories) {
                         painter.drawMemories(controller.memoryBarLayout(width: size.width), y: CGFloat(y), width: size.width,
                                              current: place, picked: memoryPick)
+                    }
+                    if let y = bars.top(of: .decoders) {
+                        painter.drawDecoders(controller.decoderTags(width: Double(size.width)).tags, y: CGFloat(y), width: size.width)
                     }
                 }
                 .accessibilityLabel("Band plan bars")
@@ -236,6 +252,17 @@ struct BandBarPainter {
         drawTag("Mine", y: y)
     }
 
+    /// The running decoders' name tags.
+    func drawDecoders(_ tags: [DecoderTagLayout.Tag], y: CGFloat, width: CGFloat) {
+        context.fill(Path(CGRect(x: 0, y: y, width: width, height: height)), with: .color(Self.channelBackground))
+        for tag in tags { DecoderMark.drawTag(context, tag, y: y + 1, height: height - 3) }
+        if tags.isEmpty {
+            context.draw(Self.text("No decoder has a place to read in this capture", Color(white: 0.77)),
+                         at: CGPoint(x: CGFloat(BandBarLayout.tagWidth) + 8, y: y + height / 2 - 0.5), anchor: .leading)
+        }
+        drawTag("Decode", y: y)
+    }
+
     private func drawMarks(_ marks: [BandBarLayout.Mark], y: CGFloat) {
         for mark in marks {
             let isPicked = picked == mark.entry.id
@@ -281,13 +308,16 @@ struct BandBarPainter {
 }
 
 /// Picks the color scheme for the bars and the Band Plan window. One setting
-/// serves both, wherever this is shown.
+/// serves both, wherever this is shown. Reads `displayChoices`, not
+/// `waterfall`, which Auto range changes many times a second: an open menu
+/// could then not be clicked.
 struct BandPlanColorsPicker: View {
     let title: String
-    @Bindable var controller: StationController
+    let controller: StationController
 
     var body: some View {
-        Picker(title, selection: $controller.waterfall.bandPlanColors) {
+        Picker(title, selection: Binding(get: { controller.displayChoices.bandPlanColors },
+                                         set: { controller.waterfall.bandPlanColors = $0 })) {
             ForEach(BandPlanColors.allCases) { Text($0.name).tag($0) }
         }
     }
@@ -340,7 +370,7 @@ struct BandColorKey: View {
 }
 
 extension View {
-    /// The dark panel the bars' details and color key share.
+    /// The dark panel the bars' and decoder marks' details and color key share.
     func bandCard() -> some View {
         padding(.horizontal, 13)
             .padding(.vertical, 11)

@@ -63,7 +63,7 @@ final class StationFileTests: XCTestCase {
 
     func testWhatWasReadGoesBackOutTheSame() throws {
         let rows = ["1,Example Hill,146.835000,-,0.600000,TSQL,100.0,123.0,023,NN,023,Tone->Tone,FM,12.50,S,50W,\"Say \"\"hi\"\", then go\",,,,",
-                    "2,Example Split,146.520000,split,446.000000,,88.5,88.5,031,RN,023,Tone->Tone,NFM,5.00,,,,,,,",
+                    "2,Example Split,146.520000,split,447.300000,,88.5,88.5,031,RN,023,Tone->Tone,NFM,5.00,,,,,,,",
                     "3,Example DMR,443.500000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,DMR,5.00,,,,,,,",
                     "4,Example DV,145.250000,+,0.600000,,88.5,88.5,023,NN,023,Tone->Tone,DV,5.00,,,,CQCQCQ,N0CALL C,N0CALL G,"]
         let text = header + "\r\n" + rows.joined(separator: "\r\n") + "\r\n"

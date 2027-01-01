@@ -12,7 +12,7 @@ enum MemoryDecoder: String, CaseIterable, Identifiable, Sendable {
 
     var name: String {
         switch self {
-        case .cw: return "Morse code"
+        case .cw: return "CW"
         case .rtty: return "RTTY"
         case .psk31: return "PSK31"
         case .mfsk16: return "MFSK16"

@@ -13,7 +13,7 @@ extension StationController {
     static let recordingSpaceCheckSeconds = 5.0
     static let idleSpaceCheckSeconds = 60.0
 
-    /// "16 MB/s · room for about 4 h", for the Recordings section.
+    /// "16 MB/s · room for about 4 h", for the Raw Signal section.
     var recordingRoomText: String? {
         guard let rate = displayedSettings?.sampleRate, rate > 0 else { return nil }
         let speed = StorageCheck.speed(StorageCheck.streamRate(sampleRate: rate))

@@ -73,7 +73,7 @@ struct EventsWindow: View {
                 TableColumn("Time", value: \.startTime) { event in
                     HStack(spacing: 4) {
                         Circle().fill(event.kind.color).frame(width: 7, height: 7)
-                        Text(HistoryFormat.clock(event.startTime)).monospacedDigit()
+                        Text(controller.clockText(startOf: event)).monospacedDigit()
                         if event.isOpen { Text("now").foregroundStyle(.orange) }
                     }
                 }

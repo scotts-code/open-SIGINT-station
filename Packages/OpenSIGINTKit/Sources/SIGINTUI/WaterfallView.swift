@@ -459,6 +459,8 @@ private struct WaterfallOverlay: View {
     @State private var boxHeldView = false
     /// Scrolling not yet worth a whole waterfall line.
     @State private var scrollRemainder = ScrollAccumulator()
+    /// The decoder whose name tag the pointer is on.
+    @State private var decoderHover: String?
 
     private static let space = "waterfallOverlay"
     private enum DragAction: Equatable { case filter, passband, band, box, pan, tune, marker(UUID), ignore }
@@ -476,6 +478,7 @@ private struct WaterfallOverlay: View {
                     drawReceiverCenter(context, size: canvasSize, split: split)
                     drawBand(context, size: canvasSize, split: split, top: top)
                     drawListenZoomSpan(context, size: canvasSize, split: split)
+                    drawDecoders(context, size: canvasSize, bars: bars)
                     drawVFO(context, size: canvasSize)
                     drawMarkers(context, size: canvasSize)
                     let belowBars = drawMeasurementBars(context, size: canvasSize, split: split)
@@ -501,6 +504,8 @@ private struct WaterfallOverlay: View {
                     }
 
                 if bars.barsHeight > 0 { barArea(bars, size: size) }
+
+                decoderCard(top: top, width: size.width)
 
                 // Waterfall area.
                 Color.clear
@@ -629,6 +634,7 @@ private struct WaterfallOverlay: View {
                 switch phase {
                 case .active(let location): pointAtBar(location, bars: bars, width: size.width)
                 case .ended:
+                    decoderHover = nil
                     if barPick?.isPinned == false { barPick = nil }
                     if controller.memories.pick?.isPinned == false { controller.memories.pick = nil }
                 }
@@ -655,6 +661,9 @@ private struct WaterfallOverlay: View {
             let pick = memoryFlag(at: point, bars: bars, width: width).map { MemoryPick(stations: $0.stations, isPinned: false) }
             if pick != controller.memories.pick { controller.memories.pick = pick }
         }
+        let onDecoder = bars.bar(at: Double(point.y)) == .decoders
+            ? controller.decoderTags(width: Double(width)).mark(at: Double(point.x))?.id : nil
+        if decoderHover != onDecoder { decoderHover = onDecoder }
         guard barPick?.isPinned != true else { return }
         let entry = barEntry(at: point, bars: bars, width: width)
         guard entry != barPick?.entry else { return }
@@ -670,6 +679,13 @@ private struct WaterfallOverlay: View {
             guard let flag = memoryFlag(at: point, bars: bars, width: width) else { return }
             let pick = MemoryPick(stations: flag.stations, isPinned: true)
             if pick != old { controller.memories.pick = pick }
+            return
+        }
+        if bars.bar(at: Double(point.y)) == .decoders {
+            barPick = nil
+            let mark = controller.decoderTags(width: Double(width)).mark(at: Double(point.x))
+            // Beside the tags, a click does nothing.
+            if mark != nil || Double(point.x) < BandBarLayout.tagWidth { controller.decoders.show(mark) }
             return
         }
         // The tags at the left open the color key.
@@ -1060,6 +1076,27 @@ private struct WaterfallOverlay: View {
             edges.addLine(to: CGPoint(x: x, y: split))
         }
         context.stroke(edges, with: .color(Color.white.opacity(0.25)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+    }
+
+    /// Where each running decoder reads: lines at its band's edges over the
+    /// spectrum and the waterfall, whether Listen is on or not. The names are
+    /// on the bar between them.
+    private func drawDecoders(_ context: GraphicsContext, size: CGSize, bars: BandBarGeometry) {
+        for tag in controller.decoderTags(width: Double(size.width)).tags {
+            DecoderMark.drawLines(context, tag, from: 0, to: CGFloat(bars.split), width: size.width)
+            DecoderMark.drawLines(context, tag, from: CGFloat(bars.waterfallTop), to: size.height, width: size.width)
+        }
+    }
+
+    /// Details of the decoder under the pointer, below its tag.
+    @ViewBuilder
+    private func decoderCard(top: CGFloat, width: CGFloat) -> some View {
+        if let id = decoderHover, let tag = controller.decoderTags(width: Double(width)).tags.first(where: { $0.mark.id == id }) {
+            let x = CGFloat(tag.left + tag.width / 2) - DecoderMarkCard.width / 2
+            DecoderMarkCard(mark: tag.mark)
+                .offset(x: max(min(x, width - DecoderMarkCard.width - 8), 8), y: top + 8)
+                .allowsHitTesting(false)
+        }
     }
 
     private func drawVFO(_ context: GraphicsContext, size: CGSize) {
