@@ -445,7 +445,7 @@ The SNR is in 6.25 kHz, over the header: the signal's level is steady and
 noise makes it vary, which tells the two apart. The header's corrected bits
 are in the CSV export as `bitErrorRate`.
 
-Bands: the US amateur bands. **Decode > Include MARS and CAP Bands** adds
+Bands: the US amateur bands. **Settings > Decoders > Include MARS and CAP bands** adds
 138-144 and 148-149.9 MHz, where NTIA's [federal spectrum use
 summary](https://www.ntia.gov/files/ntia/Spectrum_Use_Summary_Master-06212010.pdf)
 (2010) lists the Military Auxiliary Radio System and the Civil Air Patrol.
@@ -600,7 +600,7 @@ and grow line by line. A picture that has started goes on where it is, even when
 the Listen frequency moves. The newest 100 are kept in memory until you save
 them with Save Picture….
 
-**Where it looks:** set it in Decode > Where Decoders Look. The top
+**Where it looks:** set it in Settings > Decoders. The top
 of the Messages tab names the live decoders and where each looks, in one line. Click its
 disclosure triangle to open the list: a line for each, with a **Looks in** pop-up button,
 the exact frequencies it reads now and what it is doing. Each decoder has its own choice,
