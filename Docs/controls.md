@@ -203,6 +203,12 @@ back or ahead you are going and to what time. Let go, and the recording carries
 on from there: playing if it was playing, or paused on the new picture until
 you press play.
 
+Above the slider is an overview of the whole recording: time from left to right,
+the highest frequency at the top, and a white line at the place shown. Click or
+drag on it to go to a moment. Of a long recording it is made from short samples
+spread over the file, so a short burst can be missing from it; the text beside
+it says how much of the file it samples.
+
 In a very wide recording, or with a large FFT, the picture can look rougher
 while you drag. It sharpens when the slider rests or you let go.
 

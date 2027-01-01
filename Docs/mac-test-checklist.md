@@ -471,6 +471,10 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   follow it, and the text says "Back", how far, and the time. Let go: it plays
   on from there, with no jump in the picture. Drag right: it says "Ahead". The
   slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] Above the slider is a small picture of the whole recording, with a white
+  line that stays in line with the slider's knob from one end to the other.
+  Click or drag on it: that does the same as the slider. For a long recording
+  the text beside it says how much of the file it samples.
 - [ ] Pause the recording and drag the slider: the picture follows. Let go: it
   stays paused on the new picture. Press play: new lines carry on above it.
   Try it zoomed in, and with a long recording at 2 MS/s or more: the picture

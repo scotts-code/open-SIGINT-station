@@ -28,6 +28,18 @@ struct RecordingSignal: Sendable {
 }
 
 extension StationController {
+    /// Makes the overview along the playback slider, in the background.
+    func makeOverview(of recording: SigMFRecording) {
+        overviewTask?.cancel()
+        overview = nil
+        overviewTask = Task { [weak self] in
+            let work = Task.detached(priority: .utility) { try? RecordingOverview.make(of: recording) }
+            let made = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard !Task.isCancelled else { return }
+            self?.overview = made
+        }
+    }
+
     /// Whether a line is of the recording that is open now.
     func isOfOpenRecording(_ line: HistoryLine) -> Bool {
         guard let recording = fileSource?.recording, let first = recordingSession else { return false }

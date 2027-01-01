@@ -158,6 +158,33 @@ final class PlaybackBrowseTests: XCTestCase {
         XCTAssertEqual(after?.slice.samples, wanted)
     }
 
+    /// The overview shows each second's tone at its place, highest frequency
+    /// first, and says that it only samples the file.
+    func testTheOverviewShowsTheWholeRecording() async throws {
+        let controller = try open(seconds: 40)
+        defer { controller.close() }
+        try await wait("the overview") { controller.overview != nil }
+        let overview = try XCTUnwrap(controller.overview)
+        XCTAssertEqual(overview.rows.count, 32)
+        let columns = try XCTUnwrap(overview.rows.first).count
+        XCTAssertEqual(columns, 40 * 48_000 / 4_096)
+        for second in [2, 11, 27, 38] {
+            let column = Int((Double(second) + 0.5) / 40 * Double(columns))
+            let strongest = try XCTUnwrap(overview.rows.indices.max { overview.rows[$0][column] < overview.rows[$1][column] })
+            let expected = (Self.rate / 2 - Self.tone(atSecond: second)) / Self.rate * 32
+            XCTAssertEqual(Double(strongest) + 0.5, expected, accuracy: 1, "second \(second)")
+        }
+        XCTAssertEqual(overview.title, "Overview")
+        XCTAssertFalse(overview.help.contains("missing"))
+        let few = try XCTUnwrap(RecordingOverview.make(of: XCTUnwrap(controller.fileSource).recording, columns: 10))
+        XCTAssertEqual(few.fraction, 10 * 4 * 4_096 / 1_920_000, accuracy: 1e-9)
+        XCTAssertEqual(few.title, "Overview: samples 9% of the file")
+        XCTAssertTrue(few.help.contains("short bursts can be missing"))
+        XCTAssertGreaterThan(few.levels.upperBound, few.levels.lowerBound + 20)
+        controller.close()
+        XCTAssertNil(controller.overview)
+    }
+
     /// Reading part of a recording from its file, over the place where it
     /// starts over and over a retune.
     func testPartOfARecordingIsReadFromItsFile() throws {

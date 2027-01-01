@@ -687,6 +687,10 @@ public final class StationController {
     /// After a move, lines from before it are still on their way: only ones
     /// past this sample are taken, until the first has come.
     @ObservationIgnored var playsOnFrom: (sample: Int, until: Date)?
+    /// The whole recording in small, along the playback slider. Nil until
+    /// it is made.
+    public internal(set) var overview: RecordingOverview?
+    @ObservationIgnored var overviewTask: Task<Void, Never>?
     /// The first run of lines of the open recording.
     @ObservationIgnored var recordingSession: Int?
     /// Counts changes of lines already in the history.
@@ -1467,6 +1471,7 @@ public final class StationController {
         noteChange("Opened recording \(source.recording.name)")
         start(source)
         recordingSession = streamSession
+        makeOverview(of: source.recording)
         source.play()
         updateSpeaker()
     }
@@ -1535,6 +1540,8 @@ public final class StationController {
         pendingPlaybackJump = nil
         recordingAnchor = nil
         recordingSession = nil
+        overviewTask?.cancel()
+        overview = nil
         recordingAnnotations = nil
         savedBand = nil
         annotationBoxCache = nil

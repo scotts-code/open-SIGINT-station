@@ -11,6 +11,7 @@ import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTSDRplay
 import SIGINTSources
+import SIGINTStation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -369,6 +370,53 @@ extension StatusBar {
 /// Plays, pauses and moves the open recording, as a video player does: while
 /// the slider is dragged the waterfall and spectrum show the place it is at,
 /// drawn from the file, and the recording moves there once it is let go.
+/// The whole recording in small, above the playback slider, with a line at
+/// the place shown.
+private struct OverviewStrip: View {
+    let overview: RecordingOverview
+    let colors: WaterfallColors
+    let place: Double
+    let move: @MainActor (Double) -> Void
+    let end: @MainActor () -> Void
+    @State private var picture: CGImage?
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width: CGFloat = max(geometry.size.width, 1)
+            ZStack(alignment: .leading) {
+                if let picture {
+                    Image(decorative: picture, scale: 1).resizable().interpolation(.medium)
+                } else {
+                    Color.black
+                }
+                Rectangle()
+                    .fill(.white)
+                    .frame(width: 2)
+                    .shadow(color: .black, radius: 1)
+                    .offset(x: width * CGFloat(place) - 1)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { value in move(min(max(Double(value.location.x / width), 0), 1)) }
+                .onEnded { _ in end() })
+        }
+        .frame(height: 32)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .help(overview.help)
+        // The slider says and does the same.
+        .accessibilityHidden(true)
+        .onAppear { draw() }
+        .onChange(of: overview) { draw() }
+        .onChange(of: colors) { draw() }
+    }
+
+    private func draw() {
+        let levels = overview.levels
+        let scale = DisplayScale(floorDB: Float(levels.lowerBound), ceilingDB: Float(levels.upperBound))
+        picture = WaterfallImage.make(lines: overview.rows, columns: 2_048, scale: scale, colors: colors)
+    }
+}
+
 private struct FileTransport: View {
     let controller: StationController
     /// Where the slider is held, 0 to 1.
@@ -384,20 +432,53 @@ private struct FileTransport: View {
             .keyboardShortcut(.space, modifiers: [])
             .help(controller.isPlayingFile ? "Pause (Space)" : "Play (Space)")
             .accessibilityLabel(controller.isPlayingFile ? "Pause" : "Play")
-            Slider(value: place, in: 0 ... 1) { Text("Place in the recording") } onEditingChanged: { editing in
-                if editing {
-                    controller.beginBrowsing()
-                    held = controller.fileProgress
-                } else {
-                    held = nil
-                    controller.endBrowsing()
+            VStack(spacing: 2) {
+                if let overview = controller.overview {
+                    OverviewStrip(overview: overview, colors: controller.waterfall.colors, place: held ?? controller.fileProgress,
+                                  move: drag(to:), end: endDrag)
+                        // The slider's knob stops half its width from the ends.
+                        .padding(.horizontal, 10)
                 }
+                slider
             }
-            .labelsHidden()
-            .help("Place in the recording\nDrag to see another moment: left is earlier, right is later. Let go to carry on from there.")
-            readout
+            VStack(alignment: .trailing, spacing: 6) {
+                if let overview = controller.overview {
+                    Text(overview.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .help(overview.help)
+                }
+                readout
+            }
         }
         .padding(10)
+    }
+
+    private var slider: some View {
+        Slider(value: place, in: 0 ... 1) { Text("Place in the recording") } onEditingChanged: { editing in
+            if editing {
+                controller.beginBrowsing()
+                held = controller.fileProgress
+            } else {
+                endDrag()
+            }
+        }
+        .labelsHidden()
+        .help("Place in the recording\nDrag to see another moment: left is earlier, right is later. Let go to carry on from there.")
+    }
+
+    /// A click or drag on the overview does what the slider does.
+    private func drag(to fraction: Double) {
+        if held == nil { controller.beginBrowsing() }
+        held = fraction
+        controller.browse(toFraction: fraction)
+    }
+
+    private func endDrag() {
+        held = nil
+        controller.endBrowsing()
     }
 
     private var place: Binding<Double> {
