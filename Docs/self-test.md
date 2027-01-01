@@ -49,7 +49,9 @@ again with the receiver tuned elsewhere, then looks for a second one:
 The display check also says where missing waterfall updates went. *Lines
 received* is what the receiver side made. *Turns missed* counts the times the
 screen asked for a picture and got none, because earlier pictures were not
-finished or there was nothing to draw into. The last line says how long a
+finished or there was nothing to draw into. *Samples came in … groups* tells
+an even flow from one that comes in bunches: lines that come together can only
+be drawn in one picture. The last line says how long a
 picture took from being handed to the graphics chip until it was finished,
 and how much of that was drawing.
 

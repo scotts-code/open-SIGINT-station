@@ -1205,7 +1205,7 @@ public final class SelfTestController {
             activity = attempt == 1 ? "Watching the display. Please leave the mouse still." : "The mouse moved. Watching again."
             let probe = station.displayProbe, timing = station.listenZoom.timing
             let counts = probe.counts, linesIn = station.linesShown, zoom = timing.totals, pointer = Self.pointer()
-            _ = probe.times.take()
+            _ = (probe.times.take(), probe.blocks.take(), probe.lines.take())
             station.capture.resetDropCount()
             let start = ContinuousClock.now
             var last = start
@@ -1226,7 +1226,8 @@ public final class SelfTestController {
                                          ticks: Double(drawn.ticks - counts.ticks) / seconds,
                                          held: Double(drawn.held - counts.held) / seconds,
                                          noPicture: Double(drawn.noPicture - counts.noPicture) / seconds,
-                                         times: probe.times.take())
+                                         times: probe.times.take(), blocks: probe.blocks.take(), lineGroups: probe.lines.take(),
+                                         seconds: seconds)
             let reading = DisplayReading(
                 linesWanted: min(station.waterfall.rowsPerSecond, 60), waterfall: Double(drawn.framesWithNewLine - counts.framesWithNewLine) / seconds,
                 zoomWaterfall: zoomShown ? Double(after.pictures - zoom.pictures) / seconds : nil,
@@ -1246,10 +1247,18 @@ public final class SelfTestController {
         var held: Double
         var noPicture: Double
         var times: FrameTimes.Window
+        var blocks = ArrivalTimes.Window()
+        var lineGroups = ArrivalTimes.Window()
+        var seconds = 1.0
 
         var details: [String] {
             var text = [String(format: "Lines received: %.0f a second. The screen asked for a picture %.0f times a second", lines, ticks),
                         String(format: "Turns missed: %.0f a second waiting for earlier pictures, %.0f with nothing to draw into", held, noPicture)]
+            if blocks.groups > 0 {
+                text.append(String(format: "Samples came in %.0f groups a second (longest gap %.0f ms), lines in %.0f groups a second (longest gap %.0f ms)",
+                                   Double(blocks.groups) / seconds, blocks.longestGap * 1_000,
+                                   Double(lineGroups.groups) / seconds, lineGroups.longestGap * 1_000))
+            }
             if times.pictures > 0 {
                 let count = Double(times.pictures)
                 text.append(String(format: "A picture was finished after %.1f ms (longest %.1f ms), %.1f ms of it drawing. Longest wait to start one: %.1f ms",

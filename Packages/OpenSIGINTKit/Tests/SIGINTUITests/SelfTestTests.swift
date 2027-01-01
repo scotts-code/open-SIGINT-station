@@ -478,6 +478,25 @@ final class SelfTestTests: XCTestCase {
                 + "Longest wait to start one: 2.0 ms"), "\(details)")
     }
 
+    func testTheDisplayReportTellsGroupsFromAnEvenFlow() async {
+        let even = ArrivalTimes(), paired = ArrivalTimes()
+        for i in 0 ..< 50 {
+            even.arrived(now: 0.020 * Double(i))
+            // Two at a time, every 40 ms.
+            paired.arrived(now: 0.040 * Double(i / 2) + 0.001 * Double(i % 2))
+        }
+        let blocks = paired.take(), lines = even.take()
+        XCTAssertEqual(blocks.groups, 25)
+        XCTAssertEqual(blocks.longestGap, 0.040, accuracy: 1e-9)
+        XCTAssertEqual(lines.groups, 50)
+        XCTAssertEqual(lines.longestGap, 0.020, accuracy: 1e-9)
+        XCTAssertEqual(paired.take(), ArrivalTimes.Window())
+        let drawing = SelfTestController.DrawingReading(lines: 30, ticks: 60, held: 0, noPicture: 0, times: FrameTimes.Window(),
+                                                        blocks: blocks, lineGroups: lines, seconds: 1)
+        XCTAssertTrue(drawing.details.contains("Samples came in 25 groups a second (longest gap 40 ms), "
+                + "lines in 50 groups a second (longest gap 20 ms)"), "\(drawing.details)")
+    }
+
     func testJumpsStayOutOfPrivateBands() async {
         let input = ReceiverProfile.rspduo.inputs.first
         let bands = SelfTestController.jumpBands(count: 100, input: input, rate: 2e6, policy: .usDefault)

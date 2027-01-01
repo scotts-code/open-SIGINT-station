@@ -507,6 +507,9 @@ final class DisplayProbe {
 
     private(set) var counts = Counts()
     let times = FrameTimes()
+    /// Blocks of samples from the receiver, and lines on the main thread.
+    let blocks = ArrivalTimes()
+    let lines = ArrivalTimes()
     var frames: Int { counts.frames }
     var framesWithNewLine: Int { counts.framesWithNewLine }
     /// Whether the waterfall is in a window that can be seen; false until
@@ -525,6 +528,45 @@ final class DisplayProbe {
         counts.frames += 1
         if showsNewLine { counts.framesWithNewLine += 1 }
         times.waited(drawableWait)
+    }
+}
+
+/// When things came in, to tell an even flow from one that comes in groups:
+/// two waterfall lines that come together can only be drawn in one picture.
+/// Thread-safe.
+final class ArrivalTimes: @unchecked Sendable {
+    struct Window: Equatable {
+        var groups = 0
+        /// Between the starts of two groups, seconds.
+        var longestGap = 0.0
+    }
+
+    /// Less than this apart, seconds, counts as together: well under a
+    /// block's 20 ms and one picture of the screen.
+    static let together = 0.005
+
+    private let lock = NSLock()
+    private var window = Window()
+    private var last: Double?
+    private var groupStart: Double?
+
+    /// `now`: seconds on any clock that only goes forward.
+    func arrived(now: Double = Double(DispatchTime.now().uptimeNanoseconds) / 1e9) {
+        lock.withLock {
+            defer { last = now }
+            if let last, now - last < Self.together { return }
+            window.groups += 1
+            if let groupStart { window.longestGap = max(window.longestGap, now - groupStart) }
+            groupStart = now
+        }
+    }
+
+    /// What came in since the last call.
+    func take() -> Window {
+        lock.withLock {
+            defer { window = Window() }
+            return window
+        }
     }
 }
 

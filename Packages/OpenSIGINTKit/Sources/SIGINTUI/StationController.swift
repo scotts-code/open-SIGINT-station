@@ -2031,6 +2031,7 @@ public final class StationController {
         let zoomFeed = listenZoom.feed
         let policy = privacyPolicy
         let zoomTiming = listenZoom.timing
+        let blockTimes = displayProbe.blocks
         settingsBox.value = waterfall
         audioBox.value = audio
         capture.markAlive()
@@ -2050,6 +2051,7 @@ public final class StationController {
                                                          bufferingPolicy: .bufferingNewest(Self.displayBacklog))
             let ingest = Task.detached(priority: .userInitiated) {
                 for await block in stream {
+                    blockTimes.arrived()
                     capture.ingest(block, stream: streamNumber)
                     feed.yield(block)
                 }
@@ -2201,6 +2203,7 @@ public final class StationController {
             skippedDisplayLines += rows.count - Self.drainLimit
             rows.removeFirst(rows.count - Self.drainLimit)
         }
+        if !rows.isEmpty { displayProbe.lines.arrived() }
         for row in rows { receive(row) }
     }
 
