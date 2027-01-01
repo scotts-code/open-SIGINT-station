@@ -1166,6 +1166,11 @@ whether the messages made sense.
   while you drag (within a fraction of a second), and the receiver keeps
   running. If a step is slow, the System Log says "Gain change slow: …"
   with the time the driver and the confirmation took.
+- [ ] Dual tuner on. Drag the IF gain and stop: "Applying gain…" shows under
+  the slider while you drag, nothing changes at the receiver until the slider
+  rests, and the waterfall changes once, about 1.5 s after you stop; the note
+  then goes away. With one tuner the waterfall still follows the slider
+  while you drag, with no note.
 - [ ] Detections, Carriers: the window and gear buttons show at the top
   right, and Sort has its own labelled row.
 - [ ] Leave it streaming for a minute with Signal History's trace on and
