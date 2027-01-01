@@ -1515,8 +1515,9 @@ The Decode menu is right after the Listen menu.
   line named Decode should be at the bottom of the main window. In Add Decoder, FT8 should be
   under "Can run now" with "at 7.074 MHz", and ADS-B under "Nothing to read here
   now". Choose FT8: a violet tab should open and messages should come every 15 s,
-  the newest at the bottom, and no window should open. Scroll up in the text: it should stay
-  where you put it when new messages come. Add RTTY, go back and forth between the tabs, press
+  the newest at the top, and no window should open. Scroll down in the text: it should stand
+  still when new messages come, and "Show 3 New" should appear and go back to the top. Same in
+  the Decoders window's Messages list. Add RTTY, go back and forth between the tabs, press
   Listen Here on FT8 (Listen should go to 7.074 MHz), then press Stop.
 - [ ] **Decode panel, size:** drag its top edge, double-click the edge, fold it with the
   triangle, hide it with View > Decode Panel, then click a violet name above the waterfall:

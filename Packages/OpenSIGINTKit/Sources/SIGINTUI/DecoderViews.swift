@@ -350,68 +350,90 @@ private struct OutsideDecoderTab: View {
 private struct DecodeLogTab: View {
     let controller: StationController
     @State private var selection: DecodeLogEntry.ID?
+    @State private var list = HeldList<DecodeLogEntry>()
 
     var body: some View {
         @Bindable var decoders = controller.decoders
-        VStack(alignment: .leading, spacing: 6) {
-            LiveStatusView(controller: controller)
-            HStack {
-                TextField("Search messages", text: $decoders.filter)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 260)
-                Toggle("Show undecoded LoRa", isOn: $decoders.settings.showUndecodedLoRa)
-                Spacer()
-                Text("\(decoders.entries.count) messages").foregroundStyle(.secondary)
-                #if os(macOS)
-                Button("Export CSV…") { DecoderPanels.save(text: decoders.csv(), name: "decoded-messages.csv") }
-                    .disabled(decoders.entries.isEmpty)
-                    .help("Saves the log as a CSV file. Messages are kept in memory only until you export them.")
-                #endif
-                Button("Clear") { decoders.clearLog() }
-                    .disabled(decoders.entries.isEmpty)
-            }
-            ScrollViewReader { proxy in
-                Table(decoders.filteredEntries, selection: $selection) {
-                    TableColumn("UTC") { (entry: DecodeLogEntry) in
-                        Text(DecodeClock.shared.utcText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
+        let newest = decoders.filteredEntries
+        let waiting = list.waiting(newest)
+        ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 6) {
+                LiveStatusView(controller: controller)
+                HStack {
+                    TextField("Search messages", text: $decoders.filter)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 260)
+                    Toggle("Show undecoded LoRa", isOn: $decoders.settings.showUndecodedLoRa)
+                    Spacer()
+                    if waiting > 0 {
+                        ShowNewestButton(waiting: waiting) {
+                            list.release()
+                            // Once the new rows are in the table.
+                            if let first = newest.first { Task { proxy.scrollTo(first.id, anchor: .top) } }
+                        }
                     }
-                    .width(min: 70, ideal: 110)
-                    TableColumn("Local time") { (entry: DecodeLogEntry) in
-                        Text(DecodeClock.shared.localText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
-                    }
-                    .width(min: 70, ideal: 110)
-                    TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
-                        .width(min: 90, ideal: 140)
-                    TableColumn("Frequency") { (entry: DecodeLogEntry) in
-                        Text(FrequencyLabel.column(entry.frequencyHz)).monospacedDigit()
-                    }
-                    .width(min: 90, ideal: 120)
-                    TableColumn("SNR") { (entry: DecodeLogEntry) in
-                        Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "–").monospacedDigit()
-                    }
-                    .width(min: 50, ideal: 60)
-                    TableColumn("Message") { (entry: DecodeLogEntry) in
-                        // Wraps, and the row grows with it.
-                        DecodedText(entry)
-                            .lineLimit(nil)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                            .help(entry.text)
-                    }
-                    .width(min: 200, ideal: 380)
+                    Text("\(decoders.entries.count) messages").foregroundStyle(.secondary)
+                    #if os(macOS)
+                    Button("Export CSV…") { DecoderPanels.save(text: decoders.csv(), name: "decoded-messages.csv") }
+                        .disabled(decoders.entries.isEmpty)
+                        .help("Saves the log as a CSV file. Messages are kept in memory only until you export them.")
+                    #endif
+                    Button("Clear") { decoders.clearLog() }
+                        .disabled(decoders.entries.isEmpty)
                 }
-                // From a decoder's mark on the display: its newest line.
-                .onAppear { showEntry(in: proxy) }
-                .onChange(of: decoders.openRequests) { showEntry(in: proxy) }
+                table(list.shown(newest), proxy: proxy)
             }
         }
+    }
+
+    private func table(_ rows: [DecodeLogEntry], proxy: ScrollViewProxy) -> some View {
+        let decoders = controller.decoders
+        return Table(rows, selection: $selection) {
+            TableColumn("UTC") { (entry: DecodeLogEntry) in
+                Text(DecodeClock.shared.utcText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
+            }
+            .width(min: 70, ideal: 110)
+            TableColumn("Local time") { (entry: DecodeLogEntry) in
+                Text(DecodeClock.shared.localText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
+            }
+            .width(min: 70, ideal: 110)
+            TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
+                .width(min: 90, ideal: 140)
+            TableColumn("Frequency") { (entry: DecodeLogEntry) in
+                Text(FrequencyLabel.column(entry.frequencyHz)).monospacedDigit()
+            }
+            .width(min: 90, ideal: 120)
+            TableColumn("SNR") { (entry: DecodeLogEntry) in
+                Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "–").monospacedDigit()
+            }
+            .width(min: 50, ideal: 60)
+            TableColumn("Message") { (entry: DecodeLogEntry) in
+                // Wraps, and the row grows with it.
+                DecodedText(entry)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .help(entry.text)
+            }
+            .width(min: 200, ideal: 380)
+        }
+        #if os(macOS)
+        .background(TableTopReader { isAtTop in list.moved(toTop: isAtTop, shown: decoders.filteredEntries) })
+        #endif
+        .onChange(of: decoders.filter) { list.renew(decoders.filteredEntries) }
+        .onChange(of: decoders.entries.isEmpty) { list.release() }
+        // From a decoder's mark on the display: its newest line.
+        .onAppear { showEntry(in: proxy) }
+        .onChange(of: decoders.openRequests) { showEntry(in: proxy) }
     }
 
     private func showEntry(in proxy: ScrollViewProxy) {
         guard let id = controller.decoders.shownEntryID else { return }
         controller.decoders.shownEntryID = nil
+        list.renew(controller.decoders.filteredEntries)
         selection = id
-        proxy.scrollTo(id)
+        // Once its row is in the table.
+        Task { proxy.scrollTo(id) }
     }
 }
 
