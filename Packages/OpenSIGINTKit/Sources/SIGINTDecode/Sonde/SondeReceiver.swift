@@ -129,7 +129,13 @@ struct SondeReceiver {
                 out.append(reading)
             }
         }
-        return out.sorted { $0.time < $1.time }
+        // The edges of a strong signal can be read too, a few kilohertz off.
+        let heard: [Reading] = out.filter { (r: Reading) -> Bool in
+            !out.contains { (other: Reading) -> Bool in
+                other.snrDB > r.snrDB && abs(other.time - r.time) < 0.002 && abs(other.frequencyHz - r.frequencyHz) < channelHz
+            }
+        }
+        return heard.sorted { $0.time < $1.time }
     }
 
     private static func read(_ block: IQBlock, _ candidate: Candidate, center: Double) -> [Reading] {

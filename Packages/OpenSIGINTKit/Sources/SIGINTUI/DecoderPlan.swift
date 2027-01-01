@@ -442,9 +442,11 @@ public struct DecoderPlan: Equatable, Sendable {
             } else {
                 let label = String(format: "Weather balloons %.2f-%.2f MHz", lo / 1e6, hi / 1e6)
                 if allowed(RadiosondeDecoder.id, label, lo, hi) {
+                    // A whole piece and the frame before it. No more: the whole band is 48 MB a second.
+                    let piece = Double(pieceLength(sampleRate: sampleRate, atMost: 1 << 21)) / sampleRate
                     plan.jobs.append(DecodeJob(id: "radiosonde@\(Int(lo))", decoderID: RadiosondeDecoder.id, label: label, lowerHz: lo, upperHz: hi,
                                                tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
-                                               timing: .continuous(longest: RadiosondeDecoder.longestSeconds, preamble: 0.02), keepSeconds: 2.5))
+                                               timing: .continuous(longest: RadiosondeDecoder.longestSeconds, preamble: 0.02), keepSeconds: piece + 2))
                 }
             }
         }

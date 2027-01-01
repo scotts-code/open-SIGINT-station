@@ -119,8 +119,8 @@ struct BalloonRow: Identifiable {
             return "An RS41 sends its calibration in \(Radiosonde.calibrationPieces) pieces, one a second. "
                 + "Received: \(sonde.calibrationHeld). Until then values cannot be worked out."
         case .graw:
-            return "GRAW publishes neither its thermistor's constant nor how humidity is sent: "
-                + "the temperature is close, within a few degrees in the cold, and humidity is not read."
+            return "GRAW does not publish how its sondes send humidity, so it is not read. "
+                + "The temperature is right for a DFM-17; the older DFM-09 can look the same on the air and would read about 10 °C off."
         }
     }
     var heardHelp: String {

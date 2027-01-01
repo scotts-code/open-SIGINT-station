@@ -108,8 +108,31 @@ final class BalloonListTests: XCTestCase {
         let csv = controller.balloonsCSV(timeZone: TimeZone(secondsFromGMT: -5 * 3600)!).split(separator: "\n")
         XCTAssertEqual(csv.count, 3)
         XCTAssertEqual(Set(csv.map { $0.split(separator: ",", omittingEmptySubsequences: false).count }), [22], "a value or a blank for every column")
+        let tab = DecodePanelTab(id: "radiosonde", name: "Weather balloons", status: "")
+        XCTAssertEqual(tab.windowTab, "balloons")
+        XCTAssertEqual(controller.panelLines(tab).map(\.text).sorted(), [first.summary, second.summary].sorted())
         controller.clearBalloons()
         XCTAssertTrue(controller.balloons.isEmpty)
+    }
+
+    /// A recording is handed over in pieces of up to 5 s: nothing in them may be passed over.
+    func testLongPiecesAreReadWhole() async throws {
+        var settings = DecoderSettings()
+        settings.sondeLive = true
+        let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
+        let plan = DecoderPlan.make(settings: settings, centerHz: center, sampleRate: rate, registry: registry)
+        let pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: center, sampleRate: rate,
+                                       timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: 1_000, sampleRate: rate))
+        let iq = signal(seconds: 10), piece = 2 * DecoderPlan.pieceLength(sampleRate: rate, atMost: 1 << 21)
+        XCTAssertEqual(piece, iq.count / 2)
+        var events = pipeline.ingest(Array(iq[..<piece]), startIndex: 0) ?? []
+        events += pipeline.ingest(Array(iq[piece...]), startIndex: piece / 2) ?? []
+        events += pipeline.finish()
+        var times: [Int] = []
+        for case let .decoded(_, list) in events {
+            times += list.filter { $0.fields["type"] == "RS41" }.map { Int($0.time.timeIntervalSince1970) }
+        }
+        XCTAssertEqual(times.sorted(), Array(1_000 ..< 1_010))
     }
 
     func testABoxGivesOneLinePerBalloon() async {

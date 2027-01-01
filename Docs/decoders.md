@@ -586,17 +586,22 @@ The receiver (`SondeReceiver`, `dsp_fsk.cpp`):
 On simulated signals it reads nearly every RS41 frame at a signal-to-noise
 ratio of 5 dB in 10 kHz and about 8 in 10 at 4 dB, and about 7 in 10 DFM frames at 1 dB.
 
-`SondeTracker` puts the frames together. Three things take time or are limited:
+`SondeTracker` puts the frames together. Some things take time or are limited:
 
 * **RS41 temperature and humidity.** The sonde sends its calibration in 51 pieces, one a
   second, over and over. Temperature needs 5 of them in a row, humidity 23,
   so the values can take up to 51 seconds to appear, longer when frames are lost.
   Humidity is brought from the heated sensor's temperature to the air's
   with Hyland and Wexler's formula.
-* **DFM temperature and humidity.** GRAW does not publish its thermistor's
-  constant, and the two receivers use different ones (3450 and 3260). The
-  app uses 3450; with the other, -60 °C would read about 3.5 degrees colder. How
+* **DFM temperature and humidity.** The DFM-17 uses another thermistor and another
+  resistor beside it than the older kinds. The app takes both from
+  [dfm17-temperature](https://github.com/h3lix1/dfm17-temperature) (CC0), which was checked
+  against the US weather service's own soundings, and from the thermistor's data
+  sheet. A DFM-09 can send its serial number the way a DFM-17 does: it would
+  then be listed as a DFM-17 and read about 10 degrees off. How
   humidity is sent is not described in any source we can use, so it is not shown.
+* **DFM serial number.** It comes in two halves without a check, so it shows after the
+  first two and is put right if later ones differ.
 * **Height** is by GPS. A DFM gives it above sea level, an RS41 above the
   WGS 84 ellipsoid, which lies up to 100 m from sea level; the difference is not
   corrected.
@@ -607,8 +612,11 @@ and the word "encrypted", and nothing more is tried.
 Checks: 41 of 41 frames of a published recording of an RS41-SGM came out
 exactly as published with it, and two published RS41 frames passed every check.
 The sensor formulas were worked out a second time in another language, with
-the same result. The DFM part has been tried only on made-up signals so
-far, and neither on a balloon received with this app.
+the same result, and with the calibration of two real RS41 the humidity came
+within 0.3 percentage points of the reference at 8 points between 2 and 32 km.
+Real recordings of both kinds from
+[libsonde](https://github.com/SondeFox/libsonde)'s tests gave the serial numbers, positions and heights
+listed there, and the DFM-17's temperature within a degree. No balloon has been received with this app yet.
 
 Not yet handled: other makes (Meteomodem, Lockheed Martin, Meisei and others), the
 measurements of extra instruments such as ozone sondes, and a map. Nothing is sent to,

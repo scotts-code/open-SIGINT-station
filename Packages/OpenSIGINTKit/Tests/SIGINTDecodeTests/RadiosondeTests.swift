@@ -303,10 +303,50 @@ final class RadiosondeTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(s.speed), 12, accuracy: 0.01)
             XCTAssertEqual(try XCTUnwrap(s.direction), 300, accuracy: 0.01)
             XCTAssertEqual(try XCTUnwrap(s.climb), 5, accuracy: 0.01)
-            // (9000 - 1000) / 100000 x 44 = 3.52 times its resistance at 25 °C.
-            XCTAssertEqual(try XCTUnwrap(s.temperature), 1 / (log(3.52) / 3_450 + 1 / 298.15) - 273.15, accuracy: 0.01)
+            XCTAssertEqual(s.type, "GRAW DFM-17")
+            // (9000 - 1000) / 100000 x 339.6 kilohms = 27,168 ohms, between the data sheet's 27,996 (-15 °C) and 22,043 (-10 °C).
+            XCTAssertEqual(try XCTUnwrap(s.temperature), -14.4, accuracy: 0.1)
             XCTAssertNil(s.humidity)
         }
+    }
+
+    func testDFM17ThermistorFollowsItsDataSheet() {
+        for (ohms, celsius) in [(259_960.0, -55.0), (104_800, -40), (35_834, -20), (13_968, 0), (6_068, 20), (3_450, 35)] {
+            XCTAssertEqual(DFMAssembly.temperature17(ohms: ohms), celsius, accuracy: 0.02)
+        }
+    }
+
+    func testOlderDFMThermistor() {
+        XCTAssertEqual(DFMAssembly.temperatureOlder(ohms: 5_000), 25, accuracy: 1e-6)
+        // Ten times the resistance: 1 / 298.15 + 2.302585 / 3450 = 1 / 248.67 kelvin.
+        XCTAssertEqual(DFMAssembly.temperatureOlder(ohms: 50_000), -24.5, accuracy: 0.05)
+    }
+
+    func testDFMSerialNumberShowsAtOnceAndIsPutRight() {
+        func half(_ value: UInt64, _ which: UInt64, channel: Int = 10) -> DFMFrame.Block { DFMFrame.Block(channel: channel, value: 0xC << 20 | value << 4 | which) }
+        var sonde = DFMAssembly()
+        let now = Date(timeIntervalSince1970: 1_000)
+        func add(_ block: DFMFrame.Block) -> String? { sonde.add(config: block, at: now).map { $0.serial + ($0.isSure ? " sure" : "") } }
+        // 25,000,001 is 0x017D7841. The halves come in either order, seconds apart.
+        XCTAssertNil(add(half(0x7841, 1)))
+        XCTAssertEqual(add(half(0x017D, 0)), "25000001")
+        XCTAssertTrue(sonde.isDFM17)
+        XCTAssertEqual(add(half(0x017D, 0)), "25000001", "only one half came twice")
+        XCTAssertEqual(add(half(0x7841, 1)), "25000001 sure")
+        XCTAssertEqual(add(half(0x7840, 1)), "25000000", "a wrong half is not sure")
+        var older = DFMAssembly()
+        _ = older.add(config: half(0x7841, 1, channel: 6), at: now)
+        XCTAssertNotNil(older.add(config: half(0x017D, 0, channel: 6), at: now))
+        XCTAssertFalse(older.isDFM17)
+    }
+
+    func testAStrongSignalIsReadOnce() throws {
+        let rate = 250_000.0
+        var iq = noise(1.2, rate: rate)
+        SondeModulator.add(SondeModulator.DFM().chips(frames: 5), baud: 2_500, to: &iq, sampleRate: rate, start: 0.02, amplitude: level(50), offsetHz: 20_000, deviation: 2_500)
+        guard case let .decoded(found) = decode(iq, rate: rate) else { return XCTFail("nothing read") }
+        XCTAssertEqual(found.count, 5)
+        for m in found { XCTAssertEqual(m.frequencyHz, center + 20_000, accuracy: 200) }
     }
 
     func testAPlaceABalloonCannotReachMustComeTwice() {

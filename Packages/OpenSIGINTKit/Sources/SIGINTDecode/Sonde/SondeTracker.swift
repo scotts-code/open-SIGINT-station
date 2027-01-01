@@ -72,6 +72,8 @@ public struct Radiosonde: Identifiable, Equatable, Sendable {
 
     var calibration = RS41Calibration()
     var graw = DFMAssembly()
+    /// DFM: the serial number came twice alike. Until then it may still be put right.
+    var serialIsSure = false
     /// A position that did not fit the last one, waiting for another that agrees.
     var doubted: (latitude: Double, longitude: Double, time: Date)?
     var placeTime: Date?
@@ -213,8 +215,8 @@ public struct SondeTracker: Sendable {
 
     private mutating func add(_ frame: DFMFrame, _ frequencyHz: Double, _ time: Date, _ snrDB: Double?) {
         var i = heard(.graw, serial: nil, frequencyHz, time, snrDB)
-        if let config = frame.config, let serial = all[i].graw.add(config: config, at: time) {
-            if let known = all[i].serial, known != serial {
+        if let config = frame.config, let (serial, isSure) = all[i].graw.add(config: config, at: time) {
+            if let known = all[i].serial, known != serial, all[i].serialIsSure, isSure {
                 // Another sonde took the frequency over.
                 all[i].frames -= 1
                 all.append(Radiosonde(id: "DFM-\(nextID)", maker: .graw, frequencyHz: frequencyHz, time: time))
@@ -223,11 +225,16 @@ public struct SondeTracker: Sendable {
                 all[i].frames = 1
                 all[i].snrDB = snrDB
             }
-            all[i].serial = serial
+            if isSure || !all[i].serialIsSure {
+                all[i].serial = serial
+                all[i].serialIsSure = isSure
+            }
         }
         var s = all[i]
         defer { all[i] = s }
         if let t = s.graw.temperature { s.temperature = t }
+        if let volts = s.graw.batteryVolts { s.batteryVolts = volts }
+        if s.graw.isDFM17 { s.type = "GRAW DFM-17" }
         for block in frame.places {
             guard let place = s.graw.add(place: block, at: time) else { continue }
             guard s.move(latitude: place.latitude, longitude: place.longitude, at: time, isSure: false) else { continue }
@@ -253,10 +260,15 @@ struct DFMAssembly: Equatable, Sendable {
 
     private var sensors: [Int: (value: Double, time: Date)] = [:]
     private var lastAirTemperature: Date?
+    private var battery: UInt64?
     /// Sensor channels sent before each other one, once two rounds agree.
     private var fast: Int?, doubtedFast: Int?
-    private var serialHalves: [Int: UInt64] = [:]
-    private var doubtedSerial: String?
+    /// Halves of the serial number, and how often each came alike.
+    private var serialHalves: [Int: (value: UInt64, times: Int)] = [:]
+    /// The channel that carries the serial number, which tells the kinds apart.
+    private var serialChannel: Int?
+    /// A DFM-17, as far as a frame can tell.
+    var isDFM17: Bool { (serialChannel ?? 0) >= 10 }
 
     static func == (a: DFMAssembly, b: DFMAssembly) -> Bool { a.pieces == b.pieces && a.lastTime == b.lastTime }
 
@@ -288,8 +300,9 @@ struct DFMAssembly: Equatable, Sendable {
         return place
     }
 
-    /// Adds a block about the sensors or the sonde; returns the serial number once it came twice alike.
-    mutating func add(config block: DFMFrame.Block, at time: Date) -> String? {
+    /// Adds a block about the sensors or the sonde; returns the serial number once both halves are known.
+    /// It is sure when each half came twice alike.
+    mutating func add(config block: DFMFrame.Block, at time: Date) -> (serial: String, isSure: Bool)? {
         let digits = block.value, top = Int(digits >> 20 & 15)
         if block.channel == 0 {
             if let last = lastAirTemperature {
@@ -303,32 +316,55 @@ struct DFMAssembly: Equatable, Sendable {
             lastAirTemperature = time
         }
         sensors[block.channel] = (Double(digits & 0xFFFFF) / Double(1 << top), time)
+        if block.channel == 5 { battery = digits }
         // The serial number: C, then half of it, then which half.
         guard block.channel >= 6, top == 0xC, digits & 15 <= 1 else { return nil }
-        let half = Int(digits & 15)
-        if half == 0 { serialHalves = [:] }
-        serialHalves[half] = digits >> 4 & 0xFFFF
-        guard half == 1, let high = serialHalves[0], let low = serialHalves[1] else { return nil }
-        let number = high << 16 | low
+        let half = Int(digits & 15), value = digits >> 4 & 0xFFFF
+        let times = serialHalves[half].map { $0.value == value ? $0.times + 1 : 1 } ?? 1
+        serialHalves[half] = (value, times)
+        guard let high = serialHalves[0], let low = serialHalves[1] else { return nil }
+        let number = high.value << 16 | low.value
         // Serial numbers start with the year.
         guard (1_000_000 ... 99_999_999).contains(number) else { return nil }
-        let serial = String(format: "%08d", Int(number))
-        defer { doubtedSerial = serial }
-        return doubtedSerial == serial ? serial : nil
+        serialChannel = block.channel
+        return (String(format: "%08d", Int(number)), high.times > 1 && low.times > 1)
     }
 
-    /// °C, from the thermistor's value between two references. The
-    /// thermistor's constant is not published; this one is from open receivers.
+    /// Volts; only for a DFM-17, which gives it in millivolts.
+    var batteryVolts: Double? {
+        guard isDFM17, let digits = battery, digits & 15 == 0 else { return nil }
+        let volts = Double(digits >> 4 & 0xFFFF) / 1_000
+        return (1 ... 10).contains(volts) ? volts : nil
+    }
+
+    /// °C, from the thermistor's value between two references. Waits for the
+    /// serial number: the kinds differ in the resistor they compare with, by 10 degrees or more.
     var temperature: Double? {
-        guard let fast, let air = sensors[0] else { return nil }
+        guard let fast, serialChannel != nil, let air = sensors[0] else { return nil }
         let first = max(3, fast)
         guard let zero = sensors[first], let span = sensors[first + 1], span.value > 0, air.value > 0,
               [zero, span].allSatisfy({ abs(air.time.timeIntervalSince($0.time)) < 60 }) else { return nil }
-        // Over 5 kilohms, its resistance at 25 °C; the reference is 220 kilohms.
-        let ratio = (air.value - zero.value) / span.value * 220 / 5
+        let ratio = (air.value - zero.value) / span.value
         guard ratio > 0 else { return nil }
-        let t = 1 / (log(ratio) / 3_450 + 1 / 298.15) - 273.15
+        let t = isDFM17 ? Self.temperature17(ohms: ratio * Self.reference17) : Self.temperatureOlder(ohms: ratio * 220_000)
         return (-120 ... 70).contains(t) ? t : nil
+    }
+
+    /// Ohms. Fitted by h3lix1/dfm17-temperature (public domain) to the weather
+    /// service's own readings of 14 flights.
+    static let reference17 = 339_600.0
+
+    /// The DFM-17's thermistor, EPCOS B57540 (5 kilohms at 25 °C, curve 8402):
+    /// a Steinhart-Hart curve through its data sheet's table.
+    static func temperature17(ohms: Double) -> Double {
+        let x = log(ohms / 5_000)
+        let inverse: Double = 0.00335401 + x * (0.000294725 + x * (3.93379e-06 + x * 6.70422e-08))
+        return 1 / inverse - 273.15
+    }
+
+    /// The DFM-06 and DFM-09. Their thermistor's constant is not published; this one is from open receivers.
+    static func temperatureOlder(ohms: Double) -> Double {
+        1 / (log(ohms / 5_000) / 3_450 + 1 / 298.15) - 273.15
     }
 }
 

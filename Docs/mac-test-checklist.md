@@ -1733,7 +1733,14 @@ The Decode menu is right after the Listen menu.
   recording and play it with Live ADS-B on: the same aircraft should show. Then
   try Decode Selection > ADS-B on a box: the Messages tab should list one line
   per aircraft.
-- [ ] **Weather balloons:** US stations release them up to an hour before 00:00 and
+- [ ] **Weather balloons, simulated:** take the recording `TEST_weather_balloons_403000kHz` (100 s, made on a
+  computer) and choose that file in Decode > Decode Recording…. The Balloons tab should list three balloons: an RS41
+  on 402.955 MHz, serial T0000001, rising 5 m/s to 5,495 m, -9.5 °C, 48% humidity; a GRAW DFM-17 on
+  403.008 MHz, serial 27000001, falling 20 m/s to 6,024 m, -14.4 °C; and a weak RS41 on 403.050 MHz, serial
+  T0000002, rising to 20,495 m. The steady line at 402.985 MHz should not be listed. Clear the list, turn on
+  Live Weather Balloons and play the recording: the same three should build up, the RS41
+  temperature and humidity within a minute.
+- [ ] **Weather balloons, real:** US stations release them up to an hour before 00:00 and
   12:00 UTC, and they can be heard for about two hours. Use an antenna for
   400 MHz with a clear view of the sky. Choose Decode > Live Weather Balloons: the Decoders
   window should open on the Balloons tab. Press Tune to 400-406 MHz and set 6 MS/s or more
