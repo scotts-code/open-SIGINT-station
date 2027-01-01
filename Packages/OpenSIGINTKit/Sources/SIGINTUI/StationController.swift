@@ -659,6 +659,9 @@ public final class StationController {
     public internal(set) var detailsInspector: InspectorController?
     @ObservationIgnored var detailsRegion: WaterfallRegion?
     @ObservationIgnored var detailsTask: Task<Void, Never>?
+    /// Boxes drawn by clicking a detected event: the event's id, by box.
+    /// Kept for a discarded box too, which Undo can bring back.
+    var eventBoxes: [Int: Int] = [:]
     /// How the next inspector starts out drawing its waterfall.
     @ObservationIgnored var inspectorLook = WaterfallLook()
     /// The main spectrum and waterfall together, points.
@@ -678,7 +681,12 @@ public final class StationController {
     /// The clean fraction of the capture the tracker uses.
     @ObservationIgnored var carrierUsableFraction = 0.9
     /// Carriers on now, refreshed a few times a second.
-    public internal(set) var carriers: [TrackedCarrier] = []
+    public internal(set) var carriers: [TrackedCarrier] = [] {
+        didSet { followSelectedCarrier() }
+    }
+    /// The carrier picked in the sidebar's list, as last seen: the details
+    /// pane shows it in place of the active box.
+    public internal(set) var selectedCarrier: TrackedCarrier?
     /// Measurements and users of carriers on now (and of recent ones).
     public internal(set) var carrierInfo: [Int: CarrierInfo] = [:]
     /// Transmitters seen per slot.

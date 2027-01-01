@@ -798,6 +798,13 @@ width, and double-click the bar for the usual width.
 - **Open in New Window** (⌘I) opens the full Inspector, with its plots, traces
   and bits.
 
+It tells about detections too. Click a carrier in the sidebar's Signals tab:
+the pane follows its frequency, width, SNR and kind while it is on, and offers
+Listen, Show Close-Up, Save as Memory…, Add Marker and Check Signal. Show
+Close-Up draws a box around it. Clicking an event in the list draws its box
+straight away, and the pane says what was detected. Click the carrier again, or
+press ✕ or Esc, to let go of it.
+
 A box is cut out and measured as soon as it is the active one. A large one
 (more than some 20 seconds at 2 MS/s) waits for **Show Close-Up**, since it
 needs much memory for a moment, and a box that is wide and long waits for **Measure**.

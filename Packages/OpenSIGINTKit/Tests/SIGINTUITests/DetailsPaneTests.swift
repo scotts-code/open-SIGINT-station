@@ -3,6 +3,7 @@
 
 #if canImport(Observation)
 import Foundation
+@testable import SIGINTDisplay
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -90,6 +91,48 @@ final class DetailsPaneTests: XCTestCase {
         controller.layout.showsDetails = false
         controller.updateDetails()
         XCTAssertNil(controller.detailsInspector, "a closed pane holds no signal")
+    }
+
+    private func carrier(_ id: Int, snr: Float = 20) -> TrackedCarrier {
+        TrackedCarrier(id: id, slotID: id, frequency: 9_995_000 ... 10_005_000, firstSeen: 0, lastSeen: 1,
+                       peakLevelDB: -60, snrDB: snr, status: .new, isOn: true)
+    }
+
+    func testAPickedCarrierIsFollowedUntilABoxIsPicked() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        _ = try draw(controller)
+        let box = try XCTUnwrap(controller.activeSelectionID)
+        controller.selectCarrier(carrier(7))
+        XCTAssertEqual(controller.activeSelectionID, box, "the box stays on the waterfall")
+        controller.carriers = [carrier(3), carrier(7, snr: 26)]
+        XCTAssertEqual(controller.selectedCarrier?.snrDB, 26)
+        controller.carriers = [carrier(3)]
+        XCTAssertEqual(controller.selectedCarrier?.id, 7)
+        XCTAssertEqual(controller.selectedCarrier?.isOn, false, "gone, and still shown")
+        controller.activateSelection(id: box)
+        XCTAssertNil(controller.selectedCarrier)
+        controller.selectCarrier(carrier(7))
+        controller.showSelectedCarrierCloseUp()
+        XCTAssertNil(controller.selectedCarrier)
+        XCTAssertNotEqual(controller.activeSelectionID, box)
+    }
+
+    func testABoxKnowsTheEventItWasMadeFrom() async throws {
+        let controller = try await makeController()
+        defer { controller.close() }
+        let newest = try XCTUnwrap(controller.displayHistory.newestNumber)
+        let event = SpectrumEvent(id: 41, kind: .newCarrier, channel: 0, startTime: 0, endTime: 1, firstLine: newest - 8, lastLine: newest - 4,
+                                  firstSample: 0, lastSample: 1, sampleRate: 1, frequency: 9.95e6 ... 10.05e6, peakExcessDB: 20,
+                                  peakLevelDB: -50, isOpen: false)
+        controller.show(event)
+        let box = try XCTUnwrap(controller.activeSelectionID)
+        XCTAssertEqual(controller.eventBoxes[box], 41)
+        controller.removeSelection(id: box)
+        XCTAssertNil(controller.activeSelectionID)
+        controller.undoDisplayEdit()
+        XCTAssertEqual(controller.activeSelectionID, box)
+        XCTAssertEqual(controller.eventBoxes[box], 41, "a box that Undo brings back still knows its event")
     }
 
     func testALargeBoxWaitsForAClick() async throws {

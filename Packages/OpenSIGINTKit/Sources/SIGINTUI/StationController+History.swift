@@ -727,8 +727,10 @@ extension StationController {
         }
         showHistory(topLine: event.lastLine + linesOnScreen / 3)
         let margin = max(2, Int(waterfall.rowsPerSecond / 4))
+        let before = activeSelectionID
         selectRegion(fromLine: event.firstLine - margin, toLine: event.lastLine + margin,
                      frequencies: event.frequency.lowerBound, event.frequency.upperBound)
+        if let box = activeSelectionID, box != before { eventBoxes[box] = event.id }
     }
 
     /// Steps to the next (older when `forward` is false) event of the kinds shown.

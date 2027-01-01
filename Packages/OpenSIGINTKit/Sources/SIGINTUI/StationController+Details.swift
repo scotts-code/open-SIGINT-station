@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTCore
+import SIGINTDisplay
 
 /// The details pane at the right of the main window: a close look at the
 /// active box, kept in step with it while the pane is open.
@@ -14,6 +15,53 @@ extension StationController {
         var id: Int
         var region: WaterfallRegion
     }
+
+    // MARK: A detection
+
+    /// Picks a carrier of the list for the details pane. The active box stays
+    /// on the waterfall, and comes back to the pane when it is clicked or the
+    /// carrier is let go.
+    public func selectCarrier(_ carrier: TrackedCarrier?) { selectedCarrier = carrier }
+
+    /// The picked carrier's newest measurements, while it is on.
+    func followSelectedCarrier() {
+        guard let picked = selectedCarrier else { return }
+        if let now = carriers.first(where: { $0.id == picked.id }) {
+            if now != picked { selectedCarrier = now }
+        } else if picked.isOn {
+            selectedCarrier?.isOn = false
+        }
+    }
+
+    /// A box around the picked carrier over the last 20 seconds at most, for
+    /// its close look. It becomes the active box.
+    func showSelectedCarrierCloseUp() {
+        if let carrier = selectedCarrier { selectBox(around: carrier) }
+    }
+
+    /// Check Signal for the picked carrier, which needs a marker on it: one
+    /// that is there already, or a new one. Returns the marker.
+    @discardableResult
+    func checkSelectedCarrier() -> MeasureMarker? {
+        guard let carrier = selectedCarrier else { return nil }
+        let marker = markers.last { carrier.frequency.contains($0.frequency) } ?? placeSpectrumMarker(frequency: carrier.centerFrequency)
+        signalCheck.check(marker: marker.id)
+        return marker
+    }
+
+    /// The marker of a Check Signal made on the picked carrier.
+    var selectedCarrierCheck: MeasureMarker? {
+        guard let carrier = selectedCarrier, let id = signalCheck.markerID, let marker = marker(id: id),
+              carrier.frequency.contains(marker.frequency) else { return nil }
+        return marker
+    }
+
+    /// The detected event a box was made from, while it is remembered.
+    func detectedEvent(inBox id: Int) -> SpectrumEvent? {
+        eventBoxes[id].flatMap { event in spectrumEvents.events.last { $0.id == event } }
+    }
+
+    // MARK: A box
 
     /// Raw samples the pane takes from the buffer by itself; for a larger box
     /// it waits for a click. 40 million are 320 MB for a moment.

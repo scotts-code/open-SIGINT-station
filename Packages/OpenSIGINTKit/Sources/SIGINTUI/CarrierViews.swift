@@ -82,6 +82,32 @@ struct CarrierRow: View {
 
     var body: some View {
         let info = controller.carrierInfo[carrier.id]
+        let isPicked = controller.selectedCarrier?.id == carrier.id
+        HStack(alignment: .top, spacing: 6) {
+            Button { controller.selectCarrier(isPicked ? nil : carrier) } label: { content(info) }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isPicked ? .isSelected : [])
+                .accessibilityHint("Shows it in the details pane")
+            Menu {
+                CarrierActions(controller: controller, carrier: carrier)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            #if os(macOS)
+            .menuStyle(.borderlessButton)
+            #endif
+            .fixedSize()
+            .accessibilityLabel("Carrier actions")
+        }
+        .padding(4)
+        // An outline too, so the choice doesn't rest on the color.
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.accentColor.opacity(isPicked ? 0.15 : 0)))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor.opacity(isPicked ? 1 : 0), lineWidth: 1.5))
+        .contextMenu { CarrierActions(controller: controller, carrier: carrier) }
+        .help(info?.estimate?.reason ?? "Measuring the modulation…")
+    }
+
+    private func content(_ info: CarrierInfo?) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Circle().fill(CarrierFormat.color(carrier.status)).frame(width: 8, height: 8).padding(.top, 4)
             VStack(alignment: .leading, spacing: 1) {
@@ -97,21 +123,8 @@ struct CarrierRow: View {
                     .lineLimit(2, reservesSpace: true)
             }
             Spacer(minLength: 4)
-            Menu {
-                CarrierActions(controller: controller, carrier: carrier)
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            #if os(macOS)
-            .menuStyle(.borderlessButton)
-            #endif
-            .fixedSize()
-            .accessibilityLabel("Carrier actions")
         }
-        .padding(4)
         .contentShape(Rectangle())
-        .contextMenu { CarrierActions(controller: controller, carrier: carrier) }
-        .help(info?.estimate?.reason ?? "Measuring the modulation…")
     }
 
     private func detail(_ info: CarrierInfo?) -> String {

@@ -338,15 +338,18 @@ extension StationController {
 
     /// Selects the last seconds of a carrier (up to 20) as a region, ready
     /// for an inspector window. Returns the inspector's id.
-    public func analyze(_ carrier: TrackedCarrier) -> Int? {
+    public func analyze(_ carrier: TrackedCarrier) -> Int? { selectBox(around: carrier).map { openInspector(for: $0) } }
+
+    /// Draws a box around a carrier, over its last 20 seconds at most.
+    @discardableResult
+    func selectBox(around carrier: TrackedCarrier) -> WaterfallRegion? {
         guard let newest = displayHistory.newestNumber, let newestLine = displayHistory.newest else { return nil }
         let start = max(carrier.firstSeen, newestLine.time - 20)
         let first = displayHistory.number(atOrBefore: start) ?? displayHistory.oldestNumber ?? newest
         let margin = max(carrier.bandwidth, 2_000)
         selectRegion(fromLine: first, toLine: newest, frequencies: carrier.frequency.lowerBound - margin,
                      carrier.frequency.upperBound + margin)
-        guard let region = selection else { return nil }
-        return openInspector(for: region)
+        return selection
     }
 
     // MARK: Saving data

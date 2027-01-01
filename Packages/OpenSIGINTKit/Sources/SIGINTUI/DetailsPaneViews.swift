@@ -21,7 +21,7 @@ struct DetailsPane: View {
             HStack(spacing: 8) {
                 Text("Details").font(.headline)
                 Spacer(minLength: 0)
-                if let target = controller.detailsTarget {
+                if controller.selectedCarrier == nil, let target = controller.detailsTarget {
                     OpenDetailsButton(controller: controller).disabled(!controller.hasRawSignal(target.region))
                 }
             }
@@ -29,7 +29,14 @@ struct DetailsPane: View {
             .padding(.horizontal, Self.margin)
             .padding(.vertical, 8)
             Divider()
-            if let box = controller.activeSelection, !box.isHidden {
+            if let carrier = controller.selectedCarrier {
+                ScrollView {
+                    CarrierDetails(controller: controller, carrier: carrier)
+                        .frame(width: width - 2 * Self.margin, alignment: .leading)
+                        .padding(Self.margin)
+                }
+                .id("carrier \(carrier.id)")
+            } else if let box = controller.activeSelection, !box.isHidden {
                 ScrollView {
                     BoxDetails(controller: controller, selection: box, width: width - 2 * Self.margin)
                         .frame(width: width - 2 * Self.margin, alignment: .leading)
@@ -46,7 +53,7 @@ struct DetailsPane: View {
     private var empty: some View {
         VStack(spacing: 6) {
             Text("Nothing selected").font(.headline)
-            Text("⇧-drag a box on the waterfall, or click a box's name there.")
+            Text("⇧-drag a box on the waterfall, click a box's name there, or click a detection in the sidebar's Signals tab.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -87,7 +94,7 @@ private struct BoxDetails: View {
                 Button("Show Close-Up") { controller.updateDetails(asked: true) }
                     .help("This box holds a lot of signal. Cutting it out takes a while and much memory, so it waits for you.")
             }
-            DetailsGrid(facts: controller.detailsFacts(of: region), signal: inspector?.detailsSignal)
+            DetailsGrid(facts: facts(of: region), signal: inspector?.detailsSignal)
             if let inspector { DetailsSignals(inspector: inspector) }
             if let track = controller.sweepTrack, track.region == region {
                 Text(track.summary).font(.caption.monospacedDigit()).textSelection(.enabled)
@@ -103,6 +110,14 @@ private struct BoxDetails: View {
             }
             BoxDetailsButtons(controller: controller, selection: selection, inspector: inspector, hasIQ: hasIQ)
         }
+    }
+
+    /// Led by the detection it was made from, if it was.
+    private func facts(of region: WaterfallRegion) -> [DetailsFact] {
+        let detected = controller.detectedEvent(inBox: selection.id).map { event in
+            DetailsFact(name: "Detected", value: event.name + ", " + HistoryFormat.eventDetail(event) + (event.isOpen ? ", on now" : ""))
+        }
+        return (detected.map { [$0] } ?? []) + controller.detailsFacts(of: region)
     }
 
     private func header(hasIQ: Bool) -> some View {
@@ -124,6 +139,83 @@ private struct BoxDetails: View {
         }
     }
 }
+
+// MARK: A carrier
+
+/// A carrier picked in the sidebar's list, followed while it is on.
+private struct CarrierDetails: View {
+    let controller: StationController
+    let carrier: TrackedCarrier
+
+    var body: some View {
+        let info = controller.carrierInfo[carrier.id]
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Label("Carrier", systemImage: "waveform").font(.headline)
+                Text(carrier.isOn ? "On now" : "Off").foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button { controller.selectCarrier(nil) } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("Deselect the carrier")
+                    .help("Lets go of this carrier (Esc). It stays in the list.")
+                    .keyboardShortcut(.cancelAction)
+            }
+            DetailsGrid(facts: facts(info), signal: nil)
+            if let reason = info?.estimate?.reason {
+                Text(reason).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if controller.interference.ownCarriers.contains(carrier.id) {
+                Label("The receiver makes this one itself, so it is not on the air.", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            buttons
+            if let marker = controller.selectedCarrierCheck { SignalCheckSummary(controller: controller, marker: marker) }
+        }
+    }
+
+    private func facts(_ info: CarrierInfo?) -> [DetailsFact] {
+        var facts = [DetailsFact(name: "Center", value: FrequencyFormatting.string(hertz: carrier.centerFrequency, decimals: 4)),
+                     DetailsFact(name: "Width", value: FrequencyFormatting.string(hertz: carrier.bandwidth)),
+                     DetailsFact(name: "SNR", value: String(format: "%.0f dB", carrier.snrDB)),
+                     DetailsFact(name: "Kind", value: CarrierFormat.modulation(info))]
+        let rate = CarrierFormat.symbolRate(info), user = CarrierFormat.user(info)
+        if !rate.isEmpty { facts.append(DetailsFact(name: "Rate", value: rate)) }
+        if !user.isEmpty { facts.append(DetailsFact(name: "User", value: user)) }
+        facts.append(DetailsFact(name: "First seen", value: HistoryFormat.clock(carrier.firstSeen)))
+        facts.append(DetailsFact(name: "On for", value: HistoryFormat.seconds(carrier.duration)))
+        facts.append(DetailsFact(name: "Status", value: CarrierFormat.status(carrier, slot: controller.carrierSlots[carrier.slotID])))
+        return facts
+    }
+
+    private var buttons: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button("Listen") { controller.listen(to: carrier) }
+                    .help("Listens to it, with the mode and filter that suit it.")
+                Button("Show Close-Up") { controller.showSelectedCarrierCloseUp() }
+                    .help("Draws a box around it on the waterfall, over its last 20 seconds at most, and shows that here.")
+            }
+            HStack(spacing: 6) {
+                SaveSignalAsMemoryButton(controller: controller, signal: carrier.frequency, estimate: controller.carrierInfo[carrier.id]?.estimate)
+                Button("Add Marker") { controller.placeSpectrumMarker(frequency: carrier.centerFrequency) }
+                    .help("Puts a marker on its center.")
+            }
+            HStack(spacing: 6) {
+                Button("Check Signal") { controller.checkSelectedCarrier() }
+                    .disabled(controller.receiver == nil || controller.signalCheck.isRunning || !carrier.isOn)
+                    .help("Tells whether the receiver makes it itself. " + SignalCheckSummary.help + " Puts a marker on it if it has none.")
+                Menu("More") {
+                    Button("Save I/Q and Waterfall Picture") { controller.saveCarrierData(carrier) }
+                        .disabled(controller.carrierInfo[carrier.id]?.saveRequested == true)
+                }
+                .fixedSize()
+            }
+        }
+        .controlSize(.small)
+    }
+}
+
+// MARK: Parts of a box
 
 /// The box close up, with the measured signals marked. A click picks one.
 private struct DetailsPicture: View {
@@ -193,7 +285,7 @@ private struct DetailsGrid: View {
 
     private func row(_ name: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+            Text(name).foregroundStyle(.secondary).frame(width: 68, alignment: .leading)
             Text(value).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
         }
     }

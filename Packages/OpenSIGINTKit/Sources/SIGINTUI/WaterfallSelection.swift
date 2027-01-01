@@ -122,6 +122,7 @@ extension StationController {
         undoable("Draw \(added.name)") {
             selections.append(added)
             activeSelectionID = id
+            selectedCarrier = nil
             displayUndo.openBoxes.append(BoxEdit(.drawn, id: id))
         }
         if added.held == nil, buffered > 0 { hold(region, for: id) }
@@ -134,6 +135,7 @@ extension StationController {
         if selections[i].isHidden { selections[i].isHidden = false }
         let picked = selections[i]
         activeSelectionID = id
+        selectedCarrier = nil
         let newest = picked.region.lines.upperBound
         guard displayHistory.line(number: newest) != nil else { return }
         holdViewForSelection()

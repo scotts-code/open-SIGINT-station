@@ -414,6 +414,13 @@ expected it.
   should still be usable.
 - [ ] Press Esc with a box active: the box hides and the pane says Nothing
   selected.
+- [ ] In the Signals tab, set the list to Carriers and click one: it gets an
+  outline, and the pane follows it. The numbers should update while it is on.
+  Show Close-Up should draw a box and show it in the pane.
+- [ ] Click a carrier's Check Signal: the result should appear under the
+  buttons.
+- [ ] Set the list to Events and click one: the pane should show its box, with
+  a Detected line on top.
 
 **Report:** anything you missed in the pane that the tool bar had, and whether
 the spectrum stutters when a box is drawn.
