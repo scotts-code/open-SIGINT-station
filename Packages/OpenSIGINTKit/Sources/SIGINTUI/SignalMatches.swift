@@ -153,11 +153,12 @@ public enum SignalMatching {
 #if canImport(Observation)
 /// A live decoder that can read a matched signal further.
 public enum LiveDecoder: String, Sendable, CaseIterable {
-    case ft8, wspr
+    case ft8, ft4, wspr
 
     public var name: String {
         switch self {
         case .ft8: return "FT8"
+        case .ft4: return "FT4"
         case .wspr: return "WSPR"
         }
     }
@@ -165,6 +166,7 @@ public enum LiveDecoder: String, Sendable, CaseIterable {
     var setting: WritableKeyPath<DecoderSettings, Bool> {
         switch self {
         case .ft8: return \.ft8Live
+        case .ft4: return \.ft4Live
         case .wspr: return \.wsprLive
         }
     }

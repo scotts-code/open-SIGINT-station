@@ -67,19 +67,55 @@ public struct DecoderInput: Sendable {
     /// Seconds at the start that an earlier call already decoded, sent again
     /// for decoders that add up repeats. What they hold need not be reported.
     public var alreadyRead: Double
+    /// Where a live decoder keeps what it needs from one window to the next
+    /// (a picture that takes minutes). nil for a one-off decode.
+    public var memory: DecoderMemory?
 
-    public init(block: IQBlock, lowerHz: Double, upperHz: Double, startTime: Double? = nil, alreadyRead: Double = 0) {
+    public init(block: IQBlock, lowerHz: Double, upperHz: Double, startTime: Double? = nil, alreadyRead: Double = 0,
+                memory: DecoderMemory? = nil) {
         self.block = block
         self.lowerHz = lowerHz
         self.upperHz = upperHz
         self.startTime = startTime
         self.alreadyRead = alreadyRead
+        self.memory = memory
     }
 
     /// The whole block's band, when its center frequency is known.
     public init?(block: IQBlock, startTime: Double? = nil) {
         guard let fc = block.centerFrequency else { return nil }
         self.init(block: block, lowerHz: fc - block.sampleRate / 2, upperHz: fc + block.sampleRate / 2, startTime: startTime)
+    }
+}
+
+/// Storage that belongs to one live job, for a decoder that builds something
+/// up over many windows. The job's windows run one after another, so it is
+/// never used from two places at once.
+public final class DecoderMemory: @unchecked Sendable {
+    public var state: AnyObject?
+    /// Nothing follows this window: what is under way ends with it.
+    public var isLast = false
+
+    public init() {}
+}
+
+/// A picture a decoder received, or the part of it received so far.
+public struct DecodedPicture: Sendable, Codable, Equatable {
+    public var width: Int
+    public var height: Int
+    /// Red, green and blue bytes, row by row from the top. Rows not received are black.
+    public var rgb: Data
+    /// Rows received so far, from the top.
+    public var rows: Int
+    /// No more of it will come: it ended, or the signal was lost.
+    public var isFinished: Bool
+
+    public init(width: Int, height: Int, rgb: Data, rows: Int, isFinished: Bool) {
+        self.width = width
+        self.height = height
+        self.rgb = rgb
+        self.rows = rows
+        self.isFinished = isFinished
     }
 }
 
@@ -98,14 +134,18 @@ public struct DecodedMessage: Sendable, Codable, Equatable {
     public var text: String
     /// Mode-specific fields ("i3": "1", "grid": "FN42").
     public var fields: [String: String]
+    /// The picture, for modes that send one.
+    public var picture: DecodedPicture?
 
-    public init(decoderID: String, timeOffset: Double, frequencyHz: Double, snrDB: Double?, text: String, fields: [String: String] = [:]) {
+    public init(decoderID: String, timeOffset: Double, frequencyHz: Double, snrDB: Double?, text: String, fields: [String: String] = [:],
+                picture: DecodedPicture? = nil) {
         self.decoderID = decoderID
         self.timeOffset = timeOffset
         self.frequencyHz = frequencyHz
         self.snrDB = snrDB
         self.text = text
         self.fields = fields
+        self.picture = picture
     }
 }
 
