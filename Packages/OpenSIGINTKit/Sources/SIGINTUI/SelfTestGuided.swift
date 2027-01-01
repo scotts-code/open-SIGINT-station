@@ -26,6 +26,33 @@ public enum SelfTestPart: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// The choice as the window offers it, with what it takes. Radio button
+    /// labels don't wrap, so these have to fit the window's smallest width.
+    public var choiceTitle: String {
+        switch self {
+        case .unattended: return "By itself (about 3 minutes, hands off)"
+        case .guided: return "Guided, with you at the radio (about 5 minutes)"
+        case .both: return "Both, first by itself, then guided"
+        }
+    }
+
+    /// What to know before choosing it, for a line that can wrap.
+    public var note: String? {
+        self == .unattended ? nil : "You unplug the antenna and the USB cable along the way, so save anything you need first."
+    }
+
+    /// The button that starts it.
+    public var runTitle: String {
+        switch self {
+        case .unattended: return "Run by Itself"
+        case .guided: return "Run Guided Steps"
+        case .both: return "Run Both"
+        }
+    }
+
+    /// The button's title when some checks are left out.
+    static func runTitle(count: Int) -> String { count == 1 ? "Run 1 Check" : "Run \(count) Checks" }
+
     public func includes(_ check: SelfTestCheck) -> Bool {
         self == .both || check.isGuided == (self == .guided)
     }
