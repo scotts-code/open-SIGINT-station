@@ -173,9 +173,18 @@ struct InventorySettingsView: View {
                     }
                 }
                 Button("Add Rule") { controller.historySettings.carrierSaveRules.append(CarrierSaveRule()) }
+                #if os(macOS)
+                HStack {
+                    Text("Uses up to " + StationController.carrierLimitText(controller.historySettings.carrierStorageLimitMB))
+                    Spacer()
+                    OpenSettingsButton(controller: controller, title: "Change…", tab: .files)
+                }
+                .help("Past the limit, the oldest files are deleted.")
+                #else
                 NumberSlider(title: "Disk limit", value: $controller.historySettings.carrierStorageLimitMB, range: 100 ... 50_000,
                              step: 100, logarithmic: true, unit: "MB",
                              help: "Most disk saved carrier data may take. Past it, the oldest files are deleted.")
+                #endif
                 Text("\(controller.carrierSaveCount) saved this session, in Recordings/Carriers.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

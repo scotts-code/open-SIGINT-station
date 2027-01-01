@@ -29,7 +29,7 @@ let package = Package(
                 "SIGINTIdentify", "SIGINTDecode", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTDisplay", "SIGINTAudio",
                 "SIGINTPropagation", "SIGINTScan", "SIGINTFrames", "SIGINTRadar", "SIGINTStation",
                 "SIGINTOrbit",
-                "SIGINTIonosphere", "SIGINTFreeDV", "SIGINTOperations",
+                "SIGINTIonosphere", "SIGINTFreeDV", "SIGINTMemories", "SIGINTOperations",
             ]
         ),
         // Synthetic test signals, for tests and the sigint-synth tool.
@@ -105,6 +105,10 @@ let package = Package(
         // beamwidth, rotation), plot data and exports. It measures nothing
         // itself; it gathers what SIGINTMeasure and SIGINTDetect measure.
         .target(name: "SIGINTRadar", dependencies: ["SIGINTCore", "SIGINTDetect", "SIGINTMeasure"], swiftSettings: strictConcurrency),
+        // Memories: saved frequencies with their settings, in banks, station
+        // lists, and the files they come from (CHIRP's CSV, RT Systems' radio
+        // files). Foundation only.
+        .target(name: "SIGINTMemories", swiftSettings: strictConcurrency),
         // The station engine (core engine refactor): sample rings per tuner
         // first, then source engines, channels, the signal log and command
         // handling. No SwiftUI or AppKit, so it builds and is tested on
@@ -119,7 +123,7 @@ let package = Package(
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTStation", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
                                            "SIGINTPropagation", "SIGINTScan", "SIGINTFlipper", "SIGINTFrames", "SIGINTIdentify",
-                                           "SIGINTDecode", "SIGINTRadar", "SIGINTMesh", "SIGINTIonosphere", "SIGINTFreeDV", "SIGINTOperations"],
+                                           "SIGINTDecode", "SIGINTRadar", "SIGINTMesh", "SIGINTIonosphere", "SIGINTFreeDV", "SIGINTMemories", "SIGINTOperations"],
                 resources: [.process("Resources")]),
 
         // Deterministic synthetic scenes with exact ground truth, for testing
@@ -206,9 +210,10 @@ let package = Package(
         // it does not export; allowing that at link time lets the
         // controller tests run on Linux too.
         .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTIdentify", "SIGINTStation", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
-                                                   "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis", "SIGINTDetect", "SIGINTIonosphere", "SIGINTFreeDV", "SIGINTOperations"],
+                                                   "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis", "SIGINTDetect", "SIGINTIonosphere", "SIGINTFreeDV", "SIGINTMemories", "SIGINTOperations"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
         .testTarget(name: "SIGINTOperationsTests", dependencies: ["SIGINTOperations", "SIGINTDetect", "SIGINTDisplay", "SIGINTScan"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTMemoriesTests", dependencies: ["SIGINTMemories"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTDisplayTests", dependencies: ["SIGINTDisplay"], swiftSettings: strictConcurrency),

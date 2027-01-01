@@ -367,8 +367,10 @@ struct PeakSearchMenuItems: View {
 
     var body: some View {
         Section("Peaks on Screen") { searches }
+        #if !os(macOS)
         Toggle("Snap Markers to Peaks", isOn: Binding(get: { controller.displayChoices.snapMarkersToPeaks },
                                                       set: { controller.setSnapMarkersToPeaks($0) }))
+        #endif
     }
 
     @ViewBuilder private var searches: some View {

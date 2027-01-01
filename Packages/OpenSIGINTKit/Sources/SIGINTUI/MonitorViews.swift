@@ -620,8 +620,9 @@ struct MonitorReportsView: View {
                     ForEach(MonitorWakePolicy.allCases) { p in Text(p.name).tag(p) }
                 }
                 .help("Stops idle sleep. It cannot stop sleep when the lid closes without an external display.")
-                Toggle("Keep awake whenever streaming", isOn: $controller.keepAwakeWhileStreaming)
-                    .help("The station's own setting: no idle sleep while a receiver streams, monitoring or not.")
+                #if os(macOS)
+                OpenSettingsButton(controller: controller, title: "Keep Awake Whenever Streaming…", tab: .general)
+                #endif
                 Text("A Mac asleep at a session's start misses it. To wake it for early sessions, schedule a wake in System Settings or with `pmset repeat wake`. After sleep, the receiver is reopened automatically.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

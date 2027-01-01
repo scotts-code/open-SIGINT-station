@@ -79,6 +79,10 @@ public struct APRSDecoder: SignalDecoder {
         fields["altitudeFeet"] = report.altitudeFeet.map(String.init)
         fields["addressee"] = report.addressee
         fields["status"] = report.micEStatus
+        if let equipment = report.equipment {
+            fields["equipment"] = equipment.code
+            fields[DecodedMessage.explanationField] = equipment.text
+        }
         if !report.text.isEmpty { fields["comment"] = report.text }
         return (frame.source.text + ": " + report.summary + via, fields)
     }
