@@ -1,3 +1,5 @@
+<!-- types: rothr-oth, rothr -->
+
 # ROTHR over-the-horizon radar
 
 A faint block about 8 kHz wide that lasts one to a few seconds on shortwave, often in pairs. Zoomed in, the block is a stack of identical rising sweeps. ROTHR is the US Navy's Relocatable Over-the-Horizon Radar, also called AN/TPS-71.

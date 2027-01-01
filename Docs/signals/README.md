@@ -46,4 +46,6 @@ Copy [the template](TEMPLATE.md). Each entry is one Markdown page with the same 
 - **Name your sources** in the reference note, and say which parts come from general knowledge. Write in your own words.
 - **Use generated pictures,** with a caption that says so.
 
-Entries you write for yourself can follow any rules you like. To suggest one for everyone, read [Contributing](../../CONTRIBUTING.md) first: outside text is added only by invitation, after an agreement is signed. Describing a signal you would like to see here, in an issue, is always welcome.
+Entries you write for yourself can follow any rules you like. In the app, choose **Help > Signal Catalog**, then **New Entry** in the **My Entries** menu. Your entries are listed apart from these and stay on your Mac. A line such as `<!-- types: ft8 -->` at the top of a page says which signal types it explains.
+
+To suggest one for everyone, read [Contributing](../../CONTRIBUTING.md) first: outside text is added only by invitation, after an agreement is signed. Describing a signal you would like to see here, in an issue, is always welcome.

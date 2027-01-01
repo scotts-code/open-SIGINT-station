@@ -334,6 +334,7 @@ public struct StationCommands: Commands {
 
     private var helpMenu: some Commands {
         CommandGroup(replacing: .help) {
+            Button("Signal Catalog") { openWindow(id: SignalCatalogWindow.windowID) }
             Button("Mouse and Keyboard Controls") { openWindow(id: ControlsHelpWindow.windowID) }
             Button("Third-Party Notices") { openWindow(id: ThirdPartyNoticesWindow.windowID) }
             Button("open-SIGINT-station on GitHub") {

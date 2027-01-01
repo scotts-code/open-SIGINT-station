@@ -45,6 +45,15 @@ whole interface before any hardware is involved.
   Export Wi-Fi Capture for Wireshark….
 - [ ] **Help > Mouse and Keyboard Controls** opens the controls page in its
   own window inside the app (no browser), and still works with Wi-Fi off.
+- [ ] **Help > Signal Catalog** opens a window with the guide. Click each
+  entry: its picture shows, and links between entries open in the window.
+  Back returns. Search for "warbling" finds FT8 only.
+- [ ] In it, **My Entries > New Entry** makes a page and opens it in a text
+  editor. Change its title, save, and go back to the app: the new title is
+  listed under My Entries.
+- [ ] Turn on Live FT8: **About This Signal** in the Decode panel opens the
+  catalog at FT8. A likely match in the inspector has the same button when
+  the catalog has an entry for it.
 
 **Report:** the About text; any menu missing, misnamed or doing nothing.
 

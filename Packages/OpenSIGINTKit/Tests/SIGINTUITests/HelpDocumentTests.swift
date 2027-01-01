@@ -33,6 +33,24 @@ final class HelpDocumentTests: XCTestCase {
         ])
     }
 
+    func testParsesNumberedListsPicturesAndComments() {
+        let doc = HelpDocument(markdown: """
+        <!-- types: a -->
+        1. one
+           continued
+        2. two
+        - dot
+        ![What it shows](../a/b.png)
+        2026 was a year.
+        """)
+        XCTAssertEqual(doc.blocks, [
+            .numbered(["one continued", "two"]),
+            .bullets(["dot"]),
+            .image(alt: "What it shows", source: "../a/b.png"),
+            .paragraph("2026 was a year."),
+        ])
+    }
+
     /// The bundled controls page parses into its tables, and every row has as
     /// many cells as its header, so nothing is dropped in the app window.
     func testControlsPageParses() throws {
