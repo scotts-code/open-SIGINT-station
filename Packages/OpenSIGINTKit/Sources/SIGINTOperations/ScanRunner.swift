@@ -136,7 +136,7 @@ public final class ScanRunner {
         self.status = status
         display = nil
         station.log(String(format: "Scan started: %d steps over %@, about %.0f s a pass", steps.count,
-                           Self.describe(plan.mergedRanges), status.plannedPassSeconds))
+                           Self.describeRanges(plan.mergedRanges), status.plannedPassSeconds))
         let actions = scheduler.start(at: now.timeIntervalSinceReferenceDate)
         self.scheduler = scheduler
         handle(actions)
@@ -301,7 +301,8 @@ public final class ScanRunner {
         return f
     }()
 
-    private static func describe(_ ranges: [ClosedRange<Double>]) -> String {
+    /// The ranges as text, for the log and the saved scans.
+    package static func describeRanges(_ ranges: [ClosedRange<Double>]) -> String {
         ranges.map { FrequencyFormatting.string(hertz: $0.lowerBound) + " to " + FrequencyFormatting.string(hertz: $0.upperBound) }
             .joined(separator: ", ")
     }

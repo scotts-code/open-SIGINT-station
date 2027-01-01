@@ -666,7 +666,7 @@ private struct ScanSavedView: View {
     }
 
     private func summary(_ r: ScanSurveyRecord) -> String {
-        var parts: [String] = [StationController.describeRanges(r.plan.mergedRanges)]
+        var parts: [String] = [ScanRunner.describeRanges(r.plan.mergedRanges)]
         parts.append("\(r.stepCount) steps")
         parts.append("\(r.passes) passes")
         parts.append("\(r.visits) visits")
