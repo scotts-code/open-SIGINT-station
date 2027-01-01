@@ -3,6 +3,19 @@
 
 import Foundation
 
+/// A moment in a played-back recording.
+public struct RecordedTime: Sendable, Equatable {
+    public var seconds: Double
+    /// True when `seconds` counts from 2001-01-01; false when the recording
+    /// does not say when it was made, and they count from its first sample.
+    public var isClock: Bool
+
+    public init(seconds: Double, isClock: Bool) {
+        self.seconds = seconds
+        self.isClock = isClock
+    }
+}
+
 /// One stored waterfall line in the long display history.
 ///
 /// Levels are kept at screen resolution (at most `DisplayHistory.maximumColumns`
@@ -12,8 +25,12 @@ import Foundation
 /// as that reaches back.
 public struct HistoryLine: Sendable, Equatable {
     /// Wall-clock time of the line, seconds since 2001-01-01 (as
-    /// `Date.timeIntervalSinceReferenceDate`).
+    /// `Date.timeIntervalSinceReferenceDate`). It only ever goes up.
     public var time: Double
+    /// For a line of a played-back recording, when its signal was received:
+    /// what to show. It goes back where the recording starts over or is
+    /// moved, so order lines by `time` or their numbers. Nil for a receiver.
+    public var recorded: RecordedTime?
     /// Index (in the source's sample count) of the last sample in the line.
     public var sampleIndex: Int
     /// Samples the line's FFT covered, so the line spans
@@ -39,9 +56,10 @@ public struct HistoryLine: Sendable, Equatable {
 
     public init(time: Double, sampleIndex: Int, samplesPerLine: Int, channel: Int = 0, session: Int = 0,
                 centerFrequency: Double?, sampleRate: Double, levels: [UInt8], floorDB: Float, ceilingDB: Float,
-                segment: Int = 0) {
+                segment: Int = 0, recorded: RecordedTime? = nil) {
         self.segment = segment
         self.time = time
+        self.recorded = recorded
         self.sampleIndex = sampleIndex
         self.samplesPerLine = samplesPerLine
         self.channel = channel
