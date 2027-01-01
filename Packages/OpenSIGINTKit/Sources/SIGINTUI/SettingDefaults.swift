@@ -213,6 +213,9 @@ extension StationController {
         list.add(.display, "display.mine", "My band plan entries", now.showMine, standard.showMine, Self.onOff) {
             $0.waterfall.showMine = standard.showMine
         }
+        list.add(.display, "display.memories", "Memory bar", now.showMemories, standard.showMemories, Self.onOff) {
+            $0.waterfall.showMemories = standard.showMemories
+        }
         list.add(.display, "display.decoderMarks", "Decoder marks", now.showDecoderMarks, standard.showDecoderMarks, Self.onOff) {
             $0.waterfall.showDecoderMarks = standard.showDecoderMarks
         }

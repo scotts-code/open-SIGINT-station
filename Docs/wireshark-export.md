@@ -44,7 +44,7 @@ Useful Wireshark display filters for these files:
 
 ## Bits from the bits workspace
 
-With **Save decoded bits** turned on ([the bits workspace](bits-workspace.md)),
+With **Settings > Files > Allow saving decoded bits** turned on ([the bits workspace](bits-workspace.md)),
 frames export as a pcap with link type USER0 (147), one packet per frame,
 timed from the start of the capture. Each packet is a 32-byte header and
 then the bits, packed most significant bit first:

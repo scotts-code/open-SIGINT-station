@@ -76,7 +76,9 @@ public struct PropagationMenuItems: View {
 /// Current conditions, what they mean for HF, and the controls.
 struct PropagationSection: View {
     let controller: StationController
+    #if !os(macOS)
     @State private var showingSettings = false
+    #endif
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -93,10 +95,7 @@ struct PropagationSection: View {
                 Button { openWindow(id: PropagationWindow.windowID) } label: { Image(systemName: "chart.xyaxis.line") }
                     .buttonStyle(.borderless)
                     .help("Open the propagation timeline: space weather and ionosonde values next to the carrier log and surveys")
-                Button { showingSettings.toggle() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.borderless)
-                    .help("Propagation settings: sources, ionosonde, refresh and alerts")
-                    .popover(isPresented: $showingSettings) { PropagationSettingsView(propagation: propagation) }
+                settingsButton
             }
             if propagation.settings.enabled {
                 conditions(propagation)
@@ -109,6 +108,19 @@ struct PropagationSection: View {
                     .help("Downloads public files from NOAA SWPC and the ionosonde feed. Nothing about you or your station is sent.")
             }
         }
+    }
+
+    private var settingsButton: some View {
+        #if os(macOS)
+        PropagationSettingsButton(controller: controller)
+        #else
+        Button { showingSettings.toggle() } label: { Image(systemName: "gearshape") }
+            .buttonStyle(.borderless)
+            .help("Propagation settings: sources, ionosonde, refresh and alerts")
+            .popover(isPresented: $showingSettings) {
+                Form { PropagationSettingsRows(propagation: controller.propagation) }.frame(minWidth: 380, minHeight: 480)
+            }
+        #endif
     }
 
     @ViewBuilder private func conditions(_ propagation: PropagationController) -> some View {
@@ -126,12 +138,12 @@ struct PropagationSection: View {
             .help(note.detail)
         }
         if propagation.settings.ionosondes && propagation.settings.station == nil {
-            Text("Pick an ionosonde in settings for foF2 and MUF.")
+            Text("Pick an ionosonde in Settings for foF2 and MUF.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         if let note = propagation.silentStationNote {
-            Text(note + " Pick another in settings.")
+            Text(note + " Pick another in Settings.")
                 .font(.caption)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
@@ -147,53 +159,78 @@ struct PropagationSection: View {
 
 // MARK: Settings
 
-struct PropagationSettingsView: View {
+#if os(macOS)
+/// The gear in the sidebar: opens the Settings window at Online Data.
+private struct PropagationSettingsButton: View {
+    let controller: StationController
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button {
+            controller.settingsTab = .online
+            openSettings()
+        } label: { Image(systemName: "gearshape") }
+            .buttonStyle(.borderless)
+            .help("Propagation settings: sources, ionosonde, refresh and alerts")
+    }
+}
+#endif
+
+/// Rows for a form: the Settings window's Online Data tab.
+struct PropagationSettingsRows: View {
     @Bindable var propagation: PropagationController
     @State private var feedText = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Fetch propagation data", isOn: $propagation.settings.enabled)
-                .font(.headline)
-                .help("Off: nothing is downloaded. Data already fetched stays on the timeline.")
+        Section {
+            Toggle(isOn: $propagation.settings.enabled) {
+                Text("Download propagation data")
+                Text("While this is off, none is downloaded. Data already fetched stays on the timeline.")
+            }
             Group {
-                NumberSlider(title: "Refresh every", value: $propagation.settings.refreshMinutes, range: 5 ... 120, step: 5,
-                             unit: "min", decimals: 0,
-                             help: "How often to check for new data. Each source is also fetched no more often than it updates (X-rays every 5 minutes, solar flux every 3 hours).")
-                Toggle("Space weather (NOAA SWPC)", isOn: $propagation.settings.spaceWeather)
+                Toggle("Space weather (NOAA)", isOn: $propagation.settings.spaceWeather)
                     .help("Planetary K index, 10.7 cm solar flux, GOES X-ray flux and the flare list.")
-                Toggle("Ionosonde", isOn: $propagation.settings.ionosondes)
-                    .help("foF2 and MUF(3000) from one ionosonde you pick. The whole station list is downloaded and the choice is made here, so the feed never learns which station you follow.")
+                Toggle(isOn: $propagation.settings.ionosondes) {
+                    Text("Ionosonde")
+                    Text("Measures the ionosphere from the ground: foF2 and MUF(3000).")
+                }
+                .help("The whole station list is downloaded and the choice is made here, so the feed never learns which station you follow.")
                 stationPicker
                     .disabled(!propagation.settings.ionosondes)
+                NumberSlider(title: "Check every", value: $propagation.settings.refreshMinutes, range: 5 ... 120, step: 5,
+                             unit: "min", decimals: 0,
+                             help: "How often to check for new data. Each source is also fetched no more often than it updates (X-rays every 5 minutes, solar flux every 3 hours).")
             }
             .disabled(!propagation.settings.enabled)
-            Divider()
+        } header: {
+            Text("Propagation")
+        } footer: {
+            Text("The app downloads public files. It sends no location, station choice or identifier.")
+        }
+        timelineRows
+        Section("Downloaded data") {
+            NumberSlider(title: "Keep", value: $propagation.settings.keepDays, range: 1 ... 90, step: 1, unit: "days",
+                         decimals: 0, help: "How much fetched data is kept in Application Support.")
+            Button("Clear Downloaded Data") { propagation.clearData() }
+                .help("Deletes the saved space weather and ionosonde values. Settings stay.")
+            DisclosureGroup("Sources and terms") { sources }
+                .onAppear { feedText = propagation.settings.ionosondeFeedURL }
+        }
+    }
+
+    private var timelineRows: some View {
+        Section("Timeline and log") {
             Toggle("Show on the timeline", isOn: $propagation.settings.showOnTimeline)
                 .help("A narrow strip beside the history bar: Kp as color, flares as yellow marks.")
             Toggle("Log flares and storms", isOn: $propagation.settings.logAlerts)
                 .help("Writes new flares and storm-level Kp into the event log.")
-            HStack {
-                Text("Flares from")
-                TextField("M1.0", text: $propagation.settings.flareAlertClass).frame(width: 60)
-                Text("Kp from")
-                TextField("Kp", value: $propagation.settings.kpAlertLevel, format: .number).frame(width: 40)
+            Group {
+                TextField("Flares from", text: $propagation.settings.flareAlertClass, prompt: Text("M1.0"))
+                TextField("Kp from", value: $propagation.settings.kpAlertLevel, format: .number)
             }
             .disabled(!propagation.settings.logAlerts)
             .help("The smallest flare class (such as C5.0 or M1.0) and Kp value that go into the event log.")
-            NumberSlider(title: "Keep", value: $propagation.settings.keepDays, range: 1 ... 90, step: 1, unit: "days",
-                         decimals: 0, help: "How much fetched data is kept in Application Support.")
-            DisclosureGroup("Sources and terms") { sources }
-                .font(.caption)
-            HStack {
-                Button("Clear Fetched Data") { propagation.clearData() }
-                    .help("Deletes the cached space weather and ionosonde values. Settings stay.")
-                Spacer()
-            }
         }
-        .padding(14)
-        .frame(width: 380)
-        .onAppear { feedText = propagation.settings.ionosondeFeedURL }
     }
 
     private var stationPicker: some View {

@@ -50,6 +50,7 @@ public struct WaterfallView: View {
                 HistoryOverlay(controller: controller, hover: controller.dividerActive ? nil : hover)
                 BandColorKey(controller: controller)
                 BandBarCard(controller: controller, pick: $barPick)
+                MemoryBarCard(controller: controller)
             }
             .overlay(alignment: .top) { PointerModeBadge(set: controller.pointerSet) }
             .background(GeometryReader { geometry in
@@ -613,6 +614,15 @@ private struct WaterfallOverlay: View {
             .frame(width: size.width, height: CGFloat(bars.barsHeight))
             .offset(y: CGFloat(bars.split))
             .gesture(dragGesture(width: size.width, height: max(CGFloat(bars.split), 1), inWaterfall: false, split: 0))
+            .onTapGesture(count: 2, coordinateSpace: .named(Self.space)) { location in
+                // On the Memory bar a double-click jumps.
+                guard currentModifiers().isEmpty, let flag = memoryFlag(at: location, bars: bars, width: size.width) else { return }
+                if flag.stations.count == 1 {
+                    controller.jump(to: flag.stations[0])
+                } else {
+                    controller.memories.pick = MemoryPick(stations: flag.stations, isPinned: true)
+                }
+            }
             .onTapGesture(count: 1, coordinateSpace: .named(Self.space)) { location in
                 if currentModifiers().isEmpty {
                     pinBar(at: location, bars: bars, width: size.width)
@@ -626,8 +636,15 @@ private struct WaterfallOverlay: View {
                 case .ended:
                     decoderHover = nil
                     if barPick?.isPinned == false { barPick = nil }
+                    if controller.memories.pick?.isPinned == false { controller.memories.pick = nil }
                 }
             }
+    }
+
+    /// The flag at a point of the display on the Memory bar.
+    private func memoryFlag(at point: CGPoint, bars: BandBarGeometry, width: CGFloat) -> MemoryBarLayout.Flag? {
+        guard bars.bar(at: Double(point.y)) == .memories, Double(point.x) >= BandBarLayout.tagWidth else { return nil }
+        return controller.memoryBarLayout(width: width).flag(at: Double(point.x))
     }
 
     /// The band plan entry at a point of the display on the bars.
@@ -640,6 +657,10 @@ private struct WaterfallOverlay: View {
     }
 
     private func pointAtBar(_ point: CGPoint, bars: BandBarGeometry, width: CGFloat) {
+        if controller.memories.pick?.isPinned != true {
+            let pick = memoryFlag(at: point, bars: bars, width: width).map { MemoryPick(stations: $0.stations, isPinned: false) }
+            if pick != controller.memories.pick { controller.memories.pick = pick }
+        }
         let onDecoder = bars.bar(at: Double(point.y)) == .decoders
             ? controller.decoderTags(width: Double(width)).mark(at: Double(point.x))?.id : nil
         if decoderHover != onDecoder { decoderHover = onDecoder }
@@ -651,6 +672,15 @@ private struct WaterfallOverlay: View {
 
     /// Keeps the details open; a second click on the same entry closes them.
     private func pinBar(at point: CGPoint, bars: BandBarGeometry, width: CGFloat) {
+        let old = controller.memories.pick
+        if old != nil { controller.memories.pick = nil }
+        if bars.bar(at: Double(point.y)) == .memories {
+            barPick = nil
+            guard let flag = memoryFlag(at: point, bars: bars, width: width) else { return }
+            let pick = MemoryPick(stations: flag.stations, isPinned: true)
+            if pick != old { controller.memories.pick = pick }
+            return
+        }
         if bars.bar(at: Double(point.y)) == .decoders {
             barPick = nil
             let mark = controller.decoderTags(width: Double(width)).mark(at: Double(point.x))
@@ -675,6 +705,7 @@ private struct WaterfallOverlay: View {
     /// A single click: plain moves the audio VFO, ⌥ places a marker.
     private func click(at point: CGPoint, size: CGSize, split: CGFloat, inWaterfall: Bool) {
         if barPick != nil { barPick = nil }
+        if controller.memories.pick != nil { controller.memories.pick = nil }
         let here = frequency(atX: point.x, width: size.width)
         switch PointerSet(currentModifiers()) {
         case .navigate:

@@ -26,7 +26,7 @@ public enum SidebarTab: String, CaseIterable, Identifiable, Sendable, Hashable {
 
     public var sections: [SidebarSection] {
         switch self {
-        case .radio: return [.source, .receiver, .audio, .propagation]
+        case .radio: return [.source, .receiver, .audio, .memories, .lists, .propagation]
         case .view: return [.display, .waterfall]
         case .signals: return [.analysisBand, .events, .recording]
         }
@@ -38,13 +38,15 @@ public enum SidebarTab: String, CaseIterable, Identifiable, Sendable, Hashable {
 /// sessions name a folded section by its raw value, so those stay as they
 /// are when a title changes.
 public enum SidebarSection: String, CaseIterable, Sendable, Hashable {
-    case source, receiver, audio, display, waterfall, analysisBand, events, recording, propagation
+    case source, receiver, audio, memories, lists, display, waterfall, analysisBand, events, recording, propagation
 
     public var title: String {
         switch self {
         case .source: return "Source"
         case .receiver: return "Receiver"
         case .audio: return "Listen"
+        case .memories: return "Memories"
+        case .lists: return "Lists"
         case .display: return "Spectrum"
         case .waterfall: return "Waterfall"
         case .analysisBand: return "Analysis"
@@ -73,6 +75,13 @@ extension StationController {
             let demod = audio.demod
             let vfo: String = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3)
             return audio.mode.name + " " + vfo + (audio.muted ? " · muted" : "")
+        case .memories:
+            if let memory = memories.current {
+                return (memory.number > 0 ? memory.label + " " : "") + memory.station.name
+            }
+            return memories.book.memories.isEmpty ? "None" : "\(memories.book.memories.count)"
+        case .lists:
+            return memories.book.lists.isEmpty ? "None" : "\(memories.book.lists.count)"
         case .display:
             return "FFT \(waterfall.fftSize) · " + waterfall.window.name
         case .waterfall:

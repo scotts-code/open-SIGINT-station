@@ -17,6 +17,7 @@ extension StationController {
                         // panning never move the waterfall.
                         showsChannels: displayChoices.showChannels && bandPlan.bars.hasChannels(in: viewport.span),
                         showsMine: displayChoices.showMine && bandPlan.bars.hasMine(in: viewport.span),
+                        showsMemories: displayChoices.showMemories && !memories.onBar(in: viewport.span).isEmpty,
                         // While one is switched on, not only while it runs, so
                         // tuning does not move the waterfall either.
                         showsDecoders: displayChoices.showDecoderMarks && decoders.anyOn)
@@ -89,7 +90,7 @@ extension BandBarSwatch {
 }
 
 /// The band plan bars between the spectrum and the waterfall: band names,
-/// the modes to expect, channels, the user's own entries, then the running decoders. Only drawn here; the overlay above takes the
+/// the modes to expect, channels, the user's own entries, saved memories, then the running decoders. Only drawn here; the overlay above takes the
 /// pointer.
 struct BandPlanBars: View {
     let controller: StationController
@@ -97,6 +98,9 @@ struct BandPlanBars: View {
 
     var body: some View {
         let visible = controller.viewport.visible
+        // Read here, so that a change draws the bars again.
+        let place = controller.memories.place
+        let memoryPick = controller.memories.pick
         GeometryReader { geometry in
             let bars = controller.barGeometry(height: Double(geometry.size.height))
             if bars.barsHeight > 0 {
@@ -108,6 +112,10 @@ struct BandPlanBars: View {
                     if let y = bars.top(of: .modes) { painter.drawModes(layout, y: CGFloat(y), width: size.width) }
                     if let y = bars.top(of: .channels) { painter.drawChannels(layout, y: CGFloat(y), width: size.width) }
                     if let y = bars.top(of: .mine) { painter.drawMine(layout, y: CGFloat(y), width: size.width) }
+                    if let y = bars.top(of: .memories) {
+                        painter.drawMemories(controller.memoryBarLayout(width: size.width), y: CGFloat(y), width: size.width,
+                                             current: place, picked: memoryPick)
+                    }
                     if let y = bars.top(of: .decoders) {
                         painter.drawDecoders(controller.decoderTags(width: Double(size.width)).tags, y: CGFloat(y), width: size.width)
                     }
