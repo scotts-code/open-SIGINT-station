@@ -83,7 +83,8 @@ final class StationControllerTests: XCTestCase {
         try await wait { controller.history.count >= 3 }
         controller.recordFromBuffer(seconds: 0.05)
         XCTAssertTrue(controller.isRecording)
-        try await Task.sleep(for: .milliseconds(200))
+        // Live samples after the 100,000 from the buffer, however slow the Mac is.
+        try await wait { controller.capture.status().recordedSeconds > 0.05 }
         controller.stopRecording()
         // On a slow disk the end of the file is written after the call.
         try await wait { controller.savedRecording != nil }
