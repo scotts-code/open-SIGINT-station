@@ -363,7 +363,7 @@ final class MarkerMeasurementTests: XCTestCase {
         XCTAssertEqual(controller.markerPair?.other.id, ids[4])
         XCTAssertFalse(controller.hasOtherMarkers)
         controller.clearOtherMarkers()
-        XCTAssertEqual(controller.markerClearCount, 1, "nothing to clear, nothing to undo")
+        XCTAssertEqual(controller.displayUndo.done.filter(\.isMarkerClear).count, 1, "nothing to clear, nothing to undo")
 
         controller.clearMarkers()
         XCTAssertEqual(controller.markers.map(\.name), ["A"])

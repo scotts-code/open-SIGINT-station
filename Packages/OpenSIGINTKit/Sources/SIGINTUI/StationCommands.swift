@@ -254,7 +254,7 @@ public struct StationCommands: Commands {
         CommandMenu("Analysis") {
             Toggle("Analyze Whole Capture", isOn: Binding(
                 get: { controller.analysisBand.mode == .auto },
-                set: { auto in if auto { controller.analysisBand.mode = .auto } }
+                set: { auto in if auto { controller.removeAnalysisBand() } }
             ))
             Button(controller.manualBand == nil && controller.selection != nil ? "Zoom to Selection" : "Zoom to Analysis Band") {
                 controller.zoomToChosenBand()

@@ -577,8 +577,17 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   Inspect. Close the recording: Inspect should still work.
 - [ ] Analysis > Selections, and the same menu under Raw Signal in the
   sidebar's Signals tab, should show the space used. Press **Discard Selection** in
-  one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
-  should get a new number.
+  one box's tool bar: the box should go, its space should move to the line "Discarded, kept for Undo up to 5 minutes",
+  open windows should keep their results, and the next box should get a new number.
+- [ ] Discard a box and press ⌘Z: the box should come back with its number, and
+  Inspect should still work on it. ⇧⌘Z should take it away again. Discard All
+  Selections and ⌘Z should bring back all of them at once.
+- [ ] ⌘Z after moving a yellow analysis line, after removing the band, after
+  Clear under Background zones, and after dragging a marker: each should go
+  back in one step, and the Edit menu should name the change.
+- [ ] Signals tab, Detections, Events: press **Clear**. The list and its marks on
+  the waterfall should go, and ⌘Z should bring them back. In a text field,
+  ⌘Z should still take back typing.
 - [ ] Press **Save I/Q** in the box's tool bar. The button should turn into a
   grayed-out **Saved**, there and in the box's Inspector, with a folder button
   that shows the file in Finder. ⇧-drag a smaller part in the Inspector: **Save

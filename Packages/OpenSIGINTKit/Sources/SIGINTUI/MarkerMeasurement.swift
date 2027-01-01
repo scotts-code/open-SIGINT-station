@@ -256,20 +256,26 @@ extension StationController {
 
     @discardableResult
     public func keepMeasurementBar(from fromID: UUID, to toID: UUID) -> MeasurementBar? {
-        guard fromID != toID, marker(id: fromID) != nil, marker(id: toID) != nil,
-              !hasMeasurementBar(fromID, toID) else { return nil }
-        let bar = MeasurementBar(fromID: fromID, toID: toID)
-        measurementBars.append(bar)
-        if let measurement = measurement(from: fromID, to: toID) { log("Measurement: " + measurement.headline) }
-        return bar
+        undoable("Keep Measurement Bar") {
+            guard fromID != toID, marker(id: fromID) != nil, marker(id: toID) != nil,
+                  !hasMeasurementBar(fromID, toID) else { return nil }
+            let bar = MeasurementBar(fromID: fromID, toID: toID)
+            measurementBars.append(bar)
+            if let measurement = measurement(from: fromID, to: toID) { log("Measurement: " + measurement.headline) }
+            return bar
+        }
     }
 
     public func removeMeasurementBar(id: UUID) {
-        measurementBars.removeAll { $0.id == id }
+        undoable("Remove Measurement Bar") {
+            measurementBars.removeAll { $0.id == id }
+        }
     }
 
     public func clearMeasurementBars() {
-        measurementBars = []
+        undoable("Clear Measurement Bars") {
+            measurementBars = []
+        }
     }
 
     /// Drops bars whose markers are gone.
@@ -341,15 +347,17 @@ extension StationController {
     /// measures from the old marker to the new one.
     @discardableResult
     public func addMarkerAtNextPeak() -> Bool {
-        guard let id = searchMarkerID, let current = marker(id: id) else { return markerToHighestPeak() }
-        let visible = viewport.visible
-        let (spectrum, span) = peakSearchSpectrum(covering: visible)
-        guard let peak = SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency, direction: .right, within: visible)
-            ?? SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency, direction: .left, within: visible)
-        else { return false }
-        referenceMarkerID = nil
-        placeSpectrumMarker(frequency: peak)
-        return true
+        undoable("Add Marker") {
+            guard let id = searchMarkerID, let current = marker(id: id) else { return markerToHighestPeak() }
+            let visible = viewport.visible
+            let (spectrum, span) = peakSearchSpectrum(covering: visible)
+            guard let peak = SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency, direction: .right, within: visible)
+                ?? SpectrumPeaks.next(in: spectrum, span: span, from: current.frequency, direction: .left, within: visible)
+            else { return false }
+            referenceMarkerID = nil
+            placeSpectrumMarker(frequency: peak)
+            return true
+        }
     }
 
     /// Places markers on the two strongest peaks on screen (lower frequency
@@ -357,15 +365,17 @@ extension StationController {
     /// not two peaks.
     @discardableResult
     public func measureTwoStrongestPeaks() -> Bool {
-        let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
-        let peaks = SpectrumPeaks.peaks(in: spectrum, span: span, within: viewport.visible)
-        guard peaks.count >= 2 else { return false }
-        let strongest = peaks.sorted { (spectrumLevel(at: $0) ?? -.infinity) > (spectrumLevel(at: $1) ?? -.infinity) }
-        let two = strongest.prefix(2).sorted()
-        referenceMarkerID = nil
-        let first = placeSpectrumMarker(frequency: two[0])
-        let second = placeSpectrumMarker(frequency: two[1])
-        keepMeasurementBar(from: first.id, to: second.id)
-        return true
+        undoable("Measure Two Peaks") {
+            let (spectrum, span) = peakSearchSpectrum(covering: viewport.visible)
+            let peaks = SpectrumPeaks.peaks(in: spectrum, span: span, within: viewport.visible)
+            guard peaks.count >= 2 else { return false }
+            let strongest = peaks.sorted { (spectrumLevel(at: $0) ?? -.infinity) > (spectrumLevel(at: $1) ?? -.infinity) }
+            let two = strongest.prefix(2).sorted()
+            referenceMarkerID = nil
+            let first = placeSpectrumMarker(frequency: two[0])
+            let second = placeSpectrumMarker(frequency: two[1])
+            keepMeasurementBar(from: first.id, to: second.id)
+            return true
+        }
     }
 }
