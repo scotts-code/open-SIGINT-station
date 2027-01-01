@@ -249,6 +249,8 @@ struct DecodePanelLine: Identifiable, Equatable {
     var frequencyHz: Double?
     var snrDB: Double?
     var text: String
+    /// What `DecodedText` needs to set the app's own words apart.
+    var fields: [String: String] = [:]
 
     /// The most lines kept in view; older ones are in the Decoders window.
     static let most = 300
@@ -277,7 +279,7 @@ struct DecodePanelLine: Identifiable, Equatable {
     }
 
     static func message(_ entry: DecodeLogEntry) -> DecodePanelLine {
-        DecodePanelLine(id: String(entry.id), time: entry.time, frequencyHz: entry.frequencyHz, snrDB: entry.snrDB, text: entry.text)
+        DecodePanelLine(id: String(entry.id), time: entry.time, frequencyHz: entry.frequencyHz, snrDB: entry.snrDB, text: entry.text, fields: entry.fields)
     }
 
     /// "03:15:45  7.0752 MHz  12 dB", before a message; empty for running text.

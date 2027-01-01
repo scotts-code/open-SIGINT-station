@@ -387,7 +387,7 @@ private struct DecodeLogTab: View {
                     .width(min: 50, ideal: 60)
                     TableColumn("Message") { (entry: DecodeLogEntry) in
                         // Wraps, and the row grows with it.
-                        Text(entry.text)
+                        DecodedText(entry)
                             .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)

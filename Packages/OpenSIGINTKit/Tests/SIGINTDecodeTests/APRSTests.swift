@@ -285,8 +285,35 @@ final class APRSTests: XCTestCase {
         XCTAssertEqual(radio("`1+1=").text, "1+1=")
         XCTAssertEqual(radio("`is {a}").text, "is {a}")
         XCTAssertEqual(radio("`ab }cd").text, "ab }cd")
-        for short in ["", "]", "]=", "`_", "`_4", "'|3"] { XCTAssertNotNil(radio(short).position) }
+        XCTAssertEqual(radio("]\"4T}=\r").altitudeFeet, 200)
+        XCTAssertEqual(radio("]\"4T}=\r").text, "")
+        XCTAssertEqual(radio("`hello_4\r\n").text, "hello")
+        for short in ["", "\r", "]\r", "]", "]=", "`_", "`_4", "'|3"] { XCTAssertNotNil(radio(short).position) }
         XCTAssertEqual(APRSReport(information: Array(">caf".utf8) + [0xE9] + Array(" open".utf8), destination: "APRS").text, "caf open")
+    }
+
+    func testStationEquipment() {
+        // The example in the APRS Protocol Reference.
+        let east = report("!4903.50N/07201.75W#PHG5132")
+        XCTAssertEqual(east.summary, "repeater of packets, 49.0583° N, 72.0292° W, PHG5132: 25 W, antenna 20 ft above average terrain, 3 dB gain toward 90°")
+        XCTAssertEqual(east.text, "")
+        let around = report("!4903.50N/07201.75W#PHG7100near the lake")
+        XCTAssertEqual(around.equipment?.text, "49 W, antenna 20 ft above average terrain, 0 dB gain in all directions")
+        XCTAssertEqual(around.text, "near the lake")
+        let rated = report("!4903.50N/07201.75W#PHG71304/up")
+        XCTAssertEqual(rated.equipment?.code, "PHG71304/")
+        XCTAssertEqual(rated.text, "up")
+        XCTAssertEqual(report("!4903.50N/07201.75W#PHG5:32").equipment?.antennaFeet, 10_240)
+        // The app's words are marked, so a list can show them in another style.
+        let sent = frame("!4903.50N/07201.75W#PHG7100near the lake", path: [])
+        let shown = APRSDecoder.describe(ReceivedFrame(frame: sent, samples: 0 ..< 1, weak: false))
+        XCTAssertTrue(shown.text.hasSuffix("PHG7100: 49 W, antenna 20 ft above average terrain, 0 dB gain in all directions, \"near the lake\""), shown.text)
+        XCTAssertEqual(shown.fields[DecodedMessage.explanationField], around.equipment?.text)
+        // What is no such code stays in the comment.
+        for odd in ["PHG", "PHG51", "PHG5139", "PHGx132", "see PHG5132"] {
+            XCTAssertNil(report("!4903.50N/07201.75W#" + odd).equipment)
+            XCTAssertEqual(report("!4903.50N/07201.75W#" + odd).text, odd)
+        }
     }
 
     func testWhoRepeatedIt() {
