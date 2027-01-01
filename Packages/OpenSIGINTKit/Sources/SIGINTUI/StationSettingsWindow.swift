@@ -154,13 +154,18 @@ private struct FileSettings: View {
                 Button("Change…") { choosing = true }
             } label: {
                 Text(folderText).lineLimit(1).truncationMode(.middle)
+                if let drive = controller.saveFolderDriveText { Text(drive) }
                 if let room = controller.saveFolderRoomText { Text(room) }
             }
             .onAppear {
                 controller.checkSaveFolder()
                 controller.checkDriveSpace()
             }
-            .sheet(isPresented: $choosing, onDismiss: { controller.decideSaveFolderLater() }) {
+            .sheet(isPresented: $choosing, onDismiss: {
+                controller.decideSaveFolderLater()
+                // The new folder can be on another drive.
+                controller.checkDriveSpace()
+            }) {
                 SaveFolderSheet(controller: controller)
             }
             if let problem = controller.saveFolder.problemMessage {
@@ -170,19 +175,19 @@ private struct FileSettings: View {
         } header: {
             Text("Save folder")
         } footer: {
-            Text("Recordings, audio, reports, radar results and saved analyses go here. Changing it does not move older files.")
+            Text("The app makes two folders in it: Recordings (also audio, reports, carrier data and radar results) and Analyses. Changing the save folder does not move older files.")
         }
     }
 
     private var space: some View {
-        Section("Most space to use") {
+        Section("Storage limits") {
             Picker(selection: $controller.historySettings.pausedLimitGB) {
                 ForEach(HistorySettings.pausedChoices, id: \.self) { value in
                     Text(value > 0 ? "Up to " + HistorySettings.pausedLimitText(value) : "Off").tag(value)
                 }
             } label: {
                 Text("Raw signal kept while paused")
-                Text("A temporary file. Going back to live frees it.")
+                Text("A temporary file on the internal drive, not in the save folder. Going back to live frees it.")
             }
             Picker(selection: $controller.historySettings.carrierStorageLimitMB) {
                 ForEach(controller.carrierLimitChoices, id: \.self) { value in

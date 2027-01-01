@@ -1624,6 +1624,9 @@ The Decode menu is right after the Listen menu.
   Files; Decode > Decoder Settings… should open Decoders; the timer menu's Choose
   Timers… should open General. Try each with the Settings window already open on
   another tab.
+- [ ] **Save folder in Settings:** under the folder in Settings > Files should be its
+  drive's name and the space available, such as "Macintosh HD: 812 GB available", then
+  the room for recording. Choose a folder on another drive: the name should change.
 - [ ] **Settings sheets:** Change… under Save folder and Reset Settings… should each
   open over the Settings window and close with Done.
 - [ ] **Hide the marks:** View > Decoder Marks should hide and show the Decode bar and
