@@ -16,16 +16,24 @@ struct NumberEntry: Equatable {
         shown = text
     }
 
+    /// Nothing was typed since the number was shown.
+    var isUntouched: Bool { text == shown }
+
     /// The number typed: plain, or with a k/M suffix ("2.7k"). Nil when
     /// nothing was typed, or no number.
-    var typed: Double? {
+    var typed: Double? { typed(plainUnit: 1) }
+
+    /// The same, where a plain number counts `plainUnit` each: 1e6 in a
+    /// field that shows MHz. A unit typed after the number wins.
+    func typed(plainUnit: Double) -> Double? {
         guard text != shown else { return nil }
-        var digits = text.trimmingCharacters(in: .whitespaces).lowercased()
-            .replacingOccurrences(of: "hz", with: "").trimmingCharacters(in: .whitespaces)
-        var multiplier = 1.0
+        let entered = text.trimmingCharacters(in: .whitespaces).lowercased()
+        var digits = entered.replacingOccurrences(of: "hz", with: "").trimmingCharacters(in: .whitespaces)
+        var multiplier = entered.hasSuffix("hz") ? 1 : plainUnit
         if digits.hasSuffix("k") { multiplier = 1e3; digits.removeLast() }
         else if digits.hasSuffix("m") { multiplier = 1e6; digits.removeLast() }
-        return Double(digits.trimmingCharacters(in: .whitespaces)).map { $0 * multiplier }
+        guard let number = Double(digits.trimmingCharacters(in: .whitespaces)), number.isFinite else { return nil }
+        return number * multiplier
     }
 }
 
@@ -98,7 +106,7 @@ struct NumberSlider: View {
         }
         .help(help)
         .onAppear(perform: sync)
-        .onChange(of: value) { if !editing { sync() } }
+        .onChange(of: shownText) { if !editing || entry.isUntouched { sync() } }
         .onChange(of: isAutomatic) { if isAutomatic { sync() } }
         .onChange(of: editing) { if !editing { commit() } }
     }
@@ -153,9 +161,9 @@ struct NumberSlider: View {
         return v
     }
 
-    private func sync() {
-        entry.show(display?(value) ?? String(format: "%.\(decimals)f", value))
-    }
+    private var shownText: String { display?(value) ?? String(format: "%.\(decimals)f", value) }
+
+    private func sync() { entry.show(shownText) }
 
     private func commit() {
         if let number = entry.typed { value = min(max(number, range.lowerBound), range.upperBound) }

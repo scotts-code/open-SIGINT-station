@@ -492,16 +492,20 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Open a recording. Beside the playback slider at the bottom are the time
   it was recorded and the time played, such as
   "Dec 29, 2026, 01:36:35 · 0:03.2 of 0:09.8".
-  Drag the slider left without letting go: the text says "Back", how far, and
-  the time it will go to. Let go: a dotted white line on the waterfall says
-  the same, and new lines carry on above it. Drag right: it says "Ahead".
-  The slider keeps its length throughout, and no "samples dropped" appears.
+  Drag the slider left without letting go: the waterfall and the spectrum
+  follow it, and the text says "Back", how far, and the time. Let go: it plays
+  on from there, with no jump in the picture. Drag right: it says "Ahead". The
+  slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] Pause the recording and drag the slider: the picture follows. Let go: it
+  stays paused on the new picture. Press play: new lines carry on above it.
+  Try it zoomed in, and with a long recording at 2 MS/s or more: the picture
+  may be rough while you drag, and sharpens when you stop.
 - [ ] The times down the left of the waterfall, at the pointer and on a box are
   when the signal was recorded, the same as in the inspector. Let the recording
   run past its end: a dotted line says "recording starts over", and the times
   begin again above it. Then open a receiver: new lines show the time now.
-- [ ] Pause the recording, move the slider twice, and press play: one dotted
-  line, for the whole move.
+- [ ] Scroll the waterfall back after moving the slider: a dotted line says
+  "recording moved back" or "ahead" and how far, where the new part begins.
 - [ ] Move the recording's slider back, then draw a box on the older lines.
   The label, the box's name and the tool bar should say it has no raw signal.
   The quit window should list it grayed out.
@@ -813,6 +817,12 @@ use (light or dark), and anything cut off or hard to read.
   "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
   draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
   pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Type the analysis band: in the sidebar's Signals tab, type a center in the
+  empty Center field and press Return: two yellow lines appear around it. Type
+  `25k` for Width: the lines close in on the same center, and From and to change
+  with them. Drag the Width slider: the lines follow smoothly. Type a new From:
+  only the lower line moves. Type a From above the upper edge: the whole band
+  moves there, as wide as before. Turn Auto on: all four fields go empty.
 - [ ] Time on the waterfall: let it run for five minutes, then choose the
   longest time from **Time on screen** at the bottom right. All five minutes
   show at once, new lines still come in at the top, and the clock times, boxes
