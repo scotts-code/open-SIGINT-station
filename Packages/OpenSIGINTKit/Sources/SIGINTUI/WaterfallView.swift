@@ -452,6 +452,10 @@ private struct WaterfallOverlay: View {
     @State private var menuPoint = CGPoint(x: 0.5, y: 0.5)
     /// The display's height at that click.
     @State private var menuHeight: CGFloat = 1
+    /// What its notch commands act on.
+    @State private var menuNotch: NotchController.Target?
+    /// Points either side of a right-click searched for a spike to notch.
+    private static let notchReach: CGFloat = 8
     /// The box being drawn with ⇧ on the waterfall, in the waterfall area's points.
     @State private var boxStart: CGPoint?
     @State private var boxEnd: CGPoint?
@@ -480,6 +484,7 @@ private struct WaterfallOverlay: View {
                     drawListenZoomSpan(context, size: canvasSize, split: split)
                     drawDecoders(context, size: canvasSize, bars: bars)
                     drawVFO(context, size: canvasSize)
+                    drawNotches(context, size: canvasSize, split: split, top: top)
                     drawMarkers(context, size: canvasSize)
                     let belowBars = drawMeasurementBars(context, size: canvasSize, split: split)
                     drawStopbands(context, size: canvasSize, split: split, labelY: belowBars)
@@ -531,9 +536,12 @@ private struct WaterfallOverlay: View {
             .overlay(alignment: .topLeading) { AnalysisBandChip(controller: controller, width: size.width, split: split) }
             .overlay(alignment: .topTrailing) {
                 if controller.captureRate > 0 {
-                    ZoomChip(controller: controller)
-                        .padding(.top, 6)
-                        .padding(.trailing, 8)
+                    VStack(alignment: .trailing, spacing: 4) {
+                        ZoomChip(controller: controller)
+                        HiddenNotchesChip(controller: controller)
+                    }
+                    .padding(.top, 6)
+                    .padding(.trailing, 8)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -573,6 +581,7 @@ private struct WaterfallOverlay: View {
             }, onRightClick: { point in
                 menuPoint = point
                 menuHeight = size.height
+                findNotch(at: point.x, width: size.width)
             }, onFineTune: { steps in
                 guard controller.audio.enabled else { return false }
                 controller.stepVFO(by: steps)
@@ -862,6 +871,7 @@ private struct WaterfallOverlay: View {
                 controller.checkSignal(near: here)
             }
         }
+        NotchMenuItems(controller: controller, target: menuNotch ?? .place(here), fromZoom: false)
         Menu("Peak Search") { PeakSearchMenuItems(controller: controller) }
         if !controller.markers.isEmpty {
             MarkerMenuItems(controller: controller)
@@ -1132,6 +1142,30 @@ private struct WaterfallOverlay: View {
                      at: CGPoint(x: xv + 6, y: 4), anchor: .topLeading)
     }
 
+    /// What a right-click's notch commands act on. `x`: as a fraction of the width.
+    private func findNotch(at x: CGFloat, width: CGFloat) {
+        let view = controller.viewport
+        let here = view.frequency(atFraction: Double(x))
+        let reach = Double(Self.notchReach / max(width, 1)) * view.visibleWidth
+        menuNotch = controller.notches.target(at: here, reach: reach, fromZoom: false)
+    }
+
+    /// The notches: a pink mark at the top, and their width where it is wide
+    /// enough to see. Hidden ones are covered, but never the band plan bars.
+    private func drawNotches(_ context: GraphicsContext, size: CGSize, split: CGFloat, top: CGFloat) {
+        let hides = controller.audio.placedNotches.hidden
+        let view = controller.viewport
+        for band in controller.notches.bands {
+            let x0 = CGFloat(view.fraction(of: band.range.lowerBound)) * size.width
+            let x1 = CGFloat(view.fraction(of: band.range.upperBound)) * size.width
+            guard x1 > -6, x0 < size.width + 6 else { continue }
+            let drawing = NotchDrawing(low: x0, high: x1, isHidden: hides)
+            drawing.draw(context, from: 0, to: split)
+            drawing.draw(context, from: top, to: size.height)
+            drawing.drawMark(context)
+        }
+    }
+
     /// Marker lines: dashed, solid when locked; the two the readout
     /// compares are brighter, the one it measures to thicker.
     private func drawMarkers(_ context: GraphicsContext, size: CGSize) {
@@ -1257,9 +1291,7 @@ private struct WaterfallOverlay: View {
     }
 
     private func setBand(_ a: Double, _ b: Double) {
-        // Stops at the edges of a saved box's band, as a box does.
-        guard let kept = StationController.clamp(a, b, to: controller.savedBand), kept.upperBound > kept.lowerBound else { return }
-        controller.analysisBand.mode = .manual(lower: kept.lowerBound, upper: kept.upperBound)
+        controller.setAnalysisBand(a, b)
     }
 
     private func zoomGesture(width: CGFloat) -> some Gesture {

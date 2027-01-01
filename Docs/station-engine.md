@@ -23,8 +23,30 @@ its own FFT elsewhere), so the Mac keeps the fast path.
 | 3. Analysis off the main thread | Detection and carrier inventory run on their own queue; large copies and file writes leave the main thread; fixes from the step 1-2 review | Done (PR 79) |
 | 4. Channels | One channelizer; listening, Listen Zoom and live decoders use channels | Done (PR 79) |
 | Sound path | Listen has a thread and a place in the ring of its own; `RingFollower`, the shared way to follow a ring | Done |
+| Sample intake | Samples enter the ring on a thread of their own; a new buffer length without a pause; line times from the sample count | Done |
 | 5. Several sources at once | An engine per device, tuner leases, session and analysis format v2 | Planned |
 | 6. Commands and the signal log | Commands for every action, one SQLite signal log, a headless build | Planned |
+
+## How samples enter
+
+- A source puts its blocks into a `BlockOutlet` (`SIGINTCore/BlockOutlet.swift`),
+  straight from the driver's callback. In the app that is a `BlockQueue`,
+  which never makes the driver wait and keeps up to 5 seconds of signal. The
+  simulated receiver does wait, so on a slow computer its signal runs slow
+  instead of losing samples.
+- `SampleIntake` (`SIGINTStation/SampleIntake.swift`) is the thread that takes
+  them from there into the ring. It does nothing else and uses none of
+  Swift's shared task threads, which decoders and analyses can keep busy.
+  The screen gets its blocks from a short queue behind it, which may skip.
+- A new buffer length used to copy every sample before the next block could
+  come in, which took seconds for a long buffer. `SampleRing.Resize` copies in
+  the background while the old ring goes on, and the two are swapped when
+  little is left. A longer buffer is there a moment after it is chosen, and
+  both rings are in memory until then.
+- `SampleClock` gives the waterfall's lines the time their samples came: it
+  counts samples and is steered, by at most 2 ms a second, to the time the
+  driver noted for its blocks. Before, a line got the time it reached the
+  screen. `makeBlockStream` is still there for tests and small tools.
 
 ## The sound path
 
@@ -56,7 +78,8 @@ holes in the sound. Now the sound has its own way from the ring:
   several can run at once. The privacy policy is applied in the
   demodulator, as before.
 - The noise blanker works on its copy of the capture, before the channel is
-  cut, and the automatic notch on the sound after the demodulator. The ring,
+  cut, the notches the user placed on the channel before the demodulator,
+  and the automatic notch on the sound after it. The ring,
   and everyone else who reads it, keeps the signal as it was received.
 - It skips only when it is over 2 seconds behind, which a Mac that keeps up
   never reaches.

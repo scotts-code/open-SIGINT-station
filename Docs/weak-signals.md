@@ -12,6 +12,7 @@ unless you choose otherwise.
 | Random noise, and the signal repeats itself | Repeat finder | At least five repeats, no longer than half a second each |
 | Short, strong clicks | Noise blanker (Listen) | Clicks shorter than about a millisecond |
 | A steady whistle in the voice | Automatic notch (Listen) | A tone that holds its pitch for half a second |
+| A steady line at a known radio frequency | My Notches (Listen) | A line narrower than the signal you want |
 
 None of them recovers a signal that is one of a kind and spread as widely as
 the noise. Averaging over the signal's own size (the inspector's Smoothing)
@@ -113,6 +114,31 @@ its tone was last there, and the pitch is remembered for 3 minutes more: if it
 comes back, the notch is on again after about 0.2 s. With five notches in use,
 one whose tone is gone makes room for a new tone. Moving the listening
 frequency by 1 kHz or more, or changing the mode, forgets them all.
+
+## My Notches
+
+Code: `NotchFilter` and `PlacedNotch` in `SIGINTAudio`, `NotchController` in
+`SIGINTUI`. On, but with an empty list, to start with.
+
+Each notch has a radio frequency and a width (120 Hz to start with, 10 Hz to
+20 kHz). It works on the channel before the demodulator, so it does the same
+in every mode, CW included: the notch's middle is moved to 0 Hz, a
+fourth-order Butterworth high-pass takes out half the width on either side,
+and the channel is moved back. Up to 12 notches act on one channel at a time,
+those nearest its middle first.
+
+The list is kept for each receiver model in `notches.json`, beside the
+session. **Receiver's own lines** adds a 200 Hz notch on each line saved as
+made by the receiver (Check Signal, the birdie hunt, the site noise survey)
+that falls in the capture as it is tuned now.
+
+Live decoders filter their own copy of the signal the same way, if wanted.
+Decoding a selection or a file, recordings, measurements and detections always
+use the signal as it was received. Hiding notches covers them on the display
+with a hatched gray gap; the spectrum is never filled in with a guess.
+
+A notch also removes any real signal inside its width, and can't undo an
+overloaded receiver.
 
 ## Tried and not used
 

@@ -6,6 +6,7 @@
 #if canImport(Observation)
 import Foundation
 import Observation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
 import SIGINTDetect
@@ -449,7 +450,7 @@ public final class DecoderController {
                                        analysisBand: settings.usesAnalysisBand ? station.manualBand : nil,
                                        listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil,
                                        listenFilter: filter.low ... filter.high, now: Date().timeIntervalSince1970,
-                                       isRecording: isRecording)
+                                       isRecording: isRecording, notches: station.notches.decoderBands)
         // The self-test took the receiver while this ran.
         if station.selfTest.isRunning { return await pauseForSelfTest() }
         if let plan = result.newPlan { applyPlan(plan, goingOn: result.goingOn) }
@@ -545,6 +546,13 @@ public final class DecoderController {
                 $0.source == entry.source && $0.mode == mode && $0.picture.isFinished && abs($0.time.timeIntervalSince(entry.time)) < 1
             }) {
                 if picture.rows > pictures[i].picture.rows { (pictures[i].picture, pictures[i].text) = (picture, entry.text) }
+                continue
+            } else if jobID != nil, pictures.contains(where: { shown in
+                // The bands of a standard frequency and of Listen can overlap, and both then hold the same sender.
+                shown.jobID != jobID && jobs.contains { $0.id == shown.jobID } && shown.mode == mode
+                    && abs(shown.frequencyHz - entry.frequencyHz) < 100
+                    && abs(shown.time.timeIntervalSince(entry.time)) < SSTVModulator.duration(of: mode) ?? 0
+            }) {
                 continue
             } else {
                 pictures.append(ReceivedPicture(id: nextID, jobID: jobID, key: key, time: entry.time, source: entry.source,
@@ -1029,7 +1037,7 @@ public final class DecoderController {
     /// Decodes a whole SigMF recording with every decoder whose band it
     /// covers: FT8, FT4 and WSPR on their standard frequencies (in UTC slots
     /// from the recording's start time), Meshtastic on the chosen presets,
-    /// APRS on its channels, SSTV from the space station, ADS-B on 1090 MHz.
+    /// APRS on its channels, SSTV on its usual frequencies, ADS-B on 1090 MHz.
     /// Only the first capture segment is used if the recording was retuned.
     public func decodeRecording(url: URL) {
         guard !isDecodingRecording else { return }
@@ -1210,7 +1218,8 @@ actor DecoderEngine {
 
     func step(capture: SourceEngine, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
               usableHalfWidth: Double?, analysisBand: ClosedRange<Double>? = nil, listenHz: Double? = nil,
-              listenFilter: ClosedRange<Double> = -300 ... 300, now: Double, isRecording: Bool = false) -> StepResult {
+              listenFilter: ClosedRange<Double> = -300 ... 300, now: Double, isRecording: Bool = false,
+              notches: [NotchBand] = []) -> StepResult {
         var result = StepResult()
         guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
@@ -1232,7 +1241,7 @@ actor DecoderEngine {
             heldJob = nil
             // Tuning a little must not cut off a picture either: its band stays until it ends.
             if let job = old?.receivingPicture,
-               let i = plan.jobs.firstIndex(where: { $0.decoderID == SSTVDecoder.liveID && $0.id != "sstv@space" }),
+               let i = plan.jobs.firstIndex(where: { $0.decoderID == SSTVDecoder.liveID && !DecoderFrequencies.isStandardSSTV($0.id) }),
                plan.jobs[i] != job, plan.jobs[i].lowerHz < job.upperHz, job.lowerHz < plan.jobs[i].upperHz {
                 plan.jobs[i] = job
                 heldJob = job.id
@@ -1261,6 +1270,7 @@ actor DecoderEngine {
             result.newPlan = plan
         }
         guard let pipeline, let follower, !pipeline.plan.jobs.isEmpty else { return result }
+        pipeline.setNotches(notches)
         let piece = DecoderPlan.pieceLength(sampleRate: rate, atMost: 1 << 21)
         var position = follower.nextIndex ?? range.upperBound
         while position < range.upperBound, let block = follower.next(limit: min(piece, range.upperBound - position)) {

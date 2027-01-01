@@ -75,7 +75,9 @@ public final class InterferenceController {
     public private(set) var band: ClosedRange<Double>?
     public internal(set) var survey = SiteNoiseSurveyState()
     /// What each receiver was found to make itself.
-    public private(set) var ownLines: ReceiverOwnLines
+    public internal(set) var ownLines: ReceiverOwnLines {
+        didSet { if station?.audio.placedNotches.receiverLines == true { station?.updateSound() } }
+    }
     /// Noise sources the user has named, by name.
     public private(set) var namedSources: [NamedNoiseSource]
 

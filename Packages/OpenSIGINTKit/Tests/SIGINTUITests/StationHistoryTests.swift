@@ -44,6 +44,27 @@ final class StationHistoryTests: XCTestCase {
         }
     }
 
+    /// The length of the buffer changes while the receiver runs: no sample
+    /// is lost, and the lines go on in order.
+    func testTheBufferLengthChangesWhileReceiving() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        try await wait(60) { controller.displayHistory.count >= 5 }
+        let channel = controller.displayedChannel
+        let end = try XCTUnwrap(controller.capture.sampleRange(channel: channel)).upperBound
+        controller.capture.setRollingDuration(3)
+        try await wait(60) { (controller.capture.sampleRange(channel: channel)?.upperBound ?? 0) > end + 1_000_000 }
+        XCTAssertEqual(controller.capture.status().dropped, 0)
+        let history = controller.displayHistory
+        let newest = try XCTUnwrap(history.newestNumber)
+        let lines = ((newest - history.count + 1) ... newest).compactMap { history.line(number: $0) }
+        XCTAssertGreaterThan(lines.count, 5)
+        for (line, next) in zip(lines, lines.dropFirst()) {
+            XCTAssertLessThan(line.sampleIndex, next.sampleIndex)
+            XCTAssertLessThanOrEqual(line.time, next.time)
+        }
+    }
+
     func testScrollsBackAndSelectsARegionWithItsRawSignal() async throws {
         let controller = try makeController()
         defer { controller.close() }

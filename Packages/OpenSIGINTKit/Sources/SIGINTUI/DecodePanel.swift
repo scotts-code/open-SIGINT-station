@@ -278,6 +278,18 @@ struct DecodePanelLine: Identifiable, Equatable {
         return lines
     }
 
+    /// The lines in the order the app shows them. The heading of a stretch of
+    /// running text goes over its newest line, and says when it started.
+    static func newestFirst(_ lines: [DecodePanelLine]) -> [DecodePanelLine] {
+        var out = lines, heading: String?
+        for i in lines.indices {
+            if let starts = lines[i].heading { heading = "From " + starts }
+            let isLast = i + 1 == lines.count || lines[i + 1].heading != nil
+            out[i].heading = isLast ? heading : nil
+        }
+        return out.reversed()
+    }
+
     static func message(_ entry: DecodeLogEntry) -> DecodePanelLine {
         DecodePanelLine(id: String(entry.id), time: entry.time, frequencyHz: entry.frequencyHz, snrDB: entry.snrDB, text: entry.text, fields: entry.fields)
     }
@@ -285,11 +297,11 @@ struct DecodePanelLine: Identifiable, Equatable {
     /// "03:15:45  7.0752 MHz  12 dB", before a message; empty for running text.
     var prefix: String {
         guard let time else { return "" }
-        return [DecodeClock.shared.utcText(time), frequencyHz.map(FrequencyLabel.mhz), snrDB.map { String(format: "%.0f dB", $0) }]
+        return [DecodeClock.shared.utcText(time), frequencyHz.map(FrequencyLabel.column), snrDB.map { String(format: "%.0f dB", $0) }]
             .compactMap { $0 }.joined(separator: "  ")
     }
 
-    /// The lines as text to paste elsewhere.
+    /// The lines as text to paste elsewhere, to be read from the top: oldest first.
     static func text(_ lines: [DecodePanelLine]) -> String {
         lines.flatMap { line -> [String] in
             [line.heading, line.time == nil ? line.text : line.prefix + "  " + line.text].compactMap { $0 }

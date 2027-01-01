@@ -517,19 +517,31 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Open a recording. Beside the playback slider at the bottom are the time
   it was recorded and the time played, such as
   "Dec 29, 2026, 01:36:35 · 0:03.2 of 0:09.8".
-  Drag the slider left without letting go: the text says "Back", how far, and
-  the time it will go to. Let go: a dotted white line on the waterfall says
-  the same, and new lines carry on above it. Drag right: it says "Ahead".
-  The slider keeps its length throughout, and no "samples dropped" appears.
+  Drag the slider left without letting go: the waterfall and the spectrum
+  follow it, and the text says "Back", how far, and the time. Let go: it plays
+  on from there, with no jump in the picture. Drag right: it says "Ahead". The
+  slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] Above the slider is a small picture of the whole recording, with a white
+  line that stays in line with the slider's knob from one end to the other.
+  Click or drag on it: that does the same as the slider. For a long recording
+  the text beside it says how much of the file it samples.
+- [ ] Pause the recording and drag the slider: the picture follows. Let go: it
+  stays paused on the new picture. Press play: new lines carry on above it.
+  Try it zoomed in, and with a long recording at 2 MS/s or more: the picture
+  may be rough while you drag, and sharpens when you stop.
 - [ ] The times down the left of the waterfall, at the pointer and on a box are
   when the signal was recorded, the same as in the inspector. Let the recording
   run past its end: a dotted line says "recording starts over", and the times
   begin again above it. Then open a receiver: new lines show the time now.
-- [ ] Pause the recording, move the slider twice, and press play: one dotted
-  line, for the whole move.
-- [ ] Move the recording's slider back, then draw a box on the older lines.
-  The label, the box's name and the tool bar should say it has no raw signal.
-  The quit window should list it grayed out.
+- [ ] Scroll the waterfall back after moving the slider: a dotted line says
+  "recording moved back" or "ahead" and how far, where the new part begins.
+- [ ] Move the recording's slider back, then draw a box on the older lines, and
+  another on a part you only moved to without playing. Both should have their
+  raw signal: press ⌘I, and the Inspector shows the same signal as the
+  waterfall, at the same times. No raw IQ limit line shows on the recording.
+- [ ] Close the recording and draw a box on its lines. The label, the box's name
+  and the tool bar should say it has no raw signal. The quit window should list
+  it grayed out. The boxes drawn before still have theirs.
 - [ ] While the waterfall is paused with a box on it, nothing should be drawn
   half over something else: the Live button, the radar labels, the box's name
   and frequencies, the tool bar, the "raw IQ limit" label and the pointer's
@@ -838,6 +850,12 @@ use (light or dark), and anything cut off or hard to read.
   "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
   draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
   pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Type the analysis band: in the sidebar's Signals tab, type a center in the
+  empty Center field and press Return: two yellow lines appear around it. Type
+  `25k` for Width: the lines close in on the same center, and From and to change
+  with them. Drag the Width slider: the lines follow smoothly. Type a new From:
+  only the lower line moves. Type a From above the upper edge: the whole band
+  moves there, as wide as before. Turn Auto on: all four fields go empty.
 - [ ] Time on the waterfall: let it run for five minutes, then choose the
   longest time from **Time on screen** at the bottom right. All five minutes
   show at once, new lines still come in at the top, and the clock times, boxes
@@ -1120,6 +1138,9 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] With Tuner 2 shown, turn Dual tuner off: Tuner 2 keeps running alone on
   its own frequency, input and gain. Turn it on again: Tuner 2 stays shown as it
   was, and Tuner 1 comes back on its own settings.
+- [ ] With one tuner at 6 MS/s, turn Dual tuner on (2 MS/s each), then off: the
+  Sample rate pop-up button is back at 6 MS/s. Do it again, but quit and reopen the
+  app while Dual tuner is on: turning it off still goes back to 6 MS/s.
 - [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
   (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
   without retuning it: it shows its own band at once, not Tuner 1's stations
@@ -1204,6 +1225,16 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
   should get quieter, more so as you move **Silencing** to the right, and the
   last line under it should show a small percentage. The
   waterfall should look the same with it on and off.
+- [ ] **My Notches**: in Listen Zoom, right-click a steady spike inside your filter
+  and choose **Notch This Spike**. Its tone should stop at once, and a pink
+  notch should show in both displays. Drag its edge wider and narrower, then
+  its middle to move it. Turn it off and on in the list under Automatic notch.
+- [ ] Retune by a few kHz: the notch should stay on its radio frequency. Quit and
+  open the app again: it should still be listed.
+- [ ] Turn on **Hide on the display**: a gray hatched gap should cover the notch, with
+  "1 notch hidden" at the top right. Click **Show** there.
+- [ ] If you have saved lines as the receiver's own, turn on **Receiver's own lines**:
+  the line under it should say how many are saved for this tuning.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 
@@ -1565,8 +1596,9 @@ The Decode menu is right after the Listen menu.
   line named Decode should be at the bottom of the main window. In Add Decoder, FT8 should be
   under "Can run now" with "at 7.074 MHz", and ADS-B under "Nothing to read here
   now". Choose FT8: a violet tab should open and messages should come every 15 s,
-  the newest at the bottom, and no window should open. Scroll up in the text: it should stay
-  where you put it when new messages come. Add RTTY, go back and forth between the tabs, press
+  the newest at the top, and no window should open. Scroll down in the text: it should stand
+  still when new messages come, and "Show 3 New" should appear and go back to the top. Same in
+  the Decoders window's Messages list. Add RTTY, go back and forth between the tabs, press
   Listen Here on FT8 (Listen should go to 7.074 MHz), then press Stop.
 - [ ] **Decode panel, size:** drag its top edge, double-click the edge, fold it with the
   triangle, hide it with View > Decode Panel, then click a violet name above the waterfall:
@@ -1724,7 +1756,7 @@ The Decode menu is right after the Listen menu.
 - [ ] **A recording after Tuner 2:** in dual tuner mode show Tuner 2, then open a
   recording. It should draw, sound and decode at once. Open the receiver again:
   Tuner 2 should still be the one shown.
-- [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
+- [ ] **SSTV (part of a picture read on the air 2027-01-01, a whole one not yet):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
   Turn on Decode > Live SSTV Pictures. Open the Decoders window on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow
   line by line, with its mode under it. Afternoons and weekends are busiest.
@@ -1732,7 +1764,10 @@ The Decode menu is right after the Listen menu.
   tabs, from Messages to Outside Decoder, should stay in view. The Pictures tab's
   status lines should be about SSTV only.
 - [ ] **SSTV while tuning:** during a picture, move the Listen frequency a few
-  kilohertz away and back. The picture should go on to its end.
+  kilohertz away and back, also with a picture that is not on a standard frequency. The picture should go on to its end.
+- [ ] **SSTV, standard frequencies:** tune near 14.230 MHz, turn on Live SSTV Pictures
+  and put Listen 5 kHz or more away. A picture sent on 14.230 MHz should still appear,
+  and go on when Listen moves. The Pictures tab's status line says SSTV 14.230 MHz.
 - [ ] **SSTV, keep it:** press Save Picture… and open the PNG file. Press Copy and
   paste it in Notes. Remove takes only that picture away.
 - [ ] **SSTV in a box:** box a whole picture and use Decode > Decode Selection > SSTV

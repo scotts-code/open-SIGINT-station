@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTStation
 import SIGINTDecode
@@ -64,6 +65,9 @@ final class NarrowbandTap {
     private(set) var origin: Int?
 
     private let channel: ChannelTap
+    /// Taken out of the band, by frequency from the capture's center, Hz.
+    var notches: [NotchBand] = []
+    private let notchFilter = NotchFilter()
     /// Input index the next samples must start at.
     private(set) var nextInput: Int?
     /// Channel samples dropped at the start (filters filling).
@@ -95,7 +99,8 @@ final class NarrowbandTap {
         if let nextInput, startIndex != nextInput { return false }
         nextInput = startIndex + samples.count / 2
         let block = IQBlock(samples: samples, sampleRate: inputRate, centerFrequency: 0, startIndex: startIndex)
-        guard let part = channel.process(block) else { return true }
+        guard var part = channel.process(block) else { return true }
+        part.samples = notchFilter.process(part.samples, sampleRate: part.sampleRate, center: offsetHz, bands: notches)
         if origin == nil {
             // Leave out the samples whose filter span reaches before the
             // first input (twice the delay covers the longest filter).
@@ -213,10 +218,16 @@ final class DecoderPipeline {
 
     /// The job that is receiving a picture on the Listen frequency, if one is.
     var receivingPicture: DecodeJob? {
-        plan.jobs.first { $0.decoderID == SSTVDecoder.liveID && $0.id != "sstv@space" && isReceivingPicture($0.id) }
+        plan.jobs.first { $0.decoderID == SSTVDecoder.liveID && !DecoderFrequencies.isStandardSSTV($0.id) && isReceivingPicture($0.id) }
     }
 
     func isReceivingPicture(_ jobID: String) -> Bool { memories[jobID].map(SSTVDecoder.isReceiving) ?? false }
+
+    /// What every job leaves out from now on, radio frequencies.
+    func setNotches(_ bands: [NotchBand]) {
+        let shifted = bands.map { (band: NotchBand) -> NotchBand in NotchBand(frequency: band.frequency - centerHz, width: band.width) }
+        for tap in taps.values { tap.notches = shifted }
+    }
 
     /// Moves the time reference (for example after the sample clock has
     /// drifted from the wall clock).
