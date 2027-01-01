@@ -366,9 +366,9 @@ extension StatusBar {
     }
 }
 
-/// Plays, pauses and moves the open recording. The recording moves once the
-/// slider rests: every move starts the spectrum over, so following the pointer
-/// would leave the waterfall without new lines for the whole drag.
+/// Plays, pauses and moves the open recording, as a video player does: while
+/// the slider is dragged the waterfall and spectrum show the place it is at,
+/// drawn from the file, and the recording moves there once it is let go.
 private struct FileTransport: View {
     let controller: StationController
     /// Where the slider is held, 0 to 1.
