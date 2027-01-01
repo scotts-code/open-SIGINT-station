@@ -1730,16 +1730,18 @@ The Decode menu is right after the Listen menu.
   connected", and DSD-neo should list the call and play the voice. Then move
   the Listen frequency to 880 MHz or another blocked band: the tab should say
   "Not sent" and why.
-- [ ] **HD Radio, install:** without nrsc5, the Decode menu, Add Decoder, the
-  Listen section and Settings > Decoders should each say HD Radio needs an add-in.
-  Choose Decode > Live HD Radio (Needs an Add-In). The Decoders window should open
-  on the HD Radio tab and say so at the top.
-  Press Install nrsc5…: a sheet shows the lines first. Press Install: a
-  Terminal window runs them and asks whether to trust the recipe. When it ends
-  the tab should show where nrsc5 is by itself. (With nrsc5 already installed,
-  `brew uninstall nrsc5` first.) Without Homebrew the button is dimmed and the
-  tab says why.
-  Installing takes the version named in the recipe, `5c0de4d`.
+- [ ] **Add-in decoders:** Settings > Decoders should list HD Radio and Digital voice,
+  each with whether its program is there. Without nrsc5, the Decode menu, Add Decoder
+  and the Listen section should also say HD Radio needs an add-in.
+- [ ] **HD Radio, install:** press Set Up… there, in the Listen section, or in the
+  Decoders window's HD Radio tab: the same dialog opens. Open "Show what it runs",
+  then press Install nrsc5: a Terminal window runs the lines and asks whether to
+  trust the recipe. When it ends the dialog should show where nrsc5 is by itself.
+  (With nrsc5 already installed, `brew uninstall nrsc5` first.) Without Homebrew the
+  button is dimmed and step 1 says why. It takes the version named in the recipe, `5c0de4d`.
+- [ ] **Digital voice, connect:** press How to Connect…, then Start Sending with a
+  receiver running. Copy the Command should turn on, and the line at the top should
+  change when DSD-neo connects. Closing the dialog should not stop the sending.
 - [ ] **HD Radio, station:** tune the receiver near a strong FM station that
   has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
   put the Listen frequency on it. Within about 5 seconds the tab should say

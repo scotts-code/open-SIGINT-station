@@ -132,6 +132,17 @@ public final class ChannelLink {
         if next != state { state = next }
     }
 
+    /// What is being sent and who gets it.
+    var statusText: String {
+        switch state {
+        case .off: return "Off"
+        case let .waiting(reason): return reason
+        case let .sending(hz, programs):
+            let who = programs == 0 ? "no program connected yet" : programs == 1 ? "1 program connected" : "\(programs) programs connected"
+            return "Sending \(FrequencyLabel.mhz(hz)), 30 kHz wide: \(who)"
+        }
+    }
+
     /// The Terminal command that connects DSD-neo to the link.
     public var command: String? {
         guard let sampleRate, let hz = lastHz else { return nil }

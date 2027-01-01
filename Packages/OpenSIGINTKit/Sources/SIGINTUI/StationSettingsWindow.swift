@@ -251,26 +251,8 @@ private struct DecoderSettingsPane: View {
                 Text("US, 902 to 928 MHz").tag(MeshtasticRegion.us.name)
                 Text("EU, 868 MHz").tag(MeshtasticRegion.eu868.name)
             }
-            HDRadioProgramRow(controller: controller)
         }
-    }
-}
-
-private struct HDRadioProgramRow: View {
-    let controller: StationController
-
-    var body: some View {
-        let hd = controller.decoders.hdRadio
-        LabeledContent {
-            if controller.decoders.settings.nrsc5Path != nil {
-                Button("Use the Usual Folders") { hd.chooseDecoder(nil) }
-            }
-            Button("Choose…") { hd.pickDecoder() }
-        } label: {
-            Text("HD Radio add-in (nrsc5)")
-            Text(hd.decoder?.path ?? "Not set up. HD Radio does not work without this separate free program. The HD Radio tab of the Decoders window shows how to add it.")
-        }
-        .onAppear { hd.findDecoder() }
+        AddInDecoderSection(controller: controller)
     }
 }
 #endif

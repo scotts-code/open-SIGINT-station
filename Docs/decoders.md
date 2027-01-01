@@ -687,9 +687,10 @@ separate program. Until nrsc5 is found, the menus, the Listen section and
 Settings say that HD Radio needs an add-in. It is off at every launch.
 
 * The app looks for nrsc5 in `/opt/homebrew/bin`, `/usr/local/bin`,
-  `/opt/local/bin` and the search path; Choose… in the HD Radio tab picks
-  another place. Install nrsc5… shows the lines that install it with
-  Homebrew, then runs them in a Terminal window (`HDRadioInstaller`), where
+  `/opt/local/bin` and the search path; Choose… in its setup dialog
+  (Settings > Decoders > Set Up…, `AddInDecoderViews.swift`) picks
+  another place. Install nrsc5 runs the lines that install it with
+  Homebrew, which the dialog shows, in a Terminal window (`HDRadioInstaller`), where
   the user answers Homebrew's question about trusting the recipe. The app
   only waits for the result. The lines can be pasted by hand too: a
   recipe in a local tap (Homebrew no longer installs from a file) that names

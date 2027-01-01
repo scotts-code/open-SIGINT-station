@@ -9,7 +9,7 @@ thresholds, stays in the main window.
 | General | Keep the Mac awake, the question about saving the analysis, the timers in the status bar, resetting to defaults, the list of private bands |
 | Files | The [save folder](save-folder.md), the storage limits for kept signal and carrier data, and whether decoded bits may be saved |
 | Display | Snapping clicks and markers, how the waterfall follows a retune, tints and filter shading |
-| Decoders | [Where each live decoder looks](decoders.md), the MARS and CAP bands, the Meshtastic region, and the nrsc5 program |
+| Decoders | [Where each live decoder looks](decoders.md), the MARS and CAP bands, the Meshtastic region, and the add-in decoders: HD Radio (nrsc5) and digital voice (DSD-neo), with the steps to add each |
 | Online Data | [Propagation data](propagation-context.md): off until you turn it on |
 
 The private bands are a list to read. It is built in and has no switch.
