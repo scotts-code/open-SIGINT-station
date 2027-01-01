@@ -685,6 +685,17 @@ public final class StationController {
     @ObservationIgnored var recordingAnchor: TimeAnchor?
     /// A move whose first waterfall line has not come yet.
     @ObservationIgnored var pendingPlaybackJump: PlaybackJump?
+    /// The playback slider being dragged, or just let go.
+    @ObservationIgnored var browse: PlaybackBrowse?
+    /// Lines drawn from the file and not yet sharp after the slider was let go.
+    @ObservationIgnored var sharpening: Task<Void, Never>?
+    /// After a move, lines from before it are still on their way: only ones
+    /// past this sample are taken, until the first has come.
+    @ObservationIgnored var playsOnFrom: (sample: Int, until: Date)?
+    /// Lines drawn from the file without playing it, which have no raw signal.
+    @ObservationIgnored var drawnLines: [ClosedRange<Int>] = []
+    /// Counts changes of lines already in the history.
+    @ObservationIgnored var historyRevision = 0
     /// The latest display-data sweep track of a selected box.
     public internal(set) var sweepTrack: SweepTrackResult?
     /// An event just jumped to, drawn highlighted for a moment.
@@ -816,7 +827,7 @@ public final class StationController {
     var agcGainRefreshed = Date.distantPast
     public private(set) var droppedSamples = 0
     public private(set) var isPlayingFile = false
-    public private(set) var fileProgress: Double = 0
+    public internal(set) var fileProgress: Double = 0
 
     @ObservationIgnored public let drivers: [any ReceiverDriver]
     @ObservationIgnored public let profileStore: ProfileStore
@@ -1084,7 +1095,11 @@ public final class StationController {
             sourceName = device.name
             errorMessage = nil
             dismissedMessage = nil
+            // The single-tuner rate is kept, for a receiver that was left
+            // with both tuners on.
+            let singleTunerRate = savedSource.flatMap { $0.matches(device) ? $0.singleTunerRate : nil }
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
+            savedSource?.singleTunerRate = singleTunerRate
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
@@ -1318,6 +1333,8 @@ public final class StationController {
         let dualMode = profile.operatingModes.first { $0.channels == 2 }
         let singleMode = profile.operatingModes.first { $0.channels == 1 }
         if dual, let dualMode, profile.inputs.count >= 2 {
+            // Both tuners may need another rate (the RSPduo: 2 MS/s each).
+            if channelSettings.count == 1 { savedSource?.singleTunerRate = first.sampleRate }
             first.modeName = dualMode.name
             first.sampleRate = dualMode.sampleRates.maximum
             // Running on tuner 2 alone: it stays as it is, as tuner 2, and
@@ -1365,6 +1382,12 @@ public final class StationController {
             if (try? profile.validate([kept])) == nil {
                 kept = first
                 kept.modeName = singleMode.name
+            }
+            // Back to the rate from before both tuners ran.
+            if channelSettings.count > 1, let rate = savedSource?.singleTunerRate {
+                var back = kept
+                back.sampleRate = rate
+                if (try? profile.validate([back])) != nil { kept = back }
             }
             channelSettings = [kept]
             displayedChannel = 0
@@ -1469,6 +1492,12 @@ public final class StationController {
 
     public func toggleFilePlayback() {
         guard let fileSource else { return }
+        if let browse {
+            // Held by the slider: what it does when let go.
+            browse.playsOn.toggle()
+            isPlayingFile = browse.playsOn
+            return
+        }
         if fileSource.status.isPlaying { fileSource.pause() } else { fileSource.play() }
     }
 
@@ -1483,6 +1512,8 @@ public final class StationController {
     /// waterfall marks where its lines carry on from there.
     public func seekFile(toFraction fraction: Double) {
         guard let fileSource else { return }
+        abandonBrowsing()
+        playsOnFrom = nil
         notePlaybackJump(fileSource.seek(toFraction: fraction), in: fileSource.recording)
         fileProgress = min(max(fraction, 0), 1)
     }
@@ -1500,6 +1531,7 @@ public final class StationController {
 
     /// Stops the source and releases the receiver.
     public func close() {
+        abandonBrowsing()
         selfTest.receiverWillClose()
         signalCheck.receiverWillClose()
         // A retune still waiting to be logged goes in before the stop.
@@ -2434,7 +2466,14 @@ public final class StationController {
                         // around from the far edge.
                         let capture = block.centerFrequency.map { ($0 - block.sampleRate / 2) ... ($0 + block.sampleRate / 2) }
                         for row in zoom.process(chunk.block, vfo: vfo, span: span, capture: capture) {
-                            zoomFeed.append(row)
+                            // A recording comes evenly already, or faster
+                            // than real time.
+                            if file == nil {
+                                let end = Double(block.startIndex + block.count) / block.sampleRate
+                                zoomFeed.append(row, time: end - zoom.secondsSinceLine)
+                            } else {
+                                zoomFeed.append(row)
+                            }
                             zoomLines += 1
                         }
                     }
@@ -2542,6 +2581,7 @@ public final class StationController {
 
     /// Takes a new waterfall line (from the processing task, via the mailbox).
     func receive(_ row: WaterfallRow) {
+        guard isWanted(row) else { return }
         if row.centerFrequency != captureCenter || row.sampleRate != captureRate {
             // A retune or rate change: the old lines are on another axis.
             let first = captureRate == 0
@@ -2587,6 +2627,39 @@ public final class StationController {
             }
         }
     }
+
+    /// Shows other lines than the ones that came: `displayHistory` has been
+    /// changed. `top` is the newest with every bin, for the spectrum.
+    func showChangedHistory(top: WaterfallRow?) {
+        // The full-resolution rows belong to the lines before.
+        history.removeAll()
+        if let top, top.centerFrequency == captureCenter, top.sampleRate == captureRate {
+            spectrum = top.powerDB
+            spectrumDetail = top.detail
+            updateMarkerReadings()
+        }
+        historyRevision &+= 1
+        annotationBoxCache = nil
+        traceRing = TraceRing()
+        linesShown &+= 1
+    }
+
+    /// Redraws lines already in the history (`displayHistory` has other
+    /// levels for them); the newest rows stay.
+    func linesRedrawn() {
+        historyRevision &+= 1
+        traceRing = TraceRing()
+        linesShown &+= 1
+    }
+
+    /// Starts the peak traces again (another part of a recording).
+    func resetPeaks() {
+        peakHold.reset()
+        detailPeakHold.reset()
+    }
+
+    /// The part the lines are made finer for, nil when not zoomed in.
+    var detailRangeWanted: ClosedRange<Double>? { detailBox.value }
 
     /// The dB scale for the lines' own levels (not the fine zoomed part).
     var coarseScale: DisplayScale { lineScale ?? waterfall.scale }
@@ -2716,9 +2789,11 @@ public final class StationController {
         }
         if let fileSource {
             let fileStatus = fileSource.status
-            if isPlayingFile != fileStatus.isPlaying { isPlayingFile = fileStatus.isPlaying }
+            // The slider holds it only while it is dragged.
+            let playing = browse?.playsOn ?? fileStatus.isPlaying
+            if isPlayingFile != playing { isPlayingFile = playing }
             let progress = Double(fileStatus.position) / Double(max(fileSource.recording.sampleCount, 1))
-            if abs(progress - fileProgress) > 1e-4 { fileProgress = progress }
+            if browse == nil, abs(progress - fileProgress) > 1e-4 { fileProgress = progress }
         }
     }
 }
@@ -2740,6 +2815,9 @@ struct SessionState: Codable {
         /// Tuner 1's settings then, for turning dual-tuner mode on again
         /// while running on tuner 2 alone.
         var firstTuner: ReceiverSettings?
+        /// The sample rate from before dual-tuner mode was turned on, for
+        /// turning it off again: both tuners share a rate of their own.
+        var singleTunerRate: Double?
 
         func matches(_ device: ReceiverDeviceInfo) -> Bool {
             device.driverName == driverName && (device.name == deviceName || device.profileID == profileID)

@@ -137,7 +137,9 @@ actor FreeDVEngine {
     /// A plan seen once: a VFO on the move does not restart the decoder at
     /// every step.
     private var next: Plan?
-    private var cursor = 0
+    private var follower: RingFollower?
+    /// The sample after the last one read.
+    private var read = 0
     private var sent = 0
     /// Start of the decoder's clock on the capture's own count of samples.
     private var origin = 0
@@ -161,12 +163,8 @@ actor FreeDVEngine {
 
     func step(capture: SourceEngine, channel: Int, dialHz: Double, usableHalfWidth: Double,
               policy: PrivacyPolicy, recordingLength: Int? = nil) -> (FreeDVListener.State, [DecodeLogEntry]) {
-        guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
-              let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
-              let fc = probe.centerFrequency, probe.sampleRate > 0 else {
-            return wait("Waiting for samples.")
-        }
-        let rate = probe.sampleRate
+        guard let tuning = capture.tuning(channel: channel) else { return wait("Waiting for samples.") }
+        let fc = tuning.centerFrequency, rate = tuning.sampleRate
         let lo = dialHz - FreeDVDecoder.halfWidthHz, hi = dialHz + FreeDVDecoder.halfWidthHz
         if case let .blocked(reasons) = policy.check(FreeDVDecoder.descriptor, lowerHz: lo, upperHz: hi) {
             return wait("Not decoded: " + reasons.joined(separator: "; ") + ".")
@@ -183,34 +181,45 @@ actor FreeDVEngine {
                 next = now
                 return (.listening(FreeDVStatus()), [])
             }
-            guard start(now, range: range) else { return wait("The FreeDV decoder's files are missing from this copy of the app.") }
+            guard start(now) else { return wait("The FreeDV decoder's files are missing from this copy of the app.") }
+            follower = nil
         }
-        // A gap, or this fell behind by more than 2 s: start again.
-        if cursor < range.lowerBound || cursor > range.upperBound || Double(range.upperBound - cursor) > 2 * rate {
-            guard start(now, range: range) else { return wait("The FreeDV decoder could not be started.") }
+        if follower == nil || follower?.engine !== capture {
+            follower = RingFollower(engine: capture, tuner: channel, maximumLag: 2, startLag: 0.1, gaps: .silence)
         }
-        guard let tap, let resampler, let decoder,
-              let slice = capture.slice(channel: channel, range: cursor ..< range.upperBound), !slice.retuned,
-              slice.startIndex == cursor, tap.append(slice.samples, startIndex: slice.startIndex) else {
-            plan = nil
-            return (.listening(FreeDVStatus()), [])
-        }
-        cursor = slice.startIndex + slice.count
-        if let (samples, first) = tap.samples(sent ..< tap.outputEnd) {
-            sent = first + samples.count / 2
-            let output = decoder.process(resampler.process(samples))
-            audio.add(output.speech)
-            for one in output.transmissions {
-                if one.length != nil { audio.finish() }
-                heard.append(entry(one, dialHz: dialHz, rate: rate, anchor: capture.timeAnchor(channel: channel, near: cursor),
-                                   recordingLength: recordingLength))
+        while let block = follower?.next(limit: 1 << 20) {
+            guard block.centerFrequency == fc, block.sampleRate == rate else {
+                // From before the last retune, or from after one that came
+                // meanwhile: the next step checks that tuning first.
+                if block.startIndex + block.count > tuning.range.upperBound { break }
+                continue
             }
+            if tap?.nextInput.map({ $0 == block.startIndex }) == false {
+                // Samples are missing before these: start again.
+                guard start(now) else { return wait("The FreeDV decoder could not be started.") }
+            }
+            guard let tap, let resampler, let decoder else { break }
+            if tap.nextInput == nil { origin = block.startIndex }
+            tap.append(block.samples, startIndex: block.startIndex)
+            read = block.startIndex + block.count
+            if let (samples, first) = tap.samples(sent ..< tap.outputEnd) {
+                sent = first + samples.count / 2
+                let output = decoder.process(resampler.process(samples))
+                audio.add(output.speech)
+                for one in output.transmissions {
+                    if one.length != nil { audio.finish() }
+                    heard.append(entry(one, dialHz: dialHz, rate: rate, anchor: capture.timeAnchor(channel: channel, near: read),
+                                       recordingLength: recordingLength))
+                }
+            }
+            // Samples that came in meanwhile are for the next step.
+            if read >= tuning.range.upperBound { break }
         }
-        return (.listening(decoder.status), heard)
+        return (.listening(decoder?.status ?? FreeDVStatus()), heard)
     }
 
-    /// Starts afresh a tenth of a second back.
-    private func start(_ wanted: Plan, range: Range<Int>) -> Bool {
+    /// Starts afresh with the next samples.
+    private func start(_ wanted: Plan) -> Bool {
         audio.begin()
         next = nil
         guard let fresh = FreeDVDecoder(dialHz: wanted.dialHz) else { return false }
@@ -220,8 +229,6 @@ actor FreeDVEngine {
                             decimation: d, keepSeconds: 3)
         resampler = StreamResampler(inputRate: wanted.rate / Double(max(1, d)), outputRate: FreeDVDecoder.inputRate, cutoff: Self.cutoffHz)
         plan = wanted
-        cursor = max(range.lowerBound, range.upperBound - Int(wanted.rate / 10))
-        origin = cursor
         told = nil
         sent = 0
         return true
@@ -236,7 +243,7 @@ actor FreeDVEngine {
         fields["callsign"] = one.callSign
         fields["seconds"] = one.length.map { String(format: "%.1f", $0) }
         let began = origin + Int(one.start * rate)
-        var time = Date(timeIntervalSinceNow: -Double(cursor - began) / rate)
+        var time = Date(timeIntervalSinceNow: -Double(read - began) / rate)
         // A recording's signals have the time they were recorded.
         if let anchor, anchor.source == .recording {
             time = Date(timeIntervalSince1970: DecoderController.recordedTime(ofSample: began, anchor: anchor, length: recordingLength))

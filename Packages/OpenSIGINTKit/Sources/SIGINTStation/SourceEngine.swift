@@ -222,6 +222,23 @@ public final class SourceEngine: @unchecked Sendable {
         return range
     }
 
+    /// What a tuner is on now.
+    public struct Tuning: Equatable, Sendable {
+        /// Sample indices buffered, as in `sampleRange`.
+        public var range: Range<Int>
+        public var centerFrequency: Double
+        public var sampleRate: Double
+    }
+
+    /// The tuning and rate of a tuner's newest sample, and the samples held.
+    public func tuning(channel: Int) -> Tuning? {
+        guard let ring = ring(channel: channel) else { return nil }
+        let range = ring.indexRange
+        guard !range.isEmpty, let segment = ring.segment(at: range.upperBound - 1), let center = segment.centerFrequency,
+              segment.sampleRate > 0 else { return nil }
+        return Tuning(range: range, centerFrequency: center, sampleRate: segment.sampleRate)
+    }
+
     /// The time anchor that best ties a sample to clock time: the newest at
     /// or before it, or else the newest held on that tuner. Nil when the
     /// stream carries no clock time.
