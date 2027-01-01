@@ -269,7 +269,9 @@ final class SignalCheckTests: XCTestCase {
         // Stopped half way: back where it was, and nothing saved by itself.
         station.signalCheck.startHunt(150e6 ... 200e6)
         try await wait { station.displayedSettings?.centerFrequencyHz != 224.3e6 }
+        XCTAssertEqual(station.selfTest.unavailableReason, "Stop the birdie hunt first.")
         station.signalCheck.cancel()
+        XCTAssertNil(station.selfTest.unavailableReason)
         XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 224.3e6)
         XCTAssertEqual(station.signalCheck.hunt?.finished, false)
     }
