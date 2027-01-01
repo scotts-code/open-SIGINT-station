@@ -370,14 +370,13 @@ extension StatusBar {
     }
 }
 
-/// Plays, pauses and moves the open recording. The recording moves once the
-/// slider rests: every move starts the spectrum over, so following the pointer
-/// would leave the waterfall without new lines for the whole drag.
+/// Plays, pauses and moves the open recording, as a video player does: while
+/// the slider is dragged the waterfall and spectrum show the place it is at,
+/// drawn from the file, and the recording moves there once it is let go.
 private struct FileTransport: View {
     let controller: StationController
-    /// Where the slider is held, 0 to 1, and where it was picked up.
+    /// Where the slider is held, 0 to 1.
     @State private var held: Double?
-    @State private var pickedUp: Double = 0
 
     var body: some View {
         HStack(spacing: 12) {
@@ -391,15 +390,15 @@ private struct FileTransport: View {
             .accessibilityLabel(controller.isPlayingFile ? "Pause" : "Play")
             Slider(value: place, in: 0 ... 1) { Text("Place in the recording") } onEditingChanged: { editing in
                 if editing {
-                    pickedUp = controller.fileProgress
-                    held = pickedUp
-                } else if let held {
-                    self.held = nil
-                    if held != pickedUp { controller.seekFile(toFraction: held) }
+                    controller.beginBrowsing()
+                    held = controller.fileProgress
+                } else {
+                    held = nil
+                    controller.endBrowsing()
                 }
             }
             .labelsHidden()
-            .help("Place in the recording\nDrag to play from another moment: left is earlier, right is later. A dotted line marks the jump on the waterfall.")
+            .help("Place in the recording\nDrag to see another moment: left is earlier, right is later. Let go to carry on from there.")
             readout
         }
         .padding(10)
@@ -408,7 +407,9 @@ private struct FileTransport: View {
     private var place: Binding<Double> {
         Binding(get: { held ?? controller.fileProgress }, set: { value in
             // Moved without a drag (the keyboard, VoiceOver): at once.
-            if held == nil { controller.seekFile(toFraction: value) } else { held = value }
+            guard held != nil else { return controller.movePlayback(toFraction: value) }
+            held = value
+            controller.browse(toFraction: value)
         })
     }
 
