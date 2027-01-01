@@ -67,6 +67,38 @@ final class SignalCheckTests: XCTestCase {
         return finding
     }
 
+    /// A comb is judged by several lines: any one of them could be taken for
+    /// its neighbor.
+    func testChecksAWholeComb() async throws {
+        let center = 222.8e6
+        // Strongest in the middle, as a smeared clock looks.
+        func comb(_ start: Double, _ multiple: Int?) -> [SimulatedEmitter] {
+            (0 ..< 9).map { k in
+                SimulatedEmitter(name: "line \(k)", frequencyHz: start + 33_750 * Double(k), levelDBFS: -40 - 3 * abs(Double(k) - 4),
+                                 falseMultiple: multiple)
+            }
+        }
+        for (start, multiple, kind) in [(222.95e6, nil, .real), (-500_000, 0, .fixed), (3 * center - 4e5, 3, .oscillatorMultiple(3))]
+            as [(Double, Int?, TuningResponse.Kind)] {
+            let station = makeStation(comb(start, multiple))
+            defer { station.close() }
+            try await open(station, at: center)
+            for _ in 0 ..< 60 where station.interference.combs.isEmpty {
+                await station.interference.step()
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            let item = try XCTUnwrap(station.interference.combs.first)
+            XCTAssertEqual(item.comb.spacing.value, 33_750, accuracy: 20)
+            station.signalCheck.check(comb: item.id)
+            await station.signalCheck.finish()
+            let finding = try finding(try XCTUnwrap(station.signalCheck.outcome))
+            XCTAssertEqual(finding.response.kind, kind)
+            XCTAssertGreaterThanOrEqual(finding.agreeing?.0 ?? 0, 4)
+            XCTAssertEqual(station.interference.combs.first?.origin, finding.verdict, "kept with the comb")
+            XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, center, "back where it was")
+        }
+    }
+
     func testTellsTheKindsApart() async throws {
         let center = 222.8e6
         let station = makeStation([
@@ -237,7 +269,9 @@ final class SignalCheckTests: XCTestCase {
         // Stopped half way: back where it was, and nothing saved by itself.
         station.signalCheck.startHunt(150e6 ... 200e6)
         try await wait { station.displayedSettings?.centerFrequencyHz != 224.3e6 }
+        XCTAssertEqual(station.selfTest.unavailableReason, "Stop the birdie hunt first.")
         station.signalCheck.cancel()
+        XCTAssertNil(station.selfTest.unavailableReason)
         XCTAssertEqual(station.displayedSettings?.centerFrequencyHz, 224.3e6)
         XCTAssertEqual(station.signalCheck.hunt?.finished, false)
     }

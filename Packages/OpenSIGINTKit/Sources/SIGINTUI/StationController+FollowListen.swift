@@ -22,7 +22,7 @@ extension StationController {
     /// (a recording can't retune), not in the middle of a scan or of Check
     /// Signal's short retunes, which put the receiver back.
     public var followsListenNow: Bool {
-        listenZoom.receiverFollowsListen && audio.enabled && receiver != nil && fileSource == nil && !scannerIsTuning
+        listenZoom.receiverFollowsListen && audio.enabled && receiver != nil && fileSource == nil && !scanning.isTuning
             && !signalCheck.isRunning
     }
 

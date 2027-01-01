@@ -4,7 +4,7 @@
 import Foundation
 import SIGINTDetect
 import SIGINTDisplay
-@testable import SIGINTUI
+@testable import SIGINTOperations
 import XCTest
 
 final class CarrierLogTests: XCTestCase {

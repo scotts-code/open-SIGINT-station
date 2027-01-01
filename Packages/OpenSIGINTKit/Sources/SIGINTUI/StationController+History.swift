@@ -353,7 +353,7 @@ extension StationController {
         }
         // While a scan waits for the tuner to settle, the lines are not
         // worth detecting in.
-        if scanIsSettling { return }
+        if scanning.isSettling { return }
         // What the self-test and a signal check tune across is not worth remembering, saving
         // or raising an alert for.
         if selfTest.isRunning || signalCheck.isRunning { return }

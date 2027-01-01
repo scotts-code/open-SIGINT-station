@@ -42,6 +42,8 @@ public struct TrackedComb: Identifiable, Sendable, Equatable {
     public var lastFound: Double
     /// Height when "Set Reference" was pressed: changes are shown against it.
     public var referenceDB: Double?
+    /// Where it is made, once checked by moving the receiver.
+    public var origin: SignalVerdict?
 
     public var heightDB: Double { heights.last?.dB ?? Double(comb.typicalHeightDB) }
     /// Change since the reference, dB; negative is quieter.
@@ -74,6 +76,8 @@ public final class InterferenceController {
     public internal(set) var survey = SiteNoiseSurveyState()
     /// What each receiver was found to make itself.
     public private(set) var ownLines: ReceiverOwnLines
+    /// Noise sources the user has named, by name.
+    public private(set) var namedSources: [NamedNoiseSource]
 
     /// A comb whose lines average less than this above the floor has gone, dB.
     nonisolated static let goneBelowDB = 0.5
@@ -92,6 +96,10 @@ public final class InterferenceController {
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored private let settingsURL: URL?
     @ObservationIgnored private let ownLinesURL: URL?
+    @ObservationIgnored private let namedSourcesURL: URL?
+    /// Rows named since they were found: comb id to source id. What they
+    /// drift to is still that source.
+    @ObservationIgnored private var namedRows: [Int: UUID] = [:]
     @ObservationIgnored private let engine = InterferenceEngine()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var surveyTask: Task<Void, Never>?
@@ -109,11 +117,13 @@ public final class InterferenceController {
     public init(directory: URL?) {
         settingsURL = directory?.appendingPathComponent("interference.json")
         ownLinesURL = directory?.appendingPathComponent("receiver-own-lines.json")
+        namedSourcesURL = directory?.appendingPathComponent("noise-sources.json")
         func load<T: Decodable>(_ type: T.Type, _ url: URL?) -> T? {
             url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(type, from: $0) }
         }
         settings = load(InterferenceSettings.self, settingsURL) ?? InterferenceSettings()
         ownLines = load(ReceiverOwnLines.self, ownLinesURL) ?? ReceiverOwnLines()
+        namedSources = load([NamedNoiseSource].self, namedSourcesURL) ?? []
     }
 
     func attach(_ station: StationController) {
@@ -160,6 +170,7 @@ public final class InterferenceController {
         if !madeLines.isEmpty { madeLines = [] }
         if band != nil { band = nil }
         candidates = []
+        namedRows = [:]
         tuning = nil
     }
 
@@ -273,8 +284,9 @@ public final class InterferenceController {
                                         lastFound: now))
                 nextID += 1
                 let cause = causes[0]
+                let known = InterferenceFormat.looksLike(sources(like: comb))
                 station?.log("Comb found: \(InterferenceFormat.title(comb)), \(comb.allLines.count) lines. "
-                             + "\(cause.confidence.name): \(cause.name)")
+                             + (known ?? "\(cause.confidence.name): \(cause.name)"))
             }
         }
         candidates = unsure
@@ -282,6 +294,7 @@ public final class InterferenceController {
         // compared with a reference (that it went is then the answer).
         next.removeAll { $0.referenceDB == nil && held[$0.id] == nil && now - $0.lastFound > 60 }
         combs = next
+        learnDrift()
 
         var members: [Int: Int] = [:]
         for (carrier, anchor) in result.members {
@@ -289,6 +302,73 @@ public final class InterferenceController {
         }
         if members != combOfCarrier { combOfCarrier = members }
         if result.ownCarriers != ownCarriers { ownCarriers = result.ownCarriers }
+    }
+
+    func setOrigin(_ verdict: SignalVerdict, of id: TrackedComb.ID) {
+        guard let i = combs.firstIndex(where: { $0.id == id }) else { return }
+        combs[i].origin = verdict
+    }
+
+    // MARK: Named sources
+
+    /// The named sources a comb looks like, nearest first.
+    public func sources(like comb: SpectralComb) -> [NamedNoiseSource] { NamedNoiseSource.matches(for: comb, among: namedSources) }
+
+    /// Names what makes a comb. A name already in use gains this comb's
+    /// spacing; otherwise the source is new.
+    public func name(_ id: TrackedComb.ID, _ text: String) {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let comb = combs.first(where: { $0.id == id })?.comb else { return }
+        // The same name far from the spacings known is a second pattern of it.
+        if let i = namedSources.firstIndex(where: { Self.sameName($0.name, name) && $0.distance(to: comb) != nil }) {
+            namedSources[i].add(comb)
+            namedRows[id] = namedSources[i].id
+        } else {
+            let source = NamedNoiseSource(name: name, comb: comb)
+            namedSources.append(source)
+            namedRows[id] = source.id
+        }
+        saveSources()
+        station?.log("Noise source named: \(name), \(InterferenceFormat.title(comb))")
+    }
+
+    public func rename(_ id: NamedNoiseSource.ID, _ text: String) {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let i = namedSources.firstIndex(where: { $0.id == id }), namedSources[i].name != name else { return }
+        namedSources[i].name = name
+        saveSources()
+    }
+
+    public func removeSource(_ id: NamedNoiseSource.ID) {
+        namedSources.removeAll { $0.id == id }
+        namedRows = namedRows.filter { $0.value != id }
+        saveSources()
+    }
+
+    /// True while a comb that looks like the source is being received.
+    public func isHeard(_ source: NamedNoiseSource) -> Bool {
+        combs.contains { $0.isPresent && source.distance(to: $0.comb) != nil }
+    }
+
+    private static func sameName(_ a: String, _ b: String) -> Bool { a.compare(b, options: .caseInsensitive) == .orderedSame }
+
+    private func saveSources() {
+        namedSources.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        Self.save(namedSources, to: namedSourcesURL)
+    }
+
+    /// A row the user named is that source while it is followed, so what its
+    /// spacing drifts to is learned.
+    private func learnDrift() {
+        var next = namedSources
+        for (row, source) in namedRows {
+            guard let comb = combs.first(where: { $0.id == row })?.comb, let i = next.firstIndex(where: { $0.id == source }),
+                  next[i].distance(to: comb) ?? 0 > 0 else { continue }
+            next[i].add(comb)
+        }
+        guard next != namedSources else { return }
+        namedSources = next
+        Self.save(namedSources, to: namedSourcesURL)
     }
 
     /// Remembers every comb's height now, to show what turning things off changes.
@@ -546,11 +626,9 @@ actor InterferenceEngine {
     static let liveSeconds = 4.0
 
     private func averager(_ request: Request) -> (SpectrumAverager, Tuning)? {
-        guard let held = request.capture.sampleRange(channel: request.channel), !held.isEmpty,
-              let probe = request.capture.slice(channel: request.channel, range: (held.upperBound - 1) ..< held.upperBound),
-              let center = probe.centerFrequency,
-              let averager = SpectrumAverager(sampleRate: probe.sampleRate, centerFrequency: center) else { return nil }
-        return (averager, Tuning(center: center, sampleRate: probe.sampleRate, channel: request.channel))
+        guard let now = request.capture.tuning(channel: request.channel),
+              let averager = SpectrumAverager(sampleRate: now.sampleRate, centerFrequency: now.centerFrequency) else { return nil }
+        return (averager, Tuning(center: now.centerFrequency, sampleRate: now.sampleRate, channel: request.channel))
     }
 
     private func range(_ request: Request, _ tuning: Tuning) -> ClosedRange<Double> {
@@ -640,30 +718,31 @@ actor InterferenceEngine {
             return .failure(.noSamples)
         }
         // Only samples from after the button was pressed count.
-        var cursor = held.upperBound
-        let end = cursor + max(Int(seconds * tuning.sampleRate), 16 * averager.size)
-        let begin = cursor
+        let begin = held.upperBound
+        let end = begin + max(Int(seconds * tuning.sampleRate), 16 * averager.size)
+        let follower = RingFollower(engine: request.capture, tuner: request.channel, maximumLag: .infinity, from: begin)
+        var position = begin
         var waited = 0.0
-        while cursor + averager.size <= end {
+        while position + averager.size <= end {
             guard !Task.isCancelled else { return .failure(.noSamples) }
-            guard let now = request.capture.sampleRange(channel: request.channel), now.upperBound >= cursor else { return .failure(.retuned) }
-            guard now.upperBound >= cursor + averager.size else {
+            guard let now = request.capture.tuning(channel: request.channel), now.range.upperBound >= position,
+                  now.centerFrequency == tuning.center, now.sampleRate == tuning.sampleRate else { return .failure(.retuned) }
+            guard let piece = follower.piece(of: averager.size) else {
                 guard waited < 5 else { return .failure(.noSamples) }
                 try? await Task.sleep(for: .milliseconds(50))
                 waited += 0.05
                 continue
             }
             waited = 0
-            // Fallen behind the buffer: skip to what is still held.
-            cursor = max(cursor, now.lowerBound)
-            guard let slice = request.capture.slice(channel: request.channel, range: cursor ..< cursor + averager.size) else {
-                cursor += averager.size
-                continue
+            // Retuned there and back, or the stream started over.
+            guard piece.centerFrequency == tuning.center, piece.sampleRate == tuning.sampleRate, piece.startIndex >= position else {
+                return .failure(.retuned)
             }
-            guard !slice.retuned, slice.centerFrequency == tuning.center, slice.sampleRate == tuning.sampleRate else { return .failure(.retuned) }
-            if slice.missingSamples == 0, slice.count == averager.size { averager.add(slice.samples) }
-            cursor += averager.size
-            progress(min(Double(cursor - begin) / Double(end - begin), 1))
+            position = piece.startIndex + averager.size
+            // Later than asked for, after a gap.
+            guard position <= end else { break }
+            averager.add(piece.samples)
+            progress(min(Double(position - begin) / Double(end - begin), 1))
         }
         guard let spectrum = averager.take(), spectrum.averages >= 8 else { return .failure(.noSamples) }
         let range = range(request, tuning)
@@ -724,6 +803,21 @@ public enum InterferenceFormat {
     /// "8.000 kHz comb" to as many digits as the measurement supports.
     public static func title(_ comb: SpectralComb) -> String { spacing(comb) + " comb" }
 
+    /// "Looks like “LED light”", nil when a comb looks like nothing named.
+    public static func looksLike(_ sources: [NamedNoiseSource]) -> String? {
+        guard !sources.isEmpty else { return nil }
+        // One source can have several patterns under one name.
+        var names: [String] = []
+        for source in sources where !names.contains(source.name) { names.append(source.name) }
+        return "Looks like " + names.prefix(3).map { "“\($0)”" }.joined(separator: " or ")
+    }
+
+    /// "16.00 kHz", or "253.1 to 254.0 kHz" for one that drifted.
+    public static func spacing(_ source: NamedNoiseSource) -> String {
+        let low = String(format: "%.2f", source.lowestSpacing / 1_000), high = String(format: "%.2f", source.highestSpacing / 1_000)
+        return low == high ? "\(low) kHz" : "\(low) to \(high) kHz"
+    }
+
     public static func spacing(_ comb: SpectralComb) -> String {
         let kHz = comb.spacing.value / 1_000
         let error = max(comb.spacing.standardUncertainty * 2, 0.5) / 1_000
@@ -743,7 +837,7 @@ public enum InterferenceFormat {
     /// Says why a comb has several sets of lines, nil when it has one.
     public static func sets(_ comb: SpectralComb) -> String? {
         guard !comb.companions.isEmpty else { return nil }
-        return "\(comb.sets.count) sets of lines, shifted against each other. They share one spacing or a multiple of it, so they probably come from one source."
+        return "\(comb.sets.count) sets of lines. Their spacings are equal or in a simple ratio such as 1:2 or 2:3, so they probably come from one source."
     }
 
     public static func alignment(_ comb: SpectralComb) -> String {

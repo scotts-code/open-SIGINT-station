@@ -184,6 +184,8 @@ public final class SelfTestController {
         if station.scanStatus.isRunning { return "Stop the scan first." }
         if let run = station.guidedRun, !run.finished { return "Finish or cancel the guided calibration first." }
         if !station.monitorSessions.isEmpty { return "A scheduled session is running." }
+        if station.signalCheck.isHunting { return "Stop the birdie hunt first." }
+        if station.signalCheck.isRunning { return "Wait for the signal check to finish." }
         return nil
     }
 
@@ -1310,6 +1312,7 @@ public final class SelfTestController {
                                          seconds: seconds)
             let reading = DisplayReading(
                 linesWanted: min(station.waterfall.rowsPerSecond, 60), waterfall: Double(drawn.framesWithNewLine - counts.framesWithNewLine) / seconds,
+                zoomLines: zoomShown ? Double(after.lines - zoom.lines) / seconds : nil,
                 zoomWaterfall: zoomShown ? Double(after.pictures - zoom.pictures) / seconds : nil,
                 zoomSpectrum: zoomShown ? Double(after.swiftUIFrames - zoom.swiftUIFrames) / seconds : nil,
                 longestPause: longest, dropped: station.capture.status().dropped, drawing: drawing)
@@ -1353,6 +1356,8 @@ public final class SelfTestController {
     struct DisplayReading {
         var linesWanted: Double
         var waterfall: Double
+        /// Listen Zoom lines made; its updates can't be more.
+        var zoomLines: Double?
         var zoomWaterfall: Double?
         var zoomSpectrum: Double?
         var longestPause: Double
@@ -1365,7 +1370,8 @@ public final class SelfTestController {
             details += drawing?.details ?? []
             if waterfall < 0.4 * linesWanted { problems.append("the waterfall hardly moved") }
             if let zoomWaterfall, let zoomSpectrum {
-                details.append(String(format: "Listen Zoom: waterfall %.0f and spectrum %.0f updates a second", zoomWaterfall, zoomSpectrum))
+                let lines = zoomLines.map { String(format: ", from %.0f lines a second", $0) } ?? ""
+                details.append(String(format: "Listen Zoom: waterfall %.0f and spectrum %.0f updates a second", zoomWaterfall, zoomSpectrum) + lines)
                 if zoomWaterfall < 4 { problems.append("the Listen Zoom waterfall hardly moved") }
                 if zoomSpectrum < 4 { problems.append("the Listen Zoom spectrum hardly moved") }
             } else {

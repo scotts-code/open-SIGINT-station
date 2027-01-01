@@ -14,6 +14,7 @@ import SIGINTDetect
 import SIGINTDisplay
 import SIGINTHackRF
 import SIGINTMeasure
+import SIGINTOperations
 import SIGINTProfiles
 import SIGINTScan
 import SIGINTSDRplay
@@ -133,6 +134,19 @@ public struct AudioSettings: Equatable, Sendable, Codable {
     public var volume: Float = 0.5
     public var muted = false
     public var output: AudioOutput = .speakers
+    /// Silences clicks this far above the average power, dB; nil is off.
+    public var blankerDB: Double?
+    /// Optional, so that settings saved before it existed still open.
+    private var notch: Bool?
+    /// Takes steady whistles out of the sound.
+    public var automaticNotch: Bool {
+        get { notch ?? false }
+        set { notch = newValue ? true : nil }
+    }
+    /// Both rest in a digital mode: its decoder has the signal to itself, as
+    /// it was received, and their controls are not shown.
+    var blankerInUse: Double? { digital == nil ? blankerDB : nil }
+    var notchInUse: Bool { digital == nil && automaticNotch }
 
     public init() {}
 
@@ -448,7 +462,9 @@ public final class StationController {
         let vfo: String = FrequencyFormatting.string(hertz: d.vfoFrequency)
         let width: String = FrequencyFormatting.string(hertz: d.bandwidth, decimals: 1)
         let squelch: String = d.squelchDB.map { String(format: "squelch %.0f dB", $0) } ?? "squelch off"
-        return "\(audio.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
+        let blanker: String = audio.blankerInUse.map { String(format: ", noise blanker %.0f dB", $0) } ?? ""
+        let notch: String = audio.notchInUse ? ", automatic notch" : ""
+        return "\(audio.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch)\(blanker)\(notch), \(audio.output.name)"
     }
 
     static func describe(_ band: AnalysisBand) -> String {
@@ -713,32 +729,17 @@ public final class StationController {
 
     // MARK: Unattended monitoring (StationController+Monitoring)
 
-    /// Schedules, alert rules and the daily summary, saved in their own file.
-    public var monitorSettings = MonitorSettings() {
-        didSet { monitorSettingsChanged(from: oldValue) }
-    }
-    /// Alerts fired since launch, newest last (all are in the alert log).
-    public internal(set) var monitorAlerts: [MonitorAlert] = []
-    /// Scheduled sessions running now.
-    public internal(set) var monitorSessions: [MonitorSessionState] = []
-    /// The newest summary report written.
-    public internal(set) var lastSummaryURL: URL?
-    @ObservationIgnored var monitor = MonitorRuntime()
-    /// Starts a scan for a scheduled Scan session; set by the automatic
-    /// scanner when the app has one. Returns false when it cannot scan, and
-    /// the session watches instead.
-    @ObservationIgnored public var scheduledScanHandler: (@MainActor (MonitorScanRequest) -> Bool)?
-    /// Stops the scan a session started.
-    @ObservationIgnored public var scheduledScanStopHandler: (@MainActor (MonitorScanRequest) -> Void)?
+    /// Schedules, alert rules and summaries at work.
+    public let monitoring = MonitorRunner()
+    @ObservationIgnored var monitorNotifier: MonitorNotifier?
+    /// When the scan a session started began, so ending the session stops
+    /// that scan and not one started later by hand.
+    @ObservationIgnored var scheduledScanStart: Date?
+
     // MARK: Automatic scanning
 
-    /// What the scan is doing (idle when none is running).
-    public internal(set) var scanStatus = ScanStatus()
-    /// The running (or last) scan's stitched results, for the scan window.
-    public internal(set) var scanDisplay: ScanDisplay?
-    @ObservationIgnored var scanScheduler: ScanScheduler?
-    @ObservationIgnored var scanSurvey: ScanSurvey?
-    @ObservationIgnored var scannerIsTuning = false
+    /// Scans at work (StationController+Scan).
+    @ObservationIgnored public let scanning: ScanRunner
     /// Set while Receiver follows Listen is moving the receiver or the VFO,
     /// so the moves it makes don't start another.
     @ObservationIgnored var followingListen = false
@@ -752,9 +753,6 @@ public final class StationController {
     /// tuners running, where each takes the SDRplay driver about 1.4 s: the
     /// IF gain slider says "Applying" until the receiver has it.
     public private(set) var gainApplying = false
-    @ObservationIgnored var scanRecordTag: CarrierScanContext?
-    @ObservationIgnored var scanReturnFrequency: Double?
-    @ObservationIgnored var scanLineTick = 0
 
     // MARK: Audio
 
@@ -810,6 +808,11 @@ public final class StationController {
     /// The access tone (CTCSS) heard on the narrowband FM signal being
     /// listened to, Hz, when the reader is sure of it.
     public private(set) var listenTone: Double?
+    /// The share of the signal the noise blanker silences, percent to one
+    /// decimal; nil while it is off.
+    public private(set) var blankedPercent: Double?
+    /// The whistles the automatic notch takes out now, whole Hz.
+    public private(set) var notchedTones: [Double] = []
     /// Which Listen mode a Listen action picked and why, until the person
     /// picks one.
     public internal(set) var listenModeNote: String?
@@ -853,6 +856,8 @@ public final class StationController {
     @ObservationIgnored private var securityScopedURL: URL?
     @ObservationIgnored private let audioBox = LockedBox(AudioSettings())
     @ObservationIgnored private let audioSink = AudioSink()
+    /// Everything that plays live. Listen is its one input so far.
+    @ObservationIgnored private let soundMixer = SoundMixer()
     /// Makes Listen's sound, on a thread of its own.
     @ObservationIgnored private let soundPath: SoundPath
     /// HD Radio sound for Listen, from the decoder the user installed.
@@ -865,8 +870,6 @@ public final class StationController {
     /// (Application Support, never the repository).
     @ObservationIgnored public let modulationReferences: ModulationReferenceStore
     @ObservationIgnored public let backgroundSurveys: BackgroundSurveyStore
-    /// The scan plan and saved scan results.
-    @ObservationIgnored public let scans: ScanStore
     /// Space weather and ionosonde context for the timeline (off until the
     /// user turns it on).
     @ObservationIgnored public let propagation: PropagationController
@@ -940,7 +943,7 @@ public final class StationController {
                                                                                                                 isDirectory: true))
         backgroundSurveys = BackgroundSurveyStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
-        scans = ScanStore(directory: sessionURL?.deletingLastPathComponent())
+        scanning = ScanRunner(store: ScanStore(directory: sessionURL?.deletingLastPathComponent()))
         propagation = PropagationController(directory: sessionURL?.deletingLastPathComponent())
         recentRadar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
@@ -956,12 +959,14 @@ public final class StationController {
         history = WaterfallHistory(capacity: historyRows)
         waterfallRows = max(historyRows, 1)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)
+        soundMixer.add(audioSink.input)
         soundPath = SoundPath(engine: capture, sink: audioSink, sources: [hdRadioAudio, decoders.freeDV.audio])
         settingsBox.value = waterfall
         refreshAntennas()
         restoreSession()
         refreshAnalyses()
         continueAnalysisOffer = analysisToOffer
+        scanning.station = self
         restoreMonitoring()
         log("Session started: open-SIGINT-station " + AppVersion.current.text)
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
@@ -1104,8 +1109,8 @@ public final class StationController {
         clampLNAStates()
         selfTest.receiverWillChange()
         signalCheck.receiverWillChange()
-        if scanStatus.isRunning && !scannerIsTuning {
-            stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
+        if scanStatus.isRunning && !scanning.isTuning {
+            scanning.stop(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
         // A gain step (a slider drag sends many) goes to the receiver off the
         // main thread, newest first: the SDRplay API waits on its service for
@@ -1160,7 +1165,7 @@ public final class StationController {
     /// outside the captured span to its middle: nothing could be heard there.
     /// The scanner's own steps leave it alone, since the scan comes back.
     private func keepVFOInTunedSpan() {
-        guard audio.enabled, !scannerIsTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
+        guard audio.enabled, !scanning.isTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
         if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
             setVFO(settings.centerFrequencyHz)
         }
@@ -1477,7 +1482,7 @@ public final class StationController {
     /// Capture samples Listen passed over because it fell too far behind.
     var skippedSoundSamples: Int { soundPath.skippedSamples }
     /// How often the sound to the speakers broke since launch.
-    var audioBreaks: Int { audioSink.speakerBuffer.breaks }
+    var audioBreaks: Int { audioSink.input.breaks }
 
     /// Moves the open recording to a fraction (0 to 1) of its length. The
     /// waterfall marks where its lines carry on from there.
@@ -1509,7 +1514,7 @@ public final class StationController {
             log("Receiver: \(Self.describe(channelSettings))")
         }
         if let name = sourceName { log("Stopped \(name)") }
-        if scanStatus.isRunning { stopScan(reason: "Stopped: the source closed.", returnToStart: false) }
+        if scanStatus.isRunning { scanning.stop(reason: "Stopped: the source closed.", returnToStart: false) }
         if isRecording { stopRecording() }
         stopProcessing()
         endCarriers()
@@ -2093,8 +2098,9 @@ public final class StationController {
         #if canImport(AVFoundation)
         let wanted = audio.enabled && audio.output == .speakers && sourceName != nil
         if wanted {
+            audioSink.input.gain = StereoGain(left: audio.speakerGain, right: audio.speakerGain)
             if speaker == nil {
-                let output = SpeakerOutput(buffer: audioSink.speakerBuffer)
+                let output = SpeakerOutput(mixer: soundMixer)
                 do {
                     try output.start()
                     speaker = output
@@ -2102,9 +2108,9 @@ public final class StationController {
                     errorMessage = "Audio output: \(error.localizedDescription)"
                 }
             }
-            speaker?.gain = audio.speakerGain
         } else if let speaker {
             speaker.stop()
+            audioSink.clearSpeakers()
             self.speaker = nil
         }
         #endif
@@ -2113,7 +2119,8 @@ public final class StationController {
     /// Gives the sound thread what to listen to, or stops it.
     private func updateSound() {
         soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
-                                                       muted: audio.digital?.isSilent ?? false, policy: privacyPolicy) : nil)
+                                                       muted: audio.digital?.isSilent ?? false, policy: privacyPolicy,
+                                                       blankerDB: audio.blankerInUse, automaticNotch: audio.notchInUse) : nil)
     }
 
     // MARK: Stall watchdog
@@ -2307,7 +2314,7 @@ public final class StationController {
 
     func updateSleepBlocker() {
         let streaming = keepAwakeWhileStreaming && receiver != nil
-        sleepBlocker.set(streaming || monitorWantsAwake || selfTest.isRunning, reason: "open-SIGINT-station is streaming or monitoring")
+        sleepBlocker.set(streaming || monitoring.wantsAwake || selfTest.isRunning, reason: "open-SIGINT-station is streaming or monitoring")
     }
 
     /// Stops and restarts the receiver's stream off the main thread, since a
@@ -2434,7 +2441,14 @@ public final class StationController {
                         // around from the far edge.
                         let capture = block.centerFrequency.map { ($0 - block.sampleRate / 2) ... ($0 + block.sampleRate / 2) }
                         for row in zoom.process(chunk.block, vfo: vfo, span: span, capture: capture) {
-                            zoomFeed.append(row)
+                            // A recording comes evenly already, or faster
+                            // than real time.
+                            if file == nil {
+                                let end = Double(block.startIndex + block.count) / block.sampleRate
+                                zoomFeed.append(row, time: end - zoom.secondsSinceLine)
+                            } else {
+                                zoomFeed.append(row)
+                            }
                             zoomLines += 1
                         }
                     }
@@ -2564,7 +2578,7 @@ public final class StationController {
         updateDetail(row)
         appendHistoryLine(row)
         monitorLine(row)
-        scanReceive(row)
+        scanning.receive(row)
         spectrum = row.powerDB
         updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }
@@ -2691,8 +2705,12 @@ public final class StationController {
             for line in tracing.drainDriverTrace() { log("SDRplay " + line) }
         }
         refreshAGCGain()
-        let tone = audio.enabled ? soundPath.accessTone : nil
-        if listenTone != tone { listenTone = tone }
+        let sound = audio.enabled ? soundPath.report : SoundReport()
+        if listenTone != sound.accessTone { listenTone = sound.accessTone }
+        let blanked = sound.blankedShare.map { (share: Double) -> Double in (share * 1_000).rounded() / 10 }
+        if blankedPercent != blanked { blankedPercent = blanked }
+        let notched = sound.notches.map { (tone: Double) -> Double in tone.rounded() }
+        if notchedTones != notched { notchedTones = notched }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }

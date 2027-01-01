@@ -391,12 +391,12 @@ With the `oth` recording playing:
   sweep rate near 43 or 86 sweeps per second (the scene's two OTH sweeps).
 - [ ] ⇧-drag a box around the whole 40 kHz wide sweep (13.82 to 13.86 MHz)
   and choose **Identify**. The inspector should open and measure by itself.
-  Beside the swept signal's name expect "Likely JORN": the test signal is
-  made up, but its width and rate fit that radar. Open the candidate to see
-  which values agree, and "Closest signals ruled out" to see why others
-  don't.
+  Beside the swept signal's name expect "Unknown": the test signal is made
+  up, and no radar is reported with that width and rate together. Open the
+  line. Under "Over-the-horizon radar?" expect a ranking that says what fits
+  and what doesn't, with "Other explanations" below it.
 - [ ] Do the same around the 80 kHz wide sweep (13.94 to 14.02 MHz). Expect
-  "Unknown", because no radar in the library sweeps 86 times a second.
+  "Likely Chinese OTH-SW radar", whose published width and rate it copies.
 - [ ] In the inspector's **Signals** list, expect one line per signal,
   strongest first. Click a line: it should open to its measurements and
   matches, and the signal should light up on the plots. Click it again to
@@ -418,6 +418,10 @@ With the `oth` recording playing:
   everything in the popover back, but leave **Smoothing** alone. Do the same with
   **Colors…** under Waterfall in the sidebar's View tab: the same controls should change
   the main waterfall and Listen Zoom, and not the open inspector's midtones.
+- [ ] **Auto range** should be on the same line as **Colors…** and before it, in
+  the sidebar's View tab, under Waterfall, and above the inspector's waterfall, and no
+  longer in the popover. The sidebar's should change only the main waterfall,
+  the inspector's only that inspector.
 - [ ] With **Auto range** on, open the sidebar's **Colors…** and wait 20 seconds
   with a signal on: the popover should stay open and its numbers follow.
 - [ ] In **Colors…**, drag **Darkest**, turn **Auto range** on and click outside
@@ -451,6 +455,18 @@ With the `oth` recording playing:
   line under the title should show that day's date and time. Press **Save I/Q**:
   the file's name should have that date and time (in UTC) and the signal's
   frequency, not "unknown".
+- [ ] In an inspector, pinch on the waterfall. It should zoom at the pointer, and
+  turn from blocky to sharp a moment after you stop. ⌘-scroll should zoom in
+  frequency only, ⌥⌘-scroll in time only, and a plain scroll should move the
+  view. **Esc** should bring the whole box back. The measured signals should not
+  change, and their marks should stay on the signals.
+- [ ] Zoom in and ⇧-drag a smaller box. The inspector should narrow to exactly
+  that part.
+- [ ] Turn **Grid** on. The lines should meet the labels at the left and below,
+  and take finer steps as you zoom in. Set **Scales** to **From start and
+  center**: the middle should read 0 and a line below should name the center.
+- [ ] Scroll the inspector with the pointer over the waterfall, not zoomed. The
+  window should scroll as before.
 - [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
@@ -739,8 +755,9 @@ access points the import listed; whether Wireshark opened the export.
   the third chirp should read exactly 80 kHz/s. Restore Defaults puts the
   list back.
 - [ ] Turn on Listen for Chirps with the simulated receiver running. The
-  window should say which frequencies it is listening to, and find nothing.
-  Turn it off again.
+  window should say which frequencies it is listening to, and add a "Heard
+  once" row about every 2 seconds: the simulated band has a sweep of its own
+  from 9.5 to 10.1 MHz (300 kHz/s). Turn it off again.
 
 **Report:** the three rows (a screenshot is best), and anything in the window
 that is cut off or hard to read.
@@ -877,6 +894,21 @@ carrier list.
 - [ ] The window says Interference in its title bar. Under Noise Sources the
   list starts at the top, with or without combs. Switch to Site Noise Survey
   and back: expanded cards and the hunt's range should be as you left them.
+
+### A11g. Naming a noise source (needs the RSPduo)
+
+- [ ] Tune to about 7.15 MHz at 2 MS/s with a known noise source on, such as an
+  LED light. Click its comb's label, type a name and press Name Source. The
+  label should read, for example, "16.000 kHz comb: LED light?".
+- [ ] Switch the source off for more than a minute, then on again. It should be
+  named again by itself, also after you move its cord or retune.
+- [ ] In Analysis > Interference, under Noise Sources, rename it, then quit and
+  start the app: the new name is there. Remove it: the label goes back to the
+  spacing alone.
+- [ ] Click a strong comb's label and press Check Signal. The receiver moves for
+  about two seconds and goes back, and the answer stays in the comb's details.
+- [ ] In a quiet gap between two strong cellular signals (880.689 MHz at
+  6 MS/s), no comb should be listed unless there is one.
 
 ### A12. Saved analyses (PR 54)
 
@@ -1154,6 +1186,15 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Try USB/LSB on a 40 m or 20 m SSB signal, and CW. Drag the filter edge
   to change the width. Try squelch and AGC.
 - [ ] Record Audio and play the WAV from `Recordings/Audio`.
+- [ ] In AM on shortwave, find a station with a steady whistle on it and turn on
+  **Automatic notch** (under Squelch). The whistle should fade within a second,
+  with its pitch listed, and the voice should stay. Listen for two minutes: a
+  whistle that fades and comes back should stay out. WWV on 5 or 10 MHz, in USB
+  tuned 1 kHz below it, is a good test.
+- [ ] On a frequency with sharp clicks, turn on **Noise blanker**. The clicks
+  should get quieter, more so as you move **Silencing** to the right, and the
+  last line under it should show a small percentage. The
+  waterfall should look the same with it on and off.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 

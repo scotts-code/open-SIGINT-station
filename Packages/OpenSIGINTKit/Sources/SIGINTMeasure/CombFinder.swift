@@ -146,7 +146,7 @@ public struct SpectralComb: Sendable, Equatable, Codable {
     }
 
     /// True when the spacings are equal, or one is a small multiple of the
-    /// other: lines that are shifted but keep the same rate. Unrelated
+    /// other, or both are parts of one finer comb: lines that are shifted but keep the same rate. Unrelated
     /// sources rarely agree this closely.
     public func sharesRate(with other: SpectralComb) -> Bool {
         let small = spacing.value <= other.spacing.value ? spacing : other.spacing
@@ -154,11 +154,27 @@ public struct SpectralComb: Sendable, Equatable, Codable {
         guard small.value > 0 else { return false }
         let ratio = (large.value / small.value).rounded()
         guard ratio >= 1, ratio <= 8 else { return false }
+        if sharesGrid(with: other) { return true }
         let error = 3 * quadratureSum(large.standardUncertainty, ratio * small.standardUncertainty)
         // A fit that slips from one set to the next is off by up to a
         // thousandth; a multiple has more ways to agree by luck.
         let slack = (ratio == 1 ? 1e-3 : 2e-4) * large.value
         return abs(large.value - ratio * small.value) <= min(max(error, slack), 3e-3 * large.value)
+    }
+
+    /// True when both are parts of one finer comb of which only some lines
+    /// show: spacings such as 2:3 or 3:4, with the lines of both on the grid
+    /// of their common divisor.
+    func sharesGrid(with other: SpectralComb) -> Bool {
+        let (small, large) = spacing.value <= other.spacing.value ? (self, other) : (other, self)
+        for divisor in 2 ... 4 {
+            let common = small.spacing.value / Double(divisor)
+            let count = (large.spacing.value / common).rounded()
+            guard count <= 8, abs(large.spacing.value - count * common) <= 1e-4 * large.spacing.value else { continue }
+            let steps = (large.anchor - small.anchor) / common
+            if abs(steps - steps.rounded()) <= 0.1 { return true }
+        }
+        return false
     }
 
     /// The same comb with the set `other` leads by in front, if it has it, so
@@ -472,7 +488,16 @@ public struct CombFinder: Sendable {
 
         // Chance that one slot holds an unrelated line, then a Chernoff
         // bound on this many hits, times every pair that was tried.
-        let density = Double(lines.count) / Double(picker.usable.count)
+        // Lines are counted near each slot: a quiet gap between stations
+        // can hold nearly all of them, and there they agree by luck more.
+        let reach = max(Double(picker.usable.count) / 32, 1)
+        var density = 0.0
+        for k in 0 ..< covered {
+            let place = anchor + (hits[0].m + Double(k)) * spacing
+            let from = max(place - reach, low), to = min(place + reach, high)
+            density += Double(Self.firstIndex(bins, atLeast: to) - Self.firstIndex(bins, atLeast: from)) / max(to - from, 1)
+        }
+        density = max(density / Double(covered), Double(lines.count) / Double(picker.usable.count))
         let p = min(max(density * (2 * Self.matchBins + 1), 1e-6), 0.5)
         let share = min(filled, 1 - 1e-9)
         guard share > p else { return nil }
@@ -513,14 +538,20 @@ public struct CombFinder: Sendable {
         return abs(middle - order * spacing) <= 3 * error ? .harmonics : .shifted
     }
 
-    /// Index of the value nearest `target` in a sorted array.
-    static func nearest(_ sorted: [Double], to target: Double) -> Int? {
-        guard !sorted.isEmpty else { return nil }
+    /// Index of the first value of a sorted array that is at least `target`.
+    static func firstIndex(_ sorted: [Double], atLeast target: Double) -> Int {
         var low = 0, high = sorted.count
         while low < high {
             let middle = (low + high) / 2
             if sorted[middle] < target { low = middle + 1 } else { high = middle }
         }
+        return low
+    }
+
+    /// Index of the value nearest `target` in a sorted array.
+    static func nearest(_ sorted: [Double], to target: Double) -> Int? {
+        guard !sorted.isEmpty else { return nil }
+        let low = firstIndex(sorted, atLeast: target)
         if low == sorted.count { return low - 1 }
         if low > 0, target - sorted[low - 1] < sorted[low] - target { return low - 1 }
         return low

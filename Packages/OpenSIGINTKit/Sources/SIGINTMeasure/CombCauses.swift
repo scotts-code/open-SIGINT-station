@@ -43,8 +43,8 @@ public enum CombCauses {
 
     static let ethernetSpacing = 125e6 / 2_047
     static let videoRates: [(rate: Double, name: String)] = [
-        (15_734.27, "480i television"), (31_468.5, "480p video or VGA"), (45_000, "720p60 video"), (67_500, "1080p60 video"),
-        (135_000, "4K60 video"),
+        (15_734.27, "480i television"), (31_468.5, "480p video or VGA"), (33_750, "1080i or 1080p30 video"),
+        (45_000, "720p60 video"), (67_500, "1080p60 video"), (135_000, "4K60 video"),
     ]
 
     /// Most likely first; never empty.
@@ -87,7 +87,7 @@ public enum CombCauses {
         if let video = videoRates.first(where: { matches($0.rate, ppm: 200) }) {
             causes.append(CombCause(kind: .video, confidence: .possible, name: "Monitor or video cable",
                                     reason: "The spacing is the line rate of \(video.name).",
-                                    test: "Turn off or unplug monitors, TVs and video adapters."))
+                                    test: "Turn off or unplug monitors, TVs, cameras and video adapters one at a time."))
         }
         if spacing >= 20_000, spacing <= 3_000_000 {
             let typical = spacing >= 30_000 && spacing <= 500_000 && onGrid && causes.isEmpty

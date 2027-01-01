@@ -144,6 +144,56 @@ final class RingFollowerTests: XCTestCase {
         XCTAssertEqual(all.skipped, 0)
     }
 
+    func testStartsAtASampleHeldOrToCome() {
+        let engine = SourceEngine(rollingSeconds: 0.01)
+        XCTAssertNil(engine.tuning(channel: 0))
+        for i in 0 ..< 20 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(engine.tuning(channel: 0), SourceEngine.Tuning(range: 10_000 ..< 20_000, centerFrequency: 10e6, sampleRate: 1e6))
+        let held = RingFollower(engine: engine, tuner: 0, maximumLag: .infinity, from: 15_500)
+        XCTAssertEqual(held.nextIndex, 15_500)
+        XCTAssertEqual(drain(held), [15_500 ..< 20_000])
+        XCTAssertEqual(held.nextIndex, 20_000)
+        let later = RingFollower(engine: engine, tuner: 0, maximumLag: .infinity, from: 20_700)
+        XCTAssertNil(later.next())
+        engine.ingest(Self.block(20_000))
+        XCTAssertEqual(drain(later), [20_700 ..< 21_000])
+        let gone = RingFollower(engine: engine, tuner: 0, maximumLag: .infinity, from: 3_000)
+        XCTAssertEqual(drain(gone), [11_000 ..< 21_000])
+        XCTAssertEqual(gone.skipped, 8_000)
+    }
+
+    /// More than is copied under one lock comes joined, up to a retune.
+    func testReadsALongStretchAtOnce() {
+        let engine = SourceEngine(rollingSeconds: 0.2)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        for i in 0 ..< 100 { engine.ingest(Self.block(i * 1_000)) }
+        for i in 100 ..< 110 { engine.ingest(Self.block(i * 1_000, frequency: 11e6)) }
+        XCTAssertEqual(drain(follower, limit: 80_000), [0 ..< 80_000, 80_000 ..< 100_000, 100_000 ..< 110_000])
+    }
+
+    func testPiecesAreWholeAndMissNothing() {
+        let engine = SourceEngine(rollingSeconds: 0.2)
+        let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 1)
+        func pieces() -> [Int] {
+            var starts: [Int] = []
+            while let piece = follower.piece(of: 2_500) {
+                XCTAssertEqual(piece.count, 2_500)
+                XCTAssertEqual(piece.samples[2 * 2_499], Self.value(piece.startIndex + 2_499))
+                starts.append(piece.startIndex)
+            }
+            return starts
+        }
+        engine.ingest(Self.block(0))
+        engine.ingest(Self.block(1_000))
+        XCTAssertEqual(pieces(), [], "its end has not arrived")
+        for i in 2 ..< 7 { engine.ingest(Self.block(i * 1_000)) }
+        XCTAssertEqual(pieces(), [0, 2_500])
+        // A gap, then a retune: what was begun is dropped, on either side.
+        for i in 9 ..< 12 { engine.ingest(Self.block(i * 1_000)) }
+        for i in 12 ..< 15 { engine.ingest(Self.block(i * 1_000, frequency: 11e6)) }
+        XCTAssertEqual(pieces(), [9_000, 12_000])
+    }
+
     func testSaysWhenABlockCarriesOn() {
         let engine = SourceEngine(rollingSeconds: 0.1)
         let follower = RingFollower(engine: engine, tuner: 0, maximumLag: 0.01, resumeLag: 0.002)
@@ -218,7 +268,7 @@ final class SoundPathTests: XCTestCase {
         let blocks = Self.station(blocks: 200)
         let demod = DemodSettings(mode: .am, vfoFrequency: 10.3e6)
         let direct = Listener(policy: .usDefault)
-        let expected = blocks.flatMap { direct.process($0, settings: demod)?.audio ?? [] }
+        let expected = blocks.flatMap { direct.process($0, settings: SoundSettings(tuner: 0, demod: demod, toSpeakers: false))?.audio ?? [] }
 
         let engine = SourceEngine(rollingSeconds: 1, storage: .float32), tap = Tap()
         let path = SoundPath(engine: engine, sink: AudioSink(), sources: [tap])
@@ -237,6 +287,58 @@ final class SoundPathTests: XCTestCase {
         XCTAssertEqual(path.skippedSamples, 0)
     }
 
+    /// Loudness of what is left when `clean` is taken away.
+    private func difference(_ audio: [Float], _ clean: [Float]) -> Double {
+        let sum = zip(audio, clean).dropFirst(4_800).reduce(0.0) { (sum: Double, pair: (Float, Float)) -> Double in
+            sum + Double(pair.0 - pair.1) * Double(pair.0 - pair.1)
+        }
+        return (sum / Double(max(audio.count - 4_800, 1))).squareRoot()
+    }
+
+    func testTheBlankerTakesClicksOutOfTheSound() {
+        // A weak station, and clicks of 4 microseconds 46 dB above it, 200
+        // times a second.
+        let clean = Self.station(blocks: 200).map { (block: IQBlock) -> IQBlock in
+            var out = block
+            for i in out.samples.indices { out.samples[i] *= 0.1 }
+            return out
+        }
+        let clicking = clean.map { (block: IQBlock) -> IQBlock in
+            var out = block
+            for n in 0 ..< block.count where (block.startIndex + n) % 10_000 < 8 { out.samples[2 * n] += 4 }
+            return out
+        }
+        func listen(_ blocks: [IQBlock], blankerDB: Double?) -> (audio: [Float], share: Double?) {
+            let listener = Listener(policy: .usDefault)
+            let settings = SoundSettings(tuner: 0, demod: DemodSettings(mode: .am, vfoFrequency: 10.3e6), toSpeakers: false, blankerDB: blankerDB)
+            return (blocks.flatMap { listener.process($0, settings: settings)?.audio ?? [] }, listener.blankedShare)
+        }
+        let wanted = listen(clean, blankerDB: nil), off = listen(clicking, blankerDB: nil), on = listen(clicking, blankerDB: 12)
+        XCTAssertNil(off.share)
+        XCTAssertGreaterThan(on.share ?? 0, 0.001)
+        XCTAssertLessThan(on.share ?? 1, 0.05)
+        XCTAssertLessThan(difference(on.audio, wanted.audio), 0.5 * difference(off.audio, wanted.audio))
+        // Nothing to blank: the same sound, 10 microseconds later.
+        XCTAssertLessThan(difference(listen(clean, blankerDB: 12).audio, wanted.audio), 0.02)
+    }
+
+    func testTheNotchTakesAWhistleOutAndSaysWhich() {
+        let blocks = Self.station(blocks: 800)
+        let listener = Listener(policy: .usDefault)
+        var settings = SoundSettings(tuner: 0, demod: DemodSettings(mode: .am, vfoFrequency: 10.3e6), toSpeakers: false, automaticNotch: true)
+        let audio = blocks.flatMap { listener.process($0, settings: settings)?.audio ?? [] }
+        XCTAssertGreaterThan(audio[4_800 ..< 9_600].map(abs).max() ?? 0, 0.05)
+        XCTAssertLessThan(audio.suffix(9_600).map(abs).max() ?? 1, 0.02)
+        XCTAssertTrue(listener.notches.contains { abs($0 - 1_000) < 2 }, "\(listener.notches)")
+        // It starts again on another station, and stays out of CW.
+        settings.demod.vfoFrequency += 5_000
+        _ = listener.process(blocks[0], settings: settings)
+        XCTAssertEqual(listener.notches, [])
+        settings.demod.mode = .cw
+        _ = listener.process(blocks[1], settings: settings)
+        XCTAssertEqual(listener.notches, [])
+    }
+
     func testTurningItOffStopsTheSoundAndTheThreadLetsGo() {
         let blocks = Self.station(blocks: 20)
         let sink = AudioSink()
@@ -249,7 +351,7 @@ final class SoundPathTests: XCTestCase {
             path.update(settings)
             for block in blocks { engine.ingest(block) }
             waitUntil { sink.totals().received > 2_000 }
-            XCTAssertGreaterThan(sink.speakerBuffer.level, 0)
+            XCTAssertGreaterThan(sink.input.level, 0)
             path.update(nil)
             Thread.sleep(forTimeInterval: 0.05)
             let before = sink.totals().received
@@ -258,8 +360,8 @@ final class SoundPathTests: XCTestCase {
             XCTAssertEqual(sink.totals().received, before)
             // On again, without what was missed.
             path.update(settings)
-            waitUntil { sink.speakerBuffer.level == 0 }
-            XCTAssertEqual(sink.speakerBuffer.level, 0)
+            waitUntil { sink.input.level == 0 }
+            XCTAssertEqual(sink.input.level, 0)
             // `path` goes with its thread still running.
         }
         waitUntil(5) { held == nil }

@@ -41,10 +41,13 @@ holes in the sound. Now the sound has its own way from the ring:
   counts it, when it is more than a set time behind. It can start a while
   back, and can read lost samples as silence, for work that counts on even
   time. `continues` says whether a block carries straight on from the last
-  one. The sound, the Chirp Finder and the link to outside decoders use it;
-  the live decoders, HD Radio, the interference tools and Check Signal
-  still have loops of their own. New code that follows
-  the live signal should use it, not write another loop.
+  one. It can also start at a given sample, held or to come, and `piece(of:)`
+  gives whole spectrum frames with nothing missing. Everything that follows
+  the live signal uses it: the sound, the live decoders, HD Radio, FreeDV,
+  the Chirp Finder, the link to outside decoders, the site noise survey and
+  Check Signal. New code should too, not write another loop. (The comb
+  finder picks frames from the last few seconds now and then, so it reads
+  the ring directly.) `SourceEngine.tuning` tells what a tuner is on now.
 - `SoundPath` (`SIGINTStation/SoundPath.swift`) is one listener: a thread
   that takes samples from its follower, cuts the channel, demodulates it,
   reads the access tone and hands the sound to the `AudioSink` (speakers and
@@ -52,8 +55,25 @@ holes in the sound. Now the sound has its own way from the ring:
   and settings from outside and knows nothing of what is on screen, so
   several can run at once. The privacy policy is applied in the
   demodulator, as before.
+- The noise blanker works on its copy of the capture, before the channel is
+  cut, and the automatic notch on the sound after the demodulator. The ring,
+  and everyone else who reads it, keeps the signal as it was received.
 - It skips only when it is over 2 seconds behind, which a Mac that keeps up
   never reaches.
+- The `AudioSink` passes the sound on three ways: to its `SoundMixer.Input`
+  for the speakers, to a sound file (`SoundFile`, written on a queue of its
+  own, so a slow drive never holds up the sound), and to `onSound` for
+  whoever wants to keep it. The last two get it before volume and mute.
+- `SoundMixer` (`SIGINTAudio`) adds up its inputs in stereo on the sound
+  card's thread. Each input has a left and a right gain
+  (`ChannelList.gains` works them out for channels); changes take 10 ms, and
+  a sound that stops short fades. A limiter with 1.3 ms of look-ahead keeps
+  the sum from clipping and leaves it untouched below full level.
+- A receiver's clock and the sound card's never agree exactly. Each input
+  reads its queue a little faster or slower to match (`QueuePace`, by 0.1%
+  at most), so no sound is skipped or missing however long it plays, and
+  receivers with different clocks can play together. Before, the sound broke
+  once the queue had run dry or filled up.
 - `ListenSoundSource` (SIGINTAudio) is how sound made elsewhere, such as HD
   Radio, takes the place of the demodulator's.
 - Listen Zoom stays with the display, which may skip. It cuts a channel of

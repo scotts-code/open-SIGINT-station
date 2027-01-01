@@ -84,7 +84,7 @@ final class MatcherTests: XCTestCase {
         XCTAssertTrue(rejected.contains("kontayner-29b6-oth"))
         // Every rejection names the parameter that ruled it out.
         for m in all where m.verdict == .rejected { XCTAssertFalse(m.conflicts.isEmpty, m.signatureID) }
-        XCTAssertEqual(all.first { $0.signatureID == "jorn-oth" }?.conflicts.map(\.parameter), ["sweepSpan"])
+        XCTAssertEqual(all.first { $0.signatureID == "jorn-oth" }?.conflicts.map(\.parameter), ["sweepSpan", "sweepRepetitionFrequency"])
         // Reasoning covers each constrained parameter.
         let params = Set(id.candidates[0].evidence.map(\.parameter))
         XCTAssertTrue(params.isSuperset(of: ["family", "centerFrequency", "sweepSpan", "sweepRepetitionFrequency"]))

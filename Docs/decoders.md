@@ -359,7 +359,9 @@ sentences, with symbol, course, speed and altitude. Impossible ones are refused.
 Bytes that name the radio's make are left out of the comment, and so are bytes
 that cannot be read and an altitude the sender garbled. "Repeated by" names the
 last repeater in the path by its call sign; a shared address such as WIDE2 names
-no station, and the message says so when nothing else is given.
+no station, and the message says so when nothing else is given. A fixed station's
+power, antenna height, gain and direction (a code such as PHG5132) are shown
+in words beside the code, in blue italics: the app's own words, not the sender's.
 
 On synthetic packets the weak-signal receiver read 59 of 60 at -2 dB SNR (in 12.5 kHz),
 52 at -3 dB and 60 at 3 dB. With 1300 and 2100 Hz tones and 5 kHz deviation it read 46 of 60 at -2 dB

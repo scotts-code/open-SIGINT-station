@@ -91,16 +91,20 @@ They hold no serial numbers or locations.
 
 ## For developers
 
-- `Monitoring.swift` holds the plain logic: `CarrierCriteria` (shared with
+The logic is in the `SIGINTOperations` module, which has no views and needs
+no window.
+
+- `Monitoring.swift` holds the plain rules: `CarrierCriteria` (shared with
   `CarrierSaveRule` and `CarrierQuery`), `AlertRule`, `AlertEngine`,
   `NoiseFloorTracker`, `MonitorSchedule`, `MonitorScheduler`,
   `MonitorSettings` and the JSON-lines store. `MonitorSummary.swift` builds
-  and renders the report. Both are tested on Linux (`MonitoringTests`).
-- `StationController+Monitoring.swift` runs it: a 5 s tick for schedules,
-  beacons, pending recordings and the daily report; a once-a-second floor
-  read from the waterfall lines; carrier rules from the inventory.
-- Scan sessions call `StationController.scheduledScanHandler` with a
-  `MonitorScanRequest` (optional range and end time) and
-  `scheduledScanStopHandler` at the end. By default these start and stop the
-  automatic scanner (`startScan` / `stopScan`); a session stops only the scan
-  it started.
+  and renders the report from the carrier log (`CarrierLog.swift`).
+- `MonitorRunner` puts them to work: a 5 s tick for schedules, beacons,
+  pending recordings and the daily report; a once-a-second floor read from
+  the waterfall lines; carrier rules as carriers come on.
+- `MonitorStation` is the list of what the runner asks for: tune, open or
+  close the receiver, record, scan, save, log and notify. In the app
+  `StationController+Monitoring.swift` answers. In `MonitorRunnerTests` a
+  stand-in does, so those tests need no receiver and don't wait.
+- A Scan session starts and stops the automatic scanner (`startScan` /
+  `stopScan`), and stops only the scan it started.

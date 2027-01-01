@@ -61,24 +61,19 @@ extension StationController {
         let perSecond = StorageCheck.streamRate(sampleRate: rate)
         // Room for what arrives before the next look, and what is waiting.
         let margin = perSecond * 2 * Self.recordingSpaceCheckSeconds
-        let session = monitorSessions.firstIndex { $0.recording != nil && $0.recording == lastRecording }
+        let recording = lastRecording
         if drive.free - margin <= drive.reserve {
             let message = "Recording stopped because the drive is almost full (\(SessionRecordings.size(Int64(max(drive.free, 0)))) left). What was recorded is saved."
             stopRecording()
             recordingFailed(message, ended: true)
-            if let session {
-                monitorSessions[session].wantsRecording = false
-                monitorSessions[session].notes.append(message)
-            }
+            monitoring.recordingEnded(recording, note: message)
         } else if let limit = drive.fileLimit, recordingSeconds * perSecond + margin >= limit {
             let message = "Recording stopped at the 4 GB that a FAT32 drive allows in one file."
             stopRecording()
-            if let session {
+            if monitoring.hasSession(recording: recording) {
                 log(message)
                 // Nobody is there to start another: go on in a new file.
-                monitorSessions[session].notes.append(message + " It goes on in a new file.")
-                monitorSessions[session].recording = nil
-                startPendingRecordings()
+                monitoring.recordAgain(after: recording, note: message + " It goes on in a new file.")
             } else {
                 recordingFailed(message + " What was recorded is saved.", ended: true)
             }
@@ -89,8 +84,7 @@ extension StationController {
     func noteRecordingGaps() {
         let message = "The recording has gaps: the drive can't keep up."
         log(message)
-        guard let session = monitorSessions.firstIndex(where: { $0.recording != nil && $0.recording == lastRecording }) else { return }
-        monitorSessions[session].notes.append(message)
+        monitoring.note(message, recording: lastRecording)
     }
 
     /// Quitting: gives a slow disk time to take the end of a recording.

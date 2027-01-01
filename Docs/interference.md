@@ -32,11 +32,14 @@ Combs**). Every five seconds it:
 5. takes those lines out and looks again, for up to twelve sets of lines;
 6. puts sets with the same spacing, or a small multiple of it, together as
    one comb. A source that mixes two rates makes several sets, shifted
-   against each other. The app says how many there are. Equal spacing makes
+   against each other. Sets with spacings such as 2:3 count too, when the
+   lines of both fall on one finer grid. The app says how many there are. Equal spacing makes
    one source probable, not certain.
 
 A comb needs at least five lines and a chance probability below 1 in 10,000
-after counting every spacing tried. Near the noise only a comb's stronger
+after counting every spacing tried. The chance is worked out from how crowded
+the lines are near the comb, because weak lines crowd together in the quiet
+gaps between strong signals. Near the noise only a comb's stronger
 lines show, so as few as 15 % of the predicted lines will do if the chance
 test is passed.
 
@@ -77,7 +80,7 @@ The spacing is a hint, not proof, so causes are only ever "Likely" or
 | 8.000 kHz | High-speed USB (possible) | its timing tick comes every 125 µs |
 | 1.000 kHz | Full-speed USB (possible) | its timing tick comes every 1 ms |
 | 61.07 kHz | 100 Mb/s Ethernet (likely) | its idle pattern is 2,047 bits long at 125 Mb/s |
-| 15.734, 31.469, 45, 67.5, 135 kHz | Monitor or video cable (possible) | common video line rates |
+| 15.734, 31.469, 33.75, 45, 67.5, 135 kHz | Monitor or video cable (possible) | common video line rates |
 | 30 to 500 kHz, exact multiples | Switching power supply (likely) | the range chargers, LED lights and adapters use |
 | 9 or 10 kHz in the medium-wave band | AM broadcast stations (likely) | these are the station channels, not noise |
 
@@ -93,6 +96,33 @@ spaced but shifted, something at that rate is modulating another clock.
 
 The level is averaged over every line the comb should have, so it still
 reads when single lines are too weak to see.
+
+### Is the comb really there?
+
+**Check Signal** in a comb's details moves the receiver a few kilohertz and
+back, and follows up to seven of the comb's strongest lines. Most of them must
+agree. The answer stays with the comb until you retune:
+
+- It keeps its frequencies: it is on the air there, or comes in by the cable.
+- It moves the opposite way, or several times as far: a false copy. Its source
+  is on another frequency, which the app names when it can.
+- It keeps its distance from the center: it is made after the tuning stage,
+  by the receiver itself or by strong outside signals mixing in it. Unplug the
+  antenna to tell which.
+
+### Naming a source
+
+Once you know what makes a comb, type a name for it, such as "LED light", in
+its details and press **Name Source**. When a comb with the same spacing comes
+back, on any day and at any tuning, the app says **Looks like "LED light"**.
+Named sources stay under Noise Sources, where you can rename or remove them.
+
+Only the spacing counts. Strength doesn't, because moving a power cord can
+change it a lot, and neither do exact frequencies, because the lines of many
+supplies wander. The spacing may be 0.2 % outside what was seen while it was
+named. If a supply drifts further, name the comb again with the same name.
+Other devices can share a spacing, so the app never says more than "looks
+like". The names are kept on this Mac, in `noise-sources.json`.
 
 ## The site noise survey
 
@@ -152,7 +182,7 @@ that gives them away as made by the receiver:
 | --- | --- |
 | stays at its frequency | A station, or interference from outside |
 | moves up 20 kHz, the wrong way across the display | A mirror image of a signal on the other side of the center |
-| moves up 10 kHz, staying put on the display | Made inside the receiver, after tuning |
+| moves up 10 kHz, staying put on the display | Made in the receiver after tuning, by itself or from strong outside signals mixing in it |
 | moves by some other whole multiple | A false copy, picked up by a multiple of the tuning oscillator |
 
 **Check Signal** does this for you. Right-click the line and choose Check
