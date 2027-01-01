@@ -143,7 +143,7 @@ extension StationController: MonitorStation {
             plan.passes = 0
             scans.plan = plan
         }
-        startScan()
+        scanning.start()
         if scans.plan != saved { scans.plan = saved }
         guard scanStatus.isRunning else { return .failed(scanStatus.message) }
         scheduledScanStart = scanStatus.started
@@ -153,7 +153,7 @@ extension StationController: MonitorStation {
     package func stopScheduledScan(_ request: MonitorScanRequest) {
         defer { scheduledScanStart = nil }
         guard scanStatus.isRunning, let started = scheduledScanStart, scanStatus.started == started else { return }
-        stopScan(reason: "The scheduled session ended.")
+        scanning.stop(reason: "The scheduled session ended.")
     }
 
     package func saveScheduledSurvey(name: String, seconds: Double) {

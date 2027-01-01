@@ -20,10 +20,10 @@ public struct ScanMenuItems: View {
 
     public var body: some View {
         let status = controller.scanStatus
-        Button(status.isRunning ? "Stop Scan" : "Start Scan") { controller.toggleScan() }
+        Button(status.isRunning ? "Stop Scan" : "Start Scan") { controller.scanning.toggle() }
             .keyboardShortcut("s", modifiers: [.command, .option])
-            .disabled(!status.isRunning && controller.scanUnavailableReason != nil)
-        Button(status.isPaused ? "Resume Scan" : "Pause Scan") { controller.toggleScanPause() }
+            .disabled(!status.isRunning && controller.scanning.unavailableReason != nil)
+        Button(status.isPaused ? "Resume Scan" : "Pause Scan") { controller.scanning.togglePause() }
             .keyboardShortcut("s", modifiers: [.command, .option, .shift])
             .disabled(!status.isRunning)
         Divider()
@@ -105,10 +105,10 @@ private struct ScanStatusBar: View {
     var body: some View {
         let status = controller.scanStatus
         HStack(spacing: 10) {
-            Button(status.isRunning ? "Stop" : "Start") { controller.toggleScan() }
-                .disabled(!status.isRunning && controller.scanUnavailableReason != nil)
-                .help(controller.scanUnavailableReason ?? "Start or stop the scan (⌥⌘S).")
-            Button(status.isPaused ? "Resume" : "Pause") { controller.toggleScanPause() }
+            Button(status.isRunning ? "Stop" : "Start") { controller.scanning.toggle() }
+                .disabled(!status.isRunning && controller.scanning.unavailableReason != nil)
+                .help(controller.scanning.unavailableReason ?? "Start or stop the scan (⌥⌘S).")
+            Button(status.isPaused ? "Resume" : "Pause") { controller.scanning.togglePause() }
                 .disabled(!status.isRunning)
                 .help("Pausing holds the receiver on the current step; everything else keeps working (⇧⌥⌘S).")
             VStack(alignment: .leading, spacing: 2) {
@@ -122,7 +122,7 @@ private struct ScanStatusBar: View {
     private func headline(_ s: ScanStatus) -> String {
         switch s.phase {
         case .idle:
-            return controller.scanUnavailableReason ?? "Ready: \(controller.plannedScanSteps().count) steps"
+            return controller.scanning.unavailableReason ?? "Ready: \(controller.scanning.plannedSteps().count) steps"
         case .finished:
             return s.message ?? "Scan finished"
         case .paused:
@@ -140,7 +140,7 @@ private struct ScanStatusBar: View {
     private func detail(_ s: ScanStatus) -> String {
         guard s.phase != .idle else {
             let plan = controller.scans.plan
-            let steps = controller.plannedScanSteps()
+            let steps = controller.scanning.plannedSteps()
             return String(format: "About %@ a pass before extended dwells", HistoryFormat.seconds(ScanStepPlanner.passSeconds(steps: steps.count, plan: plan)))
         }
         var parts: [String] = []
@@ -240,7 +240,7 @@ private struct ScanPlanView: View {
     }
 
     private var stepSummary: String {
-        let steps = controller.plannedScanSteps()
+        let steps = controller.scanning.plannedSteps()
         let width = controller.usableWidth
         let span: String = FrequencyFormatting.string(hertz: width, decimals: 3)
         return "\(steps.count) steps of \(span) usable bandwidth (the receiver's clean span at the current sample rate, edges left out). Change the sample rate to change the step."
@@ -344,10 +344,10 @@ private struct ScanSpectrumView: View {
                     Text("Levels in \(display.unit). Yellow: median over visits; band: 10 to 90 %; red: maximum; gray: floor; orange: occupancy.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Refresh") { controller.refreshScanDisplay() }
+                    Button("Refresh") { controller.scanning.refreshDisplay() }
                 }
                 LevelPlaneControl(controller: controller)
-                    .onChange(of: controller.levelPlane) { controller.refreshScanDisplay() }
+                    .onChange(of: controller.levelPlane) { controller.scanning.refreshDisplay() }
                 ScanSpectrumPlot(display: display, current: currentRange)
                     .frame(minHeight: 220)
                 Text("Passes, newest at the top").font(.caption).foregroundStyle(.secondary)

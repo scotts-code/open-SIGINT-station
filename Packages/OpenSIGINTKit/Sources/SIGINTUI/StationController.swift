@@ -697,13 +697,8 @@ public final class StationController {
 
     // MARK: Automatic scanning
 
-    /// What the scan is doing (idle when none is running).
-    public internal(set) var scanStatus = ScanStatus()
-    /// The running (or last) scan's stitched results, for the scan window.
-    public internal(set) var scanDisplay: ScanDisplay?
-    @ObservationIgnored var scanScheduler: ScanScheduler?
-    @ObservationIgnored var scanSurvey: ScanSurvey?
-    @ObservationIgnored var scannerIsTuning = false
+    /// Scans at work (StationController+Scan).
+    @ObservationIgnored public let scanning: ScanRunner
     /// Set while Receiver follows Listen is moving the receiver or the VFO,
     /// so the moves it makes don't start another.
     @ObservationIgnored var followingListen = false
@@ -717,9 +712,6 @@ public final class StationController {
     /// tuners running, where each takes the SDRplay driver about 1.4 s: the
     /// IF gain slider says "Applying" until the receiver has it.
     public private(set) var gainApplying = false
-    @ObservationIgnored var scanRecordTag: CarrierScanContext?
-    @ObservationIgnored var scanReturnFrequency: Double?
-    @ObservationIgnored var scanLineTick = 0
 
     // MARK: Audio
 
@@ -828,8 +820,6 @@ public final class StationController {
     /// (Application Support, never the repository).
     @ObservationIgnored public let modulationReferences: ModulationReferenceStore
     @ObservationIgnored public let backgroundSurveys: BackgroundSurveyStore
-    /// The scan plan and saved scan results.
-    @ObservationIgnored public let scans: ScanStore
     /// Space weather and ionosonde context for the timeline (off until the
     /// user turns it on).
     @ObservationIgnored public let propagation: PropagationController
@@ -903,7 +893,7 @@ public final class StationController {
                                                                                                                 isDirectory: true))
         backgroundSurveys = BackgroundSurveyStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
-        scans = ScanStore(directory: sessionURL?.deletingLastPathComponent())
+        scanning = ScanRunner(store: ScanStore(directory: sessionURL?.deletingLastPathComponent()))
         propagation = PropagationController(directory: sessionURL?.deletingLastPathComponent())
         recentRadar = RadarWorkspace()
         decoders = DecoderController(directory: sessionURL?.deletingLastPathComponent())
@@ -924,6 +914,7 @@ public final class StationController {
         restoreSession()
         refreshAnalyses()
         continueAnalysisOffer = analysisToOffer
+        scanning.station = self
         restoreMonitoring()
         log("Session started: open-SIGINT-station " + AppVersion.current.text)
         propagation.onAlert = { [weak self] alert in self?.log(alert.text) }
@@ -1066,8 +1057,8 @@ public final class StationController {
         clampLNAStates()
         selfTest.receiverWillChange()
         signalCheck.receiverWillChange()
-        if scanStatus.isRunning && !scannerIsTuning {
-            stopScan(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
+        if scanStatus.isRunning && !scanning.isTuning {
+            scanning.stop(reason: "Stopped: the receiver was retuned or reconfigured by hand.", returnToStart: false)
         }
         // A gain step (a slider drag sends many) goes to the receiver off the
         // main thread, newest first: the SDRplay API waits on its service for
@@ -1122,7 +1113,7 @@ public final class StationController {
     /// outside the captured span to its middle: nothing could be heard there.
     /// The scanner's own steps leave it alone, since the scan comes back.
     private func keepVFOInTunedSpan() {
-        guard audio.enabled, !scannerIsTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
+        guard audio.enabled, !scanning.isTuning, !signalCheck.isRunning, let settings = displayedSettings else { return }
         if abs(audio.demod.vfoFrequency - settings.centerFrequencyHz) >= settings.sampleRate / 2 {
             setVFO(settings.centerFrequencyHz)
         }
@@ -1466,7 +1457,7 @@ public final class StationController {
             log("Receiver: \(Self.describe(channelSettings))")
         }
         if let name = sourceName { log("Stopped \(name)") }
-        if scanStatus.isRunning { stopScan(reason: "Stopped: the source closed.", returnToStart: false) }
+        if scanStatus.isRunning { scanning.stop(reason: "Stopped: the source closed.", returnToStart: false) }
         if isRecording { stopRecording() }
         stopProcessing()
         endCarriers()
@@ -2517,7 +2508,7 @@ public final class StationController {
         updateDetail(row)
         appendHistoryLine(row)
         monitorLine(row)
-        scanReceive(row)
+        scanning.receive(row)
         spectrum = row.powerDB
         updateMarkerReadings()
         if waterfall.showPeakHold { peakHold.update(with: row.powerDB) }

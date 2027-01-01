@@ -258,7 +258,7 @@ final class InterferenceControllerTests: XCTestCase {
             ("Measurement Bar", { _ = (s.markerPair, s.displayChoices.showMarkerBar, s.measurementBars.isEmpty) }),
             ("Detection", { _ = s.historySettings }),
             ("Propagation", { _ = s.propagation.settings }),
-            ("Scan", { _ = (s.scanStatus.isRunning, s.scanUnavailableReason, s.displayedSettings == nil) }),
+            ("Scan", { _ = (s.scanStatus.isRunning, s.scanning.unavailableReason, s.displayedSettings == nil) }),
             ("Chirp Finder", { _ = (s.chirps.settings, s.chirps.isSearchingRecording) }),
             ("Interference", { _ = s.interference.settings }),
             ("Radar", { _ = (s.canAnalyzeRecentAsRadar, s.radar.isWorking, s.radar.analysis == nil, s.radar.canSaveClip) }),
