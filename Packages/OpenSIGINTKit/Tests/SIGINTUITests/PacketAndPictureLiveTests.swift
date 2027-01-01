@@ -172,6 +172,32 @@ final class PacketAndPictureLiveTests: XCTestCase {
         XCTAssertEqual(found, expected)
     }
 
+    /// A recording without clock times that jumps back counts on from the
+    /// moment of the jump: what is heard then is listed at the time it is heard.
+    func testClockAfterARecordingJumpsBack() async throws {
+        let rate = 96_000.0, center = 144.4e6
+        var iq = noise(12, rate: rate)
+        for (i, at) in [2.0, 9.0].enumerated() {
+            let frame = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), path: [], information: Array(">number \(i)".utf8))
+            APRSModulator.add(frame, to: &iq, sampleRate: rate, offsetHz: -10_000, startTime: at) { _ in 0.5 }
+        }
+        var settings = DecoderSettings()
+        (settings.aprsLive, settings.cwLive) = (true, true)
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine()
+        var heard: [Double] = []
+        // Ten seconds from second 2, then from second 0 again.
+        for (i, second) in (Array(2 ..< 12) + Array(0 ..< 12)).enumerated() {
+            let from = second * Int(rate), to = from + Int(rate)
+            capture.ingest(IQBlock(samples: Array(iq[(2 * from) ..< (2 * to)]), sampleRate: rate, centerFrequency: center, startIndex: from))
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()), usableHalfWidth: rate / 2,
+                                           listenHz: 144.41e6, now: 1_000 + Double(i + 1), isRecording: true)
+            for case let .decoded(_, list) in result.events { heard += list.filter { $0.decoderID == APRSDecoder.id }.map { $0.time.timeIntervalSince1970 - 1_000 } }
+        }
+        // Played 0, 7, 12 and 19 seconds after the start.
+        XCTAssertEqual(heard.count, 4, "\(heard)")
+        for (time, played) in zip(heard, [0.0, 7, 12, 19]) { XCTAssertEqual(time, played, accuracy: 0.5) }
+    }
+
     func testAPRSChannels() async {
         var settings = DecoderSettings()
         settings.aprsLive = true
