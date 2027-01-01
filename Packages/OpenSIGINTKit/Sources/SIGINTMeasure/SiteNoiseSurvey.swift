@@ -240,6 +240,19 @@ public struct ReceiverOwnLines: Sendable, Equatable, Codable {
         byReceiver[receiver] = kept
     }
 
+    /// Learned lines that keep their frequency at every tuning, hertz: those
+    /// seen at one frequency from two tunings.
+    public func steady(receiver: String, in range: ClosedRange<Double>) -> [Double] {
+        let all = (byReceiver[receiver] ?? []).filter { range.contains($0.frequency) }
+        var out: [Double] = []
+        for line in all where !out.contains(where: { abs($0 - line.frequency) < 100 }) {
+            if all.contains(where: { abs($0.tunedTo - line.tunedTo) >= 1 && abs($0.frequency - line.frequency) <= max(100, line.frequency * 1e-6) }) {
+                out.append(line.frequency)
+            }
+        }
+        return out.sorted()
+    }
+
     public mutating func forget(receiver: String) { byReceiver[receiver] = nil }
 
     /// The receiver's own lines to expect at a tuning, hertz.

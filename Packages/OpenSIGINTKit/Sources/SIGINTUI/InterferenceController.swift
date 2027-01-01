@@ -138,7 +138,7 @@ public final class InterferenceController {
     private func updateLoop() {
         if !settings.findCombs { clearCombs() }
         // Saved patterns are looked for with the comb finder off, too.
-        guard settings.findCombs || !ownLines.patterns.isEmpty else {
+        guard settings.findCombs || !ownLines.patterns.isEmpty || !ownLines.byReceiver.isEmpty else {
             loop?.cancel()
             loop = nil
             return
@@ -175,7 +175,7 @@ public final class InterferenceController {
     /// known, and sort the carriers.
     func step(now: Double = Date().timeIntervalSinceReferenceDate) async {
         guard !stepping, !menuIsOpen() else { return }
-        guard settings.findCombs || !patterns.isEmpty else {
+        guard settings.findCombs || !patterns.isEmpty || ownLineCount > 0 else {
             if !madeLines.isEmpty { madeLines = [] }
             return
         }
@@ -215,7 +215,7 @@ public final class InterferenceController {
         }
         band = settings.findCombs ? result.range : nil
         // A pattern deleted during the pass takes its lines along.
-        let made = result.madeLines.filter { line in patterns.contains { $0.id == line.pattern.id } }
+        let made = result.madeLines.filter { line in line.pattern.map { kept in patterns.contains { $0.id == kept.id } } ?? true }
         if made != madeLines { madeLines = made }
         if madeLinesCenter != result.tuning.center { madeLinesCenter = result.tuning.center }
         var next = combs
@@ -433,7 +433,7 @@ public final class InterferenceController {
     public func delete(_ pattern: ClockPattern) {
         guard let receiver = station?.activeProfile?.id else { return }
         ownLines.remove(pattern: pattern.id, receiver: receiver)
-        madeLines.removeAll { $0.pattern.id == pattern.id }
+        madeLines.removeAll { $0.pattern?.id == pattern.id }
         Self.save(ownLines, to: ownLinesURL)
         updateLoop()
     }
@@ -445,16 +445,30 @@ public final class InterferenceController {
         guard let receiver = station?.activeProfile?.id else { return }
         ownLines.forget(receiver: receiver)
         ownCarriers = []
+        madeLines.removeAll { $0.pattern == nil }
         Self.save(ownLines, to: ownLinesURL)
+    }
+
+    /// Keeps what a birdie hunt found.
+    func save(_ result: BirdieHunt.Result) {
+        guard let receiver = station?.activeProfile?.id else { return }
+        for pattern in result.patterns { ownLines.add(pattern, receiver: receiver) }
+        // One seen from two tunings is known to stay put.
+        for seen in result.steadyByTuning { ownLines.learn(seen.lines, receiver: receiver, tunedTo: seen.center, sampleRate: result.sampleRate) }
+        Self.save(ownLines, to: ownLinesURL)
+        updateLoop()
+        station?.log("Saved from the birdie hunt: \(result.patterns.count) patterns, \(result.steady.count) steady lines")
     }
 }
 
-/// A line on the spectrum that the receiver makes by a saved pattern.
+/// A line on the spectrum known to be the receiver's own.
 public struct MadeLine: Sendable, Equatable, Identifiable {
     public var frequency: Double
-    public var clockMultiple: Int
-    public var pattern: ClockPattern
-    public var id: String { "\(pattern.id) \(clockMultiple)" }
+    /// The multiple of the clock behind it, for a line of a pattern.
+    public var clockMultiple = 0
+    /// Nil for one that keeps its frequency, found by a birdie hunt.
+    public var pattern: ClockPattern?
+    public var id: String { pattern.map { "\($0.id) \(clockMultiple)" } ?? String(format: "%.0f", (frequency / 1_000).rounded()) }
 }
 
 /// Where a guided site noise survey has got to.
@@ -601,11 +615,13 @@ actor InterferenceEngine {
     /// The lines really there, 10 dB or more above the floor, at the places
     /// the saved patterns give.
     private func madeLines(_ request: Request, _ tuning: Tuning, _ spectrum: AveragedSpectrum, _ range: ClosedRange<Double>) -> [MadeLine] {
-        guard let own = request.own, let patterns = own.lines.patterns[own.receiver], !patterns.isEmpty else { return [] }
+        guard let own = request.own else { return [] }
+        let patterns = own.lines.patterns[own.receiver] ?? []
         let half = (range.upperBound - range.lowerBound) / 2
-        let places = patterns.flatMap { pattern in
+        var places = patterns.flatMap { pattern in
             pattern.lines(center: tuning.center, halfWidth: half).map { MadeLine(frequency: $0.frequency, clockMultiple: $0.clockMultiple, pattern: pattern) }
         }
+        places += own.lines.steady(receiver: own.receiver, in: range).map { MadeLine(frequency: $0) }
         guard !places.isEmpty else { return [] }
         let seen = TuningObservation(spectrum: spectrum, center: tuning.center, time: 0, range: range, hidden: [centerZone(tuning)])
         let tolerance = max(200, 4 * spectrum.binWidth)
