@@ -115,7 +115,13 @@ struct WaterfallSection: View {
             liveRow
             lookRows
             depthRows
-            placeRows
+            // On a Mac these are in Settings > Display.
+            #if !os(macOS)
+            Toggle("History follows tuning", isOn: $controller.waterfall.historyFollowsTuning)
+                .help("On: after a retune, older waterfall lines slide sideways to stay under their own frequencies, so a signal stays in one column. Off: the classic screen-fixed waterfall of hardware radios, where older lines stay where they were drawn and only lines since the last retune match the frequency scale.")
+            Toggle("Tint bands and boxes on the waterfall", isOn: $controller.historySettings.tintOverlays)
+                .help("Off: the analysis band, boxes and zones are outlines, so the waterfall colors inside them are unchanged.")
+            #endif
             traceRows
         }
     }
@@ -124,13 +130,6 @@ struct WaterfallSection: View {
         ColorSettingsButton(settings: .main(controller))
         NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
                      help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
-    }
-
-    @ViewBuilder private var placeRows: some View {
-        Toggle("History follows tuning", isOn: $controller.waterfall.historyFollowsTuning)
-            .help("On: after a retune, older waterfall lines slide sideways to stay under their own frequencies, so a signal stays in one column. Off: the classic screen-fixed waterfall of hardware radios, where older lines stay where they were drawn and only lines since the last retune match the frequency scale.")
-        Toggle("Tint bands and boxes on the waterfall", isOn: $controller.historySettings.tintOverlays)
-            .help("Off: the analysis band, boxes and zones are outlines, so the waterfall colors inside them are unchanged.")
     }
 
     @ViewBuilder private var liveRow: some View {
@@ -236,13 +235,21 @@ struct RawBufferRows: View {
                         .foregroundStyle(.orange)
                 }
             }
+            #if os(macOS)
+            HStack {
+                Text("Kept while paused: " + pausedLimitText)
+                Spacer()
+                OpenSettingsButton(controller: controller, title: "Change…", tab: .files).controlSize(.small)
+            }
+            .help(Self.pausedHelp)
+            #else
             Picker("Kept while paused", selection: $controller.historySettings.pausedLimitGB) {
                 ForEach(HistorySettings.pausedChoices, id: \.self) { value in
                     Text(value > 0 ? "Up to " + HistorySettings.pausedLimitText(value) : "Off").tag(value)
                 }
             }
-            .help("While the waterfall is paused, its raw signal is kept past the raw I/Q buffer, so a box drawn later still works. "
-                + "It goes to a temporary file, never more than this limit, and always leaves 10 GB of the drive free. Live frees it.")
+            .help(Self.pausedHelp)
+            #endif
             if let kept = controller.pausedSignalText {
                 Text(kept).font(.caption).foregroundStyle(.secondary)
             }
@@ -251,6 +258,14 @@ struct RawBufferRows: View {
             }
         }
     }
+
+    private var pausedLimitText: String {
+        let limit = controller.historySettings.pausedLimitGB
+        return limit > 0 ? "up to " + HistorySettings.pausedLimitText(limit) : "off"
+    }
+
+    private static let pausedHelp = "While the waterfall is paused, its raw signal is kept past the raw I/Q buffer, so a box drawn later still works. "
+        + "It goes to a temporary file, never more than this limit, and always leaves 10 GB of the drive free. Live frees it."
 }
 
 /// Saving the raw signal around each detected event, in the Detection

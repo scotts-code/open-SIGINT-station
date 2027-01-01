@@ -9,7 +9,7 @@ outline and a badge, and the status bar lists what the mouse does.
 
 | Input | Plain (navigate, listen) | ⇧ Shift (analyze) | ⌥ Option (measure) | ⌘ Command (view) |
 |---|---|---|---|---|
-| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Listen → Snap Clicks to Signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
+| Click | Set the listening frequency (while listening; snaps onto a signal within 8 points when Settings > Display > Snap Listen clicks to signals is on, placed for the mode: AM/CW on the carrier, NFM/WFM in its middle, USB/LSB at the suppressed carrier beside the voice) | | Add a marker (A, B, C…) | |
 | Double-click spectrum | Retune the receiver there | | | |
 | Drag on waterfall | Slide the tuner; while zoomed, move the view first (see [Moving a zoomed view](#moving-a-zoomed-view)) | Time × frequency box, opens to the inspector | | Pan the view |
 | Drag on spectrum | The same | Analysis band (no time limits) | | Pan the view |
@@ -162,8 +162,8 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **While the waterfall is paused**, the raw signal of what it shows is kept
   past the raw I/Q buffer, so a box drawn minutes later still works. The app
   copies what the buffer holds when you pause, and more when you scroll to
-  newer lines. **Kept while paused**, under Raw Signal in the
-  sidebar's Signals tab, sets the most it may take: 4 GB unless you change it, up to
+  newer lines. **Raw signal kept while paused**, in
+  Settings > Files, sets the most it may take: 4 GB unless you change it, up to
   32 GB, or Off. It always leaves 10 GB of the drive free, whatever the limit
   is, and the section says when not everything could be kept. **Live** frees
   it; boxes drawn meanwhile keep their own copy. Signal that arrives and
@@ -344,7 +344,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 |---|---|---|
 | ⌘O | Open Recording (SigMF, or a raw IQ file: see [raw IQ import](raw-iq-import.md)) | File |
 | ⌘S | Save Analysis (markers, bands, zoom and so on, by name: see [saved analyses](analysis-sessions.md)) | File |
-| (none) | Save Folder: where recordings, reports and analyses go ([save folder](save-folder.md)) | File |
+| ⌘, | [Settings](settings.md): the save folder, where decoders look, downloads and other choices made once | app menu |
 | ⇧⌘O | Open Analysis | File |
 | ⇧⌘R | Record I/Q / Stop | File |
 | ⌘= / ⌘- | Zoom in / out | View |
@@ -608,8 +608,8 @@ The tab you used last is remembered between launches. In Spectrum, the first
 group of settings (FFT size, Finer detail, Window, Average) also changes what
 markers, peak search and detections read. The second group changes only the
 picture. Saving the raw signal around detected events is in the Detection
-settings (the gear beside Detections). "Keep Mac awake while streaming" is in
-the Receiver menu.
+settings (the gear beside Detections). Keeping the Mac awake, and
+how the waterfall follows a retune, are in [Settings](settings.md) (⌘,).
 
 Each sidebar section has a disclosure arrow. A folded section keeps one line
 with its key values (for example the analysis band limits or the listening

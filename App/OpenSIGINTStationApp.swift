@@ -40,6 +40,12 @@ struct OpenSIGINTStationApp: App {
         InterferenceScene(controller: controller)
         IonosphereScene(controller: controller)
         ListenScene(controller: controller)
-        BandPlanScene(controller: controller)
+        // One group: a scene body takes ten scenes at most.
+        Group {
+            BandPlanScene(controller: controller)
+            #if os(macOS)
+            StationSettingsScene(controller: controller)
+            #endif
+        }
     }
 }

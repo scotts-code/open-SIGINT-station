@@ -122,7 +122,6 @@ public struct StationView: View {
             OpenAnalysisPanel(controller: controller) { controller.showingOpenAnalysis = false }
         }
         .memorySheets(controller)
-        .sheet(isPresented: $controller.showingResetSettings) { ResetSettingsSheet(controller: controller) }
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
@@ -342,14 +341,14 @@ private struct TimerStrip: View {
                 }
             }
             Menu {
+                #if os(macOS)
+                OpenSettingsButton(controller: controller, title: "Choose Timers…", tab: .general)
+                #else
                 ForEach(StationTimer.allCases) { timer in
-                    Toggle(timer.name, isOn: Binding(
-                        get: { controller.visibleTimers.contains(timer) },
-                        set: { on in
-                            if on { controller.visibleTimers.insert(timer) } else { controller.visibleTimers.remove(timer) }
-                        }
-                    ))
+                    Toggle(timer.name, isOn: Binding(get: { controller.visibleTimers.contains(timer) },
+                                                     set: { controller.setTimer(timer, shown: $0) }))
                 }
+                #endif
                 Divider()
                 Button("Show System Log") { openWindow(id: EventLogWindow.windowID) }
             } label: {
