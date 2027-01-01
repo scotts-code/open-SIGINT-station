@@ -435,6 +435,7 @@ not part of Undo. While you type in a field, ⌘Z takes back the typing.
 | ⌘. | Stop the receiver | Receiver |
 | ⌘← / ⌘→ | Step down / up one receiver bandwidth | Receiver |
 | ⌘1, ⌘2, ⌘3 | Sidebar tab: Radio, View, Signals | View |
+| ⌃⌘S | Hide or show the [sidebar](#sidebar) | View |
 | ⌘L | Listening on/off | Listen |
 | ⌘D | Save Memory | Memories |
 | ⌃⌘↑ / ⌃⌘↓ | Previous / next [memory](memories.md) in the chosen bank | Memories |
@@ -765,6 +766,12 @@ records it says for how long.
 While the Listen window is open, its controls and the toolbar's do the same.
 
 ## Sidebar
+
+The first button in the toolbar hides the sidebar and brings it back (⌃⌘S), so
+the spectrum gets the whole window. Picking a tab with its shortcut brings it
+back too. Drag the bar between the sidebar and the spectrum to make the sidebar
+wider; a double-click there puts the usual width back. Both are remembered
+between launches.
 
 Once you have saved a [memory](memories.md), the previous and next memory
 buttons stay in view at the top. Below them, three tabs hold the rest:

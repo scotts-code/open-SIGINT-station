@@ -114,48 +114,59 @@ public struct StationView: View {
     }
 
     private var panes: some View {
-        HStack(spacing: 0) {
-            Sidebar(controller: controller)
-                .frame(width: Self.sidebarWidth)
-                // Nothing in the sidebar draws over the spectrum next to it.
-                .clipped()
-            Divider()
-            VStack(spacing: 0) {
-                if let offer = controller.continueAnalysisOffer {
-                    ContinueAnalysisBar(controller: controller, offer: offer)
-                    Divider()
-                }
-                StatusBar(controller: controller)
-                Divider()
-                ListenOutsideBar(controller: controller)
-                if let notice = controller.memories.notice {
-                    MemoryNoticeBar(controller: controller, notice: notice)
-                    Divider()
-                }
-                if !controller.messages.isEmpty {
-                    MessageBar(controller: controller)
-                    Divider()
-                }
-                if controller.sourceName == nil {
-                    emptyState
-                } else {
-                    WaterfallView(controller: controller)
-                    if controller.audio.enabled && !controller.listenZoom.poppedOut {
-                        ListenZoomStrip(controller: controller)
+        GeometryReader { geometry in
+            let layout = controller.layout
+            let sidebar: Double = layout.sidebarWidth(inWindow: Double(geometry.size.width))
+            HStack(spacing: 0) {
+                if layout.showsSidebar {
+                    Sidebar(controller: controller, width: CGFloat(sidebar))
+                        .frame(width: CGFloat(sidebar))
+                        // Nothing in the sidebar draws over the spectrum next to it.
+                        .clipped()
+                    PaneResizeHandle(side: .left, name: "sidebar", width: sidebar, standard: WindowLayout.defaultSidebarWidth) {
+                        layout.setSidebarWidth($0)
                     }
                 }
-                if controller.decoders.panel.isShown, controller.sourceName != nil || controller.decoders.anyOn {
-                    DecodePanel(controller: controller)
-                }
-                if controller.fileSource != nil {
-                    Divider()
-                    FileTransport(controller: controller)
-                }
+                center
             }
         }
     }
 
-    static let sidebarWidth: CGFloat = 300
+    /// The spectrum and waterfall, with what belongs to them above and below.
+    private var center: some View {
+        VStack(spacing: 0) {
+            if let offer = controller.continueAnalysisOffer {
+                ContinueAnalysisBar(controller: controller, offer: offer)
+                Divider()
+            }
+            StatusBar(controller: controller)
+            Divider()
+            ListenOutsideBar(controller: controller)
+            if let notice = controller.memories.notice {
+                MemoryNoticeBar(controller: controller, notice: notice)
+                Divider()
+            }
+            if !controller.messages.isEmpty {
+                MessageBar(controller: controller)
+                Divider()
+            }
+            if controller.sourceName == nil {
+                emptyState
+            } else {
+                WaterfallView(controller: controller)
+                if controller.audio.enabled && !controller.listenZoom.poppedOut {
+                    ListenZoomStrip(controller: controller)
+                }
+            }
+            if controller.decoders.panel.isShown, controller.sourceName != nil || controller.decoders.anyOn {
+                DecodePanel(controller: controller)
+            }
+            if controller.fileSource != nil {
+                Divider()
+                FileTransport(controller: controller)
+            }
+        }
+    }
 
     private var emptyState: some View {
         VStack(spacing: 12) {
@@ -521,6 +532,7 @@ private struct FileTransport: View {
 /// tab's sections (`SidebarTab.sections`), which scroll.
 private struct Sidebar: View {
     @Bindable var controller: StationController
+    let width: CGFloat
 
     var body: some View {
         VStack(spacing: 0) {
@@ -533,7 +545,7 @@ private struct Sidebar: View {
                 .labelsHidden()
                 .help(SidebarTab.allCases.map(\.help).joined(separator: "\n") + "\n⌘1, ⌘2 and ⌘3 switch.")
             }
-            .frame(width: StationView.sidebarWidth - 24, alignment: .leading)
+            .frame(width: width - 24, alignment: .leading)
             .padding(12)
             Divider()
             ScrollView {
@@ -545,7 +557,7 @@ private struct Sidebar: View {
                         Collapsible(controller: controller, section: section) { content(of: section) }
                     }
                 }
-                .frame(width: StationView.sidebarWidth - 24, alignment: .leading)
+                .frame(width: width - 24, alignment: .leading)
                 .padding(12)
             }
             // Each tab starts at its top.

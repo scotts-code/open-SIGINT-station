@@ -103,6 +103,9 @@ public struct StationCommands: Commands {
 
     private var viewMenu: some Commands {
         CommandGroup(before: .toolbar) {
+            Button(controller.layout.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { controller.layout.showsSidebar.toggle() }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+            Divider()
             Button("Zoom In") { controller.zoom(by: 2) }
                 .keyboardShortcut("=", modifiers: .command)
             Button("Zoom Out") { controller.zoom(by: 0.5) }
@@ -136,8 +139,8 @@ public struct StationCommands: Commands {
             Toggle("Band Plan Color Key", isOn: $controller.showBandColorKey)
             Divider()
             ForEach(Array(SidebarTab.allCases.enumerated()), id: \.element) { index, tab in
-                Toggle("Sidebar: " + tab.title, isOn: Binding(get: { controller.sidebarTab == tab },
-                                                              set: { if $0 { controller.sidebarTab = tab } }))
+                Toggle("Sidebar: " + tab.title, isOn: Binding(get: { controller.layout.showsSidebar && controller.sidebarTab == tab },
+                                                              set: { if $0 { controller.showSidebar(tab) } }))
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
             }
             Button("Fold All Sidebar Sections") { controller.setAllCollapsed(true) }

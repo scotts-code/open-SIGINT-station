@@ -372,6 +372,23 @@ expected it.
 
 **Report:** anything cut off, or that moves when a number changes.
 
+### A3d. Hiding and resizing the sidebar
+
+- [ ] Press the first button in the toolbar, then ⌃⌘S: the sidebar goes and
+  comes back, and the spectrum takes its room. The View menu says Hide Sidebar
+  or Show Sidebar to match.
+- [ ] Hide it and press ⌘2: it should come back at the View tab.
+- [ ] Drag the bar at its right edge: the controls should use the new width.
+  Double-click the bar: the usual width should come back.
+- [ ] Make it as wide as it goes, then the window as small as it goes: the
+  spectrum should keep more than half of it.
+- [ ] Quit with the sidebar hidden or wide, and relaunch: it should be as you
+  left it.
+- [ ] In System Settings > Accessibility > Display, turn on Increase Contrast:
+  the grip on the bar should get brighter.
+
+**Report:** any sidebar control that is cut off or looks stretched.
+
 ### A4. Recordings, annotations and raw IQ files (Phase 0 gate, PR 36)
 
 - [ ] In Terminal, make the synthetic scenes used in Part A:

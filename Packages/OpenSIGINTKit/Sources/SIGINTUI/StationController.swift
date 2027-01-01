@@ -516,6 +516,8 @@ public final class StationController {
     public var collapsedSections: Set<SidebarSection> = [] {
         didSet { scheduleSave() }
     }
+    /// The panes beside the spectrum.
+    public let layout: WindowLayout
     /// The sidebar tab showing, remembered between launches.
     public var sidebarTab: SidebarTab = .radio {
         didSet { if sidebarTab != oldValue { scheduleSave() } }
@@ -966,8 +968,10 @@ public final class StationController {
                 profileDirectory: URL = StationController.defaultDirectory("Profiles"),
                 recordingsDirectory: URL = StationController.defaultDirectory("Recordings"),
                 historyRows: Int = 1_024,
-                sessionURL: URL? = StationController.defaultDirectory("Session").appendingPathComponent("session.json")) {
+                sessionURL: URL? = StationController.defaultDirectory("Session").appendingPathComponent("session.json"),
+                layout: WindowLayout? = nil) {
         self.sessionURL = sessionURL
+        self.layout = layout ?? WindowLayout()
         let stamp = EventLog.fileStamp(Date())
         events = EventLog(fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("Logs", isDirectory: true)
             .appendingPathComponent("events_\(stamp).log"))

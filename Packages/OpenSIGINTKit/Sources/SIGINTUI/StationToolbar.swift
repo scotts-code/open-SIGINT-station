@@ -18,6 +18,7 @@ struct StationToolbar: ToolbarContent {
     let controller: StationController
 
     var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { SidebarButton(layout: controller.layout) }
         ToolbarItem(placement: .navigation) { ReceiverToolbarGroup(controller: controller) }
         ToolbarItem(placement: .navigation) { ListenToolbarGroup(controller: controller) }
         ToolbarItem(placement: .navigation) { RecordToolbarButton(controller: controller) }
@@ -32,6 +33,7 @@ struct StationToolbarRow: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 16) {
+                SidebarButton(layout: controller.layout)
                 ReceiverToolbarGroup(controller: controller)
                 ListenToolbarGroup(controller: controller)
                 RecordToolbarButton(controller: controller)
@@ -57,23 +59,31 @@ private struct ReceiverToolbarGroup: View {
     var body: some View {
         HStack(spacing: 10) {
             StartStopButton(controller: controller)
-            ToolbarField(caption: caption) {
-                // With two tuners: the one shown, as in the sidebar.
-                FrequencyEntry(title: "Receiver center", hertz: controller.receiver == nil ? controller.captureCenter : controller.displayedSettings?.centerFrequencyHz,
-                               help: "The receiver's center frequency in MHz. Type a value and press Return.") { controller.enterReceiverFrequency($0) }
-                Stepper("Tune the receiver", onIncrement: { controller.stepReceiver(1) }, onDecrement: { controller.stepReceiver(-1) })
-                    .labelsHidden()
-                    .help("Tunes the receiver up or down by \(FrequencyFormatting.string(hertz: controller.receiverStep)), onto round frequencies. The step is about a tenth of the sample rate.")
-                Menu {
-                    HistoryMenuItems(history: controller.receiverHistory, step: { controller.stepReceiverHistory($0) }, go: { controller.goToReceiverHistory($0) })
-                    MarkerMenuSection(controller: controller) { controller.tune(to: $0) }
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .toolbarArrowMenu(label: "Receiver frequencies", help: "Back, Forward and the receiver frequencies visited this session, and your markers.")
-            }
+            ToolbarField(caption: caption) { frequency }
             .disabled(controller.receiver == nil)
         }
+    }
+
+    /// With two tuners: of the one shown, as in the sidebar.
+    private var center: Double? {
+        controller.receiver == nil ? controller.captureCenter : controller.displayedSettings?.centerFrequencyHz
+    }
+
+    @ViewBuilder
+    private var frequency: some View {
+        let step: String = FrequencyFormatting.string(hertz: controller.receiverStep)
+        FrequencyEntry(title: "Receiver center", hertz: center,
+                       help: "The receiver's center frequency in MHz. Type a value and press Return.") { controller.enterReceiverFrequency($0) }
+        Stepper("Tune the receiver", onIncrement: { controller.stepReceiver(1) }, onDecrement: { controller.stepReceiver(-1) })
+            .labelsHidden()
+            .help("Tunes the receiver up or down by \(step), onto round frequencies. The step is about a tenth of the sample rate.")
+        Menu {
+            HistoryMenuItems(history: controller.receiverHistory, step: { controller.stepReceiverHistory($0) }, go: { controller.goToReceiverHistory($0) })
+            MarkerMenuSection(controller: controller) { controller.tune(to: $0) }
+        } label: {
+            Image(systemName: "chevron.down")
+        }
+        .toolbarArrowMenu(label: "Receiver frequencies", help: "Back, Forward and the receiver frequencies visited this session, and your markers.")
     }
 }
 
