@@ -107,6 +107,13 @@ to five narrow tones that hold their pitch for half a second. Tones under
 280 Hz are left alone, so CTCSS access tones still get through. Not used for
 Morse, data or wide FM.
 
+Whistles on shortwave fade and come back, and some stop and start, such as the
+500 and 600 Hz tones of the time station WWV. So a notch stays for 10 s after
+its tone was last there, and the pitch is remembered for 3 minutes more: if it
+comes back, the notch is on again after about 0.2 s. With five notches in use,
+one whose tone is gone makes room for a new tone. Moving the listening
+frequency by 1 kHz or more, or changing the mode, forgets them all.
+
 ## Tried and not used
 
 In simulated tests of a faint burst, wavelet and non-local means smoothing

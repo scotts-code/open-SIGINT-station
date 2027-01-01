@@ -1053,7 +1053,9 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Record Audio and play the WAV from `Recordings/Audio`.
 - [ ] In AM on shortwave, find a station with a steady whistle on it and turn on
   **Automatic notch** (under Squelch). The whistle should fade within a second,
-  with its pitch listed, and the voice should stay.
+  with its pitch listed, and the voice should stay. Listen for two minutes: a
+  whistle that fades and comes back should stay out. WWV on 5 or 10 MHz, in USB
+  tuned 1 kHz below it, is a good test.
 - [ ] On a frequency with sharp clicks, turn on **Noise blanker**. The clicks
   should get quieter and the line under it should show a small percentage. The
   waterfall should look the same with it on and off.

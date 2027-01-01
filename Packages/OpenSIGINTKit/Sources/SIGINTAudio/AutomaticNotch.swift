@@ -9,6 +9,11 @@ import Foundation
 /// their pitch for half a second, which speech doesn't, and puts a narrow
 /// notch on each. Speech between the notches is untouched.
 ///
+/// A whistle on the air fades, hides under speech and stops for a while. So a
+/// notch stays for `holdTime` after its tone was last seen, and for
+/// `memoryTime` after that the same pitch is taken out again after two
+/// looks, about 0.2 s.
+///
 /// Not for Morse or data, where the tone is the signal, nor for music, whose
 /// held notes it would take out. For listening only.
 ///
@@ -20,6 +25,10 @@ public final class AutomaticNotch {
     public static let mostNotches = 5
     /// Width of each notch at half power, Hz.
     static let width = 36.0
+    /// Seconds a notch stays when its tone is no longer there.
+    static let holdTime = 10.0
+    /// Seconds a pitch is remembered once its notch is gone.
+    static let memoryTime = 180.0
     /// The tones being removed now, Hz, lowest first.
     public var frequencies: [Double] { notches.filter(\.isOn).map(\.frequency).sorted() }
 
@@ -35,7 +44,10 @@ public final class AutomaticNotch {
     struct Notch {
         var frequency: Double
         var isOn = true
+        /// Looks since the tone was last there.
         var missing = 0
+        /// Looks in a row that showed it.
+        var seen = 0
         var mix = 0.0
         var b0 = 1.0, b1 = 0.0, a1 = 0.0, a2 = 0.0
         var s1 = 0.0, s2 = 0.0
@@ -81,6 +93,8 @@ public final class AutomaticNotch {
     private let window: [Float]
     private var recent: [Float] = []
     private var suspects: [Suspect] = []
+    /// Pitches whose notches were lifted, and the looks since.
+    private var remembered: [(frequency: Double, looks: Int)] = []
     private(set) var notches: [Notch] = []
 
     public init(audioRate: Double = 48_000) {
@@ -101,6 +115,7 @@ public final class AutomaticNotch {
         recent.removeAll(keepingCapacity: true)
         suspects = []
         notches = []
+        remembered = []
     }
 
     public func process(_ audio: [Float]) -> [Float] {
@@ -125,20 +140,32 @@ public final class AutomaticNotch {
     /// Looks needed before a tone counts as steady, about half a second.
     private var looksNeeded: Int { max(Int((0.5 * rate / Double(size / 2)).rounded()), 3) }
 
+    private func looks(in seconds: Double) -> Int { Int((seconds * rate / Double(size / 2)).rounded()) }
+
+    private func lift(_ i: Int) {
+        notches[i].isOn = false
+        remembered.append((notches[i].frequency, 0))
+    }
+
     private func look(at start: Int) {
         let tones = findTones(at: start)
         let binWidth = rate / Double(size)
 
         for i in notches.indices where notches[i].isOn {
             if let tone = tones.first(where: { abs($0.frequency - notches[i].frequency) < binWidth }) {
-                notches[i].missing = 0
+                notches[i].seen += 1
+                // A voice gliding past the notch shows up in one look only.
+                notches[i].missing = notches[i].seen > 1 ? 0 : notches[i].missing + 1
                 let was = notches[i].frequency
                 notches[i].tune(to: was + 0.3 * (tone.frequency - was), rate: rate)
             } else {
+                notches[i].seen = 0
                 notches[i].missing += 1
-                if notches[i].missing > looksNeeded { notches[i].isOn = false }
             }
+            if notches[i].missing > looks(in: Self.holdTime) { lift(i) }
         }
+        for i in remembered.indices { remembered[i].looks += 1 }
+        remembered.removeAll { $0.looks > looks(in: Self.memoryTime) }
 
         var next: [Suspect] = []
         for var suspect in suspects {
@@ -156,10 +183,18 @@ public final class AutomaticNotch {
         }
         suspects = next.filter { suspect in !notches.contains { $0.isOn && abs($0.frequency - suspect.frequency) < Self.width / 2 } }
         // The strongest first, while there are notches left.
-        for suspect in suspects.sorted(by: { $0.level > $1.level }) where suspect.looks >= looksNeeded {
-            guard notches.filter(\.isOn).count < Self.mostNotches else { break }
+        for suspect in suspects.sorted(by: { $0.level > $1.level }) {
+            let known = remembered.contains { abs($0.frequency - suspect.frequency) < binWidth }
+            guard suspect.looks >= (known ? 2 : looksNeeded) else { continue }
+            if notches.filter(\.isOn).count >= Self.mostNotches {
+                // A notch whose tone is gone makes room for one that is here.
+                guard let idle = notches.indices.filter({ notches[$0].isOn && notches[$0].missing > looksNeeded })
+                    .max(by: { notches[$0].missing < notches[$1].missing }) else { break }
+                lift(idle)
+            }
             notches.append(Notch(frequency: suspect.frequency, rate: rate))
             suspects.removeAll { $0.frequency == suspect.frequency }
+            remembered.removeAll { abs($0.frequency - suspect.frequency) < binWidth }
         }
     }
 

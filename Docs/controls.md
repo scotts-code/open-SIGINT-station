@@ -527,7 +527,9 @@ decoders use the signal as it was received ([how they work](weak-signals.md)).
   is silenced: above about 5% it costs signal too, so raise the level.
 - **Automatic notch** takes up to five steady whistles out of voice, about half
   a second after they start, and lists their pitch. It is for AM, USB, LSB and
-  NFM; it stays out of CW and WFM.
+  NFM; it stays out of CW and WFM. A notch stays for 10 s after its whistle
+  stops, so the pitch stays listed that long, and a whistle that returns within
+  3 minutes after that is taken out in about 0.2 s.
 
 Both rest in the digital modes (D-STAR, FreeDV), whose decoders read the signal
 as it was received, and they don't act on HD Radio sound.

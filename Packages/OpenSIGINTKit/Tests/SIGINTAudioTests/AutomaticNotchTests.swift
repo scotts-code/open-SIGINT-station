@@ -76,14 +76,114 @@ final class AutomaticNotchTests: XCTestCase {
         XCTAssertEqual(run(notch, x), x)
     }
 
+    /// How long, in seconds, more than a quarter of a 0.1 tone is heard
+    /// after the first second.
+    private func heard(_ y: [Float], at frequency: Double) -> Double {
+        let piece = Int(0.05 * Self.rate)
+        var seconds = 0.0
+        for from in stride(from: Int(Self.rate), to: y.count - piece, by: piece) where level(Array(y[from ..< from + piece]), at: frequency) > 0.025 {
+            seconds += 0.05
+        }
+        return seconds
+    }
+
+    private func mixed(_ x: [Float], _ gain: (Double) -> Double, _ voice: [Float]) -> [Float] {
+        x.indices.map { (i: Int) -> Float in x[i] * Float(gain(Double(i) / Self.rate)) + voice[i] }
+    }
+
+    /// The three whistles WWV makes in LSB at 5.001 MHz, each fading into
+    /// the noise for 1.5 s at a time and coming back at the same pitch.
+    func testFadingWhistlesStayAway() {
+        var state: UInt64 = 9
+        var x = (0 ..< Int(24 * Self.rate)).map { (_: Int) -> Float in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return 0.01 * (Float(state >> 40) / 16_777_216 - 0.5)
+        }
+        let pitches = [310.0, 910.0, 1_520.0]
+        for (k, pitch) in pitches.enumerated() {
+            x = mixed(tone(pitch, 0.1, seconds: 24), { (t: Double) -> Double in (t + 0.7 * Double(k)).truncatingRemainder(dividingBy: 4) < 2.5 ? 1 : 0 }, x)
+        }
+        let y = Array(run(AutomaticNotch(), x)[Int(4 * Self.rate)...])
+        for pitch in pitches { XCTAssertLessThan(heard(y, at: pitch), 0.05, "\(pitch) Hz") }
+    }
+
+    /// WWV sends 500 and 600 Hz in turn, with pauses for speech.
+    func testWhistlesThatTakeTurnsAreRemembered() {
+        let quiet = [Float](repeating: 0, count: Int(90 * Self.rate))
+        // 15 s of one, 15 s of pause, 15 s of the other, and again.
+        let low = mixed(tone(500, 0.1, seconds: 90), { (t: Double) -> Double in t.truncatingRemainder(dividingBy: 60) < 15 ? 1 : 0 }, quiet)
+        let x = mixed(tone(600, 0.1, seconds: 90), { (t: Double) -> Double in (30 ..< 45).contains(t.truncatingRemainder(dividingBy: 60)) ? 1 : 0 }, low)
+        let y = run(AutomaticNotch(), x)
+        let second = Array(y[Int(59 * Self.rate)...])
+        XCTAssertLessThan(heard(second, at: 500), 0.35)
+    }
+
+    /// WWV on USB, tuned 1 kHz low: its carrier is a steady whistle, and its
+    /// time code is a 100 Hz tone keyed once a second, heard at 900 and
+    /// 1,100 Hz. Noise and slow fading on all of it.
+    func testWWVsCarrierAndTimeCode() {
+        let count = Int(40 * Self.rate)
+        var state: UInt64 = 5
+        var x = [Float](repeating: 0, count: count)
+        let pulses = [0.17, 0.47, 0.17, 0.17, 0.47, 0.47, 0.17, 0.17, 0.47, 0.77]
+        for i in 0 ..< count {
+            let t = Double(i) / Self.rate, inSecond = t.truncatingRemainder(dividingBy: 1)
+            let length = 0.03 + pulses[Int(t) % 10]
+            let code: Double = inSecond < 0.03 ? 0 : (inSecond < length ? 0.03 : 0.006)
+            let carrier: Double = 0.1 * sin(2 * Double.pi * 1_000 * t)
+            let low: Double = code * sin(2 * Double.pi * 900 * t), high: Double = code * sin(2 * Double.pi * 1_100 * t)
+            let fade: Double = 0.55 + 0.45 * cos(2 * Double.pi * 0.11 * t)
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            let noise: Double = 0.01 * (Double(state >> 11) / 9_007_199_254_740_992 - 0.5)
+            x[i] = Float(fade * (carrier + low + high) + noise)
+        }
+        let y = run(AutomaticNotch(), x)
+        var changes = 0, before = 0
+        let again = AutomaticNotch()
+        for from in stride(from: 0, to: count, by: 4_800) {
+            _ = again.process(Array(x[from ..< from + 4_800]))
+            if again.frequencies.count != before, from > 12 * 48_000 { changes += 1 }
+            before = again.frequencies.count
+        }
+        XCTAssertLessThan(heard(y, at: 1_000), 0.05)
+        XCTAssertEqual(changes, 0)
+    }
+
+    /// Speech louder than the whistle, and a tick every second.
+    func testSpeechAndTicksDoNotLetTheWhistleBack() {
+        var voice = speech(seconds: 20).map { (v: Float) -> Float in 4 * v }
+        for s in 0 ..< 20 { for i in 0 ..< 240 { voice[s * 48_000 + i] += 0.5 * Float(sin(2 * Double.pi * 1_000 * Double(i) / Self.rate)) } }
+        let whistle = tone(1_237.4, 0.1, seconds: 20)
+        let y = run(AutomaticNotch(), mixed(whistle, { _ in 1 }, voice))
+        let left = Array(zip(y, voice).map { (pair: (Float, Float)) -> Float in pair.0 - pair.1 })
+        XCTAssertLessThan(heard(Array(left[Int(Self.rate)...]), at: 1_237.4), 0.15)
+    }
+
+    /// The voice while a notch waits for its whistle, and with the pitch
+    /// remembered: a notch takes out little of it.
+    func testSpeechIsHardlyChangedByAWaitingNotch() {
+        let notch = AutomaticNotch()
+        _ = run(notch, tone(1_000, 0.1, seconds: 1.5))
+        let voice = speech(seconds: 30), y = run(notch, voice)
+        var error = 0.0, whole = 0.0
+        for i in voice.indices {
+            let off = Double(y[i] - voice[i]), full = Double(voice[i])
+            error += off * off
+            whole += full * full
+        }
+        XCTAssertLessThan(error, 0.05 * whole)
+    }
+
     func testANotchIsLiftedWhenTheToneStops() {
         let notch = AutomaticNotch()
         _ = run(notch, tone(1_000, 0.1, seconds: 1.5))
         XCTAssertEqual(notch.frequencies.count, 1)
-        let voice = speech(seconds: 3)
-        let y = run(notch, voice)
+        let quiet = [Float](repeating: 0, count: Int(9 * Self.rate))
+        _ = run(notch, quiet)
+        XCTAssertEqual(notch.frequencies.count, 1, "held through a pause")
+        let voice = speech(seconds: 6), y = run(notch, voice)
         XCTAssertEqual(notch.frequencies, [])
-        XCTAssertEqual(Array(y.suffix(24_000)), Array(voice.suffix(24_000)))
+        XCTAssertTrue(y.suffix(24_000) == voice.suffix(24_000), "the voice is untouched")
     }
 
     func testModes() {
