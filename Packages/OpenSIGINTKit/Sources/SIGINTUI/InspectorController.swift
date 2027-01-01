@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import Observation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDecode
@@ -115,8 +116,15 @@ public final class InspectorController: Identifiable {
     public var traceWindow: ClosedRange<Double>?
     public private(set) var notes: [String] = []
     public internal(set) var isWorking = false
-    public private(set) var lastSaved: URL?
     public private(set) var channelRate: Double = 0
+    #if canImport(AVFoundation)
+    /// Plays the box's saved signal (Play), beside live listening.
+    public let player = CapturedSignalPlayer()
+    #endif
+    /// The box's signal is being demodulated for Play.
+    public private(set) var isPreparingPlay = false
+    /// What Play did, or why it didn't play.
+    public private(set) var playNote: String?
     // Modulation spectrum.
     public var modulationLevel: ModulationSpectrum.Level = .median
     public var modulationSeconds: Double = 20
@@ -654,15 +662,76 @@ public final class InspectorController: Identifiable {
     public func save() async {
         if source == .live { await snapshot() }
         guard let extracted = extract, let station else { return }
-        lastSaved = station.save(extracted)
+        station.save(extracted)
     }
 
-    /// Moves the listening frequency and filter to the band and turns audio on.
+    /// Moves the listening frequency to the band and turns audio on, with
+    /// the mode and filter that suit the signal (see listenSuggestion); with
+    /// nothing known, the filter is the band's width.
     public func listen() {
         guard let station else { return }
+        let middle = (band.lowerBound + band.upperBound) / 2
+        let suggestion = listenSuggestion()
         station.setAudioEnabled(true)
-        station.setVFO((band.lowerBound + band.upperBound) / 2)
-        station.setFilterWidth(bandwidth)
+        station.setVFO(middle)
+        station.applyListenSuggestion(suggestion, at: middle)
+        if suggestion == nil { station.setFilterWidth(bandwidth) }
+    }
+
+    /// The Listen mode and filter for this band: the measured signal at its
+    /// middle (or the only one), if Measure matched it to a known type,
+    /// else the band plan's usual mode. Nil: nothing known.
+    func listenSuggestion() -> ListenSuggestion? {
+        guard let station else { return nil }
+        let middle = (band.lowerBound + band.upperBound) / 2
+        let signal = signals.first { $0.frequency.contains(middle) } ?? (signals.count == 1 ? signals.first : nil)
+        let width = signal.map { $0.frequency.upperBound - $0.frequency.lowerBound }
+        return StationController.suggestListening(estimate: nil, width: width, at: middle, usual: station.usualListening(at: middle),
+                                                  identified: signal.flatMap { matches[$0.id] })
+    }
+
+    /// Plays the box's saved signal (the last 5 seconds, for a live
+    /// inspector) through the speakers, demodulated with the mode Listen
+    /// would pick, while the live receiver keeps running. The privacy rules
+    /// apply as they do live.
+    public func play() async {
+        #if canImport(AVFoundation)
+        if player.isPlaying {
+            player.stop()
+            return
+        }
+        #endif
+        if source == .live { await snapshot() }
+        guard let extracted = extract, let station else { return }
+        guard extracted.centerKnown else {
+            playNote = "Not played: this signal came without its frequency, so the privacy rules can't be checked."
+            return
+        }
+        let middle = (band.lowerBound + band.upperBound) / 2
+        let suggestion = listenSuggestion()
+        let mode = suggestion?.mode ?? station.audio.demod.mode
+        let range = mode.bandwidthRange
+        let width = suggestion?.bandwidth ?? min(max(bandwidth, range.lowerBound), range.upperBound)
+        let settings = DemodSettings(mode: mode, vfoFrequency: middle, bandwidth: width)
+        isPreparingPlay = true
+        let clip = await Task.detached(priority: .userInitiated) {
+            CapturedAudio.demodulate(samples: extracted.samples, sampleRate: extracted.sampleRate,
+                                     centerFrequency: extracted.centerFrequency, settings: settings)
+        }.value
+        isPreparingPlay = false
+        playNote = Self.playNote(clip, mode: mode, width: width)
+        #if canImport(AVFoundation)
+        player.play(clip, volume: station.audio.volume)
+        #endif
+    }
+
+    static func playNote(_ clip: CapturedAudio, mode: DemodMode, width: Double) -> String {
+        if clip.blocked { return "Not played: listening is blocked in this band by the privacy rules." }
+        if clip.audio.isEmpty { return "Nothing to play: the saved signal is too short." }
+        var text = String(format: "Played %.1f s of the saved signal as %@, %@", clip.seconds, mode.name,
+                          FrequencyFormatting.compact(hertz: width))
+        if let tone = clip.tone { text += String(format: " · access tone %.1f Hz", tone) }
+        return text
     }
 
     // MARK: Helpers
@@ -719,14 +788,7 @@ public final class InspectorController: Identifiable {
     /// 1 dB apart: one pushes the other along.
     func setColorLimit(_ key: WritableKeyPath<DisplayScale, Float>, to level: Float) {
         autoScale = false
-        var new = colorScale
-        new[keyPath: key] = level
-        if key == \DisplayScale.floorDB {
-            new.ceilingDB = max(new.ceilingDB, level + 1)
-        } else {
-            new.floorDB = min(new.floorDB, level - 1)
-        }
-        colorScale = new
+        colorScale.setLimit(key, to: level)
     }
 
     static func average(_ lines: [[Float]]) -> [Float] {

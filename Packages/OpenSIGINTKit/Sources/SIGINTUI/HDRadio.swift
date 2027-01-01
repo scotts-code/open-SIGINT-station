@@ -156,7 +156,10 @@ public final class HDRadio {
         var startedProgram = program
         var next: State
         var nextInfo = HDRadioInfo()
-        if decoder != nil, let reason = station.flatMap({ Self.pauseReason($0.audio) }) {
+        if station?.selfTest.isRunning == true {
+            await engine.stop()
+            next = .paused(SelfTestController.pausedText)
+        } else if decoder != nil, let reason = station.flatMap({ Self.pauseReason($0.audio) }) {
             await engine.stop()
             next = .paused(reason)
         } else if let decoder, let station, station.sourceName != nil {
@@ -226,7 +229,7 @@ actor HDRadioEngine {
     private var tap: NarrowbandTap?
     private var resampler: StreamResampler?
     private var plan: Plan?
-    private var cursor = 0
+    private var follower: RingFollower?
     private var sent = 0
     private var process: HDRadioProcess?
     private var run: Run?
@@ -270,15 +273,11 @@ actor HDRadioEngine {
 
     func step(capture: SourceEngine, channel: Int, listenHz: Double, usableHalfWidth: Double, policy: PrivacyPolicy, decoder: URL,
               program: Int) -> (HDRadio.State, HDRadioInfo) {
-        guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
-              let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
-              let fc = probe.centerFrequency, probe.sampleRate > 0 else {
-            return wait("Waiting for samples.")
-        }
+        guard let tuning = capture.tuning(channel: channel) else { return wait("Waiting for samples.") }
+        let fc = tuning.centerFrequency, rate = tuning.sampleRate
         guard let stationHz = Self.station(near: listenHz) else {
             return wait("The Listen frequency is outside the FM broadcast band, 87.9 to 107.9 MHz.")
         }
-        let rate = probe.sampleRate
         let lo = stationHz - Self.bandwidthHz / 2, hi = stationHz + Self.bandwidthHz / 2
         if case let .blocked(reasons) = policy.check(Self.descriptor, lowerHz: lo, upperHz: hi) {
             return wait("Not decoded: " + reasons.joined(separator: "; ") + ".")
@@ -296,29 +295,38 @@ actor HDRadioEngine {
         guard let process else { return wait("Starting.") }
 
         let now = Plan(channel: channel, centerHz: fc, rate: rate, stationHz: stationHz)
-        if tap == nil || plan != now || cursor < range.lowerBound || cursor > range.upperBound
-            || Double(range.upperBound - cursor) > 2 * rate {
-            let outputRate = rate / Double(d)
-            tap = NarrowbandTap(inputRate: rate, offsetHz: stationHz - fc, bandwidthHz: Self.bandwidthHz, decimation: d, keepSeconds: 3)
-            resampler = StreamResampler(inputRate: outputRate, outputRate: HDRadioProcess.sampleRate, cutoff: Self.cutoffHz)
-            plan = now
-            cursor = max(range.lowerBound, range.upperBound - Int(rate / 10))
-            sent = 0
-        }
-        guard let tap, let resampler, let slice = capture.slice(channel: channel, range: cursor ..< range.upperBound), !slice.retuned,
-              slice.startIndex == cursor, tap.append(slice.samples, startIndex: slice.startIndex) else {
+        if tap == nil || plan != now || follower?.engine !== capture {
+            follower = RingFollower(engine: capture, tuner: channel, maximumLag: 2, startLag: 0.1, gaps: .silence)
             tap = nil
-            return (.decoding(stationHz: stationHz), info)
+            plan = now
         }
-        cursor = slice.startIndex + slice.count
-        if let (samples, start) = tap.samples(sent ..< tap.outputEnd) {
-            sent = start + samples.count / 2
-            let out = resampler.process(samples)
-            searched += out.count / 2
-            // Mac and PC processors are little-endian, as nrsc5 expects.
-            if !process.send(out.withUnsafeBytes { Data($0) }), process.isRunning {
-                fail(wanted, "nrsc5 cannot keep up on this computer.")
+        while let block = follower?.next(limit: 1 << 20) {
+            guard block.centerFrequency == fc, block.sampleRate == rate else {
+                // From before the last retune, or from after one that came
+                // meanwhile: the next step checks that tuning first.
+                tap = nil
+                if block.startIndex + block.count > tuning.range.upperBound { break }
+                continue
             }
+            // The first samples, or some are missing before these.
+            if tap?.append(block.samples, startIndex: block.startIndex) != true {
+                tap = NarrowbandTap(inputRate: rate, offsetHz: stationHz - fc, bandwidthHz: Self.bandwidthHz, decimation: d, keepSeconds: 3)
+                resampler = StreamResampler(inputRate: rate / Double(d), outputRate: HDRadioProcess.sampleRate, cutoff: Self.cutoffHz)
+                sent = 0
+                tap?.append(block.samples, startIndex: block.startIndex)
+            }
+            if let tap, let resampler, let (samples, start) = tap.samples(sent ..< tap.outputEnd) {
+                sent = start + samples.count / 2
+                let out = resampler.process(samples)
+                searched += out.count / 2
+                // Mac and PC processors are little-endian, as nrsc5 expects.
+                if !process.send(out.withUnsafeBytes { Data($0) }), process.isRunning {
+                    fail(wanted, "nrsc5 cannot keep up on this computer.")
+                    break
+                }
+            }
+            // Samples that came in meanwhile are for the next step.
+            if block.startIndex + block.count >= tuning.range.upperBound { break }
         }
         if process.usesTooMuchMemory { fail(wanted, "nrsc5 used too much memory and was stopped.") }
         for line in process.newLines() { info.read(line) }

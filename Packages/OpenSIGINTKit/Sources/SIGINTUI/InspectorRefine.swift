@@ -48,7 +48,10 @@ extension ExtractedRegion {
         smaller.startTime = startTime + start
         smaller.startIndex = startIndex + Int((start * region.sampleRate).rounded())
         smaller.region.frequency = (middle - width / 2) ... (middle + width / 2)
-        smaller.region.time = smaller.startTime ... (startTime + end)
+        // The box's own times are when its lines were drawn. For a recording
+        // that is played back, that isn't when the signal was received.
+        let shown = region.time.upperBound - Double(region.samples.upperBound - startIndex) / region.sampleRate
+        smaller.region.time = (shown + start) ... (shown + end)
         smaller.region.samples = smaller.startIndex ..< max(startIndex + Int((end * region.sampleRate).rounded()), smaller.startIndex + 1)
         // The lines at the same places. A caller with the lines at hand can
         // look them up instead.
@@ -116,7 +119,7 @@ struct RefinedBar: View {
             Spacer(minLength: 0)
             Button(inspector.selectionID.map { "Back to All of \(WaterfallSelection.name($0))" } ?? "Back to the Whole Box") { inspector.showWholeBox() }
                 .help("Shows and uses the whole box again.")
-            Button("Make New Selection") {
+            Button("Turn Part into New Selection") {
                 if let id = station.makeSelection(fromPartOf: inspector) { openWindow(id: InspectorScene.windowID, value: id) }
             }
             .help("Makes this part a numbered selection of its own, with its own inspector. This inspector goes back to the whole box.")

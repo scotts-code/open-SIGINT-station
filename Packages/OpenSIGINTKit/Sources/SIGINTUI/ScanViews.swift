@@ -350,7 +350,7 @@ private struct ScanSpectrumView: View {
                 ScanSpectrumPlot(display: display, current: currentRange)
                     .frame(minHeight: 220)
                 Text("Passes, newest at the top").font(.caption).foregroundStyle(.secondary)
-                ScanPassWaterfall(display: display, colorMap: controller.waterfall.colorMap)
+                ScanPassWaterfall(display: display, colors: controller.waterfall.colors)
                     .frame(minHeight: 120)
                 HStack {
                     TextField("Survey name", text: $surveyName)
@@ -478,7 +478,7 @@ private struct ScanSpectrumPlot: View {
 /// pass in progress as the top line.
 private struct ScanPassWaterfall: View {
     let display: ScanDisplay
-    let colorMap: ColorMap
+    let colors: WaterfallColors
 
     var body: some View {
         Canvas { context, size in
@@ -491,7 +491,7 @@ private struct ScanPassWaterfall: View {
             guard let lowest = finite.min(), let highest = finite.max() else { return }
             let scale = DisplayScale(floorDB: lowest, ceilingDB: highest + 3)
             let shifted: [[Float]] = lines.map { line in line.map { $0.isFinite ? $0 : lowest } }
-            guard let image = WaterfallImage.make(lines: shifted, columns: shifted[0].count, scale: scale, colorMap: colorMap) else { return }
+            guard let image = WaterfallImage.make(lines: shifted, columns: shifted[0].count, scale: scale, colors: colors) else { return }
             let rowHeight: CGFloat = max(size.height / CGFloat(max(lines.count, 40)), 1)
             let picture = Image(decorative: image, scale: 1).interpolation(.none)
             context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: rowHeight * CGFloat(lines.count)))

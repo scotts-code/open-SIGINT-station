@@ -28,7 +28,9 @@ public struct CalibrationMenuItems: View {
         Divider()
         Button("Level Calibration…") { open("levels") }
         Divider()
+        #if !os(macOS)
         Toggle("Show Filter Stopbands", isOn: $controller.shadeStopbands)
+        #endif
         Picker("Measured Levels", selection: $controller.levelPlane) {
             Text("At the Antenna").tag(ReferencePlane.antennaTerminals)
             Text("At the Receiver Input").tag(ReferencePlane.receiverInput)
@@ -1183,7 +1185,7 @@ struct PPMCorrectionSection: View {
                 }
             }
             NumberField(title: "Measured carrier", value: $measuredHz, unit: "Hz",
-                        help: "Measure with no correction applied: zoom in, put an ⌥-click marker on the carrier, drag it onto the peak, and pick it with the marker button.",
+                        help: "Measure with no correction applied: zoom in, put an ⌥-click marker on the carrier, drag it onto the peak, and pick it with the marker button. Then tune the receiver to another center frequency and measure again: some tuners land a few hertz off at some centers. Use the reading that comes back.",
                         markerScale: 1)
             NumberField(title: "Measurement uncertainty", value: $estimatorHz, unit: "Hz",
                         help: "Your estimate of the measurement's own error. Ionospheric Doppler (0.3 Hz) is added for sky-wave stations.")

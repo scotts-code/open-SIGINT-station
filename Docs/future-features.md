@@ -143,7 +143,7 @@ already. None of them has a driver yet.
 |---------|--------------|-------|
 | Time-of-day views | Occupancy and noise heatmaps by hour of day (and by day of week), built from the carrier log and the background surveys | Pairs with the [propagation context](propagation-context.md): the same hours can be compared on quiet and disturbed days. |
 | RSPduo dual-tuner watch | Two bands watched at once on the RSPduo's two tuners, each with its own waterfall, history and carrier log | Also a first step toward the direction-finding tests (F-18), which need both tuners running together ([SDRplay RSPduo](sdrplay-rspduo.md)). |
-| Notes and bookmarks | Notes on frequencies, events and recordings, a bookmark list to return to, and export to CSV or as SigMF annotations | Notes stay in Application Support like the other logs, and the privacy check applies to anything exported into the repository. |
+| Notes | Notes on events and recordings (frequencies have them in [Memories](memories.md)), and export to CSV or as SigMF annotations | Notes stay in Application Support like the other logs, and the privacy check applies to anything exported into the repository. |
 | Cross-checks against PSKReporter and the Reverse Beacon Network | Compares the app's FT8 and WSPR decodes (and CW spots) with what other stations reported at the same time, to validate the decoders on air | Read-only queries; check each service's terms and rate limits first. Complements the on-air check against WSJT-X under Decoders. |
 | Ham radio transmit section with a station logger | A future section for operating the user's own amateur transmitter (rig control over CAT), with a station logger: a QSO logbook of contacts (call, time, band, mode, reports), ADIF export for logbook services | Scott asked on 2026-12-17 for the station logger to come with the transmit section. It is separate from the System Log, which records changes in the app. Transmitting stays the licensed operator's own action. |
 | Audio-only and CAT-scope source type | A source for radios without I/Q (such as the IC-705, FTX-1 and IC-7110): demodulated audio in, plus the radio's own band scope over CAT where it offers one | Measurements from these sources are limited to the audio passband and the scope's resolution, and their uncertainties must say so (externals first). |
@@ -213,6 +213,16 @@ The other steps are planned, in build order.
 | 4. Doppler-corrected channels | Track Pass; Listen and decoders follow; pass recordings with `oss:orbit`; pass sessions in Monitoring | Needs station engine step 4 (channels). |
 | 5. Identify by Doppler | Fit a measured carrier track to the catalog's predicted curves | Needs the location to a few hundred metres and a corrected reference. |
 | Later | Meteor-M LRPT pictures, AX.25 telemetry at 1k2 and 9k6 | Use the PR 67 loops and the bits workspace. |
+
+## Signal catalog
+
+The [signal catalog](signals/README.md) has one page per kind of signal.
+
+| Feature | What it adds | Notes |
+|---------|--------------|-------|
+| Catalog window | The pages inside the app, opened from a likely match, a decoded result or the Help menu | The app's page reader needs pictures and numbered lists first. |
+| Personal entries | Pages you write yourself, read from a folder on your Mac and shown beside the built-in ones | They never leave the Mac. |
+| Far future: entries from a proposed standard | Builds a draft entry from a published or draft signal standard, before the signal is on the air. Example: a new Wi-Fi standard | The standard gives the modulation, channel width, symbol timing, lead-in and frequencies. From those the app could fill in the page, draw a simulated picture and propose a signal library entry to match against. The draft is marked as predicted until someone confirms it on a real signal. To work out: how to read the documents, which ones may be used (many are copyrighted or sold), and how to follow changes between drafts. Wi-Fi also needs a wider capture than most receivers here offer. |
 
 ## Open questions
 

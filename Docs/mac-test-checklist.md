@@ -114,7 +114,7 @@ whole interface before any hardware is involved.
   on Screen (⇧⌘P) puts a marker on the strongest you can see; ⌃⌘← and ⌃⌘→ step it to the next
   peak left and right, skipping the ripples on one wide signal. ⌥-click a
   few points beside a carrier: the marker should land on its peak (turn
-  Snap Markers to Peaks off and it lands where clicked).
+  Settings > Display > Snap markers to peaks off and it lands where clicked).
 - [ ] With two markers, a dashed bar should join them near the top of the
   spectrum, labelled B−A Δf, Δpk and Δavg; the text holds still while the
   levels change, and a marker on plain noise reads "no signal". The bar,
@@ -245,7 +245,7 @@ Open the simulated receiver first, then View > Band Plan.
   names don't overlap, and a click on each gives its details. The other rows
   look the same as before.
 - [ ] Zoom the main display to where Mine has nothing: the waterfall doesn't move.
-  Turn off My band plan entries in the sidebar's Display section: Mine goes away
+  Turn off My Entries in the sidebar's View tab, under Band plan bars: Mine goes away
   there and stays in the Band Plan window. Delete all: the row is gone.
 - [ ] The bars start in the Clear scheme. Pick each of the six under Colors in the
   Band Plan window's toolbar: the window, the bars above the waterfall and the
@@ -267,6 +267,31 @@ Open the simulated receiver first, then View > Band Plan.
   delete it, then Import the file: it says "1 new" and brings it back.
 - [ ] Select Cellular: there is no Edit button, and Listen Here is off.
 
+### A2d. Memories
+
+The [memories](memories.md) page says how they work. Use the simulated receiver
+or the RSPduo.
+
+- [ ] **Save:** turn on Listen, set a frequency, mode and filter, and press ⌘D. Name it
+  and save. It should be M01 in the sidebar's Radio tab, under Memories, and a
+  flag with its name should lie on the Memory bar at its frequency.
+- [ ] **Jump and Go Back:** save a second one in another mode, then tune away and click
+  the first. Frequency, mode, filter, squelch and AGC should be as saved, the
+  volume unchanged, and a bar above the spectrum should say what changed. Go
+  Back should undo all of it.
+- [ ] **Step and quick buttons:** the arrows above the sidebar's tabs, and ⌃⌘↑ and ⌃⌘↓,
+  should go through the chosen bank. Put a memory on quick button 1 and press ⌃⌘1.
+- [ ] **Banks:** add a bank, rename it, and put one memory in two banks. Delete the bank:
+  its memories should stay.
+- [ ] **Memory bar:** point at a flag, click it, then double-click it. Only the
+  double-click should tune. Zoom out until names turn into numbers and "2 here".
+- [ ] **Import:** choose a CHIRP or RT Systems file. The window should list its stations,
+  point out unusual modes row by row, and add nothing until you press Import. Import it once
+  to a bank and once as a list.
+- [ ] **Lists:** open the list, search it, jump to a station, and copy one to your memories.
+- [ ] **Export:** export a bank and open the file in CHIRP.
+- [ ] Quit and open the app again: memories, banks and lists should still be there.
+
 ### A3. Sidebar folding and session restore (PRs 11, 15)
 
 - [ ] Fold a few sidebar sections with their arrows. Each folded header
@@ -283,6 +308,34 @@ Open the simulated receiver first, then View > Band Plan.
   still bring back windows the build before it left open.)
 
 **Report:** anything that didn't come back after the relaunch.
+
+### A3b. Sidebar tabs
+
+- [ ] The sidebar should show Zoom and Listen at the top, then the tabs Radio,
+  View and Signals. Scroll a tab: the top part should stay put. All three tab
+  names and the Listen mode and frequency should fit.
+- [ ] Press ⌘1, ⌘2 and ⌘3: each opens its tab, from the top. View should have
+  the same three, with a check mark on the open one.
+- [ ] Open the View tab. Zoom with the buttons and switch Listen on and off
+  without leaving it. Mute with the speaker button; nothing should move.
+- [ ] Spectrum > Band plan bars: open the menu while the spectrum runs and
+  switch each bar off and on, and pick another color scheme. The menu should stay open until you click.
+- [ ] Scroll back in the waterfall with the Radio tab open and press End: the
+  waterfall should go live.
+- [ ] Radio: the antenna profile is in Receiver, after the antenna input. Keep
+  Mac awake is in the Receiver menu only.
+- [ ] Signals: Analysis has the band, Inspect Band Live and the background
+  zones. Raw Signal has one Raw I/Q buffer setting and the Selections menu.
+  Saving around events is behind the gear beside Detections.
+- [ ] Spectrum and Waterfall each have their own Reset, which leaves the other
+  alone.
+- [ ] Quit on the Signals tab with a section folded and relaunch: the same tab
+  and fold should come back.
+- [ ] Open a recording: Radio has no Receiver section, and Raw Signal has no
+  record buttons. Listen still works from the top.
+
+**Report:** any control you looked for in the wrong tab, and where you
+expected it.
 
 ### A4. Recordings, annotations and raw IQ files (Phase 0 gate, PR 36)
 
@@ -357,15 +410,25 @@ With the `oth` recording playing:
   low to high, with an arrow in the heading, and each heading should line up
   with its numbers. **Strongest First** should bring back the first order.
 - [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
-  out from the noise. Move **Brightest** down: **Auto range** should turn off
-  and the colors change at once. The main waterfall should not change.
+  out from the noise. Open **Colors…** and move **Brightest** down: **Auto
+  range** should turn off and the colors change at once. The main waterfall
+  should not change.
+- [ ] In **Colors…**, drag **Midtones** left: weak signals should get more of the
+  colors, and the bar at the top should show it. **Reset to Defaults** should put
+  everything in the popover back, but leave **Smoothing** alone. Do the same with
+  **Colors…** under Waterfall in the sidebar's View tab: the same controls should change
+  the main waterfall and Listen Zoom, and not the open inspector's midtones.
+- [ ] With **Auto range** on, open the sidebar's **Colors…** and wait 20 seconds
+  with a signal on: the popover should stay open and its numbers follow.
+- [ ] In **Colors…**, drag **Darkest**, turn **Auto range** on and click outside
+  the popover. The colors should not change as it closes. Open it again: **Auto
+  range** should still be on. Do the same in an inspector.
 - [ ] Box a signal that shows on the main waterfall as repeating stripes for
   20 s or more, and inspect it. It should stand out from the noise at least as
   well as on the main waterfall. ⇧-drag a second or two of it in the
   inspector: the single sweeps should show.
 - [ ] Inspect a tall, narrow box. The inspector's waterfall should have the
-  same shape as the box, only larger, with times at its left that match the
-  main waterfall's. Set **Shape** to Fill window: it should stretch to the
+  same shape as the box, only larger, with a time scale at its left. Set **Shape** to Fill window: it should stretch to the
   full width. Try a very narrow box: a note should say how much wider it is
   drawn.
 - [ ] In a box with a steady line and a short burst, turn **Level noise** on:
@@ -373,7 +436,7 @@ With the `oth` recording playing:
 - [ ] ⇧-drag a smaller box on the inspector's waterfall. The plots should show
   only that part, and a bar above them should say so. **Measure** should list
   only what is in it. **Back to All of Selection 1** should bring the rest
-  back, and **Make New Selection** should open a second inspector on the part.
+  back, and **Turn Part into New Selection** should open a second inspector on the part.
 - [ ] Box a faint repeating burst, such as radar sweeps on shortwave, with a
   second before and after it. Press **Find Repeats** under the waterfall. Each
   burst should be listed with the length of one repeat, how many there were and
@@ -381,6 +444,13 @@ With the `oth` recording playing:
   **One as received**. ⇧-drag to a smaller box: the list should empty.
 - [ ] Press **Find Repeats** on plain noise or a steady carrier: it should say
   that nothing repeats.
+- [ ] Press **Save I/Q** in an inspector, then ⇧-drag a smaller box in it. The
+  line under the window's title should name the file only for the whole box:
+  it should go when you narrow down, and be back with the whole box.
+- [ ] Play back a recording from another day, box a signal and inspect it. The
+  line under the title should show that day's date and time. Press **Save I/Q**:
+  the file's name should have that date and time (in UTC) and the signal's
+  frequency, not "unknown".
 - [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
@@ -416,9 +486,26 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   paused for longer than the raw I/Q buffer. The sidebar should say how much
   raw signal the paused view keeps. Draw a box: it should have its raw signal,
   and Radar Analysis should work. Press Live: the line in the sidebar goes.
-- [ ] Set **Kept while paused** to 1 GB with a 2 min buffer, let the buffer
+- [ ] Press **Change…** beside Kept while paused (Settings > Files) and set it to 1 GB with a 2 min buffer, let the buffer
   fill, and pause: the sidebar should say in orange that the limit was reached. A
   box on lines that were not kept should say so in its tool bar.
+- [ ] Open a recording. Beside the playback slider at the bottom are the time
+  it was recorded and the time played, such as
+  "Dec 29, 2026, 01:36:35 · 0:03.2 of 0:09.8".
+  Drag the slider left without letting go: the waterfall and the spectrum
+  follow it, and the text says "Back", how far, and the time. Let go: it plays
+  on from there, with no jump in the picture. Drag right: it says "Ahead". The
+  slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] Pause the recording and drag the slider: the picture follows. Let go: it
+  stays paused on the new picture. Press play: new lines carry on above it.
+  Try it zoomed in, and with a long recording at 2 MS/s or more: the picture
+  may be rough while you drag, and sharpens when you stop.
+- [ ] The times down the left of the waterfall, at the pointer and on a box are
+  when the signal was recorded, the same as in the inspector. Let the recording
+  run past its end: a dotted line says "recording starts over", and the times
+  begin again above it. Then open a receiver: new lines show the time now.
+- [ ] Scroll the waterfall back after moving the slider: a dotted line says
+  "recording moved back" or "ahead" and how far, where the new part begins.
 - [ ] Move the recording's slider back, then draw a box on the older lines.
   The label, the box's name and the tool bar should say it has no raw signal.
   The quit window should list it grayed out.
@@ -430,8 +517,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   clear of the Live button.
 - [ ] Press ✕ (or Esc): the box should leave the waterfall. Choose it in
   Analysis > Selections: it should come back, with its signal.
-- [ ] The sidebar section is now "Signal & Waterfall Buffer". Fold it: the
-  title and "15 min · raw 30 s" should fit on one line.
+- [ ] In the sidebar's Signals tab, fold Raw Signal: the title and "raw 30 s"
+  should fit on one line.
 - [ ] Open the sidebar's Detections section. Its name and count should stay
   beside the arrow, uncut, with Events and Carriers On Now below. The same
   with Carriers On Now chosen.
@@ -447,8 +534,8 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   both boxes.
 - [ ] Close Selection 1's windows. The box should stay, and open again with
   Inspect. Close the recording: Inspect should still work.
-- [ ] Analysis > Selections, and the same menu in the sidebar's Signal &
-  Waterfall Buffer section, should show the space used. Press **Discard Selection** in
+- [ ] Analysis > Selections, and the same menu under Raw Signal in the
+  sidebar's Signals tab, should show the space used. Press **Discard Selection** in
   one box's tool bar: the box should go, the space should drop, open windows should keep their results, and the next box
   should get a new number.
 - [ ] Press **Save I/Q** in the box's tool bar. The button should turn into a
@@ -538,11 +625,11 @@ With `synthetic_ism.sigmf-meta` playing (433.92 MHz on-off and FSK packets):
   sliders and watch the jitter change.
 - [ ] Bits tab: set Chip timing to **Gardner loop** and press Decode. The
   frames should match the ones from Run lengths.
-- [ ] Export CSV… and Export for Wireshark… should be greyed out. Turn on
-  **Save decoded bits** at the bottom: a warning should appear first. Then
+- [ ] Export CSV… and Export for Wireshark… should be greyed out. Press
+  **Change…** and turn on Allow saving decoded bits: a warning should appear first. Then
   export both, and open the pcap in Wireshark with
   `Tools/wireshark/oss_bits.lua` (see Docs/wireshark-export.md).
-- [ ] Quit and relaunch: Save decoded bits should still be on. Turn it off.
+- [ ] Quit and relaunch: Allow saving decoded bits should still be on. Turn it off.
 
 **Report:** whether the decoded hex repeats across the copies of a packet;
 how far the cursor rate is from the automatic rate; whether Wireshark shows
@@ -656,8 +743,9 @@ access points the import listed; whether Wireshark opened the export.
   the third chirp should read exactly 80 kHz/s. Restore Defaults puts the
   list back.
 - [ ] Turn on Listen for Chirps with the simulated receiver running. The
-  window should say which frequencies it is listening to, and find nothing.
-  Turn it off again.
+  window should say which frequencies it is listening to, and add a "Heard
+  once" row about every 2 seconds: the simulated band has a sweep of its own
+  from 9.5 to 10.1 MHz (300 kHz/s). Turn it off again.
 
 **Report:** the three rows (a screenshot is best), and anything in the window
 that is cut off or hard to read.
@@ -729,6 +817,12 @@ use (light or dark), and anything cut off or hard to read.
   "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
   draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
   pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Type the analysis band: in the sidebar's Signals tab, type a center in the
+  empty Center field and press Return: two yellow lines appear around it. Type
+  `25k` for Width: the lines close in on the same center, and From and to change
+  with them. Drag the Width slider: the lines follow smoothly. Type a new From:
+  only the lower line moves. Type a From above the upper edge: the whole band
+  moves there, as wide as before. Turn Auto on: all four fields go empty.
 - [ ] Time on the waterfall: let it run for five minutes, then choose the
   longest time from **Time on screen** at the bottom right. All five minutes
   show at once, new lines still come in at the top, and the clock times, boxes
@@ -779,8 +873,21 @@ carrier list.
 - [ ] By hand: mark a peak, retune by 100 kHz, mark it again. The marker list
   should compare the two.
 - [ ] Nothing you can click in the marker list moves while results come in.
-- [ ] Analysis > Interference > Interference Window lists it under "Lines labeled
-  automatically". Press Remove: the label goes.
+- [ ] Analysis > Interference > Interference Window lists it under Noise
+  Sources. Press Remove: the label goes.
+
+### A11f. Birdie hunt (needs the RSPduo)
+
+- [ ] Unplug the antenna. Open Analysis > Interference > Birdie Hunt…, choose
+  220 to 230 MHz and press Start Hunt. The bar should fill in about the time
+  shown, and the receiver should end where it was.
+- [ ] It should list the pattern "7 × tuning against the 24 MHz clock".
+- [ ] Press Save Birdies, connect the antenna and tune to 226.300 MHz. The line
+  near 226.400 MHz should be labeled "Made by the receiver" within 10 seconds.
+- [ ] Start another hunt and press Stop. The receiver goes back at once.
+- [ ] The window says Interference in its title bar. Under Noise Sources the
+  list starts at the top, with or without combs. Switch to Site Noise Survey
+  and back: expanded cards and the hunt's range should be as you left them.
 
 ### A12. Saved analyses (PR 54)
 
@@ -801,7 +908,7 @@ carrier list.
 - [ ] Save an analysis from the quit panel and relaunch. Press **No Thanks**
   in the bar, quit with nothing open to save, and relaunch: the bar should
   stay away. File > Restore Last Analysis should still open that analysis.
-- [ ] File > Ask to Save Analysis When Quitting off, then quit: no panel.
+- [ ] Settings > General > Ask to save the analysis when quitting off, then quit: no panel.
 
 **Report:** anything missing after Continue or Open; whether the quit panel
 fits on screen.
@@ -814,14 +921,14 @@ fits on screen.
 - [ ] Record and stop again. This time press **Use "SIGINT Station" in Your
   Home Folder**. The sheet should say where the file is. Press Show in
   Finder: this recording's two files should be in `SIGINT Station/Recordings`. Earlier recordings should
-  still be in Library (File > Save Folder… > Show Older Files in Library).
-- [ ] Record once more: no question. The Recordings heading in the sidebar
+  still be in Library (Settings > Files > Change… > Show Older Files in Library).
+- [ ] Record once more: no question. The Raw Signal heading in the sidebar
   should say "3 this session" and a size, open or folded.
 - [ ] File > Save Analysis… (⌘S), then look in `SIGINT Station/Analyses`. Your
   older analyses should still be listed in File > Open Analysis….
 - [ ] In Finder, rename `SIGINT Station`, then record again. The app should
   follow the renamed folder.
-- [ ] File > Save Folder… > Choose Another Folder…, and pick a folder in iCloud
+- [ ] Settings > Files > Change… > Choose Another Folder…, and pick a folder in iCloud
   Drive (and in Documents, if iCloud syncs yours). A warning should say that
   the folder is copied to the internet. Press Choose a Different Folder.
 - [ ] If you have a USB disk: choose a folder on it, eject it, and record. The
@@ -830,12 +937,12 @@ fits on screen.
 - [ ] Start a recording with ⇧⌘R. The time and size should count up in red
   beside Stop I/Q Recording, without anything shifting. The status bar above
   the spectrum should show only a red dot and "Recording", with no numbers.
-  Fold the Recordings section: it should stay. Then try Save Last, and Record
+  Fold the Raw Signal section (Signals tab): it should stay. Then try Save Last, and Record
   Audio: the same beside Stop Audio Recording, and the status bar should say
   "Recording audio".
-- [ ] File > Save Folder… and press **Measure**. After about two seconds it
+- [ ] Settings > Files > Change… and press **Measure**. After about two seconds it
   should show the drive's speed, a rating for Recording, free space, how long
-  there is room for in hours and minutes, and how much is left free. The Recordings section should show the same room.
+  there is room for in hours and minutes, and how much is left free. The Raw Signal section should show the same room.
 - [ ] If you have an external hard disk: choose a folder on it and compare the
   rating at 2 MS/s and at your highest sample rate. If it says Too slow, a
   note should appear beside Record, and recording should still work.
@@ -874,13 +981,20 @@ C3. See [the self-test](self-test.md).
 
 - [ ] Open the RSPduo with an antenna on it, turn on Listen so that Listen
   Zoom shows, and note your frequency, gain and notch switches.
-- [ ] Choose Receiver > Self-Test… and press Run Self-Test. Keep the main
-  window partly in view and leave the mouse still.
+- [ ] Choose Receiver > Self-Test…, set Checks to *By itself* and press Run
+  by Itself. Keep the main window partly in view and leave the mouse still.
 - [ ] No sound should come from the speakers while it runs.
 - [ ] When it finishes, the frequency, gain, notch switches and Listen should
   be as they were.
-- [ ] If Frequency accuracy says *Needs a look*, do step C7 and run the test
-  again: it should pass with the correction saved.
+- [ ] If Frequency accuracy says *Needs a look* and that a second station
+  agrees, run that check again at other times. Do step C7 only if it always
+  reads the same.
+- [ ] Make the window as narrow as it goes: the checkboxes, the three choices
+  and the buttons should all stay in view.
+- [ ] Press Run Again beside Display: only that check runs, and the other
+  results stay in the list, marked "earlier run".
+- [ ] Untick two checks: the button counts the rest, and the copied report
+  names the two that were left out. Tick All brings them back.
 - [ ] Run it again and retune by hand in the middle: the test should stop at
   once, and your settings from before it should be back.
 
@@ -893,7 +1007,7 @@ About five minutes at the radio. It covers the unplug and sleep steps of B2.
 - [ ] Save anything you need first: this step pulls the receiver's cable
   while it runs.
 - [ ] In Receiver > Self-Test…, set Checks to *Guided, with you at the
-  radio* and press Run Self-Test.
+  radio* and press Run Guided Steps.
 - [ ] Follow the five steps: listen, watch the waterfall, unplug the antenna,
   unplug the USB cable, sleep and wake. The text and buttons should fit in
   the window, and each step should go on by itself once it is done.
@@ -927,7 +1041,7 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] Tuner 1 50 ohm, about 98 MHz, with any antenna or a short wire. In
   the box under the Antenna input buttons in Sidebar > Receiver there should
   be two switches: "MW and FM broadcast notch" and "DAB notch".
-- [ ] Turn on Calibration > Show Filter Stopbands, then the MW and FM
+- [ ] Turn on Settings > Display > Shade frequencies a filter blocks, then the MW and FM
   broadcast notch. FM stations should drop 30 to 50 dB, a dashed outline
   should cover about 77 to 115 MHz, and the system log should say "MW and FM
   broadcast notch: on". The waterfall colors should not change.
@@ -976,6 +1090,9 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] With Tuner 2 shown, turn Dual tuner off: Tuner 2 keeps running alone on
   its own frequency, input and gain. Turn it on again: Tuner 2 stays shown as it
   was, and Tuner 1 comes back on its own settings.
+- [ ] With one tuner at 6 MS/s, turn Dual tuner on (2 MS/s each), then off: the
+  Sample rate pop-up button is back at 6 MS/s. Do it again, but quit and reopen the
+  app while Dual tuner is on: turning it off still goes back to 6 MS/s.
 - [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
   (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
   without retuning it: it shows its own band at once, not Tuner 1's stations
@@ -1054,6 +1171,19 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 
+### C2x. Listen, Play and access tone in the Inspector
+
+- [ ] Draw a box around an FM broadcast station, open its Inspector and
+  Measure, then **Listen**: Listen switches to WFM and the note under Mode
+  says "Set to WFM automatically: identified as FM broadcast".
+- [ ] **Play**: the box's few seconds play through the speakers while the
+  live waterfall keeps running; the button reads **Stop** while it plays.
+  Its tooltip then says how long it played and in which mode.
+- [ ] Box a repeater or simplex transmission that uses an access tone (a few
+  seconds long) and Measure: the list has "Access tone (CTCSS)" with the
+  tone, such as 107.2 Hz. A signal without one shows no such row.
+- [ ] In a private band, Play plays nothing and its tooltip says why.
+
 ### C2a. No recording or listening in private bands
 
 Any band on the list works; no signal is needed.
@@ -1061,7 +1191,7 @@ Any band on the list works; no signal is needed.
 - [ ] On tuner 2, tune to 881 MHz and press Record I/Q (⇧⌘R). It should refuse,
   name the band, and suggest a center frequency, both by the Record I/Q button
   and in an orange message bar under the status bar. No file should appear.
-- [ ] Fold the Recordings section, press ⇧⌘R, and check the message bar still
+- [ ] Fold the Raw Signal section (Signals tab), press ⇧⌘R, and check the message bar still
   shows it. The × should close it, and so should retuning.
 - [ ] Turn on Listen there. It should stay silent, with "Private band: no
   audio" in the status bar and the reason in the Listen section. The
@@ -1069,7 +1199,7 @@ Any band on the list works; no signal is needed.
 - [ ] Leave Listen on and type 868 MHz in the Receiver's MHz field. The VFO
   should move there with the receiver, and you should hear noise at once,
   without switching Listen off and on.
-- [ ] The Recordings section should give the whole span it saves. The
+- [ ] The Raw Signal section should give the whole span it saves. The
   Listen section should say Record Audio (WAV) saves only what you hear.
 - [ ] Start an I/Q recording at 860 MHz and 2 MS/s, then tune to 881 MHz. The
   recording should stop with the reason, and the file should open.
@@ -1226,9 +1356,9 @@ zoom's frame rate and CPU use (Activity Monitor) while listening.
   ⌥⌘0 the same way, and in WFM (180 kHz).
 - [ ] Narrow the USB filter, switch to AM and back: USB keeps the narrow
   width. Reset it, switch away and back: it stays at 2.7 kHz.
-- [ ] Change the FFT size and colors: Reset shows on the Display heading, and
-  its tooltip lists both. Click it: both go back and Reset disappears. Check
-  the Listen heading, the gain controls and the two gear popovers under
+- [ ] Change the FFT size and colors: Reset shows on the Spectrum heading and
+  on the Waterfall heading, and each tooltip lists its own change. Click each:
+  the setting goes back and that Reset disappears. Check the Listen heading, the gain controls and the two gear popovers under
   Detections too.
 - [ ] Change a few settings in different sections, then app menu > Reset
   Settings to Defaults…: each is listed with its value now and its default.
@@ -1391,9 +1521,26 @@ Not tried on the air yet (2026-12-30).
 
 ### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
-Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for all of these.
+Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
+three steps, which need only the main window.
 The Decode menu is right after the Listen menu.
 
+- [ ] **Decode panel:** with the Decoders window closed, tune to 7.1 MHz at 2 MS/s. A
+  line named Decode should be at the bottom of the main window. In Add Decoder, FT8 should be
+  under "Can run now" with "at 7.074 MHz", and ADS-B under "Nothing to read here
+  now". Choose FT8: a violet tab should open and messages should come every 15 s,
+  the newest at the bottom, and no window should open. Scroll up in the text: it should stay
+  where you put it when new messages come. Add RTTY, go back and forth between the tabs, press
+  Listen Here on FT8 (Listen should go to 7.074 MHz), then press Stop.
+- [ ] **Decode panel, size:** drag its top edge, double-click the edge, fold it with the
+  triangle, hide it with View > Decode Panel, then click a violet name above the waterfall:
+  the panel should come back open at that decoder. Quit and open the app: the height
+  should be as you left it. The edge of the Listen Zoom should still drag as before.
+- [ ] **A box's result:** ⇧-drag a box over some FT8 signals, at least 15 s tall, and
+  choose Decode > FT8 in the box's tool bar. The messages should show under the
+  buttons, beside the box. Try Copy Text, then CW on the same box, then Close Result. Repeat with
+  a box low on the waterfall and with a narrow window: the whole result
+  should stay in view and no button should be cut off.
 - [ ] **FT8:** Hi-Z, 14.074 MHz, 2 MS/s. Turn on Decode > Live FT8. The
   Messages tab should list "FT8 14.074 MHz" as a live band, and decodes
   should appear at the end of each 15 s slot with UTC times. Run WSJT-X on
@@ -1403,10 +1550,14 @@ The Decode menu is right after the Listen menu.
   every 7.5 s while FT4 is on the air (busiest in contests and on weekends).
   With Live FT8 on too, both should go on. Then ⇧-drag a box over one FT4
   signal, at least 5 s tall, and use Decode > Decode Selection > FT4.
+- [ ] **Long call signs:** with Live FT8 on, look for a call with a slash or a
+  special event call, such as "CQ PJ4/K1ABC". Replies to it show the other
+  station in angle brackets, as `<W9XYZ>` if it was heard on that band in the
+  last hour and as `<...>` if not. "<i3=4 message>" should not appear.
 - [ ] **WSPR:** tune 14.0956 MHz and turn on Live WSPR. Decodes should appear
   at the end of each even-minute slot.
 - [ ] **Decode Selection:** ⇧-drag a box over a few FT8 signals and use
-  Decode > Decode Selection > FT8. The Decoders window should open and say
+  Decode > Decode Selection > FT8. The result beside the box should say
   how many messages it read. Then choose D-STAR on the same box: it should say
   none was found.
   There should be one Decoders window, however it is opened. Make the window
@@ -1473,6 +1624,37 @@ The Decode menu is right after the Listen menu.
 - [ ] **RTTY while tuning:** with text coming in, move the VFO by 100 Hz a few
   times, both tones still inside the filter. The line should go on, without
   pieces on lines of their own.
+- [ ] **Where a decoder looks:** turn on Live FT8 and Live RTTY on 80 m. The top of
+  the Messages tab should name both in one line, closed. Open it with its triangle: each has a line with a Looks in pop-up button and its exact
+  frequencies. In Settings > Decoders, set FT8 to Listen filter and move Listen: its frequencies and violet
+  mark should follow. Set it to Analysis band with none set: the window should say so.
+  Drag one on the spectrum: FT8 should read only between the yellow lines. Turn
+  Listen off: RTTY's line should say that decoding goes on.
+- [ ] **Settings window:** press ⌘,. It should open with five tabs, and Settings…
+  should be in the app menu. On each tab, change one setting, close the window and
+  check that the app follows at once; quit and relaunch, and it should be kept.
+- [ ] **Shortcuts to a tab:** the gear in the Propagation section should open Online
+  Data; File > Save Folder Settings… and Change… under saved carrier data should open
+  Files; Decode > Decoder Settings… should open Decoders; the timer menu's Choose
+  Timers… should open General. Try each with the Settings window already open on
+  another tab.
+- [ ] **Settings sheets:** Change… under Save folder and Reset Settings… should each
+  open over the Settings window and close with Done.
+- [ ] **Hide the marks:** View > Decoder Marks should hide and show the Decode bar and
+  the violet lines, and messages should keep coming.
+- [ ] **Where it is decoding:** with Live RTTY on, a Decode bar should appear above
+  the waterfall with the name RTTY in violet, and violet lines at the edges of the
+  band on the spectrum, waterfall and Listen Zoom. With text coming in the name is
+  filled and the lines solid; without a signal, outlined and dashed. Turn Listen
+  off: the marks on the main display should stay.
+- [ ] **Several decoders:** turn on Live CW as well: the two names should sit side by
+  side, not over each other. Point at one for its frequency and width. Click it: the
+  Decode panel should open at that decoder's text. Show in Window there should bring the
+  Decoders window to the front with the newest line selected. Click
+  the name in the Listen Zoom, also in its own window: the same. Zoom elsewhere:
+  the names should move to the edge with an arrow.
+- [ ] **Decode bar:** the violet should be easy to tell from the cyan filter, orange
+  VFO and pink markers. Turn all decoders off: the bar should go, with no gap.
 - [ ] **RTTY in a box:** draw a box over 5 s or more of both tones and use
   Decode > Decode Selection > RTTY. Hold the pointer over the RTTY Settings menu: Speed,
   Shift and Tones should each say Automatic.
@@ -1495,6 +1677,10 @@ The Decode menu is right after the Listen menu.
   Decoders window should list "APRS 144.390 MHz" as a live band. Packets should
   appear one line each, with the sender and what it says: a position, a message,
   weather. A busy area gives several a minute.
+- [ ] **APRS, standard frequencies only:** near 145 MHz with Live APRS on, put Listen on
+  145.050 MHz: the list should show it beside 144.390. In Decode > Where Decoders Look,
+  set APRS to Standard frequencies: 145.050 and its violet mark should go, and stay away
+  when Listen moves.
 - [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
   band with Live APRS on, for a few minutes. No packet should appear.
 - [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode
@@ -1503,7 +1689,7 @@ The Decode menu is right after the Listen menu.
   recording. It should draw, sound and decode at once. Open the receiver again:
   Tuner 2 should still be the one shown.
 - [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
-  Turn on Decode > Live SSTV Pictures. The Decoders window should open on the
+  Turn on Decode > Live SSTV Pictures. Open the Decoders window on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow
   line by line, with its mode under it. Afternoons and weekends are busiest.
 - [ ] **Decoders window, narrow:** make the window as narrow as it goes. All its
@@ -1522,8 +1708,8 @@ The Decode menu is right after the Listen menu.
 - [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
   Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
-  D-STAR is decoded only inside the amateur bands. Turn on Decode > Include
-  MARS and CAP Bands: it should now say it is listening there. Turn it off.
+  D-STAR is decoded only inside the amateur bands. Turn on Settings > Decoders >
+  Include MARS and CAP bands: it should now say it is listening there. Turn it off.
 - [ ] **ADS-B (passed at 6 MS/s with an RSPduo, 2026-12-31: the aircraft matched
   a flight tracking site):** connect an antenna that works near 1 GHz, near a window or
   outdoors. Set 6 MS/s, then choose Decode > Live ADS-B Aircraft. The Decoders

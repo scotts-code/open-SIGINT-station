@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
@@ -81,7 +82,9 @@ public struct WaterfallRegion: Sendable, Equatable {
         // before it: take the box from there, but not from before the run.
         let between = max(Int(older.sampleRate / max(linesPerSecond, 0.1)), older.samplesPerLine, 1)
         let start = max(min(older.sampleIndex - between, newer.sampleIndex - 1), 0)
-        let startTime = older.time - Double(older.sampleIndex - start) / older.sampleRate
+        // A recording's lines can be drawn all at once: go by its samples.
+        let startTime = newer.recorded != nil ? newer.time - Double(newer.sampleIndex - start) / newer.sampleRate
+            : older.time - Double(older.sampleIndex - start) / older.sampleRate
         return WaterfallRegion(channel: newer.channel, frequency: min(f0, f1) ... max(f0, f1), lines: first ... last,
                                time: min(startTime, newer.time) ... newer.time, samples: start ..< max(newer.sampleIndex, start),
                                sampleRate: older.sampleRate, restarted: runStart > first)
@@ -159,6 +162,14 @@ public struct ExtractedRegion: Sendable {
 
     public var count: Int { samples.count / 2 }
     public var duration: Double { sampleRate > 0 ? Double(count) / sampleRate : 0 }
+    var startDate: Date { Date(timeIntervalSinceReferenceDate: startTime) }
+    /// The center frequency, or nil when the signal came without one.
+    var knownCenter: Double? { centerKnown ? centerFrequency : nil }
+
+    /// "16:52:30" today, "Dec 29, 2026, 16:52:30" on another day.
+    func startText(now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        PlaybackClock.dated(startDate, now: now, timeZone: timeZone)
+    }
 
     /// - Parameters:
     ///   - slice: the buffered samples for `region.samples`.
@@ -236,7 +247,7 @@ public struct ExtractedRegion: Sendable {
                                  FrequencyFormatting.string(hertz: bandwidth), FrequencyFormatting.string(hertz: centerFrequency, decimals: 3),
                                  FrequencyFormatting.sampleRate(region.sampleRate))
         let recorder = try IQRecorder(baseURL: baseURL, context: context, channel: region.channel,
-                                      startDate: Date(timeIntervalSinceReferenceDate: startTime), description: description,
+                                      startDate: startDate, description: description,
                                       extraGlobal: centerKnown ? SavedBand.fields((centerFrequency - bandwidth / 2) ... (centerFrequency + bandwidth / 2)) : [:])
         try recorder.append(IQBlock(samples: samples, sampleRate: sampleRate, centerFrequency: centerFrequency,
                                     startIndex: 0, channel: region.channel))
@@ -444,8 +455,10 @@ public enum RegionMeasurement {
             // capture center is unknown; the band is relative to the capture
             // center then, as the cut-out's center is.
             let shift = region.centerKnown ? 0 : region.centerFrequency
+            var toneChecks = 0
             for report in output.reports {
                 rows += self.rows(report, duration: region.duration)
+                if toneChecks < maxToneChecks, let toneRow = accessToneRow(report, in: region, checked: &toneChecks) { rows.append(toneRow) }
                 let pulses = (output.emitterPulses[report.id] ?? []).map { $0.timeOfArrival ... ($0.timeOfArrival + max($0.pulseWidth, 0)) }
                 if let extent = frequencyExtent(report) {
                     signals.append(MeasuredSignal(id: report.id, label: label(report, duration: region.duration),
@@ -458,6 +471,32 @@ public enum RegionMeasurement {
             if output.reports.isEmpty { notes.append("No emission stood out from the noise in this region.") }
             return (rows, notes, signals, output.reports)
         }
+    }
+
+    /// Signals in one region read for an access tone, at most.
+    static let maxToneChecks = 6
+    /// Seconds of a region read for an access tone, at most.
+    static let toneSeconds = 20.0
+
+    /// The CTCSS access tone of a narrow signal that lasts long enough to
+    /// read one, demodulated as narrow FM as Listen would: a row only when
+    /// the reader is sure. Nothing in a band where listening is blocked,
+    /// or when the region came without its frequency (the privacy rules
+    /// can't be checked then).
+    static func accessToneRow(_ report: SignalReport, in region: ExtractedRegion, checked: inout Int) -> MeasurementRow? {
+        guard region.centerKnown, let center = report.centerFrequency.value?.value,
+              let width = report.bandwidth?.occupied99.value?.value ?? report.bandwidth?.minus3dB.value?.value,
+              (3_000 ... 25_000).contains(width), abs(report.lastSeen - report.firstSeen) >= 1.5 else { return nil }
+        checked += 1
+        let count = min(region.count, Int(toneSeconds * region.sampleRate))
+        let range = DemodMode.nfm.bandwidthRange
+        let settings = DemodSettings(mode: .nfm, vfoFrequency: center, bandwidth: min(max(width * 1.2, range.lowerBound), range.upperBound))
+        let clip = CapturedAudio.demodulate(samples: Array(region.samples.prefix(2 * count)), sampleRate: region.sampleRate,
+                                            centerFrequency: region.centerFrequency, settings: settings)
+        guard !clip.blocked, let tone = clip.tone else { return nil }
+        return MeasurementRow(signal: label(report, duration: region.duration), name: "Access tone (CTCSS)",
+                              value: String(format: "%.1f Hz", tone), uncertainty: "",
+                              note: "The steady low tone under the audio that opens a repeater, read as narrow FM", signalID: report.id)
     }
 
     static func label(_ report: SignalReport, duration: Double) -> String { "Signal \(report.id) (\(typeName(report, duration: duration)))" }

@@ -90,6 +90,8 @@ struct DetectionSettingsView: View {
             Divider()
             Toggle("Show event marks on the waterfall", isOn: $controller.historySettings.showEventMarks)
             Toggle("Show event ticks on the history bar", isOn: $controller.historySettings.showHistoryTicks)
+            Divider()
+            AutoSaveRows(controller: controller)
             AreaResetButton(controller: controller, area: .detection, title: "Reset to Defaults")
         }
         .padding(14)

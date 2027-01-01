@@ -11,7 +11,7 @@ import Foundation
 public struct FT8Decoder: TrialDecoder {
     public let descriptor = DecoderDescriptor(
         id: "ft8", name: "FT8", modes: ["ft8", "amateur"], minimumSampleRate: 6400,
-        summary: "Amateur FT8: 8-GFSK, 6.25 Hz tones, 12.64 s transmissions; decodes standard and free-text messages"
+        summary: "Amateur FT8: 8-GFSK, 6.25 Hz tones, 12.64 s transmissions; decodes standard, long-call and free-text messages"
     )
 
     /// Working sample rate: 1024 samples per symbol.

@@ -143,6 +143,14 @@ public final class VFOZoomAnalyzer {
     /// The FFT size in use, or nil before the first block.
     public var fftSize: Int? { analyzer?.size }
 
+    /// How much signal has come in since the end of the last line, seconds:
+    /// right after `process` gave a line, how long before the end of the
+    /// block that line ended.
+    public var secondsSinceLine: Double {
+        guard let setup, let analyzer else { return 0 }
+        return Double(analyzer.pendingSamples * decimation) / setup.sampleRate
+    }
+
     /// Adds a block; returns the lines it completed (usually zero or one).
     /// `capture` is the receiver's whole captured span, when `block` is a
     /// channel already narrowed around the VFO: bins beyond it are blanked.

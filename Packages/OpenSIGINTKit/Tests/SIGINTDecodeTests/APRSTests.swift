@@ -87,6 +87,24 @@ final class APRSTests: XCTestCase {
         XCTAssertNil(found.first?.fields["weak"])
     }
 
+    /// Packet radio that is not APRS: two stations connected to each other, and a node's own protocol.
+    func testOrdinaryPackets() throws {
+        let plain = frame("").bytes.dropLast(2)
+        func made(_ rest: [UInt8]) throws -> AX25Frame { try XCTUnwrap(AX25Frame(bytes: Array(plain) + rest)) }
+        let sent = [try made([0x3F]), try made([0x00, 0xF0] + Array("Welcome to the node\r".utf8)), try made([0x31]), try made([0x22, 0xCF] + Array("route".utf8))]
+        for db in [12.0, 1] {
+            var iq = noise(4.6)
+            for (i, one) in sent.enumerated() {
+                APRSModulator.add(one, to: &iq, sampleRate: rate, offsetHz: 70, startTime: 0.1 + 1.1 * Double(i), deviation: 3_000) { _ in level(db) }
+            }
+            let found = decode(iq).messages
+            XCTAssertEqual(found.map(\.text), ["N0CALL-9 to APZ001: connect", "N0CALL-9 to APZ001: \"Welcome to the node\"",
+                                               "N0CALL-9 to APZ001: ready", "N0CALL-9 to APZ001: \"route\""], "\(db) dB")
+            // Each is its own packet, so none is hidden as a repeat of another.
+            XCTAssertEqual(Set(found.compactMap { APRSDecoder.identity($0.fields) }).count, 4)
+        }
+    }
+
     func testWeakSignals() {
         // 3 dB in 12.5 kHz: far below where an FM receiver's audio is any use.
         var read = 0
@@ -244,6 +262,77 @@ final class APRSTests: XCTestCase {
         XCTAssertNil(report("!9903.50N/07201.75W-").position)
         XCTAssertNil(report("!4963.50N/07201.75W-").position)
         XCTAssertNil(report("$GPRMC,063909,A,3349.4302,N,11700.3721,W,43.022,89.3,291099,13.6,E*53").position)
+    }
+
+    func testMicEText() {
+        func radio(_ text: [UInt8]) -> APRSReport { APRSReport(information: Array("`(_fn\"Oj/".utf8) + text, destination: "S32U6T") }
+        func radio(_ text: String) -> APRSReport { radio(Array(text.utf8)) }
+        // 61 m, the example in the APRS Protocol Reference.
+        let high = radio("]\"4T}on the road=")
+        XCTAssertEqual(high.altitudeFeet, 200)
+        XCTAssertEqual(high.text, "on the road")
+        // A garbled altitude gives no height, and nothing odd to read.
+        for byte: UInt8 in [0x80, 0xA2, 0xFF, 0x1C] {
+            let garbled = radio([0x5D, byte] + Array("xt}=".utf8))
+            XCTAssertNil(garbled.altitudeFeet)
+            XCTAssertEqual(garbled.text, "")
+            XCTAssertNotNil(garbled.position)
+        }
+        // The radio's make is left out where it is known; other endings stay.
+        XCTAssertEqual(radio("`\"4T}hello_4").text, "hello")
+        XCTAssertEqual(radio("'hello|3").text, "hello")
+        XCTAssertEqual(radio(">hello^").text, "hello")
+        XCTAssertEqual(radio("`1+1=").text, "1+1=")
+        XCTAssertEqual(radio("`is {a}").text, "is {a}")
+        XCTAssertEqual(radio("`ab }cd").text, "ab }cd")
+        XCTAssertEqual(radio("]\"4T}=\r").altitudeFeet, 200)
+        XCTAssertEqual(radio("]\"4T}=\r").text, "")
+        XCTAssertEqual(radio("`hello_4\r\n").text, "hello")
+        for short in ["", "\r", "]\r", "]", "]=", "`_", "`_4", "'|3"] { XCTAssertNotNil(radio(short).position) }
+        XCTAssertEqual(APRSReport(information: Array(">caf".utf8) + [0xE9] + Array(" open".utf8), destination: "APRS").text, "caf open")
+    }
+
+    func testStationEquipment() {
+        // The example in the APRS Protocol Reference.
+        let east = report("!4903.50N/07201.75W#PHG5132")
+        XCTAssertEqual(east.summary, "repeater of packets, 49.0583° N, 72.0292° W, PHG5132: 25 W, antenna 20 ft above average terrain, 3 dB gain toward 90°")
+        XCTAssertEqual(east.text, "")
+        let around = report("!4903.50N/07201.75W#PHG7100near the lake")
+        XCTAssertEqual(around.equipment?.text, "49 W, antenna 20 ft above average terrain, 0 dB gain in all directions")
+        XCTAssertEqual(around.text, "near the lake")
+        let rated = report("!4903.50N/07201.75W#PHG71304/up")
+        XCTAssertEqual(rated.equipment?.code, "PHG71304/")
+        XCTAssertEqual(rated.text, "up")
+        XCTAssertEqual(report("!4903.50N/07201.75W#PHG5:32").equipment?.antennaFeet, 10_240)
+        // The app's words are marked, so a list can show them in another style.
+        let sent = frame("!4903.50N/07201.75W#PHG7100near the lake", path: [])
+        let shown = APRSDecoder.describe(ReceivedFrame(frame: sent, samples: 0 ..< 1, weak: false))
+        XCTAssertTrue(shown.text.hasSuffix("PHG7100: 49 W, antenna 20 ft above average terrain, 0 dB gain in all directions, \"near the lake\""), shown.text)
+        XCTAssertEqual(shown.fields[DecodedMessage.explanationField], around.equipment?.text)
+        // What is no such code stays in the comment.
+        for odd in ["PHG", "PHG51", "PHG5139", "PHGx132", "see PHG5132"] {
+            XCTAssertNil(report("!4903.50N/07201.75W#" + odd).equipment)
+            XCTAssertEqual(report("!4903.50N/07201.75W#" + odd).text, odd)
+        }
+    }
+
+    func testWhoRepeatedIt() {
+        func describe(_ path: [(String, Bool)]) -> (text: String, fields: [String: String]) {
+            let hops = path.map { AX25Address(callsign: $0.0, ssid: 0, repeated: $0.1) }
+            return APRSDecoder.describe(ReceivedFrame(frame: frame(">hi", path: hops), samples: 0 ..< 1, weak: false))
+        }
+        let named = describe([("N0RPT", true), ("WIDE1", true), ("N1RPT", true), ("WIDE2", true)])
+        XCTAssertTrue(named.text.hasSuffix("(repeated by N1RPT)"), named.text)
+        XCTAssertEqual(named.fields["heardFrom"], "N1RPT")
+        XCTAssertEqual(named.fields["path"], "N0RPT*,WIDE1*,N1RPT*,WIDE2*")
+        for shared in ["WIDE2", "WIDE", "RELAY", "TRACE3", "MD2"] {
+            let unnamed = describe([(shared, true), ("N0RPT", false)])
+            XCTAssertTrue(unnamed.text.hasSuffix("(repeated, station not named)"), unnamed.text)
+            XCTAssertNil(unnamed.fields["heardFrom"])
+        }
+        XCTAssertFalse(describe([("WIDE1", false)]).text.contains("repeated"))
+        XCTAssertFalse(APRSDecoder.isShared("N0RPT"))
+        XCTAssertFalse(APRSDecoder.isShared("HILLTOP"))
     }
 
     func testOtherReports() {

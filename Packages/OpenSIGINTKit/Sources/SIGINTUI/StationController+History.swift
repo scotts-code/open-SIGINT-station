@@ -11,7 +11,7 @@ import SIGINTProfiles
 import SIGINTSources
 import SIGINTStation
 
-/// The Signal & Waterfall Buffer section's settings, saved with the session.
+/// The waterfall history, raw signal, trace and detection settings, saved with the session.
 public struct HistorySettings: Equatable, Sendable, Codable {
     /// How far back the waterfall can be scrolled.
     public var depth: HistoryDepth = .fifteenMinutes
@@ -255,7 +255,6 @@ extension StationController {
     /// Starts a new run of sample indices (a source started or restarted).
     func beginHistorySession() {
         streamSession += 1
-        pendingAutoSaves.removeAll()
         pendingCarrierSaves.removeAll()
         endCarriers()
         switchCarrierMemory()
@@ -268,6 +267,9 @@ extension StationController {
         } else {
             analysisState { detector, _ in detector.reset() }
         }
+        // Last: the lines still being analyzed above can ask for a save too,
+        // of samples the new run knows by other numbers.
+        pendingAutoSaves.removeAll()
     }
 
     /// Stores a new waterfall line in the long history and looks for events.
@@ -282,11 +284,13 @@ extension StationController {
            row.sampleIndex < previous.sampleIndex {
             beginHistorySession()
         }
+        let jump = arrivedPlaybackJump(at: row)
+        let startsOver = jump == nil && recordingStartsOver(at: row)
         let time = Date().timeIntervalSinceReferenceDate
         var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
                                levels: DisplayHistory.quantize(row.powerDB), floorDB: coarseScale.floorDB,
-                               ceilingDB: coarseScale.ceilingDB)
+                               ceilingDB: coarseScale.ceilingDB, recorded: recordedTime(ofLineAt: row.sampleIndex))
         if let detail = row.detail {
             let scale = detailScale ?? coarseScale
             line.detail = HistoryDetail(span: detail.span, levels: DisplayHistory.quantize(detail.powerDB),
@@ -324,10 +328,16 @@ extension StationController {
             traceTick = 0
         }
         lastLineSettings = settings
+        if let jump { markPlaybackJump(jump, line: number) }
+        if startsOver { markRecordingStart(line: number, clock: line.recorded) }
         line.segment = historySegment
         if let oldest = displayHistory.oldestNumber, let first = settingsChanges.first, first < oldest {
             settingsChanges.removeAll { $0 < oldest }
             settingsChangeNotes = settingsChangeNotes.filter { $0.key >= oldest }
+            playbackJumpLines = playbackJumpLines.filter { $0 >= oldest }
+        }
+        if let oldest = displayHistory.oldestNumber, let first = recordingStartLines.first, first < oldest {
+            recordingStartLines.removeAll { $0 < oldest }
         }
         displayHistory.append(line)
         linesSinceReset += 1
@@ -506,20 +516,24 @@ extension StationController {
     /// line where the clock passes a round time, so labels scroll with the
     /// lines (live or scrolled back) instead of staying put and changing.
     /// Spaced at least `minimumSpacing` points apart.
+    /// A played-back recording's lines go by its own clock.
     public func timeTicks(height: Double, minimumSpacing: Double = 70) -> [TimeTicks.Tick] {
         guard height > 0, let top = topLineNumber else { return [] }
-        var lines = sampledLinesOnScreen().map { (number: $0.number, time: $0.line.time) }
+        var shown = sampledLinesOnScreen()
         // One row past the bottom, so a tick on the bottom line counts.
-        if let last = lines.last, let next = displayHistory.line(number: last.number - timeScale.linesPerRow) {
-            lines.append((last.number - timeScale.linesPerRow, next.time))
+        if let last = shown.last, let next = displayHistory.line(number: last.number - timeScale.linesPerRow) {
+            shown.append((last.number - timeScale.linesPerRow, next))
         }
-        guard lines.count > 1, let first = lines.first, let last = lines.last else { return [] }
+        let runs = Self.clockRuns(shown)
+        // One spacing for the whole view, from its longest run.
+        guard let longest = runs.max(by: { $0.count < $1.count }), longest.count > 1,
+              let first = longest.first, let last = longest.last else { return [] }
         // Lines per second as received (the setting is a ceiling).
         let elapsed = first.time - last.time
         let rate = elapsed > 0 ? Double(first.number - last.number) / elapsed : waterfall.rowsPerSecond
         let pointsPerLine = height / Double(max(linesOnScreen, 1))
         let interval = TimeTicks.interval(pointsPerSecond: rate * pointsPerLine, minimumSpacing: minimumSpacing)
-        return TimeTicks.ticks(lines: lines, interval: interval).filter { $0.line <= top && $0.line > top - linesOnScreen }
+        return runs.flatMap { TimeTicks.ticks(lines: $0, interval: interval) }.filter { $0.line <= top && $0.line > top - linesOnScreen }
     }
 
     // MARK: Recording annotations
@@ -579,7 +593,9 @@ extension StationController {
               let range = bufferedSamples else { return nil }
         func hasIQ(_ number: Int) -> Bool {
             guard let line = displayHistory.line(number: number) else { return false }
-            return line.session == streamSession && line.sampleIndex - line.samplesPerLine >= range.lowerBound
+            // (A paused recording can have been moved past what is held.)
+            let first = line.sampleIndex - line.samplesPerLine
+            return line.session == streamSession && first >= range.lowerBound && first < range.upperBound
         }
         guard hasIQ(newest) else { return nil }
         var low = oldest, high = newest
@@ -739,8 +755,19 @@ extension StationController {
         traceTick = 0
     }
 
-    /// Wall-clock time of a source sample, from the newest line.
+    /// When a sample was received by the recording being played, by the
+    /// recording's own clock (seconds since 2001-01-01). Nil for a receiver,
+    /// and for a recording that doesn't say when it was made.
+    nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor?, length: Int?) -> Double? {
+        guard let anchor, anchor.source == .recording else { return nil }
+        return DecoderController.recordedTime(ofSample: index, anchor: anchor, length: length) - Date.timeIntervalBetween1970AndReferenceDate
+    }
+
+    /// When a source sample was received: by the recording's own clock, or
+    /// for a receiver from the newest line.
     func timeOfSample(_ index: Int) -> Double {
+        if let recorded = Self.recordedTime(ofSample: index, anchor: capture.timeAnchor(channel: displayedChannel, near: index),
+                                            length: fileSource?.recording.sampleCount) { return recorded }
         guard let newest = displayHistory.newest, newest.sampleRate > 0 else { return Date().timeIntervalSinceReferenceDate }
         return newest.time - Double(newest.sampleIndex - index) / newest.sampleRate
     }
@@ -783,7 +810,7 @@ extension StationController {
         checkSavedSignals()
         if let file = savedFile(of: extracted.region) { return file }
         do {
-            let url = try newRecordingURL(prefix: "region")
+            let url = try newRecordingURL(prefix: "region", centerFrequency: extracted.knownCenter, date: extracted.startDate)
             try extracted.save(baseURL: url, context: savingContext(extracted))
             lastRecording = url
             savedSignals.note(extracted, in: url)
@@ -855,6 +882,7 @@ extension StationController {
             let newestTime = reference?.time ?? Date().timeIntervalSinceReferenceDate
             let newestIndex = reference?.sampleIndex
             let capture = self.capture
+            let length = fileSource?.recording.sampleCount
             // The copy out of the buffer and the disk write happen off the
             // main thread; only the outcome comes back.
             Task { [weak self] in
@@ -864,7 +892,9 @@ extension StationController {
                         var context = context
                         context.settings.sampleRate = slice.sampleRate
                         if let center = slice.centerFrequency { context.settings.centerFrequencyHz = center }
-                        let start = newestTime - Double((newestIndex ?? slice.startIndex) - slice.startIndex) / slice.sampleRate
+                        let anchor = capture.timeAnchor(channel: pending.channel, near: slice.startIndex)
+                        let start = Self.recordedTime(ofSample: slice.startIndex, anchor: anchor, length: length)
+                            ?? newestTime - Double((newestIndex ?? slice.startIndex) - slice.startIndex) / slice.sampleRate
                         let recorder = try IQRecorder(baseURL: url, context: context, channel: pending.channel,
                                                       startDate: Date(timeIntervalSinceReferenceDate: start),
                                                       description: "Auto-saved around a \(pending.kind.name.lowercased())")
@@ -930,7 +960,11 @@ extension StationController {
                 let trace = IntensityTrace(lines: lines, bands: bands, metric: metric, occupancyThresholdDB: threshold)
                 var interval = 0.0
                 if lines.count > 1, let first = lines.first, let last = lines.last {
-                    interval = (first.time - last.time) / Double(lines.count - 1)
+                    // By samples in a recording: lines drawn while it is
+                    // moved all come at once.
+                    let bySamples = first.recorded != nil && first.session == last.session && first.sampleRate > 0
+                    let seconds = bySamples ? Double(first.sampleIndex - last.sampleIndex) / first.sampleRate : first.time - last.time
+                    interval = seconds / Double(lines.count - 1)
                 }
                 let oldestFirst = Array(trace.firstSegment.reversed())
                 return (trace, PeriodicityEstimate(values: oldestFirst, interval: interval))

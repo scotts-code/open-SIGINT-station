@@ -96,7 +96,7 @@ public struct InspectorScene: Scene {
             SelfTestWindow(controller: controller)
                 .secondaryWindow()
                 #if os(macOS)
-                .frame(minWidth: 520, minHeight: 460)
+                .frame(minWidth: 560, minHeight: 460)
                 #endif
         }
         #if os(macOS)
@@ -155,7 +155,7 @@ struct InspectorView: View {
                 .navigationTitle(inspector.title)
                 .onDisappear { station.closeInspector(id: id) }
         } else {
-            Text("This inspector is closed. Open a new one from a selection or the Signal & Waterfall Buffer section.")
+            Text("This inspector is closed. Open a new one from a selection, or with Inspect Band Live in the sidebar's Signals tab.")
                 .foregroundStyle(.secondary)
                 .padding()
                 // macOS can bring back a window from the last run, whose
@@ -301,7 +301,7 @@ private struct InspectorContent: View {
                     InspectorTimeAxis(start: inspector.extract?.startTime ?? 0, duration: inspector.extract?.duration ?? 0)
                         .frame(width: axisWidth, height: size.height)
                 }
-                InspectorWaterfall(inspector: inspector, colorMap: inspector.look.colorMap ?? station.waterfall.colorMap)
+                InspectorWaterfall(inspector: inspector, colors: inspector.look.colors(main: station.waterfall.colorMap))
                     .frame(width: size.width, height: size.height)
             }
             if let note = size.note {
@@ -326,14 +326,16 @@ private struct InspectorContent: View {
             }
             Spacer()
             Button("Listen") { inspector.listen() }
-                .help("Moves the listening frequency and filter to this band and turns audio on.")
+                .help("Listen\nListens live at this band: moves the listening frequency here, turns audio on, "
+                      + "and picks the mode and filter that suit the signal.")
+            PlaySavedButton(inspector: inspector)
             Button("Measure") { Task { await inspector.measure() } }
                 .help("Finds and measures the signals in this box and lists what each may be. Identify in the main window opens an inspector and does this for you.")
             if let id = inspector.selectionID {
                 if inspector.isRefined {
                     Button("Radar Analysis") {}
                         .disabled(true)
-                        .help("Radar Analysis works on whole selections. Use Make New Selection first to analyze only this part.")
+                        .help("Radar Analysis works on whole selections. Use Turn Part into New Selection first to analyze only this part.")
                 } else {
                     RadarAnalysisButton(controller: station, id: id)
                 }
@@ -364,9 +366,10 @@ private struct InspectorContent: View {
             parts.append(String(format: "%.1f Hz bins", bin))
         }
         if let extract = inspector.extract {
-            parts.append("\(HistoryFormat.clock(extract.startTime)), \(HistoryFormat.seconds(extract.duration))")
+            parts.append("\(extract.startText()), \(HistoryFormat.seconds(extract.duration))")
+            // Only the file that holds what is shown now, not a larger or smaller part.
+            if let file = station.savedFile(of: extract.region) { parts.append("saved as \(file.lastPathComponent)") }
         }
-        if let url = inspector.lastSaved { parts.append("saved \(url.lastPathComponent)") }
         return parts.joined(separator: " · ")
     }
 
@@ -488,7 +491,7 @@ private struct InspectorSpectrum: View {
 
 private struct InspectorWaterfall: View {
     let inspector: InspectorController
-    let colorMap: ColorMap
+    let colors: WaterfallColors
     @State private var dragStart: CGPoint?
     /// The smaller box being drawn, nil while drawing a slice line.
     @State private var drawnBox: CGRect?
@@ -506,7 +509,7 @@ private struct InspectorWaterfall: View {
         let slice = inspector.slice
         // Built once per change of lines or colors, not on every redraw, so
         // drawing on it or resizing the window only rescales the picture.
-        let image = cache.image(number: inspector.pictureNumber, lines: lines, scale: scale, colorMap: colorMap)
+        let image = cache.image(number: inspector.pictureNumber, lines: lines, scale: scale, colors: colors)
         GeometryReader { geometry in
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
@@ -591,29 +594,30 @@ private struct InspectorWaterfall: View {
 /// Keeps the last picture drawn.
 @MainActor
 private final class PictureCache {
-    private var key: (number: Int, scale: DisplayScale, colorMap: ColorMap)?
+    private var key: (number: Int, scale: DisplayScale, colors: WaterfallColors)?
     private var picture: CGImage?
 
-    func image(number: Int, lines: [[Float]], scale: DisplayScale, colorMap: ColorMap) -> CGImage? {
+    func image(number: Int, lines: [[Float]], scale: DisplayScale, colors: WaterfallColors) -> CGImage? {
         guard !lines.isEmpty else { return nil }
-        if let key, key.number == number, key.scale == scale, key.colorMap == colorMap { return picture }
-        key = (number, scale, colorMap)
-        picture = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colorMap: colorMap)
+        if let key, key.number == number, key.scale == scale, key.colors == colors { return picture }
+        key = (number, scale, colors)
+        picture = WaterfallImage.make(lines: lines, columns: 2_048, scale: scale, colors: colors)
         return picture
     }
 }
 
 /// Builds a colored image of spectrum lines (first line at the top).
 enum WaterfallImage {
-    static func make(lines: [[Float]], columns: Int, scale: DisplayScale, colorMap: ColorMap) -> CGImage? {
+    static func make(lines: [[Float]], columns: Int, scale: DisplayScale, colors: WaterfallColors) -> CGImage? {
         guard let first = lines.first, !first.isEmpty, columns > 0 else { return nil }
-        let table = colorMap.rgbaTable(size: 256)
+        let table = colors.rgbaTable()
+        let last = Float(table.count / 4 - 1)
         let width = min(columns, first.count)
         var pixels = [UInt8](repeating: 0, count: width * lines.count * 4)
         for (row, line) in lines.enumerated() {
             let reduced = line.count == width ? line : WaterfallHistory.decimate(line, binRange: 0 ... Double(line.count), columns: width)
             for column in 0 ..< width {
-                let index = Int(scale.level(reduced[column]) * 255)
+                let index = Int(scale.level(reduced[column]) * last)
                 let target = (row * width + column) * 4
                 pixels[target] = table[index * 4]
                 pixels[target + 1] = table[index * 4 + 1]
@@ -708,6 +712,32 @@ private struct ModulationPlot: View {
             if k == 1 { path.move(to: p) } else { path.addLine(to: p) }
         }
         return path
+    }
+}
+
+/// Play: the box's saved signal through the speakers, or Stop while it plays.
+private struct PlaySavedButton: View {
+    let inspector: InspectorController
+
+    var body: some View {
+        Button(playing ? "Stop" : "Play") { Task { await inspector.play() } }
+            .disabled(inspector.isPreparingPlay)
+            .help(help)
+    }
+
+    private var playing: Bool {
+        #if canImport(AVFoundation)
+        return inspector.player.isPlaying
+        #else
+        return false
+        #endif
+    }
+
+    private var help: String {
+        var text = "Play\nPlays the saved I/Q of this box (not the live signal), demodulated with the mode Listen would pick, "
+            + "while the receiver keeps running. The privacy rules apply as they do live."
+        if let note = inspector.playNote { text += "\n\n" + note }
+        return text
     }
 }
 #endif

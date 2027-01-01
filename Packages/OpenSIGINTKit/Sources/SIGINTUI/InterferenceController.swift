@@ -138,7 +138,7 @@ public final class InterferenceController {
     private func updateLoop() {
         if !settings.findCombs { clearCombs() }
         // Saved patterns are looked for with the comb finder off, too.
-        guard settings.findCombs || !ownLines.patterns.isEmpty else {
+        guard settings.findCombs || !ownLines.patterns.isEmpty || !ownLines.byReceiver.isEmpty else {
             loop?.cancel()
             loop = nil
             return
@@ -175,7 +175,7 @@ public final class InterferenceController {
     /// known, and sort the carriers.
     func step(now: Double = Date().timeIntervalSinceReferenceDate) async {
         guard !stepping, !menuIsOpen() else { return }
-        guard settings.findCombs || !patterns.isEmpty else {
+        guard settings.findCombs || !patterns.isEmpty || ownLineCount > 0 else {
             if !madeLines.isEmpty { madeLines = [] }
             return
         }
@@ -215,7 +215,7 @@ public final class InterferenceController {
         }
         band = settings.findCombs ? result.range : nil
         // A pattern deleted during the pass takes its lines along.
-        let made = result.madeLines.filter { line in patterns.contains { $0.id == line.pattern.id } }
+        let made = result.madeLines.filter { line in line.pattern.map { kept in patterns.contains { $0.id == kept.id } } ?? true }
         if made != madeLines { madeLines = made }
         if madeLinesCenter != result.tuning.center { madeLinesCenter = result.tuning.center }
         var next = combs
@@ -433,7 +433,7 @@ public final class InterferenceController {
     public func delete(_ pattern: ClockPattern) {
         guard let receiver = station?.activeProfile?.id else { return }
         ownLines.remove(pattern: pattern.id, receiver: receiver)
-        madeLines.removeAll { $0.pattern.id == pattern.id }
+        madeLines.removeAll { $0.pattern?.id == pattern.id }
         Self.save(ownLines, to: ownLinesURL)
         updateLoop()
     }
@@ -445,16 +445,30 @@ public final class InterferenceController {
         guard let receiver = station?.activeProfile?.id else { return }
         ownLines.forget(receiver: receiver)
         ownCarriers = []
+        madeLines.removeAll { $0.pattern == nil }
         Self.save(ownLines, to: ownLinesURL)
+    }
+
+    /// Keeps what a birdie hunt found.
+    func save(_ result: BirdieHunt.Result) {
+        guard let receiver = station?.activeProfile?.id else { return }
+        for pattern in result.patterns { ownLines.add(pattern, receiver: receiver) }
+        // One seen from two tunings is known to stay put.
+        for seen in result.steadyByTuning { ownLines.learn(seen.lines, receiver: receiver, tunedTo: seen.center, sampleRate: result.sampleRate) }
+        Self.save(ownLines, to: ownLinesURL)
+        updateLoop()
+        station?.log("Saved from the birdie hunt: \(result.patterns.count) patterns, \(result.steady.count) steady lines")
     }
 }
 
-/// A line on the spectrum that the receiver makes by a saved pattern.
+/// A line on the spectrum known to be the receiver's own.
 public struct MadeLine: Sendable, Equatable, Identifiable {
     public var frequency: Double
-    public var clockMultiple: Int
-    public var pattern: ClockPattern
-    public var id: String { "\(pattern.id) \(clockMultiple)" }
+    /// The multiple of the clock behind it, for a line of a pattern.
+    public var clockMultiple = 0
+    /// Nil for one that keeps its frequency, found by a birdie hunt.
+    public var pattern: ClockPattern?
+    public var id: String { pattern.map { "\($0.id) \(clockMultiple)" } ?? String(format: "%.0f", (frequency / 1_000).rounded()) }
 }
 
 /// Where a guided site noise survey has got to.
@@ -532,11 +546,9 @@ actor InterferenceEngine {
     static let liveSeconds = 4.0
 
     private func averager(_ request: Request) -> (SpectrumAverager, Tuning)? {
-        guard let held = request.capture.sampleRange(channel: request.channel), !held.isEmpty,
-              let probe = request.capture.slice(channel: request.channel, range: (held.upperBound - 1) ..< held.upperBound),
-              let center = probe.centerFrequency,
-              let averager = SpectrumAverager(sampleRate: probe.sampleRate, centerFrequency: center) else { return nil }
-        return (averager, Tuning(center: center, sampleRate: probe.sampleRate, channel: request.channel))
+        guard let now = request.capture.tuning(channel: request.channel),
+              let averager = SpectrumAverager(sampleRate: now.sampleRate, centerFrequency: now.centerFrequency) else { return nil }
+        return (averager, Tuning(center: now.centerFrequency, sampleRate: now.sampleRate, channel: request.channel))
     }
 
     private func range(_ request: Request, _ tuning: Tuning) -> ClosedRange<Double> {
@@ -601,11 +613,13 @@ actor InterferenceEngine {
     /// The lines really there, 10 dB or more above the floor, at the places
     /// the saved patterns give.
     private func madeLines(_ request: Request, _ tuning: Tuning, _ spectrum: AveragedSpectrum, _ range: ClosedRange<Double>) -> [MadeLine] {
-        guard let own = request.own, let patterns = own.lines.patterns[own.receiver], !patterns.isEmpty else { return [] }
+        guard let own = request.own else { return [] }
+        let patterns = own.lines.patterns[own.receiver] ?? []
         let half = (range.upperBound - range.lowerBound) / 2
-        let places = patterns.flatMap { pattern in
+        var places = patterns.flatMap { pattern in
             pattern.lines(center: tuning.center, halfWidth: half).map { MadeLine(frequency: $0.frequency, clockMultiple: $0.clockMultiple, pattern: pattern) }
         }
+        places += own.lines.steady(receiver: own.receiver, in: range).map { MadeLine(frequency: $0) }
         guard !places.isEmpty else { return [] }
         let seen = TuningObservation(spectrum: spectrum, center: tuning.center, time: 0, range: range, hidden: [centerZone(tuning)])
         let tolerance = max(200, 4 * spectrum.binWidth)
@@ -624,30 +638,31 @@ actor InterferenceEngine {
             return .failure(.noSamples)
         }
         // Only samples from after the button was pressed count.
-        var cursor = held.upperBound
-        let end = cursor + max(Int(seconds * tuning.sampleRate), 16 * averager.size)
-        let begin = cursor
+        let begin = held.upperBound
+        let end = begin + max(Int(seconds * tuning.sampleRate), 16 * averager.size)
+        let follower = RingFollower(engine: request.capture, tuner: request.channel, maximumLag: .infinity, from: begin)
+        var position = begin
         var waited = 0.0
-        while cursor + averager.size <= end {
+        while position + averager.size <= end {
             guard !Task.isCancelled else { return .failure(.noSamples) }
-            guard let now = request.capture.sampleRange(channel: request.channel), now.upperBound >= cursor else { return .failure(.retuned) }
-            guard now.upperBound >= cursor + averager.size else {
+            guard let now = request.capture.tuning(channel: request.channel), now.range.upperBound >= position,
+                  now.centerFrequency == tuning.center, now.sampleRate == tuning.sampleRate else { return .failure(.retuned) }
+            guard let piece = follower.piece(of: averager.size) else {
                 guard waited < 5 else { return .failure(.noSamples) }
                 try? await Task.sleep(for: .milliseconds(50))
                 waited += 0.05
                 continue
             }
             waited = 0
-            // Fallen behind the buffer: skip to what is still held.
-            cursor = max(cursor, now.lowerBound)
-            guard let slice = request.capture.slice(channel: request.channel, range: cursor ..< cursor + averager.size) else {
-                cursor += averager.size
-                continue
+            // Retuned there and back, or the stream started over.
+            guard piece.centerFrequency == tuning.center, piece.sampleRate == tuning.sampleRate, piece.startIndex >= position else {
+                return .failure(.retuned)
             }
-            guard !slice.retuned, slice.centerFrequency == tuning.center, slice.sampleRate == tuning.sampleRate else { return .failure(.retuned) }
-            if slice.missingSamples == 0, slice.count == averager.size { averager.add(slice.samples) }
-            cursor += averager.size
-            progress(min(Double(cursor - begin) / Double(end - begin), 1))
+            position = piece.startIndex + averager.size
+            // Later than asked for, after a gap.
+            guard position <= end else { break }
+            averager.add(piece.samples)
+            progress(min(Double(position - begin) / Double(end - begin), 1))
         }
         guard let spectrum = averager.take(), spectrum.averages >= 8 else { return .failure(.noSamples) }
         let range = range(request, tuning)

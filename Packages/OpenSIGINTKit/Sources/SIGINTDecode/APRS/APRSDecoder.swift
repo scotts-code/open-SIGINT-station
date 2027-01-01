@@ -55,10 +55,11 @@ public struct APRSDecoder: SignalDecoder {
         ]
         if !frame.path.isEmpty { fields["path"] = frame.path.map { $0.text + ($0.repeated ? "*" : "") }.joined(separator: ",") }
         if found.weak { fields["weak"] = "true" }
-        // The last station that repeated it is the one heard.
-        let heard = frame.path.last(where: \.repeated)
+        // The last station that repeated it is the one heard. Repeaters also
+        // mark the general address they answered to (WIDE2), which names none.
+        let repeats = frame.path.filter(\.repeated), heard = repeats.last { !isShared($0.callsign) }
         if let heard { fields["heardFrom"] = heard.text }
-        let via = heard.map { " (repeated by \($0.text))" } ?? ""
+        let via = heard.map { " (repeated by \($0.text))" } ?? (repeats.isEmpty ? "" : " (repeated, station not named)")
         guard frame.isUnnumberedInformation, frame.protocolID == 0xF0 else {
             fields["kind"] = "packet"
             let name = frame.protocolID == nil ? frame.kindName : "\"\(APRSReport.clean(APRSReport.string(frame.information)))\""
@@ -78,15 +79,27 @@ public struct APRSDecoder: SignalDecoder {
         fields["altitudeFeet"] = report.altitudeFeet.map(String.init)
         fields["addressee"] = report.addressee
         fields["status"] = report.micEStatus
+        if let equipment = report.equipment {
+            fields["equipment"] = equipment.code
+            fields[DecodedMessage.explanationField] = equipment.text
+        }
         if !report.text.isEmpty { fields["comment"] = report.text }
         return (frame.source.text + ": " + report.summary + via, fields)
     }
 
+    /// Addresses many repeaters answer to: WIDE2, RELAY, or a state's letters and a digit (MD2).
+    static func isShared(_ name: String) -> Bool {
+        let word = name.last?.isNumber == true ? name.dropLast() : name[...]
+        if ["WIDE", "TRACE", "RELAY", "HOP", "ECHO", "GATE", "TEMP", "ARISS"].contains(word) { return true }
+        return word.count < name.count && (2 ... 3).contains(word.count) && word.allSatisfy(\.isLetter)
+    }
+
     /// What makes two receptions the same packet: a repeater sends it again
-    /// with another path.
+    /// with another path. Connected stations send frames without text, which
+    /// differ only in their control field.
     public static func identity(_ fields: [String: String]) -> String? {
         guard let raw = fields["raw"], let bytes = Self.bytes(hex: raw), let frame = AX25Frame(bytes: bytes) else { return nil }
-        return [frame.source.text, frame.destination.text, frame.information.map { String($0) }.joined(separator: " ")].joined(separator: "|")
+        return [frame.source.text, frame.destination.text, String(frame.control), frame.information.map { String($0) }.joined(separator: " ")].joined(separator: "|")
     }
 
     static func bytes(hex: String) -> [UInt8]? {
