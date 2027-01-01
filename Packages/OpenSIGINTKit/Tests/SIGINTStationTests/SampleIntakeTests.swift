@@ -3,6 +3,8 @@
 
 import Foundation
 import SIGINTCore
+import SIGINTProfiles
+import SIGINTSources
 @testable import SIGINTStation
 import XCTest
 
@@ -61,6 +63,26 @@ final class SampleIntakeTests: XCTestCase {
         XCTAssertEqual(ended.value, 1)
         queue.onTermination { ended.add() }
         XCTAssertEqual(ended.value, 2, "a source that asks too late is told at once")
+    }
+
+    /// A computer too slow for the simulated receiver's rate: its signal
+    /// runs slow, and none of it is lost or comes seconds late.
+    func testTheSimulatedReceiverWaitsForASlowReader() throws {
+        let receiver = try SimulatedReceiver(settings: [ReceiverSettings(sampleRate: 2e6, centerFrequencyHz: 10e6, inputName: "Tuner 1 Hi-Z", modeName: "single tuner", gain: .fixed(dB: 40))],
+                                             pacing: .accelerated(50))
+        defer { receiver.close() }
+        let queue = BlockQueue()
+        receiver.deliver(to: queue)
+        var next = 0
+        for _ in 0 ..< 60 {
+            guard let block = queue.next() else { return XCTFail("ended") }
+            XCTAssertEqual(block.startIndex, next)
+            next = block.startIndex + block.count
+            Thread.sleep(forTimeInterval: 0.005)
+            XCTAssertLessThan(queue.secondsWaiting, 0.5)
+        }
+        XCTAssertEqual(queue.lost, 0)
+        queue.cancel()
     }
 
     // MARK: The thread

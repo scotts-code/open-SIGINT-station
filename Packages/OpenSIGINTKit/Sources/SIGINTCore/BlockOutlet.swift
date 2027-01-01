@@ -13,6 +13,14 @@ public protocol BlockOutlet: AnyObject, Sendable {
     /// Runs `handler` once, when the blocks end: the source finished, or
     /// whoever takes them no longer wants any.
     func onTermination(_ handler: @escaping @Sendable () -> Void)
+    /// Seconds of signal put in and not yet taken. A source that makes its
+    /// samples can wait for its reader; a receiver can't.
+    var secondsWaiting: Double { get }
+}
+
+extension BlockOutlet {
+    /// Not known.
+    public var secondsWaiting: Double { 0 }
 }
 
 /// Blocks waiting for a thread that takes them in order. Nothing here goes
@@ -44,6 +52,9 @@ public final class BlockQueue: BlockOutlet, @unchecked Sendable {
 
     /// Blocks lost because they waited too long.
     public var lost: Int { condition.withLock { lostBlocks } }
+
+    /// Over all tuners.
+    public var secondsWaiting: Double { condition.withLock { seconds } }
 
     public func yield(_ block: IQBlock) {
         condition.withLock {

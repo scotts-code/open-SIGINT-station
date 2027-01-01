@@ -31,7 +31,9 @@ its own FFT elsewhere), so the Mac keeps the fast path.
 
 - A source puts its blocks into a `BlockOutlet` (`SIGINTCore/BlockOutlet.swift`),
   straight from the driver's callback. In the app that is a `BlockQueue`,
-  which never makes the driver wait and keeps up to 5 seconds of signal.
+  which never makes the driver wait and keeps up to 5 seconds of signal. The
+  simulated receiver does wait, so on a slow computer its signal runs slow
+  instead of losing samples.
 - `SampleIntake` (`SIGINTStation/SampleIntake.swift`) is the thread that takes
   them from there into the ring. It does nothing else and uses none of
   Swift's shared task threads, which decoders and analyses can keep busy.

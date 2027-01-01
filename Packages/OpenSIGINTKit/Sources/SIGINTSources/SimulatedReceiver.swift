@@ -240,6 +240,10 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
     /// them, so a busy computer falls further behind here than with a
     /// real receiver.
     static let backlog = 256
+    /// It makes no more samples while this many seconds of them wait to be
+    /// taken. So on a computer too slow for the rate its signal runs slow,
+    /// where a real receiver would lose samples.
+    static let mostWaiting = 0.25
 
     public init(
         profile: ReceiverProfile = .rspduo, deviceName: String = "Simulated receiver",
@@ -343,6 +347,9 @@ public final class SimulatedReceiver: ReceiverSource, @unchecked Sendable {
             }
             let count = blocks.first?.count ?? 0
             deadline = deadline.advanced(by: .seconds(Double(count) / rate / speed))
+            while outlet.secondsWaiting > Self.mostWaiting, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
             let now = clock.now
             if deadline < now.advanced(by: .milliseconds(-250)) { deadline = now }
             try? await Task.sleep(until: deadline, clock: clock)
