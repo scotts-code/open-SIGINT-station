@@ -214,6 +214,37 @@ final class StationControllerTests: XCTestCase {
         XCTAssertNil(after.errorMessage)
     }
 
+    func testTheOtherTunerSurvivesQuittingWithDualOff() async throws {
+        // Quit with either tuner running alone: the other one comes back.
+        for shown in [0, 1] {
+            let before = makeController()
+            try openSimulated(before)
+            if before.channelSettings.count == 1 { before.setDualTuner(true) }
+            before.updateSettings(forChannel: 0) {
+                $0.centerFrequencyHz = 7.1e6
+                $0.gain = .fixed(dB: 35)
+            }
+            before.updateSettings(forChannel: 1) {
+                $0.centerFrequencyHz = 145e6
+                $0.gain = .fixed(dB: 33)
+            }
+            before.displayedChannel = shown
+            before.setDualTuner(false)
+            before.saveSession()
+            before.close()
+
+            let after = makeController()
+            try openSimulated(after)
+            XCTAssertEqual(after.channelSettings.map(\.centerFrequencyHz), [shown == 0 ? 7.1e6 : 145e6])
+            after.setDualTuner(true)
+            XCTAssertEqual(after.channelSettings.map(\.centerFrequencyHz), [7.1e6, 145e6])
+            XCTAssertEqual(after.channelSettings.map(\.gain), [.fixed(dB: 35), .fixed(dB: 33)])
+            XCTAssertEqual(after.displayedChannel, shown)
+            XCTAssertNil(after.errorMessage)
+            after.close()
+        }
+    }
+
     func testWithBothTunersTheGainGoesOutOnceTheSliderRests() async throws {
         let controller = makeController()
         try openSimulated(controller)

@@ -1123,11 +1123,13 @@ public final class StationController {
             sourceName = device.name
             errorMessage = nil
             dismissedMessage = nil
-            // The single-tuner rate is kept, for a receiver that was left
-            // with both tuners on.
-            let singleTunerRate = savedSource.flatMap { $0.matches(device) ? $0.singleTunerRate : nil }
+            // What the Dual tuner switch goes back to is kept: each tuner's
+            // last settings and the single-tuner rate.
+            let before = savedSource.flatMap { $0.matches(device) ? $0 : nil }
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
-            savedSource?.singleTunerRate = singleTunerRate
+            savedSource?.firstTuner = before?.firstTuner
+            savedSource?.secondTuner = before?.secondTuner
+            savedSource?.singleTunerRate = before?.singleTunerRate
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
