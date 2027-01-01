@@ -64,6 +64,7 @@ public final class FreeDVListener {
 
     func step() async {
         guard let engine else { return }
+        if station?.selfTest.isRunning == true { return await pauseForSelfTest(engine) }
         guard let station, station.sourceName != nil else {
             if state != .waiting(Self.noSource) { state = .waiting(Self.noSource) }
             await engine.stop()
@@ -76,8 +77,15 @@ public final class FreeDVListener {
                                               policy: station.privacyPolicy, recordingLength: station.fileSource?.recording.sampleCount)
         // Turned off, or off and on again, while this ran.
         guard self.engine === engine else { return }
+        if station.selfTest.isRunning { return await pauseForSelfTest(engine) }
         if next != state { state = next }
         for entry in heard { station.decoders.addListened(entry) }
+    }
+
+    private func pauseForSelfTest(_ engine: FreeDVEngine) async {
+        let paused = State.waiting(SelfTestController.pausedText)
+        if state != paused { state = paused }
+        await engine.stop()
     }
 
     private static let noSource = "Waiting for a receiver or a recording."

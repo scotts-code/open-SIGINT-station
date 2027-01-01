@@ -1,8 +1,25 @@
 # The self-test
 
 **Receiver > Self-Test…** opens a window that checks the open receiver and
-the app by itself. Press **Run Self-Test** and leave the Mac alone for about
-three minutes. Each check ends as *Passed*, *Failed*, *Needs a look* or *Not
+the app. Under **Checks** choose what to run:
+
+- *By itself*: the checks below, about three minutes, hands off.
+- *Guided, with you at the radio*: five steps you take part in.
+- *Both*: the guided steps come last, so you can start the test and come back
+  for them.
+
+The button beside **Copy Report** starts it and names your choice, such as
+**Run by Itself**.
+
+To run less than that:
+
+- Untick a check to leave it out. The button then says how many will run, such
+  as **Run 3 Checks**, and **Tick All** brings them all back.
+- Press **Run** or **Run Again** beside a check to run only that one. The other
+  results stay in the list, marked *earlier run*.
+- The report covers the last run only. It says which checks were left out.
+
+Leave the Mac alone while the checks run by themselves. Each check ends as *Passed*, *Failed*, *Needs a look* or *Not
 tested*, with what was measured under **Measurements**. **Copy Report** puts the results on
 the clipboard as text.
 
@@ -10,14 +27,12 @@ Before you start:
 
 - Connect an antenna if you can. The gain and notch checks need a strong
   station, and the frequency check needs a standard-frequency station.
-- Turn off live decoding, Live HD Radio and sending the channel to another
-  program. The test does not start while they run.
+- Live decoders, FreeDV, D-STAR, HD Radio, the chirp finder and sending the channel to
+  another program can stay on. They pause while the test runs and go on when
+  it ends.
+- If the Run button is gray, the orange line beside it says why.
 - Keep the main window in view, with Listen Zoom open, and leave the mouse
   still. The display check looks for a picture that moves by itself.
-
-Next to **Checks** you choose what to run: *By itself* (the checks below),
-*Guided, with you at the radio*, or *Both*. With *Both* the guided steps come
-last, so you can start the test and come back for them.
 
 ## What it checks by itself
 
@@ -33,14 +48,23 @@ last, so you can start the test and come back for them.
 | Recording | Records two seconds and reads the file back | The file matches what was received |
 | Frequency accuracy | Measures the carrier of WWV or WWVH | It is within the receiver's rated accuracy, plus 1 Hz for the ionosphere |
 | Display | Counts what the waterfall and Listen Zoom draw | Both keep moving, and the app never stands still for more than a quarter of a second |
-| 30-minute run | Streams with your own settings (tick **Also run for 30 minutes**) | No samples are lost |
+| 30-minute run | Streams with your own settings (not ticked at first, since it takes so long) | No samples are lost |
 
 When the frequency is outside that limit, the check measures the same station
-again with the receiver tuned elsewhere, then looks for a second one:
+again with the receiver tuned to two other centers, then looks for a second
+station if it needs one:
 
-- A small error that both stations show is *Needs a look*: the receiver
-  works, but its reference is a little off. **Calibration > Frequency
-  Reference…** measures and corrects it.
+- An error of the receiver's clock is the same at every tuning. When the
+  readings differ by more than 3 Hz, the tuner itself lands a little off at
+  some center frequencies. The check then goes by the readings that agree and
+  says how far off the other was. Up to 20 Hz of that still passes. No
+  frequency correction can remove it.
+- When no two readings agree, the result is *Needs a look* and says nothing
+  about the clock.
+- A small error that both stations show is *Needs a look*. Its clock may be a
+  little off, but one run can't prove it: a signal close to the station looks
+  the same. Run the check again at other times. If it always reads the same,
+  **Calibration > Frequency Reference…** measures and corrects it.
 - An error of more than 3 ppm (or twice the receiver's rating, if that is
   more) on both stations is *Failed*.
 - With only one station, or two that disagree, the result is *Needs a look*,
@@ -116,7 +140,8 @@ test at once and goes on with your own settings.
 ## Reports
 
 Each run is kept in `Session/Self-Tests` in the app's Application Support
-folder, and the next one is compared with it. A noise level that moved by
+folder. Each number in a new report is compared with the last run that
+measured it, so a run with checks left out does not get in the way. A noise level that moved by
 10 dB or a receiver that takes much longer to start is mentioned, but does
 not fail the test. Reports hold the receiver's model, never a serial number,
 the station that was used or where you are.
