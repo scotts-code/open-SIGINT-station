@@ -614,6 +614,52 @@ back.
 Tuning steps: 10 Hz in CW, 100 Hz in USB and LSB, 1 kHz in AM, 2.5 kHz in
 NFM, 50 kHz in WFM. Steps land on the step grid.
 
+## Noise blanker and automatic notch
+
+Both are under Squelch in Listen, and both start off. They change what you hear
+and what Record Audio saves. Raw recordings, the display, measurements and the
+decoders use the signal as it was received ([how they work](weak-signals.md)).
+
+- **Noise blanker** silences short, strong clicks, such as ignition, electric
+  fences and switching noise. It does nothing for steady hiss. The
+  **Silencing** slider runs from Less to More. The number beside it is how far
+  above the average signal a click must rise to be silenced, 12 dB to start
+  with; further right the number is lower, so weaker clicks go too. The last
+  line says how much of the time is silent now: above about 5% it takes signal
+  too, so move the slider left.
+- **Automatic notch** takes up to five steady whistles out of voice, about half
+  a second after they start, and lists their pitch. It is for AM, USB, LSB and
+  NFM; it stays out of CW and WFM. A notch stays for 10 s after its whistle
+  stops, so the pitch stays listed that long, and a whistle that returns within
+  3 minutes after that is taken out in about 0.2 s.
+
+Both rest in the digital modes (D-STAR, FreeDV), whose decoders read the signal
+as it was received, and they don't act on HD Radio sound.
+
+## My Notches
+
+**My Notches**, under Automatic notch in Listen, takes out steady lines that you
+choose, in every mode ([how it works](weak-signals.md#my-notches)). A notch stays
+on its radio frequency when you retune, and is kept for that receiver.
+
+- **Add one:** right-click a spike in Listen Zoom or on the main display and
+  choose **Notch This Spike**. Away from a spike the menu says **Notch Here**.
+  **Notch Strongest in Filter** in the list does it for the strongest spike you
+  are hearing.
+- **Change one:** in Listen Zoom, drag an edge to change the width, or the middle
+  to move it. The list has the exact width, a switch for each notch and
+  **Remove**. Right-click a notch for **Turn Notch Off** and **Remove Notch**.
+- **Receiver's own lines** also takes out the lines saved as made by this
+  receiver, 200 Hz wide each.
+- **Use for live decoders too** (on to start with) gives live decoders the signal
+  without the notched parts. Decoding a box or a file always uses the full signal,
+  and so does HD Radio.
+- **Hide on the display** (off to start with) covers the notched parts with a gray
+  gap, and a label at the top right says how many are hidden.
+
+A notch also removes any real signal inside its width, so keep it narrow.
+Raw recordings and measurements always have the full signal.
+
 ## Sidebar
 
 Zoom and the Listen switch, with its mode, frequency and mute button, stay in

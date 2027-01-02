@@ -77,6 +77,10 @@ holes in the sound. Now the sound has its own way from the ring:
   and settings from outside and knows nothing of what is on screen, so
   several can run at once. The privacy policy is applied in the
   demodulator, as before.
+- The noise blanker works on its copy of the capture, before the channel is
+  cut, the notches the user placed on the channel before the demodulator,
+  and the automatic notch on the sound after it. The ring,
+  and everyone else who reads it, keeps the signal as it was received.
 - It skips only when it is over 2 seconds behind, which a Mac that keeps up
   never reaches.
 - `ListenSoundSource` (SIGINTAudio) is how sound made elsewhere, such as HD

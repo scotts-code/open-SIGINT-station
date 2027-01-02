@@ -418,12 +418,21 @@ struct ListenZoomDisplay: View {
     @State private var dragStartAxis: (center: Double, span: Double)?
     @State private var newPassband: (Double, Double)?
     @State private var hover: CGPoint?
+    /// Where the last right-click was, as a fraction of the width.
+    @State private var menuX: CGFloat = 0.5
+    /// What the menu's notch commands act on.
+    @State private var menuNotch: NotchController.Target?
     /// Span steps already taken by the pinch under way.
     @State private var pinchSteps = 0
     @FocusState private var focused: Bool
     @Environment(\.displayScale) private var displayScale
 
-    private enum DragKind { case edge, move, draw }
+    private enum DragKind: Equatable {
+        case edge, move, draw
+        case notchEdge(PlacedNotch.ID)
+        /// `offset`: from the notch's middle to where it was grabbed, Hz.
+        case notchMove(PlacedNotch.ID, offset: Double)
+    }
 
     /// Share of the height given to the spectrum.
     private static let spectrumShare: CGFloat = 0.4
@@ -492,15 +501,16 @@ struct ListenZoomDisplay: View {
                                     tolerance: Double(Self.edgeReach) * hzPerPoint,
                                     spectrum: row?.powerDB, span: range)
             }
+            .contextMenu { contextMenu(width: size.width) }
             #if os(macOS)
-            .background(ZoomScrollCatcher { steps, kind in
+            .background(ZoomScrollCatcher(onSteps: { steps, kind in
                 switch kind {
                 case .tune: controller.stepVFO(by: steps)
                 case .filter: controller.stepFilter(by: steps)
                 // Scrolling up zooms in (a narrower span).
                 case .zoom: controller.stepZoomSpan(by: -steps)
                 }
-            })
+            }, onRightClick: { rightClicked(at: $0, width: size.width) }))
             #endif
             // Pinch to zoom: one span step per quarter more or less.
             .simultaneousGesture(MagnifyGesture()
@@ -595,6 +605,11 @@ struct ListenZoomDisplay: View {
                 case .draw:
                     let start = frequency(atX: value.startLocation.x, width: width, axis: axis)
                     newPassband = (start, here)
+                case .notchEdge(let id):
+                    guard let notch = controller.notches.notches.first(where: { $0.id == id }) else { return }
+                    controller.notches.drag(id, width: (2 * abs(here - notch.frequency)).rounded())
+                case .notchMove(let id, let offset):
+                    controller.notches.drag(id, frequency: here - offset)
                 case nil:
                     break
                 }
@@ -603,6 +618,7 @@ struct ListenZoomDisplay: View {
                 if drag == .draw, let dragged = newPassband, abs(dragged.1 - dragged.0) > 0 {
                     controller.setPassband(from: dragged.0, to: dragged.1)
                 }
+                controller.notches.dragEnded()
                 drag = nil
                 dragStartVFO = nil
                 dragStartAxis = nil
@@ -615,9 +631,46 @@ struct ListenZoomDisplay: View {
         let edges = passband
         let lowX = self.x(of: edges.low, width: width, axis: axis)
         let highX = self.x(of: edges.high, width: width, axis: axis)
+        if let notch = notchKind(at: x, width: width, axis: axis, besides: min(abs(x - lowX), abs(x - highX))) { return notch }
         if abs(x - lowX) <= Self.edgeReach || abs(x - highX) <= Self.edgeReach { return .edge }
         if x > min(lowX, highX), x < max(lowX, highX) { return .move }
         return .draw
+    }
+
+    /// The notch grabbed at `x`, if one is: by its edge, or by its middle to
+    /// move it. A filter edge that is closer goes first.
+    private func notchKind(at x: CGFloat, width: CGFloat, axis: (center: Double, span: Double), besides filterEdge: CGFloat) -> DragKind? {
+        guard controller.audio.placedNotches.isOn else { return nil }
+        for notch in controller.notches.notches where notch.isOn {
+            let middle = self.x(of: notch.frequency, width: width, axis: axis)
+            let half = CGFloat(notch.width / axis.span) * width / 2
+            guard let part = NotchDrawing.part(distance: abs(x - middle), half: half), filterEdge > abs(abs(x - middle) - half) else { continue }
+            controller.notches.selected = notch.id
+            switch part {
+            case .edge: return .notchEdge(notch.id)
+            case .middle: return .notchMove(notch.id, offset: frequency(atX: x, width: width, axis: axis) - notch.frequency)
+            }
+        }
+        return nil
+    }
+
+    /// `x`: as a fraction of the width.
+    private func rightClicked(at x: CGFloat, width: CGFloat) {
+        menuX = x
+        let axis = currentAxis()
+        let here = frequency(atX: x * width, width: width, axis: axis)
+        let reach = Double(Self.edgeReach / max(width, 1)) * axis.span
+        menuNotch = controller.notches.target(at: here, reach: reach, fromZoom: true)
+    }
+
+    @ViewBuilder
+    private func contextMenu(width: CGFloat) -> some View {
+        let axis = currentAxis()
+        let here = frequency(atX: menuX * width, width: width, axis: axis)
+        Text(FrequencyFormatting.string(hertz: here, decimals: 6))
+        Button("Listen Here") { controller.setVFOInsideCapture(here) }
+        Divider()
+        NotchMenuItems(controller: controller, target: menuNotch ?? .place(here), fromZoom: true)
     }
 
     private func setFilterWidth(edgeAt frequency: Double) {
@@ -676,6 +729,7 @@ struct ListenZoomDisplay: View {
         drawAnalysisBand(context, size: size, axis: axis)
         drawDecoders(context, size: size, split: split, axis: axis)
         drawPassband(context, size: size, axis: axis)
+        drawNotches(context, size: size, axis: axis)
         drawCrosshair(context, size: size, split: split, axis: axis, picture: picture, pixelsPerPoint: pixelsPerPoint)
         if let dragged = newPassband {
             let (a, b) = dragged
@@ -801,6 +855,25 @@ struct ListenZoomDisplay: View {
         let label = FrequencyFormatting.string(hertz: demod.vfoFrequency, decimals: 3) + " " + controller.audio.mode.name
         context.draw(Text(label).font(.caption.monospacedDigit()).foregroundColor(.orange),
                      at: CGPoint(x: xv + 6, y: 14), anchor: .topLeading)
+    }
+
+    private func drawNotches(_ context: GraphicsContext, size: CGSize, axis: (center: Double, span: Double)) {
+        let notches = controller.notches
+        let hides = controller.audio.placedNotches.hidden
+        for band in notches.bands {
+            let x0 = x(of: band.range.lowerBound, width: size.width, axis: axis)
+            let x1 = x(of: band.range.upperBound, width: size.width, axis: axis)
+            guard x1 > -6, x0 < size.width + 6 else { continue }
+            let drawing = NotchDrawing(low: x0, high: x1, isHidden: hides)
+            drawing.draw(context, from: 0, to: size.height)
+            drawing.drawEdges(context, height: size.height)
+            drawing.drawMark(context)
+        }
+        guard controller.audio.placedNotches.isOn, let id = notches.selected,
+              let notch = notches.notches.first(where: { $0.id == id && $0.isOn }) else { return }
+        let right = x(of: notch.band.range.upperBound, width: size.width, axis: axis)
+        context.draw(Text(NotchFormat.width(notch.width)).font(.caption.monospacedDigit()).foregroundColor(NotchDrawing.color),
+                     at: CGPoint(x: right + 5, y: 32), anchor: .topLeading)
     }
 
     private func drawAnalysisBand(_ context: GraphicsContext, size: CGSize, axis: (center: Double, span: Double)) {
@@ -1217,20 +1290,26 @@ final class ZoomLayerContent {
 private struct ZoomScrollCatcher: NSViewRepresentable {
     enum Kind { case tune, filter, zoom }
     let onSteps: @MainActor (Int, Kind) -> Void
+    /// A right-click (or Control-click), as a fraction of the width.
+    let onRightClick: @MainActor (CGFloat) -> Void
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
         view.onSteps = onSteps
+        view.onRightClick = onRightClick
         return view
     }
 
     func updateNSView(_ view: CatcherView, context: Context) {
         view.onSteps = onSteps
+        view.onRightClick = onRightClick
     }
 
     final class CatcherView: NSView {
         var onSteps: (@MainActor (Int, Kind) -> Void)?
+        var onRightClick: (@MainActor (CGFloat) -> Void)?
         private var monitor: Any?
+        private var clicks: Any?
         private var pending: CGFloat = 0
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -1239,7 +1318,19 @@ private struct ZoomScrollCatcher: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
+            if let clicks { NSEvent.removeMonitor(clicks) }
+            clicks = nil
             guard window != nil else { return }
+            clicks = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, event.window === self.window,
+                          event.type == .rightMouseDown || event.modifierFlags.contains(.control) else { return }
+                    let point = self.convert(event.locationInWindow, from: nil)
+                    guard self.bounds.contains(point) else { return }
+                    self.onRightClick?(point.x / max(self.bounds.width, 1))
+                }
+                return event
+            }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 // Local monitors run on the main thread.
                 let consumed = MainActor.assumeIsolated { () -> Bool in
@@ -1271,6 +1362,7 @@ private struct ZoomScrollCatcher: NSViewRepresentable {
 
         deinit {
             if let monitor { NSEvent.removeMonitor(monitor) }
+            if let clicks { NSEvent.removeMonitor(clicks) }
         }
     }
 }

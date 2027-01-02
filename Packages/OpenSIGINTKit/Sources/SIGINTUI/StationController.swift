@@ -133,6 +133,26 @@ public struct AudioSettings: Equatable, Sendable, Codable {
     public var volume: Float = 0.5
     public var muted = false
     public var output: AudioOutput = .speakers
+    /// Silences clicks this far above the average power, dB; nil is off.
+    public var blankerDB: Double?
+    /// Optional, so that settings saved before it existed still open.
+    private var notch: Bool?
+    /// Takes steady whistles out of the sound.
+    public var automaticNotch: Bool {
+        get { notch ?? false }
+        set { notch = newValue ? true : nil }
+    }
+    /// Optional for the same reason.
+    private var placed: PlacedNotchUse?
+    /// How the notches the user placed are used.
+    public var placedNotches: PlacedNotchUse {
+        get { placed ?? PlacedNotchUse() }
+        set { placed = newValue == PlacedNotchUse() ? nil : newValue }
+    }
+    /// Both rest in a digital mode: its decoder has the signal to itself, as
+    /// it was received, and their controls are not shown.
+    var blankerInUse: Double? { digital == nil ? blankerDB : nil }
+    var notchInUse: Bool { digital == nil && automaticNotch }
 
     public init() {}
 
@@ -448,7 +468,9 @@ public final class StationController {
         let vfo: String = FrequencyFormatting.string(hertz: d.vfoFrequency)
         let width: String = FrequencyFormatting.string(hertz: d.bandwidth, decimals: 1)
         let squelch: String = d.squelchDB.map { String(format: "squelch %.0f dB", $0) } ?? "squelch off"
-        return "\(audio.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch), \(audio.output.name)"
+        let blanker: String = audio.blankerInUse.map { String(format: ", noise blanker %.0f dB", $0) } ?? ""
+        let notch: String = audio.notchInUse ? ", automatic notch" : ""
+        return "\(audio.mode.name) \(vfo), filter \(width), AGC \(d.agc.name), \(squelch)\(blanker)\(notch), \(audio.output.name)"
     }
 
     static func describe(_ band: AnalysisBand) -> String {
@@ -827,6 +849,11 @@ public final class StationController {
     /// The access tone (CTCSS) heard on the narrowband FM signal being
     /// listened to, Hz, when the reader is sure of it.
     public private(set) var listenTone: Double?
+    /// The share of the signal the noise blanker silences, percent to one
+    /// decimal; nil while it is off.
+    public private(set) var blankedPercent: Double?
+    /// The whistles the automatic notch takes out now, whole Hz.
+    public private(set) var notchedTones: [Double] = []
     /// Which Listen mode a Listen action picked and why, until the person
     /// picks one.
     public internal(set) var listenModeNote: String?
@@ -906,6 +933,8 @@ public final class StationController {
     @ObservationIgnored public let ionosphere = IonosphereController()
     /// The Self-Test window (Receiver > Self-Test…).
     @ObservationIgnored public let selfTest: SelfTestController
+    /// The notches the user placed on radio frequencies.
+    public let notches: NotchController
     /// Where a line is made, from how it moves when the receiver retunes
     /// (the marker list's Check Signal).
     @ObservationIgnored public let signalCheck = SignalCheckController()
@@ -966,6 +995,7 @@ public final class StationController {
         memories = MemoryDesk(directory: sessionURL?.deletingLastPathComponent())
         interference = InterferenceController(directory: sessionURL?.deletingLastPathComponent())
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
+        notches = NotchController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
         profileStore = ProfileStore(directory: profileDirectory)
         saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
@@ -985,6 +1015,7 @@ public final class StationController {
         decoders.attach(self)
         chirps.attach(self)
         interference.attach(self)
+        notches.station = self
         selfTest.attach(self)
         signalCheck.station = self
     }
@@ -2156,9 +2187,11 @@ public final class StationController {
     }
 
     /// Gives the sound thread what to listen to, or stops it.
-    private func updateSound() {
+    func updateSound() {
         soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
-                                                       muted: audio.digital?.isSilent ?? false, policy: privacyPolicy) : nil)
+                                                       muted: audio.digital?.isSilent ?? false, policy: privacyPolicy,
+                                                       blankerDB: audio.blankerInUse, automaticNotch: audio.notchInUse,
+                                                       notches: notches.bands) : nil)
     }
 
     // MARK: Stall watchdog
@@ -2606,6 +2639,8 @@ public final class StationController {
             }
             applyPendingAnalysisView()
             resetDisplay()
+            // The receiver's own lines move with the tuning.
+            updateSound()
             // Another part of the spectrum: fit its levels soon, without a jump.
             lineRange.restart(jump: false)
             detailRange.restart(jump: false)
@@ -2775,8 +2810,12 @@ public final class StationController {
             for line in tracing.drainDriverTrace() { log("SDRplay " + line) }
         }
         refreshAGCGain()
-        let tone = audio.enabled ? soundPath.accessTone : nil
-        if listenTone != tone { listenTone = tone }
+        let sound = audio.enabled ? soundPath.report : SoundReport()
+        if listenTone != sound.accessTone { listenTone = sound.accessTone }
+        let blanked = sound.blankedShare.map { (share: Double) -> Double in (share * 1_000).rounded() / 10 }
+        if blankedPercent != blanked { blankedPercent = blanked }
+        let notched = sound.notches.map { (tone: Double) -> Double in tone.rounded() }
+        if notchedTones != notched { notchedTones = notched }
         if let receiver, case .failed(let message) = receiver.state, errorMessage != message, dismissedMessage != message {
             errorMessage = message
         }

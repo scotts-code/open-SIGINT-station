@@ -15,14 +15,40 @@ public struct SoundSettings: Equatable, Sendable {
     public var muted: Bool
     /// Bands where nothing may be heard.
     public var policy: PrivacyPolicy
+    /// Silences clicks this far above the average power, dB; nil is off.
+    public var blankerDB: Double?
+    /// Takes steady whistles out, in the modes where that makes sense.
+    public var automaticNotch: Bool
+    /// Taken out of the channel before it is demodulated.
+    public var notches: [NotchBand]
 
-    public init(tuner: Int, demod: DemodSettings, toSpeakers: Bool, muted: Bool = false, policy: PrivacyPolicy = .usDefault) {
+    public init(tuner: Int, demod: DemodSettings, toSpeakers: Bool, muted: Bool = false, policy: PrivacyPolicy = .usDefault,
+                blankerDB: Double? = nil, automaticNotch: Bool = false, notches: [NotchBand] = []) {
         self.tuner = tuner
         self.demod = demod
         self.toSpeakers = toSpeakers
         self.muted = muted
         self.policy = policy
+        self.blankerDB = blankerDB
+        self.automaticNotch = automaticNotch
+        self.notches = notches
     }
+}
+
+/// What the sound path can tell about the sound it makes.
+public struct SoundReport: Equatable, Sendable {
+    /// The access tone (CTCSS) heard on narrowband FM, Hz.
+    public var accessTone: Double?
+    /// Samples passed over because the sound fell behind, since listening
+    /// was turned on.
+    public var skippedSamples = 0
+    /// The share of the signal the noise blanker silences, averaged over
+    /// about a second, 0 to 1; nil while it is off.
+    public var blankedShare: Double?
+    /// The whistles the automatic notch takes out now, Hz, lowest first.
+    public var notches: [Double] = []
+
+    public init() {}
 }
 
 /// Makes Listen's sound on a thread of its own, straight from the sample
@@ -69,12 +95,9 @@ public final class SoundPath: @unchecked Sendable {
         }
     }
 
-    /// The access tone (CTCSS) heard on narrowband FM, Hz.
-    public var accessTone: Double? { lock.withLock { worker }?.report.tone }
-
-    /// Samples the sound had to pass over because it fell behind, since
-    /// listening was turned on.
-    public var skippedSamples: Int { lock.withLock { worker }?.report.skipped ?? 0 }
+    public var report: SoundReport { lock.withLock { worker }?.report ?? SoundReport() }
+    public var accessTone: Double? { report.accessTone }
+    public var skippedSamples: Int { report.skippedSamples }
 
     private func follower(_ tuner: Int) -> RingFollower {
         RingFollower(engine: engine, tuner: tuner, maximumLag: Self.maximumLag)
@@ -92,7 +115,7 @@ public final class SoundPath: @unchecked Sendable {
     private final class Worker: @unchecked Sendable {
         private let lock = NSLock()
         private var wanted: SoundSettings?
-        private var reported: (tone: Double?, skipped: Int) = (nil, 0)
+        private var reported = SoundReport()
 
         /// Used by the thread alone once it runs.
         private var follower: RingFollower
@@ -108,7 +131,7 @@ public final class SoundPath: @unchecked Sendable {
             set { lock.withLock { if wanted != nil { wanted = newValue } } }
         }
 
-        var report: (tone: Double?, skipped: Int) { lock.withLock { reported } }
+        var report: SoundReport { lock.withLock { reported } }
 
         func stop() { lock.withLock { wanted = nil } }
 
@@ -124,12 +147,16 @@ public final class SoundPath: @unchecked Sendable {
                 }
                 while let now = settings, now.tuner == start.tuner, let block = follower.next() {
                     if listener.policy != now.policy { listener = Listener(policy: now.policy) }
-                    guard var sound = listener.process(block, settings: now.demod) else { continue }
+                    guard var sound = listener.process(block, settings: now) else { continue }
                     for source in sources { sound.audio = source.replace(sound.audio) }
                     if now.muted { sound.audio = [Float](repeating: 0, count: sound.audio.count) }
                     let tone = listener.readTone(sound.audio, settings: now.demod)
-                    let skipped = skippedBefore + follower.skipped
-                    lock.withLock { reported = (tone, skipped) }
+                    var report = SoundReport()
+                    report.accessTone = tone
+                    report.skippedSamples = skippedBefore + follower.skipped
+                    report.blankedShare = listener.blankedShare
+                    report.notches = listener.notches
+                    lock.withLock { reported = report }
                     // Turned off while this block was worked on.
                     guard settings != nil else { return }
                     sink.receive(sound.audio, toSpeakers: now.toSpeakers, levelDB: sound.levelDB, squelchOpen: sound.squelchOpen)
@@ -157,19 +184,60 @@ final class Listener {
     private var demodulator: AudioDemodulator?
     private var toneReader: CTCSSReader?
     private var toneFrequency: Double?
+    private var blanker: NoiseBlanker?
+    private let placed = NotchFilter()
+    private var notch: AutomaticNotch?
+    /// What the notch was listening to: it starts again elsewhere.
+    private var notchPlace: (frequency: Double, mode: DemodMode)?
+
+    private(set) var blankedShare: Double?
+    var notches: [Double] { notch?.frequencies ?? [] }
 
     init(policy: PrivacyPolicy) { self.policy = policy }
 
-    func process(_ block: IQBlock, settings: DemodSettings) -> Sound? {
+    func process(_ block: IQBlock, settings sound: SoundSettings) -> Sound? {
+        let settings = sound.demod
+        let block = blank(block, threshold: sound.blankerDB)
         let shape = ListenChannelShape(mode: settings.mode, zoomSpan: nil, captureRate: block.sampleRate)
         guard let chunk = ChannelTap.follow(&tap, block: block, frequency: settings.vfoFrequency, shape: shape) else { return nil }
         let demod = demodulator ?? AudioDemodulator(settings: settings, policy: policy)
         demodulator = demod
         demod.update(settings)
-        var audio = demod.process(chunk.block)
+        var channel = chunk.block
+        channel.samples = placed.process(channel.samples, sampleRate: chunk.sampleRate, center: chunk.centerFrequency, bands: sound.notches)
+        var audio = demod.process(channel)
         // Outside the capture there is nothing to hear.
         if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
+        audio = removeWhistles(audio, on: sound.automaticNotch, settings: settings)
         return Sound(audio: audio, levelDB: demod.levelDB, squelchOpen: demod.squelchOpen)
+    }
+
+    /// Clicks go before the channel is cut: its filter would stretch them.
+    private func blank(_ block: IQBlock, threshold: Double?) -> IQBlock {
+        guard let threshold else {
+            blanker = nil
+            blankedShare = nil
+            return block
+        }
+        let blanker = self.blanker ?? NoiseBlanker(threshold: threshold)
+        self.blanker = blanker
+        blanker.threshold = threshold
+        let out = blanker.process(block)
+        let share = blankedShare ?? blanker.blankedShare
+        blankedShare = share + min(Double(block.count) / block.sampleRate, 1) * (blanker.blankedShare - share)
+        return out
+    }
+
+    private func removeWhistles(_ audio: [Float], on: Bool, settings: DemodSettings) -> [Float] {
+        guard on, AutomaticNotch.isUseful(in: settings.mode), let demodulator else {
+            notch = nil
+            return audio
+        }
+        let notch = self.notch ?? AutomaticNotch(audioRate: demodulator.audioRate)
+        self.notch = notch
+        if let place = notchPlace, place.mode == settings.mode, abs(place.frequency - settings.vfoFrequency) < 1_000 {} else { notch.reset() }
+        notchPlace = (settings.vfoFrequency, settings.mode)
+        return notch.process(audio)
     }
 
     /// Reads the access tone on narrowband FM from the sound; starts again

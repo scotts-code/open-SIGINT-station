@@ -10,6 +10,9 @@ unless you choose otherwise.
 | --- | --- | --- |
 | Uneven background, steady carriers | Noise floor leveling | A signal that comes and goes |
 | Random noise, and the signal repeats itself | Repeat finder | At least five repeats, no longer than half a second each |
+| Short, strong clicks | Noise blanker (Listen) | Clicks shorter than about a millisecond |
+| A steady whistle in the voice | Automatic notch (Listen) | A tone that holds its pitch for half a second |
+| A steady line at a known radio frequency | My Notches (Listen) | A line narrower than the signal you want |
 
 None of them recovers a signal that is one of a kind and spread as widely as
 the noise. Averaging over the signal's own size (the inspector's Smoothing)
@@ -81,6 +84,61 @@ away, and adds the picture's usual level back. What stays on for more than
 about three quarters of the picture counts as background and fades, steady
 carriers included. To see a burst, draw the box with some time before and
 after it. Under 16 lines nothing is changed. Level first, then smooth.
+
+## Noise blanker
+
+Code: `NoiseBlanker` in `SIGINTAudio`, with `dsp_blanker` in `CDSPCore`.
+For listening only, off to start with.
+
+Fades the samples out for about 30 microseconds around any that rise more
+than a set amount (12 dB to start with) above the average power. It works on the whole
+capture before the channel filter, because a filter stretches a click to
+about one over its width: a 5 microsecond click lasts 0.4 ms after a 2.7 kHz
+filter. Anything strong for more than about a millisecond is a signal and is
+let through. It can't help with noise that is continuous, and a strong
+station that varies quickly anywhere in the capture can set it off.
+
+## Automatic notch
+
+Code: `AutomaticNotch` in `SIGINTAudio`. For listening only, off to start
+with.
+
+Looks at the audio in pieces of about 0.2 s and puts a 36 Hz wide notch on up
+to five narrow tones that hold their pitch for half a second. Tones under
+280 Hz are left alone, so CTCSS access tones still get through. Not used for
+Morse, data or wide FM.
+
+Whistles on shortwave fade and come back, and some stop and start, such as the
+500 and 600 Hz tones of the time station WWV. So a notch stays for 10 s after
+its tone was last there, and the pitch is remembered for 3 minutes more: if it
+comes back, the notch is on again after about 0.2 s. With five notches in use,
+one whose tone is gone makes room for a new tone. Moving the listening
+frequency by 1 kHz or more, or changing the mode, forgets them all.
+
+## My Notches
+
+Code: `NotchFilter` and `PlacedNotch` in `SIGINTAudio`, `NotchController` in
+`SIGINTUI`. On, but with an empty list, to start with.
+
+Each notch has a radio frequency and a width (120 Hz to start with, 10 Hz to
+20 kHz). It works on the channel before the demodulator, so it does the same
+in every mode, CW included: the notch's middle is moved to 0 Hz, a
+fourth-order Butterworth high-pass takes out half the width on either side,
+and the channel is moved back. Up to 12 notches act on one channel at a time,
+those nearest its middle first.
+
+The list is kept for each receiver model in `notches.json`, beside the
+session. **Receiver's own lines** adds a 200 Hz notch on each line saved as
+made by the receiver (Check Signal, the birdie hunt, the site noise survey)
+that falls in the capture as it is tuned now.
+
+Live decoders filter their own copy of the signal the same way, if wanted.
+Decoding a selection or a file, recordings, measurements and detections always
+use the signal as it was received. Hiding notches covers them on the display
+with a hatched gray gap; the spectrum is never filled in with a guess.
+
+A notch also removes any real signal inside its width, and can't undo an
+overloaded receiver.
 
 ## Tried and not used
 
