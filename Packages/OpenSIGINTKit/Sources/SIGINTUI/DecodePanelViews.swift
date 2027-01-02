@@ -195,6 +195,7 @@ private struct DecodePanelBody: View {
                 .disabled(controller.listenRefusal(at: hertz) != nil)
                 .help(controller.listenRefusal(at: hertz) ?? "Moves Listen to \(FrequencyLabel.mhz(hertz)), where this decoder reads.")
         }
+        AboutSignalButton(catalog: controller.signalCatalog, type: tab.id)
         Button("Copy Text") { CopyText.copy(DecodePanelLine.text(lines)) }
             .disabled(lines.isEmpty)
             .help("Copies the text below with its times, oldest first.")
@@ -337,6 +338,7 @@ struct BoxResultView: View {
                         .disabled(result.lines.isEmpty)
                     Button(result.hasPictures ? "Show Picture" : "Show in Window") { controller.decoders.openWindow(showing: result) }
                         .help("Opens the Decoders window, which keeps the results of every box.")
+                    AboutSignalButton(catalog: controller.signalCatalog, type: PanelDecoder.key(ofDecoder: result.decoderID))
                     Spacer(minLength: 0)
                     Button("Close Result") { controller.decoders.boxResults[selection] = nil }
                         .help("Closes this result. What was read stays in the Decoders window.")

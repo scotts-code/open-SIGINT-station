@@ -1,3 +1,5 @@
+<!-- types: aprs -->
+
 # APRS
 
 Short packet bursts that share one channel, often in pairs: a station sends, and a relay repeats it. APRS is the Automatic Packet Reporting System, which hams use to share positions, weather and short messages.

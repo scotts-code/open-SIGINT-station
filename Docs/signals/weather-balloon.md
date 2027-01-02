@@ -1,3 +1,5 @@
+<!-- types: radiosonde-rs41, radiosonde-dfm, radiosonde -->
+
 # Weather balloon (radiosonde)
 
 A narrow signal near 400 to 406 MHz that either blinks once a second or stays on without a break, for about two hours. It comes from a radiosonde, the small instrument that hangs below a weather balloon.

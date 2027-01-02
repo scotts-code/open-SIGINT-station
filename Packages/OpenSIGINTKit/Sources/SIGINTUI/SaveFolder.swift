@@ -217,6 +217,13 @@ public final class SaveFolder {
     /// For saved analyses; nil: with the app's own files.
     var analysesDirectory: URL? { active?.appendingPathComponent("Analyses", isDirectory: true) }
 
+    /// For the user's own catalog pages: the one in use first, then the
+    /// app's own, which may hold pages from before a folder was chosen.
+    var signalCatalogDirectories: [URL] {
+        let library = libraryRecordings.deletingLastPathComponent()
+        return [active, library].compactMap { $0?.appendingPathComponent("Signal Catalog", isDirectory: true) }
+    }
+
     public var problemMessage: String? {
         guard let problem, let chosen else { return nil }
         return problem.message(folder: chosen.lastPathComponent)

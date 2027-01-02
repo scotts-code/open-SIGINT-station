@@ -1,3 +1,5 @@
+<!-- types: ft8 -->
+
 # FT8
 
 Many thin, wavy lines side by side, all starting and stopping together every 15 seconds. FT8 lets hams make contacts with signals far too weak for voice.
