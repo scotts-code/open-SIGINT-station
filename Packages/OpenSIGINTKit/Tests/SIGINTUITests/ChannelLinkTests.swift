@@ -10,6 +10,7 @@ import Glibc
 #endif
 import SIGINTCore
 @testable import SIGINTDecode
+import SIGINTOperations
 import SIGINTStation
 @testable import SIGINTUI
 import XCTest
@@ -103,6 +104,40 @@ final class ChannelLinkTests: XCTestCase {
         let input = DecoderInput(block: block, lowerHz: 145.66e6, upperHz: 145.68e6, startTime: nil)
         let decoded = DecoderRegistry(decoders: [DStarDecoder()]).run(DStarDecoder.id, on: input).messages
         XCTAssertEqual(decoded.map(\.text), ["N0CALL to CQCQCQ, direct", "N0CALL: \"HELLO\""])
+    }
+
+    /// Two links on one receiver, each with its own port and frequency.
+    func testTwoChannelsAreSentAtOnce() async throws {
+        let center = 145.7e6, heard = [145.67e6, 145.73e6], calls = ["N0CALL", "N0ABC"]
+        let servers = [try LocalSampleServer(port: 0), try LocalSampleServer(port: 0)]
+        XCTAssertNotEqual(servers[0].port, servers[1].port)
+        let programs = try servers.map { try XCTUnwrap(Program(port: $0.port)) }
+        let engines = servers.map { ChannelLinkEngine(server: $0) }
+        var iq: [Float] = []
+        for (hz, call) in zip(heard, calls) {
+            let one = DStarModulator.waveform(header: DStarHeader(caller: call), message: "HELLO", offsetHz: hz - center, sampleRate: rate,
+                                              startTime: 0.4, duration: 2.4)
+            iq = iq.isEmpty ? one : zip(iq, one).map { $0 + $1 }
+        }
+        let capture = SourceEngine(rollingSeconds: 5), block = 24_000
+        var data = [Data(), Data()]
+        for at in stride(from: 0, to: iq.count / 2, by: block) {
+            capture.ingest(IQBlock(samples: Array(iq[(2 * at) ..< (2 * (at + block))]), sampleRate: rate, centerFrequency: center, startIndex: at))
+            for i in 0 ..< 2 {
+                let result = await engines[i].step(capture: capture, channel: 0, listenHz: heard[i], usableHalfWidth: 100_000, policy: .usDefault)
+                XCTAssertEqual(result.state, .sending(frequencyHz: heard[i], programs: 1))
+                data[i] += programs[i].read()
+            }
+        }
+        for i in 0 ..< 2 {
+            try await programs[i].read(into: &data[i], seconds: 2.39)
+            var samples = [Float](repeating: 0, count: data[i].count / 4)
+            _ = samples.withUnsafeMutableBytes { data[i].copyBytes(to: $0) }
+            let block = IQBlock(samples: samples, sampleRate: 48_000, centerFrequency: heard[i], startIndex: 0)
+            let input = DecoderInput(block: block, lowerHz: heard[i] - 10_000, upperHz: heard[i] + 10_000, startTime: nil)
+            let decoded = DecoderRegistry(decoders: [DStarDecoder()]).run(DStarDecoder.id, on: input).messages
+            XCTAssertEqual(decoded.first?.text, "\(calls[i]) to CQCQCQ, direct")
+        }
     }
 
     /// The receiver retunes and loses samples while the channel is sent.
