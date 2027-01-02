@@ -9,6 +9,7 @@ import Observation
 import SIGINTCore
 import SIGINTDecode
 import SIGINTMesh
+import SIGINTOperations
 
 // MARK: State
 
@@ -123,6 +124,7 @@ struct DecodePanelTab: Identifiable, Equatable {
         switch id {
         case "sstv": return "No picture yet. Each one is listed here, and shown in the Decoders window."
         case "selcal": return hasProblem ? "Nothing can be read here now." : "No call yet. Each aircraft code that is called is listed here."
+        case "fsk": return hasProblem ? "Nothing can be read here now." : "No two-tone signal found yet. Its shift, speed and bits are listed here."
         case "adsb": return "No aircraft heard in the last 5 minutes."
         case "radiosonde": return "No balloon heard in the last 4 hours."
         case "hdradio": return "The station's programs are in the Decoders window."
@@ -315,14 +317,6 @@ struct DecodePanelLine: Identifiable, Equatable {
         lines.flatMap { line -> [String] in
             [line.heading, line.time == nil ? line.text : line.prefix + "  " + line.text].compactMap { $0 }
         }.joined(separator: "\n")
-    }
-}
-
-extension DecodeLogEntry {
-    /// When its last character was sent, as far as it is known.
-    var end: Date {
-        fields["until"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
-            ?? time.addingTimeInterval(fields["end"].flatMap(Double.init) ?? 0)
     }
 }
 

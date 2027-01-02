@@ -409,6 +409,22 @@ With the `oth` recording playing:
 - [ ] Click each column heading twice. The list should sort high to low, then
   low to high, with an arrow in the heading, and each heading should line up
   with its numbers. **Strongest First** should bring back the first order.
+- [ ] Inspect a packet radio burst (144.390 or 145.050 MHz) and press **Decode**.
+  The top of the window should name the modulation as FSK with 2 tones at about
+  1,200 Bd on an FM carrier, then say "Confirmed" with the packet's text. The
+  Decoders window should not open.
+- [ ] Press **Decode** on an FM broadcast station or a voice. It should say that
+  no protocol was found, or that it is probably FM voice, and offer **Try the
+  Others**. Press that, then **Stop** while it runs: it should stop, and keep what
+  it found so far.
+- [ ] Press **Decode** on a two-tone signal that no decoder reads, such as an
+  encrypted teletype broadcast on HF. It should say "2-tone FSK" with the shift and the speed in
+  baud, and that the exact system is unknown.
+- [ ] Press **Decode** on a PSK31, RTTY or Morse signal. The text should be shown
+  as read, but not proven.
+- [ ] ⇧-drag a smaller part after decoding: the result should clear.
+- [ ] Open Decode > Decode Selection: the decoders should be grouped under their
+  modulation, such as "Frequency shift keying (FSK)".
 - [ ] Inspect a faint, wide burst. Set **Smoothing** to Medium: it should stand
   out from the noise. Open **Colors…** and move **Brightest** down: **Auto
   range** should turn off and the colors change at once. The main waterfall
@@ -463,10 +479,16 @@ With the `oth` recording playing:
 - [ ] Zoom in and ⇧-drag a smaller box. The inspector should narrow to exactly
   that part.
 - [ ] Turn **Grid** on. The lines should meet the labels at the left and below,
-  and take finer steps as you zoom in. Set **Scales** to **From start and
+  and take finer steps as you zoom in. The lines should be easy to see in every
+  color scheme, solid at the labels and dashed between them, and the signal
+  should still show. Set **Scales** to **From start and
   center**: the middle should read 0 and a line below should name the center.
 - [ ] Scroll the inspector with the pointer over the waterfall, not zoomed. The
   window should scroll as before.
+- [ ] Move the pointer over the inspector's waterfall. A tag should show time,
+  frequency and level, as on the main waterfall. Drag a line along a sweep: the
+  first point should keep its time and frequency, and the pointer's tag should
+  add Δf, Δt and the slope. The Slice line below should show the same slope.
 - [ ] Drag a slice line with ⌥ held. It should stay flat or upright.
 - [ ] Leave an inspector open, quit the app and start it again. No empty
   inspector window should open.
@@ -488,6 +510,10 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   over the radar labels. When you let go, "Selection 1 · 1.8 s" should show in the
   box's corner, and the tool bar should say in green that the raw signal
   stays with the box, with its size "on disk".
+- [ ] Draw a box across the green raw IQ limit line and press **Inspect**. The
+  inspector should say in orange, under its title, how many seconds the raw
+  signal covers, in the same words as the tool bar. It should still say so after
+  **Measure**.
 - [ ] Press **Inspect**, wait until the box has left the buffer (below the
   green raw IQ limit line), then press ⌥⌘A. The radar analysis should run
   all the same. Both windows should show the Selection 1 badge.
@@ -733,7 +759,8 @@ list), and a screenshot of the Labels tab after scoring.
 
 ### A11. Decode a recording and import a Flipper scan (PRs 29, 43)
 
-- [ ] Decode > Decode Recording… and pick `synthetic_mesh.sigmf-meta`. Open
+- [ ] Decode > Decode Recording… and pick `synthetic_mesh.sigmf-meta`. Neither of a
+  recording's two files should be gray; pick `synthetic_mesh.sigmf-data` another time, with the same result. Open
   Decode > Decoders Window… (⇧⌘K). The Messages tab should list Meshtastic
   packets as header only, "on a channel you have not added".
 - [ ] In the Meshtastic tab press **Add Default LongFast Channel** and decode
@@ -758,7 +785,7 @@ access points the import listed; whether Wireshark opened the export.
 ### A11b. Chirp finder on a recording
 
 - [ ] Analysis > Chirp Finder > Search Recording for Chirps… and pick
-  `synthetic_chirps.sigmf-meta`. The Chirp Finder window should open and list
+  `synthetic_chirps.sigmf-meta` or `.sigmf-data`. The Chirp Finder window should open and list
   three chirps on its Chirps tab: 100 kHz/s and about 80 kHz/s ending in
   "≥ 10.2" MHz, and 50 kHz/s ending near 10.10 MHz with no ≥.
 - [ ] Sounders tab: three rows, each "Heard once". Highest Frequency tab:
@@ -1546,7 +1573,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, P25, System Fusion, CW, RTTY, FSK, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
 three steps, which need only the main window.
@@ -1619,6 +1646,18 @@ The Decode menu is right after the Listen menu.
 - [ ] **D-STAR and carriers:** with D-STAR picked, right-click a narrow signal in
   the 2 m band and choose Listen Here: D-STAR stays, and a note says "Kept
   D-STAR". Do the same on an FM broadcast station: the mode changes to WFM.
+- [ ] **P25:** put the Listen frequency on a P25 Phase 1 channel (NFM sounds
+  like a steady harsh buzz on it) and turn on Decode > Live P25. Each call
+  should be one line, such as "Radio 1234567, to talkgroup 4660, not encrypted,
+  network 293", that fills in during the call. An encrypted call says ENCRYPTED
+  with the cipher and key number. There is no sound from the decoder. On a control
+  channel the line says so.
+- [ ] **System Fusion:** put the Listen frequency on a System Fusion repeater or
+  radio in an amateur band and turn on Decode > Live System Fusion. Each
+  transmission should be one line with the call sign and the repeater.
+- [ ] **P25 and System Fusion from a box:** ⇧-drag a box at least 1 second tall
+  over the signal and choose P25, then System Fusion, under Decode. The right
+  one should show the call; the other should say none was found.
 - [ ] **FreeDV voice:** set 14.236 MHz in the daytime, turn on Listen and
   press FreeDV on the Digital row (or ⌥⌘8). While someone transmits, the
   Listen section should say "Hearing a FreeDV V2 signal", give its middle
@@ -1694,6 +1733,14 @@ The Decode menu is right after the Listen menu.
 - [ ] **Two tones without text:** box a steady two-tone signal that is not RTTY.
   The result should say there is a two-tone signal and how far apart its tones
   are, with no garbage text in the log.
+- [ ] **FSK in a saved box:** use Decode > Decode Recording… on the saved box of a two-tone signal. The
+  Messages list should have a line such as "2-tone FSK, 850 Hz shift, 75 baud carrying 50 baud data",
+  the name of a sync pattern if it has one, and then the bits in columns.
+- [ ] **FSK in a box:** draw a box over 15 s or more of both tones and use Decode > Decode
+  Selection > FSK (Shift, Speed and Bits). The result under the box should say that it found 1 two-tone signal.
+- [ ] **FSK live:** with both tones inside the Listen filter, turn on Decode > Live FSK Shift, Speed and
+  Bits. After about 10 s the Decode panel should say "two-tone signal found" and list what it is, then a few lines of bits every 5 s. Move
+  Listen by 100 Hz: the bits should go on. On voice and Morse nothing should be listed.
 - [ ] **PSK31 and MFSK16 to text:** during W1AW's bulletins (above), turn on
   Decode > Live PSK31 to Text and Decode > Live MFSK16 to Text as well. PSK31 is one
   narrow line about 1.5 kHz above the published frequency, MFSK16 a band about

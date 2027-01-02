@@ -6,6 +6,7 @@ import SIGINTCore
 import SIGINTDecode
 import SIGINTFlipper
 import SIGINTMesh
+import SIGINTOperations
 import SwiftUI
 import UniformTypeIdentifiers
 #if os(macOS)
@@ -34,6 +35,10 @@ public struct DecoderMenuItems: View {
         Toggle("Live D-STAR", isOn: Binding(get: { decoders.isDStarLive }, set: { live(\.dstarLive).wrappedValue = $0 }))
             .disabled(controller.audio.readsDStar)
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
+        Toggle("Live P25", isOn: live(\.p25Live))
+            .help("Shows the talkgroup, radio number and encryption of P25 Phase 1 calls on the Listen frequency, live or in a recording being played. The voice is not decoded.")
+        Toggle("Live System Fusion", isOn: live(\.fusionLive))
+            .help("Shows the call signs and repeaters of System Fusion (C4FM) transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
         Toggle("Live CW to Text", isOn: live(\.cwLive))
             .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
         Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive))
@@ -58,6 +63,8 @@ public struct DecoderMenuItems: View {
             }
         }
         .help("Leave these on Automatic unless the text is wrong. Radio amateurs use 45.45 baud, 170 Hz shift and normal tones.")
+        Toggle("Live FSK Shift, Speed and Bits", isOn: live(\.fskLive))
+            .help("Describes the clearest two-tone (FSK) signal inside the Listen filter: its shift, speed and raw bits, and the name of known sync patterns. It gives no text.")
         Toggle("Live PSK31 to Text", isOn: live(\.psk31Live))
             .help("Reads the strongest PSK31 signal inside the Listen filter as text, live or in a recording being played. Narrow the filter to choose one signal.")
         Toggle("Live MFSK16 to Text", isOn: live(\.mfsk16Live))
@@ -82,7 +89,7 @@ public struct DecoderMenuItems: View {
             .help("Where each live decoder looks, the MARS and CAP bands, and the Meshtastic region.")
         #else
         Toggle("Include MARS and CAP Bands", isOn: binding(\.marsAndCAP))
-            .help("D-STAR is decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
+            .help("D-STAR and System Fusion are decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
         Menu("Where Decoders Look") {
             DecoderPlaceList(controller: controller)
         }
@@ -470,7 +477,7 @@ struct LiveStatusView: View {
         let notes: [String] = DecoderController.notes(decoders.planNotes, about: only)
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B or weather balloons in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, P25, System Fusion, CW, RTTY, FSK, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B or weather balloons in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

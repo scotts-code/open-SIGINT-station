@@ -7,6 +7,7 @@ import SIGINTCore
 import SIGINTDecode
 import SIGINTIdentify
 import SIGINTMesh
+import SIGINTOperations
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -58,13 +59,13 @@ final class FT4LiveTests: XCTestCase {
             events += try XCTUnwrap(pipeline.ingest(Array(iq[(2 * at) ..< min(iq.count, 2 * (at + 48_000))]), startIndex: at))
         }
         let controller = DecoderController(directory: nil)
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42", "K1ABC W9XYZ -11"])
         XCTAssertEqual(controller.entries.map(\.source), ["FT4 14.080 MHz", "FT4 14.080 MHz"])
         XCTAssertEqual(controller.entries.first?.time.timeIntervalSince1970 ?? 0, epoch + 0.5, accuracy: 0.05)
         XCTAssertEqual(controller.entries.last?.time.timeIntervalSince1970 ?? 0, epoch + 8.3, accuracy: 0.05)
         // The same slots read again, after a decoder was turned on or off.
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.count, 2)
     }
 
@@ -121,10 +122,10 @@ final class FT4LiveTests: XCTestCase {
                 frequencyHz: 14.0755e6, snrDB: 0, text: m.text, fields: m.fields)])
         }
         let reply = try heard("<W9XYZ> PJ4/K1ABC RRR", 30)
-        controller.apply([reply])
+        controller.runner.apply([reply])
         XCTAssertEqual(controller.entries.map(\.text), ["<...> PJ4/K1ABC RRR"])
-        controller.apply([try heard("CQ W9XYZ EN37", 45), reply, try heard("<W9XYZ> PJ4/K1ABC 73", 60)])
-        controller.apply([try heard("<W9XYZ> PJ4/K1ABC 73", 60)])
+        controller.runner.apply([try heard("CQ W9XYZ EN37", 45), reply, try heard("<W9XYZ> PJ4/K1ABC 73", 60)])
+        controller.runner.apply([try heard("<W9XYZ> PJ4/K1ABC 73", 60)])
         XCTAssertEqual(controller.entries.map(\.text), ["<...> PJ4/K1ABC RRR", "CQ W9XYZ EN37", "<W9XYZ> PJ4/K1ABC 73"])
     }
 
@@ -137,11 +138,11 @@ final class FT4LiveTests: XCTestCase {
         XCTAssertTrue(DecoderController(directory: nil).selectionDecoders.contains { $0.id == "ft4" })
         let iq = try samples()
         // A tight box around the first transmission's tones.
-        let (outcome, text) = DecoderController.decodeBox(registry: registry, decoderID: "ft4", samples: Array(iq[0 ..< 2 * 288_000]), sampleRate: rate,
+        let (outcome, text) = DecodeOnce.decodeBox(registry: registry, decoderID: "ft4", samples: Array(iq[0 ..< 2 * 288_000]), sampleRate: rate,
                                                           captureCenter: center, lowerHz: dial + 995, upperHz: dial + 1_070, startTime: 0)
         XCTAssertEqual(outcome.messages.map(\.text), ["CQ K1ABC FN42"])
         XCTAssertEqual(text, "FT4: read 1 message in this box.")
-        let empty = DecoderController.decodeBox(registry: registry, decoderID: "ft4", samples: Array(iq[0 ..< 2 * 288_000]), sampleRate: rate,
+        let empty = DecodeOnce.decodeBox(registry: registry, decoderID: "ft4", samples: Array(iq[0 ..< 2 * 288_000]), sampleRate: rate,
                                                 captureCenter: center, lowerHz: dial + 3_000, upperHz: dial + 3_100, startTime: 0)
         XCTAssertTrue(empty.text.contains("about 5 seconds long"), empty.text)
     }

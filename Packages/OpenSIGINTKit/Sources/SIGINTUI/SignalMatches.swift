@@ -4,6 +4,7 @@
 import Foundation
 import SIGINTIdentify
 import SIGINTMeasure
+import SIGINTOperations
 
 /// What the inspector shows about one measured signal's likely identity.
 /// Built from the measurement report after measuring, never instead of it.
@@ -153,13 +154,14 @@ public enum SignalMatching {
 #if canImport(Observation)
 /// A live decoder that can read a matched signal further.
 public enum LiveDecoder: String, Sendable, CaseIterable {
-    case ft8, ft4, wspr
+    case ft8, ft4, wspr, radiosonde
 
     public var name: String {
         switch self {
         case .ft8: return "FT8"
         case .ft4: return "FT4"
         case .wspr: return "WSPR"
+        case .radiosonde: return "Weather Balloons"
         }
     }
 
@@ -168,6 +170,7 @@ public enum LiveDecoder: String, Sendable, CaseIterable {
         case .ft8: return \.ft8Live
         case .ft4: return \.ft4Live
         case .wspr: return \.wsprLive
+        case .radiosonde: return \.sondeLive
         }
     }
 }

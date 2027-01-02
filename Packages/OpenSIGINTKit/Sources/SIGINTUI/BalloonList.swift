@@ -4,51 +4,6 @@
 import Foundation
 import SIGINTDecode
 
-extension DecoderController {
-    /// Puts the frames of weather balloons together.
-    nonisolated static func track(_ list: [DecodeLogEntry], in sondes: inout SondeTracker) {
-        for entry in list {
-            sondes.add(type: entry.fields["type"], raw: entry.fields["raw"], frequencyHz: entry.frequencyHz, at: entry.time, snrDB: entry.snrDB)
-        }
-    }
-
-    /// One log line per balloon for the frames of a box.
-    nonisolated static func perBalloon(_ list: [DecodeLogEntry]) -> [DecodeLogEntry] {
-        var sondes = SondeTracker()
-        track(list, in: &sondes)
-        return sondes.all.compactMap { sonde in
-            guard var line = list.first else { return nil }
-            line.time = sonde.firstHeard
-            line.frequencyHz = sonde.frequencyHz
-            line.snrDB = sonde.snrDB
-            line.text = sonde.summary
-            line.fields = sonde.serial.map { ["serial": $0] } ?? [:]
-            return line
-        }
-    }
-
-    /// The balloon list as CSV (UTC and local times).
-    public func balloonsCSV(timeZone: TimeZone = .current) -> String {
-        let formatter = ISO8601DateFormatter()
-        let local = DecodeClock.csvFormatter(timeZone)
-        var lines = ["type,serial,frequency_hz,latitude,longitude,height_m,height_above,highest_m,climb_m_s,speed_m_s,direction_deg,"
-            + "temperature_c,humidity_percent,pressure_hpa,battery_v,encrypted,snr_db,frames,"
-            + "first_heard_utc,first_heard_local,last_heard_utc,last_heard_local"]
-        func number(_ x: Double?, _ digits: Int) -> String { x.map { String(format: "%.\(digits)f", $0) } ?? "" }
-        for s in balloons {
-            var row: [String] = [s.type, s.serial ?? "", number(s.frequencyHz, 0), number(s.latitude, 5), number(s.longitude, 5)]
-            row += [number(s.heightMeters, 1), s.heightMeters == nil ? "" : s.heightIsAboveSeaLevel ? "sea level" : "ellipsoid"]
-            row += [number(s.highestMeters, 1), number(s.climb, 2), number(s.speed, 2), number(s.direction, 1)]
-            row += [number(s.temperature, 2), number(s.humidity, 1), number(s.pressure, 2), number(s.batteryVolts, 1)]
-            row += [s.isEncrypted ? "yes" : "no", number(s.snrDB, 1), String(s.frames)]
-            row += [formatter.string(from: s.firstHeard), local.string(from: s.firstHeard)]
-            row += [formatter.string(from: s.lastHeard), local.string(from: s.lastHeard)]
-            lines.append(row.joined(separator: ","))
-        }
-        return lines.joined(separator: "\n") + "\n"
-    }
-}
-
 /// A weather balloon as the table shows it, with values it can sort by.
 struct BalloonRow: Identifiable {
     let sonde: Radiosonde

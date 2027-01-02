@@ -58,12 +58,4 @@ struct DecodeClock: Sendable {
         f.dateFormat = format
         return f
     }
-
-    /// The local time for a CSV file, with its distance from UTC:
-    /// "2026-12-30T21:49:12-05:00".
-    static func csvFormatter(_ zone: TimeZone) -> ISO8601DateFormatter {
-        let f = ISO8601DateFormatter()
-        f.timeZone = zone
-        return f
-    }
 }

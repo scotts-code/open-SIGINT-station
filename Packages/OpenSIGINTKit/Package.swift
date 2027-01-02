@@ -117,8 +117,9 @@ let package = Package(
                                                 "CDSPCore"],
                 swiftSettings: strictConcurrency),
         // What the station does by itself (schedules, alert rules, summaries,
-        // scans), without a window.
-        .target(name: "SIGINTOperations", dependencies: ["SIGINTCore", "SIGINTDetect", "SIGINTDisplay", "SIGINTScan"], swiftSettings: strictConcurrency),
+        // scans, finding and saving events and carriers), without a window.
+        .target(name: "SIGINTOperations", dependencies: ["SIGINTCore", "SIGINTDecode", "SIGINTDetect", "SIGINTDisplay", "SIGINTMeasure", "SIGINTMesh",
+                                                   "SIGINTScan", "SIGINTSources", "SIGINTStation"], swiftSettings: strictConcurrency),
         // SwiftUI views shared by every platform.
         .target(name: "SIGINTUI", dependencies: ["SIGINTCore", "SIGINTStation", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay",
                                            "SIGINTProfiles", "SIGINTMeasure", "SIGINTDetect", "SIGINTSDRplay", "SIGINTHackRF", "SIGINTAudio",
@@ -212,7 +213,8 @@ let package = Package(
         .testTarget(name: "SIGINTUITests", dependencies: ["SIGINTUI", "SIGINTIdentify", "SIGINTStation", "SIGINTSources", "SIGINTProfiles", "SIGINTMeasure", "SIGINTCore", "SIGINTDisplay",
                                                    "SIGINTPropagation", "SIGINTFrames", "SIGINTDecode", "SIGINTMesh", "SIGINTSynthesis", "SIGINTDetect", "SIGINTIonosphere", "SIGINTFreeDV", "SIGINTMemories", "SIGINTOperations"],
                     linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]),
-        .testTarget(name: "SIGINTOperationsTests", dependencies: ["SIGINTOperations", "SIGINTDetect", "SIGINTDisplay", "SIGINTScan"], swiftSettings: strictConcurrency),
+        .testTarget(name: "SIGINTOperationsTests", dependencies: ["SIGINTOperations", "SIGINTCore", "SIGINTDecode", "SIGINTDetect", "SIGINTDisplay", "SIGINTProfiles", "SIGINTScan",
+                                                                  "SIGINTSources", "SIGINTStation"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTMemoriesTests", dependencies: ["SIGINTMemories"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTAudioTests", dependencies: ["SIGINTAudio", "SIGINTCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTScanTests", dependencies: ["SIGINTScan", "SIGINTDisplay", "SIGINTProfiles"], swiftSettings: strictConcurrency),

@@ -4,6 +4,7 @@
 // Drawing only: what it shows and does is in DecodePanel.swift.
 #if canImport(SwiftUI) && canImport(Observation)
 import SIGINTCore
+import SIGINTOperations
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -296,8 +297,12 @@ struct DecodeBoxItems: View {
 
     var body: some View {
         let decoders = controller.decoders
-        ForEach(decoders.selectionDecoders) { item in
-            Button(item.name) { Task { await decoders.decodeSelection(decoderID: item.id) } }
+        ForEach(decoders.selectionDecoderGroups) { group in
+            Section(group.name) {
+                ForEach(group.decoders) { item in
+                    Button(item.name) { Task { await decoders.decodeSelection(decoderID: item.id) } }
+                }
+            }
         }
         .disabled(controller.activeSelection == nil)
     }

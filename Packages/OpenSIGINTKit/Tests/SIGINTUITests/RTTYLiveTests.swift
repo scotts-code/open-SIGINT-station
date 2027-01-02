@@ -6,6 +6,7 @@ import Foundation
 @testable import SIGINTDecode
 import SIGINTMesh
 import SIGINTCore
+@testable import SIGINTOperations
 import SIGINTStation
 @testable import SIGINTUI
 import XCTest
@@ -45,7 +46,7 @@ final class RTTYLiveTests: XCTestCase {
             events += pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? []
         }
         events += pipeline.finish()
-        controller.apply(events)
+        controller.runner.apply(events)
         return events
     }
 
@@ -61,7 +62,7 @@ final class RTTYLiveTests: XCTestCase {
         // The first character follows the letters shift.
         XCTAssertEqual(entry.time.timeIntervalSince1970, 1_009 + 7.5 / 45.45, accuracy: 0.05)
         // The same text again, as a looping recording gives it.
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.map(\.text), lines)
     }
 
@@ -110,9 +111,9 @@ final class RTTYLiveTests: XCTestCase {
                                            now: 1_000 + at + 0.1 * sin(5 * at))
             if let plan = result.newPlan {
                 plans += 1
-                controller.applyPlan(plan, goingOn: result.goingOn)
+                controller.runner.applyPlan(plan, goingOn: result.goingOn)
             }
-            controller.apply(result.events)
+            controller.runner.apply(result.events)
         }
         XCTAssertEqual(plans, 8)
         XCTAssertEqual(controller.entries.filter { $0.decoderID == RTTYDecoder.liveID }.map(\.text), lines)
@@ -159,7 +160,7 @@ final class RTTYLiveTests: XCTestCase {
         RTTYModulator.add(RTTYModulator.elements(BaudotCode.american.codes("CQ DE K1ABC K1ABC K"), format: RTTYFormat()), to: &iq, sampleRate: rate,
                           markOffsetHz: 900, format: RTTYFormat(), startTime: 1) { _, _ in 1 }
         let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
-        let (outcome, text) = DecoderController.decodeBox(registry: registry, decoderID: "rtty", samples: iq, sampleRate: rate, captureCenter: 14.09e6,
+        let (outcome, text) = DecodeOnce.decodeBox(registry: registry, decoderID: "rtty", samples: iq, sampleRate: rate, captureCenter: 14.09e6,
                                                           lowerHz: 14_090_720, upperHz: 14_090_910, startTime: nil)
         XCTAssertEqual(outcome.messages.map(\.text), ["CQ DE K1ABC K1ABC K"])
         XCTAssertEqual(text, "RTTY: read 1 message in this box.")
@@ -176,7 +177,7 @@ final class RTTYLiveTests: XCTestCase {
         var iq = (0 ..< 2 * Int(6 * rate)).map { _ in Float(next()) / Float(1 << 24) - 0.5 }
         let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
         func look() -> (DecodeOutcome, String) {
-            DecoderController.decodeBox(registry: registry, decoderID: "rtty", samples: iq, sampleRate: rate, captureCenter: 7.457e6,
+            DecodeOnce.decodeBox(registry: registry, decoderID: "rtty", samples: iq, sampleRate: rate, captureCenter: 7.457e6,
                                         lowerHz: 7_456_400, upperHz: 7_457_600, startTime: nil)
         }
         XCTAssertTrue(look().1.hasPrefix("No RTTY found in this box."), look().1)

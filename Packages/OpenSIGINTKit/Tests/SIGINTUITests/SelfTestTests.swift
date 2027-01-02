@@ -6,6 +6,7 @@ import Foundation
 import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
+import SIGINTOperations
 import SIGINTProfiles
 import SIGINTSources
 @testable import SIGINTUI
@@ -63,10 +64,11 @@ final class SelfTestTests: XCTestCase {
         return controller
     }
 
-    private func wait(_ timeout: Double = 20, until condition: () -> Bool) async throws {
+    /// `what` tells, when it takes longer, what it waited for.
+    private func wait(_ timeout: Double = 20, for what: @autoclosure () -> String = "", until condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
-            guard Date() < deadline else { return XCTFail("timed out") }
+            guard Date() < deadline else { return XCTFail("timed out after \(timeout) s \(what())") }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -75,6 +77,10 @@ final class SelfTestTests: XCTestCase {
     /// Mac falls behind the samples, and then takes many times longer: 1 s on
     /// most builds, over 20 s on one.
     private static let decodingLimit = 120.0
+    /// Seconds of streaming check for the tests that wait for a decoder to
+    /// pause, then stop the check themselves. A check of its usual length
+    /// can end before a decoder on a busy Mac has looked up from its work.
+    private static let untilStopped = 3_600.0
 
     /// A whole run takes about a minute on a hosted Mac, and has taken two
     /// when that Mac was busy.
@@ -106,7 +112,7 @@ final class SelfTestTests: XCTestCase {
         controller.audio.volume = 0.3
         controller.setDemodMode(.lsb)
         let settings = controller.channelSettings, audio = controller.audio
-        let logged = controller.recentCarrierRecords.count
+        let logged = controller.detections.recentRecords.count
 
         let report = try await run(controller, SelfTestCheck.allCases.filter { !$0.isGuided })
         let text = report.text()
@@ -128,7 +134,7 @@ final class SelfTestTests: XCTestCase {
         XCTAssertTrue(controller.recentBandIDs.isEmpty)
         XCTAssertFalse(controller.isRecording)
         XCTAssertNil(controller.savedRecording)
-        XCTAssertEqual(controller.recentCarrierRecords.count, logged)
+        XCTAssertEqual(controller.detections.recentRecords.count, logged)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("Recordings").path))
         try await wait { controller.captureCenter == 7.1e6 }
 
@@ -324,8 +330,13 @@ final class SelfTestTests: XCTestCase {
     func testLiveDecodersPauseAndGoOn() async throws {
         let controller = try makeController()
         defer { controller.close() }
+        func state() -> String {
+            let decoders = controller.decoders
+            return "with decoders \(decoders.jobs.map(\.id)) \(decoders.planNotes), chirps \(controller.chirps.band.map { "\($0)" } ?? "no band") "
+                + "\(controller.chirps.problem ?? "no problem"), link \(decoders.link.state)"
+        }
         try await wait(Self.decodingLimit) { controller.captureCenter != nil }
-        controller.decoders.tick = .milliseconds(20)
+        controller.decoders.runner.tick = .milliseconds(20)
         controller.chirps.tick = .milliseconds(20)
         controller.audio.demod.vfoFrequency = try XCTUnwrap(controller.captureCenter) + 100_000
         controller.decoders.settings.cwLive = true
@@ -335,15 +346,16 @@ final class SelfTestTests: XCTestCase {
         #if os(macOS) || os(Linux)
         controller.decoders.hdRadio.setOn(true)
         #endif
-        try await wait(Self.decodingLimit) { !controller.decoders.jobs.isEmpty && controller.chirps.band != nil }
+        try await wait(Self.decodingLimit, for: state()) { !controller.decoders.jobs.isEmpty && controller.chirps.band != nil }
         let settings = controller.decoders.settings
 
         XCTAssertNil(controller.selfTest.unavailableReason)
         controller.selfTest.chosenChecks = [.streaming]
+        controller.selfTest.limits.streamSeconds = Self.untilStopped
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
         let paused = SelfTestController.pausedText
-        try await wait(Self.decodingLimit) {
+        try await wait(Self.decodingLimit, for: state()) {
             controller.decoders.jobs.isEmpty && controller.decoders.planNotes == [paused] && controller.chirps.problem == paused
                 && controller.decoders.link.state == .waiting(paused)
         }
@@ -354,7 +366,7 @@ final class SelfTestTests: XCTestCase {
         controller.selfTest.stop()
 
         XCTAssertEqual(controller.decoders.settings, settings)
-        try await wait(Self.decodingLimit) {
+        try await wait(Self.decodingLimit, for: state()) {
             !controller.decoders.jobs.isEmpty && controller.decoders.planNotes != [paused] && controller.chirps.problem != paused
                 && controller.decoders.link.state != .waiting(paused)
         }
@@ -372,7 +384,7 @@ final class SelfTestTests: XCTestCase {
             let controller = try makeController()
             defer { controller.close() }
             try await wait(Self.decodingLimit) { controller.captureCenter != nil }
-            controller.decoders.tick = .milliseconds(20)
+            controller.decoders.runner.tick = .milliseconds(20)
             controller.setListenMode(.digital(mode))
             controller.setAudioEnabled(true)
             let freeDV = controller.decoders.freeDV
@@ -382,6 +394,7 @@ final class SelfTestTests: XCTestCase {
             }
             XCTAssertFalse(isPaused())
             controller.selfTest.chosenChecks = [.streaming]
+            controller.selfTest.limits.streamSeconds = Self.untilStopped
             controller.selfTest.start()
             try await wait(Self.decodingLimit) { isPaused() }
             XCTAssertTrue(controller.selfTest.isRunning, "it paused before the test ended")

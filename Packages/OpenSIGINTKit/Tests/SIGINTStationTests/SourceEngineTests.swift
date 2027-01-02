@@ -296,6 +296,43 @@ final class SourceEngineTests: XCTestCase {
         XCTAssertEqual(start, 2_000 - 1_999 / 2e6, accuracy: 1e-3)
     }
 
+    /// What came between the press of Record and Stop is in the file, also
+    /// when the buffer was still being written at the stop.
+    func testStoppingWhileTheBufferIsWrittenKeepsWhatCameBefore() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        for i in 0 ..< 100 { engine.ingest(Self.block(i * 1_000)) }
+        // Samples and the stop come while the first 100,000 are written.
+        engine.bufferPieceWritten = {
+            for i in 100 ..< 110 { engine.ingest(Self.block(i * 1_000)) }
+            try? engine.stopRecording()
+            for i in 110 ..< 120 { engine.ingest(Self.block(i * 1_000)) }
+        }
+        try engine.startRecording(baseURL: directory.appendingPathComponent("tail"), context: context, channel: 0,
+                                  fromBufferSeconds: 1)
+        XCTAssertEqual(try SigMFRecording(url: directory.appendingPathComponent("tail.sigmf-meta")).sampleCount, 110_000)
+    }
+
+    /// Stop pressed before the thread that writes the buffer got going: the
+    /// file ends at the stop, and nothing records on.
+    func testStoppingBeforeTheWritingBeginsEndsTheRecording() throws {
+        let engine = SourceEngine(rollingSeconds: 1)
+        for i in 0 ..< 10 { engine.ingest(Self.block(i * 1_000)) }
+        let start = engine.announceRecording(channel: 0)
+        engine.ingest(Self.block(10_000))
+        try engine.stopRecording()
+        engine.ingest(Self.block(11_000))
+        // Another one, started since, is left alone.
+        try engine.startRecording(baseURL: directory.appendingPathComponent("next"), context: context, channel: 0, fromBufferSeconds: nil)
+        try engine.startRecording(baseURL: directory.appendingPathComponent("late"), context: context, channel: 0,
+                                  fromBufferSeconds: 0.002, announced: start)
+        engine.ingest(Self.block(12_000))
+        try engine.stopRecording()
+        XCTAssertTrue(engine.waitForEndedRecordings(seconds: 1))
+        let late = try SigMFRecording(url: directory.appendingPathComponent("late.sigmf-meta"))
+        XCTAssertEqual(late.sampleCount, 4_000)
+        XCTAssertEqual(try SigMFRecording(url: directory.appendingPathComponent("next.sigmf-meta")).sampleCount, 1_000)
+    }
+
     /// Stopping while a long buffer is still being written ends the
     /// recording: it never goes live afterwards.
     func testStoppingWhileTheBufferIsWrittenEndsTheRecording() throws {

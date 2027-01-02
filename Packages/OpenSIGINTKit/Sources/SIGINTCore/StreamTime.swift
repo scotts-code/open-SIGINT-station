@@ -68,6 +68,15 @@ public struct TimeAnchor: Codable, Sendable, Equatable {
         return time + Double(index - sampleIndex) / sampleRate
     }
 
+    /// When a sample of a played recording was recorded, by this anchor of
+    /// its own. Each time round, the stream's samples count on past the
+    /// recording's `length`.
+    public func recordedTime(ofSample index: Int, length: Int?) -> Double {
+        var position = index - sampleIndex
+        if let length, length > 0 { position = (position % length + length) % length }
+        return time(ofSample: sampleIndex + position)
+    }
+
     /// The sample nearest a time.
     public func sampleIndex(at time: Double) -> Int {
         guard sampleRate > 0 else { return sampleIndex }

@@ -135,6 +135,54 @@
       ]
     },
     {
+      "id": "radiosonde",
+      "name": "Weather balloon (radiosonde)",
+      "category": "telemetry",
+      "summary": "Position, temperature and humidity from a weather balloon: two-tone FSK at a few thousand bits a second.",
+      "families": [
+        "burst",
+        "continuous"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 400000000.0,
+              "max": 406000000.0
+            }
+          ]
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 3000.0,
+              "max": 20000.0
+            }
+          ],
+          "note": "Wide on purpose: it depends on the maker and on what is being sent"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "RS41 sends 4800 bit/s, DFM 2500 bit/s in Manchester code",
+        "the frequency drifts as the balloon cools, and it is heard for about two hours after a launch"
+      ],
+      "decoder": "radiosonde",
+      "sources": [
+        {
+          "title": "47 CFR 2.106, meteorological aids in 400.15-406 MHz",
+          "retrieved": "2027-01-02",
+          "url": "https://www.law.cornell.edu/cfr/text/47/2.106"
+        },
+        {
+          "title": "US National Weather Service: upper air sites and radiosonde types",
+          "retrieved": "2027-01-02",
+          "url": "https://www.weather.gov/media/upperair/Documents/Upper%20Air%20Sites%20Ground%20Equipment%20and%20Radiosonde%20Types.pdf"
+        }
+      ]
+    },
+    {
       "id": "ais",
       "name": "AIS ship positions",
       "category": "maritime-data",

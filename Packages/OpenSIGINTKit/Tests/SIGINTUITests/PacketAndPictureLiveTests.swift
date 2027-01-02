@@ -6,6 +6,7 @@ import Foundation
 import SIGINTCore
 @testable import SIGINTDecode
 import SIGINTMesh
+@testable import SIGINTOperations
 import SIGINTStation
 @testable import SIGINTUI
 import XCTest
@@ -63,14 +64,14 @@ final class PacketAndPictureLiveTests: XCTestCase {
         let pipeline = pipeline(plan, center: center, rate: rate)
         let events = feed(iq, to: pipeline, rate: rate) + pipeline.finish()
         let controller = DecoderController(directory: nil)
-        controller.applyPlan(plan)
-        controller.apply(events)
+        controller.runner.applyPlan(plan)
+        controller.runner.apply(events)
         let expected = ["one", "two", "three", "four"].map { "N0CALL: status: \"\($0)\"" }
         XCTAssertEqual(controller.entries.map(\.text), expected)
         XCTAssertEqual(controller.jobs.first?.total, 4)
         XCTAssertEqual(try XCTUnwrap(controller.entries.first).time.timeIntervalSince1970, 1_001, accuracy: 0.05)
         // The same again, as a looping recording gives it.
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.map(\.text), expected)
     }
 
@@ -227,8 +228,8 @@ final class PacketAndPictureLiveTests: XCTestCase {
         SSTVModulator.add(gray(180), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
         let half = Int(20 * rate), controller = DecoderController(directory: nil)
         let one = pipeline(first, center: center, rate: rate)
-        controller.applyPlan(first)
-        controller.apply(feed(Array(iq[..<(2 * half)]), to: one, rate: rate))
+        controller.runner.applyPlan(first)
+        controller.runner.apply(feed(Array(iq[..<(2 * half)]), to: one, rate: rate))
         XCTAssertEqual(controller.pictures.count, 1)
         let part = try XCTUnwrap(controller.pictures.first)
         XCTAssertFalse(part.picture.isFinished)
@@ -240,8 +241,8 @@ final class PacketAndPictureLiveTests: XCTestCase {
         settings.cwLive = true
         let second = plan(settings, center: center, rate: rate, listen: dial, filter: 200 ... 2_900)
         let two = pipeline(second, center: center, rate: rate)
-        controller.applyPlan(second, goingOn: two.goOn(from: one))
-        controller.apply(feed(iq, to: two, from: half, rate: rate) + two.finish())
+        controller.runner.applyPlan(second, goingOn: two.goOn(from: one))
+        controller.runner.apply(feed(iq, to: two, from: half, rate: rate) + two.finish())
         XCTAssertEqual(controller.pictures.count, 1)
         let whole = try XCTUnwrap(controller.pictures.first)
         XCTAssertTrue(whole.picture.isFinished)
@@ -274,8 +275,8 @@ final class PacketAndPictureLiveTests: XCTestCase {
             }
             let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
                                            usableHalfWidth: rate / 2, listenHz: i < 15 ? dial : dial + 200, listenFilter: 200 ... 2_900, now: 1e9 + Double(i + 1))
-            if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
-            controller.apply(result.events)
+            if let plan = result.newPlan { controller.runner.applyPlan(plan, goingOn: result.goingOn) }
+            controller.runner.apply(result.events)
             if i == 30 { XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14240200", "sstv@14240000"]) }
         }
         XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
@@ -297,8 +298,8 @@ final class PacketAndPictureLiveTests: XCTestCase {
             let listen = i < 10 ? 14.231e6 : i < 20 ? 14.2385e6 : 14.2302e6
             let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
                                            usableHalfWidth: rate / 2, listenHz: listen, listenFilter: 200 ... 2_900, now: 1e9 + Double(i + 1))
-            if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
-            controller.apply(result.events)
+            if let plan = result.newPlan { controller.runner.applyPlan(plan, goingOn: result.goingOn) }
+            controller.runner.apply(result.events)
         }
         XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
         XCTAssertEqual(try XCTUnwrap(controller.pictures.first).frequencyHz, 14.2303e6, accuracy: 10)
@@ -314,14 +315,14 @@ final class PacketAndPictureLiveTests: XCTestCase {
         var iq = noise(43, rate: rate)
         SSTVModulator.add(gray(180), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
         let pipeline = pipeline(plan, center: center, rate: rate), controller = DecoderController(directory: nil)
-        controller.applyPlan(plan)
+        controller.runner.applyPlan(plan)
         let events = feed(iq, to: pipeline, rate: rate) + pipeline.finish()
         let readers = events.compactMap { event -> String? in
             if case let .decoded(id, list) = event, list.first?.picture != nil { return id }
             return nil
         }
         XCTAssertEqual(Set(readers), Set(plan.jobs.map(\.id)))
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
         XCTAssertEqual(controller.entries.count, 1)
     }
@@ -332,9 +333,9 @@ final class PacketAndPictureLiveTests: XCTestCase {
         (part.rows, part.isFinished) = (80, false)
         let entry = DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: 5), decoderID: SSTVDecoder.liveID, source: "SSTV", frequencyHz: 14.23e6, snrDB: nil,
                                    text: "SSTV picture, Robot 36, 320 x 240, 80 rows so far", fields: ["mode": "Robot 36", "picture": "50"], picture: part)
-        controller.apply([.decoded(jobID: "sstv@1", [entry])])
+        controller.runner.apply([.decoded(jobID: "sstv@1", [entry])])
         XCTAssertEqual(controller.pictures.first?.picture.isFinished, false)
-        controller.applyPlan(DecoderPlan(jobs: [], blocked: [], notes: []))
+        controller.runner.applyPlan(DecoderPlan(jobs: [], blocked: [], notes: []))
         XCTAssertEqual(controller.pictures.first?.picture.isFinished, true)
         XCTAssertEqual(controller.pictures.first?.text, "Part of an SSTV picture, Robot 36, 320 x 240, 80 rows")
     }
@@ -343,7 +344,7 @@ final class PacketAndPictureLiveTests: XCTestCase {
         let rate = 24_000.0
         var iq = noise(40, rate: rate)
         SSTVModulator.add(gray(90), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: 2_000, path: .upperSideband, startTime: 1) { _ in 0.5 }
-        let (outcome, text) = DecoderController.decodeBox(registry: .station(keyring: MeshtasticKeyring()), decoderID: SSTVDecoder.id, samples: iq, sampleRate: rate,
+        let (outcome, text) = DecodeOnce.decodeBox(registry: .station(keyring: MeshtasticKeyring()), decoderID: SSTVDecoder.id, samples: iq, sampleRate: rate,
                                                           captureCenter: 14.228e6, lowerHz: 14.2312e6, upperHz: 14.2324e6, startTime: nil)
         XCTAssertEqual(outcome.messages.compactMap(\.picture).map(\.rows), [240])
         XCTAssertEqual(text, "SSTV: found 1 picture in this box.")

@@ -297,8 +297,8 @@ struct AutoSaveRows: View {
         let seconds = controller.historySettings.autoSaveBefore + controller.historySettings.autoSaveAfter
         let bytes = Int(seconds * controller.captureRate * 8)
         var text = "About \(formattedBytes(bytes)) per event, at most \(HistorySettings.maximumAutoSavesPerHour) an hour."
-        if let url = controller.lastAutoSave {
-            text += " Saved \(controller.autoSaveCount), last: \(url.lastPathComponent)"
+        if let url = controller.detections.lastEventSave {
+            text += " Saved \(controller.detections.eventSaveCount), last: \(url.lastPathComponent)"
         }
         return text
     }

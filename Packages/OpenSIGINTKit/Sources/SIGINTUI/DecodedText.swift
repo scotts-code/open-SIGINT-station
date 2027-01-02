@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTDecode
+import SIGINTOperations
 
 /// A decoded message cut where the app's own explanation of a code starts
 /// and ends, so that it can look different from what was sent.
@@ -48,7 +49,8 @@ struct DecodedText: View {
         fields = message.fields
     }
 
-    var body: some View { Text(styled) }
+    // Bits stand in columns.
+    var body: some View { fields["kind"] == "bits" ? Text(styled).monospaced() : Text(styled) }
 
     private var styled: AttributedString {
         var out = AttributedString()

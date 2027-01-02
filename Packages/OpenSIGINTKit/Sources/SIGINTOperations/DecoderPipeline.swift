@@ -19,14 +19,38 @@ public struct DecodeLogEntry: Identifiable, Equatable, Sendable {
     public var snrDB: Double?
     public var text: String
     public var fields: [String: String]
-    /// The picture, on its way to `DecoderController.pictures`; the log keeps none.
+    /// The picture, on its way to `DecoderRunner.pictures`; the log keeps none.
     public var picture: DecodedPicture?
     /// Read by a live decoder, not from a box or a recording decoded once.
-    var isLive = false
+    package var isLive = false
 
-    /// The source as the log shows it. D-STAR's is its own frequency, which
+    /// When its last character was sent, as far as it is known.
+    package var end: Date {
+        fields["until"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
+            ?? time.addingTimeInterval(fields["end"].flatMap(Double.init) ?? 0)
+    }
+
+    /// The source as the log shows it. Digital voice's is its own frequency, which
     /// has a column already; FT8's, FT4's and WSPR's is the band's dial frequency.
-    var shownSource: String { decoderID == DStarDecoder.id && source.hasPrefix("D-STAR ") ? "D-STAR" : source }
+    package var shownSource: String {
+        let names = [DStarDecoder.id: "D-STAR", P25Decoder.id: "P25", FusionDecoder.id: "System Fusion"]
+        guard let name = names[decoderID], source.hasPrefix(name + " ") else { return source }
+        return name
+    }
+
+    package init(id: Int, time: Date, decoderID: String, source: String, frequencyHz: Double, snrDB: Double? = nil, text: String,
+                 fields: [String: String], picture: DecodedPicture? = nil, isLive: Bool = false) {
+        self.id = id
+        self.time = time
+        self.decoderID = decoderID
+        self.source = source
+        self.frequencyHz = frequencyHz
+        self.snrDB = snrDB
+        self.text = text
+        self.fields = fields
+        self.picture = picture
+        self.isLive = isLive
+    }
 }
 
 /// Sample index to UTC: `referenceTime` (seconds since 1970) at
@@ -53,26 +77,26 @@ public struct DecoderTimeBase: Equatable, Sendable {
 /// The first samples, while the filters fill, are left out; narrowband
 /// sample n is at capture index `origin + n * decimation`, the filters'
 /// delay taken out.
-final class NarrowbandTap {
-    let inputRate: Double
-    let offsetHz: Double
-    let bandwidthHz: Double
-    let decimation: Int
-    let outputRate: Double
-    let keepSamples: Int
+package final class NarrowbandTap {
+    package let inputRate: Double
+    package let offsetHz: Double
+    package let bandwidthHz: Double
+    package let decimation: Int
+    package let outputRate: Double
+    package let keepSamples: Int
     /// Input index of narrowband sample 0.
-    private(set) var origin: Int?
+    package private(set) var origin: Int?
 
     private let channel: ChannelTap
     /// Input index the next samples must start at.
-    private(set) var nextInput: Int?
+    package private(set) var nextInput: Int?
     /// Channel samples dropped at the start (filters filling).
     private var prime = 0
     /// Narrowband samples (interleaved) from narrowband index `outputStart`.
-    private(set) var output: [Float] = []
-    private(set) var outputStart = 0
+    package private(set) var output: [Float] = []
+    package private(set) var outputStart = 0
 
-    init(inputRate: Double, offsetHz: Double, bandwidthHz: Double, decimation: Int, keepSeconds: Double) {
+    package init(inputRate: Double, offsetHz: Double, bandwidthHz: Double, decimation: Int, keepSeconds: Double) {
         self.inputRate = inputRate
         self.offsetHz = offsetHz
         self.bandwidthHz = bandwidthHz
@@ -83,15 +107,15 @@ final class NarrowbandTap {
     }
 
     /// Narrowband index just past the newest output sample.
-    var outputEnd: Int { outputStart + output.count / 2 }
+    package var outputEnd: Int { outputStart + output.count / 2 }
 
     /// Input index of a narrowband index.
-    func inputIndex(ofOutput n: Int) -> Int { (origin ?? 0) + n * decimation }
+    package func inputIndex(ofOutput n: Int) -> Int { (origin ?? 0) + n * decimation }
 
     /// Adds capture samples starting at `startIndex`. Returns false when
     /// they do not follow on (a gap or overlap), and the tap must be rebuilt.
     @discardableResult
-    func append(_ samples: [Float], startIndex: Int) -> Bool {
+    package func append(_ samples: [Float], startIndex: Int) -> Bool {
         if let nextInput, startIndex != nextInput { return false }
         nextInput = startIndex + samples.count / 2
         let block = IQBlock(samples: samples, sampleRate: inputRate, centerFrequency: 0, startIndex: startIndex)
@@ -114,7 +138,7 @@ final class NarrowbandTap {
 
     /// Narrowband samples `range` (clamped to what is held), with the
     /// narrowband index of the first one.
-    func samples(_ range: Range<Int>) -> (samples: [Float], start: Int)? {
+    package func samples(_ range: Range<Int>) -> (samples: [Float], start: Int)? {
         let lo = max(range.lowerBound, outputStart), hi = min(range.upperBound, outputEnd)
         guard hi > lo else { return nil }
         return (Array(output[(2 * (lo - outputStart)) ..< (2 * (hi - outputStart))]), lo)
@@ -134,12 +158,12 @@ public enum DecoderPipelineEvent: Sendable {
 /// own narrowband tap; slotted jobs decode each UTC slot once it has been
 /// heard, continuous ones decode overlapping windows and keep each packet
 /// once. Not thread-safe: one caller at a time.
-final class DecoderPipeline {
-    let plan: DecoderPlan
-    let registry: DecoderRegistry
-    let centerHz: Double
-    let sampleRate: Double
-    private(set) var timeBase: DecoderTimeBase
+package final class DecoderPipeline {
+    package let plan: DecoderPlan
+    package let registry: DecoderRegistry
+    package let centerHz: Double
+    package let sampleRate: Double
+    package private(set) var timeBase: DecoderTimeBase
     private var taps: [String: NarrowbandTap] = [:]
     /// Next slot start per slotted job (seconds since 1970).
     private var nextSlot: [String: Double] = [:]
@@ -155,15 +179,15 @@ final class DecoderPipeline {
     /// Live radioteletype: the shift, and whether a new line is due, per job.
     private var teleprinter: [String: (text: RTTYText, newLine: Bool, hz: Double)] = [:]
     /// Decoders that give a live text one character at a time.
-    static let byCharacter: Set<String> = [CWDecoder.liveID, RTTYDecoder.liveID, PSK31Decoder.liveID, MFSK16Decoder.liveID]
+    package static let byCharacter: Set<String> = [CWDecoder.liveID, RTTYDecoder.liveID, PSK31Decoder.liveID, MFSK16Decoder.liveID]
     /// Heard again within this many seconds, it is the same transmission.
-    static let repeatSeconds = 10.0
-    static let packetRepeatSeconds = 30.0
+    package static let repeatSeconds = 10.0
+    package static let packetRepeatSeconds = 30.0
     private var nextEntryID = 1
     /// Name used in place of the band label (a recording).
-    let sourceName: String?
+    package let sourceName: String?
 
-    init(plan: DecoderPlan, registry: DecoderRegistry, centerHz: Double, sampleRate: Double, timeBase: DecoderTimeBase,
+    package init(plan: DecoderPlan, registry: DecoderRegistry, centerHz: Double, sampleRate: Double, timeBase: DecoderTimeBase,
          sourceName: String? = nil) {
         self.plan = plan
         self.registry = registry
@@ -178,13 +202,13 @@ final class DecoderPipeline {
     }
 
     /// Jobs taken over whole from another pipeline, with the samples they hold.
-    private(set) var kept: Set<String> = []
+    package private(set) var kept: Set<String> = []
 
     /// Goes on where another pipeline for the same capture left off, after the
     /// Listen frequency or filter moved. Jobs the move does not touch (FT8) are
     /// taken over whole; live text goes on after its last character if it moved
     /// only a little. Returns the jobs that go on, by the ID of the one before.
-    func goOn(from old: DecoderPipeline) -> [String: String] {
+    package func goOn(from old: DecoderPipeline) -> [String: String] {
         guard old.centerHz == centerHz, old.sampleRate == sampleRate else { return [:] }
         var out: [String: String] = [:]
         lastHeard = old.lastHeard
@@ -199,6 +223,12 @@ final class DecoderPipeline {
             kept.insert(job.id)
             out[job.id] = job.id
         }
+        // The FSK decoder keeps its own place, and finds a signal again that only moved within the band.
+        for job in plan.jobs where !kept.contains(job.id) && job.decoderID == FSKDecoder.liveID {
+            guard let before = old.plan.jobs.first(where: { $0.decoderID == job.decoderID }) else { continue }
+            memories[job.id] = old.memories[before.id]
+            out[job.id] = before.id
+        }
         for job in plan.jobs where !kept.contains(job.id) && Self.byCharacter.contains(job.decoderID) {
             guard let before = old.plan.jobs.first(where: { $0.decoderID == job.decoderID }), before.lowerHz < job.upperHz, job.lowerHz < before.upperHz,
                   let from = old.acceptFrom[before.id] else { continue }
@@ -212,19 +242,19 @@ final class DecoderPipeline {
     }
 
     /// The job that is receiving a picture on the Listen frequency, if one is.
-    var receivingPicture: DecodeJob? {
+    package var receivingPicture: DecodeJob? {
         plan.jobs.first { $0.decoderID == SSTVDecoder.liveID && !DecoderFrequencies.isStandardSSTV($0.id) && isReceivingPicture($0.id) }
     }
 
-    func isReceivingPicture(_ jobID: String) -> Bool { memories[jobID].map(SSTVDecoder.isReceiving) ?? false }
+    package func isReceivingPicture(_ jobID: String) -> Bool { memories[jobID].map(SSTVDecoder.isReceiving) ?? false }
 
     /// Moves the time reference (for example after the sample clock has
     /// drifted from the wall clock).
-    func retime(_ timeBase: DecoderTimeBase) { self.timeBase = timeBase }
+    package func retime(_ timeBase: DecoderTimeBase) { self.timeBase = timeBase }
 
     /// Feeds capture samples. Returns nil when they do not follow on from
     /// the last ones (the caller starts a new pipeline).
-    func ingest(_ samples: [Float], startIndex: Int) -> [DecoderPipelineEvent]? {
+    package func ingest(_ samples: [Float], startIndex: Int) -> [DecoderPipelineEvent]? {
         var events: [DecoderPipelineEvent] = []
         for job in plan.jobs {
             guard let tap = taps[job.id] else { continue }
@@ -238,7 +268,7 @@ final class DecoderPipeline {
     }
 
     /// Decodes what is left (the end of a recording).
-    func finish() -> [DecoderPipelineEvent] {
+    package func finish() -> [DecoderPipelineEvent] {
         for job in plan.jobs { memories[job.id, default: DecoderMemory()].isLast = true }
         return plan.jobs.flatMap { job in taps[job.id].map { decodeReady(job, tap: $0, final: true) } ?? [] }
     }
@@ -318,6 +348,9 @@ final class DecoderPipeline {
         return out
     }
 
+    /// Takes back the character before it in the log's line.
+    package static let backspace: Character = "\u{8}"
+
     /// Live PSK31 and MFSK16: whether a new line is due, per job.
     private var lineEnded: Set<String> = []
 
@@ -332,8 +365,8 @@ final class DecoderPipeline {
         }
         let ended = lineEnded.contains(job.id)
         // A line does not begin with spaces, and a sent line stays.
-        guard c == DecoderController.backspace || c.unicodeScalars.allSatisfy({ $0.value >= 32 && !(127 ... 159).contains($0.value) }),
-              !(ended && (c == " " || c == DecoderController.backspace)) else { return nil }
+        guard c == Self.backspace || c.unicodeScalars.allSatisfy({ $0.value >= 32 && !(127 ... 159).contains($0.value) }),
+              !(ended && (c == " " || c == Self.backspace)) else { return nil }
         lineEnded.remove(job.id)
         var out = m
         if ended { out.fields["line"] = "new" }
@@ -368,6 +401,7 @@ final class DecoderPipeline {
 
     /// Whether the last 2 s hold the job's kind of signal, readable or not.
     private func hears(_ job: DecodeJob, tap: NarrowbandTap, to: Double) -> Bool {
+        if job.decoderID == FSKDecoder.liveID { return memories[job.id].map(FSKDecoder.isFollowing) ?? false }
         guard job.decoderID == DStarDecoder.id || job.decoderID == RTTYDecoder.liveID,
               let (iq, _) = tap.samples(output(tap, at: to - 2) ..< output(tap, at: to)) else { return false }
         let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
@@ -380,19 +414,20 @@ final class DecoderPipeline {
         guard let (iq, start) = tap.samples(output(tap, at: from) ..< output(tap, at: to)) else { return [] }
         let startTime = time(tap, start)
         let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
-        let isPicture = job.decoderID == SSTVDecoder.liveID
+        // These keep their own place from window to window.
+        let keepsPlace = job.decoderID == SSTVDecoder.liveID || job.decoderID == FSKDecoder.liveID
         let memory = memories[job.id] ?? DecoderMemory()
         memories[job.id] = memory
-        // Pictures go by the count of samples: the clock may be corrected in the middle of one.
+        // They go by the count of samples: the clock may be corrected in the middle of a picture or signal.
         let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz,
-                                 startTime: isPicture ? Double(tap.inputIndex(ofOutput: start)) / sampleRate : startTime,
+                                 startTime: keepsPlace ? Double(tap.inputIndex(ofOutput: start)) / sampleRate : startTime,
                                  alreadyRead: max(0, from + job.lookback - startTime), memory: memory)
         let endDate = Date(timeIntervalSince1970: to)
         switch registry.run(job.decoderID, on: input) {
         case let .decoded(messages):
             let entries: [DecodeLogEntry] = messages.compactMap { m in
                 let t = startTime + m.timeOffset
-                guard isPicture || accept(t), !isRepeat(m, job: job, at: t) else { return nil }
+                guard keepsPlace || accept(t), !isRepeat(m, job: job, at: t) else { return nil }
                 var m = m
                 if let length = m.fields["end"].flatMap(Double.init), Self.byCharacter.contains(m.decoderID) {
                     let last = readTo[job.id] ?? t

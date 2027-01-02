@@ -588,7 +588,6 @@ public final class StationController {
     /// The line at the top of the waterfall while scrolled back; nil while
     /// following live.
     public internal(set) var historyAnchor: Int?
-    public internal(set) var spectrumEvents = SpectrumEventList()
     public var selectedEventID: Int?
     /// The boxes drawn on the waterfall with ⇧-drag, each with its raw signal
     /// (see `WaterfallSelection`).
@@ -629,39 +628,11 @@ public final class StationController {
     @ObservationIgnored var inspectorLook = WaterfallLook()
     /// The main spectrum and waterfall together, points.
     @ObservationIgnored var mainDisplaySize: (width: Double, height: Double) = (0, 0)
-    public internal(set) var lastAutoSave: URL?
-    public internal(set) var autoSaveCount = 0
-    /// Event detection and the carrier inventory, on a queue of their own
-    /// (station engine step 3). See StationController+History.
-    @ObservationIgnored let lineAnalysis = LineAnalysis()
-    /// A copy of the event detector as it is after the lines sent so far
-    /// (for reading its settings; it is changed through `lineAnalysis`).
-    var eventDetector: SpectrumEventDetector { analysisState { detector, _ in detector } }
-
-    // Carrier inventory (StationController+Inventory).
-    /// The tracker's slots, copied from the analysis a few times a second.
-    @ObservationIgnored var carrierSlots: [Int: CarrierSlot] = [:]
-    /// The clean fraction of the capture the tracker uses.
+    /// Events and carriers: found, listed, logged and saved
+    /// (StationController+Inventory).
+    public let detections: DetectionRunner
+    /// The clean fraction of the capture the carrier tracker uses.
     @ObservationIgnored var carrierUsableFraction = 0.9
-    /// Carriers on now, refreshed a few times a second.
-    public internal(set) var carriers: [TrackedCarrier] = []
-    /// Measurements and users of carriers on now (and of recent ones).
-    public internal(set) var carrierInfo: [Int: CarrierInfo] = [:]
-    /// Transmitters seen per slot.
-    public internal(set) var slotUsers: [Int: [CarrierUser]] = [:]
-    /// The newest log records (the rest are on disk).
-    public internal(set) var recentCarrierRecords: [CarrierRecord] = []
-    @ObservationIgnored let carrierLog: CarrierLogStore
-    /// Slots and users remembered between runs, per receiver.
-    @ObservationIgnored let carrierMemory: CarrierMemoryStore
-    /// The receiver profile whose memory is loaded (nil for a recording,
-    /// whose carriers are not remembered).
-    @ObservationIgnored var carrierMemoryKey: String?
-    @ObservationIgnored var carrierMemoryDirty = false
-    @ObservationIgnored var carrierMemoryTask: Task<Void, Never>?
-    @ObservationIgnored var pendingCarrierSaves: [PendingCarrierSave] = []
-    @ObservationIgnored var carrierSaveTimes: [Double] = []
-    public internal(set) var carrierSaveCount = 0
     @ObservationIgnored var lastLineSettings: LineSettings?
     /// Line of the latest step when the newest settings change is a run of
     /// retunes alone (nil otherwise), so the next retune soon after (a
@@ -714,8 +685,6 @@ public final class StationController {
     /// The pointer is over, or dragging, the divider between the spectrum
     /// and the waterfall: the waterfall's cursor and readout stand aside.
     public var dividerActive = false
-    @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
-    @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
     /// Times the waterfall's lines by their samples.
     @ObservationIgnored var lineClock = SampleClock()
@@ -776,7 +745,7 @@ public final class StationController {
             if !restoring && audio.enabled && audio.demod.vfoFrequency != oldValue.demod.vfoFrequency {
                 noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
             }
-            if audio.readsDStar != oldValue.readsDStar { decoders.listenModeChanged() }
+            if audio.readsDStar != oldValue.readsDStar { decoders.runner.listenModeChanged() }
             if audio.playsFreeDV != oldValue.playsFreeDV { decoders.freeDV.listenChanged() }
             scheduleSave()
         }
@@ -932,10 +901,9 @@ public final class StationController {
             .appendingPathComponent("events_\(stamp).log"))
         modulationReferences = ModulationReferenceStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("modulation-references.json"))
-        carrierLog = CarrierLogStore(directory: sessionURL?.deletingLastPathComponent().appendingPathComponent("Inventory",
-                                                                                                          isDirectory: true))
-        carrierMemory = CarrierMemoryStore(directory: sessionURL?.deletingLastPathComponent().appendingPathComponent("CarrierMemory",
-                                                                                                                isDirectory: true))
+        let folder = sessionURL?.deletingLastPathComponent()
+        detections = DetectionRunner(log: CarrierLogStore(directory: folder?.appendingPathComponent("Inventory", isDirectory: true)),
+                                     memory: CarrierMemoryStore(directory: folder?.appendingPathComponent("CarrierMemory", isDirectory: true)))
         backgroundSurveys = BackgroundSurveyStore(
             url: sessionURL?.deletingLastPathComponent().appendingPathComponent("background-surveys.json"))
         scanning = ScanRunner(store: ScanStore(directory: sessionURL?.deletingLastPathComponent()))
@@ -957,6 +925,7 @@ public final class StationController {
         soundPath = SoundPath(engine: capture, sink: audioSink, sources: [hdRadioAudio, decoders.freeDV.audio])
         settingsBox.value = waterfall
         refreshAntennas()
+        detections.station = self
         restoreSession()
         refreshAnalyses()
         continueAnalysisOffer = analysisToOffer
@@ -1536,8 +1505,7 @@ public final class StationController {
         if scanStatus.isRunning { scanning.stop(reason: "Stopped: the source closed.", returnToStart: false) }
         if isRecording { stopRecording() }
         stopProcessing()
-        endCarriers()
-        pendingCarrierSaves.removeAll()
+        detections.endSession()
         receiver?.close()
         receiver = nil
         openDevice = nil
@@ -1692,10 +1660,13 @@ public final class StationController {
         lastRecording = url
         savedRecording = nil
         let capture = self.capture, channel = displayedChannel
+        // Noted here, so that a stop counts however late the writing begins.
+        let start = capture.announceRecording(channel: channel)
         recordingStart = Task { [weak self] in
             let error = await Task.detached(priority: .userInitiated) { () -> Error? in
                 do {
-                    try capture.startRecording(baseURL: url, context: context, channel: channel, fromBufferSeconds: seconds)
+                    try capture.startRecording(baseURL: url, context: context, channel: channel, fromBufferSeconds: seconds,
+                                               announced: start)
                     return nil
                 } catch {
                     return error
@@ -1720,11 +1691,12 @@ public final class StationController {
         let finish = capture.endRecording()
         var pending = recordingStart
         if waiting > 0.25 {
-            // A slow disk still has some to write: not on the main thread.
+            // A slow disk still has some to write: not on the main thread,
+            // and not behind everything else a busy Mac does.
             let start = pending
             pending = Task { [weak self] in
                 await start?.value
-                let failure = await onDiskThread { () -> Error? in
+                let failure = await onDiskThread(qos: .userInitiated) { () -> Error? in
                     do { try finish(); return nil } catch { return error }
                 }
                 if let failure { self?.errorMessage = failure.localizedDescription }
@@ -1949,7 +1921,7 @@ public final class StationController {
         // The self-test's own settings are not the user's: the file keeps
         // the settings from before it until they are back.
         guard !selfTest.isRunning else { return }
-        saveCarrierMemory()
+        detections.saveMemory()
         guard let sessionURL else { return }
         if receiver != nil {
             savedSource?.channelSettings = channelSettings

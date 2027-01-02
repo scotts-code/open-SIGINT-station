@@ -5,6 +5,7 @@
 import Foundation
 @testable import SIGINTDecode
 import SIGINTMesh
+@testable import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -89,11 +90,11 @@ final class ADSBListTests: XCTestCase {
         for start in stride(from: 0, to: iq.count, by: chunk) {
             let events = pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? []
             for case let .window(_, _, count, _) in events { counted += count }
-            controller.apply(events)
+            controller.runner.apply(events)
         }
         let rest = pipeline.finish()
         for case let .window(_, _, count, _) in rest { counted += count }
-        controller.apply(rest)
+        controller.runner.apply(rest)
         XCTAssertEqual(counted, 90, "every message once")
         XCTAssertTrue(controller.entries.isEmpty)
         XCTAssertEqual(controller.aircraft.map(\.id), ["A061D9", "A12345", "C01234"])
@@ -113,7 +114,7 @@ final class ADSBListTests: XCTestCase {
         let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
         let iq = signal(seconds: 0.5)
         // Narrower than the signal: only its time counts.
-        let (outcome, text) = DecoderController.decodeBox(registry: registry, decoderID: "adsb", samples: iq, sampleRate: rate, captureCenter: center,
+        let (outcome, text) = DecodeOnce.decodeBox(registry: registry, decoderID: "adsb", samples: iq, sampleRate: rate, captureCenter: center,
                                                           lowerHz: 1_089.8e6, upperHz: 1_090.3e6, startTime: 1_000)
         XCTAssertEqual(outcome.messages.count, 15)
         XCTAssertEqual(text, "ADS-B: read 15 messages in this box.")
@@ -121,11 +122,11 @@ final class ADSBListTests: XCTestCase {
             DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: 1_000 + m.timeOffset), decoderID: m.decoderID, source: "Box", frequencyHz: m.frequencyHz,
                            snrDB: m.snrDB, text: m.text, fields: m.fields)
         }
-        let lines = DecoderController.perAircraft(list)
+        let lines = FrameLists.perAircraft(list)
         XCTAssertEqual(lines.count, 3)
         XCTAssertEqual(lines.first?.text, "Aircraft A061D9: N12345, 5000 ft, 38.9000, -77.4000, 5 messages")
         // The box must still touch the channel.
-        let elsewhere = DecoderController.decodeBox(registry: registry, decoderID: "adsb", samples: iq, sampleRate: rate, captureCenter: center,
+        let elsewhere = DecodeOnce.decodeBox(registry: registry, decoderID: "adsb", samples: iq, sampleRate: rate, captureCenter: center,
                                                     lowerHz: 1_092e6, upperHz: 1_093e6, startTime: 1_000)
         XCTAssertTrue(elsewhere.text.contains("not allowed here"), elsewhere.text)
     }

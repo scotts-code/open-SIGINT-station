@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTCore
+@testable import SIGINTOperations
 import SIGINTSources
 import SIGINTStation
 @testable import SIGINTDecode
@@ -280,7 +281,7 @@ final class DecoderControllerTests: XCTestCase {
                                        usableHalfWidth: nil, now: slot + 15)
         XCTAssertEqual(result.newPlan?.jobs.map(\.label), ["FT8 7.074 MHz"])
         let controller = DecoderController(directory: nil)
-        controller.apply(result.events)
+        controller.runner.apply(result.events)
         XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42"])
         XCTAssertEqual(controller.entries.first?.time.timeIntervalSince1970 ?? 0, slot + 0.5, accuracy: 0.2)
         XCTAssertTrue(controller.csv().contains("\"CQ K1ABC FN42\""))
@@ -309,8 +310,8 @@ final class DecoderControllerTests: XCTestCase {
             let at = Double(i + 1) / 2, listen = center + 1_000 * (at / 2).rounded(.down)
             let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
                                            usableHalfWidth: rate / 2, listenHz: listen, now: slot - 1 + at)
-            if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
-            controller.apply(result.events)
+            if let plan = result.newPlan { controller.runner.applyPlan(plan, goingOn: result.goingOn) }
+            controller.runner.apply(result.events)
             for case let .decoded(_, list) in result.events { read += list.filter { $0.decoderID == "ft8" }.map(\.text) }
         }
         XCTAssertEqual(read, ["CQ K1ABC FN42", "K1ABC W9XYZ EN37", "K1ABC W9XYZ EN37"], "once, and once more after the reset")
@@ -336,7 +337,7 @@ final class DecoderControllerTests: XCTestCase {
             let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
                                            usableHalfWidth: rate / 2, now: slot - 1 + Double(i - before + 1))
             if result.newPlan != nil { plans += 1 }
-            controller.apply(result.events)
+            controller.runner.apply(result.events)
         }
         XCTAssertEqual(plans, 2, "one for each tuning")
         XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42"])
@@ -353,7 +354,7 @@ final class DecoderControllerTests: XCTestCase {
         let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
                                        usableHalfWidth: rate / 2, now: slot + 15)
         XCTAssertEqual(result.newPlan?.jobs.map(\.decoderID), ["ft8", "wspr"])
-        controller.apply(result.events)
+        controller.runner.apply(result.events)
         XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42"])
     }
 
@@ -379,7 +380,7 @@ final class DecoderControllerTests: XCTestCase {
             // Wall clock at a standstill: only the recording's own time counts.
             let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
                                            usableHalfWidth: rate / 2, listenHz: listenHz, now: 2_000_000_000, isRecording: true)
-            controller.apply(result.events)
+            controller.runner.apply(result.events)
             all += result.events
         }
         return all
@@ -405,7 +406,7 @@ final class DecoderControllerTests: XCTestCase {
     func testTheSecondRoundOfARecordingHasTheSameTimes() {
         let anchor = TimeAnchor(sampleIndex: 5_000, time: 1_800_000_000, sampleRate: 1_000, uncertainty: 1, source: .recording)
         func time(_ index: Int, _ length: Int?) -> Double {
-            DecoderController.recordedTime(ofSample: index, anchor: anchor, length: length) - 1_800_000_000
+            anchor.recordedTime(ofSample: index, length: length) - 1_800_000_000
         }
         XCTAssertEqual(time(5_700, 5_000), 0.7, accuracy: 1e-6)
         XCTAssertEqual(time(10_700, 5_000), 0.7, accuracy: 1e-6)
@@ -455,7 +456,7 @@ final class DecoderControllerTests: XCTestCase {
 
     func testEveryDecodeSaysHowItWent() async {
         func text(_ outcome: DecodeOutcome, _ id: String = "dstar", _ name: String = "D-STAR", hears: Bool = false) -> String {
-            DecoderController.resultText(outcome, decoderID: id, name: name, hearsSignal: hears)
+            DecodeOnce.resultText(outcome, decoderID: id, name: name, hearsSignal: hears)
         }
         XCTAssertTrue(text(.decoded([])).hasPrefix("No D-STAR found in this box."))
         XCTAssertTrue(text(.decoded([]), hears: true).contains("too weak"))
@@ -463,7 +464,7 @@ final class DecoderControllerTests: XCTestCase {
         // An inspector's cut can have too low a rate for a decoder.
         let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
         for (id, name) in [("dstar", "D-STAR"), ("meshtastic-LongFast", "Meshtastic LongFast")] {
-            let low = DecoderController.decodeBox(registry: registry, decoderID: id, samples: [Float](repeating: 0, count: 16_000), sampleRate: 8_000,
+            let low = DecodeOnce.decodeBox(registry: registry, decoderID: id, samples: [Float](repeating: 0, count: 16_000), sampleRate: 8_000,
                                                   captureCenter: 145.6e6, lowerHz: 145.598e6, upperHz: 145.602e6, startTime: nil)
             XCTAssertTrue(low.text.hasPrefix("\(name) could not look: it needs a sample rate"), low.text)
         }

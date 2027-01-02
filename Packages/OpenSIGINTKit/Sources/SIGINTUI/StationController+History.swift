@@ -7,6 +7,7 @@ import Observation
 import SIGINTAnalysis
 import SIGINTCore
 import SIGINTDisplay
+import SIGINTOperations
 import SIGINTProfiles
 import SIGINTSources
 import SIGINTStation
@@ -92,8 +93,30 @@ public struct HistorySettings: Equatable, Sendable, Codable {
     /// "4 GB", "Off".
     static func pausedLimitText(_ value: Double) -> String { value > 0 ? String(format: "%g GB", value) : "Off" }
 
+    /// The part that finding and saving events and carriers goes by.
+    var detections: DetectionSettings {
+        var d = DetectionSettings()
+        d.enabled = detectionEnabled
+        d.detectImpulses = detectImpulses
+        d.detectCarriers = detectCarriers
+        d.impulseThresholdDB = impulseThresholdDB
+        d.carrierThresholdDB = carrierThresholdDB
+        d.carrierSeconds = carrierSeconds
+        d.carrierMinimumBandwidthHz = carrierMinimumBandwidthHz
+        d.zones = useBackgroundZones ? backgroundZones : []
+        d.inventoryEnabled = inventoryEnabled
+        d.carriers = carrierSettings
+        d.saveEvents = autoSave
+        d.saveKinds = autoSaveKinds
+        d.saveSecondsBefore = autoSaveBefore
+        d.saveSecondsAfter = autoSaveAfter
+        d.carrierSaveRules = carrierSaveRules
+        d.carrierStorageLimitMB = carrierStorageLimitMB
+        return d
+    }
+
     /// Most auto-saves in any hour, so a storm of impulses cannot fill the disk.
-    public static let maximumAutoSavesPerHour = 60
+    public static let maximumAutoSavesPerHour = DetectionSettings.maximumSavesPerHour
 
     public init() {}
 
@@ -239,16 +262,6 @@ struct LineSettings: Equatable {
     }
 }
 
-/// An auto-save waiting for the seconds after its event to arrive.
-struct PendingAutoSave: Sendable {
-    var channel: Int
-    var session: Int
-    var samples: Range<Int>
-    var sampleRate: Double
-    var kind: SpectrumEventKind
-    var eventStart: Double
-}
-
 extension StationController {
     // MARK: Lines in
 
@@ -256,21 +269,7 @@ extension StationController {
     func beginHistorySession() {
         streamSession += 1
         lineClock = SampleClock()
-        pendingCarrierSaves.removeAll()
-        endCarriers()
-        switchCarrierMemory()
-        if let closing = displayHistory.newest {
-            let line = displayHistory.appendedCount - 1
-            spectrumEvents.apply(analysisState { detector, _ in
-                defer { detector.reset() }
-                return detector.closeAll(time: closing.time, line: line, sampleIndex: closing.sampleIndex)
-            })
-        } else {
-            analysisState { detector, _ in detector.reset() }
-        }
-        // Last: the lines still being analyzed above can ask for a save too,
-        // of samples the new run knows by other numbers.
-        pendingAutoSaves.removeAll()
+        detections.beginSession(memoryKey: receiver?.profile.id)
     }
 
     /// Stores a new waterfall line in the long history and looks for events.
@@ -322,10 +321,7 @@ extension StationController {
             // per bin drops 3 dB per FFT doubling): Auto range jumps to the
             // new levels rather than gliding there over seconds.
             if !retune { autoRangeSnap = true }
-            spectrumEvents.apply(analysisState { detector, _ in
-                defer { detector.reset() }
-                return detector.closeAll(time: time, line: number - 1, sampleIndex: row.sampleIndex)
-            })
+            detections.closeEvents(at: DetectionLine(number: number - 1, time: time, sampleIndex: row.sampleIndex, sampleRate: row.sampleRate))
             traceTick = 0
         }
         lastLineSettings = settings
@@ -361,15 +357,10 @@ extension StationController {
         let detect = historySettings.detectionEnabled
         let inventory = historySettings.inventoryEnabled
         guard detect || inventory else { return }
-        // Detection and the inventory run on the analysis queue; what they
-        // find comes back through `takeAnalysisResults`.
-        let job = LineAnalysis.Line(powerDB: row.powerDB, number: number, time: time, sampleIndex: row.sampleIndex,
-                                    channel: displayedChannel, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
-                                    linesPerSecond: waterfall.rowsPerSecond, usableFraction: usable, detect: detect,
-                                    inventory: inventory, centerExclusion: receiverCenterZone(at: row.centerFrequency))
-        lineAnalysis.submit(job) { [weak self] in
-            Task { @MainActor [weak self] in self?.takeAnalysisResults() }
-        }
+        detections.receive(LineAnalysis.Line(powerDB: row.powerDB, number: number, time: time, sampleIndex: row.sampleIndex,
+                                            channel: displayedChannel, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
+                                            linesPerSecond: waterfall.rowsPerSecond, usableFraction: usable, detect: detect,
+                                            inventory: inventory, centerExclusion: receiverCenterZone(at: row.centerFrequency)))
     }
 
     /// When a line's samples were received (seconds since 2001-01-01): by
@@ -385,39 +376,6 @@ extension StationController {
         let anchor = capture.timeAnchor(channel: displayedChannel, near: row.sampleIndex)
         let seen = anchor.map { ($0.sampleIndex, $0.time - Date.timeIntervalBetween1970AndReferenceDate) } ?? (row.sampleIndex, now)
         return lineClock.time(ofSample: row.sampleIndex, rate: row.sampleRate, seen: seen)
-    }
-
-    /// Runs `body` on the detector and tracker after the lines sent so far,
-    /// having applied what those lines found, and returns its result.
-    @discardableResult
-    func analysisState<R>(_ body: (inout SpectrumEventDetector, inout CarrierTracker) -> R) -> R {
-        let value = lineAnalysis.withState(body)
-        takeAnalysisResults()
-        return value
-    }
-
-    /// Applies what the analysis found in lines since the last call: events
-    /// and carriers, in line order.
-    func takeAnalysisResults() {
-        for result in lineAnalysis.takeResults() {
-            if let slots = result.slots { carrierSlots = slots }
-            if result.inventory {
-                apply(result.carrierChanges, time: result.time)
-                if let now = result.carriers, now != carriers { carriers = now }
-            }
-            guard result.detect, !result.events.isEmpty else { continue }
-            spectrumEvents.apply(result.events)
-            if let oldest = displayHistory.oldestNumber { spectrumEvents.prune(before: oldest) }
-            if historySettings.autoSave {
-                for event in result.events where historySettings.autoSaveKinds.contains(event.kind) { scheduleAutoSave(for: event) }
-            }
-        }
-    }
-
-    /// Waits for the analysis of the lines sent so far and applies it (for
-    /// tests, and before reading events or carriers right after new lines).
-    func settleLineAnalysis() {
-        analysisState { _, _ in }
     }
 
     func historySettingsChanged(from old: HistorySettings) {
@@ -439,37 +397,8 @@ extension StationController {
             || old.useBackgroundZones != historySettings.useBackgroundZones {
             traceTick = 0
         }
-        let zones = historySettings.useBackgroundZones ? historySettings.backgroundZones : []
-        let carrierSettings = historySettings.carrierSettings
-        analysisState { detector, tracker in
-            detector.zones = zones
-            tracker.settings = carrierSettings
-        }
-        applyDetectionSettings(wasEnabled: old.detectionEnabled)
-        if old.inventoryEnabled && !historySettings.inventoryEnabled { endCarriers() }
+        detections.apply(historySettings.detections)
         scheduleSave()
-    }
-
-    /// Hands the detection settings to the detector. Switching detection
-    /// off ends the open events; switching it on starts the detector fresh.
-    func applyDetectionSettings(wasEnabled: Bool) {
-        let s = historySettings
-        let newest = displayHistory.newest
-        let line = displayHistory.appendedCount - 1
-        let restart = wasEnabled != s.detectionEnabled
-        let closed = analysisState { detector, _ -> [SpectrumEvent] in
-            detector.detectImpulses = s.detectImpulses
-            detector.detectCarriers = s.detectCarriers
-            detector.impulseThresholdDB = s.impulseThresholdDB
-            detector.carrierThresholdDB = s.carrierThresholdDB
-            detector.carrierSeconds = s.carrierSeconds
-            detector.carrierMinimumBandwidthHz = s.carrierMinimumBandwidthHz
-            guard restart else { return [] }
-            defer { detector.reset() }
-            guard let newest else { return [] }
-            return detector.closeAll(time: newest.time, line: line, sampleIndex: newest.sampleIndex)
-        }
-        spectrumEvents.apply(closed)
     }
 
     // MARK: Detection menu
@@ -498,8 +427,7 @@ extension StationController {
 
     /// Called with the status refresh (five times a second).
     func refreshHistory() {
-        runAutoSaves()
-        runCarrierSaves()
+        detections.runSaves()
         updatePausedSignal()
         traceTick += 1
         // The trace: twice a second while live, and whenever the view moved.
@@ -700,7 +628,7 @@ extension StationController {
     /// Events of the kinds shown, oldest first.
     public var shownEvents: [SpectrumEvent] {
         let kinds = historySettings.allShownKinds
-        return spectrumEvents.events.filter { kinds.contains($0.kind) }
+        return detections.events.events.filter { kinds.contains($0.kind) }
     }
 
     /// Scrolls to an event (a third of the way down the view) and selects it.
@@ -721,14 +649,14 @@ extension StationController {
 
     /// Steps to the next (older when `forward` is false) event of the kinds shown.
     public func stepEvent(forward: Bool) {
-        if let event = spectrumEvents.step(from: selectedEventID, forward: forward, kinds: historySettings.allShownKinds) {
+        if let event = detections.events.step(from: selectedEventID, forward: forward, kinds: historySettings.allShownKinds) {
             show(event)
         }
     }
 
     /// How a kind of event repeats, over the events still in the history.
     public func repetition(of kind: SpectrumEventKind) -> RepetitionSummary? {
-        RepetitionSummary(spectrumEvents.events.filter { $0.kind == kind && !$0.isOpen })
+        RepetitionSummary(detections.events.events.filter { $0.kind == kind && !$0.isOpen })
     }
 
     /// Whether an event's raw signal is still in memory.
@@ -782,7 +710,7 @@ extension StationController {
     /// and for a recording that doesn't say when it was made.
     nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor?, length: Int?) -> Double? {
         guard let anchor, anchor.source == .recording else { return nil }
-        return DecoderController.recordedTime(ofSample: index, anchor: anchor, length: length) - Date.timeIntervalBetween1970AndReferenceDate
+        return anchor.recordedTime(ofSample: index, length: length) - Date.timeIntervalBetween1970AndReferenceDate
     }
 
     /// When a source sample was received: by the recording's own clock, or
@@ -858,93 +786,6 @@ extension StationController {
         }
         context.policy = privacyPolicy
         return context
-    }
-
-    // MARK: Auto-save
-
-    func scheduleAutoSave(for event: SpectrumEvent) {
-        guard event.sampleRate > 0 else { return }
-        let before = Int(historySettings.autoSaveBefore * event.sampleRate)
-        let after = Int(historySettings.autoSaveAfter * event.sampleRate)
-        let wanted = (event.firstSample - before) ..< (event.lastSample + after)
-        // Join an auto-save that overlaps (a long or repeated event).
-        if let i = pendingAutoSaves.firstIndex(where: { $0.channel == event.channel && $0.samples.overlaps(wanted) }) {
-            let joined = min(pendingAutoSaves[i].samples.lowerBound, wanted.lowerBound)
-                ..< max(pendingAutoSaves[i].samples.upperBound, wanted.upperBound)
-            pendingAutoSaves[i].samples = joined
-            return
-        }
-        guard event.isOpen else { return }
-        pendingAutoSaves.append(PendingAutoSave(channel: event.channel, session: streamSession, samples: wanted,
-                                                sampleRate: event.sampleRate, kind: event.kind, eventStart: event.startTime))
-    }
-
-    func runAutoSaves() {
-        guard !pendingAutoSaves.isEmpty else { return }
-        let now = Date().timeIntervalSinceReferenceDate
-        autoSaveTimes.removeAll { now - $0 > 3_600 }
-        var waiting: [PendingAutoSave] = []
-        for pending in pendingAutoSaves {
-            guard pending.session == streamSession, let range = capture.sampleRange(channel: pending.channel) else { continue }
-            guard range.upperBound >= pending.samples.upperBound else {
-                waiting.append(pending)
-                continue
-            }
-            guard autoSaveTimes.count < HistorySettings.maximumAutoSavesPerHour else { continue }
-            autoSaveTimes.append(now)
-            let url: URL
-            do {
-                url = try newRecordingURL(prefix: "event-\(pending.kind == .impulse ? "impulse" : "carrier")")
-            } catch {
-                errorMessage = "Auto-save failed: \(error.localizedDescription)"
-                continue
-            }
-            let context = regionContext(sampleRate: pending.sampleRate)
-            let reference = displayHistory.newest
-            let newestTime = reference?.time ?? Date().timeIntervalSinceReferenceDate
-            let newestIndex = reference?.sampleIndex
-            let capture = self.capture
-            let length = fileSource?.recording.sampleCount
-            // The copy out of the buffer and the disk write happen off the
-            // main thread; only the outcome comes back.
-            Task { [weak self] in
-                let outcome = await Task.detached(priority: .utility) { () -> Result<Bool, Error> in
-                    guard let slice = capture.slice(channel: pending.channel, range: pending.samples) else { return .success(false) }
-                    do {
-                        var context = context
-                        context.settings.sampleRate = slice.sampleRate
-                        if let center = slice.centerFrequency { context.settings.centerFrequencyHz = center }
-                        let anchor = capture.timeAnchor(channel: pending.channel, near: slice.startIndex)
-                        let start = Self.recordedTime(ofSample: slice.startIndex, anchor: anchor, length: length)
-                            ?? newestTime - Double((newestIndex ?? slice.startIndex) - slice.startIndex) / slice.sampleRate
-                        let recorder = try IQRecorder(baseURL: url, context: context, channel: pending.channel,
-                                                      startDate: Date(timeIntervalSinceReferenceDate: start),
-                                                      description: "Auto-saved around a \(pending.kind.name.lowercased())")
-                        try recorder.append(IQBlock(samples: slice.samples, sampleRate: slice.sampleRate,
-                                                    centerFrequency: slice.centerFrequency, startIndex: slice.startIndex,
-                                                    channel: pending.channel))
-                        try recorder.finish()
-                        return .success(true)
-                    } catch {
-                        return .failure(error)
-                    }
-                }.value
-                guard let self else { return }
-                switch outcome {
-                case .success(true):
-                    self.lastAutoSave = url
-                    self.autoSaveCount += 1
-                case .success(false):
-                    break
-                case .failure(let block as PrivacyBlock):
-                    // Not an error to interrupt anyone with: note it and carry on.
-                    self.log("Event not auto-saved. \(block.localizedDescription)")
-                case .failure(let error):
-                    self.errorMessage = "Auto-save failed: \(error.localizedDescription)"
-                }
-            }
-        }
-        pendingAutoSaves = waiting
     }
 
     // MARK: Intensity trace

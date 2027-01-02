@@ -11,21 +11,21 @@ import Glibc
 /// Hands a stream of bytes to programs on this computer over TCP. It
 /// listens on 127.0.0.1 only, so nothing outside the computer can connect.
 /// Not thread-safe: one caller at a time.
-final class LocalSampleServer {
-    struct Failure: Error, Equatable {
-        var text: String
+package final class LocalSampleServer {
+    package struct Failure: Error, Equatable {
+        package var text: String
     }
 
-    let port: UInt16
+    package let port: UInt16
     private let listener: Int32
     private var clients: [(socket: Int32, waiting: Data)] = []
     /// Bytes a program may fall behind before it is disconnected.
-    let maximumWaiting: Int
+    package let maximumWaiting: Int
 
-    var clientCount: Int { clients.count }
+    package var clientCount: Int { clients.count }
 
     /// - Parameter port: 0 picks a free one.
-    init(port: UInt16, maximumWaiting: Int = 4_000_000) throws {
+    package init(port: UInt16, maximumWaiting: Int = 4_000_000) throws {
         #if canImport(Darwin)
         let kind = SOCK_STREAM
         #else
@@ -67,7 +67,7 @@ final class LocalSampleServer {
     }
 
     /// Takes in programs waiting to connect. They get what is sent from now on.
-    func acceptWaiting() {
+    package func acceptWaiting() {
         while true {
             let s = accept(listener, nil, nil)
             guard s >= 0 else { return }
@@ -82,7 +82,7 @@ final class LocalSampleServer {
 
     /// Sends to every program without waiting; one that left, or fell too
     /// far behind, is dropped.
-    func send(_ data: Data) {
+    package func send(_ data: Data) {
         var kept: [(socket: Int32, waiting: Data)] = []
         for var client in clients {
             client.waiting.append(data)

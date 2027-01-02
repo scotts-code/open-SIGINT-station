@@ -5,6 +5,7 @@
 import Foundation
 @testable import SIGINTDecode
 import SIGINTMesh
+@testable import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -81,7 +82,7 @@ final class BalloonListTests: XCTestCase {
                 vaisala += list.filter { $0.fields["type"] == "RS41" }.count
                 graw += list.filter { $0.fields["type"] == "DFM" }.count
             }
-            controller.apply(events)
+            controller.runner.apply(events)
         }
         for start in stride(from: 0, to: iq.count, by: chunk) {
             take(pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? [])
@@ -138,16 +139,16 @@ final class BalloonListTests: XCTestCase {
     func testABoxGivesOneLinePerBalloon() async {
         let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
         // Drawn on the upper tone only.
-        let (outcome, text) = DecoderController.decodeBox(registry: registry, decoderID: "radiosonde", samples: signal(seconds: 2), sampleRate: rate,
+        let (outcome, text) = DecodeOnce.decodeBox(registry: registry, decoderID: "radiosonde", samples: signal(seconds: 2), sampleRate: rate,
                                                           captureCenter: center, lowerHz: center + 60_000, upperHz: center + 64_000, startTime: 1_000)
         XCTAssertEqual(text, "Weather balloon: read 2 messages in this box.")
         let list = outcome.messages.map { m in
             DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: 1_000 + m.timeOffset), decoderID: m.decoderID, source: "Box", frequencyHz: m.frequencyHz,
                            snrDB: m.snrDB, text: m.text, fields: m.fields)
         }
-        XCTAssertEqual(DecoderController.perBalloon(list).map(\.text),
+        XCTAssertEqual(FrameLists.perBalloon(list).map(\.text),
                        ["Weather balloon Vaisala RS41 T0000001, 10.0000, 20.0000, height 5000 m, rising 5.0 m/s, calibration 2 of 51, 2 frames"])
-        let elsewhere = DecoderController.decodeBox(registry: registry, decoderID: "radiosonde", samples: [Float](repeating: 0, count: 500_000), sampleRate: rate,
+        let elsewhere = DecodeOnce.decodeBox(registry: registry, decoderID: "radiosonde", samples: [Float](repeating: 0, count: 500_000), sampleRate: rate,
                                                     captureCenter: 433e6, lowerHz: 433e6, upperHz: 433.02e6, startTime: 1_000)
         XCTAssertTrue(elsewhere.text.contains("not allowed here"), elsewhere.text)
     }

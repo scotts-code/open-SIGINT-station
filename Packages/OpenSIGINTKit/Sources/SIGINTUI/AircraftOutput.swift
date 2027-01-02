@@ -5,6 +5,7 @@
 import Foundation
 import Observation
 import SIGINTDecode
+import SIGINTOperations
 
 /// Hands the aircraft messages a receiver hears to map programs on this
 /// Mac, in the two formats such programs read. It listens on 127.0.0.1
@@ -94,13 +95,5 @@ public final class AircraftOutput {
         let now = beast.clientCount + baseStation.clientCount
         if now != programs { programs = now }
     }
-}
-
-/// A Mode S message and the aircraft it belongs to, as it stands after it.
-struct HeardFrame: Sendable {
-    var frame: ModeSFrame
-    var aircraft: Aircraft
-    var time: Date
-    var powerDBFS: Double?
 }
 #endif

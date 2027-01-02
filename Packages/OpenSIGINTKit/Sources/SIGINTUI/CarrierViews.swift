@@ -156,7 +156,7 @@ struct InventorySettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("Forget All") { controller.forgetCarrierMemory() }
+                        Button("Forget All") { controller.detections.forgetMemory() }
                             .help("Forgets every remembered slot and user name of this receiver. The carrier log is kept.")
                     }
                 }
@@ -185,7 +185,7 @@ struct InventorySettingsView: View {
                              step: 100, logarithmic: true, unit: "MB",
                              help: "Most disk saved carrier data may take. Past it, the oldest files are deleted.")
                 #endif
-                Text("\(controller.carrierSaveCount) saved this session, in Recordings/Carriers.")
+                Text("\(controller.detections.carrierSaveCount) saved this session, in Recordings/Carriers.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

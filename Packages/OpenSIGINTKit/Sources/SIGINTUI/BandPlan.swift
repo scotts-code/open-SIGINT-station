@@ -6,6 +6,7 @@ import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
 import SIGINTIdentify
+import SIGINTOperations
 import SIGINTProfiles
 
 /// A named stretch of spectrum to jump to from the Band menu.
