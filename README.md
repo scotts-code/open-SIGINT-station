@@ -1,8 +1,7 @@
 # open-SIGINT-station
 
-A receive-only spectrum awareness app for macOS, with iPadOS and iOS to follow
-from the same SwiftUI codebase. One or more software-defined radios stream IQ
-to the app, which shows a professional waterfall, measures every emission it
+A receive-only spectrum awareness app for macOS. A software-defined radio
+streams IQ to the app, which shows a professional waterfall, measures every emission it
 finds, labels the ones it can recognize and decodes the ones that have open
 decoders.
 
@@ -10,8 +9,33 @@ It is built for hobby, research and teaching use, and is shared so that
 students and RF enthusiasts can learn from it and build on it. It is **not**
 for intercepting private communications.
 
-> **Status:** early development (v1, Phase 0: Foundations). Nothing here is
-> usable yet.
+> **Status:** early development, version 0.1. The Mac app runs and is tested
+> on one Mac with an SDRplay RSPduo. There is no download yet: you build it
+> from source. Some features have only been tested on synthetic signals, and
+> their pages in `Docs/` say so.
+
+## What it does today
+
+- **Shows the spectrum:** a live spectrum and waterfall with zoom, markers,
+  band plan bars and numbered boxes that keep their raw signal. Recordings
+  play back through the same display.
+- **Listens:** AM, SSB, CW, narrow and wide FM, and FreeDV digital voice. HD
+  Radio and some other digital voice modes work through separate programs you
+  install yourself.
+- **Measures:** frequency, bandwidth, level, pulses, sweeps and symbol rate,
+  each with its uncertainty. There are separate windows for radar pulses and
+  for the bits in a burst.
+- **Suggests what a signal is:** published signal types ranked against the
+  measurements, with what fits and what doesn't. "Unknown" is a normal answer.
+- **Decodes:** FT8, FT4, WSPR, Morse, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL,
+  D-STAR call signs and text, ALE station addresses, Meshtastic, ADS-B
+  aircraft and two makes of weather balloon.
+- **Works unattended:** scans, scheduled recordings, alerts, a log of carriers
+  and summary reports.
+- **Explains the surroundings:** space weather, chirp sounders, electron
+  content from GPS files, and local interference.
+- **Keeps itself honest:** receiver and antenna profiles, frequency and level
+  calibration, and a self-test.
 
 ## How it works: externals first
 
@@ -32,11 +56,13 @@ hardware can resolve.
 
 | Receiver | Role | Status |
 |----------|------|--------|
-| Recorded SigMF files | Works on any Mac with no hardware | Phase 0 |
-| SDRplay RSPduo | Reference test and validation receiver | Phase 1 |
-| FUNcube Dongle Pro+ | Additional receiver | Planned |
-| HackRF Pro | Wideband receiver, up to 6 GHz | After v1 |
-| RTL-SDR and networked SDRs | Additional receivers | After v1 |
+| SigMF and raw IQ recordings | Work on any Mac with no hardware | Working |
+| Simulated receiver | Tries the live controls with no hardware | Working |
+| SDRplay RSPduo | Reference test and validation receiver, one or both tuners | Working; needs the SDRplay API ([setup](Docs/sdrplay-rspduo.md)) |
+| HackRF One | Wideband receiver, up to 6 GHz, receive only | Driver built, not yet tried on the hardware ([notes](Docs/sdr-and-analyzer-profiles.md)) |
+| Amateur radios with an I/Q output, tinySA Ultra+ | Planning measurements | Profiles only, no drivers ([radios](Docs/ham-radio-profiles.md)) |
+
+One receiver runs at a time.
 
 ## Safeguards
 
@@ -54,17 +80,6 @@ The repository itself is guarded too: a privacy check on every commit and in
 CI blocks personal emails, locations, home paths, real recordings and any
 private terms you list. See "Privacy" in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Roadmap to v1
-
-Each phase ends with a test gate run on the RSPduo against real signals.
-
-0. **Foundations:** repository, Xcode project, C++ DSP core, SigMF file playback, CI
-1. **Receiver and waterfall:** RSPduo driver, Metal waterfall, analysis band, IQ recording
-2. **Detect and measure externals:** detection, measurements with uncertainty, signal log, WWV calibration
-3. **Mesh and Flipper:** LoRa and Meshtastic headers, Flipper Zero Wi-Fi scan import
-4. **Identify and decode:** rule-based identification and open decoders
-5. **Release:** teaching guide, sample recordings, build guide
-
 ## Building
 
 Requires a Mac with Apple silicon, macOS 14 or later and Xcode 16 or later.
@@ -74,11 +89,15 @@ Requires a Mac with Apple silicon, macOS 14 or later and Xcode 16 or later.
 3. Press Run (⌘R).
 
 The Mac build signs to run locally, so no Apple Developer account is needed.
-To build for an iPad or iPhone, choose your personal team under Signing &
+The code also builds for an iPad or iPhone, but the interface is made for the
+Mac. To try it there, choose your personal team under Signing &
 Capabilities first.
 
-To try playback without a receiver, make a synthetic recording and open it
-(see [Samples/README.md](Samples/README.md)):
+To use an SDRplay receiver, install the SDRplay API first, then follow
+[Setting up a Mac](Docs/sdrplay-rspduo.md#setting-up-a-mac).
+
+To try the app without a receiver, choose the simulated receiver, or make a
+synthetic recording and open it (see [Samples/README.md](Samples/README.md)):
 
 ```
 python3 Tools/make_test_signal.py --out Samples/synthetic_scene --seconds 2
@@ -100,26 +119,74 @@ tests on Linux with Swift 6.1 or later.
 | `Packages/OpenSIGINTKit/Sources/SIGINTLoRa` | LoRa physical layer: chirp detection, spreading factor and bandwidth measurement, synchronization, frame decoding |
 | `Packages/OpenSIGINTKit/Sources/SIGINTMesh` | Meshtastic: presets and frequency slots, packet headers, protobufs, decryption for your own channels, node list |
 | `Packages/OpenSIGINTKit/Sources/SIGINTFlipper` | Flipper Zero imports: ESP32 Marauder passive Wi-Fi scans (pcap and serial logs) |
-| `Packages/OpenSIGINTKit/Sources/SIGINTSources` | Signal sources: SigMF file playback now, receivers from Phase 1 |
-| `Packages/OpenSIGINTKit/Sources/SIGINTMeasure` | Phase 2 measurement models: values with uncertainty, PDWs, PRI (CDIF/SDIF, stagger, jitter, dwell), scan, bandwidth, sweeps, pulse grouping, reports |
-| `Packages/OpenSIGINTKit/Sources/SIGINTDetect` | Phase 2 pipeline from IQ to reports: band selection, spectrogram CFAR, channelized pulse extraction (C++ `dsp_detect`), receiver-profile accuracy |
-| `Packages/OpenSIGINTKit/Sources/SIGINTIdentify` | Phase 4 identification on top of the measurements: signature library format and matcher (uses each measurement's uncertainty), US allocation lookup, unidentified log |
+| `Packages/OpenSIGINTKit/Sources/SIGINTSources` | Signal sources: recording playback, the simulated receiver, the interface every receiver driver follows, and the IQ recorder |
+| `Packages/OpenSIGINTKit/Sources/SIGINTSDRplay`, `CSDRplayShim` | SDRplay RSPduo driver. It loads the vendor's library at run time; nothing of it is in this repository |
+| `Packages/OpenSIGINTKit/Sources/SIGINTHackRF`, `CHackRFShim` | HackRF One driver, receive only |
+| `Packages/OpenSIGINTKit/Sources/SIGINTStation` | The [station engine](Docs/station-engine.md): takes in samples, holds them in a ring buffer, and feeds the display, the sound and the decoders |
+| `Packages/OpenSIGINTKit/Sources/SIGINTOperations` | Monitoring and scanning, run without a window |
+| `Packages/OpenSIGINTKit/Sources/SIGINTScan` | Scan plans, the scan schedule and survey results |
+| `Packages/OpenSIGINTKit/Sources/SIGINTAudio` | Listening: demodulators, access tone reader, speaker output and WAV files |
+| `Packages/OpenSIGINTKit/Sources/SIGINTDisplay` | Display math apart from the views: color maps, scales, zoom detail, the carrier tracker and waterfall history |
+| `Packages/OpenSIGINTKit/Sources/SIGINTRadar` | Radar analysis: emitters, pulse tables, intrapulse modulation and labels |
+| `Packages/OpenSIGINTKit/Sources/SIGINTFrames` | Bits workspace: signal traces, demodulation, symbol timing, line codes and frame structure |
+| `Packages/OpenSIGINTKit/Sources/SIGINTMemories` | Saved frequencies, with CHIRP and RT Systems files |
+| `Packages/OpenSIGINTKit/Sources/SIGINTOrbit` | Satellite orbits, passes and Doppler |
+| `Packages/OpenSIGINTKit/Sources/SIGINTMeasure` | Measurement models: values with uncertainty, PDWs, PRI (CDIF/SDIF, stagger, jitter, dwell), scan, bandwidth, sweeps, pulse grouping, reports |
+| `Packages/OpenSIGINTKit/Sources/SIGINTDetect` | From IQ to reports: band selection, spectrogram CFAR, channelized pulse extraction (C++ `dsp_detect`), receiver-profile accuracy |
+| `Packages/OpenSIGINTKit/Sources/SIGINTIdentify` | Identification on top of the measurements: signature library and matcher (uses each measurement's uncertainty), over-the-horizon radar ranking, US allocations, the band plan and the unidentified log |
 | `Packages/OpenSIGINTKit/Sources/SIGINTDecode` | Decoder plug-ins behind the privacy gate (N-12): the registry checks the blocklist before any decoder runs; FT8, FT4, WSPR, ALE (station addresses only), CW (Morse), RTTY, PSK31, MFSK16, APRS (packets), SSTV (pictures), SELCAL (calls to aircraft), D-STAR (callsigns and text), ADS-B (aircraft) and weather balloon (radiosonde) decoders, with aircraft output for map programs on the same computer |
 | `Packages/OpenSIGINTKit/Sources/SIGINTFreeDV`, `CFreeDV` | FreeDV digital voice (RADE V1 and V2): centering, voice and call signs. `CFreeDV` holds code from the FreeDV project and Opus, see THIRD_PARTY_NOTICES.md |
 | `Packages/OpenSIGINTKit/Sources/SIGINTPropagation` | Propagation context: NOAA SWPC space weather (Kp, solar flux, X-rays, flares) and ionosonde foF2/MUF, fetched only when turned on, cached, and explained for the timeline |
 | `Packages/OpenSIGINTKit/Sources/SIGINTIonosphere` | Electron content (TEC) and ROTI from GNSS observation files: RINEX 2 to 4 and compact RINEX readers, lost-cycle detection |
-| `Packages/OpenSIGINTKit/Sources/SIGINTAnalysis` | Signal processing in Swift: spectrum estimation now, measurements from Phase 2 |
+| `Packages/OpenSIGINTKit/Sources/SIGINTAnalysis` | Spectrum estimation for the display and Listen Zoom |
 | `Packages/OpenSIGINTKit/Sources/SIGINTUI` | SwiftUI views shared by Mac, iPad and iPhone |
-| `Tools/` | Helper scripts: the privacy check and the synthetic recording generators (`make_test_signal.py`, `sigint-synth`), and `sigint-orbit` for satellite passes and Doppler tables |
+| `Tools/` | Helper scripts: the privacy check, the synthetic recording generators (`make_test_signal.py`, `sigint-synth`), `sigint-rx` to check a receiver from the command line, and `sigint-orbit` for satellite passes and Doppler tables |
 | `Design/icons/` | App icon sources (SVG). `Tools/make-app-icon Design/icons/<file>.svg` renders one into every AppIcon size; needs `brew install librsvg` |
-| `Samples/` | Sample recordings and where to find more |
+| `Samples/` | How to make synthetic sample recordings |
 | `Docs/teaching/` | The [teaching guide](Docs/teaching/README.md) for the externals-first method: lessons on synthetic scenes with answers to check (text under CC BY-NC 4.0) |
 | `Docs/signals/` | The [signal catalog](Docs/signals/README.md), an observer's guide to the waterfall: how to spot each kind of signal, why it looks that way and what it is used for |
-| `Docs/` | How the decoders and measurements work, for students: [LoRa and Meshtastic](Docs/lora-and-meshtastic.md), [measuring signal externals](Docs/phase2-measurement.md), [the signal characteristics format](Docs/signal-characteristics-format.md) and [our SigMF fields](Docs/oss.sigmf-ext.md), [identifying signals](Docs/phase4-identification.md), [the band plan](Docs/band-plan.md), [memories, banks and CHIRP files](Docs/memories.md), [decoders and the privacy gate](Docs/decoders.md), [amateur radio receiver profiles](Docs/ham-radio-profiles.md), [HackRF, tinySA and LBE-1421](Docs/sdr-and-analyzer-profiles.md), [propagation context](Docs/propagation-context.md), [automatic scanning](Docs/automatic-scanning.md), [the chirp finder](Docs/chirp-finder.md), [electron content from GPS files](Docs/ionosphere-tec.md), [finding local interference](Docs/interference.md), [unattended monitoring](Docs/unattended-monitoring.md), [the self-test](Docs/self-test.md), [exporting to Wireshark](Docs/wireshark-export.md), [opening raw IQ files](Docs/raw-iq-import.md), [the bits workspace](Docs/bits-workspace.md), [the station engine refactor](Docs/station-engine.md), [satellite orbits and Doppler](Docs/satellite-doppler.md) (step 1 of the [plan](Docs/satellite-doppler-assessment.md)); trying it on a Mac is in the [Mac test checklist](Docs/mac-test-checklist.md); planned work is in [future features](Docs/future-features.md) |
+| `Docs/` | One page per feature, listed below |
 
-Receiver drivers with proprietary licences, such as the SDRplay API, are never
-included in this repository. Install them from their publisher; setup notes
-will follow in Phase 1.
+Receiver drivers with proprietary licenses, such as the SDRplay API, are never
+included in this repository. Install them from their publisher.
+
+## Documentation
+
+- **Using the app:** [mouse and keyboard controls](Docs/controls.md),
+  [settings](Docs/settings.md), [the save folder](Docs/save-folder.md),
+  [saved analyses](Docs/analysis-sessions.md), [memories](Docs/memories.md),
+  [the band plan](Docs/band-plan.md), [the self-test](Docs/self-test.md)
+- **Measuring and identifying:**
+  [measuring signal externals](Docs/phase2-measurement.md),
+  [identifying signals](Docs/phase4-identification.md),
+  [over-the-horizon radars](Docs/othr-identification.md),
+  [radar analysis](Docs/radar-analysis.md),
+  [the bits workspace](Docs/bits-workspace.md),
+  [weak signals](Docs/weak-signals.md)
+- **Decoding:** [decoders and the privacy gate](Docs/decoders.md),
+  [LoRa and Meshtastic](Docs/lora-and-meshtastic.md)
+- **Watching a band:** [the carrier inventory](Docs/carrier-inventory.md),
+  [background noise](Docs/background-characterization.md),
+  [local interference](Docs/interference.md),
+  [automatic scanning](Docs/automatic-scanning.md),
+  [unattended monitoring](Docs/unattended-monitoring.md)
+- **The ionosphere and satellites:**
+  [propagation context](Docs/propagation-context.md),
+  [the chirp finder](Docs/chirp-finder.md),
+  [electron content from GPS files](Docs/ionosphere-tec.md),
+  [satellite orbits and Doppler](Docs/satellite-doppler.md)
+- **Receivers and calibration:** [SDRplay RSPduo](Docs/sdrplay-rspduo.md),
+  [HackRF, tinySA and LBE-1421](Docs/sdr-and-analyzer-profiles.md),
+  [amateur radio receiver profiles](Docs/ham-radio-profiles.md),
+  [signal chain and calibration](Docs/signal-chain-and-calibration.md),
+  [the component library](Docs/component-library.md)
+- **Files:** [the signal characteristics format](Docs/signal-characteristics-format.md),
+  [our SigMF fields](Docs/oss.sigmf-ext.md),
+  [opening raw IQ files](Docs/raw-iq-import.md),
+  [exporting to Wireshark](Docs/wireshark-export.md)
+- **Developing:** [the station engine](Docs/station-engine.md),
+  [radar test scenes](Docs/radar-test-scenes.md),
+  [the Mac test checklist](Docs/mac-test-checklist.md)
 
 ## Contributing
 
