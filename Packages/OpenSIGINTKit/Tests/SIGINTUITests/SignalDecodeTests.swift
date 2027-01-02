@@ -110,12 +110,39 @@ final class SignalDecodeTests: XCTestCase {
         }
         let result = try run(input(iq, rate: rate, center: 7.457e6, width: 3_000))
         XCTAssertEqual(result.headline, "2-tone FSK, 850 Hz shift, 75 baud. The exact system is unknown.")
-        XCTAssertEqual(result.attempts.map(\.id), [RTTYDecoder.id], "\(result.attempts)")
+        XCTAssertEqual(result.attempts.map(\.id), [RTTYDecoder.id, FSKDecoder.id], "\(result.attempts)")
+        XCTAssertEqual(result.attempts.last?.text.hasPrefix("2-tone FSK, 850 Hz shift, 75 baud. No known pattern"), true, "\(result.attempts)")
         XCTAssertEqual(result.level, .modulation)
         XCTAssertNil(result.confirmed)
         // Its figures do fit radioteletype, which stays in the list with that remark.
-        XCTAssertEqual(result.probable.map(\.id), ["rtty"])
+        XCTAssertEqual(Set(result.probable.map(\.id)), ["rtty", "kw46"])
         XCTAssertTrue(result.untried.isEmpty)
+    }
+
+    func testAPatternInTheBitsNamesTheSystem() async throws {
+        // 50 baud data on a 75 baud clock, as the fleet broadcast is sent.
+        let rate = 8_000.0, sync = FSKModulator.fleetSync(count: 400)
+        var iq = noise(20, rate: rate, level: 0.1), state: UInt32 = 0x1234_5678
+        var bits: [Bool] = []
+        for i in 0 ..< 1_000 {
+            (state ^= state << 13, state ^= state >> 17, state ^= state << 5)
+            let random = state & 1 == 1
+            bits.append(i % 7 == 0 ? sync[i / 7] : random)
+        }
+        var clock: [Bool] = []
+        for pair in 0 ..< 500 { clock += [bits[2 * pair], bits[2 * pair], bits[2 * pair + 1]] }
+        FSKModulator.add(clock, to: &iq, sampleRate: rate, centerHz: 300, shiftHz: 850, baud: 75) { _, _ in 0.3 }
+        let result = try run(input(iq, rate: rate, center: 7.457e6, width: 3_000))
+        XCTAssertEqual(result.confirmed, "KW-46 fleet broadcast", "\(result.headline) \(result.attempts)")
+        XCTAssertEqual(result.attempts.last?.id, FSKDecoder.id)
+
+        // A speed and a shift that no protocol in the list has.
+        var odd = noise(8, rate: rate, level: 0.1)
+        FSKModulator.add(bits, to: &odd, sampleRate: rate, centerHz: 0, shiftHz: 600, baud: 120) { _, _ in 0.3 }
+        let other = try run(input(odd, rate: rate, center: 7.457e6, width: 3_000))
+        XCTAssertEqual(other.attempts.map(\.id), [FSKDecoder.id], "\(other.headline)")
+        XCTAssertNil(other.confirmed)
+        XCTAssertTrue(other.headline.hasSuffix("The exact system is unknown."), other.headline)
     }
 
     func testBalloonsAreConfirmedByKind() async throws {
