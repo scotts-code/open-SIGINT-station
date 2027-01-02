@@ -116,8 +116,10 @@ final class StationControllerTests: XCTestCase {
         let controller = makeController()
         try openSimulated(controller)
         defer { controller.close() }
-        try await wait(60) { (controller.capture.sampleRange(channel: 0)?.count ?? 0) > 2_000_000 }
-        for milliseconds in [0, 2, 10, 40, 150, 400] {
+        var rounds = [0, 2, 10, 40, 150, 400], again = 0
+        while let milliseconds = rounds.first {
+            try await wait(60) { (controller.capture.sampleRange(channel: 0)?.count ?? 0) > 2_000_000 }
+            let stream = controller.streamSession
             controller.recordFromBuffer(seconds: 1)
             XCTAssertTrue(controller.isRecording, controller.errorMessage ?? "")
             if milliseconds > 0 { try await Task.sleep(for: .milliseconds(milliseconds)) }
@@ -126,11 +128,18 @@ final class StationControllerTests: XCTestCase {
             try await wait(60, for: savingState(controller, atStop: backlog)) { controller.savedRecording != nil }
             let url = try XCTUnwrap(controller.savedRecording)
             let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
+            // File names go by the second.
+            try await Task.sleep(for: .milliseconds(1_100))
+            // On a computer that stood still for 3 s the receiver was started
+            // again, which empties the buffer: that stop is tried again.
+            if controller.streamSession != stream, again < 5 {
+                again += 1
+                continue
+            }
+            rounds.removeFirst()
             XCTAssertGreaterThanOrEqual(recording.sampleCount, 2_000_000, "stopped after \(milliseconds) ms")
             XCTAssertNil(controller.errorMessage)
             XCTAssertEqual(controller.capture.status().recordedSeconds, 0)
-            // File names go by the second.
-            try await Task.sleep(for: .milliseconds(1_100))
         }
     }
 
