@@ -637,7 +637,7 @@ extension StationController {
         let ids = Set(shownEvents.map(\.id))
         guard !ids.isEmpty else { return }
         undoable("Clear Events") {
-            spectrumEvents.clear(ids)
+            detections.events.clear(ids)
             displayUndo.openEvents.formUnion(ids)
         }
         if let id = selectedEventID, ids.contains(id) { selectedEventID = nil }

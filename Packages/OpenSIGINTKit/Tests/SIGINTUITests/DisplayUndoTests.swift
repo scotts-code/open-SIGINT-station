@@ -6,6 +6,7 @@ import Foundation
 import SIGINTCore
 @testable import SIGINTDisplay
 import SIGINTSources
+import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -147,7 +148,7 @@ final class DisplayUndoTests: XCTestCase {
                           frequency: 7e6 ... 7.1e6, peakExcessDB: 10, peakLevelDB: -50, isOpen: open)
         }
         controller.historySettings.shownKinds = [.impulse]
-        controller.spectrumEvents.apply([event(1), event(2, open: true), event(3, .newCarrier)])
+        controller.detections.events.apply([event(1), event(2, open: true), event(3, .newCarrier)])
         controller.selectedEventID = 1
         controller.clearEvents()
         XCTAssertTrue(controller.shownEvents.isEmpty)
@@ -157,7 +158,7 @@ final class DisplayUndoTests: XCTestCase {
         XCTAssertEqual(names(controller), ["Clear Events"])
 
         // One still going on is followed but stays off the list; a new one shows.
-        controller.spectrumEvents.apply([event(2, end: 9), event(4)])
+        controller.detections.events.apply([event(2, end: 9), event(4)])
         XCTAssertEqual(controller.shownEvents.map(\.id), [4])
         controller.forgetDisplayEdits()
         controller.undoDisplayEdit()
@@ -166,7 +167,7 @@ final class DisplayUndoTests: XCTestCase {
         controller.redoDisplayEdit()
         XCTAssertEqual(controller.shownEvents.map(\.id), [4])
         // Gone with the history.
-        controller.spectrumEvents.prune(before: 6)
+        controller.detections.events.prune(before: 6)
         controller.undoDisplayEdit()
         XCTAssertTrue(controller.shownEvents.isEmpty)
     }

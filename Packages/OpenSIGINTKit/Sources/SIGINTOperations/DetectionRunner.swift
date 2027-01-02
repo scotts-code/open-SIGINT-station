@@ -17,7 +17,7 @@ import SIGINTStation
 @Observable
 public final class DetectionRunner {
     /// The marked events, newest last.
-    public internal(set) var events = SpectrumEventList()
+    public package(set) var events = SpectrumEventList()
     /// Carriers on now, refreshed a few times a second.
     public internal(set) var carriers: [TrackedCarrier] = []
     /// Measurements and users of carriers on now (and of recent ones).

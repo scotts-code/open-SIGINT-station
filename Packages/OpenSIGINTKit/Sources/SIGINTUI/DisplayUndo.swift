@@ -245,7 +245,7 @@ extension StationController {
         if from.zones != to.zones { historySettings.backgroundZones = to.zones }
         if from.usesZones != to.usesZones { historySettings.useBackgroundZones = to.usesZones }
         if !edit.events.isEmpty {
-            if undo { spectrumEvents.restore(edit.events) } else { spectrumEvents.clear(edit.events) }
+            if undo { detections.events.restore(edit.events) } else { detections.events.clear(edit.events) }
         }
         for box in undo ? edit.boxes.reversed() : edit.boxes { apply(box, undo: undo) }
     }
