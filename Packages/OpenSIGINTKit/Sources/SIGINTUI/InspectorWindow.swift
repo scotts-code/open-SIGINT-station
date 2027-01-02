@@ -230,6 +230,7 @@ private struct InspectorContent: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 420)
+                if inspector.decoding.stage != .idle { DecodeSection(inspector: inspector) }
                 switch inspector.tab {
                 case .signal: signalContent
                 case .traces: TracesPanel(inspector: inspector)
@@ -348,6 +349,7 @@ private struct InspectorContent: View {
             PlaySavedButton(inspector: inspector)
             Button("Measure") { Task { await inspector.measure() } }
                 .help("Finds and measures the signals in this box and lists what each may be. Identify in the main window opens an inspector and does this for you.")
+            DecodeButton(inspector: inspector)
             if let id = inspector.selectionID {
                 if inspector.isRefined {
                     Button("Radar Analysis") {}
@@ -369,6 +371,13 @@ private struct InspectorContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(inspector.title).font(.headline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                if let warning = inspector.signalWarning {
+                    Text(warning)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help("What the waterfall shows in the missing part is not in this inspector. To keep more signal, raise the buffer under Raw Signal in the sidebar's Signals tab, or draw the box sooner.")
+                }
             }
             Spacer()
             if inspector.isWorking { ProgressView().controlSize(.small) }
@@ -514,6 +523,7 @@ private struct InspectorWaterfall: View {
     let inspector: InspectorController
     let colors: WaterfallColors
     let timeTicks: (CGFloat) -> [InspectorTimeTick]
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var dragStart: CGPoint?
     /// The smaller box being drawn, nil while drawing a slice line.
     @State private var drawnBox: CGRect?
@@ -521,6 +531,7 @@ private struct InspectorWaterfall: View {
     @State private var boxCache = PictureCache()
     /// The view when a pinch began.
     @State private var pinchStart: PictureZoom?
+    @State private var pointer = InspectorPointer()
 
     var body: some View {
         // Read in body so SwiftUI redraws when the lines arrive (see InspectorSpectrum).
@@ -559,7 +570,8 @@ private struct InspectorWaterfall: View {
                     context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: drawn))
                 }
                 guard isRegion else { return }
-                if let grid { InspectorGrid.draw(context, size: size, times: timeTicks(size.height), frequencies: grid(size.width)) }
+                if let grid { InspectorGrid.draw(context, size: size, times: timeTicks(size.height), frequencies: grid(size.width),
+                                                      increasedContrast: contrast == .increased) }
                 SignalMarks.drawWaterfall(context, size: size, signals: signals, band: band, time: time,
                                           highlighted: highlighted)
                 if let slice { SignalMarks.drawSlice(context, size: size, slice: zoom.onPicture(slice), rows: lines.count) }
@@ -570,6 +582,13 @@ private struct InspectorWaterfall: View {
             }
             .clipped()
             .contentShape(Rectangle())
+            .overlay { if isRegion { InspectorPointerView(inspector: inspector, pointer: pointer, size: geometry.size) } }
+            .onContinuousHover { phase in
+                switch phase {
+                case let .active(place): pointer.location = place
+                case .ended: if pointer.line == nil { pointer.location = nil }
+                }
+            }
             .gesture(isRegion ? slicing(size: geometry.size, band: band, time: time) : nil)
             .simultaneousGesture(isRegion ? pinching : nil)
             #if os(macOS)
@@ -608,6 +627,7 @@ private struct InspectorWaterfall: View {
                 pinchStart = start
                 // A pinch is not the start of a slice line.
                 dragStart = nil
+                pointer.line = nil
                 let factor = Double(value.magnification)
                 inspector.zoomPicture(frequency: factor, time: factor, atX: value.startAnchor.x, y: value.startAnchor.y, from: start)
             }
@@ -624,6 +644,7 @@ private struct InspectorWaterfall: View {
                 if dragStart == nil, shiftIsDown() { drawnBox = CGRect(origin: value.startLocation, size: .zero) }
                 let start = dragStart ?? value.startLocation
                 dragStart = start
+                pointer.location = value.location
                 if drawnBox != nil {
                     let x = min(max(value.location.x, 0), size.width), y = min(max(value.location.y, 0), size.height)
                     drawnBox = CGRect(x: min(start.x, x), y: min(start.y, y), width: abs(x - start.x), height: abs(y - start.y))
@@ -643,11 +664,13 @@ private struct InspectorWaterfall: View {
                 var line = WaterfallSlice(x0: zoom.boxX(drawn.x0), y0: zoom.boxY(drawn.y0), x1: zoom.boxX(drawn.x1), y1: zoom.boxY(drawn.y1))
                 line.width = width
                 inspector.slice = line
+                pointer.line = line
             }
             .onEnded { value in
                 defer {
                     dragStart = nil
                     drawnBox = nil
+                    pointer.line = nil
                 }
                 guard size.width > 0, size.height > 0 else { return }
                 if let box = drawnBox {

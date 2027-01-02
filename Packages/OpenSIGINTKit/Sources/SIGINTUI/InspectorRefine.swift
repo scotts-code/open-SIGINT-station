@@ -39,6 +39,8 @@ extension ExtractedRegion {
               let channel = Channel(from: Array(samples[(2 * first) ..< (2 * last)]), sampleRate: sampleRate, offset: offset, bandwidth: width),
               channel.count >= Self.minimumPart else { return nil }
         var smaller = self
+        // All of a part is in what was held.
+        smaller.coverage = nil
         let start = Double(first) / sampleRate, end = Double(last) / sampleRate
         let middle = centerFrequency + offset
         smaller.samples = channel.samples

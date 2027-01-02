@@ -11,6 +11,8 @@ import SIGINTDecode
 import SIGINTDetect
 import SIGINTFlipper
 import SIGINTFreeDV
+import SIGINTIdentify
+import SIGINTMeasure
 import SIGINTMesh
 import SIGINTOperations
 import SIGINTSources
@@ -20,6 +22,13 @@ import SIGINTStation
 public struct SelectionDecoder: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
+}
+
+/// Decoders for one modulation.
+public struct SelectionDecoderGroup: Identifiable, Equatable, Sendable {
+    public var name: String
+    public var decoders: [SelectionDecoder]
+    public var id: String { name }
 }
 
 /// An imported Flipper Zero Marauder scan.
@@ -272,6 +281,16 @@ public final class DecoderController {
             list.append(SelectionDecoder(id: DecoderPlan.meshID(preset), name: "Meshtastic \(preset.displayName)"))
         }
         return list
+    }
+
+    /// The same decoders, grouped by modulation as the signal library lists it.
+    public var selectionDecoderGroups: [SelectionDecoderGroup] {
+        let library = try? EncodingLibrary.bundled.get(), all = selectionDecoders
+        let families: [EncodingFamily?] = all.map { library?.family(ofDecoder: $0.id) }
+        return (EncodingFamily.allCases.map(Optional.some) + [nil]).compactMap { family in
+            let list = zip(all, families).filter { $0.1 == family }.map(\.0)
+            return list.isEmpty ? nil : SelectionDecoderGroup(name: family?.name ?? "Other", decoders: list)
+        }
     }
 
     /// Runs one decoder on the ⇧-drag box (its band and time), from the

@@ -123,7 +123,7 @@ public struct IQCoverage: Sendable, Equatable {
         return availableSeconds >= 0.999 * requestedSeconds ? .full : .partial
     }
 
-    /// One line for the selection's tool bar.
+    /// One line for the selection's tool bar and the inspector.
     public var summary: String {
         switch state {
         case .full:
@@ -158,6 +158,9 @@ public struct ExtractedRegion: Sendable {
     /// What the signal was received with, when that was kept with the box
     /// (settings may have changed since).
     var reception: SignalReception?
+    /// How much of the box this is, when its start was older than the raw
+    /// signal buffer. Nil when the start was still held.
+    public var coverage: IQCoverage?
     public var notes: [String]
 
     public var count: Int { samples.count / 2 }
@@ -199,11 +202,11 @@ public struct ExtractedRegion: Sendable {
                                recorded: held.map { ($0.lowerBound - captureCenter) ... ($0.upperBound - captureCenter) })
         startIndex = slice.startIndex
         startTime = timeOfSample(slice.startIndex)
-        var notes: [String] = []
         if slice.tooOldSamples > 0 {
-            notes.append(String(format: "The first %.1f s of the box is older than the raw signal buffer and is left out.",
-                                Double(slice.tooOldSamples) / slice.sampleRate))
+            let held = min(region.samples.lowerBound + slice.tooOldSamples, region.samples.upperBound)
+            coverage = IQCoverage(region: region, buffered: held ..< region.samples.upperBound)
         }
+        var notes: [String] = []
         if slice.missingSamples > 0 {
             notes.append("\(slice.missingSamples) samples the receiver dropped are zeros.")
         }

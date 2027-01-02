@@ -81,8 +81,17 @@ public final class InspectorController: Identifiable {
     /// The latest (live) or the average (region) spectrum.
     public private(set) var spectrum: [Float] = []
     public private(set) var extract: ExtractedRegion? {
-        didSet { repeats = RepeatSearch() }
+        didSet {
+            repeats = RepeatSearch()
+            decodeNumber += 1
+            decodeTask?.cancel()
+            decoding = SignalDecode()
+        }
     }
+    /// What Decode found in `extract` (see SignalDecode).
+    public internal(set) var decoding = SignalDecode()
+    @ObservationIgnored var decodeTask: Task<SignalDecode, Never>?
+    @ObservationIgnored var decodeNumber = 0
     /// What Find Repeats found in `extract` (see InspectorRepeats).
     public internal(set) var repeats = RepeatSearch()
     /// Power over time for a region, dBFS.
@@ -130,6 +139,9 @@ public final class InspectorController: Identifiable {
     /// Seconds the traces show (nil: the whole region).
     public var traceWindow: ClosedRange<Double>?
     public private(set) var notes: [String] = []
+    /// The raw signal of the box is missing or covers only its newest part,
+    /// in the words of the box's tool bar. Stays after measuring.
+    public private(set) var signalWarning: String?
     public internal(set) var isWorking = false
     public private(set) var channelRate: Double = 0
     #if canImport(AVFoundation)
@@ -384,7 +396,7 @@ public final class InspectorController: Identifiable {
         isWorking = true
         defer { isWorking = false }
         guard let extracted = await station.extract(region) else {
-            notes = [station.coverage(of: region).summary]
+            signalWarning = station.coverage(of: region).summary
             return
         }
         whole = nil
@@ -465,6 +477,7 @@ public final class InspectorController: Identifiable {
         zooming?.cancel()
         (zoom, linesZoom, boxPicture, pickedZoomFFT) = (.whole, .whole, nil, false)
         extract = extracted
+        signalWarning = extracted.coverage.flatMap { $0.state == .full ? nil : $0.summary }
         channelRate = extracted.sampleRate
         frameAnalysis = nil
         constellation = []
