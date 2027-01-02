@@ -62,7 +62,7 @@ struct ColorSettings {
         return ColorSettings(
             map: now.colorMap, shownMap: now.colorMap, canFollowMain: false, autoRange: now.autoScale, scale: now.scale,
             range: -200 ... 20, midtones: now.midtones,
-            rangeHelp: "On: fits Darkest and Brightest to the noise and the strongest signal, slowly. Each waterfall line keeps the range it was drawn with. Moving Darkest or Brightest turns it off.",
+            rangeHelp: "Auto range\nOn: fits Darkest and Brightest to the noise and the strongest signal, slowly. Each waterfall line keeps the range it was drawn with. Moving Darkest or Brightest, under Colors…, turns it off.",
             setMap: { if let map = $0 { controller.waterfall.colorMap = map } },
             setAutoRange: { controller.waterfall.autoScale = $0 },
             setLimit: { key, level in
@@ -82,7 +82,7 @@ struct ColorSettings {
             map: look.colorMap, shownMap: look.colorMap ?? station.waterfall.colorMap, canFollowMain: true,
             autoRange: inspector.autoScale, scale: scale,
             range: min(range.lowerBound, low) ... max(range.upperBound, high), midtones: look.midtones,
-            rangeHelp: "On: fits Darkest and Brightest to this box. Moving either turns it off.",
+            rangeHelp: "Auto range\nOn: fits Darkest and Brightest to this box. Moving either, under Colors…, turns it off.",
             setMap: { inspector.look.colorMap = $0 },
             setAutoRange: { inspector.autoScale = $0 },
             setLimit: { inspector.setColorLimit($0, to: $1) },
@@ -94,8 +94,9 @@ struct ColorSettings {
 #if canImport(SwiftUI) && canImport(Observation)
 import SwiftUI
 
-/// Opens the color settings of a waterfall in a popover.
-struct ColorSettingsButton: View {
+/// Auto range, and the button that opens the other color settings of a
+/// waterfall in a popover.
+struct ColorSettingsRow: View {
     /// Asked for again on every change, so the open popover stays current.
     private let settings: @MainActor () -> ColorSettings
     @State private var isOpen = false
@@ -105,9 +106,15 @@ struct ColorSettingsButton: View {
     }
 
     var body: some View {
-        Button("Colors…") { isOpen.toggle() }
-            .help("Color scheme, range and midtones of this waterfall. They change the picture only, not the measurements.")
-            .popover(isPresented: $isOpen) { ColorSettingsView(settings: settings) }
+        let now = settings()
+        HStack(spacing: 12) {
+            Toggle("Auto range", isOn: Binding(get: { now.autoRange }, set: { now.setAutoRange($0) }))
+                .help(now.rangeHelp)
+            Button("Colors…") { isOpen.toggle() }
+                .help("Color scheme, darkest and brightest levels, and midtones of this waterfall. They change the picture only, not the measurements.")
+                .popover(isPresented: $isOpen) { ColorSettingsView(settings: settings) }
+        }
+        .fixedSize()
     }
 }
 
@@ -127,8 +134,6 @@ private struct ColorSettingsView: View {
             ColorScaleBar(colors: now.colors)
                 .frame(height: 12)
                 .help("The colors from Darkest, at the left, to Brightest.")
-            Toggle("Auto range", isOn: Binding(get: { now.autoRange }, set: { now.setAutoRange($0) }))
-                .help(now.rangeHelp)
             NumberSlider(title: "Darkest", value: limit(\.floorDB), range: now.range, step: 0.5, unit: "dBFS", decimals: 1,
                          help: "Levels at or below this get the darkest color. Set it just under the noise.", isAutomatic: now.autoRange)
             NumberSlider(title: "Midtones", value: Binding(get: { settings().midtonesLevel }, set: { settings().setMidtonesLevel($0) }),
@@ -141,7 +146,7 @@ private struct ColorSettingsView: View {
                 Spacer()
                 Button("Reset to Defaults") { now.reset() }
                     .disabled(now.isDefault)
-                    .help("Puts back the color scheme, Auto range and even midtones of this waterfall.")
+                    .help("Puts back the color scheme and even midtones of this waterfall, and turns Auto range on.")
             }
         }
         .controlSize(.small)

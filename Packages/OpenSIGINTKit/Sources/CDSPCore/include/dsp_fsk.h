@@ -1,37 +1,46 @@
 // open-SIGINT-station: C++ DSP core, C interface.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// Two-tone signals (FSK): the loops over samples of the RTTY and FSK decoders.
+// Two-tone FSK with a known sync word, as weather balloons send it.
 
 #ifndef OPEN_SIGINT_DSP_FSK_H
 #define OPEN_SIGINT_DSP_FSK_H
-
-#include "dsp_core.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/// Power of a tone over each bit, and how fast its phase turns in it (hertz).
-/// `places` bits start `step` samples apart, each `steps` steps long.
-/// Returns 0, or -1 when there is no memory.
-int dsp_fsk_tone(const float *iq, int count, double sample_rate, double hertz, double baud, double step, int steps, int places, double *power,
-                 double *drift);
+/// A place where the sync word was found.
+typedef struct dsp_fsk_hit {
+    /// Sample at which its first bit starts.
+    double start;
+    /// Middle between the two tones, hertz from 0.
+    double center;
+    /// How far a 1 is above the middle, hertz; negative when the tones are swapped.
+    double deviation;
+    /// How well it matches, 0 to 1.
+    double score;
+} dsp_fsk_hit;
 
-/// Judges at each place which of two tones was sent. Each tone's level is
-/// followed by itself over `reach` places either side, because fading often
-/// takes one and leaves the other. `evidence` is above zero for the lower
-/// tone, in natural-log units, and held to `limit`. Each of the `rounds`
-/// sharpens the levels. Returns 0, or -1 when there is no memory.
-int dsp_fsk_judge(const double *upper, const double *lower, int places, double noise, int reach, int steps, int rounds, double limit, double *evidence,
-                  double *upper_level, double *lower_level);
+/// Finds a sync word, with either sense of the tones.
+/// - hertz: the frequency at each sample (`dsp_packet_frequency`).
+/// - limit: frequencies further than this from 0 count as this far.
+/// - sync: one byte a bit, 0 or 1.
+/// - least: the score a hit needs.
+/// Returns how many hits were written, in order of time.
+int dsp_fsk_find(const float *hertz, int count, double limit, double samples_per_bit, const unsigned char *sync, int bits,
+                 double least, dsp_fsk_hit *hits, int capacity);
 
-/// Power spectrum of the changes of a value over `reach` places, `size` / 2
-/// lines of it. `size` is the FFT's. Returns 0, or -1 when there is no memory.
-int dsp_fsk_changes(dsp_fft *fft, const double *values, int count, int reach, int size, double *power);
-
-/// Phase of a signal so far, in turns: `count` + 1 values.
-void dsp_fsk_turns(const float *iq, int count, double *turns);
+/// Reads `bits` bits from the start of a hit, sync word included. Writes one
+/// value a bit to `soft`: positive for a 1, and the larger the surer. Corrects
+/// the hit's start, middle and deviation by what is there, the deviation
+/// between `least_deviation` and `most_deviation` hertz. `plain` gets the bits by
+/// the frequency alone: worse in noise, but it does not mind a signal whose
+/// phase is not as expected, as one rebuilt from sound. Returns 1, or 0 when
+/// the samples end before the bits do or the sync word does not fit after all.
+int dsp_fsk_read(const float *iq, const float *hertz, int count, double sample_rate, double limit, double samples_per_bit,
+                 const unsigned char *sync, int sync_bits, double least_deviation, double most_deviation, int bits,
+                 dsp_fsk_hit *hit, float *soft, float *plain);
 
 #ifdef __cplusplus
 }

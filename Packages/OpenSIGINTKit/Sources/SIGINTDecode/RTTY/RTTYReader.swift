@@ -73,7 +73,7 @@ struct RTTYReader {
         guard count > 8 * Self.steps else { return nil }
         func tone(_ hz: Double) -> (power: [Double], drift: [Double]) {
             var power = [Double](repeating: 0, count: count), drift = power
-            _ = dsp_fsk_tone(iq, Int32(n), sampleRate, hz, baud, step, Int32(Self.steps), Int32(count), &power, &drift)
+            _ = dsp_twotone_tone(iq, Int32(n), sampleRate, hz, baud, step, Int32(Self.steps), Int32(count), &power, &drift)
             return (power, drift)
         }
         let (up, upDrift) = tone(shiftHz / 2), (low, lowDrift) = tone(-shiftHz / 2)
@@ -81,7 +81,7 @@ struct RTTYReader {
         let reach = Int(0.8 * baud * Double(Self.steps))
 
         var l = [Double](repeating: 0, count: count), a = l, b = l
-        _ = dsp_fsk_judge(up, low, Int32(count), noise, Int32(reach), Int32(Self.steps), Int32(rounds), Self.limit, &l, &a, &b)
+        _ = dsp_twotone_judge(up, low, Int32(count), noise, Int32(reach), Int32(Self.steps), Int32(rounds), Self.limit, &l, &a, &b)
         (upper, lower, evidence, upperLevel, lowerLevel) = (up, low, l, a, b)
         self.noise = noise
         (upperDrift, lowerDrift) = (upDrift, lowDrift)

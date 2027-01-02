@@ -379,7 +379,7 @@ struct FSKReader {
             guard n > 64 else { return nil }
             powers = (0 ..< n).map { Double(base[2 * $0] * base[2 * $0] + base[2 * $0 + 1] * base[2 * $0 + 1]) }
             var turns = [Double](repeating: 0, count: n + 1)
-            dsp_fsk_turns(base, Int32(n), &turns)
+            dsp_twotone_turns(base, Int32(n), &turns)
             self.turns = turns
         }
 

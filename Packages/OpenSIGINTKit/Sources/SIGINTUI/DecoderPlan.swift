@@ -38,6 +38,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var aprsLive = false
     /// SSTV pictures on their standard frequencies, and in the Listen filter.
     public var sstvLive = false
+    /// Weather balloons (radiosondes) anywhere on 400-406 MHz inside the capture, continuously.
+    public var sondeLive = false
     /// SELCAL calls to aircraft, in the HF aeronautical route bands inside the capture.
     public var selcalLive = false
     /// Also decode digital voice modes in the MARS and CAP bands.
@@ -60,7 +62,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     /// Where each live decoder looks, by its key ("ft8"), when it is not its usual place.
     public var places: [String: DecoderPlace] = [:]
 
-    public var anyLive: Bool { meshLive || adsbLive || PlacedDecoder.all.contains { self[keyPath: $0.isLive] } }
+    public var anyLive: Bool { meshLive || adsbLive || sondeLive || PlacedDecoder.all.contains { self[keyPath: $0.isLive] } }
     /// Whether any live decoder works on the Listen frequency or in its filter.
     public var onListenFrequency: Bool { PlacedDecoder.all.contains { self[keyPath: $0.isLive] && $0.usesListen(at: place(of: $0)) } }
     /// Whether any live decoder searches the Listen filter.
@@ -98,6 +100,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         mfsk16Live = try c.decodeIfPresent(Bool.self, forKey: .mfsk16Live) ?? d.mfsk16Live
         aprsLive = try c.decodeIfPresent(Bool.self, forKey: .aprsLive) ?? d.aprsLive
         sstvLive = try c.decodeIfPresent(Bool.self, forKey: .sstvLive) ?? d.sstvLive
+        sondeLive = try c.decodeIfPresent(Bool.self, forKey: .sondeLive) ?? d.sondeLive
         selcalLive = try c.decodeIfPresent(Bool.self, forKey: .selcalLive) ?? d.selcalLive
         rtty = try c.decodeIfPresent(RTTYChoice.self, forKey: .rtty) ?? d.rtty
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
@@ -187,6 +190,8 @@ public enum DecoderFrequencies {
         if listenHz >= 28e6 { return -sstvChannelHz / 2 ... sstvChannelHz / 2 }
         return listenHz >= 10e6 ? 100 ... 3_000 : -3_000 ... -100
     }
+    /// Least width searched for weather balloons: one of them, and noise beside it.
+    public static let sondeLeastHz = 20_000.0
     /// The HF bands of airliners on their routes, where SELCAL is used: ITU
     /// Radio Regulations, Appendix 27, for the Americas.
     public static let airRoutes: [ClosedRange<Double>] = [
@@ -309,7 +314,7 @@ public struct DecoderPlan: Equatable, Sendable {
     ///   - centerHz, sampleRate: the capture.
     ///   - usableHalfWidth: clean spectrum either side of the center.
     ///   - listenHz: the Listen frequency, where D-STAR and Morse are decoded; nil for a recording.
-    ///   - listenFilter: the Listen filter's edges from that frequency, for radioteletype, PSK31 and MFSK16.
+    ///   - listenFilter: the Listen filter's edges from that frequency, for radioteletype, any two-tone FSK, PSK31 and MFSK16.
     ///   - analysisBand: the analysis band, for the decoders that look there; nil when none is set.
     ///   - mostJobs: how many bands at once; a recording has all the time it needs, and no limit.
     public static func make(settings: DecoderSettings, centerHz: Double, sampleRate: Double, usableHalfWidth: Double? = nil,
@@ -476,6 +481,25 @@ public struct DecoderPlan: Equatable, Sendable {
                                            tapCenterHz: f, tapBandwidthHz: bw, decimation: max(1, Int(sampleRate / 2.9e6)),
                                            // A message lasts 0.12 ms.
                                            timing: .continuous(longest: 0.001, preamble: 0), keepSeconds: 3))
+            }
+        }
+        if settings.sondeLive {
+            let band = RadiosondeDecoder.band
+            let lo = max(band.lowerBound, centerHz - half), hi = min(band.upperBound, centerHz + half)
+            if hi - lo < DecoderFrequencies.sondeLeastHz {
+                // Said only for a receiver, as for ADS-B.
+                if usableHalfWidth != nil {
+                    plan.notes.append("Weather balloons are outside the capture: tune to 400-406 MHz with Band > ISM & data > Radiosondes.")
+                }
+            } else {
+                let label = String(format: "Weather balloons %.2f-%.2f MHz", lo / 1e6, hi / 1e6)
+                if allowed(RadiosondeDecoder.id, label, lo, hi) {
+                    // A whole piece and the frame before it. No more: the whole band is 48 MB a second.
+                    let piece = Double(pieceLength(sampleRate: sampleRate, atMost: 1 << 21)) / sampleRate
+                    plan.jobs.append(DecodeJob(id: "radiosonde@\(Int(lo))", decoderID: RadiosondeDecoder.id, label: label, lowerHz: lo, upperHz: hi,
+                                               tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
+                                               timing: .continuous(longest: RadiosondeDecoder.longestSeconds, preamble: 0.02), keepSeconds: piece + 2))
+                }
             }
         }
         if settings.rttyLive, let spot = place("rtty", "RTTY", mostHz: 3_000) {
@@ -756,7 +780,7 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, any two-tone FSK, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B and Meshtastic (every preset, with the
+    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, weather balloons and Meshtastic (every preset, with the
     /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
@@ -766,7 +790,8 @@ extension DecoderRegistry {
                                                                            FSKDecoder(), FSKDecoder(live: true),
                                                                            PSK31Decoder(), PSK31Decoder(byCharacter: true),
                                                                            MFSK16Decoder(), MFSK16Decoder(byCharacter: true),
-                                                                           APRSDecoder(), SSTVDecoder(), SSTVDecoder(live: true), SELCALDecoder()],
+                                                                           APRSDecoder(), SSTVDecoder(), SSTVDecoder(live: true), SELCALDecoder(),
+                                                                           RadiosondeDecoder()],
                                        recognizers: [ALERecognizer(), SerialToneRecognizer()])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))

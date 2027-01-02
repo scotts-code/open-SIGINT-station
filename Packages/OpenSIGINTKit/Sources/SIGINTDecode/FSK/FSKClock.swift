@@ -47,7 +47,7 @@ enum FSKClock {
             guard let fft = dsp_fft_create(Int32(size)) else { return nil }
             defer { dsp_fft_destroy(fft) }
             power = [Double](repeating: 0, count: size / 2)
-            guard dsp_fsk_changes(fft, track.values, Int32(track.values.count), Int32(reach), Int32(size), &power) == 0 else { return nil }
+            guard dsp_twotone_changes(fft, track.values, Int32(track.values.count), Int32(reach), Int32(size), &power) == 0 else { return nil }
             step = track.rate / Double(size)
             width = Double(size) / Double(used)
         }
