@@ -53,7 +53,9 @@ either the shape of a sweep or a clear sum.
 with the length of one repeat, the number of repeats, the pause since the burst
 before it, the frequencies, the sweep rate and the strength before and after
 adding. Two small waterfalls show one repeat as it was received and all of them
-added, in the same colors (`RepeatFinding.pictures`). It searches boxes up to
+added, in the same colors (`RepeatFinding.pictures`). On HF, each burst of sweeps
+also opens to the radars that could have sent it, with the pause between bursts
+counted ([Repeating HF sweeps](othr-identification.md)). It searches boxes up to
 100 kHz wide and their first 30 seconds.
 
 ### What it can do

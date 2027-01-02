@@ -5,6 +5,8 @@
 import Foundation
 import SIGINTDetect
 import SIGINTDisplay
+import SIGINTIdentify
+import SIGINTMeasure
 
 /// The state of an inspector's Find Repeats.
 public struct RepeatSearch: Sendable, Equatable {
@@ -16,6 +18,11 @@ public struct RepeatSearch: Sendable, Equatable {
         public var facts: [Fact]
         public var pictures: RepeatPictures?
         public var finding: RepeatFinding
+        /// The radars that could have sent it. Nil for anything but sweeps
+        /// on HF, and when the true frequency is not known.
+        public var ranking: OTHRRanking?
+        /// What a radar could measure with these sweeps.
+        public var capability: String?
     }
 
     public struct Fact: Sendable, Equatable, Identifiable {
@@ -37,11 +44,20 @@ public struct RepeatSearch: Sendable, Equatable {
 
     /// `center` is the frequency of the samples' 0 Hz, and `startTime` the
     /// time of the first (seconds, as the inspector shows it).
-    static func bursts(_ findings: [RepeatFinding], samples: [Float], sampleRate: Double, center: Double, startTime: Double) -> [Burst] {
+    /// `centerKnown` is false for recordings that don't say where they were
+    /// tuned.
+    static func bursts(_ findings: [RepeatFinding], samples: [Float], sampleRate: Double, center: Double, centerKnown: Bool,
+                       startTime: Double) -> [Burst] {
         findings.enumerated().map { i, f -> Burst in
             let before = findings[..<i].last { $0.lowerHz < f.upperHz && $0.upperHz > f.lowerHz }
-            return Burst(id: i + 1, title: title(f), facts: facts(f, after: before, center: center, startTime: startTime),
-                         pictures: f.pictures(samples: samples, sampleRate: sampleRate), finding: f)
+            var burst = Burst(id: i + 1, title: title(f), facts: facts(f, after: before, center: center, startTime: startTime),
+                              pictures: f.pictures(samples: samples, sampleRate: sampleRate), finding: f)
+            if centerKnown, let sweep = f.sweepMeasurement(center: center, among: findings),
+               let ranking = OTHRRankings.ranking(for: sweep) {
+                burst.ranking = ranking
+                burst.capability = SweepCapability(sweep)?.summary
+            }
+            return burst
         }
     }
 
@@ -111,7 +127,7 @@ extension InspectorController {
             let half = region.bandwidth / 2
             let found = RepeatFinder().findAll(samples: region.samples, sampleRate: region.sampleRate, lowerHz: -half, upperHz: half)
             return RepeatSearch.bursts(found, samples: region.samples, sampleRate: region.sampleRate, center: region.centerFrequency,
-                                       startTime: region.startTime)
+                                       centerKnown: region.centerKnown, startTime: region.startTime)
         }.value
         // The box may have changed meanwhile, which starts over.
         guard repeats.isSearching, extract?.startIndex == region.startIndex, extract?.count == region.count,
@@ -168,6 +184,7 @@ struct RepeatsSection: View {
 private struct RepeatBurstView: View {
     let burst: RepeatSearch.Burst
     let colorMap: ColorMap
+    @State private var showsRadars = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -187,6 +204,19 @@ private struct RepeatBurstView: View {
                     RepeatPictureView(title: "All added", lines: pictures.added, brightest: pictures.brightestDB, colorMap: colorMap)
                 }
                 Spacer(minLength: 0)
+            }
+            if let ranking = burst.ranking {
+                DisclosureGroup(isExpanded: $showsRadars) {
+                    OTHRRankingDetails(ranking: ranking, capability: burst.capability)
+                        .font(.caption)
+                        .padding(.top, 4)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("Over-the-horizon radar?").foregroundStyle(.secondary)
+                        Text(ranking.headline).fontWeight(.medium)
+                    }
+                }
+                .font(.callout)
             }
         }
         .padding(8)

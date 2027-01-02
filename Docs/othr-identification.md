@@ -29,6 +29,18 @@ being inside that range never names it. The order within a level is not a
 probability. Distance is never counted against a radar, because these signals
 can travel around the world.
 
+## Where the measurement comes from
+
+- **Identify** measures one sweep after another. It needs a signal well above
+  the noise, and doesn't measure the pause between bursts.
+- **Find Repeats** adds the sweeps together, so it also works under the noise.
+  `RepeatFinding.sweepMeasurement` hands each burst over with the pause to the
+  nearest burst on the same frequencies. The pause counts as confirmed only when
+  both bursts were followed to a whole sweep and neither was cut off by the box.
+  Bursts in a row with nearly equal pauses give their average, because a burst
+  whose first path was too weak to see seems to begin a few milliseconds late.
+  A recording that doesn't say where it was tuned gets no ranking.
+
 ## The burst pattern alone
 
 `BurstSchedule` takes blocks read from a waterfall (start, length, frequency,
