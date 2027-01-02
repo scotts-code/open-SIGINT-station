@@ -2148,7 +2148,10 @@ public final class StationController {
 
     /// Gives the sound thread what to listen to, or stops it.
     private func updateSound() {
-        soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: audio.demod, toSpeakers: audio.output == .speakers,
+        var demod = audio.demod
+        // A digital mode's carrier has no access tone.
+        if audio.digital != nil { demod.toneSquelchHz = nil }
+        soundPath.update(audio.enabled ? SoundSettings(tuner: displayedChannel, demod: demod, toSpeakers: audio.output == .speakers,
                                                        muted: audio.digital?.isSilent ?? false, policy: privacyPolicy) : nil)
     }
 

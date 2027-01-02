@@ -96,6 +96,9 @@ public struct Memory: Codable, Equatable, Sendable, Identifiable {
     /// The banks it is in; none is fine.
     public var banks: [UUID]
     public var sound: Sound?
+    /// Listen opens only on this access tone (CTCSS), Hz. Nil: no tone
+    /// squelch, whatever Listen had before.
+    public var toneSquelchHz: Double?
     public var inputName: String?
     public var sampleRate: Double?
     public var gain: Gain?
@@ -107,7 +110,8 @@ public struct Memory: Codable, Equatable, Sendable, Identifiable {
     public var source: String?
 
     public init(id: UUID = UUID(), number: Int = 0, station: Station, banks: [UUID] = [], sound: Sound? = nil, inputName: String? = nil,
-                sampleRate: Double? = nil, gain: Gain? = nil, decoder: String? = nil, visibleWidthHz: Double? = nil, source: String? = nil) {
+                sampleRate: Double? = nil, gain: Gain? = nil, decoder: String? = nil, visibleWidthHz: Double? = nil, source: String? = nil,
+                toneSquelchHz: Double? = nil) {
         self.id = id
         self.number = number
         self.station = station
@@ -119,6 +123,7 @@ public struct Memory: Codable, Equatable, Sendable, Identifiable {
         self.decoder = decoder
         self.visibleWidthHz = visibleWidthHz
         self.source = source
+        self.toneSquelchHz = toneSquelchHz
     }
 
     public var label: String { Self.label(number) }

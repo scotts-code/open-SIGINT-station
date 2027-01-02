@@ -126,8 +126,10 @@ public final class SoundPath: @unchecked Sendable {
                     if listener.policy != now.policy { listener = Listener(policy: now.policy) }
                     guard var sound = listener.process(block, settings: now.demod) else { continue }
                     for source in sources { sound.audio = source.replace(sound.audio) }
-                    if now.muted { sound.audio = [Float](repeating: 0, count: sound.audio.count) }
+                    // Read before the tone squelch, so a tone it keeps out shows too.
                     let tone = listener.readTone(sound.audio, settings: now.demod)
+                    listener.applyToneSquelch(&sound, settings: now.demod)
+                    if now.muted { sound.audio = [Float](repeating: 0, count: sound.audio.count) }
                     let skipped = skippedBefore + follower.skipped
                     lock.withLock { reported = (tone, skipped) }
                     // Turned off while this block was worked on.
@@ -157,6 +159,7 @@ final class Listener {
     private var demodulator: AudioDemodulator?
     private var toneReader: CTCSSReader?
     private var toneFrequency: Double?
+    private var toneSquelch: (gate: ToneSquelch, frequency: Double)?
 
     init(policy: PrivacyPolicy) { self.policy = policy }
 
@@ -170,6 +173,22 @@ final class Listener {
         // Outside the capture there is nothing to hear.
         if !chunk.insideCapture { audio = [Float](repeating: 0, count: audio.count) }
         return Sound(audio: audio, levelDB: demod.levelDB, squelchOpen: demod.squelchOpen)
+    }
+
+    /// Silences narrowband FM without the chosen access tone.
+    func applyToneSquelch(_ sound: inout Sound, settings: DemodSettings) {
+        guard settings.mode == .nfm, let tone = settings.toneSquelchHz, let demodulator else {
+            toneSquelch = nil
+            return
+        }
+        if toneSquelch?.gate.tone != tone { toneSquelch = (ToneSquelch(tone: tone, inputRate: demodulator.audioRate), settings.vfoFrequency) }
+        guard let (gate, frequency) = toneSquelch else { return }
+        if abs(frequency - settings.vfoFrequency) >= 1_000 {
+            gate.reset()
+            toneSquelch?.frequency = settings.vfoFrequency
+        }
+        sound.audio = gate.process(sound.audio)
+        sound.squelchOpen = sound.squelchOpen && gate.isOpen
     }
 
     /// Reads the access tone on narrowband FM from the sound; starts again

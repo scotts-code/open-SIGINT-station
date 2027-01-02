@@ -63,10 +63,44 @@ final class MemoryDesk {
         placeOnBar()
     }
 
-    /// Changes the memories and saves them. When saving fails nothing
-    /// changes, and `problem` says why.
+    /// The steps Edit > Undo and Redo can still take, oldest first.
+    @ObservationIgnored private var edits: [MemoryEdit] = []
+    /// The window's undo manager.
+    @ObservationIgnored var undoHooks: MemoryUndoHooks?
+
+    /// Changes the memories and saves them, as one step of Edit > Undo.
+    /// When saving fails nothing changes, and `problem` says why.
+    /// - Parameter name: as in the Edit menu, "Undo Delete Memory".
     @discardableResult
-    func change<Result>(_ body: (inout MemoryBook) -> Result) -> Result? {
+    func change<Result>(_ name: String = "Change Memories", _ body: (inout MemoryBook) -> Result) -> Result? {
+        let old = book
+        guard let result = store(body) else { return nil }
+        // Which bank is listed is no step.
+        if !old.isSame(as: book) {
+            let edit = MemoryEdit(name: name, before: old, after: book)
+            edits.append(edit)
+            if edits.count > MemoryEdit.limit { undoHooks?.forget(edits.removeFirst()) }
+            undoHooks?.register(edit, true)
+        }
+        return result
+    }
+
+    /// Takes a step back, or makes it again. False when it can't be done.
+    @discardableResult
+    func apply(_ edit: MemoryEdit, undo: Bool) -> Bool {
+        let (from, to) = undo ? (edit.after, edit.before) : (edit.before, edit.after)
+        // Never over something changed since.
+        guard book.isSame(as: from), store({ (book: inout MemoryBook) -> Void in
+            let choice = book.choice
+            book = to
+            book.choose(choice)
+        }) != nil else { return false }
+        before = nil
+        notice = Notice(title: undo ? "Undo" : "Redo", text: (undo ? "Taken back: " : "Made again: ") + edit.name + ".")
+        return true
+    }
+
+    private func store<Result>(_ body: (inout MemoryBook) -> Result) -> Result? {
         var new = book
         let result = body(&new)
         do {
@@ -174,7 +208,7 @@ final class MemoryDesk {
 
     func finish(_ work: StationImport, now: Date = Date()) {
         let stations = work.result
-        guard !stations.isEmpty, change({ $0.add(stations, from: work.fileName, to: work.destination, now: now) }) != nil else { return }
+        guard !stations.isEmpty, change("Import Stations", { $0.add(stations, from: work.fileName, to: work.destination, now: now) }) != nil else { return }
         let count = stations.count == 1 ? "1 station" : "\(stations.count) stations"
         var text: String
         switch work.target {
@@ -272,7 +306,7 @@ struct MemoryDraft: Identifiable, Equatable {
     /// It is in the book already.
     var isEdit: Bool
     /// It came from a list, so it says nothing about the receiver.
-    var isCopy = false
+    var origin = Origin.listen
     var name: String
     var comment: String
     var banks: Set<UUID>
@@ -284,6 +318,9 @@ struct MemoryDraft: Identifiable, Equatable {
     var keepsGain: Bool
     var keepsZoom: Bool
     var decoder: MemoryDecoder?
+
+    /// What a new memory is made from.
+    enum Origin { case listen, list, detection }
 
     /// The memory with only what was ticked.
     var result: Memory {

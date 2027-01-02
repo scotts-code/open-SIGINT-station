@@ -287,6 +287,41 @@ final class SoundPathTests: XCTestCase {
         XCTAssertEqual(path.skippedSamples, 0)
     }
 
+    /// Tone squelch on a real FM signal, through the demodulator.
+    func testToneSquelchOpensOnlyOnItsTone() {
+        let rate = 200e3, count = 20_000
+        let blocks = (0 ..< 12).map { b in
+            var samples = [Float](repeating: 0, count: 2 * count)
+            for n in 0 ..< count {
+                let t = Double(b * count + n) / rate
+                // 600 Hz deviation by a 100 Hz tone, 2 kHz by a 1 kHz one.
+                let phase = 2 * Double.pi * 20e3 * t + 6 * sin(2 * .pi * 100 * t) + 2 * sin(2 * .pi * 1_000 * t)
+                samples[2 * n] = Float(0.2 * cos(phase))
+                samples[2 * n + 1] = Float(0.2 * sin(phase))
+            }
+            return IQBlock(samples: samples, sampleRate: rate, centerFrequency: 145e6, startIndex: b * count)
+        }
+        func hear(_ tone: Double?) -> (sound: Listener.Sound?, read: Double?) {
+            let listener = Listener(policy: .usDefault)
+            let demod = DemodSettings(mode: .nfm, vfoFrequency: 145.02e6, toneSquelchHz: tone)
+            var last: Listener.Sound?, read: Double?
+            for block in blocks {
+                guard var sound = listener.process(block, settings: demod) else { continue }
+                read = listener.readTone(sound.audio, settings: demod)
+                listener.applyToneSquelch(&sound, settings: demod)
+                last = sound
+            }
+            return (last, read)
+        }
+        for tone in [nil, 100.0] {
+            XCTAssertEqual(hear(tone).sound?.squelchOpen, true)
+            XCTAssertGreaterThan(hear(tone).sound?.audio.map(abs).max() ?? 0, 0.01)
+        }
+        let other = hear(123)
+        XCTAssertEqual(other.sound?.squelchOpen, false)
+        XCTAssertEqual(other.sound?.audio.contains { $0 != 0 }, false)
+    }
+
     func testTurningItOffStopsTheSoundAndTheThreadLetsGo() {
         let blocks = Self.station(blocks: 20)
         let sink = AudioSink()

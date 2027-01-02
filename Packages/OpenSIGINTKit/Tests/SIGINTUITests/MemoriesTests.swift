@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTAudio
+import SIGINTDetect
 import SIGINTMemories
 import SIGINTSDRplay
 import SIGINTSources
@@ -192,7 +193,14 @@ final class MemoriesTests: XCTestCase {
         controller.setListenMode(.analog(.usb))
         XCTAssertEqual(controller.movedFromMemory, "Mode is USB")
         controller.setVFO(center + 49_000)
-        controller.updateMemory()
+        // Tuning alone never changes it, nor does the sheet before Save.
+        controller.editMemory(memory.id)
+        var draft = try XCTUnwrap(controller.memories.draft)
+        XCTAssertEqual(draft.memory.station.frequencyHz, center + 50_000)
+        controller.useCurrentSettings(in: &draft)
+        XCTAssertEqual(draft.memory.station.frequencyHz, center + 49_000)
+        XCTAssertEqual(controller.memories.book[memory.id], memory)
+        controller.save(draft)
         XCTAssertNil(controller.movedFromMemory)
         let saved = try XCTUnwrap(controller.memories.book[memory.id])
         XCTAssertEqual(saved.station.frequencyHz, center + 49_000)
@@ -235,10 +243,6 @@ final class MemoriesTests: XCTestCase {
         controller.jump(to: station, onList: list.id)
         XCTAssertTrue(controller.memories.currentIsFromList)
         XCTAssertEqual(controller.audio.demod.vfoFrequency, center + 20_000)
-        let book = controller.memories.book
-        controller.setVFO(center + 21_000)
-        controller.updateMemory()
-        XCTAssertEqual(controller.memories.book, book, "a list is read-only")
         controller.stepMemory(1)
         XCTAssertEqual(controller.memories.current?.id, second.id, "the steps go on from the last memory")
 
@@ -344,6 +348,86 @@ final class MemoriesTests: XCTestCase {
             XCTAssertEqual(MemoryDecoder(rawValue: decoder.id)?.name, decoder.name)
             XCTAssertEqual(MemoryDecoder(rawValue: decoder.id)?.path, decoder.isLive)
         }
+    }
+
+    func testADetectedSignalIsSavedWithoutMovingListen() throws {
+        let controller = try listening()
+        defer { controller.close() }
+        let center = try XCTUnwrap(controller.displayedSettings).centerFrequencyHz
+        let (sound, settings) = (controller.audio, controller.channelSettings)
+
+        let signal = (center + 50_000) ... (center + 53_000)
+        controller.newMemory(of: signal, estimate: ModulationEstimate(modulation: .am, reason: "test"))
+        let draft = try XCTUnwrap(controller.memories.draft)
+        XCTAssertEqual(draft.memory.station.mode, "am")
+        XCTAssertEqual(draft.memory.station.frequencyHz, center + 51_500)
+        XCTAssertEqual(draft.memory.sound?.filterHz, DemodMode.am.defaultBandwidth)
+        controller.save(draft)
+        XCTAssertEqual(controller.memories.book.memories.count, 1)
+        XCTAssertNil(controller.memories.current, "Listen isn't there")
+        XCTAssertEqual(controller.audio, sound)
+        XCTAssertEqual(controller.channelSettings, settings)
+        // A private band can't be listened to, so nothing there is saved.
+        controller.newMemory(of: 882e6 ... 882.03e6)
+        XCTAssertNil(controller.memories.draft)
+    }
+
+    func testAMemoryFromAFileNamesIt() {
+        var memory = Memory(station: Station(name: "Made up", frequencyHz: 145e6, mode: "nfm"))
+        XCTAssertFalse(StationController.details(of: memory).contains("From"))
+        memory.source = "club.csv"
+        XCTAssertTrue(StationController.details(of: memory).hasSuffix("From “club.csv”"))
+    }
+
+    func testToneSquelchComesAndGoesWithAMemory() throws {
+        let controller = try listening()
+        defer { controller.close() }
+        let center = try XCTUnwrap(controller.displayedSettings).centerFrequencyHz
+        let toned = try save(controller, "Toned", center) { $0.toneSquelchHz = 100 }
+        let plain = try save(controller, "Plain", center + 50_000)
+        controller.jump(toMemory: toned.id)
+        XCTAssertEqual(controller.audio.demod.toneSquelchHz, 100)
+        XCTAssertTrue(try XCTUnwrap(controller.memories.notice).text.contains("opens only on tone 100.0 Hz"))
+        XCTAssertNil(controller.movedFromMemory)
+        XCTAssertEqual(controller.memoryOfNow().toneSquelchHz, 100)
+        // The next one would stay silent with it.
+        controller.jump(toMemory: plain.id)
+        XCTAssertNil(controller.audio.demod.toneSquelchHz)
+        controller.goBackFromMemory()
+        XCTAssertEqual(controller.audio.demod.toneSquelchHz, 100)
+        controller.audio.demod.toneSquelchHz = 123
+        XCTAssertEqual(controller.movedFromMemory, "Tone squelch changed")
+        controller.editMemory(toned.id)
+        var draft = try XCTUnwrap(controller.memories.draft)
+        controller.useCurrentSettings(in: &draft)
+        controller.save(draft)
+        XCTAssertEqual(controller.memories.book[toned.id]?.toneSquelchHz, 123)
+    }
+
+    // MARK: Undo
+
+    func testUndoAndRedo() async throws {
+        let desk = makeController().memories
+        var steps: [MemoryEdit] = [], forgotten = 0
+        desk.undoHooks = .init(register: { edit, _ in steps.append(edit) }, forget: { _ in forgotten += 1 })
+        let memory = try XCTUnwrap(desk.change("Save Memory") { $0.save(Memory(station: Station(name: "One", frequencyHz: 7e6, mode: "am"))) })
+        let bank = try XCTUnwrap(desk.change("New Bank") { $0.addBank(named: "Ham") })
+        desk.change { $0.choose(.bank(bank.id)) }
+        XCTAssertEqual(steps.map(\.name), ["Save Memory", "New Bank"], "the listed bank is no step")
+        desk.change("Delete Memory") { $0.removeMemory(memory.id) }
+        let deleted = try XCTUnwrap(steps.last)
+        XCTAssertTrue(desk.apply(deleted, undo: true))
+        XCTAssertEqual(desk.book[memory.id], memory)
+        XCTAssertEqual(desk.book.choice, .bank(bank.id), "stays as it is")
+        XCTAssertTrue(desk.apply(deleted, undo: false))
+        XCTAssertNil(desk.book[memory.id])
+        // Never over something changed since.
+        desk.change("Rename Bank") { $0.renameBank(bank.id, to: "Travel") }
+        XCTAssertFalse(desk.apply(deleted, undo: true))
+        XCTAssertEqual(desk.book.bank(bank.id)?.name, "Travel")
+        XCTAssertEqual(forgotten, 0)
+        for i in 0 ..< MemoryEdit.limit { desk.change { $0.renameBank(bank.id, to: "Bank \(i)") } }
+        XCTAssertEqual(forgotten, 4)
     }
 }
 #endif

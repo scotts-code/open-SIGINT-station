@@ -156,6 +156,10 @@ extension StationController {
                  { (level: Double?) -> String in level.map { String(format: "%.0f dB", $0) } ?? "off" }) {
             $0.audio.demod.squelchDB = standard.squelchDB
         }
+        list.add(.listen, "listen.toneSquelch", "Tone squelch", demod.toneSquelchHz, standard.toneSquelchHz,
+                 { (tone: Double?) -> String in tone.map { String(format: "%.1f Hz", $0) } ?? "off" }) {
+            $0.audio.demod.toneSquelchHz = standard.toneSquelchHz
+        }
         list.add(.listen, "listen.agc", "AGC", demod.agc, standard.agc, { $0.name }) { $0.audio.demod.agc = standard.agc }
         list.add(.listen, "listen.zoomSpan", "Listen Zoom span", listenZoom.span, nil,
                  { (span: Double?) -> String in span.map(Self.widthText) ?? "Auto" }) { $0.zoomSpan = nil }

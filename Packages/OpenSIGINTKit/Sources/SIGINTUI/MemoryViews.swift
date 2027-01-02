@@ -4,6 +4,7 @@
 #if canImport(MetalKit) && canImport(SwiftUI)
 import SIGINTAudio
 import SIGINTCore
+import SIGINTDetect
 import SIGINTMemories
 import SwiftUI
 import UniformTypeIdentifiers
@@ -106,26 +107,26 @@ struct MemoriesSection: View {
         }
         .confirmationDialog("Delete the bank “\(removedBank?.name ?? "")”?", isPresented: $isRemovingBank) {
             Button("Delete Bank", role: .destructive) {
-                if let id = removedBank?.id { desk.change { $0.removeBank(id) } }
+                if let id = removedBank?.id { desk.change("Delete Bank") { $0.removeBank(id) } }
             }
         } message: {
             Text("Its memories stay, in their other banks or in none.")
         }
         .confirmationDialog("Delete \(removedMemory?.label ?? "") \(removedMemory?.station.name ?? "")?", isPresented: $isRemovingMemory) {
             Button("Delete Memory", role: .destructive) {
-                if let id = removedMemory?.id { desk.change { $0.removeMemory(id) } }
+                if let id = removedMemory?.id { desk.change("Delete Memory") { $0.removeMemory(id) } }
             }
         } message: {
-            Text("This can't be undone.")
+            Text("Edit > Undo (⌘Z) brings it back until you quit the app.")
         }
     }
 
     private func finishNaming() {
         let name = bankName
         if let id = renamed?.id {
-            desk.change { $0.renameBank(id, to: name) }
+            desk.change("Rename Bank") { $0.renameBank(id, to: name) }
         } else {
-            desk.change { (book: inout MemoryBook) -> Void in
+            desk.change("New Bank") { (book: inout MemoryBook) -> Void in
                 let bank = book.addBank(named: name)
                 book.choose(.bank(bank.id))
             }
@@ -154,14 +155,9 @@ struct MemoriesSection: View {
     private func movedRow(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Return") { controller.returnToMemory() }
-                    .help("Back to the memory as it is saved.")
-                if !desk.currentIsFromList {
-                    Button("Update") { controller.updateMemory() }
-                        .help("Saves the present frequency, mode, filter, squelch and AGC in this memory.")
-                }
-            }
+            Button("Return") { controller.returnToMemory() }
+                .help("Back to the memory as it is saved."
+                    + (desk.currentIsFromList ? "" : " To change the memory instead, right-click it and choose Edit."))
         }
     }
 
@@ -196,11 +192,11 @@ struct MemoriesSection: View {
             Text("On the Memory bar").font(.caption).foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: 3) {
                 ForEach(book.banks) { bank in
-                    Toggle(bank.name, isOn: Binding(get: { bank.isOnBar }, set: { on in desk.change { $0.setBank(bank.id, onBar: on) } }))
+                    Toggle(bank.name, isOn: Binding(get: { bank.isOnBar }, set: { on in desk.change("Memory Bar") { $0.setBank(bank.id, onBar: on) } }))
                         .lineLimit(1)
                 }
                 Toggle(book.banks.isEmpty ? "Memories" : "In no bank", isOn: Binding(
-                    get: { book.showsUnbankedOnBar }, set: { on in desk.change { $0.showsUnbankedOnBar = on } }))
+                    get: { book.showsUnbankedOnBar }, set: { on in desk.change("Memory Bar") { $0.showsUnbankedOnBar = on } }))
             }
             .asCheckbox()
         }
@@ -299,14 +295,14 @@ private struct MemoryRow: View {
         }
         .buttonStyle(.plain)
         .disabled(refusal != nil)
-        .help(memory.station.comment.isEmpty ? StationController.describe(memory.station) : memory.station.comment)
+        .help(StationController.details(of: memory))
         .contextMenu {
             Button("Edit…") { controller.editMemory(memory.id) }
             Menu("Quick Button") {
                 ForEach(1 ... MemoryBook.quickButtons, id: \.self) { number in
                     Toggle(String(number), isOn: Binding(
                         get: { controller.memories.book.quickNumber(of: memory.id) == number },
-                        set: { on in controller.memories.change { $0.setQuick(on ? number : nil, for: memory.id) } }))
+                        set: { on in controller.memories.change("Quick Button") { $0.setQuick(on ? number : nil, for: memory.id) } }))
                 }
             }
             Menu("Banks") {
@@ -316,7 +312,7 @@ private struct MemoryRow: View {
                         changed.banks.removeAll { $0 == bank.id }
                         if on { changed.banks.append(bank.id) }
                         let result = changed
-                        controller.memories.change { $0.save(result) }
+                        controller.memories.change("Change Banks") { $0.save(result) }
                     }))
                 }
             }
@@ -356,7 +352,7 @@ struct ListsSection: View {
                         Text(list.stations.count == 1 ? "1 station" : "\(list.stations.count) stations").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Toggle("On bar", isOn: Binding(get: { list.isOnBar }, set: { on in desk.change { $0.setList(list.id, onBar: on) } }))
+                    Toggle("On bar", isOn: Binding(get: { list.isOnBar }, set: { on in desk.change("Memory Bar") { $0.setList(list.id, onBar: on) } }))
                         .asCheckbox()
                         .help("Shows these stations on the Memory bar, in green.")
                     Button("Open…") { desk.openList = .init(id: list.id) }
@@ -426,6 +422,20 @@ struct MemoryNoticeBar: View {
 
 // MARK: Save and edit
 
+/// In a detected signal's menu.
+struct SaveSignalAsMemoryButton: View {
+    let controller: StationController
+    let signal: ClosedRange<Double>
+    var estimate: ModulationEstimate?
+
+    var body: some View {
+        let refusal = controller.saveMemoryRefusal(for: signal)
+        Button("Save as Memory…") { controller.newMemory(of: signal, estimate: estimate) }
+            .disabled(refusal != nil)
+            .help(refusal ?? "Keeps its frequency, with the mode and filter Listen would use for it. Listen stays where it is.")
+    }
+}
+
 struct MemorySheet: View {
     let controller: StationController
     @State var draft: MemoryDraft
@@ -443,14 +453,16 @@ struct MemorySheet: View {
                     ForEach(1 ... MemoryBook.quickButtons, id: \.self) { Text(quickTitle($0)).tag(Int?.some($0)) }
                 }
             }
+            if let source = draft.memory.source { Text("From “\(source)”").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
             banks
             VStack(alignment: .leading, spacing: 3) {
                 Text("Always saved").bold()
                 Text(always).fixedSize(horizontal: false, vertical: true)
+                if draft.isEdit { currentSettings }
             }
             options
             Text("Anything not ticked stays as it is when you jump. Volume, mute and antenna power are never saved."
-                + (draft.isEdit ? " To change the frequency or mode, jump there, tune, then choose Update." : ""))
+                + (draft.isEdit ? " To change the frequency or mode, tune first, then open this again and press Use Current Settings." : ""))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -497,6 +509,25 @@ struct MemorySheet: View {
         return text
     }
 
+    /// The only way to change a saved frequency: on purpose, and not before
+    /// Save.
+    @ViewBuilder
+    private var currentSettings: some View {
+        let refusal = controller.saveMemoryRefusal
+        let saved = book[draft.memory.id]?.station
+        Button("Use Current Settings") { controller.useCurrentSettings(in: &draft) }
+            .disabled(refusal != nil)
+            .help(refusal ?? "Takes the frequency, mode, filter, squelch and AGC Listen has now. Nothing is saved until you press Save.")
+        if let saved, saved.frequencyHz != draft.memory.station.frequencyHz || saved.mode != draft.memory.station.mode {
+            Text("Saved now: \(StationController.describe(saved)). Save replaces it.")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if refusal == nil {
+            Text("Listen is at \(StationController.describe(controller.memoryOfNow().station)).").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private var options: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Also save for this memory").bold()
@@ -504,6 +535,9 @@ struct MemorySheet: View {
             option("Sample rate", draft.memory.sampleRate.map(FrequencyFormatting.sampleRate), $draft.keepsRate)
             option("Gain", draft.memory.gain.map(StationController.describe), $draft.keepsGain)
             option("Zoom", draft.memory.visibleWidthHz.map { FrequencyFormatting.compact(hertz: $0, digits: 3) + " on screen" }, $draft.keepsZoom)
+            if draft.memory.station.mode == ListenMode.analog(.nfm).id {
+                ToneSquelchPicker(title: "Tone squelch", tone: $draft.memory.toneSquelchHz)
+            }
             Picker("Decoder to start", selection: $draft.decoder) {
                 Text("None").tag(MemoryDecoder?.none)
                 ForEach(MemoryDecoder.allCases) { Text($0.name).tag(MemoryDecoder?.some($0)) }
@@ -580,12 +614,12 @@ struct StationListSheet: View {
             .alert("Rename List", isPresented: $isRenaming) {
                 TextField("Name", text: $name)
                 Button("Cancel", role: .cancel) {}
-                Button("OK") { desk.change { $0.renameList(listID, to: name) } }
+                Button("OK") { desk.change("Rename List") { $0.renameList(listID, to: name) } }
             }
             .confirmationDialog("Delete the list “\(list.name)”?", isPresented: $isRemoving) {
                 Button("Delete List", role: .destructive) {
                     desk.openList = nil
-                    desk.change { $0.removeList(listID) }
+                    desk.change("Delete List") { $0.removeList(listID) }
                 }
             } message: {
                 Text("Memories you copied from it stay.")
@@ -624,7 +658,7 @@ struct StationImportSheet: View {
             destination
             List(work.file.stations) { item in row(item) }
                 .frame(minHeight: 300)
-            Text("CHIRP's FM is NFM in this app. Tones, offset, power and call signs are kept for export. The file has no antenna input or gain, so those stay as they are when you jump, unless the frequency needs another input.")
+            Text("CHIRP's FM is NFM in this app. Tones, offset, power and call signs are kept for export. Tone squelch is off until you choose it for a memory. The file has no antenna input or gain, so those stay as they are when you jump, unless the frequency needs another input.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -731,6 +765,7 @@ private struct MemorySheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(MemoryUndoRegistration(desk: desk))
             // Backgrounds of their own: one view takes only one file panel,
             // and the main window has Open Recording's.
             .background {
@@ -889,6 +924,7 @@ struct MemoryBarCard: View {
                         Text(station.title).bold()
                         Text(StationController.describe(station.memory.station)).monospacedDigit()
                         Text(place(station)).font(.caption).foregroundStyle(Color(white: 0.77))
+                        if let source = station.memory.source { Text("From “\(source)”").font(.caption).lineLimit(1).truncationMode(.middle) }
                         if !station.memory.station.comment.isEmpty { Text(station.memory.station.comment).font(.caption).lineLimit(3) }
                         if let refusal { Text("Not now: \(refusal).").font(.caption) }
                     }
