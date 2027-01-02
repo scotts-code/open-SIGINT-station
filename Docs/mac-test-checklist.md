@@ -485,6 +485,11 @@ With the `oth` recording playing:
   burst should be listed with the length of one repeat, how many there were and
   how strong it was, and **All added** should show the sweep far clearer than
   **One as received**. ⇧-drag to a smaller box: the list should empty.
+- [ ] Inspect a saved over-the-horizon radar recording with two or more bursts
+  and press **Find Repeats**. Each burst of sweeps should have a line
+  "Over-the-horizon radar?" with an answer such as "Likely ROTHR (AN/TPS-71)".
+  Open it: the pause between the bursts should be listed with what fits and
+  what doesn't.
 - [ ] Press **Find Repeats** on plain noise or a steady carrier: it should say
   that nothing repeats.
 - [ ] Press **Save I/Q** in an inspector, then ⇧-drag a smaller box in it. The

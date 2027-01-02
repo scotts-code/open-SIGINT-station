@@ -294,7 +294,9 @@ thing again and again, such as the sweeps of an over-the-horizon radar, even
 when it is weaker than the noise. It gives the length and number of the repeats
 and shows one before and after adding them all together
 ([weak signals](weak-signals.md)). It uses the raw signal of the box, up to
-100 kHz wide and the first 30 seconds, and changes nothing else.
+100 kHz wide and the first 30 seconds, and changes nothing else. On HF, open
+**Over-the-horizon radar?** under a burst of sweeps to see which radars could
+have sent it, and why ([how it ranks](othr-identification.md)).
 
 **Playing back a saved box.** The file holds the box's own band and, beyond
 it on both sides, only what the cutting filter left. Those sides are grayed
