@@ -106,7 +106,7 @@ final class SelfTestTests: XCTestCase {
         controller.audio.volume = 0.3
         controller.setDemodMode(.lsb)
         let settings = controller.channelSettings, audio = controller.audio
-        let logged = controller.recentCarrierRecords.count
+        let logged = controller.detections.recentRecords.count
 
         let report = try await run(controller, SelfTestCheck.allCases.filter { !$0.isGuided })
         let text = report.text()
@@ -128,7 +128,7 @@ final class SelfTestTests: XCTestCase {
         XCTAssertTrue(controller.recentBandIDs.isEmpty)
         XCTAssertFalse(controller.isRecording)
         XCTAssertNil(controller.savedRecording)
-        XCTAssertEqual(controller.recentCarrierRecords.count, logged)
+        XCTAssertEqual(controller.detections.recentRecords.count, logged)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("Recordings").path))
         try await wait { controller.captureCenter == 7.1e6 }
 

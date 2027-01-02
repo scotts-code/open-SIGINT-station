@@ -148,7 +148,7 @@ extension StationController {
     private func openBrowsing(_ browse: PlaybackBrowse, _ recording: SigMFRecording) {
         sharpening?.cancel()
         sharpening = nil
-        settleLineAnalysis()
+        detections.settle()
         // Nothing found in the lines so far goes on past the move.
         beginHistorySession()
         goLive()

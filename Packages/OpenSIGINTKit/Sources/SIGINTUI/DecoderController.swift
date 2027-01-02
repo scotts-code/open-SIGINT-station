@@ -922,9 +922,7 @@ public final class DecoderController {
     /// When a sample of a played recording was recorded, seconds since 1970.
     /// Each time round, the stream's samples count on past the recording's `length`.
     nonisolated static func recordedTime(ofSample index: Int, anchor: TimeAnchor, length: Int?) -> Double {
-        var position = index - anchor.sampleIndex
-        if let length, length > 0 { position = (position % length + length) % length }
-        return anchor.time(ofSample: anchor.sampleIndex + position)
+        anchor.recordedTime(ofSample: index, length: length)
     }
 
     /// Runs one decoder on a box cut from any raw signal (the raw IQ buffer,
