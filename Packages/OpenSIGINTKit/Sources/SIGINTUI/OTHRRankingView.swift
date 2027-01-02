@@ -12,6 +12,11 @@ enum OTHRRankings {
     static func ranking(for report: SignalReport) -> OTHRRanking? {
         (try? bundled.get())?.rank(report)
     }
+
+    /// The same for a sweep measured by adding its repeats together.
+    static func ranking(for sweep: RepeatingSweepMeasurement) -> OTHRRanking? {
+        (try? bundled.get())?.rank(sweep)
+    }
 }
 
 #if canImport(SwiftUI) && canImport(CoreGraphics)
@@ -22,33 +27,51 @@ import SwiftUI
 /// Shows nothing for other signals.
 struct OTHRRankingView: View {
     let report: SignalReport
-    @State private var showsRuledOut = false
-    @State private var showsOthers = false
 
     var body: some View {
         if let ranking = OTHRRankings.ranking(for: report) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Over-the-horizon radar?").font(.caption.weight(.semibold))
                 Text(ranking.headline).fontWeight(.medium)
-                line(ranking.summary)
-                ForEach(ranking.standing) { candidate in
-                    OTHRCandidateRow(candidate: candidate, startsOpen: candidate.id == ranking.standing.first?.id)
-                }
-                DisclosureGroup("Other explanations", isExpanded: $showsOthers) {
-                    OTHREvidenceList(evidence: ranking.others, showsNames: true)
-                }
-                if !ranking.ruledOut.isEmpty {
-                    DisclosureGroup("Radars that don't fit (\(ranking.ruledOut.count))", isExpanded: $showsRuledOut) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            ForEach(ranking.ruledOut) { OTHRCandidateRow(candidate: $0, startsOpen: false) }
-                        }
-                    }
-                }
-                line(OTHRRanking.distanceNote)
-                if let sweep = RepeatingSweepMeasurement(report), let capability = SweepCapability(sweep) { line(capability.summary) }
+                OTHRRankingDetails(ranking: ranking, capability: capability)
             }
             .font(.caption)
             .padding(.top, 4)
+        }
+    }
+
+    private var capability: String? {
+        guard let sweep = RepeatingSweepMeasurement(report) else { return nil }
+        return SweepCapability(sweep)?.summary
+    }
+}
+
+/// A ranking below its headline: each radar with what fits and what
+/// doesn't, then other explanations and what the sweep could measure.
+struct OTHRRankingDetails: View {
+    let ranking: OTHRRanking
+    let capability: String?
+    @State private var showsRuledOut = false
+    @State private var showsOthers = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            line(ranking.summary)
+            ForEach(ranking.standing) { candidate in
+                OTHRCandidateRow(candidate: candidate, startsOpen: candidate.id == ranking.standing.first?.id)
+            }
+            DisclosureGroup("Other explanations", isExpanded: $showsOthers) {
+                OTHREvidenceList(evidence: ranking.others, showsNames: true)
+            }
+            if !ranking.ruledOut.isEmpty {
+                DisclosureGroup("Radars that don't fit (\(ranking.ruledOut.count))", isExpanded: $showsRuledOut) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(ranking.ruledOut) { OTHRCandidateRow(candidate: $0, startsOpen: false) }
+                    }
+                }
+            }
+            line(OTHRRanking.distanceNote)
+            if let capability { line(capability) }
         }
     }
 
