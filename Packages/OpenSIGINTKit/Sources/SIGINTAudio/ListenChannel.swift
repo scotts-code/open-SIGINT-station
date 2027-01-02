@@ -101,7 +101,7 @@ public struct ListenChannel: Identifiable, Equatable, Sendable {
 /// `DemodSettings` is laid out.
 extension ListenChannel: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, number, name, tuner, frequencyHz, mode, bandwidthHz, agc, squelchDB, cwPitchHz, deemphasisMicroseconds, manualGainDB
+        case id, number, name, tuner, frequencyHz, mode, bandwidthHz, agc, squelchDB, cwPitchHz, deemphasisMicroseconds, manualGainDB, toneSquelchHz
         case decoderID, decoderLowHz, decoderHighHz, volume, balance, muted, solo, priority
     }
 
@@ -120,7 +120,8 @@ extension ListenChannel: Codable {
             squelchDB: try c.decodeIfPresent(Double.self, forKey: .squelchDB),
             cwPitch: try c.decodeIfPresent(Double.self, forKey: .cwPitchHz) ?? plain.cwPitch,
             deemphasisMicroseconds: try c.decodeIfPresent(Double.self, forKey: .deemphasisMicroseconds) ?? plain.deemphasisMicroseconds,
-            manualGainDB: try c.decodeIfPresent(Double.self, forKey: .manualGainDB) ?? plain.manualGainDB)
+            manualGainDB: try c.decodeIfPresent(Double.self, forKey: .manualGainDB) ?? plain.manualGainDB,
+            toneSquelchHz: try c.decodeIfPresent(Double.self, forKey: .toneSquelchHz))
         var band: ClosedRange<Double>?
         if let low = try c.decodeIfPresent(Double.self, forKey: .decoderLowHz),
            let high = try c.decodeIfPresent(Double.self, forKey: .decoderHighHz), low <= high {
@@ -154,6 +155,7 @@ extension ListenChannel: Codable {
         try c.encode(demod.cwPitch, forKey: .cwPitchHz)
         try c.encode(demod.deemphasisMicroseconds, forKey: .deemphasisMicroseconds)
         try c.encode(demod.manualGainDB, forKey: .manualGainDB)
+        try c.encodeIfPresent(demod.toneSquelchHz, forKey: .toneSquelchHz)
         try c.encodeIfPresent(decoderID, forKey: .decoderID)
         try c.encodeIfPresent(decoderBand?.lowerBound, forKey: .decoderLowHz)
         try c.encodeIfPresent(decoderBand?.upperBound, forKey: .decoderHighHz)

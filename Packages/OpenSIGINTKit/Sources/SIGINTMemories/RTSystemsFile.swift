@@ -71,17 +71,18 @@ enum RTSystemsFile {
             let isLeftToRadio = chirpMode.isEmpty
             if isLeftToRadio { leftToRadio += 1 }
             var fields = isLeftToRadio ? [:] : ["Mode": chirpMode]
-            switch bytes[start + Field.toneMode] {
-            case 0: break
-            case 1:
-                if let sent = toneText(bytes[start + Field.tone]), let wanted = toneText(bytes[start + Field.toneSquelch]) {
+            let toneMode = bytes[start + Field.toneMode]
+            let sent = toneText(bytes[start + Field.tone]), wanted = toneText(bytes[start + Field.toneSquelch])
+            if toneMode != 0 {
+                // Both kept even where the setting isn't known.
+                fields["rToneFreq"] = sent
+                fields["cToneFreq"] = wanted
+                if toneMode == 1, sent != nil, wanted != nil {
                     fields["Tone"] = "Tone"
-                    fields["rToneFreq"] = sent
-                    fields["cToneFreq"] = wanted
                 } else {
                     unknownTones += 1
+                    fields[Station.unreadToneField] = "transmit \(sent ?? "?") Hz, receive \(wanted ?? "?") Hz"
                 }
-            default: unknownTones += 1
             }
             let station = Station(name: (name + tail).trimmingCharacters(in: .whitespaces), frequencyHz: hertz, mode: settled.id,
                                   shiftHz: transmit == 0 ? 0 : Double(transmit) - hertz,
@@ -98,7 +99,7 @@ enum RTSystemsFile {
         if leftToRadio > 0 {
             notes.append("The file leaves the mode of \(leftToRadio) of the stations to the radio. They get the usual mode for their frequency.")
         }
-        if unknownTones > 0 { notes.append("The tone setting of \(unknownTones) of the stations could not be read.") }
+        if unknownTones > 0 { notes.append("The app doesn't know the kind of tone setting of \(unknownTones) of the stations. Each says so, and an export leaves their tones off.") }
         return StationFile(kind: "RT Systems file for \(radio)", stations: stations, notes: notes)
     }
 

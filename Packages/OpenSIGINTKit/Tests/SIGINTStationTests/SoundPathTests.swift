@@ -362,6 +362,41 @@ final class SoundPathTests: XCTestCase {
         XCTAssertLessThan(difference(on, wanted), 0.1 * difference(off, wanted))
     }
 
+    /// Tone squelch on a real FM signal, through the demodulator.
+    func testToneSquelchOpensOnlyOnItsTone() {
+        let rate = 200e3, count = 20_000
+        let blocks = (0 ..< 12).map { b in
+            var samples = [Float](repeating: 0, count: 2 * count)
+            for n in 0 ..< count {
+                let t = Double(b * count + n) / rate
+                // 600 Hz deviation by a 100 Hz tone, 2 kHz by a 1 kHz one.
+                let phase = 2 * Double.pi * 20e3 * t + 6 * sin(2 * .pi * 100 * t) + 2 * sin(2 * .pi * 1_000 * t)
+                samples[2 * n] = Float(0.2 * cos(phase))
+                samples[2 * n + 1] = Float(0.2 * sin(phase))
+            }
+            return IQBlock(samples: samples, sampleRate: rate, centerFrequency: 145e6, startIndex: b * count)
+        }
+        func hear(_ tone: Double?) -> (sound: Listener.Sound?, read: Double?) {
+            let listener = Listener(policy: .usDefault)
+            let demod = DemodSettings(mode: .nfm, vfoFrequency: 145.02e6, toneSquelchHz: tone)
+            var last: Listener.Sound?, read: Double?
+            for block in blocks {
+                guard var sound = listener.process(block, settings: SoundSettings(tuner: 0, demod: demod, toSpeakers: false)) else { continue }
+                read = listener.readTone(sound.audio, settings: demod)
+                listener.applyToneSquelch(&sound, settings: demod)
+                last = sound
+            }
+            return (last, read)
+        }
+        for tone in [nil, 100.0] {
+            XCTAssertEqual(hear(tone).sound?.squelchOpen, true)
+            XCTAssertGreaterThan(hear(tone).sound?.audio.map(abs).max() ?? 0, 0.01)
+        }
+        let other = hear(123)
+        XCTAssertEqual(other.sound?.squelchOpen, false)
+        XCTAssertEqual(other.sound?.audio.contains { $0 != 0 }, false)
+    }
+
     func testTurningItOffStopsTheSoundAndTheThreadLetsGo() {
         let blocks = Self.station(blocks: 20)
         let sink = AudioSink()
@@ -431,5 +466,35 @@ final class SoundPathTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(sink.totals().received, received + 4_000)
         XCTAssertLessThanOrEqual(sink.totals().audible - audible, 200)
         XCTAssertLessThanOrEqual(sink.status().levelDB, -200)
+    }
+}
+
+/// The S meter's two levels agree on plain noise, whatever the filter.
+final class MeterLevelTests: XCTestCase {
+    func testLevelAndNoiseAgreeOnNoiseAlone() throws {
+        var state: UInt64 = 1
+        func uniform() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return (Double(state >> 11) + 0.5) / Double(1 << 53)
+        }
+        var samples = [Float]()
+        for _ in 0 ..< 1_000_000 {
+            let r = 0.01 * (-2 * log(uniform())).squareRoot(), a = 2 * Double.pi * uniform()
+            samples.append(Float(r * cos(a)))
+            samples.append(Float(r * sin(a)))
+        }
+        for mode in DemodMode.allCases {
+            let listener = Listener(policy: .usDefault)
+            var levels: [Double] = [], noise: Double?
+            let settings = SoundSettings(tuner: 0, demod: DemodSettings(mode: mode, vfoFrequency: 10.1e6), toSpeakers: false)
+            for start in stride(from: 0, to: 1_000_000, by: 20_000) {
+                let block = IQBlock(samples: Array(samples[2 * start ..< 2 * (start + 20_000)]), sampleRate: 1e6, centerFrequency: 10e6, startIndex: start)
+                guard let sound = listener.process(block, settings: settings) else { continue }
+                levels.append(pow(10, sound.levelDB / 10))
+                noise = sound.noiseDB
+            }
+            let late = levels.suffix(25)
+            XCTAssertEqual(10 * log10(late.reduce(0, +) / Double(late.count)), try XCTUnwrap(noise), accuracy: 2, mode.name)
+        }
     }
 }

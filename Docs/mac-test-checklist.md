@@ -279,6 +279,10 @@ or the RSPduo.
   the first. Frequency, mode, filter, squelch and AGC should be as saved, the
   volume unchanged, and a bar above the spectrum should say what changed. Go
   Back should undo all of it.
+- [ ] **Change on purpose:** jump to a memory and tune away. Only Return should be offered.
+  Right-click the memory, choose Edit, press Use Current Settings and then Cancel: it
+  should keep its frequency. Do it again with Save: it should have the new one. ⌘Z should
+  bring the old one back, and ⇧⌘Z the new one. Delete a memory and press ⌘Z.
 - [ ] **Step and quick buttons:** the arrows above the sidebar's tabs, and ⌃⌘↑ and ⌃⌘↓,
   should go through the chosen bank. Put a memory on quick button 1 and press ⌃⌘1.
 - [ ] **Banks:** add a bank, rename it, and put one memory in two banks. Delete the bank:
@@ -289,6 +293,14 @@ or the RSPduo.
   point out unusual modes row by row, and add nothing until you press Import. Import it once
   to a bank and once as a list.
 - [ ] **Lists:** open the list, search it, jump to a station, and copy one to your memories.
+- [ ] **Tone squelch:** on an NFM station that sends an access tone, edit its memory and
+  choose that tone. Jump to it: the sound should open about half a second after the
+  station starts sending. Choose another tone: it should stay silent and say what it waits for.
+- [ ] **Where it came from:** edit an imported memory, and click its flag on the Memory bar.
+  Both should name the file.
+- [ ] **Save a detected signal:** in the Signals tab, open ⋯ beside a carrier and choose Save
+  as Memory. The sheet should hold its frequency and a fitting mode, and Listen should not
+  move. Right-click an event: the same. An impulse should not offer it.
 - [ ] **Export:** export a bank and open the file in CHIRP.
 - [ ] Quit and open the app again: memories, banks and lists should still be there.
 
