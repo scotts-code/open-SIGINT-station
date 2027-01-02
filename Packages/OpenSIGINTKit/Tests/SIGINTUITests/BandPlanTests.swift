@@ -85,10 +85,10 @@ final class BandPlanTests: XCTestCase {
 
     func testUsualListening() async throws {
         let expected: [(Double, DemodMode, String)] = [
-            (14.020, .cw, "CW"), (14.074, .usb, "FT8"), (14.0956, .usb, "WSPR"), (14.250, .usb, "SSB"), (14.286, .am, "AM calling"),
-            (7.200, .lsb, "SSB"), (144.200, .usb, "SSB calling"), (144.390, .nfm, "APRS"), (146.520, .nfm, "FM simplex calling"),
+            (14.020, .cw, "CW"), (14.074, .usb, "FT8"), (14.0956, .usb, "WSPR"), (14.250, .usb, "USB voice"), (14.286, .am, "AM calling"),
+            (7.200, .lsb, "LSB voice"), (144.200, .usb, "SSB calling"), (144.390, .nfm, "APRS"), (146.520, .nfm, "FM simplex calling"),
             (146.940, .nfm, "FM repeater outputs"), (27.185, .am, "Highway calling, ch. 19"), (98.1, .wfm, "FM and HD Radio"),
-            (9.650, .am, "Shortwave broadcast 31 m"), (10.0, .am, "WWV 10 MHz time signal"), (121.5, .am, "Aircraft emergency"),
+            (9.650, .am, "AM broadcast"), (10.0, .am, "AM time signal"), (121.5, .am, "Aircraft emergency"),
             (125.0, .am, "AM voice"), (156.8, .nfm, "Distress and calling, ch. 16"), (162.55, .nfm, "Weather broadcast"),
         ]
         for (megahertz, mode, entry) in expected {

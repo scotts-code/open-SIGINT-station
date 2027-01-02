@@ -128,6 +128,11 @@ final class FT4LiveTests: XCTestCase {
         XCTAssertEqual(controller.entries.map(\.text), ["<...> PJ4/K1ABC RRR", "CQ W9XYZ EN37", "<W9XYZ> PJ4/K1ABC 73"])
     }
 
+    func testAColumnOfFrequenciesKeepsItsDecimals() async {
+        XCTAssertEqual([14.076e6, 14.0763e6, 474_200].map(FrequencyLabel.column), ["14.0760 MHz", "14.0763 MHz", "0.4742 MHz"])
+        XCTAssertEqual(FrequencyLabel.mhz(14.074e6), "14.074 MHz")
+    }
+
     func testABoxIsRead() async throws {
         XCTAssertTrue(DecoderController(directory: nil).selectionDecoders.contains { $0.id == "ft4" })
         let iq = try samples()

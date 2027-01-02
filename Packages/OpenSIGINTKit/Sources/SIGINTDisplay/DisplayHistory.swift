@@ -134,6 +134,14 @@ public struct DisplayHistory: Sendable {
         self.capacity = max(capacity, 1)
     }
 
+    /// A history of these lines only (oldest first), the newest of them with
+    /// number `appendedCount - 1`.
+    public init(lines: [HistoryLine], appendedCount: Int, capacity: Int) {
+        self.capacity = max(capacity, 1)
+        storage = Array(lines.suffix(self.capacity))
+        self.appendedCount = max(appendedCount, storage.count)
+    }
+
     /// Lines held for `seconds` of history at `linesPerSecond`.
     public static func capacity(seconds: Double, linesPerSecond: Double) -> Int {
         max(Int((seconds * max(linesPerSecond, 0.1)).rounded(.up)), 1)
@@ -176,6 +184,13 @@ public struct DisplayHistory: Sendable {
         storage = kept
         head = 0
         capacity = newCapacity
+    }
+
+    /// Puts another line in the place of one still held.
+    public mutating func replace(number: Int, with line: HistoryLine) {
+        guard let oldest = oldestNumber, number >= oldest, number < appendedCount else { return }
+        let start = storage.count < capacity ? 0 : head
+        storage[(start + number - oldest) % storage.count] = line
     }
 
     public mutating func removeAll() {

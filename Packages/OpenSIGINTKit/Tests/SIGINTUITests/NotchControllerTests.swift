@@ -4,8 +4,12 @@
 #if canImport(Observation)
 import Foundation
 import SIGINTAudio
+import SIGINTCore
+@testable import SIGINTDecode
 import SIGINTMeasure
+@testable import SIGINTMesh
 import SIGINTSources
+import SIGINTStation
 @testable import SIGINTUI
 import XCTest
 
@@ -148,6 +152,31 @@ final class NotchControllerTests: XCTestCase {
         }
         XCTAssertGreaterThan(level([]), 0.9)
         XCTAssertLessThan(level([NotchBand(frequency: 10_500, width: 120)]), 0.01)
+    }
+
+    /// Two FT8 messages, one under a notch: only the other is read.
+    func testNotchesReachTheLiveDecoders() async throws {
+        let rate = 48_000.0, dial = 7.074e6, center = dial + 5_000
+        let iq = try FT8Scene.samples(rate: rate, centerHz: center, duration: 16, signals: [
+            (text: "CQ K1ABC FN42", rfHz: dial + 1_500, start: 1.5), (text: "CQ W9XYZ EN37", rfHz: dial + 2_200, start: 1.5),
+        ])
+        var settings = DecoderSettings()
+        settings.ft8Live = true
+        func read(_ notches: [NotchBand]) async -> [String] {
+            let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine()
+            for at in stride(from: 0, to: iq.count / 2, by: 4_800) {
+                let part = Array(iq[(2 * at) ..< min(2 * (at + 4_800), iq.count)])
+                capture.ingest(IQBlock(samples: part, sampleRate: rate, centerFrequency: center, startIndex: at))
+            }
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                           usableHalfWidth: nil, now: 1_800_000_015, notches: notches)
+            var texts: [String] = []
+            for case let .decoded(_, list) in result.events { texts += list.map(\.text) }
+            return texts.sorted()
+        }
+        let all = await read([]), left = await read([NotchBand(frequency: dial + 1_525, width: 120)])
+        XCTAssertEqual(all, ["CQ K1ABC FN42", "CQ W9XYZ EN37"])
+        XCTAssertEqual(left, ["CQ W9XYZ EN37"])
     }
 }
 #endif
