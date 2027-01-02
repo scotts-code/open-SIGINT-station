@@ -130,19 +130,26 @@ extension SelfTestJudge {
         let snr = before.aboveNoiseDB
         guard snr >= limits.antennaSignalDB else { return (.notTested, "No signal was strong enough to see it go.") }
         let drop: Double = before.levelDB - unplugged.levelDB
-        // A weak signal can only sink as far as the noise.
-        guard drop >= min(10, snr - 6) else {
+        guard hasGone(unplugged, before: before) else {
             return (.attention, String(format: "The signal fell by only %.0f dB. The antenna may be on another input, or the station is so "
                 + "strong that it gets in without one.", max(drop, 0)))
         }
         let fell = String(format: "The signal fell by %.0f dB without the antenna", drop)
         guard let after else { return (.passed, fell + ".") }
         let missing: Double = before.levelDB - after.levelDB
-        guard missing <= 6 else {
+        guard isBack(after, before: before) else {
             return (.attention, fell + String(format: ", but came back %.0f dB weaker. Check the plug.", missing))
         }
         return (.passed, fell + " and came back.")
     }
+
+    /// The signal fell as it should without its antenna. A weak one can only
+    /// sink as far as the noise.
+    static func hasGone(_ now: Level, before: Level) -> Bool {
+        before.levelDB - now.levelDB >= min(10, before.aboveNoiseDB - 6)
+    }
+
+    static func isBack(_ now: Level, before: Level) -> Bool { before.levelDB - now.levelDB <= 6 }
 
     /// - Parameters:
     ///   - noticed: seconds without samples until the app said so.
@@ -314,13 +321,13 @@ extension SelfTestController {
             title: "Unplug the antenna",
             message: "Unplug the antenna from \(name). Leave the USB cable in.", choices: [.init("done", "It's Unplugged")]))
         activity = "Measuring without the antenna"
-        let unplugged = try await level(of: best.signal, with: best.signal.settings)
+        let unplugged = try await level(of: best.signal) { SelfTestJudge.hasGone($0, before: before) }
         var after: SelfTestJudge.Level?
         do {
             _ = try await ask(SelfTestPrompt(title: "Plug the antenna back in", message: "Plug the antenna back into \(name).",
                                              choices: [.init("done", "It's Back In")]))
             activity = "Measuring with the antenna again"
-            after = try await level(of: best.signal, with: best.signal.settings)
+            after = try await level(of: best.signal) { SelfTestJudge.isBack($0, before: before) }
         } catch is NotTested {
             // The first half still counts.
         }
@@ -330,6 +337,19 @@ extension SelfTestController {
                        String(format: "The noise fell by %.0f dB without it.", before.noiseDB - unplugged.noiseDB)]
         if after == nil { details.append("Plugging it back in was skipped.") }
         return SelfTestResult(.antenna, verdict.outcome, verdict.text, details: details)
+    }
+
+    /// Measures until the signal is as it should be, or for
+    /// `limits.antennaWait` seconds: samples from before the answer can still
+    /// be on their way, and a button is sometimes pressed before the plug
+    /// moves.
+    private func level(of signal: FoundSignal, until isDone: (SelfTestJudge.Level) -> Bool) async throws -> SelfTestJudge.Level {
+        let start = ContinuousClock.now
+        while true {
+            let now = try await level(of: signal, with: signal.settings)
+            if isDone(now) || Self.seconds(since: start) >= limits.antennaWait { return now }
+            try await pause(0.2)
+        }
     }
 
     func checkUSB() async throws -> SelfTestResult {

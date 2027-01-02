@@ -249,11 +249,18 @@ public struct SelfTestLimits: Sendable {
     /// Seconds of a standard-frequency carrier measured.
     public var carrierSeconds = 4.0
     public var displaySeconds = 3.0
+    /// Share of the waterfall's lines that should come one by one, and of the
+    /// pictures the screen should ask for. Provisional: no run at 60 lines a
+    /// second has been measured since lines are spread out.
+    public var evenLines = 0.5
     /// Longest the main thread may be held up, seconds.
     public var longestPause = 0.25
     public var enduranceSeconds = 1_800.0
     /// Height above the noise a signal needs for the antenna step, dB.
     public var antennaSignalDB = 15.0
+    /// How long the antenna step goes on measuring for the signal to go, or
+    /// to come back, after the answer.
+    public var antennaWait = 4.0
     /// Longest the app may take to say that the receiver is gone. Its
     /// watchdog waits three seconds.
     public var noticeSeconds = 6.0
@@ -369,6 +376,8 @@ enum SelfTestJudge {
         var offsetHz: Double
         /// The same with the receiver tuned elsewhere, where that was tried.
         var retunedOffsetsHz: [Double] = []
+        /// Other signals close to it, seen at any of the tunings.
+        var othersHz: [Double] = []
 
         var readings: [Double] { [offsetHz] + retunedOffsetsHz }
         /// How far the readings lie apart.
@@ -376,25 +385,32 @@ enum SelfTestJudge {
         /// An error of the receiver's clock is the same at every tuning. A
         /// tuner can also land a few hertz off at some center frequencies;
         /// then the readings differ.
-        var movesWithTuning: Bool { spreadHz > SelfTestJudge.sameReadingHz }
+        var movesWithTuning: Bool { spreadHz > SelfTestJudge.sameReadingHz(hertz) }
         /// The offset most tunings agree on; nil when no two do.
         var agreedOffsetHz: Double? {
             guard movesWithTuning else { return offsetHz }
             let sorted = readings.sorted()
-            let pairs = zip(sorted, sorted.dropFirst()).filter { $1 - $0 <= SelfTestJudge.sameReadingHz }
+            let pairs = zip(sorted, sorted.dropFirst()).filter { $1 - $0 <= SelfTestJudge.sameReadingHz(hertz) }
             return pairs.min { $0.1 - $0.0 < $1.1 - $1.0 }.map { ($0.0 + $0.1) / 2 }
         }
     }
 
-    /// Readings of one station closer than this count as the same, in hertz.
-    static let sameReadingHz: Double = 3
+    /// Readings of one station closer than this count as the same, in hertz:
+    /// one for the ionosphere, and a part that grows with the frequency, as
+    /// an error of the clock does (3 Hz at 15 MHz, 1.7 Hz at 5 MHz).
+    static func sameReadingHz(_ hertz: Double) -> Double { 1 + 0.133e-6 * hertz }
+    /// A good clock that reads further apart than this in two runs, ppm, is
+    /// not what was measured. A plain crystal drifts more: a quarter of its
+    /// rating counts there.
+    static let clockChangePPM: Double = 0.3
     /// A tuner that lands further off than this is worth a look, in hertz.
     static let tuningErrorHz: Double = 20
 
     /// The frequency verdict from one station within the limit, or from up
     /// to two when the first was outside it. `correctionPPM` is the
-    /// receiver's known offset.
-    static func frequency(_ carriers: [Carrier], correctionPPM: Double, ratedPPM: Double)
+    /// receiver's known offset, `earlierPPM` what earlier runs read, before
+    /// any correction.
+    static func frequency(_ carriers: [Carrier], correctionPPM: Double, ratedPPM: Double, earlierPPM: [Double] = [])
         -> (outcome: SelfTestOutcome, text: String, details: [String]) {
         guard let first = carriers.first else { return (.notTested, "No standard-frequency station was strong enough.", []) }
         let known: Double = correctionPPM * 1e-6
@@ -410,13 +426,29 @@ enum SelfTestJudge {
         }
         details.append(correctionPPM == 0 ? "No frequency correction is saved for this receiver."
             : String(format: "The saved correction of %.2f ppm is already taken into account.", correctionPPM))
+        func list(_ offsets: [Double], _ carrier: Carrier) -> String {
+            offsets.map { String(format: "%+.1f", $0 - known * carrier.hertz) }.joined(separator: ", ")
+        }
+        for carrier in carriers {
+            if !carrier.retunedOffsetsHz.isEmpty {
+                details.append(String(format: "%g MHz measured at %d tunings: off by %@ Hz.", carrier.hertz / 1e6, carrier.readings.count,
+                                      list(carrier.readings, carrier)))
+            }
+            if !carrier.othersHz.isEmpty {
+                details.append(String(format: "Another signal close to %g MHz: off by %@ Hz.", carrier.hertz / 1e6, list(carrier.othersHz, carrier)))
+            }
+        }
+        let advice = " Don't correct the frequency from this result."
+        // The strongest signal is not always the station.
+        if let crowded = carriers.first(where: { !$0.othersHz.isEmpty }), !isWithin(first) || first.movesWithTuning {
+            return (.attention, String(format: "Two signals are close together at %g MHz, and only one of them is the station, so the "
+                + "receiver's clock could not be judged.", crowded.hertz / 1e6) + advice, details)
+        }
         let reading = String(format: "Reads %.2f ppm too %@", abs(ppm(first)), ppm(first) < 0 ? "low" : "high")
         if first.movesWithTuning {
-            let list = first.readings.map { String(format: "%+.1f", $0 - known * first.hertz) }.joined(separator: ", ")
-            details.append(String(format: "%g MHz measured at %d tunings: off by %@ Hz.", first.hertz / 1e6, first.readings.count, list))
-            let moved = String(format: "The receiver's tuning lands up to %.0f Hz off at some center frequencies", first.spreadHz)
+            let moved = String(format: "The reading changed by up to %.0f Hz when the receiver was tuned elsewhere", first.spreadHz)
             guard first.agreedOffsetHz != nil else {
-                return (.attention, moved + ", so its clock could not be judged. Don't correct the frequency from this result.", details)
+                return (.attention, moved + ", so its clock could not be judged." + advice, details)
             }
             if isWithin(first) {
                 return (first.spreadHz <= tuningErrorHz ? .passed : .attention,
@@ -438,6 +470,11 @@ enum SelfTestJudge {
         }
         if abs(ppm(first)) > max(3, 2 * ratedPPM) {
             return (.failed, reading + ", and a second station agrees. That is far more than the receiver's rating.", details)
+        }
+        let raw = (first.agreedOffsetHz ?? first.offsetHz) / first.hertz * 1e6
+        if let other = earlierPPM.first(where: { abs($0 - raw) > max(clockChangePPM, ratedPPM / 4) }) {
+            return (.attention, reading + String(format: ", but an earlier run read %.2f ppm too %@. A clock hardly changes that much, so "
+                + "something else was measured.", abs(other - correctionPPM), other < correctionPPM ? "low" : "high") + advice, details)
         }
         // One run can't tell a clock error from a signal close to the station,
         // and a real one reads the same every time.

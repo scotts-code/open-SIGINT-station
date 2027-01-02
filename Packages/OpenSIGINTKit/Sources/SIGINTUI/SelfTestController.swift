@@ -368,25 +368,40 @@ public final class SelfTestController {
         }
     }
 
-    /// The newest saved reports of runs with this receiver model that were
-    /// not stopped, back to where every number of `report` has one to be
+    /// The newest reports of runs with this receiver model that were not
+    /// stopped, newest first, read as they are needed. Runs of one check are
+    /// short, so there can be many of them.
+    private func savedReports(receiver: String) -> some Sequence<SelfTestReport> & LazySequenceProtocol {
+        let files = directory.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
+        let newest = files.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        return newest.prefix(100).lazy.compactMap { url -> SelfTestReport? in
+            guard let data = try? Data(contentsOf: url), let old = try? JSONDecoder().decode(SelfTestReport.self, from: data),
+                  old.receiver == receiver, old.stopped == nil else { return nil }
+            return old
+        }
+    }
+
+    /// The saved reports back to where every number of `report` has one to be
     /// compared with.
     private func earlierReports(like report: SelfTestReport) -> [SelfTestReport] {
-        guard let directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        else { return [] }
-        let newest = files.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
         var wanted = Set(report.metrics.map(\.name))
         var found: [SelfTestReport] = []
-        // Runs of one check are short, so there can be many of them.
-        for url in newest.prefix(100) where !wanted.isEmpty {
-            guard let data = try? Data(contentsOf: url), let old = try? JSONDecoder().decode(SelfTestReport.self, from: data),
-                  old.receiver == report.receiver, old.stopped == nil else { continue }
+        guard !wanted.isEmpty else { return [] }
+        for old in savedReports(receiver: report.receiver) {
             let names = Set(old.metrics.map(\.name))
             guard !wanted.isDisjoint(with: names) else { continue }
             wanted.subtract(names)
             found.append(old)
+            if wanted.isEmpty { break }
         }
         return found
+    }
+
+    /// What the newest runs with this receiver model measured for one number.
+    private func earlierValues(of metric: String, runs: Int = 10) -> [Double] {
+        savedReports(receiver: station?.receiver?.profile.name ?? "").lazy
+            .compactMap { report in report.metrics.first { $0.name == metric }?.value }
+            .prefix(runs).map { $0 }
     }
 
     // MARK: The run
@@ -1182,9 +1197,12 @@ public final class SelfTestController {
             carriers.append(hertz)
         }
         let caution = "A frequency standard running near the receiver can look the same as the station."
+        let earlier = earlierValues(of: Self.frequencyMetric)
         var heard: [SelfTestJudge.Carrier] = []
+        var inputName = ""
         func verdict() -> (outcome: SelfTestOutcome, text: String, details: [String]) {
-            SelfTestJudge.frequency(heard, correctionPPM: reference.offsetPPM, ratedPPM: reference.ratedAccuracyPPM)
+            SelfTestJudge.frequency(heard, correctionPPM: reference.offsetPPM, ratedPPM: reference.ratedAccuracyPPM,
+                                    earlierPPM: earlier)
         }
         stations: for input in inputs {
             for carrier in carriers where !heard.contains(where: { $0.hertz == carrier }) {
@@ -1195,21 +1213,28 @@ public final class SelfTestController {
                 let search = max(200, 4e-6 * reference.ratedAccuracyPPM * carrier)
                 guard try await carrierOffset(carrier, seconds: min(0.6, limits.carrierSeconds), searchHz: search) != nil else { continue }
                 activity = String(format: "Measuring %g MHz", carrier / 1e6)
-                guard let offset = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search) else { continue }
-                heard.append(SelfTestJudge.Carrier(hertz: carrier, offsetHz: offset))
-                if heard.count > 1 { break stations }
-                if verdict().outcome == .passed { break stations }
+                guard let found = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search) else { continue }
+                heard.append(SelfTestJudge.Carrier(hertz: carrier, offsetHz: found.offsetHz, othersHz: found.othersHz))
+                inputName = input.name
+                if heard.count == 1, verdict().outcome == .passed { break stations }
                 // Outside the limit. An error of the clock stays the same
                 // wherever the receiver is tuned, and every station has it:
-                // measure this one from two other centers, then find a second.
+                // measure this one from two other centers, then find a second
+                // and do the same.
                 for (index, shift) in [170e3, -230e3].enumerated() {
                     activity = String(format: "Measuring %g MHz again, %d of 2", carrier / 1e6, index + 1)
                     try apply([Self.settings(profile: profile, input: input, center: carrier + shift)])
                     try await settle()
                     if let again = try await carrierOffset(carrier, seconds: limits.carrierSeconds, searchHz: search) {
-                        heard[0].retunedOffsetsHz.append(again)
+                        let last = heard.count - 1
+                        heard[last].retunedOffsetsHz.append(again.offsetHz)
+                        let known = heard[last].othersHz
+                        heard[last].othersHz += again.othersHz.filter { new in
+                            !known.contains { abs($0 - new) <= SelfTestJudge.sameReadingHz(carrier) }
+                        }
                     }
                 }
+                if heard.count > 1 { break stations }
                 if verdict().outcome == .passed { break stations }
             }
         }
@@ -1217,15 +1242,29 @@ public final class SelfTestController {
             throw NotTested(reason: "No standard-frequency station was strong enough now. Try another time of day.")
         }
         if let agreed = first.agreedOffsetHz {
-            metrics.append(SelfTestMetric("The frequency error", agreed / first.hertz * 1e6, unit: "ppm", notable: 0.2))
+            metrics.append(SelfTestMetric(Self.frequencyMetric, agreed / first.hertz * 1e6, unit: "ppm", notable: 0.2))
         }
         let final = verdict()
-        return SelfTestResult(.frequency, final.outcome, final.text, details: final.details + [caution])
+        return SelfTestResult(.frequency, final.outcome, final.text, details: final.details + ["Input: \(inputName)", caution])
     }
 
-    /// Where the carrier at `hertz` appears, relative to where it belongs;
-    /// nil when none stands clear of the noise.
-    private func carrierOffset(_ hertz: Double, seconds: Double, searchHz: Double) async throws -> Double? {
+    private static let frequencyMetric = "The frequency error"
+
+    /// Where the strongest carrier near `hertz` appears, relative to where
+    /// the station belongs.
+    struct CarrierReading: Equatable, Sendable {
+        var offsetHz: Double
+        /// Others within `nearHz` of it and not much weaker, strongest first.
+        var othersHz: [Double] = []
+
+        /// Clear of the time code that WWV sends 100 Hz from its carrier.
+        static let nearHz = 30.0
+        /// Further below the strongest, dB, one can't be mistaken for it.
+        static let rangeDB = 20.0
+    }
+
+    /// Nil when no carrier stands clear of the noise.
+    private func carrierOffset(_ hertz: Double, seconds: Double, searchHz: Double) async throws -> CarrierReading? {
         let station = try current()
         let reach = 0.8 * station.capture.bufferReach(sampleRate: expected[0].sampleRate)
         let slice = try await collect(min(seconds, reach))
@@ -1234,7 +1273,7 @@ public final class SelfTestController {
         return offset
     }
 
-    nonisolated static func carrierOffset(_ hertz: Double, in slice: RollingIQBuffer.Slice, searchHz: Double) -> Double? {
+    nonisolated static func carrierOffset(_ hertz: Double, in slice: RollingIQBuffer.Slice, searchHz: Double) -> CarrierReading? {
         let tap = ChannelTap(centerFrequency: hertz, bandwidth: 4 * searchHz, minimumRate: 5 * searchHz)
         let block = IQBlock(samples: slice.samples, sampleRate: slice.sampleRate, centerFrequency: slice.centerFrequency, startIndex: 0)
         guard let narrow = tap.process(block) else { return nil }
@@ -1248,12 +1287,24 @@ public final class SelfTestController {
             return nil
         }
         let sorted = spectrum.power[range].sorted()
-        guard 10 * log10(spectrum.power[peak] / max(sorted[sorted.count / 2], 1e-30)) >= 20 else { return nil }
+        let noise = max(sorted[sorted.count / 2], 1e-30)
+        guard 10 * log10(spectrum.power[peak] / noise) >= 20 else { return nil }
         // A parabola through the peak and its neighbors, in dB.
-        let a = log10(spectrum.power[peak - 1]), b = log10(spectrum.power[peak]), c = log10(spectrum.power[peak + 1])
-        let bend = a - 2 * b + c
-        let fraction = bend < 0 ? 0.5 * (a - c) / bend : 0
-        return spectrum.frequency(ofBin: peak) + fraction * spectrum.binHz - hertz
+        func offset(_ peak: Int) -> Double {
+            let a = log10(spectrum.power[peak - 1]), b = log10(spectrum.power[peak]), c = log10(spectrum.power[peak + 1])
+            let bend = a - 2 * b + c
+            let fraction = bend < 0 ? 0.5 * (a - c) / bend : 0
+            return spectrum.frequency(ofBin: peak) + fraction * spectrum.binHz - hertz
+        }
+        // Another carrier is the highest for a few bins each side, past the
+        // foot of the first, which the window makes four bins wide.
+        let floor = max(noise * pow(10, 1.5), spectrum.power[peak] * pow(10, -CarrierReading.rangeDB / 10))
+        let reach = Int(CarrierReading.nearHz / spectrum.binHz)
+        let near = max(range.lowerBound + 3, peak - reach) ..< min(range.upperBound - 3, peak + reach + 1)
+        let others = near.filter { bin in
+            abs(bin - peak) > 4 && spectrum.power[bin] >= floor && (bin - 3 ... bin + 3).allSatisfy { spectrum.power[$0] <= spectrum.power[bin] }
+        }
+        return CarrierReading(offsetHz: offset(peak), othersHz: others.sorted { spectrum.power[$0] > spectrum.power[$1] }.map(offset))
     }
 
     // MARK: Display
@@ -1366,7 +1417,21 @@ public final class SelfTestController {
             var problems: [String] = []
             var details = [String(format: "Waterfall: %.0f updates a second", waterfall)]
             details += drawing?.details ?? []
-            if waterfall < 0.4 * linesWanted { problems.append("the waterfall hardly moved") }
+            // Lines that come together share a picture, and the screen sets
+            // how many there can be: neither is the drawing's doing.
+            var possible = linesWanted
+            var lookAt: [String] = []
+            if let drawing, drawing.lineGroups.groups > 0 {
+                let groups = Double(drawing.lineGroups.groups) / drawing.seconds
+                possible = min(possible, groups, drawing.ticks)
+                if groups < limits.evenLines * linesWanted {
+                    lookAt.append(String(format: "the lines came in only %.0f groups a second, for %.0f lines", groups, linesWanted))
+                }
+                if drawing.ticks < limits.evenLines * linesWanted {
+                    lookAt.append(String(format: "the screen asked for only %.0f pictures a second", drawing.ticks))
+                }
+            }
+            if waterfall < max(0.4 * possible, min(4, 0.4 * linesWanted)) { problems.append("the waterfall hardly moved") }
             if let zoomWaterfall, let zoomSpectrum {
                 let lines = zoomLines.map { String(format: ", from %.0f lines a second", $0) } ?? ""
                 details.append(String(format: "Listen Zoom: waterfall %.0f and spectrum %.0f updates a second", zoomWaterfall, zoomSpectrum) + lines)
@@ -1380,6 +1445,9 @@ public final class SelfTestController {
             if dropped > 0 { problems.append("\(dropped) samples were lost") }
             guard problems.isEmpty else {
                 return SelfTestResult(.display, .failed, "Went wrong: " + problems.joined(separator: "; ") + ".", details: details)
+            }
+            guard lookAt.isEmpty else {
+                return SelfTestResult(.display, .attention, "The waterfall can look jerky: " + lookAt.joined(separator: "; ") + ".", details: details)
             }
             return SelfTestResult(.display, .passed, "The display kept moving with the mouse still.", details: details)
         }
