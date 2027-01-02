@@ -246,6 +246,12 @@ public struct SignalDecode: Sendable, Equatable {
             guard let step = Self.step(for: member, input, registry), !steps.contains(where: { $0.id == step.id }) else { continue }
             steps.append(step)
         }
+        // The general two-tone decoder comes last, and also where no protocol's figures fit.
+        let general = steps.firstIndex { $0.id == FSKDecoder.id }.map { steps.remove(at: $0) }
+        let isTwoTone = measurement?.family == .frequencyShift && measurement?.orders == [2] && measurement?.carrierModulation == nil
+        if general != nil || (isTwoTone && registry.decoders[FSKDecoder.id] != nil) {
+            steps.append(general ?? Step(id: FSKDecoder.id, name: input.decoders.first { $0.id == FSKDecoder.id }?.name ?? "FSK", check: .code))
+        }
         return steps
     }
 
@@ -297,6 +303,12 @@ public struct SignalDecode: Sendable, Equatable {
         guard !messages.isEmpty else { return (Attempt(id: step.id, name: step.name, result: .nothing, text: text), nil) }
         var lines = messages.prefix(Self.mostLines).map { String(format: "At %.1f s: ", $0.timeOffset) + $0.text }
         if messages.count > Self.mostLines { lines.append("And \(messages.count - Self.mostLines) more.") }
+        // The general FSK decoder describes any two-tone signal; only a pattern names a system. Teletype is for its own decoder.
+        if step.id == FSKDecoder.id {
+            let isKnown = Self.system(messages) != nil, summary = messages.first { $0.fields["kind"] == "summary" }?.text
+            return (Attempt(id: step.id, name: step.name, result: isKnown ? .confirmed : .nothing, text: summary ?? text, lines: lines),
+                    isKnown ? proved(step, messages, library) : nil)
+        }
         let proves = step.check != .none
         let pictures = messages.filter { $0.picture != nil }
         if !pictures.isEmpty { lines.append("The Pictures tab of the Decoders window shows it.") }
@@ -305,6 +317,11 @@ public struct SignalDecode: Sendable, Equatable {
     }
 
     private static let mostLines = 20
+
+    /// The system whose pattern the FSK decoder found in the bits.
+    private static func system(_ messages: [DecodedMessage]) -> String? {
+        messages.compactMap { $0.fields["protocol"] }.first { $0 != RTTYDecoder.id }
+    }
 
     /// The protocol a decoder's messages prove. One decoder reads both APRS
     /// and other packets: a position, or an APRS channel, makes it APRS.
@@ -316,6 +333,7 @@ public struct SignalDecode: Sendable, Equatable {
             if messages.allSatisfy({ $0.fields["kind"] == "packet" }) { id = "ax25-packet" }
         }
         if step.id == RadiosondeDecoder.id, let type = messages.compactMap({ $0.fields["type"] }).first { id = "radiosonde-" + type.lowercased() }
+        if step.id == FSKDecoder.id { id = Self.system(messages) }
         return (members.first { $0.id == id } ?? members.first)?.name ?? step.name
     }
 
