@@ -40,7 +40,10 @@ final class SpectrumStraightenerTests: XCTestCase {
                     }
                 }
                 for frequency in steady { add(frequency, 300) }
-                let levels = power.map { Float(10 * log10($0 * max(-log(max(random.nextUniform(), 1e-12)), 1e-6))) }
+                let levels = power.map { (mean: Double) -> Float in
+                    let scatter: Double = -log(max(random.nextUniform(), 1e-12))
+                    return Float(10 * log10(mean * max(scatter, 1e-6)))
+                }
                 return AveragedSpectrum(levelsDB: levels, lowestFrequency: lowest, binWidth: bin, averages: 1)
             }
         }
@@ -49,8 +52,10 @@ final class SpectrumStraightenerTests: XCTestCase {
             var straightener = try XCTUnwrap(SpectrumStraightener(range: range))
             let frames = frames(seed: seed)
             for frame in frames { straightener.add(frame) }
-            let plain = (0 ..< frames[0].levelsDB.count).map { i in
-                Float(10 * log10(frames.reduce(0) { $0 + pow(10, Double($1.levelsDB[i]) / 10) } / Double(frames.count)))
+            let plain = (0 ..< frames[0].levelsDB.count).map { (i: Int) -> Float in
+                var sum = 0.0
+                for frame in frames { sum += pow(10, Double(frame.levelsDB[i]) / 10) }
+                return Float(10 * log10(sum / Double(frames.count)))
             }
             let average = AveragedSpectrum(levelsDB: plain, lowestFrequency: frames[0].lowestFrequency, binWidth: bin, averages: frames.count)
             let straightened = straightener.straightened()
@@ -66,7 +71,7 @@ final class SpectrumStraightenerTests: XCTestCase {
         for (seed, height) in [(1, 24.0), (2, 20), (3, 17)] as [(UInt64, Double)] {
             let scene = Scene(height: height, steady: [6.583e6, 6.836e6, 7.09e6, 7.45e6])
             let found = try scene.search(seed: seed)
-            let light = try XCTUnwrap(scene.light(found.both), "\(height) dB: \(found.both.combs.map(\.spacing.value))")
+            let light = try XCTUnwrap(scene.light(found.both), "\(height) dB: \(found.both.combs.map { $0.spacing.value })")
             XCTAssertLessThan(light.log10Chance, -20)
             XCTAssertLessThan(light.log10Chance, scene.light(found.plain)?.log10Chance ?? 0)
             XCTAssertEqual(found.both.combs.filter { $0.sharesRate(with: light) }.count, 1, "no blurred copy beside it")
@@ -86,9 +91,12 @@ final class SpectrumStraightenerTests: XCTestCase {
 
     func testNothingIsMadeOfNoiseOrSteadyLines() throws {
         for seed in 10 ..< 16 as Range<UInt64> {
-            let steady = (0 ..< 12).map { 6.4e6 + 1.27e5 * Double($0) + 9_000 * sin(Double($0 * $0) + Double(seed)) }
+            let steady: [Double] = (0 ..< 12).map { (k: Int) -> Double in
+                let uneven: Double = sin(Double(k * k) + Double(seed))
+                return 6.4e6 + 1.27e5 * Double(k) + 9_000 * uneven
+            }
             let found = try Scene(height: nil, steady: seed % 2 == 0 ? steady : []).search(seed: seed)
-            XCTAssertEqual(found.both.combs.map(\.spacing.value), found.plain.combs.map(\.spacing.value))
+            XCTAssertEqual(found.both.combs.map { $0.spacing.value }, found.plain.combs.map { $0.spacing.value })
         }
     }
 

@@ -124,8 +124,10 @@ public struct SpectrumStraightener: Sendable {
         /// What the frames have in the same bins, against what each has alone.
         func shared(_ sum: [Float]) -> Double {
             let mean = Double(sum.reduce(0, +)) / Double(count)
-            let alone = peaks.reduce(0.0) { $0 + $1.reduce(0.0) { $0 + Double($1.height * $1.height) } }
-            return (sum.reduce(0.0) { $0 + (Double($1) - mean) * (Double($1) - mean) } - alone) / max(alone, 1)
+            var alone = 0.0, together = 0.0
+            for frame in peaks { for peak in frame { alone += Double(peak.height * peak.height) } }
+            for value in sum { together += (Double(value) - mean) * (Double(value) - mean) }
+            return (together - alone) / max(alone, 1)
         }
         let aligned = shared(sum)
         let mean = out.reduce(0, +) / Double(out.count)
