@@ -1195,6 +1195,25 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Try USB/LSB on a 40 m or 20 m SSB signal, and CW. Drag the filter edge
   to change the width. Try squelch and AGC.
 - [ ] Record Audio and play the WAV from `Recordings/Audio`.
+- [ ] In AM on shortwave, find a station with a steady whistle on it and turn on
+  **Automatic notch** (under Squelch). The whistle should fade within a second,
+  with its pitch listed, and the voice should stay. Listen for two minutes: a
+  whistle that fades and comes back should stay out. WWV on 5 or 10 MHz, in USB
+  tuned 1 kHz below it, is a good test.
+- [ ] On a frequency with sharp clicks, turn on **Noise blanker**. The clicks
+  should get quieter, more so as you move **Silencing** to the right, and the
+  last line under it should show a small percentage. The
+  waterfall should look the same with it on and off.
+- [ ] **My Notches**: in Listen Zoom, right-click a steady spike inside your filter
+  and choose **Notch This Spike**. Its tone should stop at once, and a pink
+  notch should show in both displays. Drag its edge wider and narrower, then
+  its middle to move it. Turn it off and on in the list under Automatic notch.
+- [ ] Retune by a few kHz: the notch should stay on its radio frequency. Quit and
+  open the app again: it should still be listed.
+- [ ] Turn on **Hide on the display**: a gray hatched gap should cover the notch, with
+  "1 notch hidden" at the top right. Click **Show** there.
+- [ ] If you have saved lines as the receiver's own, turn on **Receiver's own lines**:
+  the line under it should say how many are saved for this tuning.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 
