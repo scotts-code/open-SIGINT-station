@@ -116,7 +116,7 @@ final class InterferenceControllerTests: XCTestCase {
         interference.apply(pass([comb(48_000, from: start, count: 12)], heights: 0), now: 0)
         let id = try XCTUnwrap(interference.combs.first?.id)
         interference.apply(pass([comb(64_000, from: start, count: 12)], heights: 1), now: 5)
-        XCTAssertEqual(interference.combs.count, 2, "neither holds the other's lines yet")
+        XCTAssertEqual(interference.combs.map(\.id), [id], "3:4, with the lines of both on one 16 kHz grid")
         interference.apply(pass([comb(8_000, from: start, count: 150)], heights: 2), now: 10)
         XCTAssertEqual(interference.combs.map(\.id), [id])
         XCTAssertEqual(interference.combs.first?.comb.spacing.value, 8_000)
@@ -147,6 +147,54 @@ final class InterferenceControllerTests: XCTestCase {
             XCTAssertEqual(interference.combOfCarrier, [7: id], "pass \(k)")
             XCTAssertEqual(interference.combs.first?.comb.anchor, k == 0 || k == 3 ? one.anchor : interference.combs.first?.comb.anchor)
         }
+    }
+
+    func testANamedSourceIsRecognizedAgain() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("interference-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = InterferenceController(directory: url)
+        first.apply(pass([comb(16_000, from: 7.002e6, count: 60)], heights: 0), now: 0)
+        let id = try XCTUnwrap(first.combs.first?.id)
+        first.name(id, "  ")
+        XCTAssertEqual(first.namedSources, [])
+        first.name(id, " LED light ")
+        XCTAssertEqual(first.namedSources.map(\.name), ["LED light"])
+        // Followed as it drifts, it is still the light.
+        for k in 1 ... 6 { first.apply(pass([comb(16_000 + 12 * Double(k), from: 7.002e6, count: 60)], heights: 1), now: 5 * Double(k)) }
+        first.name(id, "led light")
+        XCTAssertEqual(first.namedSources.count, 1, "the same source again")
+
+        // Another day, other frequencies.
+        let second = InterferenceController(directory: url)
+        XCTAssertEqual(second.namedSources, first.namedSources)
+        second.apply(pass([comb(15_990, from: 7.0071e6, count: 60), comb(66_660, from: 7.01e6, count: 20)], heights: 0), now: 0)
+        XCTAssertEqual(second.combs.map { InterferenceFormat.looksLike(second.sources(like: $0.comb)) }, ["Looks like “LED light”", nil])
+        let light = try XCTUnwrap(second.namedSources.first)
+        XCTAssertTrue(second.isHeard(light))
+
+        second.rename(light.id, "Desk lamp")
+        XCTAssertEqual(InterferenceController(directory: url).namedSources.map(\.name), ["Desk lamp"])
+        second.removeSource(light.id)
+        XCTAssertEqual(second.sources(like: second.combs[0].comb), [])
+        XCTAssertEqual(InterferenceController(directory: url).namedSources, [])
+    }
+
+    /// A source whose rate wanders has its lines elsewhere at every pass.
+    func testACombWhoseLinesMoveIsNotGone() throws {
+        let interference = try station().interference
+        for k in 0 ..< 12 {
+            // The lines are no longer where the last pass left them.
+            let found = comb(16_004 + 4 * sin(Double(k)), from: 6.4e6 + 700 * sin(1.7 * Double(k)), count: 90)
+            var result = pass([found], heights: interference.combs.count)
+            result.heights = interference.combs.map { _ in 0 }
+            result.newHeights = [found.anchor: 10]
+            interference.apply(result, now: 5 * Double(k))
+            XCTAssertEqual(interference.combs.count, 1)
+            XCTAssertEqual(interference.combs.first?.isPresent, true)
+            XCTAssertEqual(interference.combs.first?.heightDB ?? 0, 10, accuracy: 0.01)
+            if k == 3 { interference.setReference() }
+        }
+        XCTAssertEqual(interference.combs.first?.changeDB ?? 9, 0, accuracy: 0.01)
     }
 
     func testACombBeingReadStaysListed() throws {
@@ -328,6 +376,8 @@ final class InterferenceControllerTests: XCTestCase {
                                             following: interference.combs.map(\.comb), carriers: [])
         let quiet = try XCTUnwrap(quietResult)
         XCTAssertEqual(quiet.found.combs, [])
+        interference.apply(quiet, now: 295)
+        XCTAssertEqual(interference.combs.first?.isPresent, true, "one pass alone can miss it")
         interference.apply(quiet, now: 300)
         let gone = try XCTUnwrap(interference.combs.first)
         XCTAssertEqual(gone.id, id)

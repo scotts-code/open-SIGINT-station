@@ -184,6 +184,8 @@ public final class SelfTestController {
         if station.scanStatus.isRunning { return "Stop the scan first." }
         if let run = station.guidedRun, !run.finished { return "Finish or cancel the guided calibration first." }
         if !station.monitorSessions.isEmpty { return "A scheduled session is running." }
+        if station.signalCheck.isHunting { return "Stop the birdie hunt first." }
+        if station.signalCheck.isRunning { return "Wait for the signal check to finish." }
         return nil
     }
 

@@ -104,7 +104,7 @@ struct InterferenceWindow: View {
 }
 
 /// Every noise source known here, one card each: the combs in the capture,
-/// and what the receiver makes itself. Further kinds join as cards.
+/// those named before, and what the receiver makes itself.
 private struct NoiseSourceList: View {
     let controller: StationController
     @Binding var expanded: Set<TrackedComb.ID>
@@ -121,12 +121,13 @@ private struct NoiseSourceList: View {
                 Button("Clear Reference") { interference.clearReference() }
                     .disabled(!interference.combs.contains { $0.referenceDB != nil })
             }
-            Text("A comb is a set of evenly spaced lines from one source. To find it, press Set Reference, then switch off or unplug one thing at a time. Allow about 10 seconds for each.")
+            Text("A comb is a set of evenly spaced lines from one source. To find it, press Set Reference, then switch off or unplug one thing at a time. Allow about 15 seconds for each.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             OverloadNote(controller: controller)
-            if interference.combs.isEmpty, interference.patterns.isEmpty, interference.ownLineCount == 0 {
+            if interference.combs.isEmpty, interference.patterns.isEmpty, interference.ownLineCount == 0,
+               interference.namedSources.isEmpty {
                 ContentUnavailableView("No Noise Sources", systemImage: "waveform.path.ecg", description: Text(emptyText))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -146,6 +147,7 @@ private struct NoiseSourceList: View {
                                 set: { if $0 { expanded.insert(item.id) } else { expanded.remove(item.id) } }
                             ))
                         }
+                        NamedSourceCards(controller: controller)
                         ReceiverSourceCards(controller: controller)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,6 +192,7 @@ private struct CombCard: View {
     @Binding var isExpanded: Bool
 
     var body: some View {
+        let known = InterferenceFormat.looksLike(controller.interference.sources(like: item.comb))
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Button { isExpanded.toggle() } label: {
@@ -211,29 +214,166 @@ private struct CombCard: View {
                     Text(InterferenceFormat.change(change))
                         .monospacedDigit()
                         .bold()
-                        .foregroundStyle(change <= -3 ? Color.green : (change >= 3 ? Color.orange : Color.secondary))
+                        .foregroundStyle(changeColor(change))
                         .help("Change since Set Reference")
                 }
             }
+            if let known {
+                Text(known).font(.callout).bold().padding(.leading, 20)
+            }
             if isExpanded {
-                ForEach(item.causes) { cause in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(cause.confidence.name): \(cause.name)").font(.callout)
-                        Text("\(cause.reason) To check: \(cause.test)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                if let sets = InterferenceFormat.sets(item.comb) {
-                    Text(sets).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Text(InterferenceFormat.alignment(item.comb)).font(.caption).foregroundStyle(.secondary)
-                if item.heights.count > 1 { CombHeightChart(item: item).frame(height: 70) }
-            } else if let cause = item.causes.first {
+                expandedDetail
+            } else if known == nil, let cause = item.causes.first {
                 Text("\(cause.confidence.name): \(cause.name)").font(.callout).foregroundStyle(.secondary).padding(.leading, 20)
             }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+    }
+
+    @ViewBuilder private var expandedDetail: some View {
+        CombNameField(controller: controller, item: item)
+        CombCheck(controller: controller, item: item)
+        ForEach(item.causes) { cause in
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(cause.confidence.name): \(cause.name)").font(.callout)
+                Text("\(cause.reason) To check: \(cause.test)").font(.caption).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        if let sets = InterferenceFormat.sets(item.comb) {
+            Text(sets).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Text(InterferenceFormat.alignment(item.comb)).font(.caption).foregroundStyle(.secondary)
+        if item.heights.count > 1 { CombHeightChart(item: item).frame(height: 70) }
+    }
+
+    private func changeColor(_ change: Double) -> Color {
+        if change <= -3 { return .green }
+        return change >= 3 ? .orange : .secondary
+    }
+}
+
+/// Names what makes a comb, once it has been found.
+private struct CombNameField: View {
+    let controller: StationController
+    let item: TrackedComb
+    @State private var text = ""
+
+    var body: some View {
+        HStack {
+            TextField("Name, such as LED light", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 200)
+                .onSubmit(save)
+            Button("Name Source", action: save)
+                .controlSize(.small)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .help("Once you know what makes this comb, name it. The app then says so when the same spacing comes back.")
+    }
+
+    private func save() {
+        controller.interference.name(item.id, text)
+        text = ""
+    }
+}
+
+/// Tells by a small move of the receiver whether a comb is on the air at
+/// these frequencies, or a false copy.
+private struct CombCheck: View {
+    let controller: StationController
+    let item: TrackedComb
+
+    var body: some View {
+        let check = controller.signalCheck
+        let isMine = check.combID == item.id
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                if isMine, check.isRunning {
+                    Button("Stop") { check.cancel() }
+                    ProgressView(value: check.progress).frame(width: 120)
+                } else {
+                    Button("Check Signal") { check.check(comb: item.id) }
+                        .disabled(controller.receiver == nil || check.isRunning)
+                        .help(SignalCheckSummary.help)
+                }
+            }
+            .controlSize(.small)
+            if let problem {
+                Text("Can't tell. \(problem)").font(.caption).foregroundStyle(.secondary)
+            } else if let origin = item.origin {
+                Text(origin.title).font(.callout).bold()
+                Text(origin.explanation).font(.caption)
+                if let advice = origin.advice { Text(advice).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var problem: String? {
+        guard controller.signalCheck.combID == item.id, let outcome = controller.signalCheck.outcome else { return nil }
+        switch outcome {
+        case .found: return nil
+        case .unsure(let text), .stopped(let text): return text
+        }
+    }
+}
+
+/// The noise sources named before, whether or not they are heard now.
+private struct NamedSourceCards: View {
+    let controller: StationController
+
+    var body: some View {
+        ForEach(controller.interference.namedSources) { source in
+            NamedSourceCard(controller: controller, source: source)
+        }
+    }
+}
+
+private struct NamedSourceCard: View {
+    let controller: StationController
+    let source: NamedNoiseSource
+    @State private var isRenaming = false
+    @State private var text = ""
+
+    var body: some View {
+        let interference = controller.interference
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                if isRenaming {
+                    TextField("Name", text: $text).textFieldStyle(.roundedBorder).frame(maxWidth: 200).onSubmit(finish)
+                } else {
+                    Text(source.name).font(.headline)
+                }
+                Text(detail(isHeard: interference.isHeard(source))).font(.callout).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button(isRenaming ? "Done" : "Rename") {
+                if isRenaming {
+                    finish()
+                } else {
+                    text = source.name
+                    isRenaming = true
+                }
+            }
+            .controlSize(.small)
+            Button("Remove") { interference.removeSource(source.id) }
+                .controlSize(.small)
+                .help("Forgets this name. The comb is still listed when it is found.")
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+    }
+
+    private func detail(isHeard: Bool) -> String {
+        "Named by you, lines \(InterferenceFormat.spacing(source)) apart. " + (isHeard ? "A comb like it is here now." : "Not found here now.")
+    }
+
+    private func finish() {
+        controller.interference.rename(source.id, text)
+        isRenaming = false
     }
 }
 
@@ -288,6 +428,9 @@ struct CombDetail: View {
                 Text("\(InterferenceFormat.count(item.comb)) seen, \(InterferenceFormat.range(item.comb))")
                     .font(.callout).foregroundStyle(.secondary)
                 if let sets = InterferenceFormat.sets(item.comb) { Text(sets).font(.caption).foregroundStyle(.secondary) }
+                if let known = InterferenceFormat.looksLike(interference.sources(like: item.comb)) {
+                    Text(known).font(.callout).bold()
+                }
                 if let cause = item.causes.first {
                     Text("\(cause.confidence.name): \(cause.name)").font(.callout)
                     Text("To check: \(cause.test)").font(.caption).foregroundStyle(.secondary)
@@ -296,6 +439,8 @@ struct CombDetail: View {
                 if let change = item.changeDB {
                     Text("\(InterferenceFormat.change(change)) since Set Reference").font(.callout).monospacedDigit()
                 }
+                CombNameField(controller: controller, item: item)
+                CombCheck(controller: controller, item: item)
                 Divider()
                 HStack {
                     Button("Zoom to Comb") {
@@ -337,6 +482,12 @@ struct CombRow: View {
     let item: TrackedComb
     @State private var showsDetail = false
 
+    private var detail: String {
+        if let known = InterferenceFormat.looksLike(controller.interference.sources(like: item.comb)) { return known }
+        guard let cause = item.causes.first else { return " " }
+        return "\(cause.confidence.name): \(cause.name)"
+    }
+
     var body: some View {
         Button { showsDetail = true } label: {
             HStack(alignment: .top, spacing: 6) {
@@ -345,7 +496,7 @@ struct CombRow: View {
                     Text("\(InterferenceFormat.title(item.comb)) (\(item.comb.allLines.count) lines)").font(.caption)
                     // Always two lines, the height of a carrier row, so the
                     // sidebar list keeps its height.
-                    Text(item.causes.first.map { "\($0.confidence.name): \($0.name)" } ?? " ")
+                    Text(detail)
                         .font(.caption2).foregroundStyle(.secondary)
                         .lineLimit(2, reservesSpace: true)
                 }
@@ -390,7 +541,7 @@ struct CombMarks: View {
                     }
                     .allowsHitTesting(false)
                     ForEach(Array(shown.enumerated()), id: \.element.id) { row, item in
-                        chip(InterferenceFormat.title(item.comb), color: CombStyle.color(item)) { selected = item.id }
+                        chip(chipText(item), color: CombStyle.color(item)) { selected = item.id }
                             .popover(isPresented: Binding(get: { selected == item.id }, set: { if !$0, selected == item.id { selected = nil } })) {
                                 CombDetail(controller: controller, id: item.id) { selected = nil }
                             }
@@ -408,6 +559,14 @@ struct CombMarks: View {
                 }
             }
         }
+    }
+
+    /// "16.000 kHz comb: LED light?"
+    private func chipText(_ item: TrackedComb) -> String {
+        let title = InterferenceFormat.title(item.comb)
+        guard let name = controller.interference.sources(like: item.comb).first?.name else { return title }
+        let short: String = name.count > 24 ? String(name.prefix(23)) + "…" : name
+        return "\(title): \(short)?"
     }
 
     private func rows(_ combs: [TrackedComb], most: Int) -> [TrackedComb] {
