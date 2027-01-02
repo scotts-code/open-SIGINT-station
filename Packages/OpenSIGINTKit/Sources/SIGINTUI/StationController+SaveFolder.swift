@@ -21,7 +21,7 @@ extension StationController {
 
     /// Checks the save folder before a save, and says so when it goes away
     /// or comes back.
-    func checkSaveFolder() {
+    package func checkSaveFolder() {
         let before = saveFolder.problem
         saveFolder.refresh()
         guard saveFolder.problem != before || (before != nil && !saveFolderProblemReported) else { return }

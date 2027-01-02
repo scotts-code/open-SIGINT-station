@@ -100,7 +100,7 @@ final class InventoryTests: XCTestCase {
         XCTAssertEqual(info.estimate?.modulation, .carrier, info.estimate?.reason ?? "")
         XCTAssertEqual(info.user, "A")
         XCTAssertEqual(info.fingerprint?.frequency?.value ?? 0, 10e6, accuracy: 50)
-        XCTAssertTrue(controller.recentCarrierRecords.contains { $0.kind == .on && $0.transmission == info.transmission })
+        XCTAssertTrue(controller.detections.recentRecords.contains { $0.kind == .on && $0.transmission == info.transmission })
         // The rule saves its data: narrowed IQ and a picture.
         try await wait(15) { controller.carrierInfo[carrier.id]?.saved != nil }
         let base = try XCTUnwrap(controller.carrierInfo[carrier.id]?.saved)
@@ -109,7 +109,7 @@ final class InventoryTests: XCTestCase {
         // Stopping ends the carriers and logs their ends.
         controller.close()
         XCTAssertTrue(controller.carriers.isEmpty)
-        XCTAssertTrue(controller.recentCarrierRecords.contains { $0.kind == .off && $0.transmission == info.transmission })
+        XCTAssertTrue(controller.detections.recentRecords.contains { $0.kind == .off && $0.transmission == info.transmission })
         let counts = controller.carrierCounts(query: CarrierQuery(modulations: [.carrier]), span: 600, window: 600)
         XCTAssertGreaterThanOrEqual(counts.last?.active ?? 0, 1)
     }
@@ -138,7 +138,7 @@ final class InventoryTests: XCTestCase {
     private func measureStandard(_ controller: StationController, _ carrier: TrackedCarrier) {
         let print = CarrierFingerprint(modulation: .carrier, frequency: MeasuredValue(10e6, uncertainty: 1, unit: .hertz),
                                        bandwidth: MeasuredValue(carrier.bandwidth, uncertainty: 2_000, unit: .hertz))
-        controller.measured(carrier, estimate: ModulationEstimate(modulation: .carrier, reason: "test"), fingerprint: print)
+        controller.detections.measured(carrier, estimate: ModulationEstimate(modulation: .carrier, reason: "test"), fingerprint: print)
     }
 
     func testSlotsAndRenamedUsersAreRememberedAcrossLaunches() async throws {
@@ -147,23 +147,23 @@ final class InventoryTests: XCTestCase {
         }
         let now = Date().timeIntervalSinceReferenceDate
         let first = makeController()
-        first.switchCarrierMemory(to: "simulated")
+        first.detections.switchMemory(to: "simulated")
         var time = feed(first, seconds: 3, from: now - 60, on: true)
         let carrier = try XCTUnwrap(standard(first))
         XCTAssertEqual(carrier.status, .new)
         measureStandard(first, carrier)
         XCTAssertEqual(first.carrierInfo[carrier.id]?.user, "A")
-        let user = try XCTUnwrap(first.slotUsers[carrier.slotID]?.first)
-        first.renameUser(slot: carrier.slotID, user: user.id, to: "Standard")
+        let user = try XCTUnwrap(first.detections.slotUsers[carrier.slotID]?.first)
+        first.detections.renameUser(slot: carrier.slotID, user: user.id, to: "Standard")
         time = feed(first, seconds: 5, from: time, on: false)
         XCTAssertNil(standard(first))
         first.saveSession()
-        XCTAssertNotNil(first.carrierMemory.load(key: "simulated"))
+        XCTAssertNotNil(first.detections.memory.load(key: "simulated"))
 
         // Next launch: the same slot, Returning, and the name kept.
         let second = makeController()
-        second.switchCarrierMemory(to: "simulated")
-        XCTAssertEqual(second.rememberedSlotCount, 1)
+        second.detections.switchMemory(to: "simulated")
+        XCTAssertEqual(second.detections.slots.count, 1)
         _ = feed(second, seconds: 3, from: time + 10, on: true)
         let again = try XCTUnwrap(standard(second))
         XCTAssertEqual(again.slotID, carrier.slotID)
@@ -172,15 +172,15 @@ final class InventoryTests: XCTestCase {
         XCTAssertEqual(second.carrierInfo[again.id]?.user, "Standard")
 
         // A recording starts with an empty memory and does not overwrite the receiver's.
-        second.switchCarrierMemory(to: nil)
-        XCTAssertEqual(second.rememberedSlotCount, 0)
-        second.switchCarrierMemory(to: "simulated")
-        XCTAssertEqual(second.rememberedSlotCount, 1)
-        XCTAssertEqual(second.slotUsers[carrier.slotID]?.first?.name, "Standard")
+        second.detections.switchMemory(to: nil)
+        XCTAssertEqual(second.detections.slots.count, 0)
+        second.detections.switchMemory(to: "simulated")
+        XCTAssertEqual(second.detections.slots.count, 1)
+        XCTAssertEqual(second.detections.slotUsers[carrier.slotID]?.first?.name, "Standard")
 
         // Forget All starts the receiver's memory over.
-        second.forgetCarrierMemory()
-        XCTAssertEqual(second.rememberedSlotCount, second.carriers.count)
+        second.detections.forgetMemory()
+        XCTAssertEqual(second.detections.slots.count, second.carriers.count)
     }
 
     func testCarrierMemoryRoundTripsAndDropsUsersOfMissingSlots() throws {
@@ -210,6 +210,12 @@ final class InventoryTests: XCTestCase {
         settings.eventListMode = .carriers
         let loaded = try JSONDecoder().decode(HistorySettings.self, from: JSONEncoder().encode(settings))
         XCTAssertEqual(loaded, settings)
+    }
+
+    /// The defaults are written twice: for the settings file, and for the
+    /// part that runs without a window.
+    func testDetectionDefaultsMatchTheSettings() async throws {
+        XCTAssertEqual(HistorySettings().detections, DetectionSettings())
     }
 
     func testPNGIsValid() async throws {

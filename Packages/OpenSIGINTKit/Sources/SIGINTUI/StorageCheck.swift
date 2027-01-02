@@ -93,9 +93,9 @@ enum StorageCheck {
 
 /// Runs work that waits for a disk on a thread of its own. Swift's shared
 /// threads are few, and the receiver's samples need them.
-func onDiskThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+func onDiskThread<T: Sendable>(qos: DispatchQoS.QoSClass = .utility, _ work: @escaping @Sendable () -> T) async -> T {
     await withCheckedContinuation { continuation in
-        DispatchQueue.global(qos: .utility).async { continuation.resume(returning: work()) }
+        DispatchQueue.global(qos: qos).async { continuation.resume(returning: work()) }
     }
 }
 

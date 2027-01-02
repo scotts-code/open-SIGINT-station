@@ -75,6 +75,10 @@ final class SelfTestTests: XCTestCase {
     /// Mac falls behind the samples, and then takes many times longer: 1 s on
     /// most builds, over 20 s on one.
     private static let decodingLimit = 120.0
+    /// Seconds of streaming check for the tests that wait for a decoder to
+    /// pause, then stop the check themselves. A check of its usual length
+    /// can end before a decoder on a busy Mac has looked up from its work.
+    private static let untilStopped = 3_600.0
 
     /// A whole run takes about a minute on a hosted Mac, and has taken two
     /// when that Mac was busy.
@@ -106,7 +110,7 @@ final class SelfTestTests: XCTestCase {
         controller.audio.volume = 0.3
         controller.setDemodMode(.lsb)
         let settings = controller.channelSettings, audio = controller.audio
-        let logged = controller.recentCarrierRecords.count
+        let logged = controller.detections.recentRecords.count
 
         let report = try await run(controller, SelfTestCheck.allCases.filter { !$0.isGuided })
         let text = report.text()
@@ -128,7 +132,7 @@ final class SelfTestTests: XCTestCase {
         XCTAssertTrue(controller.recentBandIDs.isEmpty)
         XCTAssertFalse(controller.isRecording)
         XCTAssertNil(controller.savedRecording)
-        XCTAssertEqual(controller.recentCarrierRecords.count, logged)
+        XCTAssertEqual(controller.detections.recentRecords.count, logged)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("Recordings").path))
         try await wait { controller.captureCenter == 7.1e6 }
 
@@ -340,6 +344,7 @@ final class SelfTestTests: XCTestCase {
 
         XCTAssertNil(controller.selfTest.unavailableReason)
         controller.selfTest.chosenChecks = [.streaming]
+        controller.selfTest.limits.streamSeconds = Self.untilStopped
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
         let paused = SelfTestController.pausedText
@@ -382,6 +387,7 @@ final class SelfTestTests: XCTestCase {
             }
             XCTAssertFalse(isPaused())
             controller.selfTest.chosenChecks = [.streaming]
+            controller.selfTest.limits.streamSeconds = Self.untilStopped
             controller.selfTest.start()
             try await wait(Self.decodingLimit) { isPaused() }
             XCTAssertTrue(controller.selfTest.isRunning, "it paused before the test ended")
