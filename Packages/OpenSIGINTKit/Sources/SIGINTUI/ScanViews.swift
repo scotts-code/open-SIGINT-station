@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #if canImport(MetalKit) && canImport(SwiftUI)
+#if os(macOS)
+import AppKit
+#endif
 import CoreGraphics
 import SIGINTCore
 import SIGINTDisplay
@@ -10,6 +13,15 @@ import SIGINTScan
 import SwiftUI
 
 // MARK: Menu
+
+/// Has a text field that is being typed in take what it holds, as a range's
+/// frequencies. A click on a button alone doesn't.
+@MainActor
+private func endTyping() {
+    #if os(macOS)
+    if let window = NSApp.keyWindow, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+    #endif
+}
 
 /// The Scan menu's items (a submenu of the Analysis menu).
 public struct ScanMenuItems: View {
@@ -20,9 +32,12 @@ public struct ScanMenuItems: View {
 
     public var body: some View {
         let status = controller.scanStatus
-        Button(status.isRunning ? "Stop Scan" : "Start Scan") { controller.scanning.toggle() }
-            .keyboardShortcut("s", modifiers: [.command, .option])
-            .disabled(!status.isRunning && controller.scanning.unavailableReason != nil)
+        Button(status.isRunning ? "Stop Scan" : "Start Scan") {
+            endTyping()
+            controller.scanning.toggle()
+        }
+        .keyboardShortcut("s", modifiers: [.command, .option])
+        .disabled(!status.isRunning && controller.scanning.unavailableReason != nil)
         Button(status.isPaused ? "Resume Scan" : "Pause Scan") { controller.scanning.togglePause() }
             .keyboardShortcut("s", modifiers: [.command, .option, .shift])
             .disabled(!status.isRunning)
@@ -105,9 +120,12 @@ private struct ScanStatusBar: View {
     var body: some View {
         let status = controller.scanStatus
         HStack(spacing: 10) {
-            Button(status.isRunning ? "Stop" : "Start") { controller.scanning.toggle() }
-                .disabled(!status.isRunning && controller.scanning.unavailableReason != nil)
-                .help(controller.scanning.unavailableReason ?? "Start or stop the scan (⌥⌘S).")
+            Button(status.isRunning ? "Stop" : "Start") {
+                endTyping()
+                controller.scanning.toggle()
+            }
+            .disabled(!status.isRunning && controller.scanning.unavailableReason != nil)
+            .help(controller.scanning.unavailableReason ?? "Start or stop the scan (⌥⌘S).")
             Button(status.isPaused ? "Resume" : "Pause") { controller.scanning.togglePause() }
                 .disabled(!status.isRunning)
                 .help("Pausing holds the receiver on the current step; everything else keeps working (⇧⌥⌘S).")
@@ -309,11 +327,21 @@ private struct ScanPlanView: View {
                     .disabled(scans.plan.revisitSeconds <= 0)
                 NumberSlider(title: "Passes", value: passes, range: 0 ... 100, step: 1,
                              help: "Passes before the scan stops by itself. 0 scans until stopped.")
+                Text(passesNote).font(.caption).foregroundStyle(.secondary)
                 Toggle("Tune back when done", isOn: $scans.plan.returnWhenDone)
                     .help("When the scan ends or is stopped from the menu, return to the frequency you were on. Retuning by hand also stops a scan, and then the receiver stays where you put it.")
             }
         }
         .formStyle(.grouped)
+        .environment(\.appliesNumbersWhileTyping, true)
+    }
+
+    private var passesNote: String {
+        switch scans.plan.passes {
+        case 0: return "0: scans until you click Stop."
+        case 1: return "Stops by itself after 1 pass."
+        default: return "Stops by itself after \(scans.plan.passes) passes."
+        }
     }
 
     private var passes: Binding<Double> {
