@@ -10,14 +10,21 @@ import Foundation
 struct NumberEntry: Equatable {
     var text = ""
     private var shown = ""
+    /// What was typed when the number was last set from it.
+    private var taken: String?
 
     mutating func show(_ text: String) {
         self.text = text
         shown = text
+        taken = nil
     }
 
+    /// The number was set from what is typed so far, and typing goes on.
+    /// Typing the first number again then counts as a change.
+    mutating func take() { taken = text }
+
     /// Nothing was typed since the number was shown.
-    var isUntouched: Bool { text == shown }
+    var isUntouched: Bool { taken == nil && text == shown }
 
     /// The number typed: plain, or with a k/M suffix ("2.7k"). Nil when
     /// nothing was typed, or no number.
@@ -26,7 +33,7 @@ struct NumberEntry: Equatable {
     /// The same, where a plain number counts `plainUnit` each: 1e6 in a
     /// field that shows MHz. A unit typed after the number wins.
     func typed(plainUnit: Double) -> Double? {
-        guard text != shown else { return nil }
+        guard text != taken ?? shown else { return nil }
         let entered = text.trimmingCharacters(in: .whitespaces).lowercased()
         var digits = entered.replacingOccurrences(of: "hz", with: "").trimmingCharacters(in: .whitespaces)
         var multiplier = entered.hasSuffix("hz") ? 1 : plainUnit
@@ -39,6 +46,21 @@ struct NumberEntry: Equatable {
 
 #if canImport(SwiftUI)
 import SwiftUI
+
+private struct AppliesNumbersWhileTypingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Number sliders take a typed number at once, not only on Return or
+    /// when the field is left. For plans that a button starts: clicking the
+    /// button doesn't leave the field. Not for settings that act right away,
+    /// which would pass through 1 on the way to 10.
+    var appliesNumbersWhileTyping: Bool {
+        get { self[AppliesNumbersWhileTypingKey.self] }
+        set { self[AppliesNumbersWhileTypingKey.self] = newValue }
+    }
+}
 
 /// A slider with an editable number at its right edge: drag for a quick
 /// change, type for an exact value. Used for every numeric setting in the
@@ -71,6 +93,7 @@ struct NumberSlider: View {
 
     @State private var entry = NumberEntry()
     @FocusState private var editing: Bool
+    @Environment(\.appliesNumbersWhileTyping) private var appliesWhileTyping
 
     init(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double? = nil, logarithmic: Bool = false,
          unit: String = "", decimals: Int = 0, display: ((Double) -> String)? = nil, help: String = "",
@@ -109,6 +132,11 @@ struct NumberSlider: View {
         .onChange(of: shownText) { if !editing || entry.isUntouched { sync() } }
         .onChange(of: isAutomatic) { if isAutomatic { sync() } }
         .onChange(of: editing) { if !editing { commit() } }
+        .onChange(of: entry.text) {
+            guard appliesWhileTyping, editing, let number = entry.typed, range.contains(number) else { return }
+            value = number
+            entry.take()
+        }
     }
 
     private var valueArea: some View {
