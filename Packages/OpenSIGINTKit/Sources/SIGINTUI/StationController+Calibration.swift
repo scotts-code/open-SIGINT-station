@@ -33,7 +33,9 @@ extension StationController {
             saved.frequencyReference = reference
             savedFrequencyReference = resolvedReference(for: saved)
         } else {
-            savedFrequencyReference = nil
+            // Not the open profile's: it has what applied when the receiver
+            // was opened, which may have been forgotten since.
+            savedFrequencyReference = ReceiverProfile.builtIn(id: profile.id)?.effectiveFrequencyReference
         }
         if let conditions = calibrationConditions {
             activeLevelCalibration = levelCalibrations.best(for: conditions)

@@ -65,6 +65,8 @@ public struct ReceiverFile: Codable, Sendable, Equatable, Identifiable {
     public var antennas: [String: String] = [:]
     public var chains: [String: String] = [:]
     public var lastUse: LastUse?
+    /// When each part last changed, by `ReceiverFilePart`.
+    public var changed: [String: Date] = [:]
 
     public init(name: String, driverName: String, profileID: String) {
         self.name = name
@@ -94,6 +96,7 @@ public struct ReceiverFile: Codable, Sendable, Equatable, Identifiable {
         antennas = try values.decodeIfPresent([String: String].self, forKey: .antennas) ?? [:]
         chains = try values.decodeIfPresent([String: String].self, forKey: .chains) ?? [:]
         lastUse = try values.decodeIfPresent(LastUse.self, forKey: .lastUse)
+        changed = try values.decodeIfPresent([String: Date].self, forKey: .changed) ?? [:]
     }
 
     // MARK: What older versions saved by model
@@ -197,11 +200,8 @@ public struct ReceiverFileStore: Sendable {
     /// - Returns: its name on disk from now on.
     public func save(_ file: ReceiverFile, previous: String?) throws -> String {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        encoder.dateEncodingStrategy = .iso8601
         let name = freeName(for: file, previous: previous)
-        try encoder.encode(file).write(to: directory.appendingPathComponent(name), options: .atomic)
+        try Self.encoder.encode(file).write(to: directory.appendingPathComponent(name), options: .atomic)
         if let previous, previous != name { try? delete(previous) }
         return name
     }
@@ -210,14 +210,25 @@ public struct ReceiverFileStore: Sendable {
         try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
     }
 
+    static var encoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
     private func urls() -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasSuffix(Self.suffix) }.sorted()
             .map { directory.appendingPathComponent($0) }
     }
 
     private static func read(_ url: URL) -> ReceiverFile? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: url), let file = try? decoder.decode(ReceiverFile.self, from: data),
               file.schemaVersion <= ReceiverFile.currentVersion else { return nil }
         return file

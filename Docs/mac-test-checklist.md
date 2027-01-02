@@ -1199,6 +1199,12 @@ With the RSPduo in single-tuner mode (antenna connected or not):
   **Receiver Name…**, change the name and press **Save**: the menu follows.
 - [ ] Choose the simulated receiver, tune it somewhere else, and go back to the
   RSPduo. It should return to its own frequency and gain.
+- [ ] Choose Settings… (⌘,) > **Receivers**. Your RSPduo should be open in the
+  list, with each saved part and its date. **Name and Notes…** should change
+  the name in the Receiver menu too.
+- [ ] Press **Save a Copy…** and save it on the desktop. Press **Forget…** beside
+  My Notches and confirm: the notches go from the display. Press **Load a
+  Copy…**, choose the copy, and press **Load**: they come back.
 
 ## Part C: with the antennas
 

@@ -26,7 +26,123 @@ enum ReceiverFileSummary {
     }
 }
 
+extension ReceiverFilePart {
+    var title: String {
+        switch self {
+        case .birdies: return "Birdies"
+        case .clockPatterns: return "Clock patterns"
+        case .frequencyReference: return "Frequency reference"
+        case .levelCalibrations: return "Level calibration"
+        case .rollOff: return "Roll-off at the edges"
+        case .notches: return "My Notches"
+        case .connections: return "Antenna and signal chain"
+        }
+    }
+
+    /// What forgetting it means, for the question before it.
+    var ifForgotten: String {
+        switch self {
+        case .birdies: return "Lines the receiver makes itself are no longer marked until you record them again."
+        case .clockPatterns: return "Lines these patterns foretell are no longer labeled."
+        case .frequencyReference: return "Frequencies are no longer corrected, and the accuracy is the model’s."
+        case .levelCalibrations: return "Levels are no longer shown in dBm until you calibrate again."
+        case .rollOff: return "The edges of the span are no longer leveled until you measure them again."
+        case .notches: return "The notches you placed are removed."
+        case .connections: return "No antenna or signal chain is assigned to its inputs. The antennas and chains themselves stay."
+        }
+    }
+}
+
+extension ReceiverFileSummary {
+    /// "3, measured Dec 20, 2026 to Jan 2, 2027".
+    static func detail(_ part: ReceiverFilePart, of file: ReceiverFile) -> String {
+        func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
+        var what: String
+        switch part {
+        case .frequencyReference:
+            what = file.frequencyReference?.label ?? ""
+            if let high = file.frequencyReference?.correction?.offsetPPM {
+                what += String(format: ", reads %.3f ppm ", abs(high)) + (high < 0 ? "low" : "high")
+            }
+        case .connections:
+            let count = file.count(part)
+            what = "On \(count) input\(count == 1 ? "" : "s")"
+        default:
+            what = "\(file.count(part))"
+        }
+        if let measured = file.measured(part) {
+            let first = day(measured.lowerBound), last = day(measured.upperBound)
+            return what + ", measured " + (first == last ? last : "\(first) to \(last)")
+        }
+        return file.changed[part.rawValue].map { what + ", changed " + day($0) } ?? what
+    }
+}
+
 extension StationController {
+    // MARK: The Receivers tab of the Settings window
+
+    func isInUse(_ file: ReceiverFile) -> Bool { receiver != nil && receivers.openID == file.id }
+
+    /// "SDRplay RSPduo, in use now".
+    func receiverFileNote(_ file: ReceiverFile) -> String {
+        let model = receiverFileModel(file)
+        if isInUse(file) { return model + ", in use now" }
+        return file.lastOpened.map { model + ", last used " + $0.formatted(date: .abbreviated, time: .omitted) } ?? model
+    }
+
+    /// Changes one receiver's file, in use or not.
+    /// - Returns: what went wrong, if it could not be saved.
+    private func changeReceiverFile(_ id: ReceiverFile.ID, _ change: (inout ReceiverFile) -> Void) -> String? {
+        errorMessage = nil
+        receivers.update(id, change)
+        if receivers.openID == id {
+            receiverFileChanged()
+        } else if let file = receivers.file(id), receivers.file(model: file.profileID)?.id == id {
+            // Recordings of its model use its notches.
+            notches.load(file)
+        }
+        return errorMessage
+    }
+
+    func renameReceiver(_ id: ReceiverFile.ID, name: String, notes: String) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        return changeReceiverFile(id) {
+            if receivers.canRename($0) { $0.name = name }
+            $0.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    func forget(_ part: ReceiverFilePart, of id: ReceiverFile.ID) -> String? {
+        if let name = receivers.file(id)?.name { log("Forgot for \(name): \(part.title)") }
+        return changeReceiverFile(id) { $0.forget(part) }
+    }
+
+    /// Reads a copy to load into a receiver's file. Antennas and chains that
+    /// this Mac doesn't have are left out.
+    func receiverCopy(from data: Data, for file: ReceiverFile) throws -> ReceiverFile {
+        var copy = try ReceiverFile.copy(from: data)
+        guard copy.profileID == file.profileID else { throw ReceiverCopyProblem.otherModel(receiverFileModel(copy), receiverFileModel(file)) }
+        let antennaIDs = Set(((try? profileStore.antennas()) ?? []).map(\.id)), chainIDs = Set(((try? profileStore.chains()) ?? []).map(\.id))
+        copy.antennas = copy.antennas.filter { antennaIDs.contains($0.value) }
+        copy.chains = copy.chains.filter { chainIDs.contains($0.value) }
+        guard ReceiverFilePart.allCases.contains(where: copy.has) else { throw ReceiverCopyProblem.empty }
+        return copy
+    }
+
+    private func receiverFileModel(_ file: ReceiverFile) -> String { ReceiverProfile.builtIn(id: file.profileID)?.name ?? file.profileID }
+
+    /// The parts to offer first: all of the receiver's own copy, and from
+    /// another receiver only what fits the model.
+    static func partsToLoad(_ copy: ReceiverFile, into file: ReceiverFile) -> Set<ReceiverFilePart> {
+        Set(ReceiverFilePart.allCases.filter { copy.has($0) && (copy.id == file.id || $0.fitsTheModel) })
+    }
+
+    func load(_ parts: Set<ReceiverFilePart>, from copy: ReceiverFile, into id: ReceiverFile.ID) -> String? {
+        if let name = receivers.file(id)?.name { log("Loaded a copy into \(name): \(ReceiverFilePart.allCases.filter(parts.contains).map(\.title).joined(separator: ", "))") }
+        return changeReceiverFile(id) { $0.take(parts, from: copy) }
+    }
+
     /// Another attached receiver has the same serial number.
     func isAmbiguous(_ device: ReceiverDeviceInfo) -> Bool {
         guard let serial = device.serialNumber, !serial.isEmpty else { return false }
@@ -74,6 +190,17 @@ extension StationController {
             list.append((id: model, name: model))
         }
         return list
+    }
+}
+
+enum ReceiverCopyProblem: Error, Equatable, LocalizedError {
+    case otherModel(String, String), empty
+
+    var errorDescription: String? {
+        switch self {
+        case .otherModel(let copy, let mine): return "This copy is of another model: \(copy), not \(mine)."
+        case .empty: return "There is nothing in this copy that can be used here."
+        }
     }
 }
 #endif

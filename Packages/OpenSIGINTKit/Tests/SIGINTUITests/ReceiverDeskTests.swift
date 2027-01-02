@@ -216,6 +216,7 @@ final class ReceiverDeskTests: XCTestCase {
         station.answerReceiverQuestion(.new(name: "A", keepEarlierData: false))
         XCTAssertTrue(station.notches.notches.isEmpty)
         XCTAssertTrue(station.levelCalibrations.isEmpty)
+        XCTAssertNotEqual(station.currentFrequencyReference?.label, "GPSDO")
         station.open(device(station, 1))
         XCTAssertEqual(station.receivers.question?.current.tookEarlierData, true)
         station.answerReceiverQuestion(.new(name: "B", keepEarlierData: true))
@@ -302,6 +303,116 @@ final class ReceiverDeskTests: XCTestCase {
         XCTAssertTrue(next.reopenLastReceiver())
         XCTAssertEqual(next.channelSettings[0].centerFrequencyHz, 9.5e6)
         XCTAssertEqual(next.receivers.open?.lastUse?.channelSettings[0].centerFrequencyHz, 9.5e6)
+    }
+
+    // MARK: Settings > Receivers
+
+    func testACopyLeavesOutWhatIsPersonalAndLoadsBack() async throws {
+        try saveEarlierData()
+        let station = station(["UNIT-A"])
+        defer { station.close() }
+        station.open(device(station))
+        station.answerReceiverQuestion(.new(name: "Shack", keepEarlierData: true))
+        let id = try XCTUnwrap(station.receivers.openID)
+        station.tune(to: 7.15e6)
+        station.saveSession()
+        XCTAssertNil(station.renameReceiver(id, name: " Attic ", notes: "Bought used"))
+        XCTAssertEqual(station.receivers.open?.name, "Attic")
+        XCTAssertEqual(station.calibrationUnitName, "Attic")
+        let file = try XCTUnwrap(station.receivers.open)
+        XCTAssertNotNil(file.lastUse)
+        let code = try XCTUnwrap(file.code)
+        let data = try file.copyData()
+        let text = String(decoding: data, as: UTF8.self)
+        for hidden in [code, "UNIT-A", "Bought used", "lastUse", "lastOpened"] { XCTAssertFalse(text.contains(hidden), hidden) }
+
+        for part in ReceiverFilePart.allCases { XCTAssertNil(station.forget(part, of: id)) }
+        XCTAssertTrue(station.notches.notches.isEmpty)
+        XCTAssertEqual(station.interference.ownLineCount, 0)
+        XCTAssertTrue(station.levelCalibrations.isEmpty)
+        XCTAssertNotEqual(station.currentFrequencyReference?.label, "GPSDO")
+        let empty = try XCTUnwrap(station.receivers.open)
+        XCTAssertFalse(ReceiverFilePart.allCases.contains(where: empty.has))
+        XCTAssertEqual(empty.code, code)
+        XCTAssertEqual(empty.notes, "Bought used")
+
+        let copy = try station.receiverCopy(from: data, for: empty)
+        // This Mac has no chain "home".
+        XCTAssertFalse(copy.has(.connections))
+        let parts = StationController.partsToLoad(copy, into: empty)
+        XCTAssertEqual(parts, [.birdies, .frequencyReference, .levelCalibrations, .notches])
+        XCTAssertNil(station.load(parts, from: copy, into: id))
+        XCTAssertEqual(station.notches.notches.map(\.frequency), [7.1e6])
+        XCTAssertEqual(station.interference.ownLineCount, 1)
+        XCTAssertEqual(station.levelCalibrations.map(\.unitName), ["Attic"])
+        XCTAssertEqual(station.currentFrequencyReference?.label, "GPSDO")
+        XCTAssertEqual(station.receivers.open?.code, code)
+        XCTAssertEqual(station.receivers.open?.notes, "Bought used")
+    }
+
+    func testACopyOfAnotherReceiverOffersOnlyItsClockPatterns() async throws {
+        let station = station(["UNIT-A", "UNIT-B"])
+        defer { station.close() }
+        station.open(device(station, 0))
+        station.answerReceiverQuestion(.new(name: "A", keepEarlierData: true))
+        station.notches.add(at: 7.1e6)
+        let pattern = ClockPattern(multiple: 7, clockHz: 24e6, centers: 108e6 ..< 330e6, confirmedFrequency: 222.3e6, confirmedCenter: 222e6)
+        station.interference.save(pattern)
+        let data = try XCTUnwrap(station.receivers.open).copyData()
+        station.open(device(station, 1))
+        station.answerReceiverQuestion(.new(name: "B", keepEarlierData: true))
+        let mine = try XCTUnwrap(station.receivers.open)
+        let copy = try station.receiverCopy(from: data, for: mine)
+        XCTAssertTrue(copy.has(.notches))
+        XCTAssertEqual(StationController.partsToLoad(copy, into: mine), [.clockPatterns])
+        XCTAssertNil(station.load([.clockPatterns], from: copy, into: mine.id))
+        XCTAssertEqual(station.interference.patterns, [pattern])
+        XCTAssertTrue(station.notches.notches.isEmpty)
+
+        // Changing one that isn't in use leaves the one in use alone.
+        let first = try XCTUnwrap(station.receivers.files.first { $0.name == "A" })
+        XCTAssertNil(station.forget(.clockPatterns, of: first.id))
+        XCTAssertEqual(station.interference.patterns, [pattern])
+        XCTAssertEqual(station.receivers.file(first.id)?.patterns, [])
+        XCTAssertTrue(station.receivers.isTaken("a", except: mine.id))
+        XCTAssertFalse(station.receivers.isTaken("B", except: mine.id))
+    }
+
+    func testCopiesThatCannotBeUsedSayWhy() async throws {
+        let station = station(["UNIT-A"])
+        defer { station.close() }
+        station.open(device(station))
+        let file = try XCTUnwrap(station.receivers.open)
+        XCTAssertThrowsError(try station.receiverCopy(from: Data("{}".utf8), for: file)) { XCTAssertEqual($0 as? ReceiverFile.CopyProblem, .unreadable) }
+        XCTAssertThrowsError(try station.receiverCopy(from: Data(#"{"schemaVersion": 99}"#.utf8), for: file)) {
+            XCTAssertEqual($0 as? ReceiverFile.CopyProblem, .newer)
+        }
+        var other = file
+        XCTAssertThrowsError(try station.receiverCopy(from: other.copyData(), for: file)) { XCTAssertEqual($0 as? ReceiverCopyProblem, .empty) }
+        other.profileID = "someone-elses"
+        XCTAssertThrowsError(try station.receiverCopy(from: other.copyData(), for: file)) {
+            guard case .otherModel("someone-elses", _)? = $0 as? ReceiverCopyProblem else { return XCTFail("\($0)") }
+        }
+    }
+
+    func testPartsSayWhenTheyWereMeasuredOrChanged() async throws {
+        let station = station(["UNIT-A"])
+        defer { station.close() }
+        station.open(device(station))
+        station.notches.add(at: 7.1e6)
+        let today = Date().formatted(date: .abbreviated, time: .omitted)
+        XCTAssertEqual(ReceiverFileSummary.detail(.notches, of: try XCTUnwrap(station.receivers.open)), "1, changed \(today)")
+        XCTAssertNil(station.receivers.open?.changed["birdies"])
+        var file = ReceiverFile(name: "A", driverName: "Bench", profileID: model)
+        let day = Date(timeIntervalSince1970: 1_800_000_000)
+        for offset in [0.0, 10] {
+            var calibration = LevelCalibration(conditions: CalibrationConditions(receiverID: model, gainDB: 30), tier: .signalGenerator,
+                                               fullScaleDBm: [FrequencyPoint(frequencyHz: 7e6, value: -10)], uncertaintyDB: 1)
+            calibration.date = day.addingTimeInterval(offset * 86_400)
+            file.levelCalibrations.append(calibration)
+        }
+        let first = day.formatted(date: .abbreviated, time: .omitted), last = day.addingTimeInterval(864_000).formatted(date: .abbreviated, time: .omitted)
+        XCTAssertEqual(ReceiverFileSummary.detail(.levelCalibrations, of: file), "2, measured \(first) to \(last)")
     }
 }
 #endif

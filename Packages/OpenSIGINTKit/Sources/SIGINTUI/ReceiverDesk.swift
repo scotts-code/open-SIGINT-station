@@ -251,7 +251,18 @@ public final class ReceiverDesk {
         guard let old = file(id) else { return }
         var new = old
         change(&new)
-        if new != old { put(new) }
+        guard new != old else { return }
+        new.dateChanges(since: old, at: Date())
+        put(new)
+    }
+
+    /// The simulated receiver has no name of its own, and one not yet named
+    /// gets its name with the question.
+    func canRename(_ file: ReceiverFile) -> Bool { file.driverName != Self.simulated && file.isConfirmed }
+
+    /// Another receiver has this name.
+    func isTaken(_ name: String, except id: ReceiverFile.ID) -> Bool {
+        files.contains { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 
     /// Takes a deleted signal chain off every receiver's inputs.
