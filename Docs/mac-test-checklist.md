@@ -1093,6 +1093,9 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] With one tuner at 6 MS/s, turn Dual tuner on (2 MS/s each), then off: the
   Sample rate pop-up button is back at 6 MS/s. Do it again, but quit and reopen the
   app while Dual tuner is on: turning it off still goes back to 6 MS/s.
+- [ ] Give the two tuners different frequencies and gains, turn Dual tuner off,
+  quit and reopen the app, then turn Dual tuner on: both tuners are back on
+  their own frequency and gain.
 - [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
   (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
   without retuning it: it shows its own band at once, not Tuner 1's stations
