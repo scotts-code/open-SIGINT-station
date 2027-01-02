@@ -48,6 +48,9 @@ public struct LinePacer<Line> {
         if let known = current, time < lastTime || abs(lateness - known.most) > 1 {
             current = nil
             previous = nil
+            // So do the times of lines still waiting: by the new count their
+            // turn could be minutes away, with every later line behind them.
+            for index in waiting.indices { waiting[index].time = -.infinity }
         }
         if let known = current {
             if now - stretchStart > Self.memory {

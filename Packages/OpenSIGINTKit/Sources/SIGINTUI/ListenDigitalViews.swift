@@ -17,7 +17,7 @@ struct DStarListenRow: View {
             Text(decoders.dstarListenStatus)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(decoders.dstarListenEntries) { entry in
+            ForEach(decoders.dstarListenEntries.reversed()) { entry in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(entry.time, style: .time).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     DecodedText(entry)
@@ -59,7 +59,7 @@ struct FreeDVListenRow: View {
             if let place = freeDV.placeText {
                 Text(place).font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(controller.decoders.freeDVListenEntries) { entry in
+            ForEach(controller.decoders.freeDVListenEntries.reversed()) { entry in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(entry.time, style: .time).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     DecodedText(entry).font(.callout).textSelection(.enabled)

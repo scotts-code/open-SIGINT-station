@@ -192,15 +192,16 @@ public final class HackRFReceiver: ReceiverSource, OverloadReporting, @unchecked
         return HackRFConfiguration.inputLimitWarning(ampEnabled: amp)
     }
 
-    public func makeBlockStream() -> AsyncStream<IQBlock> {
+    public func makeBlockStream() -> AsyncStream<IQBlock> { blockStream() }
+
+    public func deliver(to outlet: any BlockOutlet) {
         stop()
-        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(64))
-        sink.attach(continuation)
+        sink.attach(outlet)
         let generation = lock.withLock { () -> Int in
             self.generation += 1
             return self.generation
         }
-        continuation.onTermination = { [weak self] _ in self?.stop(generation: generation) }
+        outlet.onTermination { [weak self] in self?.stop(generation: generation) }
         do {
             try lock.withLock {
                 if currentState == .closed { throw ReceiverError.closed }
@@ -210,7 +211,6 @@ public final class HackRFReceiver: ReceiverSource, OverloadReporting, @unchecked
         } catch {
             sink.fail(error.localizedDescription)
         }
-        return stream
     }
 
     public func apply(_ channelSettings: [ReceiverSettings]) throws {
@@ -282,7 +282,7 @@ public final class HackRFReceiver: ReceiverSource, OverloadReporting, @unchecked
 /// Receives the shim's callbacks on libhackrf's thread and passes blocks on.
 final class HackRFSink: @unchecked Sendable {
     private let lock = NSLock()
-    private var continuation: AsyncStream<IQBlock>.Continuation?
+    private var outlet: (any BlockOutlet)?
     private var frequency: Double?
     private var sampleRate = 0.0
     private var isOverloaded = false
@@ -302,8 +302,8 @@ final class HackRFSink: @unchecked Sendable {
     var failure: String? { lock.withLock { failureMessage } }
     var secondsSinceLastBlock: TimeInterval? { lock.withLock { lastBlock.map { Date().timeIntervalSince($0) } } }
 
-    func attach(_ continuation: AsyncStream<IQBlock>.Continuation) {
-        lock.withLock { self.continuation = continuation }
+    func attach(_ outlet: any BlockOutlet) {
+        lock.withLock { self.outlet = outlet }
         tagger.reset()
     }
 
@@ -325,14 +325,14 @@ final class HackRFSink: @unchecked Sendable {
     }
 
     func deliver(samples: UnsafeBufferPointer<Float>, startIndex: Int) {
-        let (continuation, frequency, rate) = lock.withLock { () -> (AsyncStream<IQBlock>.Continuation?, Double?, Double) in
+        let (outlet, frequency, rate) = lock.withLock { () -> ((any BlockOutlet)?, Double?, Double) in
             lastBlock = Date()
-            return (self.continuation, self.frequency, sampleRate)
+            return (self.outlet, self.frequency, sampleRate)
         }
-        guard let continuation else { return }
+        guard let outlet else { return }
         let tags = tagger.tags(channel: 0, startIndex: startIndex, count: samples.count / 2,
                                centerFrequency: frequency, sampleRate: rate)
-        continuation.yield(IQBlock(samples: Array(samples), sampleRate: rate, centerFrequency: frequency, startIndex: startIndex,
+        outlet.yield(IQBlock(samples: Array(samples), sampleRate: rate, centerFrequency: frequency, startIndex: startIndex,
                                    channel: 0, tags: tags))
     }
 
@@ -346,12 +346,12 @@ final class HackRFSink: @unchecked Sendable {
     }
 
     func fail(_ message: String) {
-        let continuation = lock.withLock { () -> AsyncStream<IQBlock>.Continuation? in
+        let outlet = lock.withLock { () -> (any BlockOutlet)? in
             failureMessage = message
-            defer { self.continuation = nil }
-            return self.continuation
+            defer { self.outlet = nil }
+            return self.outlet
         }
-        continuation?.finish()
+        outlet?.finish()
     }
 
     func clearFailure() {
@@ -359,14 +359,14 @@ final class HackRFSink: @unchecked Sendable {
     }
 
     func finish() {
-        let continuation = lock.withLock { () -> AsyncStream<IQBlock>.Continuation? in
+        let outlet = lock.withLock { () -> (any BlockOutlet)? in
             defer {
-                self.continuation = nil
+                self.outlet = nil
                 lastBlock = nil
             }
-            return self.continuation
+            return self.outlet
         }
-        continuation?.finish()
+        outlet?.finish()
     }
 }
 

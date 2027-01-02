@@ -255,6 +255,7 @@ extension StationController {
     /// Starts a new run of sample indices (a source started or restarted).
     func beginHistorySession() {
         streamSession += 1
+        lineClock = SampleClock()
         pendingCarrierSaves.removeAll()
         endCarriers()
         switchCarrierMemory()
@@ -286,7 +287,7 @@ extension StationController {
         }
         let jump = arrivedPlaybackJump(at: row)
         let startsOver = jump == nil && recordingStartsOver(at: row)
-        let time = Date().timeIntervalSinceReferenceDate
+        let time = lineTime(row)
         var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
                                levels: DisplayHistory.quantize(row.powerDB), floorDB: coarseScale.floorDB,
@@ -369,6 +370,21 @@ extension StationController {
         lineAnalysis.submit(job) { [weak self] in
             Task { @MainActor [weak self] in self?.takeAnalysisResults() }
         }
+    }
+
+    /// When a line's samples were received (seconds since 2001-01-01): by
+    /// the count of samples, not by when the line got here, which depends on
+    /// how busy the Mac is. A recording's lines get the time they played.
+    private func lineTime(_ row: WaterfallRow) -> Double {
+        let now = Date().timeIntervalSinceReferenceDate
+        if let fileSource {
+            return lineClock.time(ofSample: row.sampleIndex, rate: row.sampleRate * fileSource.speed, seen: (row.sampleIndex, now))
+        }
+        // The receiver's driver notes about once a second which sample came
+        // when.
+        let anchor = capture.timeAnchor(channel: displayedChannel, near: row.sampleIndex)
+        let seen = anchor.map { ($0.sampleIndex, $0.time - Date.timeIntervalBetween1970AndReferenceDate) } ?? (row.sampleIndex, now)
+        return lineClock.time(ofSample: row.sampleIndex, rate: row.sampleRate, seen: seen)
     }
 
     /// Runs `body` on the detector and tracker after the lines sent so far,
@@ -593,7 +609,9 @@ extension StationController {
               let range = bufferedSamples else { return nil }
         func hasIQ(_ number: Int) -> Bool {
             guard let line = displayHistory.line(number: number) else { return false }
-            return line.session == streamSession && line.sampleIndex - line.samplesPerLine >= range.lowerBound
+            // (A paused recording can have been moved past what is held.)
+            let first = line.sampleIndex - line.samplesPerLine
+            return line.session == streamSession && first >= range.lowerBound && first < range.upperBound
         }
         guard hasIQ(newest) else { return nil }
         var low = oldest, high = newest
@@ -958,7 +976,11 @@ extension StationController {
                 let trace = IntensityTrace(lines: lines, bands: bands, metric: metric, occupancyThresholdDB: threshold)
                 var interval = 0.0
                 if lines.count > 1, let first = lines.first, let last = lines.last {
-                    interval = (first.time - last.time) / Double(lines.count - 1)
+                    // By samples in a recording: lines drawn while it is
+                    // moved all come at once.
+                    let bySamples = first.recorded != nil && first.session == last.session && first.sampleRate > 0
+                    let seconds = bySamples ? Double(first.sampleIndex - last.sampleIndex) / first.sampleRate : first.time - last.time
+                    interval = seconds / Double(lines.count - 1)
                 }
                 let oldestFirst = Array(trace.firstSegment.reversed())
                 return (trace, PeriodicityEstimate(values: oldestFirst, interval: interval))

@@ -82,7 +82,9 @@ public struct WaterfallRegion: Sendable, Equatable {
         // before it: take the box from there, but not from before the run.
         let between = max(Int(older.sampleRate / max(linesPerSecond, 0.1)), older.samplesPerLine, 1)
         let start = max(min(older.sampleIndex - between, newer.sampleIndex - 1), 0)
-        let startTime = older.time - Double(older.sampleIndex - start) / older.sampleRate
+        // A recording's lines can be drawn all at once: go by its samples.
+        let startTime = newer.recorded != nil ? newer.time - Double(newer.sampleIndex - start) / newer.sampleRate
+            : older.time - Double(older.sampleIndex - start) / older.sampleRate
         return WaterfallRegion(channel: newer.channel, frequency: min(f0, f1) ... max(f0, f1), lines: first ... last,
                                time: min(startTime, newer.time) ... newer.time, samples: start ..< max(newer.sampleIndex, start),
                                sampleRate: older.sampleRate, restarted: runStart > first)

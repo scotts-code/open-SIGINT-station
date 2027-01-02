@@ -23,8 +23,30 @@ its own FFT elsewhere), so the Mac keeps the fast path.
 | 3. Analysis off the main thread | Detection and carrier inventory run on their own queue; large copies and file writes leave the main thread; fixes from the step 1-2 review | Done (PR 79) |
 | 4. Channels | One channelizer; listening, Listen Zoom and live decoders use channels | Done (PR 79) |
 | Sound path | Listen has a thread and a place in the ring of its own; `RingFollower`, the shared way to follow a ring | Done |
+| Sample intake | Samples enter the ring on a thread of their own; a new buffer length without a pause; line times from the sample count | Done |
 | 5. Several sources at once | An engine per device, tuner leases, session and analysis format v2 | Planned |
 | 6. Commands and the signal log | Commands for every action, one SQLite signal log, a headless build | Planned |
+
+## How samples enter
+
+- A source puts its blocks into a `BlockOutlet` (`SIGINTCore/BlockOutlet.swift`),
+  straight from the driver's callback. In the app that is a `BlockQueue`,
+  which never makes the driver wait and keeps up to 5 seconds of signal. The
+  simulated receiver does wait, so on a slow computer its signal runs slow
+  instead of losing samples.
+- `SampleIntake` (`SIGINTStation/SampleIntake.swift`) is the thread that takes
+  them from there into the ring. It does nothing else and uses none of
+  Swift's shared task threads, which decoders and analyses can keep busy.
+  The screen gets its blocks from a short queue behind it, which may skip.
+- A new buffer length used to copy every sample before the next block could
+  come in, which took seconds for a long buffer. `SampleRing.Resize` copies in
+  the background while the old ring goes on, and the two are swapped when
+  little is left. A longer buffer is there a moment after it is chosen, and
+  both rings are in memory until then.
+- `SampleClock` gives the waterfall's lines the time their samples came: it
+  counts samples and is steered, by at most 2 ms a second, to the time the
+  driver noted for its blocks. Before, a line got the time it reached the
+  screen. `makeBlockStream` is still there for tests and small tools.
 
 ## The sound path
 
@@ -41,10 +63,13 @@ holes in the sound. Now the sound has its own way from the ring:
   counts it, when it is more than a set time behind. It can start a while
   back, and can read lost samples as silence, for work that counts on even
   time. `continues` says whether a block carries straight on from the last
-  one. The sound, the Chirp Finder and the link to outside decoders use it;
-  the live decoders, HD Radio, the interference tools and Check Signal
-  still have loops of their own. New code that follows
-  the live signal should use it, not write another loop.
+  one. It can also start at a given sample, held or to come, and `piece(of:)`
+  gives whole spectrum frames with nothing missing. Everything that follows
+  the live signal uses it: the sound, the live decoders, HD Radio, FreeDV,
+  the Chirp Finder, the link to outside decoders, the site noise survey and
+  Check Signal. New code should too, not write another loop. (The comb
+  finder picks frames from the last few seconds now and then, so it reads
+  the ring directly.) `SourceEngine.tuning` tells what a tuner is on now.
 - `SoundPath` (`SIGINTStation/SoundPath.swift`) is one listener: a thread
   that takes samples from its follower, cuts the channel, demodulates it,
   reads the access tone and hands the sound to the `AudioSink` (speakers and

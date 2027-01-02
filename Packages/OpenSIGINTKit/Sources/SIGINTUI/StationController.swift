@@ -685,6 +685,17 @@ public final class StationController {
     @ObservationIgnored var recordingAnchor: TimeAnchor?
     /// A move whose first waterfall line has not come yet.
     @ObservationIgnored var pendingPlaybackJump: PlaybackJump?
+    /// The playback slider being dragged, or just let go.
+    @ObservationIgnored var browse: PlaybackBrowse?
+    /// Lines drawn from the file and not yet sharp after the slider was let go.
+    @ObservationIgnored var sharpening: Task<Void, Never>?
+    /// After a move, lines from before it are still on their way: only ones
+    /// past this sample are taken, until the first has come.
+    @ObservationIgnored var playsOnFrom: (sample: Int, until: Date)?
+    /// Lines drawn from the file without playing it, which have no raw signal.
+    @ObservationIgnored var drawnLines: [ClosedRange<Int>] = []
+    /// Counts changes of lines already in the history.
+    @ObservationIgnored var historyRevision = 0
     /// The latest display-data sweep track of a selected box.
     public internal(set) var sweepTrack: SweepTrackResult?
     /// An event just jumped to, drawn highlighted for a moment.
@@ -701,6 +712,8 @@ public final class StationController {
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
+    /// Times the waterfall's lines by their samples.
+    @ObservationIgnored var lineClock = SampleClock()
     /// True once raw signal is in the buffer. Menus follow this: it changes
     /// when a source starts or its buffer is emptied, not with every block.
     public internal(set) var hasRawSignal = false
@@ -816,7 +829,7 @@ public final class StationController {
     var agcGainRefreshed = Date.distantPast
     public private(set) var droppedSamples = 0
     public private(set) var isPlayingFile = false
-    public private(set) var fileProgress: Double = 0
+    public internal(set) var fileProgress: Double = 0
 
     @ObservationIgnored public let drivers: [any ReceiverDriver]
     @ObservationIgnored public let profileStore: ProfileStore
@@ -1084,7 +1097,13 @@ public final class StationController {
             sourceName = device.name
             errorMessage = nil
             dismissedMessage = nil
+            // What the Dual tuner switch goes back to is kept: each tuner's
+            // last settings and the single-tuner rate.
+            let before = savedSource.flatMap { $0.matches(device) ? $0 : nil }
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
+            savedSource?.firstTuner = before?.firstTuner
+            savedSource?.secondTuner = before?.secondTuner
+            savedSource?.singleTunerRate = before?.singleTunerRate
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
@@ -1318,6 +1337,8 @@ public final class StationController {
         let dualMode = profile.operatingModes.first { $0.channels == 2 }
         let singleMode = profile.operatingModes.first { $0.channels == 1 }
         if dual, let dualMode, profile.inputs.count >= 2 {
+            // Both tuners may need another rate (the RSPduo: 2 MS/s each).
+            if channelSettings.count == 1 { savedSource?.singleTunerRate = first.sampleRate }
             first.modeName = dualMode.name
             first.sampleRate = dualMode.sampleRates.maximum
             // Running on tuner 2 alone: it stays as it is, as tuner 2, and
@@ -1365,6 +1386,12 @@ public final class StationController {
             if (try? profile.validate([kept])) == nil {
                 kept = first
                 kept.modeName = singleMode.name
+            }
+            // Back to the rate from before both tuners ran.
+            if channelSettings.count > 1, let rate = savedSource?.singleTunerRate {
+                var back = kept
+                back.sampleRate = rate
+                if (try? profile.validate([back])) != nil { kept = back }
             }
             channelSettings = [kept]
             displayedChannel = 0
@@ -1469,6 +1496,12 @@ public final class StationController {
 
     public func toggleFilePlayback() {
         guard let fileSource else { return }
+        if let browse {
+            // Held by the slider: what it does when let go.
+            browse.playsOn.toggle()
+            isPlayingFile = browse.playsOn
+            return
+        }
         if fileSource.status.isPlaying { fileSource.pause() } else { fileSource.play() }
     }
 
@@ -1483,6 +1516,8 @@ public final class StationController {
     /// waterfall marks where its lines carry on from there.
     public func seekFile(toFraction fraction: Double) {
         guard let fileSource else { return }
+        abandonBrowsing()
+        playsOnFrom = nil
         notePlaybackJump(fileSource.seek(toFraction: fraction), in: fileSource.recording)
         fileProgress = min(max(fraction, 0), 1)
     }
@@ -1500,6 +1535,7 @@ public final class StationController {
 
     /// Stops the source and releases the receiver.
     public func close() {
+        abandonBrowsing()
         selfTest.receiverWillClose()
         signalCheck.receiverWillClose()
         // A retune still waiting to be logged goes in before the stop.
@@ -2324,12 +2360,13 @@ public final class StationController {
         let box = SourceBox(receiver)
         Task.detached(priority: .userInitiated) { [weak self] in
             box.receiver.stop()
-            let stream = box.receiver.makeBlockStream()
-            await self?.finishRecovery(box, stream: stream, generation: generation)
+            let queue = BlockQueue()
+            box.receiver.deliver(to: queue)
+            await self?.finishRecovery(box, queue: queue, generation: generation)
         }
     }
 
-    private func finishRecovery(_ box: SourceBox, stream: AsyncStream<IQBlock>, generation: Int) {
+    private func finishRecovery(_ box: SourceBox, queue: BlockQueue, generation: Int) {
         isRecovering = false
         guard generation == streamGeneration, let receiver, receiver === box.receiver else {
             box.receiver.stop()
@@ -2337,19 +2374,20 @@ public final class StationController {
         }
         capture.resetDropCount()
         droppedSamples = 0
-        start(receiver, stream: stream)
+        start(receiver, queue: queue)
     }
 
     // MARK: Processing
 
-    private func start(_ source: any SignalSource, stream existing: AsyncStream<IQBlock>? = nil) {
+    private func start(_ source: any SignalSource, queue existing: BlockQueue? = nil) {
         // A stream started (by hand, after a stall, or again after the Mac
         // woke) shows live lines: a view left scrolled back looked like a
         // waterfall that had stopped.
         goLive()
         resetDisplay()
         beginHistorySession()
-        let stream = existing ?? source.makeBlockStream()
+        let queue = existing ?? BlockQueue()
+        if existing == nil { source.deliver(to: queue) }
         let settingsBox = self.settingsBox
         let detailBox = self.detailBox
         let capture = self.capture
@@ -2371,24 +2409,20 @@ public final class StationController {
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
             // Every tuner's samples go into its ring as they arrive, on a
-            // task that does nothing else, so the ring, recordings and
+            // thread that does nothing else (SampleIntake), so the ring, recordings and
             // decoders never lose samples because the screen work below fell
             // behind. The screen work takes blocks from its own short queue:
             // when it lags, it skips blocks instead.
             let (display, feed) = AsyncStream.makeStream(of: IQBlock.self,
                                                          bufferingPolicy: .bufferingNewest(Self.displayBacklog))
-            let ingest = Task.detached(priority: .userInitiated) {
-                for await block in stream {
-                    blockTimes.arrived()
-                    capture.ingest(block, stream: streamNumber)
-                    feed.yield(block)
-                }
-                feed.finish()
-            }
+            let intake = SampleIntake(queue: queue, engine: capture, stream: streamNumber, taken: { block in
+                blockTimes.arrived()
+                feed.yield(block)
+            }, ended: { feed.finish() })
             // Stopping the screen work (cancelling this task) ends the
-            // display queue, which stops the ingest task at once.
-            feed.onTermination = { _ in ingest.cancel() }
-            defer { ingest.cancel() }
+            // display queue, which stops the intake at once.
+            feed.onTermination = { _ in intake.stop() }
+            defer { intake.stop() }
             // Only a recording played faster than real time is held to the
             // clock; live lines go by samples alone.
             let file = source as? FileSource
@@ -2437,7 +2471,14 @@ public final class StationController {
                         // around from the far edge.
                         let capture = block.centerFrequency.map { ($0 - block.sampleRate / 2) ... ($0 + block.sampleRate / 2) }
                         for row in zoom.process(chunk.block, vfo: vfo, span: span, capture: capture) {
-                            zoomFeed.append(row)
+                            // A recording comes evenly already, or faster
+                            // than real time.
+                            if file == nil {
+                                let end = Double(block.startIndex + block.count) / block.sampleRate
+                                zoomFeed.append(row, time: end - zoom.secondsSinceLine)
+                            } else {
+                                zoomFeed.append(row)
+                            }
                             zoomLines += 1
                         }
                     }
@@ -2545,6 +2586,7 @@ public final class StationController {
 
     /// Takes a new waterfall line (from the processing task, via the mailbox).
     func receive(_ row: WaterfallRow) {
+        guard isWanted(row) else { return }
         if row.centerFrequency != captureCenter || row.sampleRate != captureRate {
             // A retune or rate change: the old lines are on another axis.
             let first = captureRate == 0
@@ -2590,6 +2632,39 @@ public final class StationController {
             }
         }
     }
+
+    /// Shows other lines than the ones that came: `displayHistory` has been
+    /// changed. `top` is the newest with every bin, for the spectrum.
+    func showChangedHistory(top: WaterfallRow?) {
+        // The full-resolution rows belong to the lines before.
+        history.removeAll()
+        if let top, top.centerFrequency == captureCenter, top.sampleRate == captureRate {
+            spectrum = top.powerDB
+            spectrumDetail = top.detail
+            updateMarkerReadings()
+        }
+        historyRevision &+= 1
+        annotationBoxCache = nil
+        traceRing = TraceRing()
+        linesShown &+= 1
+    }
+
+    /// Redraws lines already in the history (`displayHistory` has other
+    /// levels for them); the newest rows stay.
+    func linesRedrawn() {
+        historyRevision &+= 1
+        traceRing = TraceRing()
+        linesShown &+= 1
+    }
+
+    /// Starts the peak traces again (another part of a recording).
+    func resetPeaks() {
+        peakHold.reset()
+        detailPeakHold.reset()
+    }
+
+    /// The part the lines are made finer for, nil when not zoomed in.
+    var detailRangeWanted: ClosedRange<Double>? { detailBox.value }
 
     /// The dB scale for the lines' own levels (not the fine zoomed part).
     var coarseScale: DisplayScale { lineScale ?? waterfall.scale }
@@ -2719,9 +2794,11 @@ public final class StationController {
         }
         if let fileSource {
             let fileStatus = fileSource.status
-            if isPlayingFile != fileStatus.isPlaying { isPlayingFile = fileStatus.isPlaying }
+            // The slider holds it only while it is dragged.
+            let playing = browse?.playsOn ?? fileStatus.isPlaying
+            if isPlayingFile != playing { isPlayingFile = playing }
             let progress = Double(fileStatus.position) / Double(max(fileSource.recording.sampleCount, 1))
-            if abs(progress - fileProgress) > 1e-4 { fileProgress = progress }
+            if browse == nil, abs(progress - fileProgress) > 1e-4 { fileProgress = progress }
         }
     }
 }
@@ -2743,6 +2820,9 @@ struct SessionState: Codable {
         /// Tuner 1's settings then, for turning dual-tuner mode on again
         /// while running on tuner 2 alone.
         var firstTuner: ReceiverSettings?
+        /// The sample rate from before dual-tuner mode was turned on, for
+        /// turning it off again: both tuners share a rate of their own.
+        var singleTunerRate: Double?
 
         func matches(_ device: ReceiverDeviceInfo) -> Bool {
             device.driverName == driverName && (device.name == deviceName || device.profileID == profileID)

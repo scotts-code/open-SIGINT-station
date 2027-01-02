@@ -87,6 +87,18 @@ final class DecoderPlaceTests: XCTestCase {
         XCTAssertEqual(ids("sstv", .standard), ["sstv@space"])
         XCTAssertEqual(ids("sstv", .listen), ["sstv@145050000 L"])
         XCTAssertEqual(ids("sstv", .analysis, band: 145.49e6 ... 145.51e6), ["sstv@145500000"])
+        func hf(_ place: DecoderPlace, _ listen: Double?, center: Double = 14.2e6) -> [String] {
+            plan({ ($0.sstvLive, $0.places["sstv"]) = (true, place) }, center: center, listen: listen).jobs.map { $0.id + ($0.followsListen ? " L" : "") }
+        }
+        // Listen near 14.230 needs no search of its own; elsewhere it gets one beside it.
+        for near in [14.2295e6, 14.230e6, 14.231e6] { XCTAssertEqual(hf(.usual, near), ["sstv@dial14230000"]) }
+        XCTAssertEqual(hf(.usual, nil), ["sstv@dial14230000"])
+        XCTAssertEqual(hf(.usual, 14.240e6), ["sstv@dial14230000", "sstv@14240000 L"])
+        XCTAssertEqual(hf(.standard, 14.240e6), ["sstv@dial14230000"])
+        XCTAssertEqual(hf(.listen, 14.231e6), ["sstv@14231000 L"])
+        // Lower sideband below 10 MHz.
+        XCTAssertEqual(hf(.usual, 7.1705e6, center: 7.2e6), ["sstv@dial7171000"])
+        XCTAssertEqual(bands(plan({ $0.sstvLive = true }, center: 7.2e6, listen: nil)), [[7_167_200, 7_171_500]])
     }
 
     func testThePrivacyPolicyStillComesFirst() async {
@@ -112,6 +124,7 @@ final class DecoderPlaceTests: XCTestCase {
 
     func testTheWindowNamesPlaceBandAndListenOff() async throws {
         let station = StationController(), decoders = station.decoders
+        decoders.settings = DecoderSettings() // not what an earlier run left saved
         (decoders.settings.ft8Live, decoders.settings.rttyLive) = (true, true)
         decoders.applyPlan(plan { ($0.ft8Live, $0.rttyLive) = (true, true) })
         XCTAssertFalse(station.audio.enabled)
