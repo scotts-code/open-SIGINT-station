@@ -170,8 +170,8 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   it; boxes drawn meanwhile keep their own copy. Signal that arrives and
   leaves the buffer while you are paused on older lines is not kept.
 - **Boxes stay** until you discard them or quit, also when you draw another
-  or close their windows. The tool bar's **Discard Selection** removes the box
-  and frees its space; the ✕ beside it only hides the box and keeps its
+  or close their windows. The tool bar's **Discard Selection** removes the
+  box, and its raw signal 5 minutes later (see [Undo](#undo)); the ✕ beside it only hides the box and keeps its
   signal. You can also discard a box by right-clicking its name, or in
   Analysis > Selections. A discarded box's number is not used again.
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
@@ -179,7 +179,8 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
 - **Space.** The tool bar says how much the box takes, and all boxes together.
   Analysis > Selections, also under Raw Signal in the sidebar's Signals tab,
   discards one or all of them. The copies are temporary files on the
-  internal drive that vanish when the box is discarded or the app quits. In a
+  internal drive that vanish 5 minutes after the box is discarded, or when
+  the app quits. In a
   band where recording is not allowed they are kept in memory only.
 - **When you quit**, the app lists the selections so you can tick the ones to
   save as recordings; those already saved are marked. Return, or closing that window, discards the others.
@@ -363,7 +364,8 @@ measurement bar or its text.
 - **Clearing markers.** The chip's ⓧ, the marker list and the menus offer two
   clears. Clear Other Markers leaves the two being measured, those with a
   kept measurement bar, and locked ones. Clear All Markers leaves only locked
-  ones. Undo Clear Markers in the same places, or ⌘Z, brings them back.
+  ones. Undo Clear Markers in the same places brings them back, also when
+  you have changed other things since.
 - **Locked markers.** The padlock in the marker list locks a marker: it can't
   be dragged, renamed, retyped, deleted or cleared until you unlock it. Its
   line is solid instead of dashed. Peak Search leaves it and places a new
@@ -391,6 +393,28 @@ measurement bar or its text.
 
 Control is never used as a modifier, because Control-click is a right-click on a Mac.
 
+## Undo
+
+Edit > Undo (⌘Z) takes back your last change on the display, and Edit > Redo
+(⇧⌘Z) makes it again. The menu names the change, such as Undo Move Marker.
+The last 50 changes are kept until you quit. It works on:
+
+- **Markers and measurement bars:** adding, moving, renaming, locking,
+  deleting and clearing them.
+- **The analysis band:** setting, moving and removing it.
+- **Background zones:** adding, picking, removing and clearing them.
+- **Selections:** drawing, hiding and discarding a box, or all of them.
+- **Detected events:** clearing the list.
+
+A drag is one change, however far it went. A discarded box keeps its raw
+signal for 5 minutes, or less when a new box needs the room. Undo after that
+brings back the box without its raw signal, unless the raw I/Q buffer still
+has it. Analysis > Selections shows how much space discarded boxes still take.
+
+Opening a saved analysis that replaces the markers, the band or the zones ends
+Undo for earlier changes to them. Tuning, gain and other receiver settings are
+not part of Undo. While you type in a field, ⌘Z takes back the typing.
+
 ## Keyboard (menu bar)
 
 | Shortcut | Command | Menu |
@@ -400,6 +424,7 @@ Control is never used as a modifier, because Control-click is a right-click on a
 | ⌘, | [Settings](settings.md): the save folder, where decoders look, downloads and other choices made once | app menu |
 | ⇧⌘O | Open Analysis | File |
 | ⇧⌘R | Record I/Q / Stop | File |
+| ⌘Z / ⇧⌘Z | [Undo / Redo](#undo) a change on the display | Edit |
 | ⌘= / ⌘- | Zoom in / out | View |
 | ⌘[ | Zoom back | View |
 | ⌘0, or Esc while zoomed | Full span | View |
@@ -663,6 +688,12 @@ markers, peak search and detections read. The second group changes only the
 picture. Saving the raw signal around detected events is in the Detection
 settings (the gear beside Detections). Keeping the Mac awake, and
 how the waterfall follows a retune, are in [Settings](settings.md) (⌘,).
+
+**Clear** in the Events list (Signals tab, Detections) empties the list and
+takes its marks off the waterfall, for the kinds of events ticked above it.
+Recordings and saved files are not deleted. An event still going on stays off
+the list; new ones are added as they come. [Undo](#undo) brings back what was
+cleared, as long as the waterfall's history reaches back that far.
 
 Each sidebar section has a disclosure arrow. A folded section keeps one line
 with its key values (for example the analysis band limits or the listening

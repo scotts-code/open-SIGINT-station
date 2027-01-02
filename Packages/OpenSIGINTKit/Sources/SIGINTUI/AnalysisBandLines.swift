@@ -63,7 +63,7 @@ extension StationController {
     /// stops at the edges of a saved box's band, as a box does.
     public func setAnalysisBand(_ a: Double, _ b: Double) {
         guard a.isFinite, b.isFinite, let kept = Self.clamp(a, b, to: savedBand), kept.upperBound > kept.lowerBound else { return }
-        analysisBand.mode = .manual(lower: kept.lowerBound, upper: kept.upperBound)
+        undoable("Analysis Band", key: "band") { analysisBand.mode = .manual(lower: kept.lowerBound, upper: kept.upperBound) }
     }
 
     /// The narrowest band that can be typed or set with the slider, hertz.
@@ -102,13 +102,13 @@ extension StationController {
     }
 
     /// Back to analyzing the whole capture; the two lines go.
-    public func removeAnalysisBand() { analysisBand.mode = .auto }
+    public func removeAnalysisBand() { undoable("Remove Analysis Band") { analysisBand.mode = .auto } }
 
     /// Makes the active box's band the analysis band. Drawing a box alone
     /// doesn't.
     public func useSelectionAsAnalysisBand() {
         guard let selectedBand else { return }
-        analysisBand.mode = .manual(lower: selectedBand.lowerBound, upper: selectedBand.upperBound)
+        undoable("Analysis Band") { analysisBand.mode = .manual(lower: selectedBand.lowerBound, upper: selectedBand.upperBound) }
     }
 
     /// Zooms to the analysis band, or without one to the active box, with a

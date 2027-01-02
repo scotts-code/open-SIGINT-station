@@ -703,6 +703,18 @@ extension StationController {
         return spectrumEvents.events.filter { kinds.contains($0.kind) }
     }
 
+    /// Empties the Events list and takes its marks off the waterfall. Only
+    /// the list: recordings and saved files stay. Kinds not shown stay too.
+    public func clearEvents() {
+        let ids = Set(shownEvents.map(\.id))
+        guard !ids.isEmpty else { return }
+        undoable("Clear Events") {
+            spectrumEvents.clear(ids)
+            displayUndo.openEvents.formUnion(ids)
+        }
+        if let id = selectedEventID, ids.contains(id) { selectedEventID = nil }
+    }
+
     /// Scrolls to an event (a third of the way down the view) and selects it.
     /// The event, with a small margin, also becomes the selected region.
     public func show(_ event: SpectrumEvent) {

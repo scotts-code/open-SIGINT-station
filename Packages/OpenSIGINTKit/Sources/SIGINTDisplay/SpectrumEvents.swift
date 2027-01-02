@@ -648,6 +648,9 @@ extension SpectrumEventDetector {
 /// reaches back.
 public struct SpectrumEventList: Sendable {
     public private(set) var events: [SpectrumEvent] = []
+    /// Events the user cleared. They are still followed, so one that is
+    /// going on doesn't come back by itself, and Undo can restore them.
+    public private(set) var clearedEvents: [SpectrumEvent] = []
     /// Most events kept; the oldest go first.
     public var limit: Int
 
@@ -660,9 +663,14 @@ public struct SpectrumEventList: Sendable {
         for event in changes {
             if let index = events.lastIndex(where: { $0.id == event.id }) {
                 events[index] = event
+            } else if let index = clearedEvents.lastIndex(where: { $0.id == event.id }) {
+                clearedEvents[index] = event
             } else {
                 // A bursty signal takes the place of its first bursts.
-                if let bursts = event.bursts { events.removeAll { bursts.replaces.contains($0.id) } }
+                if let bursts = event.bursts {
+                    events.removeAll { bursts.replaces.contains($0.id) }
+                    clearedEvents.removeAll { bursts.replaces.contains($0.id) }
+                }
                 events.append(event)
             }
         }
@@ -673,9 +681,26 @@ public struct SpectrumEventList: Sendable {
     /// display history).
     public mutating func prune(before line: Int) {
         events.removeAll { $0.lastLine < line }
+        clearedEvents.removeAll { $0.lastLine < line }
     }
 
-    public mutating func removeAll() { events.removeAll() }
+    public mutating func removeAll() {
+        events.removeAll()
+        clearedEvents.removeAll()
+    }
+
+    /// Takes events off the list.
+    public mutating func clear(_ ids: Set<Int>) {
+        clearedEvents += events.filter { ids.contains($0.id) }
+        events.removeAll { ids.contains($0.id) }
+        if clearedEvents.count > limit { clearedEvents.removeFirst(clearedEvents.count - limit) }
+    }
+
+    /// Puts cleared events back, those still in the history, as they are now.
+    public mutating func restore(_ ids: Set<Int>) {
+        events = (events + clearedEvents.filter { ids.contains($0.id) }).sorted { $0.id < $1.id }
+        clearedEvents.removeAll { ids.contains($0.id) }
+    }
 
     /// The event after (or before) the one with `id`, among `kinds`; the
     /// newest (or oldest) when `id` is nil.

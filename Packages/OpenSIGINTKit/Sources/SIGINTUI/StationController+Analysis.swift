@@ -220,6 +220,7 @@ extension StationController {
         if wanted.contains(.tuning), let tuning = session.tuning {
             if receiver != nil { applyAnalysisTuning(tuning) } else { pendingAnalysisTuning = tuning }
         }
+        if !wanted.isDisjoint(with: [.analysisBand, .backgroundZones, .markers]) { forgetDisplayEdits() }
         if wanted.contains(.analysisBand), let band = session.analysisBand {
             if band.mode == "manual", let span = band.span {
                 analysisBand.mode = .manual(lower: span.lowerHz, upper: span.upperHz)
@@ -231,7 +232,6 @@ extension StationController {
             historySettings.backgroundZones = zones.map(\.range).sorted { $0.lowerBound < $1.lowerBound }
         }
         if wanted.contains(.markers), let saved = session.markers {
-            clearedMarkers = []
             markers = saved.map { MeasureMarker(name: $0.name, frequency: $0.frequencyHz, locked: $0.locked, tuning: $0.tuning) }
             referenceMarkerID = nil
             activeMarkerID = markers.last?.id

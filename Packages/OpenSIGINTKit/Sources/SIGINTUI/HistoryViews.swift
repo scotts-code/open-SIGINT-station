@@ -536,6 +536,12 @@ struct EventsSection: View {
                 .fixedSize()
                 .help("Order of the list")
                 Spacer()
+                Button("Clear") { controller.clearEvents() }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(all.isEmpty)
+                    .accessibilityLabel("Clear events list")
+                    .help("Empties this list and takes its marks off the waterfall. Recordings and saved files are not deleted. Undo (⌘Z) brings the events back.")
             }
             .font(.caption)
             // Two lines kept, said or not, so nothing below moves.
