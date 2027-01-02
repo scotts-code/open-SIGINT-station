@@ -86,8 +86,9 @@ final class StationControllerTests: XCTestCase {
         // Live samples after the 100,000 from the buffer, however slow the Mac is.
         try await wait { controller.capture.status().recordedSeconds > 0.05 }
         controller.stopRecording()
-        // On a slow disk the end of the file is written after the call.
-        try await wait { controller.savedRecording != nil }
+        // On a slow disk the end of the file is written after the call,
+        // and a busy Mac takes its time over that.
+        try await wait(60) { controller.savedRecording != nil }
         let url = try XCTUnwrap(controller.savedRecording)
         let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
         XCTAssertGreaterThan(recording.sampleCount, 100_000)
@@ -95,6 +96,29 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(stored.antenna?.id, "wire")
         XCTAssertEqual(stored.settings?.inputName, "Tuner 1 Hi-Z")
         controller.close()
+    }
+
+    /// Stop before the buffer is being written, while it is, and after: each
+    /// time the file is noted once it is whole, and nothing records on.
+    func testEveryStopLeavesASavedRecording() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        try await wait(60) { (controller.capture.sampleRange(channel: 0)?.count ?? 0) > 2_000_000 }
+        for milliseconds in [0, 2, 10, 40, 150, 400] {
+            controller.recordFromBuffer(seconds: 1)
+            XCTAssertTrue(controller.isRecording, controller.errorMessage ?? "")
+            if milliseconds > 0 { try await Task.sleep(for: .milliseconds(milliseconds)) }
+            controller.stopRecording()
+            try await wait(60) { controller.savedRecording != nil }
+            let url = try XCTUnwrap(controller.savedRecording)
+            let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
+            XCTAssertGreaterThanOrEqual(recording.sampleCount, 2_000_000, "stopped after \(milliseconds) ms")
+            XCTAssertNil(controller.errorMessage)
+            XCTAssertEqual(controller.capture.status().recordedSeconds, 0)
+            // File names go by the second.
+            try await Task.sleep(for: .milliseconds(1_100))
+        }
     }
 
     func testAnalysisBandNotes() async throws {
