@@ -48,6 +48,45 @@ final class InspectorZoomTests: XCTestCase {
         return inspector
     }
 
+    func testThePointerTagsReadPlacesAndSlope() async {
+        let station = StationController(), inspector = await inspector(station)
+        let clock: (Double) -> String = { String(format: "%.0f", $0) }
+        inspector.look.scales = .fromOrigin
+        // The middle of the box, then 5 kHz up and 0.5 s later.
+        XCTAssertEqual(inspector.placeText(x: 0.5, y: 0.5, clock: clock), "1.000 s  +0.0 Hz")
+        let line = WaterfallSlice(x0: 0.5, y0: 0.5, x1: 0.75, y1: 0.25)
+        XCTAssertEqual(inspector.changeText(line), "Δf +5.000 kHz · Δt +500.0 ms · slope +10.000 kHz/s")
+        // Drawn the other way the slope is the same; flat or upright, there is none.
+        XCTAssertEqual(inspector.changeText(WaterfallSlice(x0: 0.75, y0: 0.25, x1: 0.5, y1: 0.5)),
+                       "Δf −5.000 kHz · Δt −500.0 ms · slope +10.000 kHz/s")
+        XCTAssertEqual(PointerText.change(frequency: 0, time: 1.5), "Δf +0.0 Hz · Δt +1.500 s")
+        XCTAssertEqual(PointerText.change(frequency: -200, time: 0), "Δf −200.0 Hz · Δt +0.0 µs")
+        XCTAssertEqual(PointerText.slope(frequency: -20_500, time: 0.25), "−82.000 kHz/s", "a falling sweep")
+        // A zoomed view reads the same place.
+        inspector.setZoom(PictureZoom(frequency: 0.5 ... 1, time: 0.5 ... 1))
+        XCTAssertEqual(inspector.placeText(x: 0.5, y: 0.5, clock: clock), "1.000 s  +0.0 Hz")
+
+        inspector.look.scales = .actual
+        XCTAssertEqual(inspector.placeText(x: 0.5, y: 0.5, clock: clock), "501.000  7.00000 MHz")
+        XCTAssertNotNil(inspector.levelText(x: 0.75, y: 0.5))
+        XCTAssertEqual(PointerText.time(1.9996, span: 2, start: 57.5, clock: { String(format: "%02.0f", $0) }), "59.500")
+        XCTAssertEqual(PointerText.time(2.4996, span: 2, start: 57.5, clock: { String(format: "%02.0f", $0) }), "60.000")
+    }
+
+    func testTheTagsStayOffTheLineAndInThePicture() async {
+        let bounds = CGRect(x: 0, y: 0, width: 600, height: 300), size = CGSize(width: 150, height: 30)
+        // A line from the lower left to the upper right.
+        let a = CGPoint(x: 250, y: 200), b = CGPoint(x: 350, y: 80)
+        XCTAssertEqual(PointerText.tagPlace(beside: a, size: size, awayFrom: b, bounds: bounds, avoiding: []), CGRect(x: 90, y: 210, width: 150, height: 30))
+        XCTAssertEqual(PointerText.tagPlace(beside: b, size: size, awayFrom: a, bounds: bounds, avoiding: []), CGRect(x: 360, y: 40, width: 150, height: 30))
+        for x in stride(from: 0.0, through: 600, by: 50) {
+            for y in stride(from: 0.0, through: 300, by: 50) {
+                let place = PointerText.tagPlace(beside: CGPoint(x: x, y: y), size: size, awayFrom: nil, bounds: bounds, avoiding: [])
+                XCTAssertTrue(bounds.contains(place))
+            }
+        }
+    }
+
     func testThePointUnderThePointerStaysAndTheViewStaysInTheBox() async {
         let near = PictureZoom.whole.zoomed(frequency: 4, time: 2, around: 0.3, 0.8, patches: 1e6)
         XCTAssertEqual(near.frequency.upperBound - near.frequency.lowerBound, 0.25, accuracy: 1e-9)

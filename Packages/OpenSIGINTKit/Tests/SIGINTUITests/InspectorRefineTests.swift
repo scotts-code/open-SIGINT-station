@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTDetect
+import SIGINTSources
 @testable import SIGINTUI
 import XCTest
 
@@ -70,6 +71,34 @@ final class InspectorRefineTests: XCTestCase {
         // The time only, or slips of the hand.
         XCTAssertNil(BoxPart(x0: 0.5, y0: 0.2, x1: 0.505, y1: 0.8))
         XCTAssertNil(box.part(try XCTUnwrap(BoxPart(x0: 0.5, y0: 0.5, x1: 0.515, y1: 0.52))))
+    }
+
+    /// A box whose start had left the raw signal buffer, such as 4.1 s
+    /// of which 0.6 s was left.
+    func testAPartlyHeldBoxIsSaidInTheInspector() async throws {
+        let rate = 200_000.0, asked = Int(4.1 * rate), held = Int(0.6 * rate)
+        let region = WaterfallRegion(channel: 0, frequency: (center - 15_000) ... (center + 15_000), lines: 0 ... 99, time: 0 ... 4.1,
+                                     samples: 0 ..< asked, sampleRate: rate)
+        func cut(tooOld: Int) throws -> ExtractedRegion {
+            let slice = RollingIQBuffer.Slice(samples: [Float](repeating: 0.01, count: 2 * (asked - tooOld)), sampleRate: rate, centerFrequency: center,
+                                              startIndex: tooOld, channel: 0, missingSamples: 0, tooOldSamples: tooOld, retuned: false)
+            return try XCTUnwrap(ExtractedRegion(region: region, slice: slice) { Double($0) / rate })
+        }
+        let station = StationController()
+        let partly = try cut(tooOld: asked - held)
+        let inspector = InspectorController(id: 1, station: station, region: region)
+        await inspector.load(partly)
+        let warning = "The raw signal covers the newest 0.6 s of 4.1 s. The older part has display data only."
+        XCTAssertEqual(inspector.signalWarning, warning)
+        await inspector.measure()
+        XCTAssertEqual(inspector.signalWarning, warning, "it stays after measuring")
+        // A smaller box inside what is shown is all there.
+        XCTAssertTrue(inspector.refine(to: try XCTUnwrap(BoxPart(x0: 0.1, y0: 0.1, x1: 0.9, y1: 0.9))))
+        XCTAssertNil(inspector.signalWarning)
+        inspector.showWholeBox()
+        XCTAssertEqual(inspector.signalWarning, warning)
+
+        XCTAssertNil(try cut(tooOld: 0).coverage)
     }
 
     func testTheInspectorNarrowsDownAndGoesBack() async throws {

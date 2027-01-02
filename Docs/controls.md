@@ -174,6 +174,9 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   and frees its space; the ✕ beside it only hides the box and keeps its
   signal. You can also discard a box by right-clicking its name, or in
   Analysis > Selections. A discarded box's number is not used again.
+- **A box drawn late.** When the start of a box was already older than the raw
+  signal buffer, the tool bar and the Inspector both say in orange how much of it the
+  raw signal covers. The Inspector shows only that part.
 - **Hide.** ✕ or Esc takes the box off the waterfall and keeps its signal.
   Analysis > Selections shows it again.
 - **Space.** The tool bar says how much the box takes, and all boxes together.
@@ -229,7 +232,16 @@ Every line uses all of the signal in its stretch of time, up to 1,200 lines, so
 a smaller box also shows finer detail in time. The scale at its left shows the
 time of day, or the time since the box starts when the marks are less than a
 second apart. The line under the window's title adds the date when that isn't
-today, and names the file only while it holds exactly the part shown. Above it:
+today, and names the file only while it holds exactly the part shown.
+
+A tag beside the pointer reads the time, frequency and level there, as on the
+main waterfall. While you drag a line, its first point keeps its own time and
+frequency, and the pointer's tag adds the change since then: Δf in frequency, Δt
+in time, and the slope, such as "slope +82.000 kHz/s". The slope is positive when
+the frequency rises with time, whichever end you start from. The Slice line
+under the waterfall keeps these numbers.
+
+Above the waterfall:
 
 - **Smoothing** averages neighboring frequencies and times. The noise settles,
   so a faint signal that is wide and lasts a while stands out. Narrow lines
@@ -268,6 +280,14 @@ own settings. They change the picture only, not the measurements.
 Listen Zoom and the scan picture use the main waterfall's scheme and midtones,
 and fit their range by themselves.
 
+**Decode**, in the Inspector's toolbar, works out how the signal is modulated and
+then tries only the decoders that fit, until one is confirmed. The result opens
+at the top of the window: the modulation in standard terms with what shows it,
+the probable protocols, what was read, and why a decoder found nothing. It uses
+the part shown, or the signal you picked in the list. **Stop** ends it. When
+nothing is confirmed, **Try the Others** runs the remaining decoders allowed on
+that frequency ([how it works](signal-decode.md)).
+
 **Find Repeats**, under the waterfall, looks for a signal that sends the same
 thing again and again, such as the sweeps of an over-the-horizon radar, even
 when it is weaker than the noise. It gives the length and number of the repeats
@@ -305,7 +325,9 @@ both time and frequency than about one cycle, so the zoom stops where there is
 nothing more to see.
 
 - **Grid** lays lines at round times and frequencies over the waterfall. The
-  steps follow the zoom.
+  steps follow the zoom. Solid lines stand at the labels, and dashed ones
+  between them. Each is white with a dark edge, to show on any color. The Mac's
+  **Increase Contrast** setting makes them stronger.
 - **Scales** set to Actual shows time of day and frequency. Set to From start
   and center, it shows the time since the box starts and the distance from the
   center of the signal picked in the list, or of the box if none is picked.
