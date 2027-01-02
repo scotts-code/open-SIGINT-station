@@ -54,23 +54,40 @@ When the frequency is outside that limit, the check measures the same station
 again with the receiver tuned to two other centers, then looks for a second
 station if it needs one:
 
-- An error of the receiver's clock is the same at every tuning. When the
-  readings differ by more than 3 Hz, the tuner itself lands a little off at
-  some center frequencies. The check then goes by the readings that agree and
-  says how far off the other was. Up to 20 Hz of that still passes. No
-  frequency correction can remove it.
+- An error of the receiver's clock is the same at every tuning. Readings of
+  one station count as different from 3 Hz apart at 15 MHz, and from 1.7 Hz
+  at 5 MHz. The check then goes by the readings that agree and says how much
+  the other changed. Up to 20 Hz of that still passes. The cause can be the
+  tuner, which may land a little off at some center frequencies, or a second
+  signal beside the station. No frequency correction can remove either.
+- The check looks for a second signal within 30 Hz of the station and at most
+  20 dB weaker than the strongest, which a crystal in some nearby device can
+  make. With one there and a reading outside the limit, the result is *Needs
+  a look*: the stronger signal may not be the station. Closer together than
+  about 2 Hz, two signals look like one.
+- The report lists the reading at every tuning and the antenna input it used.
 - When no two readings agree, the result is *Needs a look* and says nothing
   about the clock.
 - A small error that both stations show is *Needs a look*. Its clock may be a
   little off, but one run can't prove it: a signal close to the station looks
-  the same. Run the check again at other times. If it always reads the same,
-  **Calibration > Frequency Reference…** measures and corrects it.
+  the same. The check compares the reading with your last ten runs. When one
+  of them read more than 0.3 ppm differently (a quarter of the rating, for a
+  receiver with a plain crystal), it says so, because a good clock hardly
+  changes that much. Run the check again at other times. If it always reads
+  the same, **Calibration > Frequency Reference…** measures and corrects it.
 - An error of more than 3 ppm (or twice the receiver's rating, if that is
   more) on both stations is *Failed*.
 - With only one station, or two that disagree, the result is *Needs a look*,
   since what was measured may not be the station.
 
-The display check also says where missing waterfall updates went. *Lines
+The display check goes by what there was to draw. Lines that arrive together
+share one picture, and the screen sets how many pictures there can be. Fewer
+than 40% of the possible updates is *Failed*. When the lines come in fewer
+than half as many groups as there are lines, or the screen asks for fewer than
+half as many pictures, the result is *Needs a look*: the drawing kept up, but
+the waterfall can look jerky.
+
+The check also says where missing waterfall updates went. *Lines
 received* is what the receiver side made. *Turns missed* counts the times the
 screen asked for a picture and got none, because earlier pictures were not
 finished or there was nothing to draw into. *Samples came in … groups* tells
@@ -117,7 +134,9 @@ bounces when the app is not in front. **Skip This Step** leaves one out.
   normal use you press Restart or choose it from the Source pop-up menu.
 - The antenna step uses the input that hears a station best. *Needs a look*
   means that the station hardly fell: the antenna may be on another input, or
-  the station is strong enough to get in without one.
+  the station is strong enough to get in without one. If the signal has not
+  changed yet when you press the button, the step goes on measuring for 4
+  seconds.
 - If the app quits during the USB or sleep step, the Self-Test window shows
   the results up to there after the next launch, so Copy Report still works.
 - To see which lines the receiver makes itself, use Analysis > Interference >

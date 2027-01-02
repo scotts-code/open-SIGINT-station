@@ -1094,7 +1094,10 @@ C3. See [the self-test](self-test.md).
   be as they were.
 - [ ] If Frequency accuracy says *Needs a look* and that a second station
   agrees, run that check again at other times. Do step C7 only if it always
-  reads the same.
+  reads the same. Its report should name the input, list one reading for each
+  tuning, and say whether another signal is close to the station.
+- [ ] Set the waterfall to 60 lines a second and run Display alone. The report
+  says in how many groups the lines were shown.
 - [ ] Make the window as narrow as it goes: the checkboxes, the three choices
   and the buttons should all stay in view.
 - [ ] Press Run Again beside Display: only that check runs, and the other

@@ -42,6 +42,7 @@ final class SelfTestGuidedTests: XCTestCase {
         limits.levelSeconds = 0.05
         limits.recordingSeconds = 0.5
         limits.noticeSeconds = 15
+        limits.antennaWait = 0.5
         limits.lookSeconds = 0.2
         controller.selfTest.limits = limits
         return (controller, driver.cables)
@@ -123,6 +124,26 @@ final class SelfTestGuidedTests: XCTestCase {
         XCTAssertEqual(controller.audio, audio)
         XCTAssertEqual(controller.channelSettings, settings)
         XCTAssertNil(controller.selfTest.prompt)
+    }
+
+    /// The button pressed before the plug moves: the step measures on until
+    /// the signal goes, and until it is back.
+    func testTheAntennaStepWaitsForTheSignalToChange() async throws {
+        let (controller, cables) = try makeController()
+        defer { controller.close() }
+        controller.selfTest.limits.antennaWait = 30
+        func later(_ emitters: [SimulatedEmitter]) {
+            Task {
+                try await Task.sleep(for: .seconds(1))
+                cables.receiver?.inner.emitters = emitters
+            }
+        }
+        let run = try await run(controller, [.antenna], doing: [
+            "Unplug the antenna": { later([]) },
+            "Plug the antenna back in": { later(SimulatedEmitter.defaultScene) },
+        ])
+        XCTAssertEqual(outcomes(run.report), [.antenna: .passed], run.report.text())
+        XCTAssertTrue(run.report.text().contains("and came back"), run.report.text())
     }
 
     /// The wrong antenna unplugged: nothing changes, and the report says so.

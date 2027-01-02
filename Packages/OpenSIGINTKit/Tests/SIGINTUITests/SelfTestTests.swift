@@ -518,8 +518,9 @@ final class SelfTestTests: XCTestCase {
 
     func testFrequencyRule() async {
         typealias Carrier = SelfTestJudge.Carrier
-        func judge(_ carriers: [Carrier], correction: Double = 0) -> (outcome: SelfTestOutcome, text: String, details: [String]) {
-            SelfTestJudge.frequency(carriers, correctionPPM: correction, ratedPPM: 0.5)
+        func judge(_ carriers: [Carrier], correction: Double = 0, earlier: [Double] = [])
+            -> (outcome: SelfTestOutcome, text: String, details: [String]) {
+            SelfTestJudge.frequency(carriers, correctionPPM: correction, ratedPPM: 0.5, earlierPPM: earlier)
         }
         XCTAssertEqual(judge([Carrier(hertz: 10e6, offsetHz: 5.5)]).outcome, .passed)
         // A known offset is taken out first.
@@ -543,7 +544,7 @@ final class SelfTestTests: XCTestCase {
         let oneTuning = judge([Carrier(hertz: 15e6, offsetHz: 10.2, retunedOffsetsHz: [0.5, 0.7])])
         XCTAssertEqual(oneTuning.outcome, .passed)
         XCTAssertTrue(oneTuning.text.hasPrefix("Reads 0.04 ppm too high at 15 MHz, within the limit."), oneTuning.text)
-        XCTAssertTrue(oneTuning.text.contains("up to 10 Hz off at some center frequencies"), oneTuning.text)
+        XCTAssertTrue(oneTuning.text.contains("changed by up to 10 Hz when the receiver was tuned elsewhere"), oneTuning.text)
         XCTAssertTrue(oneTuning.details.contains("15 MHz measured at 3 tunings: off by +10.2, +0.5, +0.7 Hz."), "\(oneTuning.details)")
         // The same far off is worth a look.
         XCTAssertEqual(judge([Carrier(hertz: 15e6, offsetHz: 60, retunedOffsetsHz: [0.5, 0.7])]).outcome, .attention)
@@ -560,6 +561,51 @@ final class SelfTestTests: XCTestCase {
         XCTAssertEqual(mostly.outcome, .passed)
         let off = judge([Carrier(hertz: 15e6, offsetHz: 20, retunedOffsetsHz: [10.2, 10.4]), Carrier(hertz: 5e6, offsetHz: 3.3)])
         XCTAssertTrue(off.text.hasPrefix("Reads 0.69 ppm too high, and a second station agrees."), off.text)
+        // At 5 MHz, 2.5 Hz is half a ppm: not the same reading.
+        XCTAssertTrue(Carrier(hertz: 5e6, offsetHz: 3.5, retunedOffsetsHz: [1.0]).movesWithTuning)
+        XCTAssertFalse(Carrier(hertz: 15e6, offsetHz: 3.5, retunedOffsetsHz: [1.0]).movesWithTuning)
+    }
+
+    /// What an RSPduo showed: about 0.0 ppm in one run and 0.7 in the next.
+    func testFrequencyIsNotJudgedFromTwoSignalsOrRunsThatDisagree() async {
+        typealias Carrier = SelfTestJudge.Carrier
+        func judge(_ carriers: [Carrier], earlier: [Double] = []) -> (outcome: SelfTestOutcome, text: String, details: [String]) {
+            SelfTestJudge.frequency(carriers, correctionPPM: 0, ratedPPM: 0.5, earlierPPM: earlier)
+        }
+        let high = [Carrier(hertz: 5e6, offsetHz: 3.6, retunedOffsetsHz: [3.5, 3.6]), Carrier(hertz: 15e6, offsetHz: 10.2)]
+        XCTAssertTrue(judge(high, earlier: [0.7, 0.65]).text.contains("a second station agrees"))
+        let jumped = judge(high, earlier: [0.65, 0.03])
+        XCTAssertEqual(jumped.outcome, .attention)
+        XCTAssertTrue(jumped.text.contains("an earlier run read 0.03 ppm too high"), jumped.text)
+        XCTAssertTrue(jumped.text.contains("Don't correct the frequency"), jumped.text)
+
+        var crowded = high
+        crowded[0].othersHz = [0.1]
+        let two = judge(crowded)
+        XCTAssertEqual(two.outcome, .attention)
+        XCTAssertTrue(two.text.contains("Two signals are close together at 5 MHz"), two.text)
+        XCTAssertTrue(two.details.contains("Another signal close to 5 MHz: off by +0.1 Hz."), "\(two.details)")
+        // The one measured is where the station belongs: nothing to ask.
+        let fine = judge([Carrier(hertz: 15e6, offsetHz: 0.5, othersHz: [10.2])])
+        XCTAssertEqual(fine.outcome, .passed)
+        XCTAssertTrue(fine.details.contains("Another signal close to 15 MHz: off by +10.2 Hz."), "\(fine.details)")
+    }
+
+    /// A second carrier beside both stations, the way a crystal in some
+    /// device would put it there.
+    func testASecondCarrierBesideTheStationIsFound() async throws {
+        let signals = [10e6, 5e6].flatMap { hertz in
+            [SimulatedEmitter(name: "Station", frequencyHz: hertz, levelDBFS: -46),
+             SimulatedEmitter(name: "Crystal", frequencyHz: hertz * (1 + 1e-6), levelDBFS: -40)]
+        }
+        let controller = try makeController(emitters: signals)
+        defer { controller.close() }
+        let report = try await run(controller, [.frequency])
+        XCTAssertEqual(outcomes(report), [.frequency: .attention], report.text())
+        let result = try XCTUnwrap(report.results.first)
+        XCTAssertTrue(result.summary.contains("Two signals are close together at 10 MHz"), report.text())
+        XCTAssertTrue(result.details.contains { $0.hasPrefix("10 MHz measured at 3 tunings") }, report.text())
+        XCTAssertTrue(result.details.contains { $0.hasPrefix("Input: ") }, report.text())
     }
 
     /// The whole check on a receiver that reads every station 1 ppm high.
@@ -582,7 +628,7 @@ final class SelfTestTests: XCTestCase {
         let report = try await run(controller, [.frequency])
         XCTAssertEqual(outcomes(report), [.frequency: .passed], report.text())
         let result = try XCTUnwrap(report.results.first)
-        XCTAssertTrue(result.summary.contains("up to 10 Hz off at some center frequencies"), report.text())
+        XCTAssertTrue(result.summary.contains("changed by up to 10 Hz when the receiver was tuned elsewhere"), report.text())
         let error = try XCTUnwrap(report.metrics.first { $0.name == "The frequency error" })
         XCTAssertEqual(error.value, 0, accuracy: 0.05)
     }
@@ -595,7 +641,8 @@ final class SelfTestTests: XCTestCase {
         let slice = RollingIQBuffer.Slice(samples: block.samples, sampleRate: 2e6, centerFrequency: 9.85e6, startIndex: 0, channel: 0,
                                           missingSamples: 0, tooOldSamples: 0, retuned: false)
         let offset = try XCTUnwrap(SelfTestController.carrierOffset(10e6, in: slice, searchHz: 200))
-        XCTAssertEqual(offset, 3.3, accuracy: 0.1)
+        XCTAssertEqual(offset.offsetHz, 3.3, accuracy: 0.1)
+        XCTAssertEqual(offset.othersHz, [], "one carrier is one signal")
         // Nothing there: no carrier is made up.
         XCTAssertNil(SelfTestController.carrierOffset(9.9e6, in: slice, searchHz: 200))
     }
@@ -615,6 +662,27 @@ final class SelfTestTests: XCTestCase {
             change(&bad)
             XCTAssertEqual(bad.result(limits: limits).outcome, .failed)
         }
+    }
+
+    /// Lines that come in bunches, or a slow screen, are not the drawing's
+    /// fault, but the picture is not smooth either.
+    func testDisplayRuleTellsDrawingFromWhatItGets() async {
+        func judge(wanted: Double, updates: Double, groups: Int, ticks: Double) -> SelfTestResult {
+            let drawing = SelfTestController.DrawingReading(lines: wanted, ticks: ticks, held: 0, noPicture: 0, times: FrameTimes.Window(),
+                                                            lineGroups: ArrivalTimes.Window(groups: groups, longestGap: 0.05))
+            return SelfTestController.DisplayReading(linesWanted: wanted, waterfall: updates, longestPause: 0.03, dropped: 0, drawing: drawing)
+                .result(limits: SelfTestLimits())
+        }
+        // Measured on an RSPduo at 30 lines a second.
+        XCTAssertEqual(judge(wanted: 30, updates: 28, groups: 30, ticks: 46).outcome, .passed)
+        let bunched = judge(wanted: 60, updates: 22, groups: 24, ticks: 48)
+        XCTAssertEqual(bunched.outcome, .attention)
+        XCTAssertTrue(bunched.summary.contains("only 24 groups a second, for 60 lines"), bunched.summary)
+        XCTAssertEqual(judge(wanted: 60, updates: 20, groups: 58, ticks: 22).outcome, .attention)
+        // Everything was there to draw, and it was not drawn.
+        XCTAssertEqual(judge(wanted: 60, updates: 18, groups: 58, ticks: 60).outcome, .failed)
+        XCTAssertEqual(judge(wanted: 30, updates: 1, groups: 2, ticks: 60).outcome, .failed, "frozen, whatever came in")
+        XCTAssertEqual(judge(wanted: 30, updates: 0, groups: 0, ticks: 60).outcome, .failed)
     }
 
     func testTheDisplayReportSaysWhereMissingPicturesWent() async {
