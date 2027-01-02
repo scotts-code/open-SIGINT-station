@@ -7,6 +7,7 @@ import SIGINTAudio
 import SIGINTCore
 import SIGINTDisplay
 import SIGINTMeasure
+@testable import SIGINTOperations
 import SIGINTProfiles
 import SIGINTSources
 @testable import SIGINTUI
@@ -513,11 +514,11 @@ final class StationControllerTests: XCTestCase {
         let newest = try XCTUnwrap(controller.displayHistory.newest)
         let range = try XCTUnwrap(controller.capture.sampleRange(channel: 0))
         func save(_ id: Int, _ frequency: Double) {
-            controller.carrierInfo[id] = CarrierInfo()
-            controller.writeCarrierData(PendingCarrierSave(
-                carrierID: id, channel: 0, session: controller.streamSession, samples: range, sampleRate: newest.sampleRate,
+            controller.detections.carrierInfo[id] = CarrierInfo()
+            controller.detections.write(PendingCarrierSave(
+                carrierID: id, channel: 0, samples: range, sampleRate: newest.sampleRate,
                 frequency: (frequency - 500) ... (frequency + 500), time: (newest.time - 5) ... (newest.time + 1), label: "test",
-                iq: true, image: true))
+                iq: true, image: true), from: controller.capture, on: controller)
         }
         save(9_001, 10e6)
         save(9_002, 10.1e6)

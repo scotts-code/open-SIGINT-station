@@ -76,7 +76,7 @@ extension StationController {
     /// A carrier came on or was measured.
     func monitorCarrier(_ carrier: TrackedCarrier, measured: Bool) {
         monitoring.carrier(snapshot(of: carrier), measured: measured) { rule in
-            requestCarrierSave(carrier, iq: true, image: true, label: rule.name)
+            detections.requestSave(of: carrier, iq: true, image: true, label: rule.name)
         }
     }
 

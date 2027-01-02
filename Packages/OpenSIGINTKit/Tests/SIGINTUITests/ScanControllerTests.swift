@@ -68,7 +68,7 @@ final class ScanControllerTests: XCTestCase {
         XCTAssertEqual(display.bands.count, 1)
         XCTAssertEqual(controller.scans.records.count, 1)
         // The inventory logged carriers with where the scan was.
-        let tagged = controller.recentCarrierRecords.filter { $0.scan != nil }
+        let tagged = controller.detections.recentRecords.filter { $0.scan != nil }
         XCTAssertTrue(tagged.contains { $0.kind == .on && abs($0.frequency - 10e6) < 5e3 })
         XCTAssertTrue(tagged.contains { $0.kind == .off && $0.scan?.endedByRetune == true })
         // The results reload with the store.

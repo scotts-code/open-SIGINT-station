@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+@testable import SIGINTOperations
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest
@@ -303,7 +304,7 @@ final class SaveFolderTests: XCTestCase {
         try write(String(repeating: "x", count: 4_096), to: controller.carrierDataDirectory.appendingPathComponent("my notes.txt"))
         try write(String(repeating: "x", count: 4_096), to: controller.carrierDataDirectory.appendingPathComponent("carrier_1_100.000kHz.png"))
         controller.historySettings.carrierStorageLimitMB = 0
-        controller.enforceCarrierStorageLimit()
+        controller.detections.enforceStorageLimit(in: controller.carrierDataDirectory)
         let left = try FileManager.default.contentsOfDirectory(atPath: controller.carrierDataDirectory.path)
         XCTAssertEqual(left, ["my notes.txt"])
     }
