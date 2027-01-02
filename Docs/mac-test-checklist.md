@@ -496,6 +496,10 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   follow it, and the text says "Back", how far, and the time. Let go: it plays
   on from there, with no jump in the picture. Drag right: it says "Ahead". The
   slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] Above the slider is a small picture of the whole recording, with a white
+  line that stays in line with the slider's knob from one end to the other.
+  Click or drag on it: that does the same as the slider. For a long recording
+  the text beside it says how much of the file it samples.
 - [ ] Pause the recording and drag the slider: the picture follows. Let go: it
   stays paused on the new picture. Press play: new lines carry on above it.
   Try it zoomed in, and with a long recording at 2 MS/s or more: the picture
@@ -506,9 +510,13 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   begin again above it. Then open a receiver: new lines show the time now.
 - [ ] Scroll the waterfall back after moving the slider: a dotted line says
   "recording moved back" or "ahead" and how far, where the new part begins.
-- [ ] Move the recording's slider back, then draw a box on the older lines.
-  The label, the box's name and the tool bar should say it has no raw signal.
-  The quit window should list it grayed out.
+- [ ] Move the recording's slider back, then draw a box on the older lines, and
+  another on a part you only moved to without playing. Both should have their
+  raw signal: press ⌘I, and the Inspector shows the same signal as the
+  waterfall, at the same times. No raw IQ limit line shows on the recording.
+- [ ] Close the recording and draw a box on its lines. The label, the box's name
+  and the tool bar should say it has no raw signal. The quit window should list
+  it grayed out. The boxes drawn before still have theirs.
 - [ ] While the waterfall is paused with a box on it, nothing should be drawn
   half over something else: the Live button, the radar labels, the box's name
   and frequencies, the tool bar, the "raw IQ limit" label and the pointer's

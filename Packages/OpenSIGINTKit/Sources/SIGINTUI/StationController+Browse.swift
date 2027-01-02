@@ -299,8 +299,6 @@ extension StationController {
             // first line comes.
             notePlaybackJump(.init(from: jump.to - target + browse.origin.sample, to: jump.to), in: fileSource.recording)
         } else {
-            drawnLines.append(begin ... displayHistory.appendedCount - 1)
-            if let oldest = displayHistory.oldestNumber { drawnLines.removeAll { $0.upperBound < oldest } }
             markDrawnPlace(line: begin, from: browse.origin.sample, to: target, in: fileSource.recording)
         }
         playsOnFrom = (jump.to, Date().addingTimeInterval(3))
@@ -345,9 +343,6 @@ extension StationController {
             }
         }
     }
-
-    /// Whether a box lies on lines drawn without playing.
-    func isDrawn(_ region: WaterfallRegion) -> Bool { drawnLines.contains { $0.overlaps(region.lines) } }
 
     /// Whether a line that came belongs on the waterfall now: none does while
     /// the slider shows another place, nor one from before the last move.
