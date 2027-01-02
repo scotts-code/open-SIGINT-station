@@ -94,6 +94,40 @@ final class SignalDecodeTests: XCTestCase {
         XCTAssertTrue(result.canTryOthers)
     }
 
+    /// Two tones with a steady clock and no text in them, as from a system the app can't read.
+    func testAnUnknownTwoToneSignalIsStillNamed() async throws {
+        let rate = 8_000.0
+        var iq = noise(12, rate: rate, level: 0.1), phase = 0.0, state: UInt32 = 0x1234_5678, symbol = -1, high = false
+        for i in 0 ..< iq.count / 2 {
+            let now = Int(Double(i) / rate * 75)
+            if now != symbol {
+                (state ^= state << 13, state ^= state >> 17, state ^= state << 5)
+                (symbol, high) = (now, state & 1 == 1)
+            }
+            phase += 2 * .pi * (300 + (high ? 425 : -425)) / rate
+            iq[2 * i] += Float(0.3 * cos(phase))
+            iq[2 * i + 1] += Float(0.3 * sin(phase))
+        }
+        let result = try run(input(iq, rate: rate, center: 7.457e6, width: 3_000))
+        XCTAssertEqual(result.headline, "2-tone FSK, 850 Hz shift, 75 baud. The exact system is unknown.")
+        XCTAssertEqual(result.attempts.map(\.id), [RTTYDecoder.id], "\(result.attempts)")
+        XCTAssertEqual(result.level, .modulation)
+        XCTAssertNil(result.confirmed)
+        // Its figures do fit radioteletype, which stays in the list with that remark.
+        XCTAssertEqual(result.probable.map(\.id), ["rtty"])
+        XCTAssertTrue(result.untried.isEmpty)
+    }
+
+    func testAnAircraftCallIsConfirmed() async throws {
+        for both in [true, false] {
+            var iq = noise(4, rate: 12_000, level: 0.02)
+            SELCALModulator.add("AB-CD", to: &iq, sampleRate: 12_000, carrierHz: 0, startTime: 0.8, tone: 0.1, carrier: 0.3, bothSidebands: both)
+            let result = try run(input(iq, rate: 12_000, center: both ? 128e6 : 8.891e6, width: 5_000))
+            XCTAssertEqual(result.confirmed, "SELCAL", result.headline)
+            XCTAssertEqual(result.confirmedFamily, .analog)
+        }
+    }
+
     func testAVoiceOnAMAndACarrierAreToldApart() async throws {
         let rate = 40_000.0
         func signal(depth: Double) -> [Float] {
@@ -110,7 +144,7 @@ final class SignalDecodeTests: XCTestCase {
         XCTAssertEqual(voice?.carrierModulation, .am)
         let carrier = try run(input(signal(depth: 0), rate: rate, center: 9.58e6, width: 14_000))
         XCTAssertEqual(carrier.measurement?.family, .carrier)
-        XCTAssertEqual(carrier.headline, "No protocol was found.")
+        XCTAssertEqual(carrier.headline, "Unmodulated carrier. No protocol was found.")
         XCTAssertTrue(carrier.attempts.isEmpty)
     }
 

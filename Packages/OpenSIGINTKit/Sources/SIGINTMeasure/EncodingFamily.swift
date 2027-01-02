@@ -115,19 +115,27 @@ public struct EncodingMeasurement: Sendable, Codable, Equatable {
 
     public var width: Double { band.upperBound - band.lowerBound }
 
-    /// "Frequency shift keying (FSK), 2 tones 1,000 Hz apart, 1,200 Bd, on an FM carrier".
+    /// The modulation in short, with its order: "2-tone FSK".
+    public var shortModulation: String? {
+        guard let family else { return nil }
+        let count = orders.map(String.init).joined(separator: " or ")
+        switch family {
+        case .frequencyShift: return count.isEmpty ? "FSK" : count + "-tone FSK"
+        case .phaseShift: return count.isEmpty ? "PSK" : count + "-phase PSK"
+        default: return family.name
+        }
+    }
+
+    /// What was measured, in the usual order: "2-tone FSK, 850 Hz shift, 75 baud".
+    /// Two tones have a shift; more are so far apart.
     public var summary: String {
-        guard let family else { return "Modulation not determined" }
-        var parts = [family.name]
-        if !orders.isEmpty, family == .frequencyShift || family == .phaseShift {
-            let count = orders.map(String.init).joined(separator: " or ")
-            parts.append(count + (family == .frequencyShift ? " tones" : " phases"))
-        }
+        guard let name = shortModulation else { return "Modulation not determined" }
+        var parts = [name]
         if let spacing {
-            let text = Self.hertz(spacing.value) + " apart"
-            if family == .frequencyShift, !orders.isEmpty { parts[parts.count - 1] += " " + text } else { parts.append("carriers " + text) }
+            let text = Self.hertz(spacing.value)
+            if family == .frequencyShift { parts.append(text + (orders == [2] ? " shift" : " apart")) } else { parts.append("carriers \(text) apart") }
         }
-        if let symbolRate { parts.append(Self.number(symbolRate.value) + " Bd") }
+        if let symbolRate { parts.append(Self.number(symbolRate.value) + " baud") }
         if let slope { parts.append(Self.slope(slope.value)) }
         if let carrierModulation { parts.append("on an \(carrierModulation.name) carrier") }
         return parts.joined(separator: ", ")

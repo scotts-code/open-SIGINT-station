@@ -58,7 +58,7 @@ struct DecodeSection: View {
     private func modulation(_ m: EncodingMeasurement, _ result: SignalDecode) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Modulation").font(.callout.bold())
-            Text(m.summary + (m.family != nil && m.certainty == .probable ? " (probable)" : ""))
+            Text((family(m, result)?.name ?? m.summary) + (m.family != nil && result.confirmed == nil && m.certainty == .probable ? " (probable)" : ""))
                 .font(.callout).textSelection(.enabled)
             ForEach(facts(m, result), id: \.self) { Text($0) }
                 .font(.caption).foregroundStyle(.secondary)
@@ -66,10 +66,16 @@ struct DecodeSection: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func family(_ m: EncodingMeasurement, _ result: SignalDecode) -> EncodingFamily? { result.confirmedFamily ?? m.family }
+
     private func facts(_ m: EncodingMeasurement, _ result: SignalDecode) -> [String] {
         var lines: [String] = []
-        if let family = m.family { lines.append(family.explanation) }
-        lines += m.evidence
+        if let family = family(m, result) { lines.append(family.explanation) }
+        if let confirmed = result.confirmedFamily, confirmed != m.family {
+            lines.append("It measured as \(m.summary), but the decoder proved \(result.confirmed ?? "the protocol").")
+        } else {
+            lines += m.evidence
+        }
         if m.hasHDLCFraming { lines.append("The bits come in HDLC frames, as in packet radio.") }
         if let place = result.placeText { lines.append(place + ".") }
         return lines
@@ -78,11 +84,11 @@ struct DecodeSection: View {
     @ViewBuilder private func protocols(_ result: SignalDecode) -> some View {
         if result.confirmed == nil, !result.probable.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Probable protocols").font(.callout.bold())
+                Text(result.untried.isEmpty ? "Protocols with these figures" : "Probable protocols").font(.callout.bold())
                 ForEach(result.probable) { (match: EncodingMatch) in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(match.member.name).font(.callout)
-                        Text(SignalDecode.reason(match)).font(.caption).foregroundStyle(.secondary)
+                        Text(SignalDecode.reason(match) + (result.readNothing(match.member) ? ", but its decoder read nothing" : "")).font(.caption).foregroundStyle(.secondary)
                     }
                     .help(match.member.use)
                 }

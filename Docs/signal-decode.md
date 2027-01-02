@@ -7,7 +7,8 @@ a few that could fit.
 ## The answer, step by step
 
 1. **Modulation**: how the carrier is varied, such as frequency shift keying
-   (FSK) with 2 tones 1,000 Hz apart at 1,200 baud, on an FM carrier. Measured
+   (FSK), with its figures: "2-tone FSK, 1,000 Hz shift, 1,200 baud, on an FM
+   carrier". Measured
    from the raw signal, with what shows it. When the evidence is thin, the
    answer is that it could not be told.
 2. **Probable protocols**: the entries of the app's list whose figures agree
@@ -25,6 +26,11 @@ such as the class of radio, can follow later.
 When nothing is confirmed, **Try the Others** runs the remaining decoders that
 are allowed on this frequency, over the whole box, in case the measurement was
 wrong.
+
+A decoder that reads nothing speaks against its protocol. When no protocol is
+left, the answer still gives the modulation: "2-tone FSK, 850 Hz shift, 75
+baud. The exact system is unknown." Protocols with the same figures stay
+listed, with a note that their decoder read nothing.
 
 ## Where it is not used
 
@@ -52,6 +58,7 @@ Decode Selection menu must be in it; a test checks that.
 | `spacing` | Hertz between tones, or between OFDM carriers |
 | `symbol_rate` | Symbols a second |
 | `slopes`, `slope_range` | Hertz a second, for chirps |
+| `looks_like` | Other families it can measure as: its decoder is tried, but it isn't named as probable |
 | `width` | Least and greatest width, hertz |
 | `framing` | `hdlc` for frames between HDLC flags |
 | `bands`, `only_in_bands` | Where it is usually found, and whether nowhere else |

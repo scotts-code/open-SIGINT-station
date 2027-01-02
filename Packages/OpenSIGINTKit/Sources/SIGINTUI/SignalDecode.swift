@@ -83,7 +83,7 @@ public struct SignalDecode: Sendable, Equatable {
     /// How far the answer goes.
     public var level: IdentityLevel {
         if confirmed != nil { return .confirmedProtocol }
-        if attempts.contains(where: { $0.result == .unproven }) || !probable.isEmpty { return .probableProtocol }
+        if attempts.contains(where: { $0.result == .unproven }) || !untried.isEmpty { return .probableProtocol }
         return measurement?.family == nil ? .unknown : .modulation
     }
 
@@ -96,7 +96,24 @@ public struct SignalDecode: Sendable, Equatable {
         return Array(matches.prefix { $0.score > best.score - 0.6 }.prefix(6))
     }
 
-    /// The answer in one line.
+    /// The modulation of the protocol that was proved, which outranks a measurement that differs.
+    var confirmedFamily: EncodingFamily? { matches.first { $0.member.name == confirmed }?.member.family }
+
+    /// Whether this protocol's decoder ran and found nothing.
+    func readNothing(_ member: EncodingMember) -> Bool {
+        attempts.contains { $0.result == .nothing && ($0.id == member.decoder || $0.id == member.recognizer) }
+    }
+
+    /// The matches still open: a decoder that read nothing speaks against its protocol.
+    var untried: [EncodingMatch] { probable.filter { !readNothing($0.member) } }
+
+    /// The modulation and its figures as a sentence, where there is one to name.
+    private var measured: String {
+        guard let measurement, measurement.family != nil else { return "" }
+        return measurement.summary + (measurement.certainty == .probable ? " (probable). " : ". ")
+    }
+
+    /// The answer in a line or two: what was measured, then the protocol.
     public var headline: String {
         switch stage {
         case .idle: return ""
@@ -109,17 +126,16 @@ public struct SignalDecode: Sendable, Equatable {
         let stopped = stage == .stopped ? "Stopped. " : ""
         if let confirmed { return stopped + "Confirmed: \(confirmed)." }
         if let text = attempts.first(where: { $0.result == .unproven }) {
-            return stopped + "Probably \(text.name). Something was read, but this protocol carries no checksum to prove it."
+            return stopped + measured + "Probably \(text.name). Something was read, but this protocol carries no checksum to prove it."
         }
-        switch probable.count {
+        switch untried.count {
         case 0: break
-        case 1: return stopped + "Probably \(probable[0].member.name), not confirmed."
-        default: return stopped + "Not confirmed. It fits " + Self.list(probable.map(\.member.name)) + "."
+        case 1: return stopped + measured + "Probably \(untried[0].member.name), not confirmed."
+        default: return stopped + measured + "Not confirmed. It fits " + Self.list(untried.map(\.member.name)) + "."
         }
         guard let measurement else { return stopped.isEmpty ? "Nothing was measured." : "Stopped." }
         guard let family = measurement.family else { return stopped + "The modulation could not be told." }
-        return stopped + (family == .carrier || family == .unclear || family == .analog ? "No protocol was found."
-            : "The modulation is known, but no protocol in the library fits it.")
+        return stopped + measured + (family == .carrier || family == .analog ? "No protocol was found." : "The exact system is unknown.")
     }
 
     static func list(_ names: [String]) -> String {
@@ -235,7 +251,8 @@ public struct SignalDecode: Sendable, Equatable {
 
     private static func step(for member: EncodingMember, _ input: Input, _ registry: DecoderRegistry) -> Step? {
         if let id = member.decoder, registry.decoders[id] != nil {
-            return Step(id: id, name: input.decoders.first { $0.id == id }?.name ?? member.name, check: member.check ?? .none)
+            return Step(id: id, name: input.decoders.first { $0.id == id }?.name ?? member.name, check: member.check ?? .none,
+                        wholeBox: member.looksLike != nil)
         }
         if let id = member.recognizer, registry.recognizers[id] != nil {
             return Step(id: id, name: member.name, isRecognizer: true, check: .code)

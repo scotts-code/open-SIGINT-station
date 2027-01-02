@@ -318,7 +318,9 @@ both time and frequency than about one cycle, so the zoom stops where there is
 nothing more to see.
 
 - **Grid** lays lines at round times and frequencies over the waterfall. The
-  steps follow the zoom.
+  steps follow the zoom. Solid lines stand at the labels, and dashed ones
+  between them. Each is white with a dark edge, to show on any color. The Mac's
+  **Increase Contrast** setting makes them stronger.
 - **Scales** set to Actual shows time of day and frequency. Set to From start
   and center, it shows the time since the box starts and the distance from the
   center of the signal picked in the list, or of the box if none is picked.

@@ -417,6 +417,9 @@ With the `oth` recording playing:
   no protocol was found, or that it is probably FM voice, and offer **Try the
   Others**. Press that, then **Stop** while it runs: it should stop, and keep what
   it found so far.
+- [ ] Press **Decode** on a two-tone signal that no decoder reads, such as the one
+  near 7.457 MHz. It should say "2-tone FSK" with the shift and the speed in
+  baud, and that the exact system is unknown.
 - [ ] Press **Decode** on a PSK31, RTTY or Morse signal. The text should be shown
   as read, but not proven.
 - [ ] ⇧-drag a smaller part after decoding: the result should clear.
@@ -476,7 +479,9 @@ With the `oth` recording playing:
 - [ ] Zoom in and ⇧-drag a smaller box. The inspector should narrow to exactly
   that part.
 - [ ] Turn **Grid** on. The lines should meet the labels at the left and below,
-  and take finer steps as you zoom in. Set **Scales** to **From start and
+  and take finer steps as you zoom in. The lines should be easy to see in every
+  color scheme, solid at the labels and dashed between them, and the signal
+  should still show. Set **Scales** to **From start and
   center**: the middle should read 0 and a line below should name the center.
 - [ ] Scroll the inspector with the pointer over the waterfall, not zoomed. The
   window should scroll as before.

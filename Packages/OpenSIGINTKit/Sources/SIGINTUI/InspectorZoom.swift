@@ -266,22 +266,35 @@ struct InspectorFrequencyAxis: View {
 
 /// The grid over the inspector's waterfall.
 enum InspectorGrid {
-    static func draw(_ context: GraphicsContext, size: CGSize, times: [InspectorTimeTick], frequencies: [InspectorFrequencyTick]) {
-        func line(_ a: CGPoint, _ b: CGPoint, strong: Bool) {
+    static func draw(_ context: GraphicsContext, size: CGSize, times: [InspectorTimeTick], frequencies: [InspectorFrequencyTick],
+                     increasedContrast: Bool) {
+        // Every dark edge first, so that no edge cuts through a crossing line.
+        var labeled = Path(), between = Path()
+        // On the middle of a point, for sharp lines.
+        func snapped(_ value: CGFloat, _ limit: CGFloat) -> CGFloat { min(max(value.rounded(.down) + 0.5, 0.5), max(limit - 0.5, 0.5)) }
+        func add(_ a: CGPoint, _ b: CGPoint, labeled isLabeled: Bool) {
             var path = Path()
             path.move(to: a)
             path.addLine(to: b)
-            // Dark under light, to show on any color.
-            if strong { context.stroke(path, with: .color(.black.opacity(0.35)), lineWidth: 2) }
-            context.stroke(path, with: .color(.white.opacity(strong ? 0.45 : 0.15)), lineWidth: strong ? 1 : 0.5)
+            if isLabeled { labeled.addPath(path) } else { between.addPath(path) }
         }
         for tick in frequencies {
-            let x = CGFloat(tick.place) * size.width
-            line(CGPoint(x: x, y: 0), CGPoint(x: x, y: size.height), strong: tick.label != nil)
+            let x = snapped(CGFloat(tick.place) * size.width, size.width)
+            add(CGPoint(x: x, y: 0), CGPoint(x: x, y: size.height), labeled: tick.label != nil)
         }
         for tick in times {
-            let y = CGFloat(tick.place) * size.height
-            line(CGPoint(x: 0, y: y), CGPoint(x: size.width, y: y), strong: true)
+            let y = snapped(CGFloat(tick.place) * size.height, size.height)
+            add(CGPoint(x: 0, y: y), CGPoint(x: size.width, y: y), labeled: true)
+        }
+        let lines = [(between, GridLineStyle.style(labeled: false, increasedContrast: increasedContrast)),
+                     (labeled, GridLineStyle.style(labeled: true, increasedContrast: increasedContrast))]
+        for (path, style) in lines {
+            context.stroke(path, with: .color(.black.opacity(style.edgeOpacity)),
+                           style: StrokeStyle(lineWidth: style.edgeWidth, dash: style.dash.map { CGFloat($0) }))
+        }
+        for (path, style) in lines {
+            context.stroke(path, with: .color(.white.opacity(style.coreOpacity)),
+                           style: StrokeStyle(lineWidth: style.coreWidth, dash: style.dash.map { CGFloat($0) }))
         }
     }
 }

@@ -20,6 +20,9 @@ public struct EncodingMember: Sendable, Codable, Equatable, Identifiable {
     public var id: String
     public var name: String
     public var family: EncodingFamily
+    /// Other kinds of modulation it can measure as, being short or unusual.
+    /// Worth its decoder then, but not named as probable.
+    public var looksLike: [EncodingFamily]?
     /// What the main carrier may be modulated with; "" when the data is sent
     /// directly. Missing: directly only.
     public var carrierModulation: [String]?
@@ -56,7 +59,7 @@ public struct EncodingMember: Sendable, Codable, Equatable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, family, orders, spacing, slopes, width, framing, seconds, bands, check, decoder, recognizer, signature, use, source
         case carrierModulation = "carrier_modulation", symbolRate = "symbol_rate", slopeRange = "slope_range", lineCode = "line_code"
-        case onlyInBands = "only_in_bands"
+        case onlyInBands = "only_in_bands", looksLike = "looks_like"
     }
 
     /// Whether any part of `band` (hertz) is where this protocol is usually found; nil when that is not known.
@@ -139,7 +142,7 @@ public struct EncodingLibrary: Sendable, Codable, Equatable {
     public func matches(for measured: EncodingMeasurement, at band: ClosedRange<Double>) -> [EncodingMatch] {
         guard let family = measured.family, family != .unclear else { return [] }
         // Fast pulses look like on-off keying.
-        return members.filter { $0.family == family || (family == .onOff && $0.family == .pulses) }.compactMap { Self.match($0, measured, band) }.sorted {
+        return members.filter { $0.family == family || (family == .onOff && $0.family == .pulses) || $0.looksLike?.contains(family) == true }.compactMap { Self.match($0, measured, band) }.sorted {
             $0.score != $1.score ? $0.score > $1.score : $0.member.name < $1.member.name
         }
     }
@@ -161,6 +164,8 @@ public struct EncodingLibrary: Sendable, Codable, Equatable {
     private static func match(_ member: EncodingMember, _ measured: EncodingMeasurement, _ band: ClosedRange<Double>) -> EncodingMatch? {
         let usual = member.isUsual(at: band)
         if usual == false, member.onlyInBands == true { return nil }
+        // None of its own figures were measured.
+        if member.looksLike?.contains(measured.family ?? .unclear) == true { return EncodingMatch(member: member, score: 0.1, agreeing: ["frequency"]) }
         guard (member.carrierModulation ?? [""]).contains(measured.carrierModulation?.rawValue ?? "")
             // An AM or FM signal is what an analog entry without a word on it may be.
             || (member.family == .analog && member.carrierModulation == nil) else { return nil }

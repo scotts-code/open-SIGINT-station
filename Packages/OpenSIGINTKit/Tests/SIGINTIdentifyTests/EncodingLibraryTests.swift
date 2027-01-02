@@ -55,7 +55,11 @@ final class EncodingLibraryTests: XCTestCase {
     func testSummariesUseStandardTerms() {
         let packet = EncodingMeasurement(family: .frequencyShift, certainty: .clear, carrierModulation: .fm, orders: [2], spacing: hertz(998, 5),
                                          symbolRate: hertz(1_200, 1))
-        XCTAssertEqual(packet.summary, "Frequency shift keying (FSK), 2 tones 998 Hz apart, 1,200 Bd, on an FM carrier")
+        XCTAssertEqual(packet.summary, "2-tone FSK, 998 Hz shift, 1,200 baud, on an FM carrier")
+        let voice = EncodingMeasurement(family: .frequencyShift, certainty: .clear, orders: [4], spacing: hertz(1_200, 5), symbolRate: hertz(4_800, 2))
+        XCTAssertEqual(voice.summary, "4-tone FSK, 1,200 Hz apart, 4,800 baud")
+        XCTAssertEqual(EncodingMeasurement(family: .phaseShift, certainty: .clear, orders: [2], symbolRate: hertz(31.25, 0.01)).summary, "2-phase PSK, 31.2 baud")
+        XCTAssertEqual(EncodingMeasurement(family: nil, certainty: .none).summary, "Modulation not determined")
         XCTAssertEqual(EncodingMeasurement.number(45.454), "45.5")
         XCTAssertEqual(EncodingMeasurement.number(100), "100")
         XCTAssertEqual(EncodingMeasurement.number(6.25), "6.25")

@@ -523,6 +523,7 @@ private struct InspectorWaterfall: View {
     let inspector: InspectorController
     let colors: WaterfallColors
     let timeTicks: (CGFloat) -> [InspectorTimeTick]
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var dragStart: CGPoint?
     /// The smaller box being drawn, nil while drawing a slice line.
     @State private var drawnBox: CGRect?
@@ -569,7 +570,8 @@ private struct InspectorWaterfall: View {
                     context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: drawn))
                 }
                 guard isRegion else { return }
-                if let grid { InspectorGrid.draw(context, size: size, times: timeTicks(size.height), frequencies: grid(size.width)) }
+                if let grid { InspectorGrid.draw(context, size: size, times: timeTicks(size.height), frequencies: grid(size.width),
+                                                      increasedContrast: contrast == .increased) }
                 SignalMarks.drawWaterfall(context, size: size, signals: signals, band: band, time: time,
                                           highlighted: highlighted)
                 if let slice { SignalMarks.drawSlice(context, size: size, slice: zoom.onPicture(slice), rows: lines.count) }
