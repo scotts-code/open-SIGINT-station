@@ -6,14 +6,19 @@ import AppKit
 import SwiftUI
 
 /// The Decoders window's HD Radio tab: the station at the Listen
-/// frequency, its programs and signal quality, and how to install nrsc5.
+/// frequency, its programs and signal quality, and the add-in it needs.
 struct HDRadioTab: View {
     let controller: StationController
     @Bindable var hd: HDRadio
-    @State private var asksToInstall = false
+    @State private var showsSetup = false
 
     var body: some View {
         Form {
+            if hd.decoder == nil {
+                Section {
+                    Label(HDRadio.needsAddIn + " Press Set Up below.", systemImage: "puzzlepiece.extension")
+                }
+            }
             Section {
                 Toggle("Live HD Radio", isOn: Binding(get: { hd.isOn }, set: { hd.setOn($0) }))
                 Text(status).font(.callout).foregroundStyle(.secondary)
@@ -85,92 +90,15 @@ struct HDRadioTab: View {
 
     private var decoderSection: some View {
         Section {
-            if let decoder = hd.decoder {
-                LabeledContent("nrsc5", value: decoder.path).textSelection(.enabled)
-            } else {
-                Text("This app has no HD Radio decoder in it. It uses nrsc5, a free program you install yourself:")
-                installRow
-                Text("Or do it by hand. 1. Install Homebrew, if you do not have it, from its page.")
-                Link("Homebrew", destination: URL(string: "https://brew.sh")!)
-                Text("2. Open Terminal and paste these lines. They download the version of nrsc5 this app was tested with and build it, which takes a few minutes:")
-                HStack {
-                    ScrollView { Text(HDRadioInstaller.commands).font(.caption.monospaced()).textSelection(.enabled) }
-                        .frame(maxHeight: 140)
-                    Spacer()
-                    Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(HDRadioInstaller.commands, forType: .string)
-                    }
-                }
-                Text("3. Homebrew asks whether to trust local/nrsc5/nrsc5. That is the recipe you just pasted: type y and press Return to go on, or n to stop.")
-                Text("4. Come back here and press Look Again.")
-            }
-            HStack {
-                Button("Look Again") { hd.findDecoder() }
-                Button("Choose…") { hd.pickDecoder() }
-                    .help("Pick the nrsc5 program yourself, if it is not in Homebrew's folder.")
-                if controller.decoders.settings.nrsc5Path != nil {
-                    Button("Use the Usual Folders") { hd.chooseDecoder(nil) }
-                        .help("Forget the program you picked and look in Homebrew's folders.")
-                }
-                Spacer()
-                Link("nrsc5 on GitHub", destination: URL(string: "https://github.com/theori-io/nrsc5")!)
-            }
+            LabeledContent("nrsc5", value: hd.decoder?.path ?? "Not on this Mac").textSelection(.enabled)
+            Button(AddInDecoder.hdRadio.buttonTitle(isReady: hd.decoder != nil)) { showsSetup = true }
+                .sheet(isPresented: $showsSetup) { AddInSetupSheet(controller: controller, addIn: .hdRadio) }
         } header: {
             Text("Decoder")
         } footer: {
             Text("The app gives nrsc5 the station's signal and reads back its text and sound, all on this Mac. macOS keeps nrsc5 from using the network, writing files or reading yours.")
         }
     }
-
-    /// The Install button, and how the install is going.
-    @ViewBuilder private var installRow: some View {
-        let brew = HDRadioInstaller.brewFolder()
-        HStack {
-            Button("Install nrsc5…") { asksToInstall = true }
-                .disabled(brew == nil || hd.installer.state == .running)
-                .help("Shows what will run, then installs nrsc5 with Homebrew in a Terminal window.")
-                .sheet(isPresented: $asksToInstall) { installSheet }
-            if hd.installer.state == .running {
-                ProgressView().controlSize(.small)
-                Spacer()
-                Button("Stop Waiting") { hd.installer.forget() }
-                    .help("If you closed the Terminal window. This does not stop an install that is still running there.")
-            }
-        }
-        switch hd.installer.state {
-        case .running:
-            Text("Installing in the Terminal window, which takes a few minutes. Homebrew asks there whether to trust the recipe: type y and press Return to go on, or n to stop.")
-        case let .failed(reason):
-            Label(reason, systemImage: "exclamationmark.triangle")
-        case .idle:
-            if brew == nil { Text("The button needs Homebrew, which is not on this Mac. Install it from its page first, then come back here.") }
-        }
-    }
-
-    private var installSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Install nrsc5?").font(.headline)
-            Text("A Terminal window opens and runs these lines. They download nrsc5 from GitHub, and what it needs from Homebrew, and build it on this Mac. Homebrew asks you there whether to trust the recipe.")
-                .fixedSize(horizontal: false, vertical: true)
-            ScrollView { Text(HDRadioInstaller.commands).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                .frame(height: 260)
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { asksToInstall = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Install") {
-                    asksToInstall = false
-                    guard let brew = HDRadioInstaller.brewFolder() else { return }
-                    hd.installer.start(brewFolder: brew, open: { NSWorkspace.shared.open($0) }, installed: { hd.findDecoder() })
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(width: 560)
-    }
-
 }
 
 extension HDRadio {

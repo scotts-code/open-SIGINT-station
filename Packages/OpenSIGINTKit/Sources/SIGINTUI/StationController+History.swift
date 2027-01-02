@@ -606,9 +606,10 @@ extension StationController {
     /// IQ buffer (lines with IQ are always the newest run), or nil if none.
     public func oldestLineWithIQ() -> Int? {
         guard let oldest = displayHistory.oldestNumber, let newest = displayHistory.newestNumber,
-              let range = bufferedSamples else { return nil }
+              let range = bufferedSamples ?? (fileSource == nil ? nil : 0 ..< 0) else { return nil }
         func hasIQ(_ number: Int) -> Bool {
             guard let line = displayHistory.line(number: number) else { return false }
+            if isOfOpenRecording(line) { return true }
             // (A paused recording can have been moved past what is held.)
             let first = line.sampleIndex - line.samplesPerLine
             return line.session == streamSession && first >= range.lowerBound && first < range.upperBound
@@ -639,6 +640,10 @@ extension StationController {
         let bottom = max(top - linesOnScreen, oldest)
         while number >= bottom {
             guard let line = displayHistory.line(number: number) else { return number }
+            if isOfOpenRecording(line) {
+                number -= timeScale.linesPerRow
+                continue
+            }
             let first = line.sampleIndex - line.samplesPerLine
             // (The newest line can be a little ahead of the buffer's range.)
             if !available(line.session).contains(where: { $0.lowerBound <= first && first < $0.upperBound }) { return number }
@@ -729,6 +734,7 @@ extension StationController {
     /// Whether an event's raw signal is still in memory.
     public func iqState(of event: SpectrumEvent) -> IQCoverage.State {
         guard let line = displayHistory.line(number: event.lastLine) else { return .displayOnly }
+        if isOfOpenRecording(line) { return .full }
         let buffered = line.session == streamSession ? capture.sampleRange(channel: event.channel) : nil
         if let buffered, buffered.lowerBound <= event.firstSample { return .full }
         let paused = pausedRanges(session: line.session, channel: event.channel)

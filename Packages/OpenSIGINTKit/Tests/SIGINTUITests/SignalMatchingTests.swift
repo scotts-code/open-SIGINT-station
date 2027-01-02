@@ -84,7 +84,7 @@ final class SignalMatchingTests: XCTestCase {
         let scene = try XCTUnwrap(ScenePresets.scene(named: "oth"))
         let rendered = try SynthRenderer.render(scene)
         let station = makeStation()
-        for (offset, width, expected) in [(-160_000.0, 70_000.0, "Likely JORN"), (-20_000.0, 120_000.0, "Unknown")] {
+        for (offset, width, expected) in [(-160_000.0, 70_000.0, "Unknown"), (-20_000.0, 120_000.0, "Likely Chinese OTH-SW")] {
             let channel = try XCTUnwrap(Channel(from: rendered.samples, sampleRate: 500_000, offset: offset, bandwidth: width))
             let center = 14_000_000 + offset
             let region = WaterfallRegion(channel: 0, frequency: (center - width / 2) ... (center + width / 2), lines: 0 ... 10, time: 0 ... 1,

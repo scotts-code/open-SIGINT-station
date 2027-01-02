@@ -391,12 +391,12 @@ With the `oth` recording playing:
   sweep rate near 43 or 86 sweeps per second (the scene's two OTH sweeps).
 - [ ] ⇧-drag a box around the whole 40 kHz wide sweep (13.82 to 13.86 MHz)
   and choose **Identify**. The inspector should open and measure by itself.
-  Beside the swept signal's name expect "Likely JORN": the test signal is
-  made up, but its width and rate fit that radar. Open the candidate to see
-  which values agree, and "Closest signals ruled out" to see why others
-  don't.
+  Beside the swept signal's name expect "Unknown": the test signal is made
+  up, and no radar is reported with that width and rate together. Open the
+  line. Under "Over-the-horizon radar?" expect a ranking that says what fits
+  and what doesn't, with "Other explanations" below it.
 - [ ] Do the same around the 80 kHz wide sweep (13.94 to 14.02 MHz). Expect
-  "Unknown", because no radar in the library sweeps 86 times a second.
+  "Likely Chinese OTH-SW radar", whose published width and rate it copies.
 - [ ] In the inspector's **Signals** list, expect one line per signal,
   strongest first. Click a line: it should open to its measurements and
   matches, and the signal should light up on the plots. Click it again to
@@ -496,6 +496,10 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   follow it, and the text says "Back", how far, and the time. Let go: it plays
   on from there, with no jump in the picture. Drag right: it says "Ahead". The
   slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] Above the slider is a small picture of the whole recording, with a white
+  line that stays in line with the slider's knob from one end to the other.
+  Click or drag on it: that does the same as the slider. For a long recording
+  the text beside it says how much of the file it samples.
 - [ ] Pause the recording and drag the slider: the picture follows. Let go: it
   stays paused on the new picture. Press play: new lines carry on above it.
   Try it zoomed in, and with a long recording at 2 MS/s or more: the picture
@@ -506,9 +510,13 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
   begin again above it. Then open a receiver: new lines show the time now.
 - [ ] Scroll the waterfall back after moving the slider: a dotted line says
   "recording moved back" or "ahead" and how far, where the new part begins.
-- [ ] Move the recording's slider back, then draw a box on the older lines.
-  The label, the box's name and the tool bar should say it has no raw signal.
-  The quit window should list it grayed out.
+- [ ] Move the recording's slider back, then draw a box on the older lines, and
+  another on a part you only moved to without playing. Both should have their
+  raw signal: press ⌘I, and the Inspector shows the same signal as the
+  waterfall, at the same times. No raw IQ limit line shows on the recording.
+- [ ] Close the recording and draw a box on its lines. The label, the box's name
+  and the tool bar should say it has no raw signal. The quit window should list
+  it grayed out. The boxes drawn before still have theirs.
 - [ ] While the waterfall is paused with a box on it, nothing should be drawn
   half over something else: the Live button, the radar labels, the box's name
   and frequencies, the tool bar, the "raw IQ limit" label and the pointer's
@@ -1642,6 +1650,11 @@ The Decode menu is right after the Listen menu.
   Files; Decode > Decoder Settings… should open Decoders; the timer menu's Choose
   Timers… should open General. Try each with the Settings window already open on
   another tab.
+- [ ] **Save folder in Settings:** under the folder in Settings > Files should be its
+  drive's name and the space available, such as "Macintosh HD: 812 GB available", then
+  the room for recording. Choose a folder on another drive: the name should change.
+- [ ] **Labels beside number sliders:** in the Scan window and in Settings > Online Data,
+  each slider's label should be there once, with its value box beside it.
 - [ ] **Settings sheets:** Change… under Save folder and Reset Settings… should each
   open over the Settings window and close with Done.
 - [ ] **Hide the marks:** View > Decoder Marks should hide and show the Decode bar and
@@ -1761,14 +1774,18 @@ The Decode menu is right after the Listen menu.
   connected", and DSD-neo should list the call and play the voice. Then move
   the Listen frequency to 880 MHz or another blocked band: the tab should say
   "Not sent" and why.
-- [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
-  window should open on the HD Radio tab and say nrsc5 is not installed.
-  Press Install nrsc5…: a sheet shows the lines first. Press Install: a
-  Terminal window runs them and asks whether to trust the recipe. When it ends
-  the tab should show where nrsc5 is by itself. (With nrsc5 already installed,
-  `brew uninstall nrsc5` first.) Without Homebrew the button is dimmed and the
-  tab says why.
-  Installing takes the version named in the recipe, `5c0de4d`.
+- [ ] **Add-in decoders:** Settings > Decoders should list HD Radio and Digital voice,
+  each with whether its program is there. Without nrsc5, the Decode menu, Add Decoder
+  and the Listen section should also say HD Radio needs an add-in.
+- [ ] **HD Radio, install:** press Set Up… there, in the Listen section, or in the
+  Decoders window's HD Radio tab: the same dialog opens. Open "Show what it runs",
+  then press Install nrsc5: a Terminal window runs the lines and asks whether to
+  trust the recipe. When it ends the dialog should show where nrsc5 is by itself.
+  (With nrsc5 already installed, `brew uninstall nrsc5` first.) Without Homebrew the
+  button is dimmed and step 1 says why. It takes the version named in the recipe, `5c0de4d`.
+- [ ] **Digital voice, connect:** press How to Connect…, then Start Sending with a
+  receiver running. Copy the Command should turn on, and the line at the top should
+  change when DSD-neo connects. Closing the dialog should not stop the sending.
 - [ ] **HD Radio, station:** tune the receiver near a strong FM station that
   has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
   put the Listen frequency on it. Within about 5 seconds the tab should say

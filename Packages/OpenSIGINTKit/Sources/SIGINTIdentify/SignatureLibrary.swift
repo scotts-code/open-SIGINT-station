@@ -320,7 +320,7 @@ public struct SignatureLibrary: Sendable, Codable, Equatable {
     }
 
     /// The files that make up the bundled library.
-    static let bundledFiles = ["signatures-hf", "signatures-vhf-up"]
+    static let bundledFiles = ["signatures-hf", "signatures-othr", "signatures-vhf-up"]
 
     /// The library that ships with the app: HF and over-the-horizon
     /// signals, time signals and amateur digital modes, plus US signals
