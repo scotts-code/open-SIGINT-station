@@ -64,10 +64,11 @@ final class SelfTestTests: XCTestCase {
         return controller
     }
 
-    private func wait(_ timeout: Double = 20, until condition: () -> Bool) async throws {
+    /// `what` tells, when it takes longer, what it waited for.
+    private func wait(_ timeout: Double = 20, for what: @autoclosure () -> String = "", until condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
-            guard Date() < deadline else { return XCTFail("timed out") }
+            guard Date() < deadline else { return XCTFail("timed out after \(timeout) s \(what())") }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -329,6 +330,11 @@ final class SelfTestTests: XCTestCase {
     func testLiveDecodersPauseAndGoOn() async throws {
         let controller = try makeController()
         defer { controller.close() }
+        func state() -> String {
+            let decoders = controller.decoders
+            return "with decoders \(decoders.jobs.map(\.id)) \(decoders.planNotes), chirps \(controller.chirps.band.map { "\($0)" } ?? "no band") "
+                + "\(controller.chirps.problem ?? "no problem"), link \(decoders.link.state)"
+        }
         try await wait(Self.decodingLimit) { controller.captureCenter != nil }
         controller.decoders.runner.tick = .milliseconds(20)
         controller.chirps.tick = .milliseconds(20)
@@ -340,7 +346,7 @@ final class SelfTestTests: XCTestCase {
         #if os(macOS) || os(Linux)
         controller.decoders.hdRadio.setOn(true)
         #endif
-        try await wait(Self.decodingLimit) { !controller.decoders.jobs.isEmpty && controller.chirps.band != nil }
+        try await wait(Self.decodingLimit, for: state()) { !controller.decoders.jobs.isEmpty && controller.chirps.band != nil }
         let settings = controller.decoders.settings
 
         XCTAssertNil(controller.selfTest.unavailableReason)
@@ -349,7 +355,7 @@ final class SelfTestTests: XCTestCase {
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
         let paused = SelfTestController.pausedText
-        try await wait(Self.decodingLimit) {
+        try await wait(Self.decodingLimit, for: state()) {
             controller.decoders.jobs.isEmpty && controller.decoders.planNotes == [paused] && controller.chirps.problem == paused
                 && controller.decoders.link.state == .waiting(paused)
         }
@@ -360,7 +366,7 @@ final class SelfTestTests: XCTestCase {
         controller.selfTest.stop()
 
         XCTAssertEqual(controller.decoders.settings, settings)
-        try await wait(Self.decodingLimit) {
+        try await wait(Self.decodingLimit, for: state()) {
             !controller.decoders.jobs.isEmpty && controller.decoders.planNotes != [paused] && controller.chirps.problem != paused
                 && controller.decoders.link.state != .waiting(paused)
         }

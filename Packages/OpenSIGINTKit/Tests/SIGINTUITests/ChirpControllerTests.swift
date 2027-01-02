@@ -114,6 +114,43 @@ final class ChirpControllerTests: XCTestCase {
         XCTAssertEqual(listened.map { $0.end - $0.start }, [2, 1], "seconds on each tuning")
     }
 
+    /// A step ends also when the receiver is retuned meanwhile and its
+    /// samples come in faster than this computer searches them.
+    func testAStepEndsWhenRetunedMeanwhile() async {
+        let capture = SourceEngine(rollingSeconds: 20), engine = ChirpEngine()
+        let samples = [Float](repeating: 0.001, count: 200_000)
+        func ingest(_ at: Int, center: Double) {
+            capture.ingest(IQBlock(samples: samples, sampleRate: 500_000, centerFrequency: center, startIndex: at * 100_000))
+        }
+        func step() async -> ChirpEngine.StepResult {
+            await engine.step(capture: capture, channel: 0, settings: ChirpFinderSettings(searchOtherRates: false), usableHalfWidth: nil, now: 1)
+        }
+        ingest(0, center: 10e6)
+        _ = await step()
+        for i in 1 ..< 40 { ingest(i, center: 10e6) }
+        let long = Task { await step() }
+        // Retuned while the eight seconds above are searched.
+        try? await Task.sleep(for: .milliseconds(5))
+        let done = Flag()
+        let waiting = Task { _ = await long.value; done.set() }
+        let deadline = Date().addingTimeInterval(10)
+        var at = 40
+        while !done.isSet, Date() < deadline {
+            ingest(at, center: 11e6)
+            at += 1
+            await Task.yield()
+        }
+        XCTAssertTrue(done.isSet, "the step went on with samples that came in after it began")
+        await waiting.value
+    }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set() { lock.withLock { value = true } }
+    }
+
     func testRecordingSearch() async throws {
         let directory = try folder()
         defer { try? FileManager.default.removeItem(at: directory) }
