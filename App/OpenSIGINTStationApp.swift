@@ -4,9 +4,17 @@
 import SIGINTUI
 import SwiftUI
 
+@main
+enum Launch {
+    @MainActor static func main() {
+        // Before any window: the app also runs as its own SDRplay service check.
+        StationLaunch.prepare()
+        OpenSIGINTStationApp.main()
+    }
+}
+
 /// One app for macOS, iPadOS and iOS. The Mac interface comes first; the iPad
 /// and iPhone builds share it for now and get their own layouts after v1.
-@main
 struct OpenSIGINTStationApp: App {
     /// Shared by the station window and the inspector windows.
     @State private var controller = StationController()

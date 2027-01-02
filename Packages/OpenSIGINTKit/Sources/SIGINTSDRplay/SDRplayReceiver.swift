@@ -33,11 +33,38 @@ public struct SDRplayDriver: ReceiverDriver {
     /// can break across a system sleep (the API then logs heartbeat errors).
     public func resetConnection() throws {
         guard Self.load() == nil else { return }
-        let message = try ServiceCall.run { () -> String? in
+        try Self.reset()
+    }
+
+    private static func reset() throws {
+        // Longer than other calls: after a stall it first waits up to 5 s for
+        // the service check.
+        let message = try ServiceCall.run(timeout: 10) { () -> String? in
             var error = [CChar](repeating: 0, count: 512)
             return oss_sdrplay_reset(&error, Int32(error.count)) != 0 ? String(cString: error) : nil
         }
         if let message { throw ReceiverError.driverUnavailable(message) }
+    }
+
+    /// After a stall, finds out whether the service is well before the
+    /// library is used again.
+    static func checkAfterStall() throws {
+        if oss_sdrplay_needs_check() != 0 { try reset() }
+    }
+
+    /// The argument that makes the app run as the service check.
+    static let checkArgument = "--check-sdrplay-service"
+
+    /// Call first thing at launch. After a stall the app starts itself a
+    /// second time, without a window, to try the SDRplay service: a service
+    /// that has gone bad crashes the SDRplay library, and then only that
+    /// second process. In that process this does the check and does not
+    /// return.
+    public static func prepareServiceCheck() {
+        if CommandLine.arguments.dropFirst().first == checkArgument {
+            exit(withCStrings(libraryPaths) { oss_sdrplay_check_service($0.baseAddress, Int32($0.count)) })
+        }
+        if let program = Bundle.main.executablePath { oss_sdrplay_set_checker(program, checkArgument) }
     }
 
     /// True when this build has the SDRplay code compiled in (the API
@@ -79,6 +106,7 @@ public struct SDRplayDriver: ReceiverDriver {
 
     public func devices() throws -> [ReceiverDeviceInfo] {
         if let reason = Self.load() { throw ReceiverError.driverUnavailable(reason) }
+        try Self.checkAfterStall()
         let listed = try ServiceCall.run { () -> Result<[oss_sdrplay_device_info], ReceiverError> in
             var found = [oss_sdrplay_device_info](repeating: oss_sdrplay_device_info(), count: Int(OSS_SDRPLAY_MAX_DEVICES))
             var error = [CChar](repeating: 0, count: 512)
@@ -285,6 +313,7 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
         var error = [CChar](repeating: 0, count: 512)
         let context = Unmanaged.passUnretained(sink).toOpaque()
         let serial = device.serialNumber ?? device.id
+        try SDRplayDriver.checkAfterStall()
         sink.sessionWillStart()
         // A start that finishes after the time limit is stopped again on its
         // own thread, so a late session never streams unseen.

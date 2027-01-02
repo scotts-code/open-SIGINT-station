@@ -27,8 +27,8 @@ final class StationControllerTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func makeController() -> StationController {
-        StationController(drivers: [SimulatedReceiverDriver()],
+    private func makeController(drivers: [any ReceiverDriver] = [SimulatedReceiverDriver()]) -> StationController {
+        StationController(drivers: drivers,
                           profileDirectory: directory.appendingPathComponent("Profiles"),
                           recordingsDirectory: directory.appendingPathComponent("Recordings"),
                           historyRows: 64,
@@ -881,6 +881,28 @@ final class StationControllerTests: XCTestCase {
         controller.close()
     }
 
+    /// The service is found sick at the first Restart and well at the second,
+    /// with the app running all along.
+    func testRestartWorksAgainAfterTheDriverRefused() async throws {
+        let driver = SickDriver()
+        let controller = makeController(drivers: [driver])
+        try openSimulated(controller)
+        controller.tune(to: 7.1e6)
+        try await wait { controller.captureCenter == 7.1e6 }
+        driver.setSick(true)
+        controller.restartAfterStall()
+        try await wait(8) { controller.errorMessage == SickDriver.message }
+        XCTAssertNil(controller.receiver)
+        XCTAssertTrue(controller.needsManualRestart, "the message bar offers Restart")
+        driver.setSick(false)
+        controller.restartAfterStall()
+        XCTAssertNil(controller.errorMessage)
+        try await wait(8) { controller.receiver != nil && controller.captureCenter == 7.1e6 }
+        XCTAssertFalse(controller.needsManualRestart)
+        XCTAssertNil(controller.errorMessage)
+        controller.close()
+    }
+
     func testKeepAwakeIsRemembered() async throws {
         let first = makeController()
         first.keepAwakeWhileStreaming = true
@@ -936,6 +958,31 @@ final class StationControllerTests: XCTestCase {
         let settings = StationController.startingSettings(for: .conservativeDefault(sampleRate: 2.4e6))
         XCTAssertEqual(settings.first?.sampleRate, 2.4e6)
         XCTAssertEqual(settings.first?.inputName, "Input")
+    }
+}
+
+/// A simulated receiver whose driver can refuse to be used, as the SDRplay
+/// driver does while its service is sick.
+private final class SickDriver: ReceiverDriver, @unchecked Sendable {
+    static let message = "The service stopped responding."
+    let name = "Simulated"
+    private let inner = SimulatedReceiverDriver()
+    private let lock = NSLock()
+    private var sick = false
+    func setSick(_ value: Bool) { lock.withLock { sick = value } }
+    private func check() throws {
+        if lock.withLock({ sick }) { throw ReceiverError.driverUnavailable(Self.message) }
+    }
+
+    var unavailableReason: String? { nil }
+    func resetConnection() throws { try check() }
+    func devices() throws -> [ReceiverDeviceInfo] {
+        try check()
+        return try inner.devices()
+    }
+    func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings], profile: ReceiverProfile?) throws -> any ReceiverSource {
+        try check()
+        return try inner.open(device, settings: settings, profile: profile)
     }
 }
 #endif
