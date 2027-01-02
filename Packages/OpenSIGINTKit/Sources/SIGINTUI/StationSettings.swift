@@ -67,6 +67,12 @@ extension StationController {
         String(format: "%g to %g MHz", band.lowerHz / 1e6, band.upperHz / 1e6)
     }
 
+    /// "Macintosh HD: 812 GB available", once the drive has been read.
+    var saveFolderDriveText: String? {
+        guard let drive = saveFolder.drive else { return nil }
+        return "\(drive.name ?? "This drive"): \(SessionRecordings.size(Int64(max(drive.free, 0)))) available"
+    }
+
     /// "Room for about 3 h 49 min of recording at 2 MS/s", once the drive
     /// has been read.
     var saveFolderRoomText: String? {

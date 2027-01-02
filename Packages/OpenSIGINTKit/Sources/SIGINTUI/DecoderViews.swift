@@ -38,6 +38,8 @@ public struct DecoderMenuItems: View {
             .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
         Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive))
             .help("Lists the aircraft heard on 1090 MHz: flight, altitude, speed and position. Tune to 1090 MHz at 5 MS/s or more.")
+        Toggle("Live Weather Balloons", isOn: live(\.sondeLive))
+            .help("Lists the weather balloons (radiosondes) heard on 400 to 406 MHz: position, height, temperature and humidity.")
         Toggle("Live RTTY to Text", isOn: live(\.rttyLive))
             .help("Reads radioteletype (RTTY) inside the Listen filter as text, live or in a recording being played.")
         Menu("RTTY Settings") {
@@ -67,13 +69,13 @@ public struct DecoderMenuItems: View {
         Toggle("Live SELCAL Aircraft Calls", isOn: live(\.selcalLive))
             .help("Lists the code of each aircraft that is called with SELCAL tones, on every channel of the HF air route bands inside the capture. To read one channel, such as a VHF one, choose the Listen frequency in Decoder Settings.")
         #if os(macOS)
-        Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
+        Toggle(decoders.hdRadio.menuTitle, isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
             guard on else { return }
             decoders.tab = "hdradio"
             openWindow(id: DecoderWindow.windowID)
         }))
-        .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, which you install.")
+        .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, a separate free program that you add.")
         #endif
         #if os(macOS)
         OpenSettingsButton(controller: controller, title: "Decoder Settings…", tab: .decoders)
@@ -260,6 +262,7 @@ private struct DecoderTab: Identifiable {
         var tabs = [
             DecoderTab(id: "log", title: "Messages"),
             DecoderTab(id: "aircraft", title: "Aircraft"),
+            DecoderTab(id: "balloons", title: "Balloons"),
             DecoderTab(id: "pictures", title: "Pictures"),
             DecoderTab(id: "mesh", title: "Meshtastic"),
             DecoderTab(id: "wifi", title: "Wi-Fi"),
@@ -279,6 +282,7 @@ private struct DecoderTabContent: View {
     var body: some View {
         switch tab {
         case "aircraft": AircraftTab(controller: controller)
+        case "balloons": BalloonsTab(controller: controller)
         case "pictures": PicturesTab(controller: controller)
         case "mesh": MeshTab(controller: controller)
         case "wifi": WiFiTab(controller: controller)
@@ -301,7 +305,7 @@ private struct OutsideDecoderTab: View {
         Form {
             Section {
                 Toggle("Send the Listen channel to another program", isOn: Binding(get: { link.isOn }, set: { problem = link.setOn($0) }))
-                Text(status).font(.callout).foregroundStyle(.secondary)
+                Text(link.statusText).font(.callout).foregroundStyle(.secondary)
                 if let problem { Text(problem).font(.callout).foregroundStyle(.orange) }
                 TextField("Port", value: $link.port, format: .number.grouping(.never))
                     .disabled(link.isOn)
@@ -335,16 +339,6 @@ private struct OutsideDecoderTab: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    private var status: String {
-        switch link.state {
-        case .off: return "Off"
-        case let .waiting(reason): return reason
-        case let .sending(hz, programs):
-            let who = programs == 0 ? "no program connected yet" : programs == 1 ? "1 program connected" : "\(programs) programs connected"
-            return "Sending \(FrequencyLabel.mhz(hz)), 30 kHz wide: \(who)"
-        }
     }
 }
 
@@ -476,7 +470,7 @@ struct LiveStatusView: View {
         let notes: [String] = DecoderController.notes(decoders.planNotes, about: only)
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B or weather balloons in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

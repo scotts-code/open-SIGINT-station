@@ -133,7 +133,7 @@ private struct AddDecoderItems: View {
         }
         #if os(macOS)
         if !decoders.hdRadio.isOn {
-            Button("HD Radio…") {
+            Button(decoders.hdRadio.decoder == nil ? "HD Radio (Needs an Add-In)…" : "HD Radio…") {
                 decoders.setLive("hdradio", true)
                 decoders.tab = "hdradio"
                 openWindow(id: DecoderWindow.windowID)
@@ -180,8 +180,8 @@ private struct DecodePanelBody: View {
                     .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                // Aircraft are in the order they were first heard, each on one line that changes.
-                let isLog = tab.id != "adsb"
+                // Aircraft and balloons are in the order they were first heard, each on one line that changes.
+                let isLog = tab.id != "adsb" && tab.id != "radiosonde"
                 DecodePanelText(lines: isLog ? DecodePanelLine.newestFirst(lines) : lines, holds: isLog)
                     .id(tab.id)
             }
