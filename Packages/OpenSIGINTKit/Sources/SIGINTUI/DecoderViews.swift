@@ -6,6 +6,7 @@ import SIGINTCore
 import SIGINTDecode
 import SIGINTFlipper
 import SIGINTMesh
+import SIGINTOperations
 import SwiftUI
 import UniformTypeIdentifiers
 #if os(macOS)

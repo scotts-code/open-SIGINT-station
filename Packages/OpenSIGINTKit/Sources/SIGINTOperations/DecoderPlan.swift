@@ -76,7 +76,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         return place
     }
 
-    func place(_ id: String) -> DecoderPlace { PlacedDecoder.all.first { $0.id == id }.map { place(of: $0) } ?? .usual }
+    package func place(_ id: String) -> DecoderPlace { PlacedDecoder.all.first { $0.id == id }.map { place(of: $0) } ?? .usual }
 
     public var region: MeshtasticRegion { meshRegion == MeshtasticRegion.eu868.name ? .eu868 : .us }
 
@@ -163,18 +163,18 @@ public enum DecoderFrequencies {
     public static let sstvDials: [Double] = [3.845, 7.171, 14.230, 21.340, 28.680].map { $0 * 1e6 }
     /// What is searched at each, from the dial frequency towards its
     /// sideband: wide enough for senders who are off by a kilohertz.
-    static let sstvDialReach = -500.0 ... 3_800.0
+    package static let sstvDialReach = -500.0 ... 3_800.0
     /// With Listen this near a dial frequency, that one's search covers the Listen filter too.
-    static let sstvDialNear = -600.0 ... 1_000.0
+    package static let sstvDialNear = -600.0 ... 1_000.0
 
     /// The band searched at a standard dial frequency: upper sideband from 10 MHz up, lower below.
-    static func sstvBand(dial: Double) -> ClosedRange<Double> {
+    package static func sstvBand(dial: Double) -> ClosedRange<Double> {
         dial >= 10e6 ? (dial + sstvDialReach.lowerBound) ... (dial + sstvDialReach.upperBound)
             : (dial - sstvDialReach.upperBound) ... (dial - sstvDialReach.lowerBound)
     }
 
     /// Whether an SSTV job is on a standard frequency, and so does not move with Listen.
-    static func isStandardSSTV(_ jobID: String) -> Bool { jobID == "sstv@space" || jobID.hasPrefix("sstv@dial") }
+    package static func isStandardSSTV(_ jobID: String) -> Bool { jobID == "sstv@space" || jobID.hasPrefix("sstv@dial") }
 
     /// Width searched for SSTV on an FM channel, with room for Doppler, and on sideband.
     public static let sstvChannelHz = 22_000.0, sstvLeastHz = 2_600.0
@@ -197,15 +197,15 @@ public enum DecoderFrequencies {
     ]
     /// What is searched for SELCAL around a dial frequency: the carrier is
     /// there, and the tones are up to 1.5 kHz above it.
-    static let selcalReach = -500.0 ... 2_200.0
+    package static let selcalReach = -500.0 ... 2_200.0
     /// The widest band searched for SELCAL at once.
-    static let selcalMostHz = 250_000.0
+    package static let selcalMostHz = 250_000.0
     /// Filter width for ADS-B, whose pulses last 0.5 microseconds.
     public static let adsbFilterHz = 2.4e6
 
     /// The band searched for SELCAL in a box or an analysis band. A narrow one
     /// may show the tones and leave out the carrier, or the other way round.
-    static func selcalBand(_ band: ClosedRange<Double>) -> ClosedRange<Double> {
+    package static func selcalBand(_ band: ClosedRange<Double>) -> ClosedRange<Double> {
         guard band.upperBound - band.lowerBound < 3_600 else { return band }
         let center = (band.lowerBound + band.upperBound) / 2
         return center - 1_800 ... center + 1_800
@@ -267,7 +267,7 @@ public struct DecodeJob: Equatable, Sendable, Identifiable {
     public var followsListen = false
 
     /// The decoder's key in `PlacedDecoder`: the ID up to the "@".
-    static func key(_ id: String) -> String { String(id.prefix { $0 != "@" }) }
+    package static func key(_ id: String) -> String { String(id.prefix { $0 != "@" }) }
 }
 
 /// The jobs for a capture, and why other bands were left out.
@@ -287,15 +287,15 @@ public struct DecoderPlan: Equatable, Sendable {
     public static let maximumJobs = 8
     /// A Listen filter or analysis band up to this wide is searched whole for
     /// FT8, FT4 and WSPR; in a wider one, only the standard frequencies are.
-    static let searchAllHz = 6_000.0
-    static let noBand = "no analysis band is set. Drag across the spectrum to set one."
+    package static let searchAllHz = 6_000.0
+    package static let noBand = "no analysis band is set. Drag across the spectrum to set one."
     /// The sample rate that ADS-B needs, for the notes.
-    static let adsbRate = "5 MS/s or more (8 MS/s or more with a HackRF)"
+    package static let adsbRate = "5 MS/s or more (8 MS/s or more with a HackRF)"
 
     /// How many samples to hand over at once, at most: 5 s of them. A job
     /// keeps little more than it needs, so a longer piece of a narrow
     /// capture would push out transmissions that were not decoded yet.
-    static func pieceLength(sampleRate: Double, atMost limit: Int) -> Int {
+    package static func pieceLength(sampleRate: Double, atMost limit: Int) -> Int {
         min(limit, max(1, Int(5 * sampleRate)))
     }
 
@@ -721,8 +721,8 @@ public struct DecoderPlan: Equatable, Sendable {
     }
 }
 
-enum FrequencyLabel {
-    static func mhz(_ hz: Double) -> String {
+package enum FrequencyLabel {
+    package static func mhz(_ hz: Double) -> String {
         // Four decimals, trailing zeros trimmed down to three: 14.074, 0.4742.
         var text = String(format: "%.4f", hz / 1e6)
         if text.hasSuffix("0") { text.removeLast() }
@@ -730,24 +730,24 @@ enum FrequencyLabel {
     }
 
     /// For a column: four decimals in every row, so that they line up.
-    static func column(_ hz: Double) -> String { String(format: "%.4f MHz", hz / 1e6) }
+    package static func column(_ hz: Double) -> String { String(format: "%.4f MHz", hz / 1e6) }
 
-    static func khz(_ hz: Double) -> String { String(format: "%g kHz", hz / 1e3) }
+    package static func khz(_ hz: Double) -> String { String(format: "%g kHz", hz / 1e3) }
 }
 
 /// A Meshtastic decoder registered under its preset's id, so several
 /// presets can run at once through one registry.
-struct PresetMeshtasticDecoder: SignalDecoder {
-    let inner: MeshtasticSignalDecoder
+package struct PresetMeshtasticDecoder: SignalDecoder {
+    package let inner: MeshtasticSignalDecoder
 
-    var descriptor: DecoderDescriptor {
+    package var descriptor: DecoderDescriptor {
         var d = inner.descriptor
         d.id = DecoderPlan.meshID(inner.preset)
         d.name = "Meshtastic \(inner.preset.displayName)"
         return d
     }
 
-    func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] {
+    package func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] {
         try inner.decode(input, clearance: clearance)
     }
 }
@@ -755,7 +755,7 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 extension DecoderRegistry {
     /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, weather balloons and Meshtastic (every preset, with the
     /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
-    static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
+    package static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
         var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), FT4Decoder(), WSPRDecoder(), ALEDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
                                                                            CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder(),

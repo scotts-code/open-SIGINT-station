@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTOperations
 import SIGINTCore
 
 /// Where one running decoder reads, for its mark on the spectrum, the

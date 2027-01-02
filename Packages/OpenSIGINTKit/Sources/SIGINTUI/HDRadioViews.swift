@@ -3,6 +3,7 @@
 
 #if canImport(MetalKit) && canImport(SwiftUI) && os(macOS)
 import AppKit
+import SIGINTOperations
 import SwiftUI
 
 /// The Decoders window's HD Radio tab: the station at the Listen

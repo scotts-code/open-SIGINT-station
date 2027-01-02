@@ -6,6 +6,7 @@ import Foundation
 import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
+import SIGINTOperations
 import SIGINTProfiles
 import SIGINTSources
 @testable import SIGINTUI
@@ -325,7 +326,7 @@ final class SelfTestTests: XCTestCase {
         let controller = try makeController()
         defer { controller.close() }
         try await wait(Self.decodingLimit) { controller.captureCenter != nil }
-        controller.decoders.tick = .milliseconds(20)
+        controller.decoders.runner.tick = .milliseconds(20)
         controller.chirps.tick = .milliseconds(20)
         controller.audio.demod.vfoFrequency = try XCTUnwrap(controller.captureCenter) + 100_000
         controller.decoders.settings.cwLive = true
@@ -372,7 +373,7 @@ final class SelfTestTests: XCTestCase {
             let controller = try makeController()
             defer { controller.close() }
             try await wait(Self.decodingLimit) { controller.captureCenter != nil }
-            controller.decoders.tick = .milliseconds(20)
+            controller.decoders.runner.tick = .milliseconds(20)
             controller.setListenMode(.digital(mode))
             controller.setAudioEnabled(true)
             let freeDV = controller.decoders.freeDV

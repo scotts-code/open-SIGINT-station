@@ -4,6 +4,7 @@
 // Drawing only: what it shows and does is in DecodePanel.swift.
 #if canImport(SwiftUI) && canImport(Observation)
 import SIGINTCore
+import SIGINTOperations
 import SwiftUI
 #if os(macOS)
 import AppKit

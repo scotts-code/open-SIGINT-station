@@ -7,6 +7,7 @@ import SIGINTCore
 import SIGINTDecode
 import SIGINTDetect
 import SIGINTFreeDV
+import SIGINTOperations
 import SIGINTStation
 @testable import SIGINTUI
 import XCTest
@@ -76,7 +77,7 @@ final class FreeDVListenTests: XCTestCase {
         XCTAssertFalse(audio.isPlaying, "it ended")
 
         // One line in the log: the call sign first, its length later.
-        for one in log { station.decoders.addListened(one) }
+        for one in log { station.decoders.runner.addListened(one) }
         XCTAssertEqual(station.decoders.entries.filter { $0.decoderID == "freedv" }.count, 1)
         XCTAssertNotNil(station.decoders.entries.last?.fields["seconds"])
         station.setListenMode(.digital(.freedv))

@@ -9,6 +9,7 @@ import Observation
 import SIGINTCore
 import SIGINTDecode
 import SIGINTMesh
+import SIGINTOperations
 
 // MARK: State
 
@@ -315,14 +316,6 @@ struct DecodePanelLine: Identifiable, Equatable {
         lines.flatMap { line -> [String] in
             [line.heading, line.time == nil ? line.text : line.prefix + "  " + line.text].compactMap { $0 }
         }.joined(separator: "\n")
-    }
-}
-
-extension DecodeLogEntry {
-    /// When its last character was sent, as far as it is known.
-    var end: Date {
-        fields["until"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
-            ?? time.addingTimeInterval(fields["end"].flatMap(Double.init) ?? 0)
     }
 }
 

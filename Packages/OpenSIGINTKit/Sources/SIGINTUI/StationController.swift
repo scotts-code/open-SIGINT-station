@@ -745,7 +745,7 @@ public final class StationController {
             if !restoring && audio.enabled && audio.demod.vfoFrequency != oldValue.demod.vfoFrequency {
                 noteTuningMoved(oldVFO: oldValue.enabled ? oldValue.demod.vfoFrequency : nil)
             }
-            if audio.readsDStar != oldValue.readsDStar { decoders.listenModeChanged() }
+            if audio.readsDStar != oldValue.readsDStar { decoders.runner.listenModeChanged() }
             if audio.playsFreeDV != oldValue.playsFreeDV { decoders.freeDV.listenChanged() }
             scheduleSave()
         }

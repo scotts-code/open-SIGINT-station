@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTDecode
+import SIGINTOperations
 
 /// A decoded message cut where the app's own explanation of a code starts
 /// and ends, so that it can look different from what was sent.

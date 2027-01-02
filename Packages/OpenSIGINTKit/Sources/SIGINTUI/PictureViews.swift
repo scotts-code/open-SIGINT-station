@@ -5,6 +5,7 @@
 import CoreGraphics
 import ImageIO
 import SIGINTDecode
+import SIGINTOperations
 import SwiftUI
 import UniformTypeIdentifiers
 #if os(macOS)
@@ -80,7 +81,7 @@ private struct PicturesBar: View {
             Toggle("Live SSTV", isOn: live)
             Spacer()
             Text(count).foregroundStyle(.secondary)
-                .help("Pictures are kept in memory only, the newest \(DecoderController.maximumPictures), until you save them.")
+                .help("Pictures are kept in memory only, the newest \(DecoderRunner.maximumPictures), until you save them.")
             Button("Clear") { decoders.clearPictures() }
                 .disabled(decoders.pictures.isEmpty)
         }

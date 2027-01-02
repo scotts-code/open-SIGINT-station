@@ -6,6 +6,7 @@ import Foundation
 import Observation
 import SIGINTCore
 import SIGINTDecode
+import SIGINTOperations
 import SIGINTStation
 
 /// Live HD Radio on the FM station at the Listen frequency. The decoding is

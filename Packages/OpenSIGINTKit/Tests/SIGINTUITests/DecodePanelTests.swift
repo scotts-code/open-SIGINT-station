@@ -6,6 +6,7 @@ import Foundation
 import SIGINTCore
 @testable import SIGINTDecode
 @testable import SIGINTMesh
+import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -24,7 +25,7 @@ final class DecodePanelTests: XCTestCase {
     private func makeController(_ change: (inout DecoderSettings) -> Void = { _ in }) -> DecoderController {
         let controller = DecoderController(directory: nil, panel: DecodePanelState(defaults: defaults()))
         change(&controller.settings)
-        controller.applyPlan(DecoderPlan.make(settings: controller.settings, centerHz: 7.1e6, sampleRate: 2e6, usableHalfWidth: 0.9e6, listenHz: 7.0965e6,
+        controller.runner.applyPlan(DecoderPlan.make(settings: controller.settings, centerHz: 7.1e6, sampleRate: 2e6, usableHalfWidth: 0.9e6, listenHz: 7.0965e6,
                                               listenFilter: 200 ... 2_900, registry: registry))
         return controller
     }
@@ -77,7 +78,7 @@ final class DecodePanelTests: XCTestCase {
     func testRunningTextFlowsAndGetsAHeadingAfterAPauseOrAMove() async {
         let controller = makeController { $0.rttyLive = true }
         let job = controller.jobs[0].id, live = RTTYDecoder.liveID
-        controller.apply([.decoded(jobID: job, [
+        controller.runner.apply([.decoded(jobID: job, [
             entry(live, "CQ CQ", at: 1_000, until: 1_005), entry(live, "DE TEST", at: 1_010, hz: 7.09805e6, until: 1_015),
             entry(live, "LATER", at: 1_100, until: 1_101), entry(live, "ELSEWHERE", at: 1_105, hz: 7.0985e6, until: 1_106),
         ])])
@@ -93,10 +94,10 @@ final class DecodePanelTests: XCTestCase {
 
     func testMessagesHaveTheirTimeAndOnlyTheLiveOnesAreListed() async {
         let controller = makeController { ($0.ft8Live, $0.rttyLive) = (true, true) }
-        controller.apply([.decoded(jobID: controller.jobs[0].id, [entry("ft8", "CQ A", at: 15, snr: -7.4), entry("ft8", "CQ B", at: 30)]),
+        controller.runner.apply([.decoded(jobID: controller.jobs[0].id, [entry("ft8", "CQ A", at: 15, snr: -7.4), entry("ft8", "CQ B", at: 30)]),
                           .decoded(jobID: controller.jobs[1].id, [entry(RTTYDecoder.liveID, "X", at: 31)])])
-        controller.addPictures([], jobID: nil)
-        controller.addListened(entry("ft8", "FROM A BOX", at: 60))
+        controller.runner.addPictures([], jobID: nil)
+        controller.runner.addListened(entry("ft8", "FROM A BOX", at: 60))
         let lines = controller.panelLines(controller.panelTabs[0])
         XCTAssertEqual(lines.map(\.text), ["CQ A", "CQ B"])
         XCTAssertTrue(lines[0].prefix.hasSuffix("00:00:15  7.0980 MHz  -7 dB"), lines[0].prefix)

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTOperations
 
 /// Every live decoder a memory can start, by the name it is saved under.
 /// (`LiveDecoder` has only those the signal matches can offer.)
