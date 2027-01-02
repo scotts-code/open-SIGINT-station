@@ -255,6 +255,7 @@ extension StationController {
     /// Starts a new run of sample indices (a source started or restarted).
     func beginHistorySession() {
         streamSession += 1
+        lineClock = SampleClock()
         pendingCarrierSaves.removeAll()
         endCarriers()
         switchCarrierMemory()
@@ -286,7 +287,7 @@ extension StationController {
         }
         let jump = arrivedPlaybackJump(at: row)
         let startsOver = jump == nil && recordingStartsOver(at: row)
-        let time = Date().timeIntervalSinceReferenceDate
+        let time = lineTime(row)
         var line = HistoryLine(time: time, sampleIndex: row.sampleIndex, samplesPerLine: row.powerDB.count, channel: displayedChannel,
                                session: streamSession, centerFrequency: row.centerFrequency, sampleRate: row.sampleRate,
                                levels: DisplayHistory.quantize(row.powerDB), floorDB: coarseScale.floorDB,
@@ -369,6 +370,21 @@ extension StationController {
         lineAnalysis.submit(job) { [weak self] in
             Task { @MainActor [weak self] in self?.takeAnalysisResults() }
         }
+    }
+
+    /// When a line's samples were received (seconds since 2001-01-01): by
+    /// the count of samples, not by when the line got here, which depends on
+    /// how busy the Mac is. A recording's lines get the time they played.
+    private func lineTime(_ row: WaterfallRow) -> Double {
+        let now = Date().timeIntervalSinceReferenceDate
+        if let fileSource {
+            return lineClock.time(ofSample: row.sampleIndex, rate: row.sampleRate * fileSource.speed, seen: (row.sampleIndex, now))
+        }
+        // The receiver's driver notes about once a second which sample came
+        // when.
+        let anchor = capture.timeAnchor(channel: displayedChannel, near: row.sampleIndex)
+        let seen = anchor.map { ($0.sampleIndex, $0.time - Date.timeIntervalBetween1970AndReferenceDate) } ?? (row.sampleIndex, now)
+        return lineClock.time(ofSample: row.sampleIndex, rate: row.sampleRate, seen: seen)
     }
 
     /// Runs `body` on the detector and tracker after the lines sent so far,

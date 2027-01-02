@@ -85,6 +85,10 @@ final class DecodePanelTests: XCTestCase {
         XCTAssertEqual(lines.map(\.text), ["CQ CQ", "DE TEST", "LATER", "ELSEWHERE"], "oldest first")
         XCTAssertEqual(lines.map { $0.heading != nil }, [true, false, true, true])
         XCTAssertTrue(lines.allSatisfy { $0.time == nil && $0.prefix.isEmpty })
+
+        let shown = DecodePanelLine.newestFirst(lines)
+        XCTAssertEqual(shown.map(\.text), ["ELSEWHERE", "LATER", "DE TEST", "CQ CQ"])
+        XCTAssertEqual(shown.map(\.heading), [3, 2, 0].map { "From " + lines[$0].heading! } + [nil], "over the newest line of each stretch")
     }
 
     func testMessagesHaveTheirTimeAndOnlyTheLiveOnesAreListed() async {
@@ -95,8 +99,9 @@ final class DecodePanelTests: XCTestCase {
         controller.addListened(entry("ft8", "FROM A BOX", at: 60))
         let lines = controller.panelLines(controller.panelTabs[0])
         XCTAssertEqual(lines.map(\.text), ["CQ A", "CQ B"])
-        XCTAssertTrue(lines[0].prefix.hasSuffix("00:00:15  7.098 MHz  -7 dB"), lines[0].prefix)
+        XCTAssertTrue(lines[0].prefix.hasSuffix("00:00:15  7.0980 MHz  -7 dB"), lines[0].prefix)
         XCTAssertTrue(DecodePanelLine.text(lines).hasSuffix("  CQ B"))
+        XCTAssertEqual(DecodePanelLine.newestFirst(lines).map(\.text), ["CQ B", "CQ A"])
         XCTAssertEqual(controller.entries.count, 4)
         let many = (1 ... 400).map { i -> DecodeLogEntry in
             var e = entry("ft8", "\(i)", at: Double(i))
@@ -106,6 +111,23 @@ final class DecodePanelTests: XCTestCase {
         let last = DecodePanelLine.lines(many, key: "ft8")
         XCTAssertEqual(last.count, DecodePanelLine.most)
         XCTAssertEqual(last.last?.text, "400")
+    }
+
+    func testAListStandsStillWhileItIsReadFurtherDown() async {
+        struct Row: Identifiable, Equatable { var id: Int }
+        let rows = { (range: ClosedRange<Int>) in range.reversed().map(Row.init) }
+        var list = HeldList<Row>()
+        XCTAssertEqual(list.shown(rows(1 ... 3)), rows(1 ... 3))
+        list.moved(toTop: false, shown: rows(1 ... 3))
+        list.moved(toTop: false, shown: rows(1 ... 4))
+        XCTAssertEqual(list.shown(rows(1 ... 5)), rows(1 ... 3))
+        XCTAssertEqual(list.waiting(rows(1 ... 5)), 2)
+        XCTAssertEqual(list.waiting(rows(4 ... 9)), 6, "the old ones are gone from the log")
+        list.renew(rows(2 ... 5))
+        XCTAssertEqual(list.shown(rows(2 ... 6)), rows(2 ... 5))
+        list.moved(toTop: true, shown: rows(2 ... 5))
+        XCTAssertEqual(list.shown(rows(1 ... 6)), rows(1 ... 6))
+        XCTAssertEqual(list.waiting(rows(1 ... 6)), 0)
     }
 
     func testAMessageKeepsWhatSetsTheAppsOwnWordsApart() async {
