@@ -546,11 +546,9 @@ actor InterferenceEngine {
     static let liveSeconds = 4.0
 
     private func averager(_ request: Request) -> (SpectrumAverager, Tuning)? {
-        guard let held = request.capture.sampleRange(channel: request.channel), !held.isEmpty,
-              let probe = request.capture.slice(channel: request.channel, range: (held.upperBound - 1) ..< held.upperBound),
-              let center = probe.centerFrequency,
-              let averager = SpectrumAverager(sampleRate: probe.sampleRate, centerFrequency: center) else { return nil }
-        return (averager, Tuning(center: center, sampleRate: probe.sampleRate, channel: request.channel))
+        guard let now = request.capture.tuning(channel: request.channel),
+              let averager = SpectrumAverager(sampleRate: now.sampleRate, centerFrequency: now.centerFrequency) else { return nil }
+        return (averager, Tuning(center: now.centerFrequency, sampleRate: now.sampleRate, channel: request.channel))
     }
 
     private func range(_ request: Request, _ tuning: Tuning) -> ClosedRange<Double> {
@@ -640,30 +638,31 @@ actor InterferenceEngine {
             return .failure(.noSamples)
         }
         // Only samples from after the button was pressed count.
-        var cursor = held.upperBound
-        let end = cursor + max(Int(seconds * tuning.sampleRate), 16 * averager.size)
-        let begin = cursor
+        let begin = held.upperBound
+        let end = begin + max(Int(seconds * tuning.sampleRate), 16 * averager.size)
+        let follower = RingFollower(engine: request.capture, tuner: request.channel, maximumLag: .infinity, from: begin)
+        var position = begin
         var waited = 0.0
-        while cursor + averager.size <= end {
+        while position + averager.size <= end {
             guard !Task.isCancelled else { return .failure(.noSamples) }
-            guard let now = request.capture.sampleRange(channel: request.channel), now.upperBound >= cursor else { return .failure(.retuned) }
-            guard now.upperBound >= cursor + averager.size else {
+            guard let now = request.capture.tuning(channel: request.channel), now.range.upperBound >= position,
+                  now.centerFrequency == tuning.center, now.sampleRate == tuning.sampleRate else { return .failure(.retuned) }
+            guard let piece = follower.piece(of: averager.size) else {
                 guard waited < 5 else { return .failure(.noSamples) }
                 try? await Task.sleep(for: .milliseconds(50))
                 waited += 0.05
                 continue
             }
             waited = 0
-            // Fallen behind the buffer: skip to what is still held.
-            cursor = max(cursor, now.lowerBound)
-            guard let slice = request.capture.slice(channel: request.channel, range: cursor ..< cursor + averager.size) else {
-                cursor += averager.size
-                continue
+            // Retuned there and back, or the stream started over.
+            guard piece.centerFrequency == tuning.center, piece.sampleRate == tuning.sampleRate, piece.startIndex >= position else {
+                return .failure(.retuned)
             }
-            guard !slice.retuned, slice.centerFrequency == tuning.center, slice.sampleRate == tuning.sampleRate else { return .failure(.retuned) }
-            if slice.missingSamples == 0, slice.count == averager.size { averager.add(slice.samples) }
-            cursor += averager.size
-            progress(min(Double(cursor - begin) / Double(end - begin), 1))
+            position = piece.startIndex + averager.size
+            // Later than asked for, after a gap.
+            guard position <= end else { break }
+            averager.add(piece.samples)
+            progress(min(Double(position - begin) / Double(end - begin), 1))
         }
         guard let spectrum = averager.take(), spectrum.averages >= 8 else { return .failure(.noSamples) }
         let range = range(request, tuning)

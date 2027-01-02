@@ -197,6 +197,52 @@ final class ListenZoomTests: XCTestCase {
         XCTAssertEqual(feed.snapshot().firstNumber, 2, "numbers run on as lines age out")
     }
 
+    /// Lines in groups of two every 50 ms, as from an RSPduo on a Mac: the
+    /// display, asking 60 times a second, gets them one at a time.
+    func testLinesInGroupsAreShownOneByOne() {
+        let feed = VFOZoomFeed()
+        let line = VFOZoomRow(powerDB: [-90, -80], centerFrequency: 7e6, span: 10_000)
+        var made = 0, shown = 0, updates = 0, together = 0
+        for tick in 0 ..< 600 {
+            let now = 100 + Double(tick) / 60
+            while Double(made / 2 + 1) * 0.05 <= Double(tick) / 60 {
+                // Two lines, 25 ms of signal each, arrive at the group's end.
+                let group = Double(made / 2 + 1) * 0.05
+                feed.append(line, time: group - 0.025, now: 100 + group)
+                feed.append(line, time: group, now: 100 + group)
+                made += 2
+            }
+            let snapshot = feed.snapshot(now: now)
+            let total = snapshot.firstNumber + snapshot.rows.count
+            if total > shown { updates += 1 }
+            if total > shown + 1 { together += 1 }
+            shown = total
+        }
+        XCTAssertGreaterThanOrEqual(shown, made - 3, "none waits long")
+        XCTAssertGreaterThan(updates, 380, "about 40 updates a second, not 20")
+        XCTAssertLessThan(together, 10)
+    }
+
+    func testTuningShowsTheNewLineAtOnce() {
+        let feed = VFOZoomFeed()
+        func line(_ center: Double) -> VFOZoomRow { VFOZoomRow(powerDB: [-90, -80], centerFrequency: center, span: 10_000) }
+        feed.append(line(7e6), time: 1, now: 11)
+        feed.append(line(7e6), time: 1.0, now: 11.1)
+        feed.append(line(7e6), time: 1.1, now: 11.1)
+        XCTAssertEqual(feed.snapshot(now: 11.1).rows.count, 2, "the newest waits its turn")
+        // Another VFO: that line and the ones before it, at once.
+        feed.append(line(7.001e6), time: 1.12, now: 11.12)
+        XCTAssertEqual(feed.snapshot(now: 11.12).rows.map(\.centerFrequency), [7e6, 7e6, 7e6, 7.001e6])
+        // Another stream, its samples counted from zero: nothing gets stuck.
+        feed.append(line(7.001e6), time: 1.2, now: 11.12)
+        feed.append(line(7.001e6), time: 0.02, now: 12)
+        XCTAssertEqual(feed.snapshot(now: 12).rows.count, 6)
+        // Another tuner: waiting lines go too.
+        feed.append(line(7.001e6), time: 0.04, now: 12)
+        feed.clear()
+        XCTAssertTrue(feed.snapshot(now: 13).rows.isEmpty)
+    }
+
     func testListeningFollowsTheTunerShown() {
         let controller = makeController()
         listening(controller)

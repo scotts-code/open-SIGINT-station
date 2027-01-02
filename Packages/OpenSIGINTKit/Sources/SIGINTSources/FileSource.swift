@@ -66,6 +66,9 @@ public final class FileSource: SignalSource, @unchecked Sendable {
         lock.withLock { Status(isPlaying: playing, position: position, reachedEnd: reachedEnd, errorMessage: errorMessage) }
     }
 
+    /// Stream index of the file's first sample in the present time round.
+    public var streamOffset: Int { lock.withLock { loopOffset } }
+
     public var loops: Bool {
         get { lock.withLock { loopEnabled } }
         set { lock.withLock { loopEnabled = newValue } }
@@ -98,6 +101,11 @@ public final class FileSource: SignalSource, @unchecked Sendable {
         public var from: Int
         /// The sample that comes next instead.
         public var to: Int
+
+        public init(from: Int, to: Int) {
+            self.from = from
+            self.to = to
+        }
     }
 
     /// Moves playback to a sample index.

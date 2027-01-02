@@ -518,10 +518,8 @@ enum SignalCheckEngine {
         var start: (index: Int, rate: Double)?
         let begin = capture.sampleRange(channel: channel)?.upperBound ?? 0
         while start == nil {
-            if let held = capture.sampleRange(channel: channel), !held.isEmpty, held.upperBound != begin,
-               let newest = capture.slice(channel: channel, range: (held.upperBound - 1) ..< held.upperBound),
-               let tuned = newest.centerFrequency, abs(tuned - center) < 1 {
-                start = (held.upperBound, newest.sampleRate)
+            if let now = capture.tuning(channel: channel), now.range.upperBound != begin, abs(now.centerFrequency - center) < 1 {
+                start = (now.range.upperBound, now.sampleRate)
                 break
             }
             guard waited < 3, !Task.isCancelled else { return .nothing }
@@ -529,25 +527,25 @@ enum SignalCheckEngine {
             waited += 0.02
         }
         guard let start, let averager = SpectrumAverager(sampleRate: start.rate, centerFrequency: center) else { return .nothing }
-        var cursor = start.index + Int(settle * start.rate)
-        let end = cursor + max(Int(seconds * start.rate), 10 * averager.size)
-        let middle = Double(cursor + end) / 2 / start.rate
+        var position = start.index + Int(settle * start.rate)
+        let end = position + max(Int(seconds * start.rate), 10 * averager.size)
+        let middle = Double(position + end) / 2 / start.rate
+        let follower = RingFollower(engine: capture, tuner: channel, maximumLag: .infinity, from: position)
         waited = 0
-        while cursor + averager.size <= end {
-            guard !Task.isCancelled, let now = capture.sampleRange(channel: channel) else { return .nothing }
-            guard now.upperBound >= cursor + averager.size else {
+        while position + averager.size <= end {
+            guard !Task.isCancelled else { return .nothing }
+            guard let piece = follower.piece(of: averager.size) else {
                 guard waited < 5 else { return .nothing }
                 try? await Task.sleep(for: .milliseconds(20))
                 waited += 0.02
                 continue
             }
             waited = 0
-            cursor = max(cursor, now.lowerBound)
-            if let slice = capture.slice(channel: channel, range: cursor ..< cursor + averager.size) {
-                guard slice.sampleRate == start.rate, abs((slice.centerFrequency ?? 0) - center) < 1 else { return .moved }
-                if slice.missingSamples == 0, slice.count == averager.size { averager.add(slice.samples) }
-            }
-            cursor += averager.size
+            guard piece.sampleRate == start.rate, abs((piece.centerFrequency ?? 0) - center) < 1, piece.startIndex >= position else { return .moved }
+            position = piece.startIndex + averager.size
+            // Later than asked for, after a gap.
+            guard position <= end else { break }
+            averager.add(piece.samples)
         }
         guard let spectrum = averager.take(), spectrum.averages >= 5 else { return .nothing }
         let half = min(usableWidth / 2, 0.49 * start.rate)

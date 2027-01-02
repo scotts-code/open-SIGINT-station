@@ -1181,7 +1181,7 @@ actor DecoderEngine {
     }
 
     private var pipeline: DecoderPipeline?
-    private var cursor: Int?
+    private var follower: RingFollower?
     /// The Listen frequency the plan was made for.
     private var planListenHz: Double?
     /// The Listen filter it was made for.
@@ -1201,7 +1201,7 @@ actor DecoderEngine {
         pipeline = nil
         heldJob = nil
         planListenHz = nil
-        cursor = nil
+        follower = nil
     }
 
     /// Most samples read from the buffer per step before starting over
@@ -1251,32 +1251,29 @@ actor DecoderEngine {
             // The old one may have been a few seconds behind.
             let reach = min(back + (result.goingOn.count > new.kept.count ? 3 : 0), Self.maximumBacklogSeconds)
             let start = range.upperBound - Int(reach * rate)
-            cursor = max(range.lowerBound, new.kept.isEmpty ? start : min(start, cursor ?? start))
+            // Not from before the receiver was tuned here: that is another signal.
+            let tuned = capture.ring(channel: channel)?.segment(at: range.upperBound - 1)?.startIndex ?? range.lowerBound
+            let from = max(range.lowerBound, tuned, new.kept.isEmpty ? start : min(start, follower?.nextIndex ?? start))
+            // Starting may reach back the whole backlog, so there is room
+            // beyond it. Lost samples read as silence, so slots keep their time.
+            follower = RingFollower(engine: capture, tuner: channel, maximumLag: Self.maximumBacklogSeconds + 10, from: from, gaps: .silence)
             pipeline = new
             result.newPlan = plan
         }
-        guard let pipeline, var position = cursor else { return result }
-        guard !pipeline.plan.jobs.isEmpty else {
-            cursor = range.upperBound
-            return result
-        }
-        if position < range.lowerBound || Double(range.upperBound - position) > Self.maximumBacklogSeconds * rate {
-            // Fell out of the buffer: start again on the newest samples.
-            reset()
-            return result
-        }
+        guard let pipeline, let follower, !pipeline.plan.jobs.isEmpty else { return result }
         let piece = DecoderPlan.pieceLength(sampleRate: rate, atMost: 1 << 21)
-        while position < range.upperBound {
-            let end = min(position + piece, range.upperBound)
-            guard let slice = capture.slice(channel: channel, range: position ..< end), slice.startIndex == position, !slice.retuned,
-                  let events = pipeline.ingest(slice.samples, startIndex: position) else {
+        var position = follower.nextIndex ?? range.upperBound
+        while position < range.upperBound, let block = follower.next(limit: min(piece, range.upperBound - position)) {
+            // Retuned meanwhile, fell out of the buffer, or a stream that
+            // started over: the next step starts again on the newest samples.
+            guard block.centerFrequency == fc, block.sampleRate == rate,
+                  let events = pipeline.ingest(block.samples, startIndex: block.startIndex) else {
                 reset()
                 return result
             }
             result.events += isRecording ? events.map { atRecordedTime($0, pipeline.timeBase, capture, channel) } : events
-            position = slice.startIndex + slice.count
+            position = block.startIndex + block.count
         }
-        cursor = position
         // Keep slot timing on the wall clock if the sample clock wanders.
         // A recording can pause, so its count of samples is the only clock.
         if !isRecording, abs(pipeline.timeBase.time(ofSample: position) - now) > 0.5 {

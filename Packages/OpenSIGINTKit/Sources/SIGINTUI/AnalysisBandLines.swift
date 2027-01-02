@@ -10,6 +10,9 @@ import SIGINTStation
 /// One of the two yellow lines of the analysis band.
 public enum AnalysisBandEdge: Sendable { case lower, upper }
 
+/// A number of the analysis band that can be typed.
+public enum AnalysisBandNumber: Sendable { case lower, upper, center, width }
+
 /// What a ⇧-drag does, by where it starts.
 public enum AnalyzeDrag: Equatable, Sendable {
     /// Draws a time and frequency box.
@@ -46,6 +49,56 @@ extension StationController {
         if manualBand != nil { return "the analysis band" }
         if selectedBand != nil, let activeSelection { return "the band of " + activeSelection.name }
         return "everything on screen"
+    }
+
+    /// The band that turning Auto off starts from: the middle half of what
+    /// is on screen.
+    var startingBand: ClosedRange<Double> {
+        let quarter = viewport.visibleWidth / 4
+        let middle = viewport.frequency(atFraction: 0.5)
+        return (middle - quarter) ... (middle + quarter)
+    }
+
+    /// Sets the analysis band between two frequencies, in either order. It
+    /// stops at the edges of a saved box's band, as a box does.
+    public func setAnalysisBand(_ a: Double, _ b: Double) {
+        guard a.isFinite, b.isFinite, let kept = Self.clamp(a, b, to: savedBand), kept.upperBound > kept.lowerBound else { return }
+        analysisBand.mode = .manual(lower: kept.lowerBound, upper: kept.upperBound)
+    }
+
+    /// The narrowest band that can be typed or set with the slider, hertz.
+    static let narrowestAnalysisBand = 10.0
+
+    /// The widest: what the receiver captures.
+    var widestAnalysisBand: Double {
+        max(captureRate > 0 ? captureRate : viewport.visibleWidth, Self.narrowestAnalysisBand * 10)
+    }
+
+    /// Changes one number of the analysis band. With no band set, it starts
+    /// from `startingBand`.
+    /// - An edge leaves the other edge where it is. Past the other edge, the
+    ///   whole band moves and keeps its width.
+    /// - The center keeps the width, and the width keeps the center.
+    public func setAnalysisBand(_ number: AnalysisBandNumber, to hertz: Double) {
+        guard hertz.isFinite else { return }
+        let band = manualBand ?? startingBand
+        let width = band.upperBound - band.lowerBound
+        let center = (band.lowerBound + band.upperBound) / 2
+        switch number {
+        case .lower:
+            setAnalysisBand(hertz, hertz < band.upperBound ? band.upperBound : hertz + width)
+        case .upper:
+            setAnalysisBand(hertz > band.lowerBound ? band.lowerBound : hertz - width, hertz)
+        case .center:
+            setAnalysisBand(hertz - width / 2, hertz + width / 2)
+        case .width:
+            var half = min(max(hertz, Self.narrowestAnalysisBand), widestAnalysisBand) / 2
+            // Both sides stop together at a saved box's band, so the center stays.
+            if let savedBand, savedBand.contains(center) {
+                half = min(half, center - savedBand.lowerBound, savedBand.upperBound - center)
+            }
+            setAnalysisBand(center - half, center + half)
+        }
     }
 
     /// Back to analyzing the whole capture; the two lines go.
