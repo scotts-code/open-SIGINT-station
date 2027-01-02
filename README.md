@@ -13,8 +13,8 @@ for intercepting private communications.
 > **Status:** early development, version 0.1. The Mac app runs and is tested
 > on one Mac with an SDRplay RSPduo. There is no download yet: you build it
 > from source. Some features have only been tested on synthetic signals, and
-> their pages in `Docs/` say so. What is left before version 1 is in the
-> [version 1 plan](Docs/version-1-plan.md).
+> their pages in `Docs/` say so. The next steps are under
+> [Roadmap](#roadmap).
 
 ## What it does today
 
@@ -66,7 +66,7 @@ hardware can resolve.
 | FUNcube Dongle Pro+, HackRF Pro, RTL-SDR and networked SDRs | Additional receivers | Planned |
 
 One receiver runs at a time. Running several at once is
-[planned](Docs/version-1-plan.md).
+[planned](#roadmap).
 
 ## Safeguards
 
@@ -86,8 +86,7 @@ private terms you list. See "Privacy" in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 
-The [version 1 plan](Docs/version-1-plan.md) says on one page what version 1
-is, what is already in and what is left. The next big steps, in order:
+The next big steps, in order. Version 1 ends after step 2.
 
 1. Finish moving the engine out of the interface code
 2. Channels: several listeners and decoders at once on one receiver
@@ -203,7 +202,6 @@ included in this repository. Install them from their publisher.
 - **Developing:** [the station engine](Docs/station-engine.md),
   [radar test scenes](Docs/radar-test-scenes.md),
   [the Mac test checklist](Docs/mac-test-checklist.md),
-  [the version 1 plan](Docs/version-1-plan.md),
   [future features](Docs/future-features.md)
 
 ## Contributing

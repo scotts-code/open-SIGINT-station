@@ -1,7 +1,6 @@
 # Future features
 
-This is the list of features that are planned but not in v1. What v1 is, and
-what is left before it, is in the [version 1 plan](version-1-plan.md). When one of them
+This is the list of features that are planned but not in v1. When one of them
 gets built, take it off this list and give it its own doc. To suggest a new
 one, open an issue or a pull request that adds a row here.
 
