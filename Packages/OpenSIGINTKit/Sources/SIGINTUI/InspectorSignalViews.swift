@@ -366,6 +366,7 @@ struct MeasurementPane: View {
             if let id = item.signalID, let matches = inspector.matches[id] {
                 SignalMatchesView(matches: matches, signalID: id, inspector: inspector)
                     .padding(.top, 4)
+                OTHRRankingView(report: matches.identification.report)
             }
         }
     }
