@@ -1728,10 +1728,13 @@ public final class StationController {
         lastRecording = url
         savedRecording = nil
         let capture = self.capture, channel = displayedChannel
+        // Noted here, so that a stop counts however late the writing begins.
+        let start = capture.announceRecording(channel: channel)
         recordingStart = Task { [weak self] in
             let error = await Task.detached(priority: .userInitiated) { () -> Error? in
                 do {
-                    try capture.startRecording(baseURL: url, context: context, channel: channel, fromBufferSeconds: seconds)
+                    try capture.startRecording(baseURL: url, context: context, channel: channel, fromBufferSeconds: seconds,
+                                               announced: start)
                     return nil
                 } catch {
                     return error
