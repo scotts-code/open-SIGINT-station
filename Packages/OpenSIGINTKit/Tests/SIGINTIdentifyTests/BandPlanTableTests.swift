@@ -39,7 +39,7 @@ final class BandPlanTableTests: XCTestCase {
     func testVoiceSegmentsFollowTheRules() throws {
         let plan = try BandPlanTable.bundledUS()
         for segment in plan.segments where segment.source != "fcc-97" && ["lsb", "usb"].contains(segment.mode ?? "") {
-            guard segment.label.contains("SSB") else { continue }
+            guard segment.family == .voice, segment.tags?.contains("Amateur") == true else { continue }
             for rule in plan.rules where !rule.allowsPhone {
                 XCTAssertFalse(segment.lowerMHz < rule.upperMHz && segment.upperMHz > rule.lowerMHz, "\(segment.label) \(segment.lowerMHz)")
             }
@@ -74,6 +74,39 @@ final class BandPlanTableTests: XCTestCase {
         var misspelled = plan
         misspelled.channels[0].tags = ["Trians"]
         XCTAssertEqual(misspelled.validate().count, 1)
+    }
+
+    /// On HF a stretch names its mode wherever there is a convention.
+    func testHFNamesTheMode() throws {
+        let plan = try BandPlanTable.bundledUS()
+        let expected: [(Double, String, String)] = [
+            (1.9, "lsb", "LSB"), (3.7, "lsb", "LSB"), (5.36, "usb", "USB, data"), (7.2, "lsb", "LSB"), (14.3, "usb", "USB"), (28.4, "usb", "USB"),
+            (6.1, "am", "AM"), (9.65, "am", "AM"), (10.0, "am", "AM"), (8.85, "usb", "USB, SELCAL"), (8.25, "usb", "USB"), (11.2, "usb", "USB"),
+        ]
+        for (megahertz, mode, short) in expected {
+            let here = plan.segments.filter { $0.lowerMHz <= megahertz && megahertz < $0.upperMHz }
+            XCTAssertEqual(here.map(\.short), [short], "\(megahertz)")
+            XCTAssertEqual(here.first?.mode, mode, "\(megahertz)")
+        }
+        // By custom, voice is LSB below 10 MHz and USB above.
+        for segment in plan.segments where segment.lowerMHz < 30 && segment.source != "fcc-97" && segment.family == .voice && segment.tags == ["Amateur"] {
+            guard segment.mode != "am" else { continue }
+            XCTAssertEqual(segment.mode, segment.upperMHz < 10 ? "lsb" : "usb", "\(segment.lowerMHz)")
+        }
+    }
+
+    /// The oceanic frequencies of 47 CFR 87.263(d), each inside a band that
+    /// expects SELCAL.
+    func testOceanicRouteFrequencies() throws {
+        let plan = try BandPlanTable.bundledUS()
+        let routes = plan.channels.filter { $0.label.hasSuffix("air routes") }
+        XCTAssertEqual(routes.count, 68)
+        for channel in routes {
+            let segment = plan.segments.first { $0.lowerMHz <= channel.megahertz && channel.megahertz < $0.upperMHz }
+            XCTAssertEqual(segment?.label.contains("SELCAL"), true, "\(channel.megahertz)")
+        }
+        XCTAssertEqual(plan.usualMode(at: 8_846_000)?.entry, "Caribbean air routes")
+        XCTAssertEqual(routes.first { $0.megahertz == 13.3 }?.label, "Pacific air routes")
     }
 
     func testSignalsOfInterestAreListed() throws {

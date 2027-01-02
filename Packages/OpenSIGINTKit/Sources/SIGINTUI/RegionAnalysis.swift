@@ -82,7 +82,9 @@ public struct WaterfallRegion: Sendable, Equatable {
         // before it: take the box from there, but not from before the run.
         let between = max(Int(older.sampleRate / max(linesPerSecond, 0.1)), older.samplesPerLine, 1)
         let start = max(min(older.sampleIndex - between, newer.sampleIndex - 1), 0)
-        let startTime = older.time - Double(older.sampleIndex - start) / older.sampleRate
+        // A recording's lines can be drawn all at once: go by its samples.
+        let startTime = newer.recorded != nil ? newer.time - Double(newer.sampleIndex - start) / newer.sampleRate
+            : older.time - Double(older.sampleIndex - start) / older.sampleRate
         return WaterfallRegion(channel: newer.channel, frequency: min(f0, f1) ... max(f0, f1), lines: first ... last,
                                time: min(startTime, newer.time) ... newer.time, samples: start ..< max(newer.sampleIndex, start),
                                sampleRate: older.sampleRate, restarted: runStart > first)
@@ -166,13 +168,7 @@ public struct ExtractedRegion: Sendable {
 
     /// "16:52:30" today, "Dec 29, 2026, 16:52:30" on another day.
     func startText(now: Date = Date(), timeZone: TimeZone = .current) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = calendar.isDate(startDate, inSameDayAs: now) ? "HH:mm:ss" : "MMM d, yyyy, HH:mm:ss"
-        return formatter.string(from: startDate)
+        PlaybackClock.dated(startDate, now: now, timeZone: timeZone)
     }
 
     /// - Parameters:

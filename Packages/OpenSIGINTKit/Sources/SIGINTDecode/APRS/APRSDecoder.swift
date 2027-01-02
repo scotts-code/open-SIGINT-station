@@ -20,6 +20,17 @@ public struct APRSDecoder: SignalDecoder {
 
     /// Longest packet, seconds, with the flags after it.
     public static let longestSeconds = 2.8
+    /// Live, a channel that stays busy (voice) is searched for weak packets
+    /// this many seconds at a time.
+    public static let busySeconds = 1.0
+
+    /// What a live channel has been searched for weak packets, in the time of `DecoderInput.startTime`.
+    private final class Searched {
+        /// Transmissions that had ended and were searched whole.
+        var ended: [ClosedRange<Double>] = []
+        /// Up to here in transmissions that had not.
+        var busyTo: Double?
+    }
 
     public init() {}
 
@@ -31,19 +42,43 @@ public struct APRSDecoder: SignalDecoder {
         }
         let rate = PacketReceiver.rate
         let receiver = PacketReceiver(iq: Resampler.baseband(input.block.samples, sampleRate: input.block.sampleRate, shiftHz: center - fc, outputRate: rate))
-        // A live window overlaps the ones before and after it. The slower
-        // search leaves out what they take.
-        var part: Range<Int>?
-        if input.memory != nil {
-            let first = min(receiver.count, Int(input.alreadyRead * rate))
-            part = first ..< max(first, receiver.count - Int(Self.longestSeconds * rate))
-        }
         let floor = receiver.noisePower
-        return receiver.run(in: part).map { found in
+        let chosen = input.memory.flatMap { memory in memory.isLast ? nil : Self.choose(receiver, input.startTime ?? 0, memory) }
+        return receiver.run(only: chosen).map { found in
             let (text, fields) = Self.describe(found)
             return DecodedMessage(decoderID: Self.id, timeOffset: Double(found.samples.lowerBound) / rate, frequencyHz: center,
                                   snrDB: receiver.snrDB(found.samples, noise: floor), text: text, fields: fields)
         }
+    }
+
+    /// Live windows overlap, and the search for weak packets is slow. So a
+    /// transmission is searched once, as soon as it has ended, and one that
+    /// goes on a stretch at a time.
+    private static func choose(_ receiver: PacketReceiver, _ start: Double, _ memory: DecoderMemory) -> [PacketReceiver.Burst] {
+        let searched = memory.state as? Searched ?? Searched()
+        memory.state = searched
+        let rate = PacketReceiver.rate, end = start + Double(receiver.count) / rate
+        searched.ended.removeAll { $0.upperBound < start }
+        // Long enough before the end for any packet to be whole.
+        let whole = end - longestSeconds, from = max(start, searched.busyTo ?? start)
+        let isDue = whole - from >= busySeconds
+        var out: [PacketReceiver.Burst] = []
+        for var burst in receiver.bursts() {
+            let time = start + Double(burst.range.lowerBound) / rate ... start + Double(burst.range.upperBound) / rate
+            // Its edges move a little with the noise beside it.
+            if searched.ended.contains(where: { $0.lowerBound - 0.1 < time.lowerBound && time.upperBound < $0.upperBound + 0.1 }) { continue }
+            if time.upperBound < end - 0.05 {
+                searched.ended.append(time)
+            } else {
+                guard isDue, time.lowerBound < whole else { continue }
+                // A packet that began just before is taken in whole.
+                let first = max(burst.range.lowerBound, Int((from - 0.65 - start) * rate))
+                burst.range = first ..< burst.range.upperBound
+            }
+            out.append(burst)
+        }
+        if isDue { searched.busyTo = whole }
+        return out
     }
 
     static func describe(_ found: ReceivedFrame) -> (text: String, fields: [String: String]) {
@@ -79,6 +114,10 @@ public struct APRSDecoder: SignalDecoder {
         fields["altitudeFeet"] = report.altitudeFeet.map(String.init)
         fields["addressee"] = report.addressee
         fields["status"] = report.micEStatus
+        if let equipment = report.equipment {
+            fields["equipment"] = equipment.code
+            fields[DecodedMessage.explanationField] = equipment.text
+        }
         if !report.text.isEmpty { fields["comment"] = report.text }
         return (frame.source.text + ": " + report.summary + via, fields)
     }

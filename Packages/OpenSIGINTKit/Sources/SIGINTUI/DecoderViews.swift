@@ -36,7 +36,7 @@ public struct DecoderMenuItems: View {
             .help("Shows the callsigns, messages and data of D-STAR transmissions on the Listen frequency, live or in a recording being played. The voice is not decoded.")
         Toggle("Live CW to Text", isOn: live(\.cwLive))
             .help("Reads Morse code on the Listen frequency as text, 5 to 60 words a minute, live or in a recording being played.")
-        Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive, tab: "aircraft"))
+        Toggle("Live ADS-B Aircraft", isOn: live(\.adsbLive))
             .help("Lists the aircraft heard on 1090 MHz: flight, altitude, speed and position. Tune to 1090 MHz at 5 MS/s or more.")
         Toggle("Live RTTY to Text", isOn: live(\.rttyLive))
             .help("Reads radioteletype (RTTY) inside the Listen filter as text, live or in a recording being played.")
@@ -62,8 +62,10 @@ public struct DecoderMenuItems: View {
             .help("Reads the strongest MFSK16 signal inside the Listen filter as text, live or in a recording being played. The text comes about 5 s behind.")
         Toggle("Live APRS", isOn: live(\.aprsLive))
             .help("Reads amateur packet radio: positions, weather and messages. Watches 144.390 and 145.825 MHz inside the capture, and the Listen frequency.")
-        Toggle("Live SSTV Pictures", isOn: live(\.sstvLive, tab: "pictures"))
-            .help("Shows slow-scan TV pictures as they arrive, from inside the Listen filter, on sideband or FM, and from the space station on 145.800 MHz.")
+        Toggle("Live SSTV Pictures", isOn: live(\.sstvLive))
+            .help("Shows slow-scan TV pictures as they arrive, on sideband or FM: on 14.230 MHz and the other usual SSTV frequencies inside the capture, and inside the Listen filter.")
+        Toggle("Live SELCAL Aircraft Calls", isOn: live(\.selcalLive))
+            .help("Lists the code of each aircraft that is called with SELCAL tones, on every channel of the HF air route bands inside the capture. To read one channel, such as a VHF one, choose the Listen frequency in Decoder Settings.")
         #if os(macOS)
         Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
@@ -73,8 +75,17 @@ public struct DecoderMenuItems: View {
         }))
         .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, which you install.")
         #endif
+        #if os(macOS)
+        OpenSettingsButton(controller: controller, title: "Decoder Settings…", tab: .decoders)
+            .help("Where each live decoder looks, the MARS and CAP bands, and the Meshtastic region.")
+        #else
         Toggle("Include MARS and CAP Bands", isOn: binding(\.marsAndCAP))
             .help("D-STAR is decoded in the amateur bands. This adds 138-144 and 148-149.9 MHz, used by MARS and the Civil Air Patrol.")
+        Menu("Where Decoders Look") {
+            DecoderPlaceList(controller: controller)
+        }
+        .help("Lets each live decoder look only in the Listen filter or the analysis band, or on all its standard frequencies.")
+        #endif
         Divider()
         Menu("Decode Selection") {
             // With several boxes: which one. Choosing one makes it active.
@@ -82,15 +93,10 @@ public struct DecoderMenuItems: View {
                 SelectionPicker(controller: controller)
                 Divider()
             }
-            ForEach(decoders.selectionDecoders) { item in
-                Button(item.name) {
-                    openWindow(id: DecoderWindow.windowID)
-                    Task { await decoders.decodeSelection(decoderID: item.id) }
-                }
-            }
+            DecodeBoxItems(controller: controller)
         }
         .disabled(controller.selections.isEmpty)
-        .help("Runs a decoder on the active box, from its raw signal.")
+        .help("Runs a decoder on the active box, from its raw signal. The result shows beside the box.")
         Button("Send Channel to Another Program…") {
             decoders.tab = "outside"
             openWindow(id: DecoderWindow.windowID)
@@ -123,13 +129,12 @@ public struct DecoderMenuItems: View {
 
     /// A live decoder's switch: turned on, it also opens the window that
     /// shows what the decoder is doing.
-    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>, tab: String = "log") -> Binding<Bool> {
+    /// Turning one on shows its text in the Decode panel.
+    private func live(_ path: WritableKeyPath<DecoderSettings, Bool>) -> Binding<Bool> {
         let decoders = controller.decoders
         return Binding(get: { decoders.settings[keyPath: path] }, set: { on in
-            decoders.settings[keyPath: path] = on
-            guard on else { return }
-            decoders.tab = tab
-            openWindow(id: DecoderWindow.windowID)
+            guard let id = PanelDecoder.all.first(where: { $0.isLive == path })?.id else { return }
+            decoders.setLive(id, on)
         })
     }
 }
@@ -347,55 +352,112 @@ private struct OutsideDecoderTab: View {
 private struct DecodeLogTab: View {
     let controller: StationController
     @State private var selection: DecodeLogEntry.ID?
+    @State private var list = HeldList<DecodeLogEntry>()
 
     var body: some View {
         @Bindable var decoders = controller.decoders
-        VStack(alignment: .leading, spacing: 6) {
-            LiveStatusView(controller: controller)
-            HStack {
-                TextField("Search messages", text: $decoders.filter)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 260)
-                Toggle("Show undecoded LoRa", isOn: $decoders.settings.showUndecodedLoRa)
-                Spacer()
-                Text("\(decoders.entries.count) messages").foregroundStyle(.secondary)
-                #if os(macOS)
-                Button("Export CSV…") { DecoderPanels.save(text: decoders.csv(), name: "decoded-messages.csv") }
-                    .disabled(decoders.entries.isEmpty)
-                    .help("Saves the log as a CSV file. Messages are kept in memory only until you export them.")
-                #endif
-                Button("Clear") { decoders.clearLog() }
-                    .disabled(decoders.entries.isEmpty)
+        let newest = decoders.filteredEntries
+        let waiting = list.waiting(newest)
+        ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 6) {
+                LiveStatusView(controller: controller)
+                HStack {
+                    TextField("Search messages", text: $decoders.filter)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 260)
+                    Toggle("Show undecoded LoRa", isOn: $decoders.settings.showUndecodedLoRa)
+                    Spacer()
+                    if waiting > 0 {
+                        ShowNewestButton(waiting: waiting) {
+                            list.release()
+                            // Once the new rows are in the table.
+                            if let first = newest.first { Task { proxy.scrollTo(first.id, anchor: .top) } }
+                        }
+                    }
+                    Text("\(decoders.entries.count) messages").foregroundStyle(.secondary)
+                    #if os(macOS)
+                    Button("Export CSV…") { DecoderPanels.save(text: decoders.csv(), name: "decoded-messages.csv") }
+                        .disabled(decoders.entries.isEmpty)
+                        .help("Saves the log as a CSV file. Messages are kept in memory only until you export them.")
+                    #endif
+                    Button("Clear") { decoders.clearLog() }
+                        .disabled(decoders.entries.isEmpty)
+                }
+                table(list.shown(newest), proxy: proxy)
             }
-            Table(decoders.filteredEntries, selection: $selection) {
-                TableColumn("UTC") { (entry: DecodeLogEntry) in
-                    Text(DecodeClock.shared.utcText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
-                }
-                .width(min: 70, ideal: 110)
-                TableColumn("Local time") { (entry: DecodeLogEntry) in
-                    Text(DecodeClock.shared.localText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
-                }
-                .width(min: 70, ideal: 110)
-                TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
-                    .width(min: 90, ideal: 140)
-                TableColumn("Frequency") { (entry: DecodeLogEntry) in
-                    Text(FrequencyLabel.mhz(entry.frequencyHz)).monospacedDigit()
-                }
-                .width(min: 90, ideal: 120)
-                TableColumn("SNR") { (entry: DecodeLogEntry) in
-                    Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "–").monospacedDigit()
-                }
-                .width(min: 50, ideal: 60)
-                TableColumn("Message") { (entry: DecodeLogEntry) in
-                    // Wraps, and the row grows with it.
-                    Text(entry.text)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .help(entry.text)
-                }
-                .width(min: 200, ideal: 380)
+        }
+    }
+
+    private func table(_ rows: [DecodeLogEntry], proxy: ScrollViewProxy) -> some View {
+        let decoders = controller.decoders
+        return Table(rows, selection: $selection) {
+            TableColumn("UTC") { (entry: DecodeLogEntry) in
+                Text(DecodeClock.shared.utcText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
             }
+            .width(min: 70, ideal: 110)
+            TableColumn("Local time") { (entry: DecodeLogEntry) in
+                Text(DecodeClock.shared.localText(entry.time)).monospacedDigit().help(DecodeClock.shared.full(entry.time))
+            }
+            .width(min: 70, ideal: 110)
+            TableColumn("Source") { (entry: DecodeLogEntry) in Text(entry.shownSource) }
+                .width(min: 90, ideal: 140)
+            TableColumn("Frequency") { (entry: DecodeLogEntry) in
+                Text(FrequencyLabel.column(entry.frequencyHz)).monospacedDigit()
+            }
+            .width(min: 90, ideal: 120)
+            TableColumn("SNR") { (entry: DecodeLogEntry) in
+                Text(entry.snrDB.map { String(format: "%+.0f dB", $0) } ?? "–").monospacedDigit()
+            }
+            .width(min: 50, ideal: 60)
+            TableColumn("Message") { (entry: DecodeLogEntry) in
+                // Wraps, and the row grows with it.
+                DecodedText(entry)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .help(entry.text)
+            }
+            .width(min: 200, ideal: 380)
+        }
+        #if os(macOS)
+        .background(TableTopReader { isAtTop in list.moved(toTop: isAtTop, shown: decoders.filteredEntries) })
+        #endif
+        .onChange(of: decoders.filter) { list.renew(decoders.filteredEntries) }
+        .onChange(of: decoders.entries.isEmpty) { list.release() }
+        // From a decoder's mark on the display: its newest line.
+        .onAppear { showEntry(in: proxy) }
+        .onChange(of: decoders.openRequests) { showEntry(in: proxy) }
+    }
+
+    private func showEntry(in proxy: ScrollViewProxy) {
+        guard let id = controller.decoders.shownEntryID else { return }
+        controller.decoders.shownEntryID = nil
+        list.renew(controller.decoders.filteredEntries)
+        selection = id
+        // Once its row is in the table.
+        Task { proxy.scrollTo(id) }
+    }
+}
+
+/// Where every live decoder looks, one picker each: submenus in a menu,
+/// pop-up buttons in a form.
+struct DecoderPlaceList: View {
+    let controller: StationController
+
+    var body: some View {
+        ForEach(PlacedDecoder.all) { decoder in DecoderPlacePicker(decoders: controller.decoders, decoder: decoder) }
+    }
+}
+
+/// Where one live decoder looks: a submenu in the Decode menu, a pop-up
+/// button in the Decoders window.
+private struct DecoderPlacePicker: View {
+    let decoders: DecoderController
+    let decoder: PlacedDecoder
+
+    var body: some View {
+        Picker(decoder.name, selection: Binding(get: { decoders.settings.place(of: decoder) }, set: { decoders.setPlace($0, of: decoder) })) {
+            ForEach(decoder.places, id: \.self) { Text(decoder.title(of: $0)).tag($0) }
         }
     }
 }
@@ -405,13 +467,16 @@ struct LiveStatusView: View {
     let controller: StationController
     /// Shows only this decoder's lines, by the start of its label ("ADS-B"); nil shows all.
     var only: String?
+    /// Closed until the user opens it, and kept as they left it.
+    @AppStorage("decoders.liveListOpen") private var isOpen = false
 
     var body: some View {
         let decoders = controller.decoders
-        let jobs: [DecodeJobStatus] = decoders.jobs.filter { $0.label.hasPrefix(only ?? "") }
+        let rows: [LiveDecoderRow] = decoders.liveRows(only: only)
+        let notes: [String] = DecoderController.notes(decoders.planNotes, about: only)
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV or ADS-B in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL or ADS-B in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")
@@ -425,16 +490,81 @@ struct LiveStatusView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            ForEach(jobs) { job in
-                HStack {
-                    Text(job.label).bold()
-                    Text(job.text { DecodeClock.shared.both($0) }).foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
+            if !rows.isEmpty {
+                DisclosureGroup(isExpanded: $isOpen) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
+                            GridRow {
+                                Text("Decoder")
+                                Text("Looks in")
+                                Text("Now reading")
+                                Text("Status")
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            ForEach(rows) { row in LiveDecoderGridRow(decoders: decoders, row: row) }
+                        }
+                        .font(.callout)
+                        ForEach(notes, id: \.self) { note in
+                            Text(note).font(.callout).foregroundStyle(.orange)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Live decoders").bold()
+                        Text(LiveDecoderRow.summary(rows)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                        if !isOpen, !notes.isEmpty || rows.contains(where: \.needsAttention) {
+                            Text("Open for a note").foregroundStyle(.orange)
+                        }
+                    }
+                    .font(.callout)
                 }
-                .font(.callout)
+                .help("Where each live decoder looks, its exact frequencies and what it is doing.")
+            } else {
+                // A decoder with one frequency, such as ADS-B, tuned away from it.
+                ForEach(notes, id: \.self) { note in
+                    Text(note).font(.callout).foregroundStyle(.orange)
+                }
             }
-            ForEach(DecoderController.notes(decoders.planNotes, about: only), id: \.self) { note in
-                Text(note).font(.callout).foregroundStyle(.orange)
+        }
+    }
+}
+
+/// One live decoder: its name, where it looks, and its bands.
+private struct LiveDecoderGridRow: View {
+    let decoders: DecoderController
+    let row: LiveDecoderRow
+
+    var body: some View {
+        GridRow {
+            Text(row.name).bold()
+            placeButton
+            VStack(alignment: .leading, spacing: 2) {
+                if row.jobs.isEmpty { Text("Nothing now").foregroundStyle(.secondary) }
+                ForEach(row.jobs) { job in Text(LiveDecoderRow.band(of: job)).monospacedDigit() }
             }
+            VStack(alignment: .leading, spacing: 2) {
+                if row.jobs.isEmpty { Text("Waiting").foregroundStyle(.secondary) }
+                ForEach(row.jobs) { job in
+                    Text(row.status(of: job) { DecodeClock.shared.both($0) })
+                        .foregroundStyle(job.problem == nil ? Color.secondary : Color.orange)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var placeButton: some View {
+        if row.place != nil, let decoder = PlacedDecoder.all.first(where: { $0.id == row.id }) {
+            DecoderPlacePicker(decoders: decoders, decoder: decoder)
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .help("Where \(decoder.name) looks for its signal. The Listen filter and the analysis band limit it to that part of the spectrum.")
+                .accessibilityLabel("\(decoder.name) looks in")
+        } else {
+            Text(row.id == "dstar" ? "Listen frequency" : "Its own frequency").foregroundStyle(.secondary)
         }
     }
 }

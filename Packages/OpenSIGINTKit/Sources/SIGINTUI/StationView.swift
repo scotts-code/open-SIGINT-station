@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 /// controls.
 public struct StationView: View {
     @State private var controller: StationController
+    @Environment(\.openWindow) private var openWindow
 
     /// A station screen with its own controller.
     public init() {
@@ -33,17 +34,10 @@ public struct StationView: View {
 
     public var body: some View {
         HStack(spacing: 0) {
-            ScrollView {
-                // A fixed width, leading-aligned: content a little too wide
-                // for the column then runs off the right edge instead of
-                // being centered and clipped on the left.
-                StationControls(controller: controller)
-                    .frame(width: Self.sidebarWidth - 24, alignment: .leading)
-                    .padding(12)
-            }
-            .frame(width: Self.sidebarWidth)
-            // Nothing in the sidebar draws over the spectrum next to it.
-            .clipped()
+            Sidebar(controller: controller)
+                .frame(width: Self.sidebarWidth)
+                // Nothing in the sidebar draws over the spectrum next to it.
+                .clipped()
             Divider()
             VStack(spacing: 0) {
                 if let offer = controller.continueAnalysisOffer {
@@ -52,6 +46,10 @@ public struct StationView: View {
                 }
                 StatusBar(controller: controller)
                 Divider()
+                if let notice = controller.memories.notice {
+                    MemoryNoticeBar(controller: controller, notice: notice)
+                    Divider()
+                }
                 if !controller.messages.isEmpty {
                     MessageBar(controller: controller)
                     Divider()
@@ -64,6 +62,9 @@ public struct StationView: View {
                         ListenZoomStrip(controller: controller)
                     }
                 }
+                if controller.decoders.panel.isShown, controller.sourceName != nil || controller.decoders.anyOn {
+                    DecodePanel(controller: controller)
+                }
                 if controller.fileSource != nil {
                     Divider()
                     FileTransport(controller: controller)
@@ -71,6 +72,8 @@ public struct StationView: View {
             }
         }
         .environment(controller)
+        // From the Decode panel, a box's result or the mark of a signal sent to another program.
+        .onChange(of: controller.decoders.openRequests) { openWindow(id: DecoderWindow.windowID) }
         .onAppear {
             let controller = controller
             controller.scanReceiversInBackground { controller.reopenLastReceiver() }
@@ -118,7 +121,7 @@ public struct StationView: View {
         .sheet(isPresented: $controller.showingOpenAnalysis) {
             OpenAnalysisPanel(controller: controller) { controller.showingOpenAnalysis = false }
         }
-        .sheet(isPresented: $controller.showingResetSettings) { ResetSettingsSheet(controller: controller) }
+        .memorySheets(controller)
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
@@ -338,14 +341,14 @@ private struct TimerStrip: View {
                 }
             }
             Menu {
+                #if os(macOS)
+                OpenSettingsButton(controller: controller, title: "Choose Timers…", tab: .general)
+                #else
                 ForEach(StationTimer.allCases) { timer in
-                    Toggle(timer.name, isOn: Binding(
-                        get: { controller.visibleTimers.contains(timer) },
-                        set: { on in
-                            if on { controller.visibleTimers.insert(timer) } else { controller.visibleTimers.remove(timer) }
-                        }
-                    ))
+                    Toggle(timer.name, isOn: Binding(get: { controller.visibleTimers.contains(timer) },
+                                                     set: { controller.setTimer(timer, shown: $0) }))
                 }
+                #endif
                 Divider()
                 Button("Show System Log") { openWindow(id: EventLogWindow.windowID) }
             } label: {
@@ -367,8 +370,13 @@ extension StatusBar {
     }
 }
 
+/// Plays, pauses and moves the open recording, as a video player does: while
+/// the slider is dragged the waterfall and spectrum show the place it is at,
+/// drawn from the file, and the recording moves there once it is let go.
 private struct FileTransport: View {
     let controller: StationController
+    /// Where the slider is held, 0 to 1.
+    @State private var held: Double?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -378,44 +386,159 @@ private struct FileTransport: View {
                 Image(systemName: controller.isPlayingFile ? "pause.fill" : "play.fill").frame(width: 20)
             }
             .keyboardShortcut(.space, modifiers: [])
-            Slider(value: Binding(get: { controller.fileProgress }, set: { controller.seekFile(toFraction: $0) }), in: 0 ... 1)
+            .help(controller.isPlayingFile ? "Pause (Space)" : "Play (Space)")
+            .accessibilityLabel(controller.isPlayingFile ? "Pause" : "Play")
+            Slider(value: place, in: 0 ... 1) { Text("Place in the recording") } onEditingChanged: { editing in
+                if editing {
+                    controller.beginBrowsing()
+                    held = controller.fileProgress
+                } else {
+                    held = nil
+                    controller.endBrowsing()
+                }
+            }
+            .labelsHidden()
+            .help("Place in the recording\nDrag to see another moment: left is earlier, right is later. Let go to carry on from there.")
+            readout
         }
         .padding(10)
+    }
+
+    private var place: Binding<Double> {
+        Binding(get: { held ?? controller.fileProgress }, set: { value in
+            // Moved without a drag (the keyboard, VoiceOver): at once.
+            guard held != nil else { return controller.movePlayback(toFraction: value) }
+            held = value
+            controller.browse(toFraction: value)
+        })
+    }
+
+    @ViewBuilder private var readout: some View {
+        if let clock = controller.playbackClock {
+            let text: String = held.map { clock.moveText(from: controller.fileProgress, to: $0) } ?? clock.text(at: controller.fileProgress)
+            // As wide as its longest text, so the slider keeps its length.
+            Text(clock.widestText)
+                .hidden()
+                .overlay(alignment: .trailing) { Text(text).foregroundStyle(held == nil ? .secondary : .primary) }
+                .font(.caption.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+                .help(clock.help)
+        }
     }
 }
 
 // MARK: Controls
 
-private struct StationControls: View {
+/// The sidebar: the controls that stay in view, the tabs, and the chosen
+/// tab's sections (`SidebarTab.sections`), which scroll.
+private struct Sidebar: View {
     @Bindable var controller: StationController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Collapsible(controller: controller, section: .source) {
-                SourceSection(controller: controller)
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                if controller.sourceName != nil { PinnedControls(controller: controller) }
+                Picker("Sidebar tab", selection: $controller.sidebarTab) {
+                    ForEach(SidebarTab.allCases) { tab in Text(tab.title).tag(tab) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help(SidebarTab.allCases.map(\.help).joined(separator: "\n") + "\n⌘1, ⌘2 and ⌘3 switch.")
             }
-            if controller.receiver != nil {
-                Collapsible(controller: controller, section: .receiver) { TuningSection(controller: controller) }
+            .frame(width: StationView.sidebarWidth - 24, alignment: .leading)
+            .padding(12)
+            Divider()
+            ScrollView {
+                // A fixed width, leading-aligned: content a little too wide
+                // for the column then runs off the right edge instead of
+                // being centered and clipped on the left.
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(controller.sidebarTab.sections.filter { isShown($0) }, id: \.self) { section in
+                        Collapsible(controller: controller, section: section) { content(of: section) }
+                    }
+                }
+                .frame(width: StationView.sidebarWidth - 24, alignment: .leading)
+                .padding(12)
             }
-            if controller.sourceName != nil {
-                Collapsible(controller: controller, section: .audio) { ListenSection(controller: controller) }
-            }
-            if controller.receiver != nil {
-                Collapsible(controller: controller, section: .antenna) { AntennaSection(controller: controller) }
-            }
-            Collapsible(controller: controller, section: .display) { DisplaySection(controller: controller) }
-            Collapsible(controller: controller, section: .analysisBand) { AnalysisBandSection(controller: controller) }
-            Collapsible(controller: controller, section: .history) { HistorySection(controller: controller) }
-            Collapsible(controller: controller, section: .events) {
-                // Small controls, so the list picker, buttons and sort menu fit the column.
-                EventsSection(controller: controller).controlSize(.small)
-            }
-            Collapsible(controller: controller, section: .propagation) { PropagationSection(controller: controller) }
-            if controller.receiver != nil {
-                Collapsible(controller: controller, section: .recording) { RecordingSection(controller: controller) }
-            }
+            // Each tab starts at its top.
+            .id(controller.sidebarTab)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func isShown(_ section: SidebarSection) -> Bool {
+        switch section {
+        case .receiver: return controller.receiver != nil
+        case .audio: return controller.sourceName != nil
+        default: return true
+        }
+    }
+
+    @ViewBuilder
+    private func content(of section: SidebarSection) -> some View {
+        switch section {
+        case .source: SourceSection(controller: controller)
+        case .receiver: TuningSection(controller: controller)
+        case .audio: ListenSection(controller: controller)
+        case .memories: MemoriesSection(controller: controller)
+        case .lists: ListsSection(controller: controller)
+        case .display: DisplaySection(controller: controller)
+        case .waterfall: WaterfallSection(controller: controller)
+        case .analysisBand: AnalysisBandSection(controller: controller)
+        case .events:
+            // Small controls, so the list picker, buttons and sort menu fit the column.
+            EventsSection(controller: controller).controlSize(.small)
+        case .recording: RecordingSection(controller: controller)
+        case .propagation: PropagationSection(controller: controller)
+        }
+    }
+}
+
+/// Zoom, Listen and the memory steps, above the tabs: all are used while
+/// tuning, whichever tab is open.
+private struct PinnedControls: View {
+    let controller: StationController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Zoom")
+                Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .help("Zoom in (⌘=), centered on the listening frequency or the analysis band if one is on screen, else the middle. Pinch, or scroll with ⌘ held, to zoom at the pointer.")
+                Button { controller.zoom(by: 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
+                    .help("Zoom out (⌘-).")
+                Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .disabled(!controller.canZoomBack)
+                    .help("Back to the previous zoom (⌘[).")
+                Button("Full span") { controller.zoomToFullSpan() }
+                    .disabled(!controller.isZoomed)
+                    .help("Show the whole capture (⌘0, or Esc while zoomed).")
+            }
+            HStack {
+                Toggle("Listen", isOn: Binding(get: { controller.audio.enabled }, set: { controller.setAudioEnabled($0) }))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Listen to the signal under the VFO (⌘L). Its other controls are in the Radio tab.")
+                Text(controller.summary(for: .audio) ?? "")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Always there, so nothing moves when Listen goes on.
+                Button {
+                    controller.audio.muted.toggle()
+                } label: {
+                    Image(systemName: controller.audio.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .frame(width: 18)
+                }
+                .disabled(!controller.audio.enabled)
+                .accessibilityLabel(controller.audio.muted ? "Unmute" : "Mute")
+                .help("Mute the speakers (⌥⌘M).")
+            }
+            if !controller.memories.book.memories.isEmpty { MemoryStepRow(controller: controller) }
+        }
     }
 }
 
@@ -568,18 +691,13 @@ private struct TuningSection: View {
                     NotchWarning(controller: controller, hit: hit, what: "This frequency")
                 }
                 InputSelector(controller: controller, channel: channel, isDual: isDual, isHackRF: isHackRF)
+                AntennaRows(controller: controller)
                 if !isDual { sampleRatePicker }
                 gainControls
                 AreaResetButton(controller: controller, area: .receiver, title: "Reset Gain and Filters")
                 ForEach(issues, id: \.self) { issue in
                     Text(issue).font(.caption).foregroundStyle(.orange)
                 }
-                #if os(macOS)
-                Toggle("Keep Mac awake while streaming", isOn: $controller.keepAwakeWhileStreaming)
-                    .help("Stops the Mac from idle-sleeping while a receiver streams, so long captures keep running. "
-                          + "The screen can still lock and turn off. Closing the lid still sleeps the Mac. "
-                          + "Off: the receiver is released before sleep and reopened on wake.")
-                #endif
             }
         }
         .onAppear { syncFrequencyText() }
@@ -1553,17 +1671,17 @@ private struct LevelMeter: View {
     }
 }
 
-private struct AntennaSection: View {
+/// The antenna profile on the chosen input, in the Receiver section.
+private struct AntennaRows: View {
     let controller: StationController
     @State private var showingEditor = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle("Antenna")
             if controller.antennas.isEmpty {
                 Text("No antenna profiles yet.").font(.caption).foregroundStyle(.secondary)
             } else {
-                Picker("On this input", selection: Binding(
+                Picker("Antenna profile", selection: Binding(
                     get: { controller.activeAntenna?.id ?? "" },
                     set: { id in if !id.isEmpty { controller.switchAntenna(to: id) } }
                 )) {
@@ -1645,10 +1763,11 @@ private struct DisplaySection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                SectionTitle("Display")
+                SectionTitle(SidebarSection.display.title)
                 Spacer()
                 AreaResetButton(controller: controller, area: .display)
             }
+            SidebarGroupTitle("Changes what your tools read")
             Picker("FFT size", selection: $controller.waterfall.fftSize) {
                 ForEach(SpectrumAnalyzer.supportedSizes, id: \.self) { Text("\($0)").tag($0) }
             }
@@ -1661,37 +1780,13 @@ private struct DisplaySection: View {
             .help("FFT window. Blackman-Harris: low leakage, good for weak signals beside strong ones. Hann: a little sharper, more leakage. Flat top: accurate levels, broad peaks. Rectangular: sharpest, but strong signals smear across the display.")
             NumberSlider(title: "Average", value: averaging, range: 0 ... 0.98, step: 0.01, decimals: 2,
                          help: "Smooths the spectrum and waterfall over successive FFTs. Higher hides noise and shows weak steady carriers, but blurs short bursts. 0 is off.")
-            ColorSettingsButton(settings: .main(controller))
-            NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
-                         help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
-            Toggle("History follows tuning", isOn: $controller.waterfall.historyFollowsTuning)
-                .help("On: after a retune, older waterfall lines slide sideways to stay under their own frequencies, so a signal stays in one column. Off: the classic screen-fixed waterfall of hardware radios, where older lines stay where they were drawn and only lines since the last retune match the frequency scale.")
+            Text(resolution).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            SidebarGroupTitle("Changes only the picture")
             Toggle("Peak hold", isOn: $controller.waterfall.showPeakHold)
                 .help("Keep the highest level seen in each bin, in orange, to catch intermittent signals.")
-            Toggle("Band names", isOn: $controller.waterfall.showBandNames)
-                .help("A narrow bar above the waterfall with the name of each band, such as 2 meter amateur. Point at it for details.")
-            Toggle("Expected modes", isOn: $controller.waterfall.showExpectedModes)
-                .help("A narrow bar above the waterfall with the modes to expect, from the band plans. It says what is usual there, not what was detected.")
-            Toggle("Channels", isOn: $controller.waterfall.showChannels)
-                .help("A narrow bar above the waterfall with calling frequencies and the channels of CB, FRS and GMRS, MURS, marine and weather radio. Zoom in for their numbers. It is there only when the receiver's span has channels.")
-            Toggle("My band plan entries", isOn: $controller.waterfall.showMine)
-                .help("A narrow bar above the waterfall, called Mine, with what you added or imported in the Band Plan window. It is there only when the receiver's span has some.")
-            BandPlanColorsPicker(title: "Band plan colors", controller: controller)
-                .help("The color scheme of the bars above the waterfall and of the Band Plan window.")
-            HStack {
-                Text("Zoom")
-                Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
-                    .help("Zoom in (⌘=), centered on the listening frequency or the analysis band if one is on screen, else the middle. Pinch, or scroll with ⌘ held, to zoom at the pointer.")
-                Button { controller.zoom(by: 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
-                    .help("Zoom out (⌘-).")
-                Button { controller.zoomBack() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .disabled(!controller.canZoomBack)
-                    .help("Back to the previous zoom (⌘[).")
-                Button("Full span") { controller.zoomToFullSpan() }
-                    .disabled(!controller.isZoomed)
-                    .help("Show the whole capture (⌘0, or Esc while zoomed).")
-            }
-            Text(resolution).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Toggle("Decoder marks", isOn: $controller.waterfall.showDecoderMarks)
+                .help("Violet marks with each running decoder's name, where it reads on the spectrum and waterfall. Decoding goes on without them.")
+            BandPlanBarsMenu(controller: controller)
         }
     }
 
@@ -1725,81 +1820,175 @@ private struct DisplaySection: View {
     }
 }
 
+/// A small heading inside a section.
+private struct SidebarGroupTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 2)
+    }
+}
+
+/// The band plan bars above the waterfall, each switched on or off in one
+/// menu. Reads `displayChoices`, not `waterfall`, which Auto range changes
+/// many times a second: an open menu could then not be clicked.
+private struct BandPlanBarsMenu: View {
+    @Bindable var controller: StationController
+
+    var body: some View {
+        HStack {
+            Text("Band plan bars")
+            Menu {
+                Toggle("Band Names", isOn: choice(\.showBandNames))
+                Toggle("Expected Modes", isOn: choice(\.showExpectedModes))
+                Toggle("Channels", isOn: choice(\.showChannels))
+                Toggle("My Entries", isOn: choice(\.showMine))
+                Toggle("Memories", isOn: choice(\.showMemories))
+                Divider()
+                BandPlanColorsPicker(title: "Colors", controller: controller)
+                Toggle("Color Key", isOn: $controller.showBandColorKey)
+            } label: {
+                Text(shownText)
+            }
+            .help("Narrow bars above the waterfall, from the band plans: the name of each band, the modes to expect there, and calling frequencies and channels such as CB, FRS and marine. They say what is usual, not what was detected. My Entries is what you added or imported in the Band Plan window. Memories are the ones you saved. Channels, My Entries and Memories show only when the receiver's span has some.")
+        }
+    }
+
+    private var shownText: String {
+        let choices = controller.displayChoices
+        let shown = [choices.showBandNames, choices.showExpectedModes, choices.showChannels, choices.showMine, choices.showMemories].filter { $0 }.count
+        return shown == 0 ? "None shown" : "\(shown) of 5 shown"
+    }
+
+    private func choice(_ path: WritableKeyPath<WaterfallSettings, Bool>) -> Binding<Bool> {
+        let controller = controller
+        return Binding(get: { controller.displayChoices[keyPath: path] }, set: { controller.waterfall[keyPath: path] = $0 })
+    }
+}
+
 private struct AnalysisBandSection: View {
     @Bindable var controller: StationController
-    @State private var lowerText = ""
-    @State private var upperText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle("Analysis band")
+            SectionTitle(SidebarSection.analysisBand.title)
+            SidebarGroupTitle("Analysis band")
             Toggle("Auto (whole capture)", isOn: Binding(
                 get: { controller.analysisBand.mode == .auto },
                 set: { auto in
                     if auto {
-                        controller.analysisBand.mode = .auto
+                        controller.removeAnalysisBand()
                     } else {
-                        let view = controller.viewport
-                        let quarter = view.visibleWidth / 4
-                        let middle = view.frequency(atFraction: 0.5)
-                        controller.analysisBand.mode = .manual(lower: middle - quarter, upper: middle + quarter)
+                        let band = controller.startingBand
+                        controller.setAnalysisBand(band.lowerBound, band.upperBound)
                     }
                 }
             ))
-            .help("Auto analyzes the whole capture. Turn it off, or ⇧-drag across the spectrum, to analyze only a band you choose.")
-            if case .manual = controller.analysisBand.mode {
-                HStack {
-                    TextField("Lower MHz", text: $lowerText).textFieldStyle(.roundedBorder).onSubmit(commit)
-                    Text("to")
-                    TextField("Upper MHz", text: $upperText).textFieldStyle(.roundedBorder).onSubmit(commit)
-                    MarkerRangeMenu(apply: setEdges)
-                }
-                .monospacedDigit()
-                Button("Zoom to band") {
-                    if case .manual(let lower, let upper) = controller.analysisBand.mode {
-                        let margin = (upper - lower) * 0.1
-                        controller.zoom(to: (lower - margin) ... (upper + margin))
-                    }
-                }
+            .help("The band the live inspector, the intensity trace and radar analysis use. Detections do not follow it: they watch the whole span. Auto: no band is set, and they use the active box or what is on screen. Turn it off, type a number below, or ⇧-drag across the spectrum, to choose a band.")
+            AnalysisBandFields(controller: controller)
+            if controller.manualBand != nil {
+                Button("Zoom to band") { controller.zoomToChosenBand() }
             } else {
-                HStack {
-                    Text("⇧-drag across the spectrum to choose a band.").font(.caption).foregroundStyle(.secondary)
-                    MarkerRangeMenu(apply: setEdges)
-                }
+                Text("Type an edge, a center or a width, or ⇧-drag across the spectrum, to choose a band.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(controller.analysisBandNotes, id: \.self) { note in
                 Text(note).font(.caption).foregroundStyle(.orange)
             }
+            InspectBandButton(controller: controller)
+            SidebarGroupTitle("Background zones")
+            BackgroundZoneRows(controller: controller)
         }
-        .onAppear(perform: sync)
-        .onChange(of: controller.analysisBand) { sync() }
+    }
+}
+
+/// The analysis band in numbers: its two edges, or its center and width.
+/// All four always agree, and are empty while no band is set.
+private struct AnalysisBandFields: View {
+    let controller: StationController
+
+    var body: some View {
+        let band = controller.manualBand
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                MegahertzField(title: "From", value: band?.lowerBound,
+                               help: "The band's lower edge in MHz. Type a value and press Return. The upper edge stays where it is; type a value above it and the whole band moves there, as wide as before.") {
+                    controller.setAnalysisBand(.lower, to: $0)
+                }
+                Text("to")
+                MegahertzField(title: "To", value: band?.upperBound,
+                               help: "The band's upper edge in MHz. Type a value and press Return. The lower edge stays where it is; type a value below it and the whole band moves there, as wide as before.") {
+                    controller.setAnalysisBand(.upper, to: $0)
+                }
+                Text("MHz").foregroundStyle(.secondary)
+                MarkerRangeMenu(apply: setEdges)
+            }
+            HStack(spacing: 6) {
+                Text("Center").frame(minWidth: 56, alignment: .leading)
+                MegahertzField(title: "Center", value: band.map { ($0.lowerBound + $0.upperBound) / 2 },
+                               help: "The middle of the band in MHz. Type a value and press Return. The width stays the same.") {
+                    controller.setAnalysisBand(.center, to: $0)
+                }
+                Text("MHz").foregroundStyle(.secondary)
+                MarkerFrequencyMenu { controller.setAnalysisBand(.center, to: $0) }
+            }
+            NumberSlider(title: "Width", value: Binding(
+                get: {
+                    let shown = controller.manualBand ?? controller.startingBand
+                    return shown.upperBound - shown.lowerBound
+                },
+                set: { controller.setAnalysisBand(.width, to: $0) }
+            ), range: StationController.narrowestAnalysisBand ... controller.widestAnalysisBand, logarithmic: true,
+                         display: { controller.manualBand == nil ? "" : FrequencyFormatting.compact(hertz: $0) },
+                         help: "How wide the band is. The center stays where it is. Type 25k for 25 kHz or 1.2M for 1.2 MHz; a number alone is in Hz.",
+                         fieldWidth: 90, valueColumn: 90, isAutomatic: band == nil)
+        }
     }
 
-    private func sync() {
-        guard case .manual(let lower, let upper) = controller.analysisBand.mode else { return }
-        lowerText = String(format: "%.6f", lower / 1e6)
-        upperText = String(format: "%.6f", upper / 1e6)
-    }
-
-    /// Sets one or both edges (from markers); turns Auto off.
+    /// Sets one or both edges from markers; turns Auto off.
     private func setEdges(_ lower: Double?, _ upper: Double?) {
-        var low = lower, high = upper
-        if case .manual(let l, let u) = controller.analysisBand.mode {
-            low = low ?? l
-            high = high ?? u
-        } else {
-            let view = controller.viewport
-            low = low ?? view.frequency(atFraction: 0)
-            high = high ?? view.frequency(atFraction: 1)
+        if let lower, let upper {
+            controller.setAnalysisBand(lower, upper)
+        } else if let lower {
+            controller.setAnalysisBand(.lower, to: lower)
+        } else if let upper {
+            controller.setAnalysisBand(.upper, to: upper)
         }
-        guard let a = low, let b = high, a != b else { return }
-        controller.analysisBand.mode = .manual(lower: min(a, b), upper: max(a, b))
     }
+}
+
+/// A frequency field in MHz that also takes a unit ("7100k"). Return, or
+/// leaving the field, sets what was typed. Empty while `value` is nil.
+private struct MegahertzField: View {
+    let title: String
+    let value: Double?
+    let help: String
+    let apply: (Double) -> Void
+
+    @State private var entry = NumberEntry()
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        TextField(title, text: $entry.text)
+            .textFieldStyle(.roundedBorder)
+            .monospacedDigit()
+            .focused($editing)
+            .onSubmit(commit)
+            .accessibilityLabel(title)
+            .help(help)
+            .onAppear(perform: sync)
+            .onChange(of: shownText) { if !editing || entry.isUntouched { sync() } }
+            .onChange(of: editing) { if !editing { commit() } }
+    }
+
+    private var shownText: String { value.map { String(format: "%.6f", $0 / 1e6) } ?? "" }
+
+    private func sync() { entry.show(shownText) }
 
     private func commit() {
-        if let lower = Double(lowerText), let upper = Double(upperText), upper > lower {
-            controller.analysisBand.mode = .manual(lower: lower * 1e6, upper: upper * 1e6)
-        }
+        if let hertz = entry.typed(plainUnit: 1e6) { apply(hertz) }
         sync()
     }
 }
@@ -1838,7 +2027,7 @@ private struct RecordingSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                SectionTitle("Recordings")
+                SectionTitle(SidebarSection.recording.title)
                 if let made = controller.sessionRecordings.summary {
                     Text(made)
                         .font(.caption.monospacedDigit())
@@ -1847,7 +2036,8 @@ private struct RecordingSection: View {
                         .help("I/Q recordings made since the app opened, and their size on disk. Automatic saves of detections and carriers aren't counted.")
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
+            // A recording being played back has no receiver to record.
+            if controller.receiver != nil {
                 if controller.isRecording {
                     HStack {
                         Button("Stop I/Q Recording") { controller.stopRecording() }
@@ -1863,7 +2053,7 @@ private struct RecordingSection: View {
                     .help("Start an I/Q recording with what is already in memory. It keeps recording until you stop it.")
                 }
             }
-            if let span = controller.recordedSpan {
+            if controller.receiver != nil, let span = controller.recordedSpan {
                 Text("Saves everything the receiver captures, \(span), not only what you hear.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1875,10 +2065,6 @@ private struct RecordingSection: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Picker("I/Q kept in memory", selection: $controller.rollingBufferSeconds) {
-                ForEach(HistorySettings.iqChoices, id: \.self) { Text(HistoryFormat.seconds($0)).tag($0) }
-            }
-            .help("How much recent I/Q is kept in memory, so Save Last can capture a signal that has already happened. Longer uses more memory (2 MS/s is 16 MB per second).")
             if let room = controller.recordingRoomText {
                 Text(room)
                     .font(.caption.monospacedDigit())
@@ -1890,6 +2076,7 @@ private struct RecordingSection: View {
             } else if let warning = controller.recordingDriveWarning {
                 RecordingNote(warning)
             }
+            RawBufferRows(controller: controller)
             if let url = controller.lastRecording {
                 Text(RecordingLabel.text(fileName: url.lastPathComponent, isRecording: controller.isRecording))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)

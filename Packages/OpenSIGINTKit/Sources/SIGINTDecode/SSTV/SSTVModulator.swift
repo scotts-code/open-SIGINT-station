@@ -15,6 +15,9 @@ public enum SSTVModulator {
     /// Names of the modes there are ("Martin M1", "PD120").
     public static var modes: [String] { SSTVMode.all.map(\.name) }
 
+    /// How long a whole picture takes, seconds; nil for an unknown mode.
+    public static func duration(of mode: String) -> Double? { SSTVMode.named(mode)?.duration }
+
     /// Width and height of a mode's picture; nil for an unknown one.
     public static func size(of mode: String) -> (width: Int, height: Int)? { SSTVMode.named(mode).map { ($0.width, $0.height) } }
 

@@ -141,6 +141,7 @@ extension StationController {
     /// what they already show.
     public func removeSelection(id: Int) {
         selections.removeAll { $0.id == id }
+        decoders.boxResults[id] = nil
         if radarWorkspaces[id]?.openWindows == 0 { radarWorkspaces[id] = nil }
         deactivateSelection(id: id)
     }
@@ -432,6 +433,9 @@ extension StationController {
         let coverage = coverage(of: selection.region)
         guard let held = selection.held else {
             if coverage.state == .displayOnly {
+                if isDrawn(selection.region) {
+                    return "This box has no raw signal, only the picture: this part was drawn from the recording without playing it. Move the slider to just before it and play."
+                }
                 return "This box has no raw signal, only the picture. " + (sourceRestarted(since: selection.region)
                     ? "The recording was moved back, or the source restarted, after this part was received."
                     : "This part is older than the raw IQ buffer." + (pausedShortfallText.map { " " + $0 } ?? ""))

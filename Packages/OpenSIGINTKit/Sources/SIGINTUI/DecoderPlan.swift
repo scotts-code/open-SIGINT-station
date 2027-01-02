@@ -34,8 +34,10 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var mfsk16Live = false
     /// APRS packets on 144.390 and 145.825 MHz inside the capture and on the Listen frequency.
     public var aprsLive = false
-    /// SSTV pictures in the Listen filter, and from the space station on 145.800 MHz.
+    /// SSTV pictures on their standard frequencies, and in the Listen filter.
     public var sstvLive = false
+    /// SELCAL calls to aircraft, in the HF aeronautical route bands inside the capture.
+    public var selcalLive = false
     /// Also decode digital voice modes in the MARS and CAP bands.
     public var marsAndCAP = false
     /// The nrsc5 program the user chose for HD Radio; nil looks in the usual folders.
@@ -53,17 +55,34 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public var anyLive: Bool { ft8Live || ft4Live || wsprLive || meshLive || adsbLive || onListenFrequency }
-    /// Whether any live decoder works on the Listen frequency.
-    public var onListenFrequency: Bool { dstarLive || cwLive || aprsLive || inListenFilter }
+    /// Where each live decoder looks, by its key ("ft8"), when it is not its usual place.
+    public var places: [String: DecoderPlace] = [:]
+
+    public var anyLive: Bool { meshLive || adsbLive || PlacedDecoder.all.contains { self[keyPath: $0.isLive] } }
+    /// Whether any live decoder works on the Listen frequency or in its filter.
+    public var onListenFrequency: Bool { PlacedDecoder.all.contains { self[keyPath: $0.isLive] && $0.usesListen(at: place(of: $0)) } }
     /// Whether any live decoder searches the Listen filter.
-    public var inListenFilter: Bool { rttyLive || psk31Live || mfsk16Live || sstvLive }
+    public var inListenFilter: Bool {
+        PlacedDecoder.all.contains { self[keyPath: $0.isLive] && $0.usesListen(at: place(of: $0)) && $0.searchesFilter }
+    }
+    /// Whether any live decoder looks in the analysis band.
+    public var usesAnalysisBand: Bool { PlacedDecoder.all.contains { self[keyPath: $0.isLive] && place(of: $0) == .analysis } }
+
+    /// Where a decoder looks.
+    public func place(of decoder: PlacedDecoder) -> DecoderPlace {
+        guard let place = places[decoder.id], decoder.places.contains(place) else { return decoder.places[0] }
+        return place
+    }
+
+    func place(_ id: String) -> DecoderPlace { PlacedDecoder.all.first { $0.id == id }.map { place(of: $0) } ?? .usual }
 
     public var region: MeshtasticRegion { meshRegion == MeshtasticRegion.eu868.name ? .eu868 : .us }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = DecoderSettings()
+        // By name, so a place this version does not know is the usual one.
+        places = (try c.decodeIfPresent([String: String].self, forKey: .places) ?? [:]).compactMapValues(DecoderPlace.init)
         ft8Live = try c.decodeIfPresent(Bool.self, forKey: .ft8Live) ?? d.ft8Live
         ft4Live = try c.decodeIfPresent(Bool.self, forKey: .ft4Live) ?? d.ft4Live
         wsprLive = try c.decodeIfPresent(Bool.self, forKey: .wsprLive) ?? d.wsprLive
@@ -76,6 +95,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         mfsk16Live = try c.decodeIfPresent(Bool.self, forKey: .mfsk16Live) ?? d.mfsk16Live
         aprsLive = try c.decodeIfPresent(Bool.self, forKey: .aprsLive) ?? d.aprsLive
         sstvLive = try c.decodeIfPresent(Bool.self, forKey: .sstvLive) ?? d.sstvLive
+        selcalLive = try c.decodeIfPresent(Bool.self, forKey: .selcalLive) ?? d.selcalLive
         rtty = try c.decodeIfPresent(RTTYChoice.self, forKey: .rtty) ?? d.rtty
         marsAndCAP = try c.decodeIfPresent(Bool.self, forKey: .marsAndCAP) ?? d.marsAndCAP
         nrsc5Path = try c.decodeIfPresent(String.self, forKey: .nrsc5Path)
@@ -136,6 +156,23 @@ public enum DecoderFrequencies {
     public static let aprsLowestHz = 28e6
     /// The space station's SSTV pictures, sent on FM.
     public static let sstvSpaceStation = 145.800e6
+    /// Where amateurs send SSTV on HF (sideband dial frequencies, North America).
+    public static let sstvDials: [Double] = [3.845, 7.171, 14.230, 21.340, 28.680].map { $0 * 1e6 }
+    /// What is searched at each, from the dial frequency towards its
+    /// sideband: wide enough for senders who are off by a kilohertz.
+    static let sstvDialReach = -500.0 ... 3_800.0
+    /// With Listen this near a dial frequency, that one's search covers the Listen filter too.
+    static let sstvDialNear = -600.0 ... 1_000.0
+
+    /// The band searched at a standard dial frequency: upper sideband from 10 MHz up, lower below.
+    static func sstvBand(dial: Double) -> ClosedRange<Double> {
+        dial >= 10e6 ? (dial + sstvDialReach.lowerBound) ... (dial + sstvDialReach.upperBound)
+            : (dial - sstvDialReach.upperBound) ... (dial - sstvDialReach.lowerBound)
+    }
+
+    /// Whether an SSTV job is on a standard frequency, and so does not move with Listen.
+    static func isStandardSSTV(_ jobID: String) -> Bool { jobID == "sstv@space" || jobID.hasPrefix("sstv@dial") }
+
     /// Width searched for SSTV on an FM channel, with room for Doppler, and on sideband.
     public static let sstvChannelHz = 22_000.0, sstvLeastHz = 2_600.0
 
@@ -147,8 +184,27 @@ public enum DecoderFrequencies {
         if listenHz >= 28e6 { return -sstvChannelHz / 2 ... sstvChannelHz / 2 }
         return listenHz >= 10e6 ? 100 ... 3_000 : -3_000 ... -100
     }
+    /// The HF bands of airliners on their routes, where SELCAL is used: ITU
+    /// Radio Regulations, Appendix 27, for the Americas.
+    public static let airRoutes: [ClosedRange<Double>] = [
+        2_850e3 ... 3_025e3, 3_400e3 ... 3_500e3, 4_650e3 ... 4_700e3, 5_450e3 ... 5_680e3, 6_525e3 ... 6_685e3, 8_815e3 ... 8_965e3,
+        10_005e3 ... 10_100e3, 11_275e3 ... 11_400e3, 13_260e3 ... 13_360e3, 17_900e3 ... 17_970e3, 21_924e3 ... 22_000e3,
+    ]
+    /// What is searched for SELCAL around a dial frequency: the carrier is
+    /// there, and the tones are up to 1.5 kHz above it.
+    static let selcalReach = -500.0 ... 2_200.0
+    /// The widest band searched for SELCAL at once.
+    static let selcalMostHz = 250_000.0
     /// Filter width for ADS-B, whose pulses last 0.5 microseconds.
     public static let adsbFilterHz = 2.4e6
+
+    /// The band searched for SELCAL in a box or an analysis band. A narrow one
+    /// may show the tones and leave out the carrier, or the other way round.
+    static func selcalBand(_ band: ClosedRange<Double>) -> ClosedRange<Double> {
+        guard band.upperBound - band.lowerBound < 3_600 else { return band }
+        let center = (band.lowerBound + band.upperBound) / 2
+        return center - 1_800 ... center + 1_800
+    }
 
     /// The band searched for radioteletype, from the Listen frequency: the
     /// Listen filter, made wide enough for both tones and the noise beside
@@ -200,6 +256,13 @@ public struct DecodeJob: Equatable, Sendable, Identifiable {
     /// Continuous jobs: seconds of signal already decoded that each window
     /// takes in again, for what builds up over a transmission.
     public var lookback = 0.0
+    /// Continuous jobs: seconds of new signal before the next window is decoded.
+    public var every = 1.0
+    /// Its band comes from the Listen frequency or filter.
+    public var followsListen = false
+
+    /// The decoder's key in `PlacedDecoder`: the ID up to the "@".
+    static func key(_ id: String) -> String { String(id.prefix { $0 != "@" }) }
 }
 
 /// The jobs for a capture, and why other bands were left out.
@@ -217,6 +280,10 @@ public struct DecoderPlan: Equatable, Sendable {
     /// At most this many bands at once, so a wide capture does not load
     /// the Mac with a dozen filters.
     public static let maximumJobs = 8
+    /// A Listen filter or analysis band up to this wide is searched whole for
+    /// FT8, FT4 and WSPR; in a wider one, only the standard frequencies are.
+    static let searchAllHz = 6_000.0
+    static let noBand = "no analysis band is set. Drag across the spectrum to set one."
     /// The sample rate that ADS-B needs, for the notes.
     static let adsbRate = "5 MS/s or more (8 MS/s or more with a HackRF)"
 
@@ -232,10 +299,11 @@ public struct DecoderPlan: Equatable, Sendable {
     ///   - usableHalfWidth: clean spectrum either side of the center.
     ///   - listenHz: the Listen frequency, where D-STAR and Morse are decoded; nil for a recording.
     ///   - listenFilter: the Listen filter's edges from that frequency, for radioteletype, PSK31 and MFSK16.
+    ///   - analysisBand: the analysis band, for the decoders that look there; nil when none is set.
     ///   - mostJobs: how many bands at once; a recording has all the time it needs, and no limit.
     public static func make(settings: DecoderSettings, centerHz: Double, sampleRate: Double, usableHalfWidth: Double? = nil,
                             listenHz: Double? = nil, listenFilter: ClosedRange<Double> = -300 ... 300,
-                            mostJobs: Int = maximumJobs, registry: DecoderRegistry) -> DecoderPlan {
+                            analysisBand: ClosedRange<Double>? = nil, mostJobs: Int = maximumJobs, registry: DecoderRegistry) -> DecoderPlan {
         var plan = DecoderPlan(jobs: [], blocked: [], notes: [])
         guard sampleRate > 0 else { return plan }
         let half = usableHalfWidth ?? 0.45 * sampleRate
@@ -252,42 +320,106 @@ public struct DecoderPlan: Equatable, Sendable {
         // channel's half-band stages can use (a short last filter).
         func autoDecimation(_ bandwidth: Double) -> Int { ChannelTap.preferredDecimation(inputRate: sampleRate, bandwidth: bandwidth) }
 
-        if settings.ft8Live {
-            for dial in DecoderFrequencies.ft8Dials {
-                let lo = dial + DecoderFrequencies.ft8Audio.lowerBound, hi = dial + DecoderFrequencies.ft8Audio.upperBound
-                let label = "FT8 " + FrequencyLabel.mhz(dial)
-                guard inside(lo, hi), allowed("ft8", label, lo, hi) else { continue }
-                plan.jobs.append(DecodeJob(id: "ft8@\(Int(dial))", decoderID: "ft8", label: label, lowerHz: lo, upperHz: hi,
-                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
-                                           timing: .slotted(period: 15, preroll: 1, length: 15), keepSeconds: 40))
+        let listen = listenHz.map { ListenPlace(hertz: $0, filter: listenFilter) }
+        /// The place of a decoder that reads one signal: the Listen frequency
+        /// and filter, or the middle of the analysis band and its edges.
+        /// Nil, with a note, where it cannot look.
+        func place(_ id: String, _ name: String, mostHz: Double) -> ListenPlace? {
+            guard settings.place(id) == .analysis else { return listen }
+            guard let band = analysisBand else {
+                plan.notes.append("\(name): \(Self.noBand)")
+                return nil
             }
+            let width = band.upperBound - band.lowerBound
+            guard width <= mostHz else {
+                plan.notes.append("\(name) can search \(FrequencyLabel.khz(mostHz)) at most. The analysis band is "
+                    + FrequencyFormatting.compact(hertz: width) + " wide: make it narrower.")
+                return nil
+            }
+            return ListenPlace(hertz: (band.lowerBound + band.upperBound) / 2, filter: -width / 2 ... width / 2)
+        }
+        /// Says why a decoder has nothing to do, for a receiver only.
+        func noteOutside(_ label: String, _ id: String) {
+            plan.notes.append(settings.place(id) == .analysis
+                ? "\(label) is outside the capture: move the analysis band onto the signal."
+                : "\(label) is outside the capture: move the Listen frequency onto the signal.")
+        }
+        /// The bands of a decoder with standard frequencies: those, or the
+        /// Listen filter or analysis band. All of a narrow one is searched;
+        /// in a wide one, only the standard frequencies.
+        func addSlotted(_ id: String, _ name: String, dials: [Double], audio: ClosedRange<Double>, tapHz: Double,
+                        timing: DecodeTiming, keepSeconds: Double) {
+            func add(_ jobID: String, _ hz: Double, _ lo: Double, _ hi: Double) {
+                let label = name + " " + FrequencyLabel.mhz(hz)
+                guard allowed(id, label, lo, hi) else { return }
+                let width = max(tapHz, hi - lo)
+                plan.jobs.append(DecodeJob(id: jobID, decoderID: id, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: width, decimation: autoDecimation(width),
+                                           timing: timing, keepSeconds: keepSeconds))
+            }
+            let chosen = settings.place(id)
+            if chosen == .usual {
+                let heard = dials.filter { inside($0 + audio.lowerBound, $0 + audio.upperBound) }
+                for dial in heard { add("\(id)@\(Int(dial))", dial, dial + audio.lowerBound, dial + audio.upperBound) }
+                // Said only for a receiver, as for ADS-B.
+                if heard.isEmpty, usableHalfWidth != nil, let nearest = dials.min(by: { abs($0 - centerHz) < abs($1 - centerHz) }) {
+                    plan.notes.append("\(name): no standard frequency is inside the capture. The nearest is \(FrequencyLabel.mhz(nearest)).")
+                }
+                return
+            }
+            let area: ClosedRange<Double>, areaName: String
+            if chosen == .analysis {
+                guard let band = analysisBand else {
+                    plan.notes.append("\(name): \(Self.noBand)")
+                    return
+                }
+                (area, areaName) = (band, "analysis band")
+            } else {
+                guard let listen else { return }
+                (area, areaName) = (listen.band, "Listen filter")
+            }
+            let width = area.upperBound - area.lowerBound
+            if width <= Self.searchAllHz {
+                // Room for one signal at least.
+                let half = max(width, 200) / 2, middle = (area.lowerBound + area.upperBound) / 2
+                guard inside(middle - half, middle + half) else {
+                    noteOutside(name + " " + FrequencyLabel.mhz(middle), id)
+                    return
+                }
+                add("\(id)@\(Int(middle - half))-\(Int(middle + half))", middle, middle - half, middle + half)
+                return
+            }
+            var found = false
+            for dial in dials {
+                let lo = max(dial + audio.lowerBound, area.lowerBound), hi = min(dial + audio.upperBound, area.upperBound)
+                guard hi - lo >= 100, inside(lo, hi) else { continue }
+                found = true
+                add("\(id)@\(Int(lo))-\(Int(hi))", dial, lo, hi)
+            }
+            if !found {
+                plan.notes.append("\(name): no standard frequency is in the \(areaName). Make it \(FrequencyLabel.khz(Self.searchAllHz)) or narrower to search all of it.")
+            }
+        }
+
+        let ft8 = DecoderFrequencies.ft8Audio
+        if settings.ft8Live {
+            addSlotted("ft8", "FT8", dials: DecoderFrequencies.ft8Dials, audio: ft8, tapHz: 3_000,
+                       timing: .slotted(period: 15, preroll: 1, length: 15), keepSeconds: 40)
         }
         if settings.ft4Live {
-            for dial in DecoderFrequencies.ft4Dials {
-                let lo = dial + DecoderFrequencies.ft8Audio.lowerBound, hi = dial + DecoderFrequencies.ft8Audio.upperBound
-                let label = "FT4 " + FrequencyLabel.mhz(dial)
-                guard inside(lo, hi), allowed(FT4Decoder.id, label, lo, hi) else { continue }
-                plan.jobs.append(DecodeJob(id: "ft4@\(Int(dial))", decoderID: FT4Decoder.id, label: label, lowerHz: lo, upperHz: hi,
-                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
-                                           // Each window starts where the one before ends.
-                                           timing: .slotted(period: 7.5, preroll: 1, length: 7.5), keepSeconds: 25))
-            }
+            // Each window starts where the one before ends.
+            addSlotted(FT4Decoder.id, "FT4", dials: DecoderFrequencies.ft4Dials, audio: ft8, tapHz: 3_000,
+                       timing: .slotted(period: 7.5, preroll: 1, length: 7.5), keepSeconds: 25)
         }
         if settings.wsprLive {
-            for dial in DecoderFrequencies.wsprDials {
-                let lo = dial + DecoderFrequencies.wsprAudio.lowerBound, hi = dial + DecoderFrequencies.wsprAudio.upperBound
-                let label = "WSPR " + FrequencyLabel.mhz(dial)
-                guard inside(lo, hi), allowed("wspr", label, lo, hi) else { continue }
-                plan.jobs.append(DecodeJob(id: "wspr@\(Int(dial))", decoderID: "wspr", label: label, lowerHz: lo, upperHz: hi,
-                                           tapCenterHz: dial + 1_500, tapBandwidthHz: 400, decimation: autoDecimation(400),
-                                           timing: .slotted(period: 120, preroll: 1, length: 115), keepSeconds: 150))
-            }
+            addSlotted("wspr", "WSPR", dials: DecoderFrequencies.wsprDials, audio: DecoderFrequencies.wsprAudio, tapHz: 400,
+                       timing: .slotted(period: 120, preroll: 1, length: 115), keepSeconds: 150)
         }
-        if settings.dstarLive, let f = listenHz {
+        if settings.dstarLive, let f = place("dstar", "D-STAR", mostHz: 25_000)?.hertz {
             let bw = DecoderFrequencies.dstarChannelHz
             let label = "D-STAR " + FrequencyLabel.mhz(f)
             if !inside(f - bw / 2, f + bw / 2) {
-                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+                noteOutside(label, "dstar")
             } else if allowed(DStarDecoder.id, label, f - bw / 2, f + bw / 2) {
                 plan.jobs.append(DecodeJob(id: "dstar@\(Int(f))", decoderID: DStarDecoder.id, label: label,
                                            lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
@@ -299,11 +431,13 @@ public struct DecoderPlan: Equatable, Sendable {
                                            lookback: 6))
             }
         }
-        if settings.cwLive, let f = listenHz {
-            let bw = DecoderFrequencies.cwChannelHz
+        if settings.cwLive, let spot = place("cw", "CW", mostHz: 3_000) {
+            // The strongest signal near the Listen frequency, or in the analysis band.
+            let f = spot.hertz
+            let bw = settings.place("cw") == .analysis ? max(spot.width, DecoderFrequencies.cwChannelHz) : DecoderFrequencies.cwChannelHz
             let label = "CW " + FrequencyLabel.mhz(f)
             if !inside(f - bw / 2, f + bw / 2) {
-                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+                noteOutside(label, "cw")
             } else if allowed(CWDecoder.liveID, label, f - bw / 2, f + bw / 2) {
                 plan.jobs.append(DecodeJob(id: "cw@\(Int(f))", decoderID: CWDecoder.liveID, label: label,
                                            lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
@@ -333,12 +467,12 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: 0.001, preamble: 0), keepSeconds: 3))
             }
         }
-        if settings.rttyLive, let f = listenHz {
-            let band = DecoderFrequencies.rttyBand(filter: listenFilter, shiftHz: settings.rtty.shiftHz)
+        if settings.rttyLive, let spot = place("rtty", "RTTY", mostHz: 3_000) {
+            let f = spot.hertz, band = DecoderFrequencies.rttyBand(filter: spot.filter, shiftHz: settings.rtty.shiftHz)
             let lo = f + band.lowerBound, hi = f + band.upperBound
             let label = "RTTY " + FrequencyLabel.mhz(f)
             if !inside(lo, hi) {
-                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+                noteOutside(label, "rtty")
             } else if allowed(RTTYDecoder.liveID, label, lo, hi) {
                 plan.jobs.append(DecodeJob(id: "rtty@\(Int(f))", decoderID: RTTYDecoder.liveID, label: label, lowerHz: lo, upperHz: hi,
                                            tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
@@ -353,12 +487,12 @@ public struct DecoderPlan: Equatable, Sendable {
             (settings.psk31Live, "PSK31", PSK31Decoder.liveID, DecoderFrequencies.psk31LeastHz, PSK31Decoder.tail),
             (settings.mfsk16Live, "MFSK16", MFSK16Decoder.liveID, DecoderFrequencies.mfsk16LeastHz, MFSK16Decoder.tail),
         ] {
-            guard on, let f = listenHz else { continue }
-            let band = DecoderFrequencies.textBand(filter: listenFilter, least: least)
+            guard on, let spot = place(name.lowercased(), name, mostHz: 3_000) else { continue }
+            let f = spot.hertz, band = DecoderFrequencies.textBand(filter: spot.filter, least: least)
             let lo = f + band.lowerBound, hi = f + band.upperBound
             let label = name + " " + FrequencyLabel.mhz(f)
             if !inside(lo, hi) {
-                plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
+                noteOutside(label, name.lowercased())
             } else if allowed(id, label, lo, hi) {
                 plan.jobs.append(DecodeJob(id: "\(name.lowercased())@\(Int(f))", decoderID: id, label: label, lowerHz: lo, upperHz: hi,
                                            tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(max(hi - lo, 400)),
@@ -373,14 +507,35 @@ public struct DecoderPlan: Equatable, Sendable {
                 plan.jobs.append(DecodeJob(id: "aprs@\(Int(f))", decoderID: APRSDecoder.id, label: label,
                                            lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
                                            decimation: autoDecimation(bw),
-                                           timing: .continuous(longest: APRSDecoder.longestSeconds, preamble: 0.6), keepSeconds: 10))
+                                           timing: .continuous(longest: APRSDecoder.longestSeconds, preamble: 0.6), keepSeconds: 10,
+                                           // Packets are listed as soon as they are read whole. What a busy
+                                           // channel has held back (`APRSDecoder.busySeconds`) is still there.
+                                           lookback: APRSDecoder.busySeconds, every: 0.5))
             }
-            let standard = DecoderFrequencies.aprs.filter { inside($0 - bw / 2, $0 + bw / 2) }
+            let chosen = settings.place("aprs")
+            let isInBand = chosen == .analysis && analysisBand.map { $0.upperBound - $0.lowerBound <= 2 * bw } ?? true
+            let standard = chosen == .listen ? [] : DecoderFrequencies.aprs.filter { f in
+                inside(f - bw / 2, f + bw / 2) && (chosen == .usual || chosen == .standard || !isInBand && analysisBand?.contains(f) == true)
+            }
             standard.forEach(add)
             // Other packet channels: only where the Listen frequency may be one.
-            if let f = listenHz, f >= DecoderFrequencies.aprsLowestHz, inside(f - bw / 2, f + bw / 2), !standard.contains(where: { abs($0 - f) < 5_000 }),
+            if chosen == .analysis {
+                // One channel in a narrow band, the standard ones in a wide one.
+                if isInBand, let f = place("aprs", "APRS", mostHz: 2 * bw)?.hertz {
+                    if inside(f - bw / 2, f + bw / 2) { add(f) } else { noteOutside("APRS " + FrequencyLabel.mhz(f), "aprs") }
+                } else if !isInBand, standard.isEmpty {
+                    plan.notes.append("APRS: 144.390 and 145.825 MHz are not in the analysis band. Make it 30 kHz or narrower to read one channel in it.")
+                }
+            } else if chosen == .standard {
+                // Said only for a receiver, as for FT8.
+                if standard.isEmpty, usableHalfWidth != nil {
+                    plan.notes.append("APRS: 144.390 and 145.825 MHz are outside the capture. Tune to 144.390 MHz (North America).")
+                }
+            } else if let f = listenHz, f >= DecoderFrequencies.aprsLowestHz, inside(f - bw / 2, f + bw / 2), !standard.contains(where: { abs($0 - f) < 5_000 }),
                standard.isEmpty || AmateurBands.unitedStates.contains(where: { $0.contains(f) }) {
                 add(f)
+            } else if chosen == .listen, let f = listenHz {
+                plan.notes.append("APRS: \(FrequencyLabel.mhz(f)) is outside the capture, or below 28 MHz where APRS is sent another way. Move the Listen frequency onto a packet channel.")
             } else if standard.isEmpty {
                 plan.notes.append("APRS: tune to 144.390 MHz (North America), or put the Listen frequency on another packet channel.")
             }
@@ -393,16 +548,88 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: 1, preamble: 0.5), keepSeconds: 8))
             }
             let space = DecoderFrequencies.sstvSpaceStation, half = DecoderFrequencies.sstvChannelHz / 2
-            let hearsSpace = inside(space - half, space + half)
+            let chosen = settings.place("sstv")
+            let usesStandard = chosen == .usual || chosen == .standard
+            let hearsSpace = usesStandard && inside(space - half, space + half)
             if hearsSpace { add("sstv@space", "SSTV " + FrequencyLabel.mhz(space), space - half, space + half) }
-            if let f = listenHz {
-                let band = DecoderFrequencies.sstvBand(filter: listenFilter, listenHz: f), label = "SSTV " + FrequencyLabel.mhz(f)
-                if !inside(f + band.lowerBound, f + band.upperBound) {
-                    plan.notes.append("\(label) is outside the capture: move the Listen frequency onto the signal.")
-                } else if !(hearsSpace && abs(f - space) < 10_000),
-                          // Listening elsewhere is no mistake while the space station's channel is watched.
-                          !hearsSpace || AmateurBands.unitedStates.contains(where: { $0.contains(f) }) {
+            let dials = DecoderFrequencies.sstvDials.filter { dial in
+                let band = DecoderFrequencies.sstvBand(dial: dial)
+                return usesStandard && inside(band.lowerBound, band.upperBound)
+            }
+            for dial in dials {
+                let band = DecoderFrequencies.sstvBand(dial: dial)
+                add("sstv@dial\(Int(dial))", "SSTV " + FrequencyLabel.mhz(dial), band.lowerBound, band.upperBound)
+            }
+            let hearsStandard = hearsSpace || !dials.isEmpty
+            let middle = analysisBand.map { ($0.lowerBound + $0.upperBound) / 2 } ?? 0
+            if chosen == .standard {
+                let all = DecoderFrequencies.sstvDials + [space]
+                if !hearsStandard, usableHalfWidth != nil, let nearest = all.min(by: { abs($0 - centerHz) < abs($1 - centerHz) }) {
+                    plan.notes.append("SSTV: no standard frequency is inside the capture. The nearest is \(FrequencyLabel.mhz(nearest)).")
+                }
+                // Sideband on HF; above, also a whole FM channel.
+            } else if let spot = place("sstv", "SSTV", mostHz: middle < 28e6 ? 3_000 : 30_000) {
+                let f = spot.hertz
+                let isChannel = chosen == .analysis && spot.width > 3_000
+                let band = isChannel ? -half ... half : DecoderFrequencies.sstvBand(filter: spot.filter, listenHz: f), label = "SSTV " + FrequencyLabel.mhz(f)
+                // Near a standard frequency its own search is enough, and goes on when Listen moves.
+                let isCovered = hearsSpace && abs(f - space) < 10_000
+                    || dials.contains { DecoderFrequencies.sstvDialNear.contains($0 >= 10e6 ? f - $0 : $0 - f) }
+                if isCovered {
+                    // Nothing to add.
+                } else if !inside(f + band.lowerBound, f + band.upperBound) {
+                    if !hearsStandard { noteOutside(label, "sstv") }
+                } else if // Listening elsewhere is no mistake while a standard frequency is watched.
+                          !hearsStandard || AmateurBands.unitedStates.contains(where: { $0.contains(f) }) {
                     add("sstv@\(Int(f))", label, f + band.lowerBound, f + band.upperBound)
+                }
+            }
+        }
+        if settings.selcalLive {
+            func add(_ id: String, _ label: String, _ lo: Double, _ hi: Double) {
+                guard allowed(SELCALDecoder.id, label, lo, hi) else { return }
+                // A whole route band is much to go over: at a lower rate, and less often.
+                let isWide = hi - lo > 20_000
+                var decimation = autoDecimation(hi - lo)
+                while isWide, sampleRate / Double(2 * decimation) >= 1.6 * (hi - lo) { decimation *= 2 }
+                plan.jobs.append(DecodeJob(id: id, decoderID: SELCALDecoder.id, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: decimation,
+                                           timing: .continuous(longest: SELCALDecoder.longestSeconds, preamble: 1), keepSeconds: 12,
+                                           every: isWide ? 2 : 1))
+            }
+            /// "SELCAL 8.815-8.965 MHz"
+            func bandLabel(_ lo: Double, _ hi: Double) -> String { String(format: "SELCAL %.3f-%.3f MHz", lo / 1e6, hi / 1e6) }
+            switch settings.place("selcal") {
+            case .listen:
+                if let f = listenHz {
+                    let lo = f + DecoderFrequencies.selcalReach.lowerBound, hi = f + DecoderFrequencies.selcalReach.upperBound
+                    let label = "SELCAL " + FrequencyLabel.mhz(f)
+                    if inside(lo, hi) { add("selcal@\(Int(f))", label, lo, hi) } else { noteOutside(label, "selcal") }
+                }
+            case .analysis:
+                if let spot = place("selcal", "SELCAL", mostHz: DecoderFrequencies.selcalMostHz) {
+                    let band = DecoderFrequencies.selcalBand(spot.band)
+                    let lo = band.lowerBound, hi = band.upperBound
+                    if inside(lo, hi) {
+                        add("selcal@\(Int(lo))-\(Int(hi))", bandLabel(lo, hi), lo, hi)
+                    } else {
+                        noteOutside("SELCAL " + FrequencyLabel.mhz(spot.hertz), "selcal")
+                    }
+                }
+            case .usual, .standard:
+                // As much of each band as the capture holds.
+                let held = DecoderFrequencies.airRoutes.compactMap { band -> ClosedRange<Double>? in
+                    let lo = max(band.lowerBound, centerHz - half), hi = min(band.upperBound, centerHz + half)
+                    return hi - lo >= 2_700 ? lo ... hi : nil
+                }
+                for band in held {
+                    add("selcal@\(Int(band.lowerBound))-\(Int(band.upperBound))", bandLabel(band.lowerBound, band.upperBound), band.lowerBound, band.upperBound)
+                }
+                // Said only for a receiver, as for FT8.
+                if held.isEmpty, usableHalfWidth != nil,
+                   let nearest = DecoderFrequencies.airRoutes.min(by: { abs($0.lowerBound - centerHz) < abs($1.lowerBound - centerHz) }) {
+                    plan.notes.append(String(format: "SELCAL: no aircraft route band is inside the capture. The nearest is %.3f to %.3f MHz.",
+                                             nearest.lowerBound / 1e6, nearest.upperBound / 1e6))
                 }
             }
         }
@@ -429,6 +656,13 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: preset.longestPacketSeconds, preamble: preset.preambleSeconds),
                                            keepSeconds: 2 * preset.longestPacketSeconds + 8))
             }
+        }
+        // By place, and for APRS and SSTV by whether the band is a standard one.
+        let fixed = Set(DecoderFrequencies.aprs.map { "aprs@\(Int($0))" } + plan.jobs.map(\.id).filter(DecoderFrequencies.isStandardSSTV))
+        for i in plan.jobs.indices {
+            guard let decoder = PlacedDecoder.all.first(where: { $0.id == DecodeJob.key(plan.jobs[i].id) }) else { continue }
+            let chosen = settings.place(of: decoder)
+            plan.jobs[i].followsListen = decoder.usesListen(at: chosen) && (chosen == .listen || !fixed.contains(plan.jobs[i].id))
         }
         if plan.jobs.count > mostJobs {
             let all = plan.jobs
@@ -471,6 +705,9 @@ enum FrequencyLabel {
         return text + " MHz"
     }
 
+    /// For a column: four decimals in every row, so that they line up.
+    static func column(_ hz: Double) -> String { String(format: "%.4f MHz", hz / 1e6) }
+
     static func khz(_ hz: Double) -> String { String(format: "%g kHz", hz / 1e3) }
 }
 
@@ -492,7 +729,7 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, ADS-B and Meshtastic (every preset, with the
+    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B and Meshtastic (every preset, with the
     /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
@@ -501,7 +738,7 @@ extension DecoderRegistry {
                                                                            RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty),
                                                                            PSK31Decoder(), PSK31Decoder(byCharacter: true),
                                                                            MFSK16Decoder(), MFSK16Decoder(byCharacter: true),
-                                                                           APRSDecoder(), SSTVDecoder(), SSTVDecoder(live: true)],
+                                                                           APRSDecoder(), SSTVDecoder(), SSTVDecoder(live: true), SELCALDecoder()],
                                        recognizers: [ALERecognizer(), SerialToneRecognizer()])
         for preset in MeshtasticPreset.allCases {
             registry.register(PresetMeshtasticDecoder(inner: MeshtasticSignalDecoder(preset: preset, keyring: keyring)))

@@ -27,7 +27,7 @@ extension StationController {
         guard saveFolder.problem != before || (before != nil && !saveFolderProblemReported) else { return }
         if let message = saveFolder.problemMessage {
             saveFolderProblemReported = true
-            let text = message + " Until that changes, files go to the app's folder in Library (File > Save Folder…)."
+            let text = message + " Until that changes, files go to the app's folder in Library (see Settings > Files)."
             errorMessage = text
             log(text)
         } else if before != nil {

@@ -142,7 +142,7 @@ public final class SourceEngine: @unchecked Sendable {
         let wanted = capacity(sampleRate: rate)
         let (existing, sameRate, storage) = lock.withLock { () -> (SampleRing?, Bool, SampleStorage) in
             lastBlock = ContinuousClock.now
-            if let next = expected[block.channel], block.startIndex > next { dropped += block.startIndex - next }
+            if let next = expected[block.channel], block.startIndex > next, !block.startsStream { dropped += block.startIndex - next }
             expected[block.channel] = block.startIndex + block.count
             let ring = rings[block.channel]
             return (ring, ringRates[block.channel] == rate && ring?.storage == storageNow, storageNow)
@@ -220,6 +220,23 @@ public final class SourceEngine: @unchecked Sendable {
     public func sampleRange(channel: Int) -> Range<Int>? {
         guard let range = ring(channel: channel)?.indexRange, !range.isEmpty else { return nil }
         return range
+    }
+
+    /// What a tuner is on now.
+    public struct Tuning: Equatable, Sendable {
+        /// Sample indices buffered, as in `sampleRange`.
+        public var range: Range<Int>
+        public var centerFrequency: Double
+        public var sampleRate: Double
+    }
+
+    /// The tuning and rate of a tuner's newest sample, and the samples held.
+    public func tuning(channel: Int) -> Tuning? {
+        guard let ring = ring(channel: channel) else { return nil }
+        let range = ring.indexRange
+        guard !range.isEmpty, let segment = ring.segment(at: range.upperBound - 1), let center = segment.centerFrequency,
+              segment.sampleRate > 0 else { return nil }
+        return Tuning(range: range, centerFrequency: center, sampleRate: segment.sampleRate)
     }
 
     /// The time anchor that best ties a sample to clock time: the newest at

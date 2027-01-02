@@ -87,8 +87,19 @@ How it works:
 5. **LDPC and CRC.** The (174,91) code is decoded by belief propagation
    (sum-product, up to 30 iterations), and the 14-bit CRC must hold.
 6. **Unpack.** Standard messages (i3 = 1 and 2: calls, CQ forms, grid
-   squares, reports, RRR/RR73/73) and free text (i3 = 0, n3 = 0) are
-   decoded. Other types are reported by type, with their raw bits.
+   squares, reports, RRR/RR73/73), messages with a long or special call
+   (i3 = 4) and free text (i3 = 0, n3 = 0) are decoded. Other types are
+   reported by type, with their raw bits.
+
+**Long and special calls.** A call with a prefix or suffix, such as PJ4/K1ABC,
+or a special event call does not fit a standard message. Only one is sent in
+full; the other station, or the long call itself in a standard message, is sent
+as a hash of 12 or 22 bits (`HashedCalls.swift`). The log puts a call in its
+place, in angle brackets, if exactly one call heard on that band within an hour
+has that hash, and `<...>` if none or several do. The brackets mean it was
+worked out, not received: each call heard has a 1 in 4,096 chance of fitting the
+12-bit hash of a station that was not. The rules come from the public-domain programs published with
+the QEX paper, and WSJT-X 3.0.2 reads the test messages the same way.
 
 The reported SNR follows the FT8 convention (in 2500 Hz). The noise is the
 median spectrogram bin over the slice.
@@ -141,7 +152,7 @@ Checked with WSJT-X 3.0.2 both ways: it reads the test signals made here, and
 on three published recordings this decoder reads every message WSJT-X reads.
 Live on 20 m it read signals from -6 to -15 dB.
 
-Not handled: Field Day, RTTY contest and long-call messages, which are left out.
+Not handled: Field Day and RTTY contest messages, which are left out.
 
 ## WSPR
 
@@ -348,7 +359,9 @@ sentences, with symbol, course, speed and altitude. Impossible ones are refused.
 Bytes that name the radio's make are left out of the comment, and so are bytes
 that cannot be read and an altitude the sender garbled. "Repeated by" names the
 last repeater in the path by its call sign; a shared address such as WIDE2 names
-no station, and the message says so when nothing else is given.
+no station, and the message says so when nothing else is given. A fixed station's
+power, antenna height, gain and direction (a code such as PHG5132) are shown
+in words beside the code, in blue italics: the app's own words, not the sender's.
 
 On synthetic packets the weak-signal receiver read 59 of 60 at -2 dB SNR (in 12.5 kHz),
 52 at -3 dB and 60 at 3 dB. With 1300 and 2100 Hz tones and 5 kHz deviation it read 46 of 60 at -2 dB
@@ -384,6 +397,28 @@ Scottie S3 and S4, black and white modes, AVT and the call sign some programs se
 after a picture are not read. The MIT-licensed
 program [pySSTV](https://github.com/dnet/pySSTV) made test pictures to check it
 against; it is not part of the app.
+
+## SELCAL
+
+`SELCALDecoder` reads selective calls: two pairs of steady tones that a ground
+station sends to ring one aircraft, so that its crew need not listen all the time. It shows
+the four-letter code that was called, such as AB-CD, with its time and frequency. The
+code names an aircraft only in a registry that the app does not have.
+
+It is written for this project from the published tone table (ICAO Annex 10, Volume III),
+with the 16 tones that were added in 2022.
+
+1. **Find carriers.** A call is sent with its carrier, even on upper sideband. Every
+   line in the band with two tones above it is looked at closely, so a whole route
+   band is searched at once, and the receiver need not be tuned exactly.
+2. **Read the tones** above that carrier. Two must stand out with nothing else near
+   them, which rules out voice and music.
+3. **Check the timing.** Each pair must last about 1 s, with a gap of about 0.2 s, and
+   all four tones must differ.
+
+On synthetic calls it reads nearly all down to -16 dB SNR (2500 Hz, for each tone). It found no
+call in 6 hours of noise, nor in synthetic voice, music and steady lines. Known limits:
+a call without a carrier is not read, and two calls at once on one channel are not told apart.
 
 ## D-STAR
 
@@ -432,7 +467,7 @@ The SNR is in 6.25 kHz, over the header: the signal's level is steady and
 noise makes it vary, which tells the two apart. The header's corrected bits
 are in the CSV export as `bitErrorRate`.
 
-Bands: the US amateur bands. **Decode > Include MARS and CAP Bands** adds
+Bands: the US amateur bands. **Settings > Decoders > Include MARS and CAP bands** adds
 138-144 and 148-149.9 MHz, where NTIA's [federal spectrum use
 summary](https://www.ntia.gov/files/ntia/Spectrum_Use_Summary_Master-06212010.pdf)
 (2010) lists the Military Auxiliary Radio System and the Civil Air Patrol.
@@ -534,18 +569,22 @@ Not yet handled:
 
 ## In the app
 
-Everything here is reachable from the **Decode** menu and the **Decoders**
-window (⇧⌘K). Every decode goes through `DecoderRegistry`, so the privacy
+Live text shows in the **Decode** panel under the waterfall (see
+[the panel](controls.md#decode-panel)), and what was found in a box shows beside the box.
+Everything is also in the **Decode** menu and the **Decoders**
+window (⇧⌘K), which keeps the whole log. Every decode goes through `DecoderRegistry`, so the privacy
 policy is checked before any band is cut out or demodulated; a refused
 band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
-Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
-one on opens the Decoders window, which says what each is doing. Live
+Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live SELCAL Aircraft Calls / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
+one on shows its tab in the Decode panel, which says what it is doing. What the panel
+lists and says is worked out in `DecodePanel.swift`, apart from its views; Add Decoder asks
+`DecoderPlan.make` where each decoder would read. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
-Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
+Live MFSK16 to Text, Live APRS, Live SSTV Pictures, Live SELCAL Aircraft Calls and Live ADS-B also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 and FT4 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -570,27 +609,72 @@ sample rate makes a new plan; the bands in use are written to the event
 log. Moving the Listen frequency or filter a little does the same, but live
 Morse and RTTY then go on after the last character, on the same line.
 
+Live decoders run side by side, so a slow one holds up no other. At most half of the
+Mac's processor cores work on them at once. An APRS packet is listed as soon as its
+checksum shows that it is whole, usually within a second of its end.
+
 APRS is read on 144.390 MHz (North America) and 145.825 MHz (satellites and the
 space station) whenever the capture holds them, and on the Listen frequency above
-28 MHz. Each packet is a line; the same packet again within 30 s, passed on by
+28 MHz unless **Where it looks** below says otherwise. Each packet is a line; the same packet again within 30 s, passed on by
 a relay station, is not listed again.
 
 SSTV is looked for inside the Listen filter (an FM filter means FM, and at least
 2.6 kHz is searched on sideband; below 28 MHz a wide filter means the usual sideband,
-upper from 10 MHz up) and always on 145.800 MHz, the space station's
-picture frequency, when the capture holds it. Pictures go in the **Pictures** tab
+upper from 10 MHz up). It is also always looked for on the usual frequencies the capture
+holds, wherever Listen is: 3.845 and 7.171 MHz (lower sideband), 14.230, 21.340 and
+28.680 MHz (upper sideband) and 145.800 MHz (FM, the space station). On sideband a sender
+may be about 1 kHz off. With Listen on one of these, the picture goes on when Listen moves. Pictures go in the **Pictures** tab
 and grow line by line. A picture that has started goes on where it is, even when
 the Listen frequency moves. The newest 100 are kept in memory until you save
 them with Save Picture….
+
+SELCAL is looked for on every channel of the HF air route bands that the capture holds,
+wherever Listen is: 2.85 to 3.025, 3.4 to 3.5, 4.65 to 4.7, 5.45 to 5.68, 6.525 to 6.685, 8.815 to
+8.965, 10.005 to 10.1, 11.275 to 11.4, 13.26 to 13.36, 17.9 to 17.97 and 21.924 to 22 MHz.
+For one channel, such as a VHF one, let it look at the Listen frequency: that is the carrier,
+in USB and in AM. A call is listed 2 to 4 s after it ends.
+
+**Where it looks:** set it in Settings > Decoders. The top
+of the Messages tab names the live decoders and where each looks, in one line. Click its
+disclosure triangle to open the list: a line for each, with a **Looks in** pop-up button,
+the exact frequencies it reads now and what it is doing. Each decoder has its own choice,
+kept when the app quits:
+
+| Looks in | What is searched |
+| --- | --- |
+| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 3.845, 7.171, 14.230, 21.340, 28.680 and 145.800 MHz. For SELCAL these are the HF air route bands, its usual choice |
+| Standard frequencies and Listen | APRS and SSTV: theirs, and the Listen frequency. Their usual choice |
+| Listen filter, or Listen frequency | Only there, whether Listen is on or off. The usual choice of the others |
+| Analysis band | Only between the two yellow lines |
+
+In a Listen filter or analysis band up to 6 kHz wide, FT8, FT4 and WSPR search all of
+it, so they also read signals off the standard frequencies; in a wider one they read
+the standard frequencies in it. The text decoders and SSTV on sideband search 3 kHz at
+most, D-STAR 25 kHz, a packet or FM channel 30 kHz and SELCAL 250 kHz: with a wider analysis
+band they wait, and the window says so. A filter or band too narrow for the
+signal is widened to what the decoder needs, around its middle. ADS-B and Meshtastic have frequencies of
+their own and no choice. The code is in `DecoderPlace.swift`.
+
+**Where it is decoding:** every running decoder is marked in violet
+(`DecoderMarks.swift`), whether Listen is on or not. Its name is on the Decode
+bar above the waterfall, and lines on the spectrum, the waterfall and the
+Listen Zoom show the edges of the band it reads. Filled name and solid lines:
+it is reading a signal. Outlined name and dashed lines: it is waiting for one.
+A pause of up to 5 s still counts as reading. An arrow beside a name means the
+band lies outside the view. Point at a name on the bar for the frequency and width; click it
+to see its text in the Decode panel. HD Radio and
+a channel sent to another program ("Outside") are marked the same way; a click on
+"Outside" opens the Decoders window.
 
 ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
 in the message log. The list is kept in memory only, until you export it.
 
-**Decode Selection** runs one decoder on the box drawn with ⇧-drag, from
+**Decode Selection**, and **Decode** in the box's tool bar, run one decoder on the box drawn with ⇧-drag, from
 its raw signal: the box's band and time. For Meshtastic the box's center
 is taken as the channel. For ADS-B only the box's time counts, and the log
-gets one line per aircraft. The Decoders window opens and always says how it
+gets one line per aircraft. The result shows under the box's tool bar, stays with
+that box until you close it, and always says how it
 went: what was read, that nothing was found, that a D-STAR signal is there
 but cannot be read, or that the raw signal has left memory.
 

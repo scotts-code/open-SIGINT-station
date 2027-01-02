@@ -180,6 +180,71 @@ final class StationControllerTests: XCTestCase {
         XCTAssertNil(controller.errorMessage)
     }
 
+    func testTurningDualOffGoesBackToTheSingleTunerRate() async throws {
+        let controller = makeController()
+        try openSimulated(controller)
+        defer { controller.close() }
+        // With either tuner shown when dual goes off.
+        for (rate, shown) in [(6e6, 0), (8e6, 1)] {
+            controller.updateSettings(forChannel: 0, restart: true) { $0.sampleRate = rate }
+            controller.setDualTuner(true)
+            XCTAssertEqual(controller.channelSettings.map(\.sampleRate), [2e6, 2e6])
+            controller.displayedChannel = shown
+            controller.setDualTuner(false)
+            XCTAssertEqual(controller.channelSettings.map(\.sampleRate), [rate])
+            XCTAssertEqual(controller.receiver?.channelSettings.first?.sampleRate, rate)
+            XCTAssertNil(controller.errorMessage)
+        }
+    }
+
+    func testTheSingleTunerRateSurvivesQuittingWithBothTunersOn() async throws {
+        let before = makeController()
+        try openSimulated(before)
+        before.updateSettings(forChannel: 0, restart: true) { $0.sampleRate = 6e6 }
+        before.setDualTuner(true)
+        before.saveSession()
+        before.close()
+
+        let after = makeController()
+        try openSimulated(after)
+        defer { after.close() }
+        XCTAssertEqual(after.channelSettings.map(\.sampleRate), [2e6, 2e6])
+        after.setDualTuner(false)
+        XCTAssertEqual(after.channelSettings.map(\.sampleRate), [6e6])
+        XCTAssertNil(after.errorMessage)
+    }
+
+    func testTheOtherTunerSurvivesQuittingWithDualOff() async throws {
+        // Quit with either tuner running alone: the other one comes back.
+        for shown in [0, 1] {
+            let before = makeController()
+            try openSimulated(before)
+            if before.channelSettings.count == 1 { before.setDualTuner(true) }
+            before.updateSettings(forChannel: 0) {
+                $0.centerFrequencyHz = 7.1e6
+                $0.gain = .fixed(dB: 35)
+            }
+            before.updateSettings(forChannel: 1) {
+                $0.centerFrequencyHz = 145e6
+                $0.gain = .fixed(dB: 33)
+            }
+            before.displayedChannel = shown
+            before.setDualTuner(false)
+            before.saveSession()
+            before.close()
+
+            let after = makeController()
+            try openSimulated(after)
+            XCTAssertEqual(after.channelSettings.map(\.centerFrequencyHz), [shown == 0 ? 7.1e6 : 145e6])
+            after.setDualTuner(true)
+            XCTAssertEqual(after.channelSettings.map(\.centerFrequencyHz), [7.1e6, 145e6])
+            XCTAssertEqual(after.channelSettings.map(\.gain), [.fixed(dB: 35), .fixed(dB: 33)])
+            XCTAssertEqual(after.displayedChannel, shown)
+            XCTAssertNil(after.errorMessage)
+            after.close()
+        }
+    }
+
     func testWithBothTunersTheGainGoesOutOnceTheSliderRests() async throws {
         let controller = makeController()
         try openSimulated(controller)
@@ -830,10 +895,11 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(band.contains("7.000") && band.contains("7.300"), band)
         XCTAssertEqual(first.summary(for: .audio), "Off")
         XCTAssertEqual(first.summary(for: .source), "None")
-        XCTAssertEqual(SidebarSection.history.title, "Signal & Waterfall Buffer")
-        XCTAssertEqual(SidebarSection.history.rawValue, "history", "saved sessions name a folded section by this")
+        XCTAssertEqual(SidebarSection.recording.title, "Raw Signal")
+        XCTAssertEqual(SidebarSection.recording.rawValue, "recording", "saved sessions name a folded section by this")
         first.historySettings.iqSeconds = 30
-        XCTAssertEqual(first.summary(for: .history), first.historySettings.depth.name + " · raw 30 s")
+        XCTAssertEqual(first.summary(for: .recording), "raw 30 s")
+        XCTAssertEqual(first.summary(for: .waterfall), first.historySettings.depth.name + " · 30 lines/s")
         first.toggleCollapsed(.analysisBand)
         first.toggleCollapsed(.display)
         XCTAssertTrue(first.isCollapsed(.analysisBand))
@@ -843,6 +909,20 @@ final class StationControllerTests: XCTestCase {
         second.setAllCollapsed(false)
         XCTAssertTrue(second.collapsedSections.isEmpty)
         for section in SidebarSection.allCases { XCTAssertFalse(section.title.isEmpty) }
+    }
+
+    func testEverySidebarSectionIsUnderOneTab() async {
+        let placed = SidebarTab.allCases.flatMap(\.sections)
+        XCTAssertEqual(Set(placed), Set(SidebarSection.allCases), "a section under no tab cannot be reached")
+        XCTAssertEqual(placed.count, Set(placed).count, "a section shows under one tab only")
+    }
+
+    func testTheSidebarTabIsRemembered() async {
+        let first = makeController()
+        XCTAssertEqual(first.sidebarTab, .radio)
+        first.sidebarTab = .signals
+        first.saveSession()
+        XCTAssertEqual(makeController().sidebarTab, .signals)
     }
 
     func testAppVersionText() async throws {
