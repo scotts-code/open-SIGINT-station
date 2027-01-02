@@ -58,6 +58,8 @@ public struct DecoderMenuItems: View {
             }
         }
         .help("Leave these on Automatic unless the text is wrong. Radio amateurs use 45.45 baud, 170 Hz shift and normal tones.")
+        Toggle("Live FSK Shift, Speed and Bits", isOn: live(\.fskLive))
+            .help("Describes the clearest two-tone (FSK) signal inside the Listen filter: its shift, speed and raw bits, and the name of known sync patterns. It gives no text.")
         Toggle("Live PSK31 to Text", isOn: live(\.psk31Live))
             .help("Reads the strongest PSK31 signal inside the Listen filter as text, live or in a recording being played. Narrow the filter to choose one signal.")
         Toggle("Live MFSK16 to Text", isOn: live(\.mfsk16Live))
@@ -470,7 +472,7 @@ struct LiveStatusView: View {
         let notes: [String] = DecoderController.notes(decoders.planNotes, about: only)
         VStack(alignment: .leading, spacing: 2) {
             if !decoders.settings.anyLive {
-                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B or weather balloons in the Decode menu, or decode a selection or a recording.")
+                Text("Live decoding is off. Turn on FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, FSK, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B or weather balloons in the Decode menu, or decode a selection or a recording.")
                     .foregroundStyle(.secondary)
             } else if controller.sourceName == nil {
                 Text("Live decoding waits for a receiver or a recording.")

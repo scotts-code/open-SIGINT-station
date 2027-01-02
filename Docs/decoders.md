@@ -275,7 +275,44 @@ On synthetic signals it makes about 2 errors in 100 characters at -5 dB SNR,
 and about 3 in 100 when each tone fades by 26 dB in turn. It reads signals made by the
 program minimodem, and minimodem reads the test signals made here. Off the air it
 has read W1AW's bulletins on 80 m, live and from saved boxes. Not handled: RTTY sent as audio tones on an FM channel, and
-speeds or shifts outside the list.
+speeds or shifts outside the list. Those the FSK decoder below describes.
+
+## FSK (any two-tone signal)
+
+`FSKDecoder` describes a two-tone signal whatever it carries: its shift, its
+speed and its raw bits, and the name of the system when the bits hold a published sync
+pattern. It gives no text, and it never decrypts anything. It is written for this project.
+
+1. **Tones far apart.** Pairs of peaks in the averaged spectrum, smoothed by several
+   widths because the speed is not known yet. Each tone is measured by itself, as for RTTY, so
+   fading may take either one. The moments at which the signal changes tone fall on a clock,
+   which shows as a line in their spectrum: that is the speed. The pair with the clearest clock is the signal.
+2. **Tones close together.** With a shift of about the speed or less the two peaks run
+   into one. Then the frequency is followed over time, and read as two levels.
+3. **Refuse the rest.** When one tone is there the other must not be, bit by bit. That
+   tells one signal from two beside each other, such as two Morse senders. The level of close
+   tones must be steady, which tells FSK from PSK and voice.
+4. **Two speeds.** Some modems send 50 baud data on a 75 baud clock. Both are given.
+5. **Patterns.** See the table. Without one, the app says that the system is unknown; bits that
+   repeat, or a frame in which one place never changes, are mentioned.
+
+| Found in the bits | Named | Source |
+| --- | --- | --- |
+| Every 7th bit follows x^31 + x^3 + 1 | KW-46 sync pattern (US Navy and NATO fleet broadcasts, encrypted) | Published analyses by i56578-swl |
+| A 64-bit sync sequence, up to 6 bits wrong | KG-84 sync pattern (military teletype links, encrypted) | Published analyses by i56578-swl |
+| Seven-bit characters with four of one tone, 100 baud | SITOR or NAVTEX | ITU-R M.476 |
+| Ten-bit characters, the last three counting zeros, 100 baud | Digital selective calling (DSC) | ITU-R M.493 |
+| Frame sync of POCSAG or FLEX | Pager. Paging messages are private: the bits are not shown | Published formats |
+
+Bits are 1 for the upper tone, 0 for the lower one and ? where fading or noise hides it,
+32 to a line, or in whole frames when the frame is known. "SNR" is in 2500 Hz, as for RTTY. RTTY text is pointed to the RTTY decoder.
+
+It reads 20 to 20,000 baud, shifts from 40 Hz, and needs at least 60 bits. KW-46 needs about 15 s
+of a good signal, more of a weak one. On synthetic signals from 85 Hz shift at 50 baud to
+20 kHz at 10,000 baud, 15 dB over the noise in a width of the speed, every one is measured within 2% and fewer
+than 1 bit in 100 is wrong. Nothing is found in noise, FT8, PSK31, MFSK16, Morse, drifting carriers,
+voice-like sound and clicks. Off the air it has named KW-46 on two frequencies, from saved boxes. Not
+handled: signals with four or more tones, and two tones sent as sound on an FM channel.
 
 ## PSK31
 
@@ -655,13 +692,13 @@ band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
-Live D-STAR / Live CW to Text / Live RTTY to Text /
+Live D-STAR / Live CW to Text / Live RTTY to Text / Live FSK Shift, Speed and Bits /
 Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live SELCAL Aircraft Calls / Live ADS-B Aircraft /
 Live Weather Balloons, all off by default) works while a receiver streams; turning
 one on shows its tab in the Decode panel, which says what it is doing. What the panel
 lists and says is worked out in `DecodePanel.swift`, apart from its views; Add Decoder asks
 `DecoderPlan.make` where each decoder would read. Live
-Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
+Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live FSK, Live PSK31 to Text,
 Live MFSK16 to Text, Live APRS, Live SSTV Pictures, Live SELCAL Aircraft Calls, Live ADS-B and Live Weather Balloons also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 and FT4 dial + 100 to 3100 Hz, WSPR dial
@@ -680,7 +717,9 @@ and a pause of 3 s starts a new one. RTTY is read from the strongest signal insi
 Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the lines
 are those that were sent. PSK31 and MFSK16 are read the same way (at least 200 and
 500 Hz of the filter), about 2 s and 5 s behind. With several PSK31 signals in the filter
-the strongest is read; narrow the filter to choose one. Times come from the wall clock at
+the strongest is read; narrow the filter to choose one. FSK looks for the clearest two-tone signal in
+the filter (at least 1.5 and at most 16 kHz of it) every 5 s, in the last 30 s. It describes the signal once, again when it finds
+more, such as a sync pattern, and lists the bits as they come, each once. Times come from the wall clock at
 the newest sample. At most 8 bands run at once; FT4's are left out
 first, and the window names those left out. Changing frequency or
 sample rate makes a new plan; the bands in use are written to the event
@@ -728,7 +767,7 @@ kept when the app quits:
 In a Listen filter or analysis band up to 6 kHz wide, FT8, FT4 and WSPR search all of
 it, so they also read signals off the standard frequencies; in a wider one they read
 the standard frequencies in it. The text decoders and SSTV on sideband search 3 kHz at
-most, D-STAR 25 kHz, a packet or FM channel 30 kHz and SELCAL 250 kHz: with a wider analysis
+most, FSK 16 kHz, D-STAR 25 kHz, a packet or FM channel 30 kHz and SELCAL 250 kHz: with a wider analysis
 band they wait, and the window says so. A filter or band too narrow for the
 signal is widened to what the decoder needs, around its middle. ADS-B and Meshtastic have frequencies of
 their own and no choice. The code is in `DecoderPlace.swift`.
@@ -765,7 +804,9 @@ but cannot be read, or that the raw signal has left memory.
 whose standard frequency it covers, in UTC slots from the recording's
 `core:datetime` (from the start of the file without one). Only the first
 capture segment of a retuned recording is used. There is no limit of 8 bands
-here.
+here. Pick either file of the recording, `.sigmf-meta` or `.sigmf-data`; the app finds
+the other beside it, and says which one is missing if it is not there. A recording of 125,000 samples a second or
+less, such as a saved box, is also searched for two-tone signals with the FSK decoder.
 
 **Send Channel to Another Program** opens the Outside Decoder tab. Its
 switch sends the 30 kHz around the Listen frequency, as raw I/Q, to a

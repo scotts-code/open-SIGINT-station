@@ -204,6 +204,12 @@ final class DecoderPipeline {
             kept.insert(job.id)
             out[job.id] = job.id
         }
+        // The FSK decoder keeps its own place, and finds a signal again that only moved within the band.
+        for job in plan.jobs where !kept.contains(job.id) && job.decoderID == FSKDecoder.liveID {
+            guard let before = old.plan.jobs.first(where: { $0.decoderID == job.decoderID }) else { continue }
+            memories[job.id] = old.memories[before.id]
+            out[job.id] = before.id
+        }
         for job in plan.jobs where !kept.contains(job.id) && Self.byCharacter.contains(job.decoderID) {
             guard let before = old.plan.jobs.first(where: { $0.decoderID == job.decoderID }), before.lowerHz < job.upperHz, job.lowerHz < before.upperHz,
                   let from = old.acceptFrom[before.id] else { continue }
@@ -379,6 +385,7 @@ final class DecoderPipeline {
 
     /// Whether the last 2 s hold the job's kind of signal, readable or not.
     private func hears(_ job: DecodeJob, tap: NarrowbandTap, to: Double) -> Bool {
+        if job.decoderID == FSKDecoder.liveID { return memories[job.id].map(FSKDecoder.isFollowing) ?? false }
         guard job.decoderID == DStarDecoder.id || job.decoderID == RTTYDecoder.liveID,
               let (iq, _) = tap.samples(output(tap, at: to - 2) ..< output(tap, at: to)) else { return false }
         let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
@@ -391,19 +398,20 @@ final class DecoderPipeline {
         guard let (iq, start) = tap.samples(output(tap, at: from) ..< output(tap, at: to)) else { return [] }
         let startTime = time(tap, start)
         let block = IQBlock(samples: iq, sampleRate: tap.outputRate, centerFrequency: job.tapCenterHz, startIndex: 0)
-        let isPicture = job.decoderID == SSTVDecoder.liveID
+        // These keep their own place from window to window.
+        let keepsPlace = job.decoderID == SSTVDecoder.liveID || job.decoderID == FSKDecoder.liveID
         let memory = memories[job.id] ?? DecoderMemory()
         memories[job.id] = memory
-        // Pictures go by the count of samples: the clock may be corrected in the middle of one.
+        // They go by the count of samples: the clock may be corrected in the middle of a picture or signal.
         let input = DecoderInput(block: block, lowerHz: job.lowerHz, upperHz: job.upperHz,
-                                 startTime: isPicture ? Double(tap.inputIndex(ofOutput: start)) / sampleRate : startTime,
+                                 startTime: keepsPlace ? Double(tap.inputIndex(ofOutput: start)) / sampleRate : startTime,
                                  alreadyRead: max(0, from + job.lookback - startTime), memory: memory)
         let endDate = Date(timeIntervalSince1970: to)
         switch registry.run(job.decoderID, on: input) {
         case let .decoded(messages):
             let entries: [DecodeLogEntry] = messages.compactMap { m in
                 let t = startTime + m.timeOffset
-                guard isPicture || accept(t), !isRepeat(m, job: job, at: t) else { return nil }
+                guard keepsPlace || accept(t), !isRepeat(m, job: job, at: t) else { return nil }
                 var m = m
                 if let length = m.fields["end"].flatMap(Double.init), Self.byCharacter.contains(m.decoderID) {
                     let last = readTo[job.id] ?? t

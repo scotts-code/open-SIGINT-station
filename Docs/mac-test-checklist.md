@@ -765,7 +765,8 @@ list), and a screenshot of the Labels tab after scoring.
 
 ### A11. Decode a recording and import a Flipper scan (PRs 29, 43)
 
-- [ ] Decode > Decode Recording… and pick `synthetic_mesh.sigmf-meta`. Open
+- [ ] Decode > Decode Recording… and pick `synthetic_mesh.sigmf-meta`. Neither of a
+  recording's two files should be gray; pick `synthetic_mesh.sigmf-data` another time, with the same result. Open
   Decode > Decoders Window… (⇧⌘K). The Messages tab should list Meshtastic
   packets as header only, "on a channel you have not added".
 - [ ] In the Meshtastic tab press **Add Default LongFast Channel** and decode
@@ -790,7 +791,7 @@ access points the import listed; whether Wireshark opened the export.
 ### A11b. Chirp finder on a recording
 
 - [ ] Analysis > Chirp Finder > Search Recording for Chirps… and pick
-  `synthetic_chirps.sigmf-meta`. The Chirp Finder window should open and list
+  `synthetic_chirps.sigmf-meta` or `.sigmf-data`. The Chirp Finder window should open and list
   three chirps on its Chirps tab: 100 kHz/s and about 80 kHz/s ending in
   "≥ 10.2" MHz, and 50 kHz/s ending near 10.10 MHz with no ≥.
 - [ ] Sounders tab: three rows, each "Heard once". Highest Frequency tab:
@@ -1635,7 +1636,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, FSK, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
 three steps, which need only the main window.
@@ -1783,6 +1784,14 @@ The Decode menu is right after the Listen menu.
 - [ ] **Two tones without text:** box a steady two-tone signal that is not RTTY.
   The result should say there is a two-tone signal and how far apart its tones
   are, with no garbage text in the log.
+- [ ] **FSK in a saved box:** use Decode > Decode Recording… on the saved box of a two-tone signal. The
+  Messages list should have a line such as "2-tone FSK, 850 Hz shift, 75 baud carrying 50 baud data",
+  the name of a sync pattern if it has one, and then the bits in columns.
+- [ ] **FSK in a box:** draw a box over 15 s or more of both tones and use Decode > Decode
+  Selection > FSK (Shift, Speed and Bits). The result under the box should say that it found 1 two-tone signal.
+- [ ] **FSK live:** with both tones inside the Listen filter, turn on Decode > Live FSK Shift, Speed and
+  Bits. After about 10 s the Decode panel should say "two-tone signal found" and list what it is, then a few lines of bits every 5 s. Move
+  Listen by 100 Hz: the bits should go on. On voice and Morse nothing should be listed.
 - [ ] **PSK31 and MFSK16 to text:** during W1AW's bulletins (above), turn on
   Decode > Live PSK31 to Text and Decode > Live MFSK16 to Text as well. PSK31 is one
   narrow line about 1.5 kHz above the published frequency, MFSK16 a band about

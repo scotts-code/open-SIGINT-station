@@ -48,7 +48,8 @@ struct DecodedText: View {
         fields = message.fields
     }
 
-    var body: some View { Text(styled) }
+    // Bits stand in columns.
+    var body: some View { fields["kind"] == "bits" ? Text(styled).monospaced() : Text(styled) }
 
     private var styled: AttributedString {
         var out = AttributedString()
