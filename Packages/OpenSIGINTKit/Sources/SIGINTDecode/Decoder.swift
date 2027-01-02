@@ -140,9 +140,11 @@ public struct DecodedMessage: Sendable, Codable, Equatable {
     public static let explanationField = "explanation"
     /// The picture, for modes that send one.
     public var picture: DecodedPicture?
+    /// How the transmission is protected. nil: this decoder does not check.
+    public var encryption: EncryptionDetails?
 
     public init(decoderID: String, timeOffset: Double, frequencyHz: Double, snrDB: Double?, text: String, fields: [String: String] = [:],
-                picture: DecodedPicture? = nil) {
+                picture: DecodedPicture? = nil, encryption: EncryptionDetails? = nil) {
         self.decoderID = decoderID
         self.timeOffset = timeOffset
         self.frequencyHz = frequencyHz
@@ -150,6 +152,34 @@ public struct DecodedMessage: Sendable, Codable, Equatable {
         self.text = text
         self.fields = fields
         self.picture = picture
+        self.encryption = encryption
+    }
+}
+
+/// What a transmission says about its own encryption. The app shows it and
+/// never decrypts.
+public struct EncryptionDetails: Sendable, Codable, Equatable {
+    public enum State: String, Sendable, Codable {
+        case clear, encrypted
+        /// The marker could not be read.
+        case unknown
+    }
+
+    public var state: State
+    /// Cipher and key numbers as sent.
+    public var cipherNumber: Int?
+    /// Only where the number's meaning is certain.
+    public var cipherName: String?
+    public var keyNumber: Int?
+    /// The starting value (initialization vector) as sent, first bit first.
+    public var startingValue: Data?
+
+    public init(state: State, cipherNumber: Int? = nil, cipherName: String? = nil, keyNumber: Int? = nil, startingValue: Data? = nil) {
+        self.state = state
+        self.cipherNumber = cipherNumber
+        self.cipherName = cipherName
+        self.keyNumber = keyNumber
+        self.startingValue = startingValue
     }
 }
 

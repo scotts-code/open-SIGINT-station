@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTCore
+import SIGINTDecode
 
 /// Where a live decoder looks for its signal.
 public enum DecoderPlace: String, Codable, CaseIterable, Sendable {
@@ -33,7 +34,9 @@ public struct PlacedDecoder: Sendable, Identifiable {
     /// In the order of the Decode menu.
     public static let all: [PlacedDecoder] = [
         standard("ft8", "FT8", \.ft8Live), standard("ft4", "FT4", \.ft4Live), standard("wspr", "WSPR", \.wsprLive),
-        onListen("dstar", "D-STAR", \.dstarLive, filter: false), onListen("cw", "CW", \.cwLive, filter: false),
+        onListen("dstar", "D-STAR", \.dstarLive, filter: false), onListen(P25Decoder.id, "P25", \.p25Live, filter: false),
+        onListen(FusionDecoder.id, "System Fusion", \.fusionLive, filter: false),
+        onListen("cw", "CW", \.cwLive, filter: false),
         onListen("rtty", "RTTY", \.rttyLive, filter: true), onListen("psk31", "PSK31", \.psk31Live, filter: true),
         onListen("mfsk16", "MFSK16", \.mfsk16Live, filter: true),
         PlacedDecoder(id: "aprs", name: "APRS", places: [.usual, .standard, .listen, .analysis], listensByDefault: true, searchesFilter: false, isLive: \.aprsLive),

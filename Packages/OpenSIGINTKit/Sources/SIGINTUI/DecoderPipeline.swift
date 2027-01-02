@@ -24,9 +24,13 @@ public struct DecodeLogEntry: Identifiable, Equatable, Sendable {
     /// Read by a live decoder, not from a box or a recording decoded once.
     var isLive = false
 
-    /// The source as the log shows it. D-STAR's is its own frequency, which
+    /// The source as the log shows it. Digital voice's is its own frequency, which
     /// has a column already; FT8's, FT4's and WSPR's is the band's dial frequency.
-    var shownSource: String { decoderID == DStarDecoder.id && source.hasPrefix("D-STAR ") ? "D-STAR" : source }
+    var shownSource: String {
+        let names = [DStarDecoder.id: "D-STAR", P25Decoder.id: "P25", FusionDecoder.id: "System Fusion"]
+        guard let name = names[decoderID], source.hasPrefix(name + " ") else { return source }
+        return name
+    }
 }
 
 /// Sample index to UTC: `referenceTime` (seconds since 1970) at
