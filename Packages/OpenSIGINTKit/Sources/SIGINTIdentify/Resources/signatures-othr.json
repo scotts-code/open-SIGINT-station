@@ -1,0 +1,1036 @@
+{
+  "format": "oss-signature-library",
+  "version": 1,
+  "name": "open-SIGINT-station over-the-horizon radars",
+  "summary": "Over-the-horizon radars, from published monitoring reports and papers; each value names its source, and values nobody has published are listed as unknown.",
+  "signatures": [
+    {
+      "id": "rothr-oth",
+      "name": "ROTHR (AN/TPS-71) OTH radar",
+      "category": "oth-radar",
+      "summary": "US Navy relocatable over-the-horizon FMCW radar; sites in Virginia, Texas and Puerto Rico.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 5000000.0,
+              "max": 28000000.0
+            }
+          ],
+          "note": "Signal Identification Wiki; FAS; Saverino"
+        },
+        {
+          "parameter": "sweepSpan",
+          "values": [
+            4000,
+            8000,
+            16000,
+            25000,
+            48000,
+            50000,
+            100000
+          ],
+          "relativeTolerance": 0.1,
+          "note": "Signal Identification Wiki: 4, 8, 16, 50, 100 kHz; UDXF: 8 kHz, rarely 48; FAS: 25 kHz. 10% allowed for rounded figures"
+        },
+        {
+          "parameter": "sweepRepetitionFrequency",
+          "values": [
+            5.208,
+            20.833,
+            25,
+            26.042,
+            31.25,
+            32,
+            41.667
+          ],
+          "relativeTolerance": 0.02,
+          "note": "UDXF: sweeps of 192, 48, 38.4, 32 and 24 ms; Signal Identification Wiki: 25, 32 and 42 per second"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "transmits in bursts, often in pairs with different sweep rates",
+        "sometimes a three-part intro tone; JORN uses a single intro tone"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Relocatable Over-the-Horizon Radar (ROTHR)",
+          "url": "https://sigidwiki.com/wiki/Relocatable_Over-the-Horizon_Radar_(ROTHR)",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "D. L. Wilson, HF Ionospheric Surveillance Radars and Associated Transmissions (UDXF)",
+          "url": "https://www.udxf.nl/HF-radars.pdf",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "A. L. Saverino, Adaptive waveform algorithms for HF-OTH skywave radar, doctoral thesis, University of Pisa",
+          "url": "https://www.academia.edu/100029113/Adaptive_waveform_algorithms_for_HF_OTH_skywave_radar",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "Federation of American Scientists, AN/TPS-71 ROTHR",
+          "url": "https://nuke.fas.org/guide/usa/airdef/an-tps-71.htm",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "Passive Bistatic Radar: Monitoring ROTHR from Home",
+          "url": "https://www.backyardastronomy.net/passive-bistatic-radar-monitoring-rothr-from-home/",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "United States",
+        "structures": [
+          "continuous",
+          "pulsed"
+        ],
+        "structureNote": "FMCW; one listener also reports gated sweeps, 25 to 55% on",
+        "direction": "up",
+        "directionNote": "UDXF",
+        "publishedSpan": {
+          "min": 4170.0,
+          "max": 100000.0
+        },
+        "publishedSpanNote": "Saverino",
+        "publishedRate": {
+          "min": 5.0,
+          "max": 60.0
+        },
+        "publishedRateNote": "Saverino",
+        "burstSweeps": [
+          32,
+          64,
+          128
+        ],
+        "burstSeconds": [
+          1.024,
+          1.2288,
+          1.536,
+          2.048,
+          2.4576,
+          3.072,
+          12.288
+        ],
+        "pause": 0.2345,
+        "pauseNote": "UDXF: 234 and 235 ms marked between pulses",
+        "sweepStep": 0.0008,
+        "sweepStepNote": "worked out from the UDXF sweep lengths, which are all multiples of 0.8 ms; not stated there",
+        "burstPairs": true,
+        "burstPairsNote": "Signal Identification Wiki",
+        "transmission": "bursts",
+        "transmissionNote": "Signal Identification Wiki and UDXF",
+        "burstNote": "UDXF: bursts of 32, 64 or 128 sweeps, 1.0 to 3.1 s for 8 kHz sweeps",
+        "unknown": []
+      }
+    },
+    {
+      "id": "jorn-oth",
+      "name": "JORN OTH radar",
+      "category": "oth-radar",
+      "summary": "Australian Jindalee Operational Radar Network, FMCW in bursts.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 5000000.0,
+              "max": 33000000.0
+            }
+          ],
+          "note": "Signal Identification Wiki: 5.7 to 33 MHz; Saverino: 5 to 32 MHz"
+        },
+        {
+          "parameter": "sweepSpan",
+          "values": [
+            3000,
+            8000,
+            10000,
+            12000,
+            15000,
+            30000,
+            35000,
+            40000,
+            50000,
+            60000
+          ],
+          "relativeTolerance": 0.1,
+          "note": "Signal Identification Wiki. 10% allowed for rounded figures"
+        },
+        {
+          "parameter": "sweepRepetitionFrequency",
+          "values": [
+            4,
+            5,
+            7,
+            67
+          ],
+          "relativeTolerance": 0.02,
+          "note": "Signal Identification Wiki: samples at 4, 5, 7 and 67 per second; Adelaide thesis: 5; IARU: 7"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "an intro tone before each burst",
+        "sounder mode: 64 or 128 sweeps, then usually 1 MHz lower"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Jindalee Operational Radar Network (JORN)",
+          "url": "https://sigidwiki.com/wiki/Jindalee_Operational_Radar_Network_(JORN)",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "A. L. Saverino, Adaptive waveform algorithms for HF-OTH skywave radar, doctoral thesis, University of Pisa",
+          "url": "https://www.academia.edu/100029113/Adaptive_waveform_algorithms_for_HF_OTH_skywave_radar",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "University of Adelaide thesis: measurements of the Jindalee radar transmitter",
+          "url": "https://digital.library.adelaide.edu.au/server/api/core/bitstreams/20fd9d33-969c-49be-beec-6171d27098f5/content",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "IARU Region 1 Intruder Watch, Radars",
+          "url": "https://www.iaru-r1.org/spectrum/monitoring-system/iarums-wiki/radars/",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "Australia",
+        "structures": [
+          "continuous"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "direction": "up",
+        "directionNote": "Adelaide thesis, for the Jindalee transmitter",
+        "publishedSpan": {
+          "min": 3000.0,
+          "max": 90000.0
+        },
+        "publishedSpanNote": "Signal Identification Wiki, Saverino and the Adelaide thesis together",
+        "publishedRate": {
+          "min": 4.0,
+          "max": 80.0
+        },
+        "publishedRateNote": "Saverino",
+        "transmission": "bursts",
+        "transmissionNote": "Signal Identification Wiki and IARU",
+        "burstSweeps": [
+          64,
+          128
+        ],
+        "burstNote": "Signal Identification Wiki, for the sounder mode only",
+        "unknown": []
+      }
+    },
+    {
+      "id": "pluto-ii-oth",
+      "name": "PLUTO II OTH radar",
+      "category": "oth-radar",
+      "summary": "UK over-the-horizon FMCW radar on Cyprus.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 8000000.0,
+              "max": 38000000.0
+            }
+          ],
+          "note": "Signal Identification Wiki"
+        }
+      ],
+      "variants": [
+        {
+          "id": "20k",
+          "name": "20 kHz, 50 or 25 sweeps/s",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                20000
+              ],
+              "relativeTolerance": 0.1,
+              "note": "Signal Identification Wiki and IARU. 10% allowed for rounded figures"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                50,
+                25
+              ],
+              "relativeTolerance": 0.02,
+              "note": "Signal Identification Wiki and IARU"
+            }
+          ]
+        },
+        {
+          "id": "40k",
+          "name": "40 kHz, 12.5 sweeps/s",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                40000
+              ],
+              "relativeTolerance": 0.1,
+              "note": "Signal Identification Wiki and IARU. 10% allowed for rounded figures"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                12.5
+              ],
+              "relativeTolerance": 0.02,
+              "note": "Signal Identification Wiki and IARU"
+            }
+          ]
+        }
+      ],
+      "unmeasuredFeatures": [
+        "often sends an unmodulated carrier before the sweeps start",
+        "can run several beams on several frequencies at once"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: PLUTO II OTH Radar",
+          "url": "https://sigidwiki.com/wiki/PLUTO_II_OTH_Radar",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "IARU Region 1 Intruder Watch, Radars",
+          "url": "https://www.iaru-r1.org/spectrum/monitoring-system/iarums-wiki/radars/",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "United Kingdom (Cyprus)",
+        "transmission": "steady",
+        "transmissionNote": "Signal Identification Wiki",
+        "structures": [
+          "continuous"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "unknown": [
+          "direction",
+          "sweeps per burst"
+        ]
+      }
+    },
+    {
+      "id": "kontayner-29b6-oth",
+      "name": "29B6 Kontayner OTH radar",
+      "category": "oth-radar",
+      "summary": "Russian over-the-horizon radar; pulsed with FM on each pulse (FMOP), not FMCW.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 6100000.0,
+              "max": 32000000.0
+            }
+          ],
+          "note": "Signal Identification Wiki"
+        },
+        {
+          "parameter": "prf",
+          "values": [
+            40,
+            50,
+            25,
+            100,
+            20
+          ],
+          "relativeTolerance": 0.01,
+          "note": "Signal Identification Wiki: 40 usual since about 2019, also 50, 25 and 100; IARU newsletter: 20 seen once, October 2026"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "values": [
+            3500,
+            7000,
+            12000,
+            14000,
+            28000
+          ],
+          "relativeTolerance": 0.15,
+          "required": false,
+          "note": "Signal Identification Wiki: about 14 kHz typical; IARU: 12 kHz; splatter makes it hard to measure, so optional"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "FM on each pulse rather than continuous sweeps",
+        "can run several beams on several frequencies at once"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: 29B6 'Kontayner' OTH Radar",
+          "url": "https://sigidwiki.com/wiki/29B6_%27Kontayner%27_OTH_Radar",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "IARU Region 1 Intruder Watch, Radars",
+          "url": "https://www.iaru-r1.org/spectrum/monitoring-system/iarums-wiki/radars/",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "IARU Region 1 Intruder Watch newsletter, October 2026",
+          "url": "https://www.iaru-r1.org/wp-content/uploads/2026/11/IARU-IWS-Newsletter-2026-10.pdf",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "Russia",
+        "structures": [
+          "pulsed"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "transmission": "steady",
+        "transmissionNote": "Signal Identification Wiki",
+        "unknown": [
+          "direction",
+          "sweeps per burst"
+        ]
+      }
+    },
+    {
+      "id": "kontayner-29b6-sounder",
+      "name": "29B6 Kontayner ionospheric sounder",
+      "category": "oth-radar",
+      "summary": "The Kontayner's channel sounder: FMOP pulses at 10 per second, hopping up through the band.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 6100000.0,
+              "max": 32000000.0
+            }
+          ],
+          "note": "the radar's operating range; the wiki gives none for the sounder"
+        },
+        {
+          "parameter": "prf",
+          "values": [
+            10
+          ],
+          "relativeTolerance": 0.01,
+          "note": "Signal Identification Wiki"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 10000.0,
+              "max": 14000.0
+            }
+          ],
+          "required": false,
+          "note": "Signal Identification Wiki: 10 to 12 kHz, 13 to 14 also reported"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "hops upward through the band, then pauses"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: 29B6 'Kontayner' OTH Radar",
+          "url": "https://sigidwiki.com/wiki/29B6_%27Kontayner%27_OTH_Radar",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "Russia",
+        "structures": [
+          "pulsed"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "direction": "down",
+        "directionNote": "Signal Identification Wiki",
+        "unknown": [
+          "sweeps per burst",
+          "bursts or steady"
+        ]
+      }
+    },
+    {
+      "id": "foghorn-oth",
+      "name": "Chinese \"Foghorn\" OTH radar",
+      "category": "oth-radar",
+      "summary": "Chinese over-the-horizon FMCW radar sending bursts of a few seconds.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 6000000.0,
+              "max": 29000000.0
+            }
+          ],
+          "note": "Signal Identification Wiki"
+        }
+      ],
+      "variants": [
+        {
+          "id": "10k",
+          "name": "10 kHz",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                10000
+              ],
+              "relativeTolerance": 0.1,
+              "note": "Signal Identification Wiki and IARU. 10% allowed for rounded figures"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                42,
+                47.7,
+                50,
+                66.667,
+                83.3
+              ],
+              "relativeTolerance": 0.02,
+              "note": "Signal Identification Wiki and IARU"
+            }
+          ]
+        },
+        {
+          "id": "20k",
+          "name": "20 kHz",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                20000
+              ],
+              "relativeTolerance": 0.1,
+              "note": "IARU newsletters, July and October 2026. 10% allowed for rounded figures"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                66.667,
+                83.3
+              ],
+              "relativeTolerance": 0.02,
+              "note": "IARU newsletters, July and October 2026"
+            }
+          ]
+        }
+      ],
+      "unmeasuredFeatures": [
+        "bursts of a few seconds, moving between frequencies"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Chinese 'Foghorn' OTH radar",
+          "url": "https://sigidwiki.com/wiki/Chinese_%27Foghorn%27_OTH_radar",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "IARU Region 1 Intruder Watch, Radars",
+          "url": "https://www.iaru-r1.org/spectrum/monitoring-system/iarums-wiki/radars/",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "IARU Region 1 Intruder Watch newsletter, October 2026",
+          "url": "https://www.iaru-r1.org/wp-content/uploads/2026/11/IARU-IWS-Newsletter-2026-10.pdf",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "China",
+        "structures": [
+          "continuous"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "transmission": "bursts",
+        "transmissionNote": "Signal Identification Wiki and IARU",
+        "unknown": [
+          "direction",
+          "sweeps per burst"
+        ]
+      }
+    },
+    {
+      "id": "china-40k-oth",
+      "name": "Chinese 40 kHz OTH radar",
+      "category": "oth-radar",
+      "summary": "Chinese over-the-horizon radar with 40 kHz sweeps.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 14000000.0,
+              "max": 21450000.0
+            }
+          ],
+          "required": false,
+          "note": "IARU: the amateur bands it was heard in, not its operating range"
+        },
+        {
+          "parameter": "sweepSpan",
+          "values": [
+            40000
+          ],
+          "relativeTolerance": 0.1,
+          "note": "IARU. 10% allowed for rounded figures"
+        },
+        {
+          "parameter": "sweepRepetitionFrequency",
+          "values": [
+            10,
+            20
+          ],
+          "relativeTolerance": 0.02,
+          "note": "IARU: 10 per second, rarely 20"
+        }
+      ],
+      "unmeasuredFeatures": [],
+      "sources": [
+        {
+          "title": "IARU Region 1 Intruder Watch, Radars",
+          "url": "https://www.iaru-r1.org/spectrum/monitoring-system/iarums-wiki/radars/",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "China",
+        "frequencyBasis": "heard",
+        "unknown": [
+          "direction",
+          "continuous or pulsed",
+          "sweeps per burst",
+          "bursts or steady"
+        ]
+      }
+    },
+    {
+      "id": "china-wideband-oth",
+      "name": "Chinese 160 kHz OTH radar",
+      "category": "oth-radar",
+      "summary": "Chinese wideband over-the-horizon FMCW radar.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 6000000.0,
+              "max": 29000000.0
+            }
+          ],
+          "note": "Signal Identification Wiki"
+        },
+        {
+          "parameter": "sweepSpan",
+          "values": [
+            160000
+          ],
+          "relativeTolerance": 0.1,
+          "note": "Signal Identification Wiki and IARU; the wiki says up to 360 kHz is possible. 10% allowed for rounded figures"
+        },
+        {
+          "parameter": "sweepRepetitionFrequency",
+          "values": [
+            10
+          ],
+          "relativeTolerance": 0.02,
+          "note": "Signal Identification Wiki and IARU; the wiki says other rates are used"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "bursts of about 50 s, about 90 s apart, sometimes continuous"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Chinese 160kHz-wide OTH radar",
+          "url": "https://sigidwiki.com/wiki/Chinese_160kHz-wide_OTH_radar",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "IARU Region 1 Intruder Watch, Radars",
+          "url": "https://www.iaru-r1.org/spectrum/monitoring-system/iarums-wiki/radars/",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "China",
+        "structures": [
+          "continuous"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "unknown": [
+          "direction",
+          "sweeps per burst",
+          "bursts or steady"
+        ]
+      }
+    },
+    {
+      "id": "oth-sw",
+      "name": "Chinese OTH-SW radar",
+      "category": "oth-radar",
+      "summary": "Chinese surface-wave over-the-horizon FMCW radar.",
+      "families": [
+        "swept"
+      ],
+      "sweepShapes": [
+        "sawtooth"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 6000000.0,
+              "max": 30000000.0
+            }
+          ],
+          "note": "Signal Identification Wiki: a presumed range"
+        }
+      ],
+      "variants": [
+        {
+          "id": "i",
+          "name": "type I, 80 kHz",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                80000
+              ],
+              "relativeTolerance": 0.1,
+              "note": "Signal Identification Wiki. 10% allowed for rounded figures"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                43,
+                86
+              ],
+              "relativeTolerance": 0.02,
+              "note": "Signal Identification Wiki"
+            }
+          ]
+        },
+        {
+          "id": "ii",
+          "name": "type II, 60 kHz",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                60000
+              ],
+              "relativeTolerance": 0.1,
+              "note": "Signal Identification Wiki. 10% allowed for rounded figures"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                43
+              ],
+              "relativeTolerance": 0.02,
+              "note": "Signal Identification Wiki"
+            }
+          ]
+        },
+        {
+          "id": "iii",
+          "name": "type III, 40 kHz",
+          "constraints": [
+            {
+              "parameter": "sweepSpan",
+              "values": [
+                40000
+              ],
+              "relativeTolerance": 0.1,
+              "note": "Signal Identification Wiki. 10% allowed for rounded figures"
+            },
+            {
+              "parameter": "sweepRepetitionFrequency",
+              "values": [
+                86
+              ],
+              "relativeTolerance": 0.02,
+              "note": "Signal Identification Wiki"
+            }
+          ]
+        }
+      ],
+      "unmeasuredFeatures": [],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: 'OTH-SW' OTH Radar",
+          "url": "https://sigidwiki.com/wiki/%27OTH-SW%27_OTH_Radar",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "China",
+        "structures": [
+          "continuous"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "frequencyBasis": "heard",
+        "unknown": [
+          "direction",
+          "sweeps per burst",
+          "bursts or steady"
+        ]
+      }
+    },
+    {
+      "id": "sunflower-oth",
+      "name": "Podsolnukh \"Sunflower\" OTH radar",
+      "category": "oth-radar",
+      "summary": "Russian coastal surface-wave radar; pulsed with FM on each pulse.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 3500000.0,
+              "max": 8000000.0
+            }
+          ],
+          "note": "Signal Identification Wiki"
+        },
+        {
+          "parameter": "prf",
+          "values": [
+            20,
+            29.41,
+            30,
+            32.25,
+            43.5,
+            87
+          ],
+          "relativeTolerance": 0.02,
+          "note": "Signal Identification Wiki: about 20, 30, 43 and 87, also 29.41 and 32.25; DK2OM: 43.5 and 87"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "ranges": [
+            {
+              "min": 40000.0,
+              "max": 50000.0
+            }
+          ],
+          "required": false,
+          "note": "Signal Identification Wiki: 50 kHz; DK2OM: 40 to 50 kHz"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "about 4 minutes on, then a gap"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: Podsolnukh 'Sunflower' Radar",
+          "url": "https://sigidwiki.com/wiki/Podsolnukh_%27Sunflower%27_Radar",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "W. Hadel DK2OM, Radar Systems on Shortwave (2013)",
+          "url": "https://www.iaru-r1.org/wp-content/uploads/2019/12/Radar-Systems-DK2OM-2013.pdf",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "Russia",
+        "structures": [
+          "pulsed"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "unknown": [
+          "direction",
+          "sweeps per burst",
+          "bursts or steady"
+        ]
+      }
+    },
+    {
+      "id": "ghadir-oth",
+      "name": "Ghadir OTH radar",
+      "category": "oth-radar",
+      "summary": "Iranian radar near 28 to 29.7 MHz; upward FM on each pulse, two rates in turn.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 28000000.0,
+              "max": 29700000.0
+            }
+          ],
+          "note": "Signal Identification Wiki"
+        },
+        {
+          "parameter": "prf",
+          "values": [
+            150,
+            226,
+            307,
+            313,
+            333,
+            695,
+            870
+          ],
+          "relativeTolerance": 0.02,
+          "note": "Signal Identification Wiki and IARU"
+        },
+        {
+          "parameter": "occupiedBandwidth",
+          "values": [
+            45000,
+            60000
+          ],
+          "relativeTolerance": 0.15,
+          "required": false,
+          "note": "IARU: about 45 kHz; Signal Identification Wiki: about 60 kHz, wider when strong"
+        }
+      ],
+      "unmeasuredFeatures": [
+        "alternates between two pulse rates"
+      ],
+      "sources": [
+        {
+          "title": "Signal Identification Wiki: 'Ghadir' OTH Radar",
+          "url": "https://sigidwiki.com/wiki/%27Ghadir%27_OTH_Radar",
+          "retrieved": "2026-12-29"
+        },
+        {
+          "title": "IARU Region 1 Intruder Watch, Radars",
+          "url": "https://www.iaru-r1.org/spectrum/monitoring-system/iarums-wiki/radars/",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "Iran",
+        "structures": [
+          "pulsed"
+        ],
+        "structureNote": "Signal Identification Wiki",
+        "direction": "up",
+        "directionNote": "Signal Identification Wiki",
+        "unknown": [
+          "sweeps per burst",
+          "bursts or steady"
+        ]
+      }
+    },
+    {
+      "id": "nostradamus-oth",
+      "name": "Nostradamus OTH radar",
+      "category": "oth-radar",
+      "summary": "French over-the-horizon radar; short pulses with long gaps.",
+      "families": [
+        "pulsed"
+      ],
+      "constraints": [
+        {
+          "parameter": "centerFrequency",
+          "ranges": [
+            {
+              "min": 6000000.0,
+              "max": 30000000.0
+            }
+          ],
+          "note": "DK2OM"
+        },
+        {
+          "parameter": "prf",
+          "values": [
+            33.333
+          ],
+          "relativeTolerance": 0.02,
+          "note": "DK2OM: read from one oscilloscope picture"
+        },
+        {
+          "parameter": "pulseWidth",
+          "values": [
+            0.002
+          ],
+          "relativeTolerance": 0.15,
+          "required": false,
+          "note": "DK2OM: about 2 ms"
+        }
+      ],
+      "unmeasuredFeatures": [],
+      "sources": [
+        {
+          "title": "W. Hadel DK2OM, Radar Systems on Shortwave (2013)",
+          "url": "https://www.iaru-r1.org/wp-content/uploads/2019/12/Radar-Systems-DK2OM-2013.pdf",
+          "retrieved": "2026-12-29"
+        }
+      ],
+      "othr": {
+        "country": "France",
+        "structures": [
+          "pulsed"
+        ],
+        "structureNote": "DK2OM",
+        "unknown": [
+          "sweep width",
+          "direction",
+          "sweeps per burst",
+          "bursts or steady"
+        ]
+      }
+    }
+  ]
+}
