@@ -11,8 +11,9 @@ import UniformTypeIdentifiers
 
 extension UTType {
     /// SigMF metadata file. Declared here by extension only; the app does not
-    /// claim ownership of the type.
-    static let sigmfMeta = UTType(filenameExtension: "sigmf-meta", conformingTo: .json) ?? .json
+    /// claim ownership of the type. Plain data, as the Finder has it: as JSON,
+    /// an open panel grayed these files out.
+    static let sigmfMeta = UTType(filenameExtension: "sigmf-meta", conformingTo: .data) ?? .data
     static let sigmfData = UTType(filenameExtension: "sigmf-data", conformingTo: .data) ?? .data
 
     /// Everything Open Recording accepts: SigMF, and the raw IQ files

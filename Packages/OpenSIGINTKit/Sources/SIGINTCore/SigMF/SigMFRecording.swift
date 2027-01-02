@@ -13,10 +13,14 @@ public enum SigMFError: LocalizedError, Equatable {
     case fileExists(URL)
     case writerFinished
 
+    private static func incomplete(missing url: URL) -> String {
+        "A SigMF recording is two files, .sigmf-meta and .sigmf-data, in one folder. \(url.lastPathComponent) is missing."
+    }
+
     public var errorDescription: String? {
         switch self {
-        case .missingMetadataFile(let url): return "No SigMF metadata file at \(url.lastPathComponent)."
-        case .missingDataFile(let url): return "No SigMF data file at \(url.lastPathComponent)."
+        case .missingMetadataFile(let url): return Self.incomplete(missing: url)
+        case .missingDataFile(let url): return Self.incomplete(missing: url)
         case .unsupportedFile(let url): return "\(url.lastPathComponent) is not a .sigmf-meta or .sigmf-data file. SigMF archives (.sigmf) are not supported yet: extract them first."
         case .missingField(let field): return "The SigMF metadata has no \(field) field."
         case .invalidDatatype(let text): return "\(text) is not a valid SigMF datatype."

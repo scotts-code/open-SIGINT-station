@@ -123,6 +123,7 @@ struct DecodePanelTab: Identifiable, Equatable {
         switch id {
         case "sstv": return "No picture yet. Each one is listed here, and shown in the Decoders window."
         case "selcal": return hasProblem ? "Nothing can be read here now." : "No call yet. Each aircraft code that is called is listed here."
+        case "fsk": return hasProblem ? "Nothing can be read here now." : "No two-tone signal found yet. Its shift, speed and bits are listed here."
         case "adsb": return "No aircraft heard in the last 5 minutes."
         case "radiosonde": return "No balloon heard in the last 4 hours."
         case "hdradio": return "The station's programs are in the Decoders window."
