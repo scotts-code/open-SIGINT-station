@@ -76,6 +76,10 @@ final class SelfTestTests: XCTestCase {
     /// Mac falls behind the samples, and then takes many times longer: 1 s on
     /// most builds, over 20 s on one.
     private static let decodingLimit = 120.0
+    /// Seconds of streaming check for the tests that wait for a decoder to
+    /// pause, then stop the check themselves. A check of its usual length
+    /// can end before a decoder on a busy Mac has looked up from its work.
+    private static let untilStopped = 3_600.0
 
     /// A whole run takes about a minute on a hosted Mac, and has taken two
     /// when that Mac was busy.
@@ -341,6 +345,7 @@ final class SelfTestTests: XCTestCase {
 
         XCTAssertNil(controller.selfTest.unavailableReason)
         controller.selfTest.chosenChecks = [.streaming]
+        controller.selfTest.limits.streamSeconds = Self.untilStopped
         controller.selfTest.start()
         XCTAssertTrue(controller.selfTest.isRunning)
         let paused = SelfTestController.pausedText
@@ -383,6 +388,7 @@ final class SelfTestTests: XCTestCase {
             }
             XCTAssertFalse(isPaused())
             controller.selfTest.chosenChecks = [.streaming]
+            controller.selfTest.limits.streamSeconds = Self.untilStopped
             controller.selfTest.start()
             try await wait(Self.decodingLimit) { isPaused() }
             XCTAssertTrue(controller.selfTest.isRunning, "it paused before the test ended")
