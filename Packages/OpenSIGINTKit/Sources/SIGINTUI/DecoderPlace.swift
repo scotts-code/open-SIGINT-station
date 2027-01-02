@@ -6,7 +6,7 @@ import SIGINTCore
 
 /// Where a live decoder looks for its signal.
 public enum DecoderPlace: String, Codable, CaseIterable, Sendable {
-    /// Its standard frequencies inside the capture; APRS and SSTV also look where Listen is.
+    /// Its standard frequencies or bands inside the capture; APRS and SSTV also look where Listen is.
     case usual
     /// For APRS and SSTV: their standard frequencies alone, wherever Listen is.
     case standard
@@ -38,6 +38,7 @@ public struct PlacedDecoder: Sendable, Identifiable {
         onListen("mfsk16", "MFSK16", \.mfsk16Live, filter: true),
         PlacedDecoder(id: "aprs", name: "APRS", places: [.usual, .standard, .listen, .analysis], listensByDefault: true, searchesFilter: false, isLive: \.aprsLive),
         PlacedDecoder(id: "sstv", name: "SSTV", places: [.usual, .standard, .listen, .analysis], listensByDefault: true, searchesFilter: true, isLive: \.sstvLive),
+        PlacedDecoder(id: "selcal", name: "SELCAL", places: [.usual, .listen, .analysis], listensByDefault: false, searchesFilter: false, isLive: \.selcalLive),
     ]
 
     private static func standard(_ id: String, _ name: String, _ path: WritableKeyPath<DecoderSettings, Bool>) -> PlacedDecoder {

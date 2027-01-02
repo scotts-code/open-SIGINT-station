@@ -90,6 +90,10 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             if lastWindow == nil { return "listening" }
             return (lastCount > 0 ? "receiving a picture" : "listening, no SSTV picture found now") + read
         }
+        if id.hasPrefix("selcal") {
+            if lastWindow == nil { return "listening" }
+            return (lastCount > 0 ? "call heard" : "listening, no call heard now") + (total == 0 ? "" : ", \(total) \(total == 1 ? "call" : "calls") so far")
+        }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
             return "\(lastCount) in the window to \(clock(lastWindow)), \(total) in all"
@@ -281,6 +285,7 @@ public final class DecoderController {
                      ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
                      ("PSK31", old.psk31Live, settings.psk31Live), ("MFSK16", old.mfsk16Live, settings.mfsk16Live),
                      ("APRS", old.aprsLive, settings.aprsLive), ("SSTV", old.sstvLive, settings.sstvLive),
+                     ("SELCAL", old.selcalLive, settings.selcalLive),
                      ("ADS-B", old.adsbLive, settings.adsbLive), ("weather balloon", old.sondeLive, settings.sondeLive)]
         for (name, was, now) in names where was != now {
             station?.log("Live \(name) decoding: \(now ? "on" : "off")")
@@ -710,6 +715,14 @@ public final class DecoderController {
                 $0.decoderID == new.decoderID && $0.source == new.source && $0.fields["raw"] == new.fields["raw"] && abs($0.time.timeIntervalSince(new.time)) < 0.1
             }
         }
+        if new.decoderID == SELCALDecoder.id {
+            // Read again after the receiver or the searched band moved.
+            func isLive(_ source: String) -> Bool { source.hasPrefix("SELCAL ") }
+            return entries.contains {
+                $0.decoderID == new.decoderID && $0.text == new.text && ($0.source == new.source || isLive($0.source) && isLive(new.source))
+                    && abs($0.time.timeIntervalSince(new.time)) < 1.5 && abs($0.frequencyHz - new.frequencyHz) < 50
+            }
+        }
         guard new.decoderID == DStarDecoder.id, let kind = new.fields["kind"] else { return false }
         let t = new.time.timeIntervalSince1970
         return entries.contains { old in
@@ -857,6 +870,7 @@ public final class DecoderController {
                                         SelectionDecoder(id: PSK31Decoder.id, name: "PSK31"), SelectionDecoder(id: MFSK16Decoder.id, name: "MFSK16"),
                                         SelectionDecoder(id: APRSDecoder.id, name: "APRS (Packet Radio)"),
                                         SelectionDecoder(id: SSTVDecoder.id, name: "SSTV (Pictures)"),
+                                        SelectionDecoder(id: SELCALDecoder.id, name: "SELCAL (Aircraft Calls)"),
                                         SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
                                         SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B"),
                                         SelectionDecoder(id: RadiosondeDecoder.id, name: "Weather Balloon (Radiosonde)")]
@@ -1004,6 +1018,10 @@ public final class DecoderController {
                 (lo, hi) = (center - 5_750, center + 5_750)
             }
         }
+        if decoderID == SELCALDecoder.id {
+            let band = DecoderFrequencies.selcalBand(lo ... hi)
+            (lo, hi) = (band.lowerBound, band.upperBound)
+        }
         if decoderID == FT4Decoder.id, hi - lo < 3_000 {
             // Room for noise beside the tones, and for a box drawn a little off them.
             (lo, hi) = (lo - 50, hi + 50)
@@ -1054,6 +1072,7 @@ public final class DecoderController {
             case MFSK16Decoder.id: text += " The box must take in all 16 tones (about 250 Hz) and at least 5 seconds."
             case APRSDecoder.id: text += " The box must take in a whole packet, about 1 second, and be centered on the channel."
             case SSTVDecoder.id: text += " The box must take in the start of a picture, or at least 10 seconds of one."
+            case SELCALDecoder.id: text += " The box must take in the carrier and both pairs of tones above it, about 3 seconds."
             case ALEDecoder.id: text += " The box must take in a whole burst, with the signal in the middle of its width."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
@@ -1092,8 +1111,8 @@ public final class DecoderController {
     /// Decodes a whole SigMF recording with every decoder whose band it
     /// covers: FT8, FT4 and WSPR on their standard frequencies (in UTC slots
     /// from the recording's start time), Meshtastic on the chosen presets,
-    /// APRS on its channels, SSTV on its usual frequencies, ADS-B on 1090 MHz,
-    /// weather balloons on 400-406 MHz.
+    /// APRS on its channels, SSTV on its usual frequencies, SELCAL in the HF air route bands,
+    /// ADS-B on 1090 MHz, weather balloons on 400-406 MHz.
     /// Only the first capture segment is used if the recording was retuned.
     public func decodeRecording(url: URL) {
         guard !isDecodingRecording else { return }
@@ -1112,6 +1131,7 @@ public final class DecoderController {
         all.aprsLive = true
         all.sstvLive = true
         all.sondeLive = true
+        all.selcalLive = true
         let registry = registry
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in self?.recordingProgress = fraction }
@@ -1127,7 +1147,7 @@ public final class DecoderController {
                 apply(events)
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
-                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, APRS, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, APRS, SELCAL, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
                 if plan.jobs.contains(where: { $0.decoderID == ADSBDecoder.id }) { text += " The Aircraft tab lists \(aircraft.count) aircraft." }
