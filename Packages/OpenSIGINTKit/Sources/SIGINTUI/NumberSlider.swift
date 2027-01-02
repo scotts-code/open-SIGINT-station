@@ -114,6 +114,8 @@ struct NumberSlider: View {
     private var valueArea: some View {
         HStack(spacing: 4) {
             TextField(title, text: $entry.text)
+                // A grouped form would show the title a second time.
+                .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()

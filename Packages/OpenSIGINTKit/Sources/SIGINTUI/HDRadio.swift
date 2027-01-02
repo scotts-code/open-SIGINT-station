@@ -47,11 +47,20 @@ public final class HDRadio {
     let installer = HDRadioInstaller()
 
     @ObservationIgnored weak var station: StationController? {
-        didSet { updateSound() }
+        didSet {
+            updateSound()
+            // The menus say whether the add-in is there.
+            findDecoder()
+        }
     }
     @ObservationIgnored private var engine: HDRadioEngine?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var stationHz: Double?
+
+    /// The app has no HD Radio decoder in it.
+    static let needsAddIn = "HD Radio needs an add-in, a separate free program called nrsc5. It is not set up yet."
+    /// The switch in the Decode menu.
+    var menuTitle: String { decoder == nil ? "Live HD Radio (Needs an Add-In)" : "Live HD Radio" }
 
     public init() {}
 
@@ -178,7 +187,7 @@ public final class HDRadio {
                                                  usableHalfWidth: width / 2, policy: station.privacyPolicy, decoder: decoder, program: program)
         } else {
             await engine.stop()
-            next = .waiting(decoder == nil ? "nrsc5 is not installed." : "Waiting for a receiver or a recording.")
+            next = .waiting(decoder == nil ? Self.needsAddIn : "Waiting for a receiver or a recording.")
         }
         // Turned off, or off and on again, while this ran.
         guard self.engine === engine else { return }

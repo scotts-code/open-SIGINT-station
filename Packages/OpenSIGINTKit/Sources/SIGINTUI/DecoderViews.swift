@@ -67,13 +67,13 @@ public struct DecoderMenuItems: View {
         Toggle("Live SELCAL Aircraft Calls", isOn: live(\.selcalLive))
             .help("Lists the code of each aircraft that is called with SELCAL tones, on every channel of the HF air route bands inside the capture. To read one channel, such as a VHF one, choose the Listen frequency in Decoder Settings.")
         #if os(macOS)
-        Toggle("Live HD Radio", isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
+        Toggle(decoders.hdRadio.menuTitle, isOn: Binding(get: { decoders.hdRadio.isOn }, set: { on in
             decoders.hdRadio.setOn(on)
             guard on else { return }
             decoders.tab = "hdradio"
             openWindow(id: DecoderWindow.windowID)
         }))
-        .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, which you install.")
+        .help("Shows and plays the HD Radio programs of the FM station at the Listen frequency, with nrsc5, a separate free program that you add.")
         #endif
         #if os(macOS)
         OpenSettingsButton(controller: controller, title: "Decoder Settings…", tab: .decoders)
@@ -301,7 +301,7 @@ private struct OutsideDecoderTab: View {
         Form {
             Section {
                 Toggle("Send the Listen channel to another program", isOn: Binding(get: { link.isOn }, set: { problem = link.setOn($0) }))
-                Text(status).font(.callout).foregroundStyle(.secondary)
+                Text(link.statusText).font(.callout).foregroundStyle(.secondary)
                 if let problem { Text(problem).font(.callout).foregroundStyle(.orange) }
                 TextField("Port", value: $link.port, format: .number.grouping(.never))
                     .disabled(link.isOn)
@@ -335,16 +335,6 @@ private struct OutsideDecoderTab: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    private var status: String {
-        switch link.state {
-        case .off: return "Off"
-        case let .waiting(reason): return reason
-        case let .sending(hz, programs):
-            let who = programs == 0 ? "no program connected yet" : programs == 1 ? "1 program connected" : "\(programs) programs connected"
-            return "Sending \(FrequencyLabel.mhz(hz)), 30 kHz wide: \(who)"
-        }
     }
 }
 
