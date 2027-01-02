@@ -1573,7 +1573,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, FSK, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, P25, System Fusion, CW, RTTY, FSK, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
 three steps, which need only the main window.
@@ -1646,6 +1646,18 @@ The Decode menu is right after the Listen menu.
 - [ ] **D-STAR and carriers:** with D-STAR picked, right-click a narrow signal in
   the 2 m band and choose Listen Here: D-STAR stays, and a note says "Kept
   D-STAR". Do the same on an FM broadcast station: the mode changes to WFM.
+- [ ] **P25:** put the Listen frequency on a P25 Phase 1 channel (NFM sounds
+  like a steady harsh buzz on it) and turn on Decode > Live P25. Each call
+  should be one line, such as "Radio 1234567, to talkgroup 4660, not encrypted,
+  network 293", that fills in during the call. An encrypted call says ENCRYPTED
+  with the cipher and key number. There is no sound from the decoder. On a control
+  channel the line says so.
+- [ ] **System Fusion:** put the Listen frequency on a System Fusion repeater or
+  radio in an amateur band and turn on Decode > Live System Fusion. Each
+  transmission should be one line with the call sign and the repeater.
+- [ ] **P25 and System Fusion from a box:** ⇧-drag a box at least 1 second tall
+  over the signal and choose P25, then System Fusion, under Decode. The right
+  one should show the call; the other should say none was found.
 - [ ] **FreeDV voice:** set 14.236 MHz in the daytime, turn on Listen and
   press FreeDV on the Digital row (or ⌥⌘8). While someone transmits, the
   Listen section should say "Hearing a FreeDV V2 signal", give its middle

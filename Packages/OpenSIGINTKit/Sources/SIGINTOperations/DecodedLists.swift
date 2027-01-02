@@ -87,6 +87,10 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             if lastWindow == nil { return "listening" }
             return (lastCount > 0 ? "call heard" : "listening, no call heard now") + (total == 0 ? "" : ", \(total) \(total == 1 ? "call" : "calls") so far")
         }
+        if let voice = [P25Decoder.id: "P25", FusionDecoder.id: "System Fusion"][key] {
+            if lastWindow == nil { return "listening" }
+            return (lastCount > 0 ? "\(voice) signal, reading it" : "listening, no \(voice) signal now") + (total == 0 ? "" : ", \(total) listed")
+        }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
             return "\(lastCount) in the window to \(clock(lastWindow)), \(total) in all"

@@ -152,6 +152,8 @@ package enum DecodeOnce {
             case ALEDecoder.id: text += " The box must take in a whole burst, with the signal in the middle of its width."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
+            case P25Decoder.id: text += " The box must take in at least half a second. Phase 1 can be read, not Phase 2 or another digital mode."
+            case FusionDecoder.id: text += " The box must take in at least 1 second of the signal."
             case RadiosondeDecoder.id:
                 text += " The box must take in at least 1 second of the signal. The Vaisala RS41 and GRAW DFM kinds can be read, which the US weather service uses."
             default: text += " The signal may be another kind, or too weak."

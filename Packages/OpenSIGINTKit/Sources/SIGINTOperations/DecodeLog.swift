@@ -124,7 +124,7 @@ extension DecoderRunner {
         nameHashedCalls(&list)
         guard !list.isEmpty else { return 0 }
         for i in list.indices {
-            if joinData(list[i]) { continue }
+            if joinData(list[i]) || DigitalCallLines.join(list[i], into: &entries) { continue }
             list[i].id = nextID
             nextID += 1
             entries.append(list[i])

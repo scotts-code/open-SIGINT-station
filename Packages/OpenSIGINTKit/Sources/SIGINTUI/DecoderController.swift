@@ -275,7 +275,8 @@ public final class DecoderController {
                                         SelectionDecoder(id: APRSDecoder.id, name: "APRS (Packet Radio)"),
                                         SelectionDecoder(id: SSTVDecoder.id, name: "SSTV (Pictures)"),
                                         SelectionDecoder(id: SELCALDecoder.id, name: "SELCAL (Aircraft Calls)"),
-                                        SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
+                                        SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"), SelectionDecoder(id: P25Decoder.id, name: "P25"),
+                                        SelectionDecoder(id: FusionDecoder.id, name: "System Fusion"),
                                         SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B"),
                                         SelectionDecoder(id: RadiosondeDecoder.id, name: "Weather Balloon (Radiosonde)")]
         for preset in settings.meshPresets {

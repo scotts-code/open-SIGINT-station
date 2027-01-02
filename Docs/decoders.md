@@ -18,7 +18,7 @@ time:
 * a band with no known RF frequency is refused, because it cannot be
   checked;
 * a decoder that names its own bands (`allowedBands`) runs only inside
-  them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
+  them. D-STAR and System Fusion run in the US amateur bands, and in the MARS and CAP bands
   when that switch is on; APRS only in the US amateur bands; HD Radio only in the FM broadcast band; ADS-B only
   at 1089-1091 MHz; weather balloons only at 400-406 MHz.
 
@@ -519,6 +519,66 @@ Not yet handled:
 * slow data and late joining on signals that only the weak-signal receiver
   can read: those give the header and the message.
 
+## P25 Phase 1
+
+`P25Decoder` reads who is talking on a P25 Phase 1 channel (4800 symbols a
+second, C4FM or CQPSK, 12.5 kHz wide): the calling radio's number, the
+talkgroup or radio it calls, the network code (NAC), whether the emergency
+flag is set, and whether the call is encrypted. **The voice and packet data
+are not decoded, and nothing is ever decrypted.**
+
+The receiver (`FourLevelReceiver`, shared with System Fusion):
+
+1. moves the channel to 48 kHz, 10 samples a symbol, and finds the frame
+   sync in the signal's frequency, either way up. The sync also gives the
+   carrier offset and the size of the four frequency steps;
+2. filters again around that carrier and reads the symbols;
+3. corrects the network identifier (BCH), which says what kind of frame it
+   is, and refuses it past 8 wrong bits;
+4. corrects the words of the header and voice frames (Golay or Hamming, then
+   Reed-Solomon);
+5. puts the frames of a call together. What a badly damaged frame says counts
+   only if a second frame agrees.
+
+Encryption goes by the marker sent in the header and in every second voice
+frame: 80 means not encrypted. Any other number is shown as sent, with the
+cipher's name where it is certain and the key's number. The key itself is
+never sent. If no marker could be read, the line says "encryption not read"
+and never "not encrypted". `DecodedMessage.encryption` holds the same facts
+for other code.
+
+A control channel and packet data are listed as such, one line each.
+
+Tests use made-up signals: group, radio to radio, emergency and encrypted
+calls, 1.2 kHz off tune, inverted, and from a 100 kHz wide box. At 8 dB SNR in
+6.25 kHz ten of ten calls were read, at 7 dB nine, at 6 dB four. By hand it
+was also run on four recordings of real transmissions (not kept here), one of
+them CQPSK: every call in them was read. All of those were unencrypted, so
+encrypted calls have been tried only on made-up signals.
+
+It has no band limit beyond the privacy policy's blocked bands. Not handled: Phase 2 (TDMA), following calls on a
+trunked system, and calls whose link control is itself encrypted or in a
+maker's own format.
+
+## System Fusion
+
+`FusionDecoder` is written from Yaesu's published "Amateur Radio Digital
+Standards" (version 1V01). It shows the caller, whom they call, and the
+repeaters' call signs. **The voice is not decoded.** The signal has the same
+speed and levels as P25's; each frame of 0.1 s starts with a sync and its
+frame information (Golay and convolutional code, CRC), and the call signs come
+in the header, the terminator and, a field a frame, beside the voice. Each
+block must pass its CRC. Call signs are read in the two modes that send voice
+with data, so a call joined late is named within a second; in full-rate voice and data
+modes they come from the start or the end.
+
+System Fusion has no encryption marker, so the app says nothing about it.
+
+Tests use made-up signals in the wide and narrow setting, 1 kHz off tune and
+joined late. At 8 dB SNR in 6.25 kHz ten of ten were read, at 7 dB nine, at
+6 dB two. By hand it was also run on one recording of a real repeater. The
+bands are D-STAR's. Not handled: position and the other data beside the voice.
+
 ## ADS-B
 
 Aircraft say where they are twice a second on 1090 MHz, in the clear.
@@ -692,13 +752,13 @@ band is listed in the window and the system log, and nothing else happens
 to it.
 
 **Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
-Live D-STAR / Live CW to Text / Live RTTY to Text / Live FSK Shift, Speed and Bits /
+Live D-STAR / Live P25 / Live System Fusion / Live CW to Text / Live RTTY to Text / Live FSK Shift, Speed and Bits /
 Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live SELCAL Aircraft Calls / Live ADS-B Aircraft /
 Live Weather Balloons, all off by default) works while a receiver streams; turning
 one on shows its tab in the Decode panel, which says what it is doing. What the panel
 lists and says is worked out in `DecodePanel.swift`, apart from its views; Add Decoder asks
 `DecoderPlan.make` where each decoder would read. Live
-Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live FSK, Live PSK31 to Text,
+Meshtastic, Live D-STAR, Live P25, Live System Fusion, Live CW to Text, Live RTTY to Text, Live FSK, Live PSK31 to Text,
 Live MFSK16 to Text, Live APRS, Live SSTV Pictures, Live SELCAL Aircraft Calls, Live ADS-B and Live Weather Balloons also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 and FT4 dial + 100 to 3100 Hz, WSPR dial
@@ -711,7 +771,9 @@ of each 7.5 s slot, and WSPR at the end of each even-minute slot, all from a win
 Meshtastic is decoded continuously in windows that overlap by the longest
 packet, and each packet is kept once. D-STAR is decoded the same way on the
 Listen frequency, in a 12.5 kHz channel; a header or message repeated
-within 10 s is listed once, and slow data grows on one line. Morse is read from the strongest signal within
+within 10 s is listed once, and slow data grows on one line. P25 and System
+Fusion work the same way, and each call is one line that fills in as more of it is
+read (`DigitalCallLines`). Morse is read from the strongest signal within
 250 Hz of the Listen frequency, about 5 s behind; its text grows on one line,
 and a pause of 3 s starts a new one. RTTY is read from the strongest signal inside the
 Listen filter (at least 600 Hz and at most 3 kHz of it), 2 to 3 s behind; the lines
@@ -767,7 +829,7 @@ kept when the app quits:
 In a Listen filter or analysis band up to 6 kHz wide, FT8, FT4 and WSPR search all of
 it, so they also read signals off the standard frequencies; in a wider one they read
 the standard frequencies in it. The text decoders and SSTV on sideband search 3 kHz at
-most, FSK 16 kHz, D-STAR 25 kHz, a packet or FM channel 30 kHz and SELCAL 250 kHz: with a wider analysis
+most, FSK 16 kHz, D-STAR, P25 and System Fusion 25 kHz, a packet or FM channel 30 kHz and SELCAL 250 kHz: with a wider analysis
 band they wait, and the window says so. A filter or band too narrow for the
 signal is widened to what the decoder needs, around its middle. ADS-B and Meshtastic have frequencies of
 their own and no choice. The code is in `DecoderPlace.swift`.
@@ -812,7 +874,7 @@ less, such as a saved box, is also searched for two-tone signals with the FSK de
 switch sends the 30 kHz around the Listen frequency, as raw I/Q, to a
 decoder you installed yourself; the app includes none. That is how to hear
 digital voice (D-STAR, DMR, System Fusion, P25, NXDN, TETRA): the app does
-not decode it.
+not decode the voice itself.
 
 * The app listens on 127.0.0.1, port 7355 by default, so only programs on
   the same computer can connect. It is off at every launch.

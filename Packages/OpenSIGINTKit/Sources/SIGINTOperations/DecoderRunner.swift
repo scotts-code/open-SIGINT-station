@@ -86,6 +86,7 @@ public final class DecoderRunner {
         settings = new
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("FT4", old.ft4Live, settings.ft4Live), ("WSPR", old.wsprLive, settings.wsprLive),
                      ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
+                     ("P25", old.p25Live, settings.p25Live), ("System Fusion", old.fusionLive, settings.fusionLive),
                      ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
                      ("FSK", old.fskLive, settings.fskLive),
                      ("PSK31", old.psk31Live, settings.psk31Live), ("MFSK16", old.mfsk16Live, settings.mfsk16Live),
@@ -285,7 +286,7 @@ public final class DecoderRunner {
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
                 let places = (events.contains { if case .decoded("fsk", _) = $0 { return true } else { return false } } ? ["FSK"] : []) + plan.jobs.map(\.label)
-                text += places.isEmpty ? ". No FT8, FT4, WSPR, APRS, SELCAL, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + places.joined(separator: ", ") + "."
+                text += places.isEmpty ? ". No FT8, FT4, WSPR, APRS, SELCAL, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, P25 or System Fusion, open the recording and turn on its live decoder." : " on " + places.joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
                 if plan.jobs.contains(where: { $0.decoderID == ADSBDecoder.id }) { text += " The Aircraft tab lists \(aircraft.count) aircraft." }
