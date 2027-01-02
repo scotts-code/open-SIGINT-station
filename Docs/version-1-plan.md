@@ -11,8 +11,8 @@ suggests what each signal is, and decodes the ones with open decoders. It has
 passed its tests on real signals, and someone else can build it by following
 the instructions.
 
-**Proposed cut line:** version 1 ends with step 2 below, channels on one
-receiver. Steps 3 to 5 come after it.
+Version 1 ends with step 2 below, channels on one receiver. Steps 3 to 5 come
+after it.
 
 ## What is in
 
@@ -48,7 +48,7 @@ menus and a sidebar you can hide. Its design is approved.
 
 ## Before the version 1 tag
 
-- [ ] Steps 1 and 2 are in the main version. *Proposed*
+- [ ] Steps 1 and 2 are in the main version.
 - [ ] The phase 1 to 4 gates in the [Mac test checklist](mac-test-checklist.md)
   are signed off on the RSPduo. *Proposed*
 - [ ] Every decoder has read a real signal, or its page says that it has not.
