@@ -822,6 +822,8 @@ public final class StationController {
     @ObservationIgnored public let profileStore: ProfileStore
     /// Where recordings, reports and saved analyses go.
     @ObservationIgnored public let saveFolder: SaveFolder
+    /// What each kind of signal looks like: Help > Signal Catalog.
+    @ObservationIgnored public let signalCatalog: SignalCatalog
     @ObservationIgnored private let settingsBox = LockedBox(WaterfallSettings())
     @ObservationIgnored private let channelBox = LockedBox(0)
     @ObservationIgnored let capture: SourceEngine
@@ -951,6 +953,8 @@ public final class StationController {
         profileStore = ProfileStore(directory: profileDirectory)
         saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
                                 fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("save-folder.json"))
+        signalCatalog = SignalCatalog(bundled: Bundle.main.url(forResource: "signals", withExtension: nil),
+                                      ownFolders: { [saveFolder] in saveFolder.signalCatalogDirectories })
         history = WaterfallHistory(capacity: historyRows)
         waterfallRows = max(historyRows, 1)
         capture = SourceEngine(rollingSeconds: HistorySettings().iqSeconds)

@@ -116,30 +116,48 @@ public struct InspectorScene: Scene {
         .defaultSize(width: 760, height: 460)
         #endif
 
-        // Help > Mouse and Keyboard Controls, read from the bundled
-        // Docs/controls.md.
-        WindowGroup("Mouse and Keyboard Controls", id: ControlsHelpWindow.windowID) {
-            ControlsHelpWindow()
-                .secondaryWindow()
-                #if os(macOS)
-                .frame(minWidth: 640, minHeight: 400)
-                #endif
-        }
-        #if os(macOS)
-        .defaultSize(width: 1_000, height: 720)
-        #endif
+        // The Help menu's windows, as one: a scene body takes ten at most.
+        Group {
+            // Help > Signal Catalog: one window, since other windows open it at
+            // a page.
+            #if os(macOS)
+            Window("Signal Catalog", id: SignalCatalogWindow.windowID) {
+                SignalCatalogWindow(catalog: controller.signalCatalog)
+                    .secondaryWindow()
+                    .frame(minWidth: 700, minHeight: 420)
+            }
+            .defaultSize(width: 1_080, height: 780)
+            #else
+            WindowGroup("Signal Catalog", id: SignalCatalogWindow.windowID) {
+                SignalCatalogWindow(catalog: controller.signalCatalog)
+            }
+            #endif
 
-        // Help > Third-Party Notices.
-        WindowGroup("Third-Party Notices", id: ThirdPartyNoticesWindow.windowID) {
-            ThirdPartyNoticesWindow()
-                .secondaryWindow()
-                #if os(macOS)
-                .frame(minWidth: 560, minHeight: 360)
-                #endif
+            // Help > Mouse and Keyboard Controls, read from the bundled
+            // Docs/controls.md.
+            WindowGroup("Mouse and Keyboard Controls", id: ControlsHelpWindow.windowID) {
+                ControlsHelpWindow()
+                    .secondaryWindow()
+                    #if os(macOS)
+                    .frame(minWidth: 640, minHeight: 400)
+                    #endif
+            }
+            #if os(macOS)
+            .defaultSize(width: 1_000, height: 720)
+            #endif
+
+            // Help > Third-Party Notices.
+            WindowGroup("Third-Party Notices", id: ThirdPartyNoticesWindow.windowID) {
+                ThirdPartyNoticesWindow()
+                    .secondaryWindow()
+                    #if os(macOS)
+                    .frame(minWidth: 560, minHeight: 360)
+                    #endif
+            }
+            #if os(macOS)
+            .defaultSize(width: 680, height: 720)
+            #endif
         }
-        #if os(macOS)
-        .defaultSize(width: 680, height: 720)
-        #endif
     }
 }
 

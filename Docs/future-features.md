@@ -216,12 +216,11 @@ The other steps are planned, in build order.
 
 ## Signal catalog
 
-The [signal catalog](signals/README.md) has one page per kind of signal.
+The [signal catalog](signals/README.md) has one page per kind of signal, shown
+in the app under Help > Signal Catalog.
 
 | Feature | What it adds | Notes |
 |---------|--------------|-------|
-| Catalog window | The pages inside the app, opened from a likely match, a decoded result or the Help menu | The app's page reader needs pictures and numbered lists first. |
-| Personal entries | Pages you write yourself, read from a folder on your Mac and shown beside the built-in ones | They never leave the Mac. |
 | Far future: entries from a proposed standard | Builds a draft entry from a published or draft signal standard, before the signal is on the air. Example: a new Wi-Fi standard | The standard gives the modulation, channel width, symbol timing, lead-in and frequencies. From those the app could fill in the page, draw a simulated picture and propose a signal library entry to match against. The draft is marked as predicted until someone confirms it on a real signal. To work out: how to read the documents, which ones may be used (many are copyrighted or sold), and how to follow changes between drafts. Wi-Fi also needs a wider capture than most receivers here offer. |
 
 ## Open questions
